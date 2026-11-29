@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"strconv"
 )
 
 // Auto-answer (#281, docs/user/ai.md "Would send by itself"): what AI would send by itself, and why.
@@ -107,4 +108,39 @@ func autoAnswerCheckSet(c *call, arguments map[string]any) (any, error) {
 		return nil, err
 	}
 	return map[string]any{"check": check}, nil
+}
+
+func autoAnswerFeedbackListSpec() Spec {
+	return Spec{
+		Name:  "colliedesk_ai_auto_answer_feedback_list",
+		Title: "List what customers answered under replies AI sent",
+		Description: `List, newest first, what customers pressed under replies AI sent by itself, with the conversation's subject, the customer's name and the articles the reply cited, by title. ` +
+			`didnt: the customer asked for a person; the conversation went back to open, unassigned, and the reply counts as wrong. helped: a confirmed resolution, never a check of the reply. ` +
+			`verdict narrows it to one answer.`,
+		REST: []string{"GET /api/v1/ai/auto-answer/feedback"},
+		Input: `{"type":"object","additionalProperties":false,"properties":{"verdict":{"type":"string","enum":["helped","didnt"]},` +
+			`"limit":{"type":"integer","minimum":1,"maximum":100,"default":50}}}`,
+		Output: `{"type":"object","required":["items"],"properties":{"items":{"type":"array","items":{"type":"object","required":["conversation_id","subject","verdict"],` +
+			`"properties":{"conversation_id":{"type":"string"},"subject":{"type":"string"},"contact_name":{"type":"string"},"draft_id":{"type":"string"},` +
+			`"verdict":{"type":"string","enum":["helped","didnt"]},"changed_from":{"type":["string","null"]},"voted_at":{"type":"string"},` +
+			`"articles":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"title":{"type":"string"}}}}}}}}}`,
+		run: autoAnswerFeedbackList,
+	}
+}
+
+func autoAnswerFeedbackList(c *call, arguments map[string]any) (any, error) {
+	query := url.Values{}
+	if verdict, _ := arguments["verdict"].(string); verdict != "" {
+		query.Set("verdict", verdict)
+	}
+	if limit, ok := arguments["limit"].(float64); ok {
+		query.Set("limit", strconv.Itoa(int(limit)))
+	}
+	var list struct {
+		Items json.RawMessage `json:"items"`
+	}
+	if err := c.get("/api/v1/ai/auto-answer/feedback", query, &list); err != nil {
+		return nil, err
+	}
+	return map[string]any{"items": list.Items}, nil
 }

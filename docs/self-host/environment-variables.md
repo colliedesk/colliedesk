@@ -186,8 +186,10 @@ cut off by a crash cost nothing against the allowance.
 
 A provider a workspace adds can only reach public `https` addresses, so a workspace cannot make your
 server call into your network. To let workspaces use a model server on your network (an Ollama next to
-Colliedesk), set `ai.allow_private_base_urls=true`; a provider without a key is then accepted too. Never
-set it on a server whose workspaces you do not trust.
+Colliedesk), set `ai.allow_private_base_urls=true`; a provider without a key is then accepted too. It also lets AI send
+replies by itself when `APP_ORIGIN` is a private address on that network (the customers' "It didn't" link
+leads there), never `localhost` or `127.0.0.1`; otherwise that needs an `APP_ORIGIN` customers can open. Never set it on a server whose workspaces you do
+not trust.
 
 ## Problem reports
 

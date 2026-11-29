@@ -33,6 +33,8 @@ const messageSelect = `SELECT m.id::text,m.conversation_id::text,m.author_agent_
 	COALESCE(o.final,false),
 	CASE WHEN ad.outcome='auto_sent' THEN jsonb_build_object('draft_id',ad.id,'check',CASE WHEN ad.auto_check_wanted THEN 'needed' ELSE 'not_needed' END,
 		'verdict',ck.verdict,'checked_at',ck.checked_at,
+		'feedback',fb.verdict,'feedback_at',fb.voted_at,'feedback_changed_from',fb.changed_from,'feedback_unassigned',COALESCE(fb.unassigned,false),
+		'resolution',rs.kind,'resolved_at',rs.confirmed_at,
 		'checked_by_name',(SELECT COALESCE(NULLIF(btrim(ca.display_name),''),ca.email) FROM agents ca WHERE ca.workspace_id=ck.workspace_id AND ca.id=ck.checked_by_agent_id),
 		'articles',COALESCE((SELECT jsonb_agg(jsonb_build_object('id',ka.id,'number',ka.number,'title',ka.title) ORDER BY ka.number) FROM ai_draft_sources ds
 			JOIN kb_articles ka ON ka.workspace_id=ds.workspace_id AND ka.id=ds.kb_article_id WHERE ds.workspace_id=ad.workspace_id AND ds.draft_id=ad.id),'[]'::jsonb)) END
@@ -44,6 +46,8 @@ const messageSelect = `SELECT m.id::text,m.conversation_id::text,m.author_agent_
 	LEFT JOIN agents ta ON ta.workspace_id=t.workspace_id AND ta.id=t.agent_id
 	LEFT JOIN ai_drafts ad ON ad.workspace_id=m.workspace_id AND ad.id=m.ai_draft_id
 	LEFT JOIN ai_auto_answer_checks ck ON ck.workspace_id=ad.workspace_id AND ck.draft_id=ad.id
+	LEFT JOIN ai_auto_answer_feedback fb ON fb.workspace_id=ad.workspace_id AND fb.draft_id=ad.id
+	LEFT JOIN ai_auto_answer_resolutions rs ON rs.workspace_id=ad.workspace_id AND rs.draft_id=ad.id
 	LEFT JOIN sessions dt ON dt.workspace_id=ad.workspace_id AND dt.id=ad.requested_by_token_id AND ad.source='written'
 	LEFT JOIN agents da ON da.workspace_id=dt.workspace_id AND da.id=dt.agent_id`
 
@@ -73,6 +77,8 @@ func scanMessage(row rowScanner) (domain.Message, error) {
 			return domain.Message{}, fmt.Errorf("decode the check of a reply AI sent: %w", err)
 		}
 		message.AutoAnswer.CheckedAt = domain.UTCOptional(message.AutoAnswer.CheckedAt)
+		message.AutoAnswer.FeedbackAt = domain.UTCOptional(message.AutoAnswer.FeedbackAt)
+		message.AutoAnswer.ResolvedAt = domain.UTCOptional(message.AutoAnswer.ResolvedAt)
 	}
 	message.CreatedAt = domain.UTC(message.CreatedAt)
 	if drafterID != nil && drafterLabel != nil && drafterAgent != nil {

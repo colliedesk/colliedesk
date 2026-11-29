@@ -26,8 +26,8 @@ const resultsWindowSchema = z.object({
     // Auto-answer live: replies AI sent by itself and their checks (the team's page only).
     auto_answer: z.object({
       from: date, to: date, timezone: z.string(), on: z.boolean(), questions: count, sent: count, checked_right: count, checked_wrong: count, to_check: count,
-      precision: z.number().nullable(),
-      days: z.array(z.object({ date: z.string().date(), questions: count, sent: count, checked_right: count, checked_wrong: count })),
+      precision: z.number().nullable(), confirmed: count, helped: count, silent: count, didnt: count, coverage: z.number().nullable(), cost_per_resolution_micro_usd: count.nullable(),
+      days: z.array(z.object({ date: z.string().date(), questions: count, sent: count, checked_right: count, checked_wrong: count, confirmed: count })),
     }).optional(),
   }).nullable(),
 });

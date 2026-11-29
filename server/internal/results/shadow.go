@@ -26,6 +26,11 @@ type ShadowDraft struct {
 	// such a draft out: only AutoAnswer counts it.
 	AutoSent, CheckWanted bool
 	Check                 string
+	// Resolution is how AI's reply was confirmed (helped, silent), "" while it is not; Didnt says the
+	// customer asked for a person; CostMicroUSD is what writing the draft cost.
+	Resolution   string
+	Didnt        bool
+	CostMicroUSD int64
 }
 
 // Shadow is one window: the last window-many calendar days in Timezone, today included, as [From, To).

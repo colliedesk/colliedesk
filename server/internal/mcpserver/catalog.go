@@ -70,7 +70,7 @@ func Catalog() []Spec {
 		aiChatUsageGetSpec(), aiChatSessionsListSpec(), aiChatSessionGetSpec(), aiChatSessionDeleteSpec(), aiChatPreviewSpec(),
 		channelAIGetSpec(), channelAISetSpec(), aiSourceConsentSetSpec(), aiSourceConsentRemoveSpec(),
 		channelAIIntakeReadinessSpec(), channelAIIntakeEvaluationsListSpec(), channelAIIntakeEvaluationRecordSpec(),
-		autoAnswerReadinessGetSpec(), aiDraftAutoSendStopSpec(), autoAnswerCheckSetSpec(),
+		autoAnswerReadinessGetSpec(), aiDraftAutoSendStopSpec(), autoAnswerCheckSetSpec(), autoAnswerFeedbackListSpec(),
 		conversationChatGetSpec(), channelThreadsListSpec(), channelThreadItemsSpec(), channelSendersSpec(), channelUnresolvedItemsSpec(),
 		intakeListSpec(), intakeGetSpec(), intakeDecideSpec(), intakeRequeueSpec(), intakeSummarySpec(), intakeStatsSpec(), conversationIntakeGetSpec(),
 		messagesMoveSpec(), messageMovesListSpec(), messageMoveUndoSpec(),

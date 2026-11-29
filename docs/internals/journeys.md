@@ -57,7 +57,7 @@ work together, keep the knowledge base. Tag `@journey`; CI job `e2e`.
 - `kb languages: at desktop width the articles of a language keep the title wide and the Translate button on its row` (`web/e2e/knowledge-base-list-grid.spec.ts`)
 - `knowledge base review: the author sends a draft for review, the reviewer approves it from Reviews, the author publishes it` (`web/e2e/knowledge-base-review.spec.ts`)
 - `auto-answer in shadow: a person sends an automatic draft unchanged, the timeline says AI would have sent it, Settings shows the ready article, and Reports counts it and opens that conversation` (`web/e2e/ai-shadow-auto-answer.spec.ts`)
-- `auto-answer: an admin lets AI send; a held reply is stopped and sent by a person; the next one AI sends by email, and a person checks it right from the list to check` (`web/e2e/ai-auto-send.spec.ts`)
+- `auto-answer: an admin lets AI send; a held reply is stopped and sent by a person; the next one AI sends by email, and a person checks it right from the list to check; the customer says it did not help and the conversation goes back to a person` (`web/e2e/ai-auto-send.spec.ts`)
 
 ## Running them
 

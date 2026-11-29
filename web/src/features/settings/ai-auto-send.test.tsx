@@ -142,3 +142,10 @@ test('a refusal because the workspace check no longer passes says so in the dial
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Let AI send' })); });
   expect(screen.getByRole('alert')).toHaveTextContent('The workspace check no longer passes, so AI would send nothing.');
 });
+
+test('a server without a public address locks Auto second, with how to fix it, and the readiness list says why', () => {
+  page({ settings: settings({ server, slots: [slot(), drafts('suggest')] }), autoSend: state(readiness({}, { locked_reason: 'feedback_link' })) });
+  openSheet('Reply drafts');
+  expect(levels().getByRole('radio', { name: 'Auto' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Why Auto is locked' })).toHaveAccessibleDescription(/This server has no public address set: ask whoever runs it\./);
+});

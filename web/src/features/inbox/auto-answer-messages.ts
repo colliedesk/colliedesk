@@ -26,6 +26,15 @@ export const autoAnswerMessages = {
     seeReadiness: 'See readiness',
     someone: 'Someone',
   },
+  // The lines a reply AI sent leaves on the timeline, at their times.
+  events: {
+    pending: 'Set to Pending after AI’s reply',
+    helped: 'The customer said AI’s answer helped',
+    didnt: 'Reopened: the customer said AI’s answer did not help',
+    unassigned: ' · unassigned',
+    changed: 'Changed from helped',
+    silent: 'Resolved: no reply from the customer for 7 days after AI’s answer',
+  },
   // The check of a reply AI sent by itself: the label AI learns from.
   check: {
     group: 'Check AI’s answer',

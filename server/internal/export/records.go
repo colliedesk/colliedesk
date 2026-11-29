@@ -1295,6 +1295,26 @@ type FixEvent struct {
 }
 
 // AITriage is one AI triage suggestion and what a person did with it.
+// AIAutoAnswerFeedback is a customer's answer under a reply AI sent by itself (#281): the link's token is
+// never exported, only when it was made and how long it works.
+type AIAutoAnswerFeedback struct {
+	DraftID     string     `json:"draft_id"`
+	CreatedAt   time.Time  `json:"created_at"`
+	ExpiresAt   time.Time  `json:"expires_at"`
+	Verdict     *string    `json:"verdict"`
+	VotedAt     *time.Time `json:"voted_at"`
+	ChangedFrom *string    `json:"changed_from"`
+	Unassigned  bool       `json:"unassigned"`
+}
+
+// AIAutoAnswerResolution is a confirmed resolution of a reply AI sent: the customer said it helped, or 7
+// quiet days (silent). Billing reads them later (#262).
+type AIAutoAnswerResolution struct {
+	DraftID     string    `json:"draft_id"`
+	Kind        string    `json:"kind"`
+	ConfirmedAt time.Time `json:"confirmed_at"`
+}
+
 type AITriage struct {
 	ID                 string          `json:"id"`
 	ConversationID     string          `json:"conversation_id"`
@@ -1511,6 +1531,8 @@ type Sink interface {
 	AIUsage(AIUsage) error
 	AIDraft(AIDraft) error
 	AITriage(AITriage) error
+	AIAutoAnswerFeedback(AIAutoAnswerFeedback) error
+	AIAutoAnswerResolution(AIAutoAnswerResolution) error
 	AIChatSession(AIChatSession) error
 	ResultsBaseline(ResultsBaseline) error
 	AIAutomaticLimits(AIAutomaticLimits) error

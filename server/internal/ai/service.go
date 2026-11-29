@@ -53,6 +53,9 @@ type Config struct {
 	// inbox can. Drafts reach auto only where one of them holds: AI answers only mail that passed an
 	// aligned check (#281 Q3).
 	ChecksSenders bool
+	// FeedbackLinks says the server has a public address for the links under a reply AI sent (/f/<token>):
+	// without one the customer cannot say "It didn't", so drafts never reach auto (owner decision 29/11/2026).
+	FeedbackLinks bool
 	// Server is the operator's provider, nil when the server has none.
 	Server *ServerProvider
 	// ServerOff is true when the operator switched the server's provider off (features.ai_server): Server

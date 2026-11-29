@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -55,7 +56,7 @@ func WithRequestID(next http.Handler) http.Handler {
 			level = slog.LevelWarn
 		}
 		// The path only: a query string can carry a customer's search words.
-		slog.Log(request.Context(), level, "api request", "request_id", id, "method", request.Method, "path", request.URL.Path,
+		slog.Log(request.Context(), level, "api request", "request_id", id, "method", request.Method, "path", loggedPath(request.URL.Path),
 			"status", recorder.status, "duration_ms", time.Since(started).Milliseconds())
 	})
 }
@@ -78,4 +79,13 @@ func (r *statusRecorder) Flush() {
 	if flusher, ok := r.ResponseWriter.(http.Flusher); ok {
 		flusher.Flush()
 	}
+}
+
+// loggedPath is the path a log line may hold: the token of a customer's feedback link under a reply AI sent
+// (/f/<token>, #281) is a secret, so the log keeps the route and drops the token.
+func loggedPath(path string) string {
+	if strings.HasPrefix(path, "/f/") && len(path) > len("/f/") {
+		return "/f/…"
+	}
+	return path
 }

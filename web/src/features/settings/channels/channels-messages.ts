@@ -23,6 +23,8 @@ export const channelsMessages = {
   aiAutoNoArticle: 'Auto (no article ready)',
   aiAutoSenderOff: 'Auto (sender check off)',
   aiAutoNoArticleWhy: 'Auto unlocks once an article is ready.',
+  aiAutoNoFeedback: 'Auto (no feedback link)',
+  aiAutoNoFeedbackWhy: 'Auto needs this server’s public address: ask whoever runs it.',
   aiAutoNeedsCheck: 'Auto (needs a check)',
   aiAutoNeedsCheckWhy: 'Auto unlocks after a check on past conversations.',
   aiSeeReadiness: 'See readiness',

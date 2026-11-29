@@ -38,3 +38,6 @@
   .message-auto-check .link-button, .message-auto-next .link-button, .message-auto a { display: inline-flex; align-items: center; min-height: var(--touch); }
   .message-auto-check-acts { flex: 1 1 100%; }
 }
+/* The lines a reply AI sent leaves (Pending, the customer's answer, the quiet resolve): they wrap, the time ends them. */
+.status-event.auto-answer-event { flex-wrap: wrap; }
+.status-event.auto-answer-event > span { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }

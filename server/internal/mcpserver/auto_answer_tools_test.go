@@ -95,3 +95,30 @@ func TestAutoSendToolsStopAndCheck(t *testing.T) {
 		t.Fatalf("checks after B's call = %d %v", checks, err)
 	}
 }
+
+// An AI agent lists what customers answered under replies AI sent, by subject and article title, in one
+// call, from its own workspace only.
+func TestAutoAnswerFeedbackToolListsByName(t *testing.T) {
+	e := newEnv(t)
+	a := e.newWorkspace("Feedback Desk", "admin@feedback-a.example.com")
+	b := e.newWorkspace("Other Feedback Desk", "admin@feedback-b.example.com")
+	contact := e.created("/api/v1/contacts", map[string]any{"name": "Ada", "email": "ada@feedback.example"}, a.admin)
+	conversation := e.created("/api/v1/conversations", map[string]any{"contact_id": contact, "subject": "Printer jam"}, a.admin)
+	if _, err := e.pool.Exec(context.Background(), `WITH d AS (INSERT INTO ai_drafts(workspace_id,conversation_id,status,automatic,text,ready_at,reply_needed,auto_send_candidate,would_auto_send,auto_send_at,
+			outcome,decided_at,auto_check_wanted) VALUES($1,$2,'ready',true,'Open tray two.',now()-interval '10 minutes',true,true,true,now()-interval '5 minutes','auto_sent',now()-interval '5 minutes',true)
+		RETURNING id)
+		INSERT INTO ai_auto_answer_feedback(workspace_id,draft_id,token_hash,expires_at,verdict,voted_at) SELECT $1,id,sha256(random()::text::bytea),now()+interval '7 days','didnt',now() FROM d`,
+		a.id, conversation); err != nil {
+		t.Fatal(err)
+	}
+	session := e.connect(a.read, "")
+	out := e.ok(session, "colliedesk_ai_auto_answer_feedback_list", map[string]any{"verdict": "didnt"})
+	e.requireMatchesOutputSchema(session, "colliedesk_ai_auto_answer_feedback_list", out)
+	items := out["items"].([]any)
+	if len(items) != 1 || items[0].(map[string]any)["subject"] != "Printer jam" || items[0].(map[string]any)["contact_name"] != "Ada" {
+		t.Fatalf("items = %v", items)
+	}
+	if other := e.ok(e.connect(b.read, ""), "colliedesk_ai_auto_answer_feedback_list", map[string]any{})["items"].([]any); len(other) != 0 {
+		t.Fatalf("B lists A's answers: %v", other)
+	}
+}

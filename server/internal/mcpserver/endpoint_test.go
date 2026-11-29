@@ -15,6 +15,7 @@ import (
 var toolNames = []string{
 	"colliedesk_agents_list",
 	"colliedesk_ai_auto_answer_check_set",
+	"colliedesk_ai_auto_answer_feedback_list",
 	"colliedesk_ai_auto_answer_readiness_get",
 	"colliedesk_ai_automatic_limits_set",
 	"colliedesk_ai_backtest_cancel",
@@ -573,6 +574,7 @@ var wantAnnotations = map[string]struct {
 	"colliedesk_ai_auto_answer_readiness_get":        {readOnly: true},
 	"colliedesk_ai_draft_auto_send_stop":             {idempotent: true},
 	"colliedesk_ai_auto_answer_check_set":            {idempotent: true},
+	"colliedesk_ai_auto_answer_feedback_list":        {readOnly: true},
 	"colliedesk_ai_automatic_limits_set":             {idempotent: true},
 	"colliedesk_ai_chat_usage_get":                   {readOnly: true},
 	"colliedesk_ai_chat_sessions_list":               {readOnly: true},

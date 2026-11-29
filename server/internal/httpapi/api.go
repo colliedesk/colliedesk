@@ -10,6 +10,7 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/channels/pipeline"
 	"github.com/colliedesk/colliedesk/server/internal/channels/registry"
 	"github.com/colliedesk/colliedesk/server/internal/channels/zalo"
+	"github.com/colliedesk/colliedesk/server/internal/netguard"
 	"io"
 	"log/slog"
 	"net"
@@ -437,6 +438,7 @@ func New(pool *pgxpool.Pool, config Config) *Server {
 	aiConfig.PlanLimits = limits
 	// Drafts reach auto only where something proves who sent an email (#281 Q3).
 	aiConfig.ChecksSenders = config.Email.TrustedAuthServID != ""
+	aiConfig.FeedbackLinks = netguard.LinkableOrigin(config.Origin, aiConfig.AllowPrivateBaseURLs)
 	if config.SwitchedOff[serverconfig.FeatureAIServer] {
 		if aiConfig.Server != nil {
 			aiConfig.ServerOffLabel = aiConfig.Server.Label
@@ -956,6 +958,10 @@ func Routes() []Route {
 		{http.MethodPost, "/api/v1/conversations/{id}/ai-drafts/{draftId}/auto-send/stop", auth.PermissionSession},
 		{http.MethodPut, "/api/v1/conversations/{id}/ai-drafts/{draftId}/check", auth.PermissionSession},
 		{http.MethodDelete, "/api/v1/conversations/{id}/ai-drafts/{draftId}/check", auth.PermissionSession},
+		// The customer's one-tap answer under a reply AI sent (#281), and the team's list of them.
+		{http.MethodGet, feedbackPagePath, auth.PermissionPublic},
+		{http.MethodPost, feedbackPagePath, auth.PermissionPublic},
+		{http.MethodGet, "/api/v1/ai/auto-answer/feedback", auth.PermissionSession},
 	}
 }
 

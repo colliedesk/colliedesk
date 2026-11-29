@@ -109,15 +109,16 @@ const PublicSourcesSQL = `NOT EXISTS (SELECT 1 FROM jsonb_array_elements(d.sourc
 		WHERE t.workspace_id=d.workspace_id AND t.article_id::text=s->>'id' AND t.locale=s->>'locale')))`
 
 // LabelSQL is the label of the candidate draft d. A reply AI sent is labelled only by a person's check of
-// it (ai_auto_answer_checks), never by itself (#232). Otherwise: right when a person sent it nearly
+// it (ai_auto_answer_checks), or wrong when the customer said it did not help, never by itself (#232). Otherwise: right when a person sent it nearly
 // unchanged; wrong
 // when it was sent edited, when any other reply went out between its ready_at and its end (an agent
 // wrote their own words, whatever happened to the draft afterwards), or when a person pressed Discard;
 // NULL otherwise: silence, a discard by resolving or closing, a newer draft (superseded) or expiry say
 // nothing about whether it was right.
 const LabelSQL = `CASE
-	WHEN d.outcome='auto_sent' THEN (SELECT k.verdict FROM ai_auto_answer_checks k
-		WHERE k.workspace_id=d.workspace_id AND k.draft_id=d.id)
+	WHEN d.outcome='auto_sent' THEN CASE WHEN EXISTS (SELECT 1 FROM ai_auto_answer_feedback f
+		WHERE f.workspace_id=d.workspace_id AND f.draft_id=d.id AND f.verdict='didnt') THEN 'wrong'
+		ELSE (SELECT k.verdict FROM ai_auto_answer_checks k WHERE k.workspace_id=d.workspace_id AND k.draft_id=d.id) END
 	WHEN d.outcome='sent_unchanged' THEN 'right'
 	WHEN d.outcome='sent_edited' THEN 'wrong'
 	WHEN EXISTS (SELECT 1 FROM messages m WHERE m.workspace_id=d.workspace_id
@@ -166,6 +167,10 @@ func articleResets() []string {
 		`SELECT s.kb_article_id,k.checked_at,'` + ResetCheckWrong + `' FROM ai_auto_answer_checks k
 		JOIN ai_draft_sources s ON s.workspace_id=k.workspace_id AND s.draft_id=k.draft_id
 		WHERE k.workspace_id=$1 AND k.verdict='wrong' AND s.kb_article_id IN (SELECT article_id FROM wanted)`,
+		// A customer's "It didn't" under a reply AI sent that cites the article.
+		`SELECT s.kb_article_id,f.voted_at,'` + ResetDidnt + `' FROM ai_auto_answer_feedback f
+		JOIN ai_draft_sources s ON s.workspace_id=f.workspace_id AND s.draft_id=f.draft_id
+		WHERE f.workspace_id=$1 AND f.verdict='didnt' AND s.kb_article_id IN (SELECT article_id FROM wanted)`,
 	}
 }
 

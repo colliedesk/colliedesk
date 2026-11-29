@@ -34,7 +34,8 @@ func Handler(api http.Handler, signIn ConsoleSignIn) http.Handler {
 func appHandler(api, console http.Handler, served fs.FS) http.Handler {
 	files := http.FileServer(http.FS(served))
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
-		if strings.HasPrefix(request.URL.Path, "/api/") || oauthPath(request.URL.Path) {
+		// /f/<token> is the customer's page under a reply AI sent by itself, which the server renders (#281).
+		if strings.HasPrefix(request.URL.Path, "/api/") || strings.HasPrefix(request.URL.Path, "/f/") || oauthPath(request.URL.Path) {
 			api.ServeHTTP(response, request)
 			return
 		}

@@ -439,6 +439,11 @@ var routeAccess = map[string]TokenAccess{
 	"POST /api/v1/conversations/{id}/ai-drafts/{draftId}/auto-send/stop": need(auth.PermMessagesSend),
 	"PUT /api/v1/conversations/{id}/ai-drafts/{draftId}/check":           need(auth.PermMessagesSend),
 	"DELETE /api/v1/conversations/{id}/ai-drafts/{draftId}/check":        need(auth.PermMessagesSend),
+	// What customers answered under replies AI sent is part of their conversations.
+	"GET /api/v1/ai/auto-answer/feedback": need(auth.PermMessagesRead),
+	// The customer's own page under a reply AI sent: an end customer has no account, and the link is theirs.
+	"GET " + feedbackPagePath:  notForPeople,
+	"POST " + feedbackPagePath: notForPeople,
 	// A chat's transcript is an end user's messages, read like a conversation's; deleting one is for good.
 	"GET /api/v1/ai/chat/sessions":         need(auth.PermMessagesRead),
 	"GET /api/v1/ai/chat/sessions/{id}":    need(auth.PermMessagesRead),

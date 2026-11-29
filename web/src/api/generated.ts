@@ -1508,7 +1508,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** @description Sets what one AI feature does by itself on a scope of the channel (`level`: off, suggest, auto, or null to follow the channel and the workspace). Drafts reach auto only on an email channel (422 `ai_level_not_allowed` otherwise), with `confirm_auto_send: true` (400 `confirm_needed` otherwise) and where the server can check senders (409 `sender_check_missing`: the operator sets email.trusted_authserv_id, or the workspace connects a Gmail inbox), once the workspace passed its check (409 `workspace_not_ready`: with imported history, a replay of it with none wrong) and while at least one article has earned its gate (409 `gate_closed` otherwise, GET /api/v1/ai/draft/readiness). AI then emails customers by itself the replies every cited article earned, after a 5-minute hold anyone can stop; lowering it stops the replies on hold. intake exists only on a chat type's intake scopes (422 `intake_not_supported` with `available_slots` otherwise) and takes `options`. A level decides only the AI's own work; people can ask by hand while the workspace has the feature on. Any change needs `ai_settings:update`, raising a level as well as lowering it. Every change is in the AI history and in the channel's. */
+        /** @description Sets what one AI feature does by itself on a scope of the channel (`level`: off, suggest, auto, or null to follow the channel and the workspace). Drafts reach auto only on an email channel (422 `ai_level_not_allowed` otherwise), with `confirm_auto_send: true` (400 `confirm_needed` otherwise) and where the server can check senders (409 `sender_check_missing`: the operator sets email.trusted_authserv_id, or the workspace connects a Gmail inbox), once the workspace passed its check (409 `workspace_not_ready`: with imported history, a replay of it with none wrong; 409 `feedback_link` on a server without a public address) and while at least one article has earned its gate (409 `gate_closed` otherwise, GET /api/v1/ai/draft/readiness). AI then emails customers by itself the replies every cited article earned, after a 5-minute hold anyone can stop; lowering it stops the replies on hold. intake exists only on a chat type's intake scopes (422 `intake_not_supported` with `available_slots` otherwise) and takes `options`. A level decides only the AI's own work; people can ask by hand while the workspace has the feature on. Any change needs `ai_settings:update`, raising a level as well as lowering it. Every change is in the AI history and in the channel's. */
         put: operations["setChannelAI"];
         post?: never;
         delete?: never;
@@ -3035,7 +3035,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** @description Sets one feature: where it runs (`server`, `provider` with `provider_id`, or `none`), the model (the provider's first when left out), effort, on or off, and what it does by itself where no channel sets a level (`default_level`). Turning a feature on, or moving it to another provider while it is on, records the person's consent: that feature's ticket data goes to that provider from now on, and what channels let it do by itself goes down a level (auto to suggest; a draft written by itself to one asked for; drafts at auto or suggest go off, so AI never sends through a provider nobody chose for it). Drafts at `auto` send by themselves the replies every cited article earned (docs/user/ai.md "AI sends by itself"): raising them needs `confirm_auto_send: true`, else 400 `confirm_needed`, a server that can check senders, else 409 `sender_check_missing` (set email.trusted_authserv_id or connect a Gmail inbox), a workspace that passed its check, else 409 `workspace_not_ready`, and an article that earned its gate, else 409 `gate_closed` (GET /api/v1/ai/draft/readiness). It needs `ai_settings:update`. */
+        /** @description Sets one feature: where it runs (`server`, `provider` with `provider_id`, or `none`), the model (the provider's first when left out), effort, on or off, and what it does by itself where no channel sets a level (`default_level`). Turning a feature on, or moving it to another provider while it is on, records the person's consent: that feature's ticket data goes to that provider from now on, and what channels let it do by itself goes down a level (auto to suggest; a draft written by itself to one asked for; drafts at auto or suggest go off, so AI never sends through a provider nobody chose for it). Drafts at `auto` send by themselves the replies every cited article earned (docs/user/ai.md "AI sends by itself"): raising them needs `confirm_auto_send: true`, else 400 `confirm_needed`, a server that can check senders, else 409 `sender_check_missing` (set email.trusted_authserv_id or connect a Gmail inbox), a workspace that passed its check, else 409 `workspace_not_ready`, and an article that earned its gate, else 409 `gate_closed` (GET /api/v1/ai/draft/readiness). A server without a public address (APP_ORIGIN) refuses it with 409 `feedback_link`. It needs `ai_settings:update`. */
         put: operations["setAISlot"];
         post?: never;
         delete?: never;
@@ -3645,6 +3645,43 @@ export interface paths {
         post?: never;
         /** @description Takes a check back, and with it its label; set it again with PUT. Removing one that is not there changes nothing. */
         delete: operations["removeAIDraftCheck"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/auto-answer/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description What customers answered under replies AI sent by itself, newest first, with the conversation's subject, the customer's name and the articles the reply cited, by title. didnt: the customer asked for a person; the conversation went back to open, unassigned, and the reply counts as wrong. helped: a confirmed resolution (never a check of the reply). The link's token is never shown. */
+        get: operations["listAutoAnswerFeedback"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/f/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        /** @description The customer's page behind the two links under a reply AI sent by itself: an HTML page on the server's own address, in the primary help center's language and look. Opening it records nothing (a link checker opens links too); v (helped or didnt) only puts that button first. An unknown, expired (7 days after the reply) or rotated link answers 404 with one page that names no workspace. */
+        get: operations["getAutoAnswerFeedback"];
+        put?: never;
+        /** @description Records the customer's answer (form field v): helped confirms the resolution; didnt hands the conversation back to a person (open, unassigned) and counts the reply as wrong, which closes the gate of the articles it cited. helped can change to didnt within 7 days; didnt is final. Answers 303 to the same page with done=1. */
+        post: operations["postAutoAnswerFeedback"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -7640,6 +7677,16 @@ export interface components {
                 };
                 /** @description Replies AI sent by itself, on the team's page only (a share link leaves it out). Counted as shadow is, by the day each automatic draft was written in the workspace's timezone. The shadow numbers leave these replies out. */
                 auto_answer?: {
+                    /** @description Replies AI sent that resolved the question (metric ai_auto_confirmed): the customer said it helped, or stayed quiet 7 days with no reply of the team. Never one the customer said did not help. */
+                    confirmed: number;
+                    helped: number;
+                    silent: number;
+                    /** @description The customer asked for a person (metric ai_auto_didnt). Wrong for the gate, never a check. */
+                    didnt: number;
+                    /** @description confirmed of questions, 0 to 1: the share of questions AI resolved by itself; null without a question. */
+                    coverage: number | null;
+                    /** @description AI spend on the drafts AI sent, per confirmed resolution, in micro-dollars; null without one. Nothing is charged per resolution yet (#262). */
+                    cost_per_resolution_micro_usd: number | null;
                     /** Format: date-time */
                     from: string;
                     /** Format: date-time */
@@ -7664,6 +7711,7 @@ export interface components {
                         date: string;
                         questions: number;
                         sent: number;
+                        confirmed: number;
                         checked_right: number;
                         checked_wrong: number;
                     }[];
@@ -8241,8 +8289,57 @@ export interface components {
              */
             reason?: "stopped" | "used_or_discarded";
         };
+        AutoAnswerFeedbackItem: {
+            /** Format: uuid */
+            conversation_id: string;
+            subject: string;
+            contact_name: string;
+            /** Format: uuid */
+            draft_id: string;
+            /** @enum {string} */
+            verdict: "helped" | "didnt";
+            /**
+             * @description helped when the customer first said it helped, then that it did not.
+             * @enum {string|null}
+             */
+            changed_from: "helped" | null;
+            /** Format: date-time */
+            voted_at: string;
+            /** Format: date-time */
+            sent_at: string;
+            articles: {
+                /** Format: uuid */
+                id: string;
+                number: number;
+                title: string;
+            }[];
+        };
         /** @description On a reply AI sent by itself. */
         MessageAutoAnswer: {
+            /**
+             * @description The customer's answer under the reply: helped (a confirmed resolution) or didnt (the conversation went back to a person, open and unassigned, and the reply counts as wrong); null until they pressed one.
+             * @enum {string|null}
+             */
+            feedback: "helped" | "didnt" | null;
+            /** Format: date-time */
+            feedback_at: string | null;
+            /**
+             * @description helped when the customer first said it helped, then that it did not.
+             * @enum {string|null}
+             */
+            feedback_changed_from: "helped" | null;
+            /** @description didnt took the conversation from the person it was assigned to. */
+            feedback_unassigned: boolean;
+            /**
+             * @description How AI's answer was confirmed: the customer said it helped, or 7 quiet days after it resolved the conversation (silent); null while it is not.
+             * @enum {string|null}
+             */
+            resolution: "helped" | "silent" | null;
+            /**
+             * Format: date-time
+             * @description When the resolution was confirmed; for silent, when the conversation was set to resolved.
+             */
+            resolved_at: string | null;
             /** Format: uuid */
             draft_id: string;
             /**
@@ -8338,10 +8435,10 @@ export interface components {
                 /** @description Drafts are at auto on an email channel (its own level or the workspace's): AI sends the replies its articles earned. */
                 level_anywhere: boolean;
                 /**
-                 * @description Why drafts cannot be raised to auto now, the first an admin fixes: sender_check (the server cannot verify senders), workspace_not_ready (the workspace has not passed its check: see workspace), gate_closed (no article earned it yet). Null when they can.
+                 * @description Why drafts cannot be raised to auto now, the first an admin fixes: sender_check (the server cannot verify senders), feedback_link (the server has no public address for the customer's "It didn't" link: APP_ORIGIN unset, localhost or private), workspace_not_ready (the workspace has not passed its check: see workspace), gate_closed (no article earned it yet). Null when they can.
                  * @enum {string|null}
                  */
-                locked_reason: "sender_check" | "workspace_not_ready" | "gate_closed" | null;
+                locked_reason: "sender_check" | "feedback_link" | "workspace_not_ready" | "gate_closed" | null;
                 /** @description Replies AI sent by itself today in the workspace's timezone. */
                 sent_today: number;
                 /** @description Replies AI sent that a person is asked to check and nobody checked yet (GET /api/v1/conversations?ai_to_check=true&status=). */
@@ -11142,10 +11239,10 @@ export interface components {
             /** Format: date-time */
             at: string;
             /**
-             * @description agent: a team member; token: an AI agent's token (a request of it a person approved included); customer: the customer writing again; command: the customer's reopen command; auto_close: the channel closing it by itself (auto_close_hours); import: an import; auto_answer: AI sent its answer by itself (to pending).
+             * @description agent: a team member; token: an AI agent's token (a request of it a person approved included); customer: the customer writing again; command: the customer's reopen command; auto_close: the channel closing it by itself (auto_close_hours); import: an import; auto_answer: AI sent its answer by itself (to pending); auto_answer_silent: 7 quiet days after AI's answer (to resolved); customer_feedback: the customer said AI's answer did not help (to open).
              * @enum {string}
              */
-            by: "agent" | "token" | "customer" | "command" | "auto_close" | "import" | "auto_answer";
+            by: "agent" | "token" | "customer" | "command" | "auto_close" | "import" | "auto_answer" | "auto_answer_silent" | "customer_feedback";
             /** @description The team member's name, or the token's label; for a token's request approved by a person other than its owner, "<label> · approved by <name>". Missing for the others. */
             name?: string;
         };
@@ -21224,6 +21321,114 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    listAutoAnswerFeedback: {
+        parameters: {
+            query?: {
+                verdict?: "helped" | "didnt";
+                /** @description At most this many, 50 when left out. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The answers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["AutoAnswerFeedbackItem"][];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getAutoAnswerFeedback: {
+        parameters: {
+            query?: {
+                v?: "helped" | "didnt";
+                done?: string;
+            };
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+            /** @description The link no longer works */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+        };
+    };
+    postAutoAnswerFeedback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    /** @enum {string} */
+                    v: "helped" | "didnt";
+                };
+            };
+        };
+        responses: {
+            /** @description Recorded; see the page */
+            303: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description v is neither helped nor didnt */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description The link no longer works */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
         };
     };
     restoreAIDraft: {

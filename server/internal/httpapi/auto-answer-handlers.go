@@ -1,11 +1,15 @@
 package httpapi
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/colliedesk/colliedesk/server/internal/netguard"
+)
 
 // getAutoAnswerReadiness answers GET /api/v1/ai/draft/readiness: which knowledge base articles AI would
 // answer by itself (shadow auto-answer, #281), from people's labels across the workspace.
 func (a *API) getAutoAnswerReadiness(response http.ResponseWriter, request *http.Request) {
-	readiness, err := a.store.AutoAnswerReadinessOf(request.Context(), principal(request).Workspace.ID, a.now(), a.config.Email.TrustedAuthServID != "")
+	readiness, err := a.store.AutoAnswerReadinessOf(request.Context(), principal(request).Workspace.ID, a.now(), a.config.Email.TrustedAuthServID != "", netguard.LinkableOrigin(a.config.Origin, a.config.AI.AllowPrivateBaseURLs))
 	if err != nil {
 		writeStoreError(response, err)
 		return

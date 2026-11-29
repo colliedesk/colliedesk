@@ -229,4 +229,12 @@ const (
 	// itself ended (#281). Only workspace and draft ids leave the transaction; each draft is then checked
 	// again, sent or stopped in its own workspace.
 	PrivilegeAutoSendClaim Privilege = "auto-send-claim"
+	// PrivilegeAutoAnswerFeedback resolves the workspace and draft of a customer's feedback link (/f/<token>)
+	// from the hash of its token. Only the two ids leave the transaction; the page is read and the answer
+	// recorded in that workspace.
+	PrivilegeAutoAnswerFeedback Privilege = "auto-answer-feedback"
+	// PrivilegeAutoAnswerQuietClaim lists the replies AI sent of every workspace whose conversation stayed
+	// quiet for 7 days. Only workspace, draft and conversation ids leave the transaction; each is checked
+	// again and resolved in its own workspace.
+	PrivilegeAutoAnswerQuietClaim Privilege = "auto-answer-quiet-claim"
 )

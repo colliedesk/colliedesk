@@ -26,7 +26,7 @@ async function articleModel() {
   return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, close: () => server.close() };
 }
 
-test('auto-answer: an admin lets AI send; a held reply is stopped and sent by a person; the next one AI sends by email, and a person checks it right from the list to check', { tag: '@journey' }, async ({ page }) => {
+test('auto-answer: an admin lets AI send; a held reply is stopped and sent by a person; the next one AI sends by email, and a person checks it right from the list to check; the customer says it did not help and the conversation goes back to a person', { tag: '@journey' }, async ({ page }) => {
   // Two drafts wait for an AI worker tick each, the held reply for the send worker, the mail for Mailpit.
   test.setTimeout(150_000);
   await page.clock.install();
@@ -116,6 +116,21 @@ test('auto-answer: an admin lets AI send; a held reply is stopped and sent by a 
     await reply.getByRole('group', { name: 'Check AI’s answer' }).getByRole('button', { name: 'Right' }).click();
     await expect(reply.getByText(/^Checked right by /)).toBeVisible();
     expect(sql(`SELECT status FROM conversations WHERE id='${second}'`)).toBe('pending');
+
+    // The email says AI wrote it and asks; the customer follows "No, I need a person". The link only opens a page:
+    // the answer counts once they press its button.
+    expect(delivered.text).toContain('This reply was written by AI');
+    const didnt = delivered.text.match(/https?:\/\/\S+\/f\/\S+\?v=didnt/)?.[0];
+    expect(didnt, delivered.text).toBeTruthy();
+    const customerPage = await page.context().newPage();
+    await customerPage.goto(didnt!);
+    expect(sql(`SELECT status FROM conversations WHERE id='${second}'`)).toBe('pending');
+    await customerPage.getByRole('button', { name: 'No, I need a person' }).click();
+    await expect(customerPage.getByRole('heading', { name: 'A person will reply' })).toBeVisible();
+    await customerPage.close();
+    await expect.poll(() => sql(`SELECT status FROM conversations WHERE id='${second}'`)).toBe('open');
+    await page.goto(`${baseURL}/conversations/${second}`);
+    await expect(page.getByText(/^Reopened: the customer said AI’s answer did not help/)).toBeVisible();
 
     // A phone: nothing scrolls sideways.
     await page.setViewportSize({ width: 390, height: 844 });

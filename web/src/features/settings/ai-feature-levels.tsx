@@ -123,7 +123,7 @@ export function AutoDraft({ slot, settings, isAdmin, locked, hasProvider, autoSe
   const pausedHalf = on && !pausedDay && limits.drafts_reserved_until !== null;
   // Auto locks alone when the server cannot check senders or no article is ready; the admin's choice stays once made.
   const lock = sends ? undefined : autoLock(autoSend);
-  const lockText = lock === 'sender_check' ? m.autoLockedSender : lock === 'workspace_not_ready' ? m.autoLockedWorkspace : lock === 'gate_closed' ? m.autoLockedGate
+  const lockText = lock === 'sender_check' ? m.autoLockedSender : lock === 'feedback_link' ? m.autoLockedFeedback : lock === 'workspace_not_ready' ? m.autoLockedWorkspace : lock === 'gate_closed' ? m.autoLockedGate
     : lock === 'unknown' ? m.autoLockedUnknown : undefined;
   const nothingReady = sends && autoSend?.readiness !== undefined && readyArticles(autoSend.readiness).length === 0;
   const today = autoSend?.readiness?.auto_send;
@@ -155,7 +155,7 @@ export function AutoDraft({ slot, settings, isAdmin, locked, hasProvider, autoSe
         {locked && !why && <span className="sr-only" id="ai-auto-draft-why">{m.autoAdminsOnly}</span>}
         <div id="ai-auto-draft"><Choice legend={m.levelLegend(featureName.draft)} hideLegend items={items} value={level} disabled={locked || !slot.enabled}
           describedBy={why || locked ? 'ai-auto-draft-why' : 'ai-auto-draft-what'} onChange={change} /></div>
-        {lockText && !locked && !why && <LockedReason label={m.autoLocked} text={lockText} link={lock === 'sender_check' ? m.autoLearnMore : undefined} />}
+        {lockText && !locked && !why && <LockedReason label={m.autoLocked} text={lockText} link={lock === 'sender_check' ? m.autoLearnMore : lock === 'feedback_link' ? m.autoFeedbackLearnMore : undefined} />}
       </div>
     </div>
   );

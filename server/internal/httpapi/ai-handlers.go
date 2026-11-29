@@ -244,6 +244,10 @@ func writeAIError(response http.ResponseWriter, err error) {
 	case errors.Is(err, ai.ErrNoSenderCheck):
 		writeError(response, http.StatusConflict, "sender_check_missing",
 			"AI sends only to senders this server can verify, and it can verify none: the server operator sets email.trusted_authserv_id, or connect a Gmail inbox. Nothing changed.")
+	case errors.Is(err, ai.ErrNoFeedbackLink):
+		writeError(response, http.StatusConflict, "feedback_link",
+			"Every reply AI sends links to a page where the customer says it did not help, and this server has no public address for it: "+
+				"the operator sets the app's URL (APP_ORIGIN) to an address customers can open, not localhost or a private one. Nothing changed.")
 	case errors.Is(err, ai.ErrWorkspaceNotReady):
 		writeError(response, http.StatusConflict, "workspace_not_ready",
 			"This workspace has imported history, so AI sends by itself only once a replay of 300 past conversations drafts them with none wrong. "+

@@ -74,6 +74,8 @@ type Worker struct {
 // AutoSender sends a reply AI is due to send, or records why not (store.Store.SendAutoAnswer).
 type AutoSender interface {
 	SendAutoAnswer(ctx context.Context, workspaceID, draftID string, now time.Time) (*domain.Message, string, error)
+	// ResolveQuietAutoAnswers resolves the conversations a reply AI sent left pending and quiet for 7 days.
+	ResolveQuietAutoAnswers(ctx context.Context, now time.Time) (int, error)
 }
 
 // SendWith lets the worker send the replies whose hold ended (#281, docs/internals/ai.md "Sends by itself").
@@ -97,6 +99,9 @@ func (w *Worker) sendDue(ctx context.Context) error {
 		if _, _, err := w.sender.SendAutoAnswer(ctx, item.WorkspaceID, item.DraftID, now); err != nil {
 			slog.Error("AI could not send a reply by itself", "draft", item.DraftID, "error", err)
 		}
+	}
+	if _, err := w.sender.ResolveQuietAutoAnswers(ctx, now); err != nil {
+		slog.Error("AI could not resolve the conversations its replies answered", "error", err)
 	}
 	return nil
 }

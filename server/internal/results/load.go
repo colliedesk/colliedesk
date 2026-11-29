@@ -128,7 +128,11 @@ func loadShadow(ctx context.Context, tx pgx.Tx, workspaceID string, m time.Time,
 	}
 	rows, err := tx.Query(ctx, `SELECT d.conversation_id::text,d.ready_at,d.would_auto_send,COALESCE(`+autoanswer.LabelSQL+`,''),
 			d.outcome='auto_sent',COALESCE(d.auto_check_wanted,false),
-			COALESCE((SELECT k.verdict FROM ai_auto_answer_checks k WHERE k.workspace_id=d.workspace_id AND k.draft_id=d.id),'')
+			COALESCE((SELECT k.verdict FROM ai_auto_answer_checks k WHERE k.workspace_id=d.workspace_id AND k.draft_id=d.id),''),
+			COALESCE((SELECT r.kind FROM ai_auto_answer_resolutions r WHERE r.workspace_id=d.workspace_id AND r.draft_id=d.id),''),
+			EXISTS (SELECT 1 FROM ai_auto_answer_feedback f WHERE f.workspace_id=d.workspace_id AND f.draft_id=d.id AND f.verdict='didnt'),
+			CASE WHEN d.outcome='auto_sent' THEN COALESCE((SELECT sum(u.cost_micro_usd) FROM ai_usage u
+				WHERE u.workspace_id=d.workspace_id AND u.task_id=d.task_id),0) ELSE 0 END
 		FROM ai_drafts d
 		WHERE d.workspace_id=$1 AND d.automatic AND d.source='ai' AND d.status='ready' AND d.would_auto_send IS NOT NULL
 			AND d.outcome IS NOT NULL AND d.reply_needed AND d.auto_send_excluded IS DISTINCT FROM 'not_email'
@@ -139,7 +143,7 @@ func loadShadow(ctx context.Context, tx pgx.Tx, workspaceID string, m time.Time,
 	defer rows.Close()
 	for rows.Next() {
 		var d ShadowDraft
-		if err := rows.Scan(&d.ConversationID, &d.ReadyAt, &d.WouldSend, &d.Label, &d.AutoSent, &d.CheckWanted, &d.Check); err != nil {
+		if err := rows.Scan(&d.ConversationID, &d.ReadyAt, &d.WouldSend, &d.Label, &d.AutoSent, &d.CheckWanted, &d.Check, &d.Resolution, &d.Didnt, &d.CostMicroUSD); err != nil {
 			return fmt.Errorf("read shadow auto-answer: %w", err)
 		}
 		d.ReadyAt = d.ReadyAt.UTC()

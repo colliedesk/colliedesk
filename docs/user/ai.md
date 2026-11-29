@@ -251,6 +251,20 @@ for a few seconds; replies on hold then stay drafts.
   conversation, citing only ready public articles; the email says AI wrote it and carries
   `Auto-Submitted: auto-replied`. AI sends the draft it already wrote: no extra AI cost. Its reply does
   not count in your team's first response time. The conversation then waits as **Pending**.
+- **The customer's answer.** Under the reply the email asks "Did it answer your question?" with two
+  links, in the help center's main language (English without one): **Yes, it helped** and **No, I need a
+  person**. A link opens a page with a button to press, so a mail scanner that follows links changes
+  nothing; it works for 7 days. **No** reopens the conversation for your team, takes it off the person it
+  was assigned to, and starts the count of 10 again for the articles the reply cited; it is never a
+  resolution. Every reply AI sends also says that replying to the email reaches a person, with or
+  without the links. **Yes** is a
+  confirmed resolution, and the customer can still change it to **No** within the 7 days. It is not a
+  right label: only your check is. The timeline shows each answer at its time.
+- **Seven quiet days.** When the customer writes nothing and your team does not reply for 7 days after
+  AI's answer, the conversation is resolved, said on the timeline, and counts as a confirmed resolution.
+  **Reopen** takes it back.
+- **Cost.** Reports show the AI cost per confirmed resolution. Nothing is charged per resolution yet: it
+  will be $0.75 once billing ships (#262).
 - **Checks.** The timeline shows **Sent by AI** and asks "To check: was this answer right?" with
   **Right** and **Wrong** (**Undo** takes a check back). Every reply is checked until the workspace has
   300 AI replies checked and each article 10 AI replies with none said wrong since its count started,

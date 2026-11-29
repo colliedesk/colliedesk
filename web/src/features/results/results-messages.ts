@@ -92,7 +92,7 @@ export const resultsMessages = {
     // Auto-answer live: replies AI sent by itself and how people checked them (the team's page only).
     auto: {
       heading: 'AI answers by itself',
-      how: 'Sent by AI: replies AI sent on its own. Checked right: of AI replies a person checked. AI replies are not counted in your team’s first response time.',
+      how: 'Sent by AI: replies AI sent on its own. Checked right: of AI replies a person checked. Resolved: the customer said it helped, or wrote nothing for 7 days and your team did not reply. AI replies are not counted in your team’s first response time.',
       sent: 'Sent by AI',
       checked: 'Checked right',
       right: (n: number) => `${n} right`,
@@ -100,6 +100,13 @@ export const resultsMessages = {
       toCheck: (n: number) => `${n} to check`,
       nothing: 'AI sent nothing in this period',
       checks: 'checks',
+      resolved: 'Resolved by AI',
+      ofQuestions: (confirmed: number, questions: number) => `${confirmed} of ${questions} ${questions === 1 ? 'question' : 'questions'}`,
+      didnt: (n: number) => `${n} said it didn’t help`,
+      helpedQuiet: (helped: number, quiet: number) => `${helped} helped · ${quiet} quiet for 7 days`,
+      cost: 'Cost per resolution',
+      dollars: (micro: number) => `$${(micro / 1e6).toFixed(2)}`,
+      noCharge: 'No charge yet',
     },
     // Auto-answer in shadow: what AI would have sent by itself (the team's page only, never a share link).
     shadow: {
@@ -159,7 +166,7 @@ export const resultsMessages = {
     ai_sent_unchanged: 'AI drafts sent nearly unchanged', ai_sent_edited: 'AI drafts sent after edits', ai_discarded: 'AI drafts discarded',
     ai_shadow_precision: 'AI would have sent: labelled', ai_shadow_right: 'AI would have sent: sent unchanged', ai_shadow_wrong: 'AI would have sent: edited or not used',
     ai_auto_sent: 'Replies AI sent by itself', ai_auto_checked_right: 'AI replies checked right', ai_auto_checked_wrong: 'AI replies checked wrong',
-    ai_auto_to_check: 'AI replies to check',
+    ai_auto_to_check: 'AI replies to check', ai_auto_confirmed: 'Questions AI resolved by itself', ai_auto_didnt: 'AI replies the customer said did not help',
     ai_shadow_unlabelled: 'AI would have sent: no label', ai_shadow_would_send: 'AI would have sent by itself', ai_shadow_eligible: 'Automatic drafts for emails that needed a reply',
   } as Record<string, string>,
   admin: {

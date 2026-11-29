@@ -151,8 +151,10 @@ export function TimelinePanel({ conversation, channelLabel, helpCenterLabel, ite
     const sent = shadow.sent.get(item.id);
     return sent ? <>{note}<AutoAnswerSlot render={(marks) => <marks.ShadowMark draft={sent} />} /></> : note;
   };
-  const discards = (index: number) => shadow.discards.get(index)?.map((draft) =>
-    <AutoAnswerSlot key={draft.id} render={(marks) => <marks.ShadowDiscardEvent draft={draft} timezone={timezone} />} />);
+  const autoEvents = useMemo(() => autoAnswerPlaces(items), [items]);
+  const discards = (index: number) => <>{shadow.discards.get(index)?.map((draft) =>
+    <AutoAnswerSlot key={draft.id} render={(marks) => <marks.ShadowDiscardEvent draft={draft} timezone={timezone} />} />)}
+    {autoEvents.get(index)?.map((line) => <AutoAnswerSlot key={`${line.message.id}:${line.kind}`} render={(marks) => <marks.AutoAnswerEvent line={line} timezone={timezone} />} />)}</>;
   const [opened, setOpened] = useState<string | null>(null);
   const openMedia = useCallback((attachmentId: string) => { mediaViewerPart.preload(); setOpened(attachmentId); }, []);
   const closeMedia = useCallback(() => setOpened(null), []);
@@ -226,13 +228,13 @@ export function TimelinePanel({ conversation, channelLabel, helpCenterLabel, ite
 // their Reopen command, the channel closing it by itself, an import. Only the last one is known.
 function StatusEvent({ conversation, timezone, canManageChannels }: { conversation: Conversation; timezone: string; canManageChannels: boolean }) {
   const change = conversation.last_status_change;
-  if (!change || change.by === 'agent') return null;
+  // A change auto-answer made has its own line at its time (auto-answer-marks), from the reply AI sent.
+  if (!change || change.by === 'agent' || change.by === 'auto_answer' || change.by === 'auto_answer_silent' || change.by === 'customer_feedback') return null;
   const channel = conversation.channel_ref;
   const words = change.by === 'token' ? messages.statusEvent.token(change.name || messages.statusEvent.aiAgent, change.to)
     : change.by === 'customer' ? (change.to === 'spam' ? messages.statusEvent.spamSender : messages.statusEvent.customer)
     : change.by === 'command' ? messages.statusEvent.command
     : change.by === 'import' ? messages.statusEvent.imported(messages.statuses[change.to])
-    : change.by === 'auto_answer' ? autoAnswerStatus
     : <>{messages.statusEvent.autoClose}{channel && <> ({canManageChannels ? <a href={`/settings/channels/${channel.id}?tab=messages`}>{channel.name}</a> : channel.name} {messages.statusEvent.setting})</>}</>;
   const icon = change.by === 'auto_close' ? <ClockIcon /> : change.to === 'open' ? <RotateCcwIcon /> : change.to === 'resolved' ? <CheckCircleIcon /> : <CircleDotIcon />;
   return <p className="status-event">{icon}<span>{words}</span>
@@ -255,6 +257,26 @@ function shadowPlaces(items: Message[], drafts: AIDraft[] | undefined) {
   return { sent, discards };
 }
 
+// autoAnswerPlaces puts the lines of each reply AI sent where they happened: the Pending it left, the customer's answer,
+// and the quiet resolve 7 days later, each before the first message after it.
+export type AutoAnswerLine = { kind: 'pending' | 'feedback' | 'silent'; at: string; message: Message };
+function autoAnswerPlaces(items: Message[]) {
+  const places = new Map<number, AutoAnswerLine[]>();
+  for (const message of items) {
+    const auto = message.ai_draft_outcome === 'auto_sent' ? message.auto_answer : undefined;
+    if (!auto) continue;
+    const lines: AutoAnswerLine[] = [{ kind: 'pending', at: message.created_at, message }];
+    if (auto.feedback && auto.feedback_at) lines.push({ kind: 'feedback', at: auto.feedback_at, message });
+    if (auto.resolution === 'silent' && auto.resolved_at) lines.push({ kind: 'silent', at: auto.resolved_at, message });
+    for (const line of lines) {
+      const next = items.findIndex((item) => Date.parse(item.created_at) > Date.parse(line.at));
+      const index = next === -1 ? items.length : next;
+      places.set(index, [...(places.get(index) ?? []), line]);
+    }
+  }
+  return places;
+}
+
 type AutoAnswerMarks = typeof import('./auto-answer-marks');
 // The line's height while its chunk loads, so the timeline does not move when it arrives.
 const slotHeight = 'calc(var(--fs-label) * 1.34 + 8px)';
@@ -265,9 +287,6 @@ function AutoAnswerSlot({ render, height = slotHeight }: { render: (marks: AutoA
   if (state.status === 'ready') return render(state.module);
   return state.status === 'error' ? null : <p aria-hidden="true" style={{ minHeight: height, margin: 0 }} />;
 }
-
-// The status a reply AI sent by itself leaves (#281): the conversation waits for the customer.
-const autoAnswerStatus = 'Set to Pending after AI’s reply';
 
 // The header says which clock and when in full words, since the details (with Targets) hide below 75 rem.
 function HeaderMark({ conversation, timezone }: { conversation: Conversation; timezone: string }) {

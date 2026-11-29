@@ -43,6 +43,8 @@ var privilegedCallSites = []string{
 	"internal/store/agent-requests.go: PrivilegeAgentRequestPrune",
 	"internal/store/ai-draft-files.go: PrivilegeDraftFileSweep",
 	"internal/store/ai-retrieval.go: PrivilegeAIRetrievalQueue",
+	"internal/store/auto-answer-feedback.go: PrivilegeAutoAnswerFeedback",
+	"internal/store/auto-answer-feedback.go: PrivilegeAutoAnswerQuietClaim",
 	"internal/store/auto-close.go: PrivilegeAutoCloseClaim",
 	"internal/store/auto-send.go: PrivilegeAutoSendClaim",
 	"internal/store/autofix-github-routing.go: PrivilegeGitHubInstallation",

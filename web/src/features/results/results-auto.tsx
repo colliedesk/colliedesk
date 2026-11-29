@@ -22,9 +22,14 @@ export function ResultsAuto({ snapshot, window: key, link }: { snapshot?: Result
   const checked = auto.checked_right + auto.checked_wrong;
   return <section className="results-shadow results-auto" aria-labelledby="results-auto">
     <div className="heading-with-tip"><h3 id="results-auto">{a.heading}</h3><HelpTip label={a.heading} text={a.how} /></div>
-    <div className="results-ai-grid results-shadow-grid">
+    <div className="results-ai-grid results-auto-grid">
+      <div><p className="results-cell-title">{a.resolved}</p>
+        {auto.coverage !== null ? open('ai_auto_confirmed', percentDown(auto.coverage), 'results-number') : noValue}
+        {auto.questions > 0 && <p className="results-muted">{open('ai_auto_confirmed', a.ofQuestions(auto.confirmed, auto.questions), 'results-sublink')}
+          {auto.didnt > 0 && <>{' · '}{open('ai_auto_didnt', a.didnt(auto.didnt), 'results-sublink')}</>}</p>}</div>
       <div><p className="results-cell-title">{a.sent}</p>
-        {auto.sent > 0 ? open('ai_auto_sent', String(auto.sent), 'results-number') : <>{noValue}<p className="results-muted">{a.nothing}</p></>}</div>
+        {auto.sent > 0 ? <>{open('ai_auto_sent', String(auto.sent), 'results-number')}<p className="results-muted">{a.helpedQuiet(auto.helped, auto.silent)}</p></>
+          : <>{noValue}<p className="results-muted">{a.nothing}</p></>}</div>
       <div><p className="results-cell-title">{a.checked}</p>
         {auto.precision !== null && checked >= minSample
           ? <>{open('ai_auto_checked_right', percentDown(auto.precision), 'results-number')}
@@ -32,6 +37,10 @@ export function ResultsAuto({ snapshot, window: key, link }: { snapshot?: Result
               {auto.to_check > 0 && <>{' · '}{open('ai_auto_to_check', a.toCheck(auto.to_check), 'results-sublink')}</>}</p></>
           : <>{noValue}<p className="results-muted">{m.needs(minSample, a.checks)}{open('ai_auto_checked_right', m.soFar(checked), 'results-sublink')}
             {auto.to_check > 0 && <>{' · '}{open('ai_auto_to_check', a.toCheck(auto.to_check), 'results-sublink')}</>}</p></>}</div>
+      <div><p className="results-cell-title">{a.cost}</p>
+        {auto.confirmed > 0 && auto.cost_per_resolution_micro_usd !== null
+          ? <p className="results-number results-number-plain">{a.dollars(auto.cost_per_resolution_micro_usd)}</p> : noValue}
+        <p className="results-muted">{a.noCharge}</p></div>
     </div>
   </section>;
 }

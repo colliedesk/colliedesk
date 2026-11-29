@@ -1058,6 +1058,9 @@ func exportAI(ctx context.Context, tx pgx.Tx, workspaceID string, sink export.Si
 		return err
 	}
 	drafts.Close()
+	if err := exportAutoAnswer(ctx, tx, workspaceID, sink); err != nil {
+		return err
+	}
 	triage, err := tx.Query(ctx, `SELECT id::text,conversation_id::text,task_id::text,automatic,requested_by_agent_id::text,requested_by_token_id::text,status,tag_ids::text[],
 			priority,assignee_agent_id::text,reason,sources,base,stale,model,outcome,applied,created_at,ready_at,decided_at,decided_by_agent_id::text,
 			auto_applied_at,auto_applied,skipped,undone_parts,kept,undone_at,undone_by_agent_id::text
@@ -1087,6 +1090,48 @@ func exportAI(ctx context.Context, tx pgx.Tx, workspaceID string, sink export.Si
 	}
 	triage.Close()
 	return exportAIChats(ctx, tx, workspaceID, sink)
+}
+
+// exportAutoAnswer streams the customers' answers under replies AI sent (without the link's token) and
+// the resolutions they confirmed (#281).
+func exportAutoAnswer(ctx context.Context, tx pgx.Tx, workspaceID string, sink export.Sink) error {
+	feedback, err := tx.Query(ctx, `SELECT draft_id::text,created_at,expires_at,verdict,voted_at,changed_from,unassigned
+		FROM ai_auto_answer_feedback WHERE workspace_id=$1 ORDER BY created_at,draft_id`, workspaceID)
+	if err != nil {
+		return fmt.Errorf("export AI auto-answer feedback: %w", err)
+	}
+	defer feedback.Close()
+	for feedback.Next() {
+		var r export.AIAutoAnswerFeedback
+		if err := feedback.Scan(&r.DraftID, &r.CreatedAt, &r.ExpiresAt, &r.Verdict, &r.VotedAt, &r.ChangedFrom, &r.Unassigned); err != nil {
+			return fmt.Errorf("export AI auto-answer feedback: %w", err)
+		}
+		r.CreatedAt, r.ExpiresAt, r.VotedAt = domain.UTC(r.CreatedAt), domain.UTC(r.ExpiresAt), domain.UTCOptional(r.VotedAt)
+		if err := sink.AIAutoAnswerFeedback(r); err != nil {
+			return err
+		}
+	}
+	if err := rowsError("export AI auto-answer feedback", feedback); err != nil {
+		return err
+	}
+	feedback.Close()
+	resolutions, err := tx.Query(ctx, `SELECT draft_id::text,kind,confirmed_at FROM ai_auto_answer_resolutions
+		WHERE workspace_id=$1 ORDER BY confirmed_at,draft_id`, workspaceID)
+	if err != nil {
+		return fmt.Errorf("export AI auto-answer resolutions: %w", err)
+	}
+	defer resolutions.Close()
+	for resolutions.Next() {
+		var r export.AIAutoAnswerResolution
+		if err := resolutions.Scan(&r.DraftID, &r.Kind, &r.ConfirmedAt); err != nil {
+			return fmt.Errorf("export AI auto-answer resolutions: %w", err)
+		}
+		r.ConfirmedAt = domain.UTC(r.ConfirmedAt)
+		if err := sink.AIAutoAnswerResolution(r); err != nil {
+			return err
+		}
+	}
+	return rowsError("export AI auto-answer resolutions", resolutions)
 }
 
 // exportAIChats streams the help center's AI chats, each with its turns, their sources and feedback.

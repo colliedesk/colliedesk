@@ -32,7 +32,7 @@ const (
 var recordFiles = []string{"agents.ndjson", "roles.ndjson", "agent-roles.ndjson", "contacts.ndjson", "contact-merges.ndjson", "tags.ndjson", "saved-replies.ndjson", "saved-reply-versions.ndjson", "saved-views.ndjson",
 	"kb-templates.ndjson", "kb-template-versions.ndjson", "kb-collections.ndjson", "kb-articles.ndjson", "kb-article-versions.ndjson", "kb-article-translations.ndjson", "kb-article-translation-versions.ndjson", "kb-article-drafts.ndjson", "kb-images.ndjson", "kb-videos.ndjson", "kb-files.ndjson", "kb-article-attachments.ndjson", "kb-media-replacements.ndjson", "kb-article-vote-resets.ndjson", "kb-article-votes.ndjson", "kb-article-views.ndjson", "kb-article-uses.ndjson", "kb-searches.ndjson", "kb-reviews.ndjson", "kb-review-reviewers.ndjson", "help-center.ndjson",
 	"agent-requests.ndjson", "import-jobs.ndjson", "import-people.ndjson", "import-items.ndjson",
-	"ai-providers.ndjson", "ai-slots.ndjson", "ai-settings-events.ndjson", "ai-source-consents.ndjson", "ai-usage.ndjson", "ai-drafts.ndjson", "ai-triage.ndjson", "ai-chat-sessions.ndjson", "results-baselines.ndjson", "ai-automatic-limits.ndjson", "response-targets.ndjson", "migration-requests.ndjson",
+	"ai-providers.ndjson", "ai-slots.ndjson", "ai-settings-events.ndjson", "ai-source-consents.ndjson", "ai-usage.ndjson", "ai-drafts.ndjson", "ai-auto-answer-feedback.ndjson", "ai-auto-answer-resolutions.ndjson", "ai-triage.ndjson", "ai-chat-sessions.ndjson", "results-baselines.ndjson", "ai-automatic-limits.ndjson", "response-targets.ndjson", "migration-requests.ndjson",
 	"autofix-installations.ndjson", "autofix-repos.ndjson", "autofix-connectors.ndjson", "fixes.ndjson", "fix-events.ndjson",
 	"channels.ndjson", "channel-events.ndjson", "channel-ai-levels.ndjson", "channel-inbound-events.ndjson", "channel-threads.ndjson", "channel-thread-items.ndjson", "channel-senders.ndjson", "number-series.ndjson", "conversation-thread-items.ndjson", "conversation-thread-keys.ndjson", "intake-gatherings.ndjson", "intake-decisions.ndjson", "intake-eval-runs.ndjson", "message-moves.ndjson", "ai-backtests.ndjson", "conversations.ndjson"}
 
@@ -40,7 +40,7 @@ var countKeys = map[string]string{
 	"agents.ndjson": "agents", "roles.ndjson": "roles", "agent-roles.ndjson": "agent_roles", "contacts.ndjson": "contacts", "contact-merges.ndjson": "contact_merges", "tags.ndjson": "tags", "saved-replies.ndjson": "saved_replies", "saved-reply-versions.ndjson": "saved_reply_versions", "saved-views.ndjson": "saved_views",
 	"kb-templates.ndjson": "kb_templates", "kb-template-versions.ndjson": "kb_template_versions", "kb-collections.ndjson": "kb_collections", "kb-articles.ndjson": "kb_articles", "kb-article-versions.ndjson": "kb_article_versions",
 	"kb-article-translations.ndjson": "kb_article_translations", "kb-article-translation-versions.ndjson": "kb_article_translation_versions", "kb-article-drafts.ndjson": "kb_article_drafts", "kb-images.ndjson": "kb_images", "kb-videos.ndjson": "kb_videos", "kb-files.ndjson": "kb_files", "kb-article-attachments.ndjson": "kb_article_attachments", "kb-media-replacements.ndjson": "kb_media_replacements", "kb-article-vote-resets.ndjson": "kb_article_vote_resets", "kb-article-votes.ndjson": "kb_article_votes", "kb-article-views.ndjson": "kb_article_views", "kb-article-uses.ndjson": "kb_article_uses", "kb-searches.ndjson": "kb_searches", "kb-reviews.ndjson": "kb_reviews", "kb-review-reviewers.ndjson": "kb_review_reviewers", "help-center.ndjson": "help_center", "agent-requests.ndjson": "agent_requests", "import-jobs.ndjson": "import_jobs", "import-people.ndjson": "import_people", "import-items.ndjson": "import_items",
-	"ai-providers.ndjson": "ai_providers", "ai-slots.ndjson": "ai_slots", "ai-settings-events.ndjson": "ai_settings_events", "ai-source-consents.ndjson": "ai_source_consents", "ai-usage.ndjson": "ai_usage", "ai-drafts.ndjson": "ai_drafts", "ai-triage.ndjson": "ai_triage_suggestions", "ai-chat-sessions.ndjson": "ai_chat_sessions", "results-baselines.ndjson": "results_baselines", "ai-automatic-limits.ndjson": "ai_automatic_limits", "response-targets.ndjson": "response_targets", "migration-requests.ndjson": "migration_requests",
+	"ai-providers.ndjson": "ai_providers", "ai-slots.ndjson": "ai_slots", "ai-settings-events.ndjson": "ai_settings_events", "ai-source-consents.ndjson": "ai_source_consents", "ai-usage.ndjson": "ai_usage", "ai-drafts.ndjson": "ai_drafts", "ai-auto-answer-feedback.ndjson": "ai_auto_answer_feedback", "ai-auto-answer-resolutions.ndjson": "ai_auto_answer_resolutions", "ai-triage.ndjson": "ai_triage_suggestions", "ai-chat-sessions.ndjson": "ai_chat_sessions", "results-baselines.ndjson": "results_baselines", "ai-automatic-limits.ndjson": "ai_automatic_limits", "response-targets.ndjson": "response_targets", "migration-requests.ndjson": "migration_requests",
 	"autofix-installations.ndjson": "autofix_installations", "autofix-repos.ndjson": "autofix_repos", "autofix-connectors.ndjson": "autofix_connectors", "fixes.ndjson": "fixes", "fix-events.ndjson": "fix_events",
 	"channels.ndjson": "channels", "channel-events.ndjson": "channel_events", "channel-ai-levels.ndjson": "channel_ai_levels", "channel-inbound-events.ndjson": "channel_inbound_events", "channel-threads.ndjson": "channel_threads", "channel-thread-items.ndjson": "channel_thread_items", "channel-senders.ndjson": "channel_senders", "number-series.ndjson": "conversation_number_series", "conversation-thread-items.ndjson": "conversation_thread_items", "conversation-thread-keys.ndjson": "conversation_thread_keys", "intake-gatherings.ndjson": "intake_gatherings", "intake-decisions.ndjson": "intake_decisions", "intake-eval-runs.ndjson": "intake_eval_runs", "message-moves.ndjson": "message_moves", "ai-backtests.ndjson": "ai_backtests",
 	"conversations.ndjson": "conversations",
@@ -290,6 +290,14 @@ func (w *Writer) AIDraft(record AIDraft) error {
 		}
 	}
 	return w.record("ai-drafts.ndjson", record)
+}
+
+func (w *Writer) AIAutoAnswerFeedback(record AIAutoAnswerFeedback) error {
+	return w.record("ai-auto-answer-feedback.ndjson", record)
+}
+
+func (w *Writer) AIAutoAnswerResolution(record AIAutoAnswerResolution) error {
+	return w.record("ai-auto-answer-resolutions.ndjson", record)
 }
 
 func (w *Writer) AITriage(record AITriage) error {

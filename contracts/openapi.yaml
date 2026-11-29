@@ -2548,7 +2548,8 @@ paths:
         `ai_level_not_allowed` otherwise), with `confirm_auto_send: true` (400 `confirm_needed` otherwise) and
         where the server can check senders (409 `sender_check_missing`: the operator sets
         email.trusted_authserv_id, or the workspace connects a Gmail inbox), once the workspace passed its check
-        (409 `workspace_not_ready`: with imported history, a replay of it with none wrong) and while at least one
+        (409 `workspace_not_ready`: with imported history, a replay of it with none wrong; 409 `feedback_link` on a
+        server without a public address) and while at least one
         article has earned its gate (409 `gate_closed` otherwise, GET /api/v1/ai/draft/readiness). AI then emails customers by itself
         the replies every cited article earned, after a 5-minute hold anyone can stop; lowering it stops the
         replies on hold. intake exists only on a chat type's intake scopes (422 `intake_not_supported` with `available_slots`
@@ -5079,7 +5080,8 @@ paths:
         `confirm_needed`, a server that can check senders, else 409 `sender_check_missing` (set
         email.trusted_authserv_id or connect a Gmail inbox), a workspace that passed its check, else 409
         `workspace_not_ready`, and an article that earned its gate, else 409 `gate_closed` (GET
-        /api/v1/ai/draft/readiness). It needs `ai_settings:update`.
+        /api/v1/ai/draft/readiness). A server without a public address (APP_ORIGIN) refuses it with 409
+        `feedback_link`. It needs `ai_settings:update`.
       requestBody:
         required: true
         content: {application/json: {schema: {$ref: '#/components/schemas/AISlotInput'}}}
@@ -6133,6 +6135,68 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
+  /api/v1/ai/auto-answer/feedback:
+    get:
+      operationId: listAutoAnswerFeedback
+      x-permission: messages:read
+      description: >-
+        What customers answered under replies AI sent by itself, newest first, with the conversation's subject, the
+        customer's name and the articles the reply cited, by title. didnt: the customer asked for a person; the
+        conversation went back to open, unassigned, and the reply counts as wrong. helped: a confirmed resolution
+        (never a check of the reply). The link's token is never shown.
+      parameters:
+        - {name: verdict, in: query, schema: {type: string, enum: [helped, didnt]}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100}, description: 'At most this many, 50 when left out.'}
+      responses:
+        '200':
+          description: The answers
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/AutoAnswerFeedbackItem'}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /f/{token}:
+    parameters:
+      - {name: token, in: path, required: true, schema: {type: string, maxLength: 64}}
+    get:
+      operationId: getAutoAnswerFeedback
+      x-permission: public
+      description: >-
+        The customer's page behind the two links under a reply AI sent by itself: an HTML page on the server's own
+        address, in the primary help center's language and look. Opening it records nothing (a link checker opens
+        links too); v (helped or didnt) only puts that button first. An unknown, expired (7 days after the reply)
+        or rotated link answers 404 with one page that names no workspace.
+      parameters:
+        - {name: v, in: query, schema: {type: string, enum: [helped, didnt]}}
+        - {name: done, in: query, schema: {type: string}}
+      responses:
+        '200': {description: The page, content: {text/html: {schema: {type: string}}}}
+        '404': {description: The link no longer works, content: {text/html: {schema: {type: string}}}}
+    post:
+      operationId: postAutoAnswerFeedback
+      x-permission: public
+      description: >-
+        Records the customer's answer (form field v): helped confirms the resolution; didnt hands the conversation
+        back to a person (open, unassigned) and counts the reply as wrong, which closes the gate of the articles it
+        cited. helped can change to didnt within 7 days; didnt is final. Answers 303 to the same page with done=1.
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [v]
+              properties:
+                v: {type: string, enum: [helped, didnt]}
+      responses:
+        '303': {description: Recorded; see the page}
+        '400': {description: v is neither helped nor didnt, content: {text/plain: {schema: {type: string}}}}
+        '404': {description: The link no longer works, content: {text/html: {schema: {type: string}}}}
   /api/v1/conversations/{id}/ai-drafts/{draftId}/restore:
     parameters:
       - {$ref: '#/components/parameters/ID'}
@@ -12521,8 +12585,14 @@ components:
                     by the day each automatic draft was written in the workspace's timezone. The shadow numbers leave
                     these replies out.
                   type: object
-                  required: [from, to, timezone, 'on', questions, sent, checked_right, checked_wrong, to_check, precision, days]
+                  required: [from, to, timezone, 'on', questions, sent, checked_right, checked_wrong, to_check, precision, confirmed, helped, silent, didnt, coverage, cost_per_resolution_micro_usd, days]
                   properties:
+                    confirmed: {type: integer, description: 'Replies AI sent that resolved the question (metric ai_auto_confirmed): the customer said it helped, or stayed quiet 7 days with no reply of the team. Never one the customer said did not help.'}
+                    helped: {type: integer}
+                    silent: {type: integer}
+                    didnt: {type: integer, description: 'The customer asked for a person (metric ai_auto_didnt). Wrong for the gate, never a check.'}
+                    coverage: {type: [number, 'null'], description: 'confirmed of questions, 0 to 1: the share of questions AI resolved by itself; null without a question.'}
+                    cost_per_resolution_micro_usd: {type: [integer, 'null'], description: 'AI spend on the drafts AI sent, per confirmed resolution, in micro-dollars; null without one. Nothing is charged per resolution yet (#262).'}
                     from: {type: string, format: date-time}
                     to: {type: string, format: date-time}
                     timezone: {type: string}
@@ -12537,11 +12607,12 @@ components:
                       type: array
                       items:
                         type: object
-                        required: [date, questions, sent, checked_right, checked_wrong]
+                        required: [date, questions, sent, confirmed, checked_right, checked_wrong]
                         properties:
                           date: {type: string, format: date}
                           questions: {type: integer}
                           sent: {type: integer}
+                          confirmed: {type: integer}
                           checked_right: {type: integer}
                           checked_wrong: {type: integer}
     AIUsage:
@@ -13096,11 +13167,38 @@ components:
       additionalProperties: false
       properties:
         reason: {type: string, enum: [stopped, used_or_discarded], description: 'stopped (the default): Stop. used_or_discarded: a person took the draft to edit it (Use draft).'}
+    AutoAnswerFeedbackItem:
+      type: object
+      required: [conversation_id, subject, contact_name, draft_id, verdict, changed_from, voted_at, sent_at, articles]
+      properties:
+        conversation_id: {type: string, format: uuid}
+        subject: {type: string}
+        contact_name: {type: string}
+        draft_id: {type: string, format: uuid}
+        verdict: {type: string, enum: [helped, didnt]}
+        changed_from: {type: [string, 'null'], enum: [helped, null], description: 'helped when the customer first said it helped, then that it did not.'}
+        voted_at: {type: string, format: date-time}
+        sent_at: {type: string, format: date-time}
+        articles:
+          type: array
+          items:
+            type: object
+            required: [id, number, title]
+            properties:
+              id: {type: string, format: uuid}
+              number: {type: integer}
+              title: {type: string}
     MessageAutoAnswer:
       type: object
       description: On a reply AI sent by itself.
-      required: [draft_id, check, verdict, checked_by_name, checked_at, articles]
+      required: [draft_id, check, verdict, checked_by_name, checked_at, articles, feedback, feedback_at, feedback_changed_from, feedback_unassigned, resolution, resolved_at]
       properties:
+        feedback: {type: [string, 'null'], enum: [helped, didnt, null], description: 'The customer''s answer under the reply: helped (a confirmed resolution) or didnt (the conversation went back to a person, open and unassigned, and the reply counts as wrong); null until they pressed one.'}
+        feedback_at: {type: [string, 'null'], format: date-time}
+        feedback_changed_from: {type: [string, 'null'], enum: [helped, null], description: 'helped when the customer first said it helped, then that it did not.'}
+        feedback_unassigned: {type: boolean, description: 'didnt took the conversation from the person it was assigned to.'}
+        resolution: {type: [string, 'null'], enum: [helped, silent, null], description: 'How AI''s answer was confirmed: the customer said it helped, or 7 quiet days after it resolved the conversation (silent); null while it is not.'}
+        resolved_at: {type: [string, 'null'], format: date-time, description: 'When the resolution was confirmed; for silent, when the conversation was set to resolved.'}
         draft_id: {type: string, format: uuid}
         check: {type: string, enum: [needed, not_needed], description: 'needed: a person is asked to check it (every reply until each cited article has 10 replies AI sent since its last reset and the workspace 300 checked, then one in ten); not_needed: not picked, it can be checked anyway.'}
         verdict: {type: [string, 'null'], enum: [right, wrong, null], description: 'The check; null until someone checks it. A wrong one starts the articles it cited over.'}
@@ -13183,10 +13281,11 @@ components:
             level_anywhere: {type: boolean, description: 'Drafts are at auto on an email channel (its own level or the workspace''s): AI sends the replies its articles earned.'}
             locked_reason:
               type: [string, 'null']
-              enum: [sender_check, workspace_not_ready, gate_closed, null]
+              enum: [sender_check, feedback_link, workspace_not_ready, gate_closed, null]
               description: >-
                 Why drafts cannot be raised to auto now, the first an admin fixes: sender_check (the server cannot
-                verify senders), workspace_not_ready (the workspace has not passed its check: see workspace),
+                verify senders), feedback_link (the server has no public address for the customer's "It didn't"
+                link: APP_ORIGIN unset, localhost or private), workspace_not_ready (the workspace has not passed its check: see workspace),
                 gate_closed (no article earned it yet). Null when they can.
             sent_today: {type: integer, description: Replies AI sent by itself today in the workspace's timezone.}
             to_check: {type: integer, description: 'Replies AI sent that a person is asked to check and nobody checked yet (GET /api/v1/conversations?ai_to_check=true&status=).'}
@@ -16101,12 +16200,13 @@ components:
         at: {type: string, format: date-time}
         by:
           type: string
-          enum: [agent, token, customer, command, auto_close, import, auto_answer]
+          enum: [agent, token, customer, command, auto_close, import, auto_answer, auto_answer_silent, customer_feedback]
           description: >-
             agent: a team member; token: an AI agent's token (a request of it a person approved included);
             customer: the customer writing again; command: the customer's reopen command; auto_close: the
             channel closing it by itself (auto_close_hours); import: an import; auto_answer: AI sent its answer
-            by itself (to pending).
+            by itself (to pending); auto_answer_silent: 7 quiet days after AI's answer (to resolved);
+            customer_feedback: the customer said AI's answer did not help (to open).
         name:
           type: string
           description: >-
