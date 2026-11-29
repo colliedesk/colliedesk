@@ -43,6 +43,9 @@ for (const viewport of [{ width: 1024, height: 768 }, { width: 768, height: 1024
       await page.goto(`${baseURL}/sign-in?intent=trial`);
       await expect(page.getByRole('link', { name: 'Pricing' })).toBeVisible();
       await expect(page.getByRole('link', { name: 'Terms' })).toBeVisible();
+      // The status and consent lines come with the sign-in chunk; measure once both have their links.
+      await expect(page.locator('.signin-status a').first()).toBeVisible();
+      await expect(page.locator('.signin-consent a').first()).toBeVisible();
       const sizes = await page.locator('.signin-status a, .signin-consent a').evaluateAll((links) => links.map((link) => {
         const box = link.getBoundingClientRect();
         return { name: link.textContent, width: Math.round(box.width), height: Math.round(box.height) };
