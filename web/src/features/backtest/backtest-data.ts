@@ -47,10 +47,11 @@ export type Offer = ReturnType<typeof useBacktestOffer>;
 export type NoRun =
   | { kind: 'blocked'; block: OfferBlock; message: string }
   | { kind: 'allowance'; left: number; needed: number; replays: number }
+  | { kind: 'allowance_sort'; left: number }
   | { kind: 'nothing' }
-  | { kind: 'too_few'; withReply: number; resolved: number; min: number }
   | { kind: 'own_key'; estimate: BacktestEstimate; importFinishedAt: string }
-  | { kind: 'offer'; estimate: BacktestEstimate; draftsOff: boolean };
+  // sortOnly: too few replies to replay; a run sorts the inbox instead.
+  | { kind: 'offer'; estimate: BacktestEstimate; draftsOff: boolean; sortOnly: boolean };
 
 // noRun decides it from the list's first_run (why the run after an import did not start by itself) and the estimate.
 // The allowance comes before "Nothing to replay yet": a run the allowance cuts to 0 is not an empty workspace.
@@ -61,8 +62,10 @@ export function noRun(list: BacktestList, offer: Offer): NoRun | undefined {
   if (estimate.allowance_short) {
     return { kind: 'allowance', left: estimate.allowance_short.left_micro_usd, needed: estimate.allowance_short.needed_micro_usd, replays: estimate.allowance_short.replays };
   }
-  if (estimate.available === 0) return { kind: 'nothing' };
-  if (!estimate.enough_replies) return { kind: 'too_few', withReply: estimate.available, resolved: estimate.resolved, min: estimate.min_replies };
+  // With no reply to replay, a run sorts: an allowance that cannot pay for one sort stops it too.
+  if (estimate.sample_size === 0 && estimate.sorting?.capped_to === 0) return { kind: 'allowance_sort', left: estimate.allowance?.left_micro_usd ?? 0 };
+  // No conversation to replay and none to sort (an empty workspace): the next step is an import.
+  if (estimate.available === 0 && (estimate.sorting?.sort_size ?? 0) === 0) return { kind: 'nothing' };
   if (list.first_run?.reason === 'own_key') return { kind: 'own_key', estimate, importFinishedAt: list.first_run.import_finished_at };
-  return { kind: 'offer', estimate, draftsOff: list.first_run?.reason === 'drafts_off' };
+  return { kind: 'offer', estimate, draftsOff: list.first_run?.reason === 'drafts_off', sortOnly: !estimate.enough_replies };
 }

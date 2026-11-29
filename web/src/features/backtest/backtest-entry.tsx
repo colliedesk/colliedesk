@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { backtestScores, backtestsApi } from '../../api/backtests';
 import type { Backtest } from '../../api/backtests';
@@ -8,11 +8,11 @@ import { formatDateTime } from '../../lib/format-date';
 import { LockedReason } from '../../ui/help-tip';
 import { Part, PartUnavailable } from '../../ui/lazy-part';
 import { RowMenu } from '../settings/row-menu';
-import { isLive, noRun, useBacktestOffer, useBacktestRuns } from './backtest-data';
+import { isLive, noRun, retryAnswered, useBacktestOffer, useBacktestRuns } from './backtest-data';
 import type { NoRun } from './backtest-data';
 import { backtestEntryMessages as m, replayed } from './backtest-entry-messages';
 import { backtestPart } from './backtest-part';
-import { modelName, shares } from './backtest-format';
+import { modelName, percent, shares } from './backtest-format';
 import './backtest-entry.css';
 
 // The AI backtest where people already are: its card on Results, its line on a finished import, and the Backtest tab
@@ -44,26 +44,36 @@ function noRunLine(state: NoRun | undefined, isAdmin: boolean, waitsForKey: bool
       return { title: m.estimateFailed, help: m.loadFailedHelp };
     case 'allowance': return { title: m.allowanceTooLowTitle, help: m.allowanceShort(m.usd(state.left), state.replays, m.usd(state.needed)), action: button(m.addOwnProvider, '/settings/ai', steps?.addProvider) };
     case 'nothing': return { title: m.nothingTitle, help: short ? undefined : m.nothingHelp, action: <Link to="/settings/data" className={short ? 'button' : 'button primary-action'}>{m.openImport}</Link> };
-    case 'too_few': return { title: m.notEnoughTitle };
+    case 'allowance_sort': return { title: m.allowanceTooLowTitle, help: m.allowanceNoSort(m.usd(state.left)), action: button(m.addOwnProvider, '/settings/ai', steps?.addProvider) };
     case 'own_key': {
       const cost = state.estimate.estimate_micro_usd !== null ? m.usd(state.estimate.estimate_micro_usd) : null;
       return { title: m.confirmTitle, help: short ? m.importConfirmHelp(cost) : steps ? m.confirmLineFull(state.estimate.sample_size, state.estimate.draft.provider_label, cost)
         : m.confirmLine(state.estimate.sample_size, cost), action: <Link to="/results/backtest" className={short ? 'button' : 'button primary-action'}>{m.reviewConfirm}</Link> };
     }
-    case 'offer': return { title: short ? m.importOffer : m.draftsOffTitle, help: state.draftsOff && short ? m.draftsOffShort : m.tabLead,
+    case 'offer': return { title: short ? m.importOffer : m.draftsOffTitle, help: state.draftsOff && short ? m.draftsOffShort : state.sortOnly ? m.sortOnlyLead : m.tabLead,
       action: steps ? undefined : <Link to="/results/backtest" className={short ? 'button' : 'button primary-action'}>{m.runBacktest}</Link> };
   }
 }
 
-// runLine is the newest run in one line: live, scored, stopped before any score, or too few replies.
-function runLine(run: Backtest): Line {
+// runLine is the newest run in one line: live, scored, stopped before any score, or too few replies (with what its
+// sorting found, from its report: the list carries no sorting).
+function runLine(run: Backtest, report?: Backtest): Line {
   const { counts } = run;
   if (isLive(run)) return { title: m.replaying(replayed(counts), counts.sampled), help: m.replayingHelp };
-  if (run.state === 'not_enough_replies') return { title: m.notEnoughTitle };
+  if (run.state === 'not_enough_replies') {
+    const s = report?.sorting;
+    return { title: m.notEnoughTitle, help: s && s.sorted > 0 ? m.automatedLine(s.automated, s.sorted, percent(s.automated, s.sorted)) : undefined };
+  }
   // A run that scored nothing has no share to tell: never "0%".
   if (counts.scored === 0) return { title: m.nothingScored, help: m.nothingScoredHelp(replayed(counts), counts.sampled) };
   const close = shares(run.totals).close;
   return { title: run.state === 'finished' ? m.ready(close) : m.partClose(close, counts.scored, counts.sampled) };
+}
+
+// useSortedReport reads the report of a run with too few replies, for the line of what its sorting found.
+function useSortedReport(run: Backtest | undefined) {
+  const id = run?.state === 'not_enough_replies' ? run.id : undefined;
+  return useQuery({ queryKey: ['backtest', id], queryFn: () => backtestsApi.get(id ?? ''), enabled: id !== undefined, retry: retryAnswered }).data;
 }
 
 function useNoRun(isAdmin: boolean) {
@@ -82,9 +92,11 @@ function EntryLine({ line, className }: { line: Line; className: string }) {
 // is Open inbox.
 export function BacktestImportLine({ isAdmin }: { isAdmin: boolean }) {
   const { runs, state, waitsForKey, waiting } = useNoRun(isAdmin);
+  const newest = shownRun(runs.data?.items ?? []);
+  const report = useSortedReport(newest);
   if (!runs.data || waiting) return null;
-  const newest = shownRun(runs.data.items);
-  const line = newest ? { ...runLine(newest), help: isLive(newest) ? m.replayingHelp : undefined,
+  const run = newest ? runLine(newest, report) : undefined;
+  const line = newest && run ? { ...run, help: isLive(newest) || newest.state === 'not_enough_replies' ? run.help : undefined,
     action: <Link to="/results/backtest/$runId" params={{ runId: newest.id }} className="button">{m.open}</Link> }
     : noRunLine(state, isAdmin, waitsForKey, true);
   return line ? <EntryLine line={line} className="bt-entry bt-import-line" /> : null;
@@ -93,11 +105,12 @@ export function BacktestImportLine({ isAdmin }: { isAdmin: boolean }) {
 // BacktestResultsCard is the AI backtest's card on Results: the newest run's three numbers, or its line.
 export function BacktestResultsCard({ isAdmin, timezone }: { isAdmin: boolean; timezone: string }) {
   const { runs, state, waitsForKey, waiting } = useNoRun(isAdmin);
+  const newest = shownRun(runs.data?.items ?? []);
+  const report = useSortedReport(newest);
   if (!runs.data || waiting) return null;
-  const newest = shownRun(runs.data.items);
   const scored = newest && !isLive(newest) && newest.counts.scored > 0 ? newest : undefined;
   const share = scored ? shares(scored.totals) : undefined;
-  const line = newest ? { ...runLine(newest), action: <Link to="/results/backtest/$runId" params={{ runId: newest.id }} className="button">{m.openBacktest}</Link> }
+  const line = newest ? { ...runLine(newest, report), action: <Link to="/results/backtest/$runId" params={{ runId: newest.id }} className="button">{m.openBacktest}</Link> }
     : noRunLine(state, isAdmin, waitsForKey, false);
   if (!line) return null;
   return <section className="results-card bt-results" aria-labelledby="results-backtest">

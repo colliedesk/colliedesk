@@ -20,8 +20,9 @@ const provider = new IdentityProvider();
 
 interface ChatRequest { messages?: Array<{ role: string; content: string }> }
 
-// backtestModel stands in for the cloud's built-in AI at its address (ports.aiModel) while the backtest runs: a draft
-// that cites what the prompt offered, and a grade of it. It is closed before the first email.
+// backtestModel stands in for the cloud's built-in AI at its address (ports.aiModel) while the backtest runs: a sort of
+// each conversation of the inbox, a draft that cites what the prompt offered, and a grade of it. It is closed before
+// the first email.
 async function backtestModel() {
   const server = createServer((request, response) => {
     let body = '';
@@ -32,6 +33,7 @@ async function backtestModel() {
       const user = chat.messages?.filter((message) => message.role === 'user').map((message) => message.content).join('\n') ?? '';
       const content = system.startsWith('You grade')
         ? JSON.stringify({ score: 'partly', cause: 'needed_lookup', reason: 'The agent checked the order first.' })
+        : system.startsWith('You sort') ? JSON.stringify({ automated: false, need: 'lookup', type: '', reason: 'The customer asks about an order.' })
         : JSON.stringify({ reply_text: 'Thanks for writing in, we are looking into it.', source_ids: [...user.matchAll(/id="((?:kb|past)\d+)"/g)].map((match) => match[1]),
           missing_info: '', reply_needed: true });
       response.setHeader('Content-Type', 'application/json');
@@ -133,8 +135,8 @@ test('golden path: a new team signs up on the cloud, imports Freshdesk in the ap
       const dialog = page.getByRole('dialog', { name: 'Run an AI backtest' });
       await expect(dialog.getByText(/Latest resolved, with an agent reply\. \d+ available\./)).toBeVisible();
       await dialog.getByLabel('Conversations').fill('20');
-      // 20 replayed: a draft and a score each.
-      await expect(dialog.getByRole('definition').filter({ hasText: /^About 40a draft and a score for each$/ })).toBeVisible();
+      // 20 replayed (a draft and a score each) and the 20 latest conversations sorted.
+      await expect(dialog.getByRole('definition').filter({ hasText: /^About 60a draft and a score each, and 20 sorted$/ })).toBeVisible();
       await expect(dialog.getByText('Colliedesk AI', { exact: true })).toBeVisible();
       await dialog.getByRole('button', { name: 'Run backtest' }).click();
       await expect(page).toHaveURL(new RegExp(`${baseURL}/results/backtest/[0-9a-f-]{36}`));
@@ -143,6 +145,9 @@ test('golden path: a new team signs up on the cloud, imports Freshdesk in the ap
       const totals = page.getByRole('region', { name: 'How close the drafts came' });
       for (const score of ['Close', 'Partly', 'Off']) await expect(totals.getByText(score, { exact: true })).toBeVisible();
       await expect(totals.getByRole('link', { name: '100%' })).toBeVisible();
+      // What came in: the inbox sorted before the replays.
+      await expect(page.getByRole('heading', { level: 2, name: 'What came in' })).toBeVisible();
+      await expect(page.getByText(/^Automated mail: 0 of 20 \(0%\)/)).toBeVisible();
       await page.getByRole('region', { name: 'Conversations' }).getByRole('listitem').first().getByRole('link').click();
       await expect(page.getByRole('heading', { name: 'AI draft' })).toBeVisible();
       await expect(page.getByRole('heading', { name: /^What .+ sent$/ })).toBeVisible();

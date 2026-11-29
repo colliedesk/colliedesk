@@ -43,6 +43,10 @@ type BacktestAllowanceShort struct {
 }
 
 func (e *BacktestAllowanceShort) Error() string {
+	if e.Replays == 0 {
+		return fmt.Sprintf("this month's included AI left (%s) cannot pay for sorting your inbox (about %s for one conversation), and there are too few "+
+			"agent replies to replay; add your own provider in Settings → Built-in AI, or wait for next month", usdText(e.LeftMicroUSD), usdText(e.NeededMicroUSD))
+	}
 	return fmt.Sprintf("this month's included AI left (%s) pays for fewer than the %d replays a backtest needs (about %s); "+
 		"add your own provider in Settings → Built-in AI, or wait for next month", usdText(e.LeftMicroUSD), e.Replays, usdText(e.NeededMicroUSD))
 }
@@ -69,6 +73,16 @@ type BacktestEstimateModel struct {
 	MicroUSD *int64 `json:"micro_usd"`
 }
 
+// BacktestSortEstimate is the sorting pass of a run: SortSize conversations of the latest Considered,
+// one call each on the draft model; CappedTo when the allowance left pays for fewer.
+type BacktestSortEstimate struct {
+	SortSize   int    `json:"sort_size"`
+	Considered int    `json:"considered"`
+	CappedTo   *int   `json:"capped_to"`
+	Calls      int    `json:"calls"`
+	MicroUSD   *int64 `json:"micro_usd"`
+}
+
 // BacktestEstimate is what a run would do and cost, shown before it is confirmed.
 type BacktestEstimate struct {
 	Knowledge string `json:"knowledge"`
@@ -80,9 +94,11 @@ type BacktestEstimate struct {
 	Resolved      int  `json:"resolved"`
 	CappedTo      *int `json:"capped_to"`
 	// EnoughReplies is false when fewer than MinReplies conversations can be replayed: a run replays
-	// none (SampleSize 0) and ends not_enough_replies.
+	// none (SampleSize 0), sorts the inbox and ends not_enough_replies.
 	EnoughReplies bool `json:"enough_replies"`
 	MinReplies    int  `json:"min_replies"`
+	// Sorting is the run's sorting pass (what came in), before its replays.
+	Sorting *BacktestSortEstimate `json:"sorting"`
 	// AllowanceShort is set when the allowance left cannot pay for a sample worth scoring: nothing runs.
 	AllowanceShort   *BacktestAllowanceShort `json:"allowance_short"`
 	Calls            int                     `json:"calls"`
@@ -154,10 +170,14 @@ func (s *Service) estimateBacktest(ctx context.Context, tx pgx.Tx, workspaceID s
 		return estimate, err
 	}
 	estimate.Draft.BacktestModel, estimate.Judge.BacktestModel, estimate.effort = draft, grader, effort
+	estimate.Sorting = &BacktestSortEstimate{}
 	if err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM conversations WHERE workspace_id=$1 AND status IN ('resolved','closed')),
-			(SELECT count(*) FROM (`+backtestCandidates+`) x)`, workspaceID).Scan(&estimate.Resolved, &estimate.Available); err != nil {
+			(SELECT count(*) FROM (`+backtestCandidates+`) x), (SELECT count(*) FROM (`+backtestSortable+`) y)`, workspaceID).
+		Scan(&estimate.Resolved, &estimate.Available, &estimate.Sorting.Considered); err != nil {
 		return estimate, err
 	}
+	// The sorting reads as many of the latest conversations as the run replays (200 by default).
+	estimate.Sorting.SortSize = min(estimate.RequestedSize, estimate.Sorting.Considered)
 	estimate.EnoughReplies = estimate.Available >= BacktestMinReplies
 	estimate.SampleSize = min(estimate.RequestedSize, estimate.Available)
 	if !estimate.EnoughReplies {
@@ -175,7 +195,8 @@ func (s *Service) estimateBacktest(ctx context.Context, tx pgx.Tx, workspaceID s
 		return &cost
 	}
 	draftEach, judgeEach := price(draft, typicalDraftInput, typicalDraftOutput), price(grader, typicalJudgeInput, typicalJudgeOutput)
-	priced := draftEach != nil || judgeEach != nil
+	sortEach := price(draft, typicalSortInput, typicalSortOutput)
+	priced := draftEach != nil || judgeEach != nil || sortEach != nil
 	perRow := deref64(draftEach) + deref64(judgeEach)
 	if priced {
 		left, limit, limited, err := s.allowanceLeft(ctx, tx, workspaceID)
@@ -185,16 +206,34 @@ func (s *Service) estimateBacktest(ctx context.Context, tx pgx.Tx, workspaceID s
 		if limited {
 			left = max(left, 0)
 			estimate.Allowance = &BacktestAllowance{LeftMicroUSD: left, LimitMicroUSD: limit}
-			// What the allowance pays for (#99 decision Q4): the replays a score needs first (at least
-			// BacktestMinReplies, or all of a smaller sample), then more. Short of the first, nothing runs.
-			floor := min(BacktestMinReplies, estimate.SampleSize)
-			if need := perRow * int64(floor); need > left {
+			// What the allowance pays for, in order (#99 decision Q4): the replays a score needs (at least
+			// BacktestMinReplies, or all of a smaller sample), the sorting cut to leave room for them; then
+			// more replays; then the rest of the sorting. Short of the first, nothing runs. With too few
+			// replies to replay, the floor is one sort.
+			sorts, sortCost := estimate.Sorting.SortSize, deref64(sortEach)
+			floor := 0
+			if estimate.EnoughReplies {
+				floor = min(BacktestMinReplies, estimate.SampleSize)
+			}
+			need := perRow * int64(floor)
+			switch {
+			case estimate.EnoughReplies && need > left:
 				estimate.AllowanceShort = &BacktestAllowanceShort{NeededMicroUSD: need, LeftMicroUSD: left, Replays: floor}
-			} else if perRow > 0 {
-				replays := floor + int(min(int64(estimate.SampleSize-floor), (left-need)/perRow))
-				if replays < estimate.SampleSize {
-					estimate.SampleSize = replays
-					estimate.CappedTo = &replays
+			case !estimate.EnoughReplies && sorts > 0 && sortCost > left:
+				estimate.AllowanceShort = &BacktestAllowanceShort{NeededMicroUSD: sortCost, LeftMicroUSD: left}
+			default:
+				rest := left - need
+				if perRow > 0 {
+					replays := floor + int(min(int64(estimate.SampleSize-floor), rest/perRow))
+					if replays < estimate.SampleSize {
+						estimate.SampleSize = replays
+						estimate.CappedTo = &replays
+					}
+					rest -= perRow * int64(replays-floor)
+				}
+				if sortCost > 0 && int64(sorts) > rest/sortCost {
+					capped := int(rest / sortCost)
+					estimate.Sorting.SortSize, estimate.Sorting.CappedTo = capped, &capped
 				}
 			}
 		}
@@ -206,13 +245,14 @@ func (s *Service) estimateBacktest(ctx context.Context, tx pgx.Tx, workspaceID s
 		total := *cost * int64(n)
 		return &total
 	}
-	n := estimate.SampleSize
+	n, sorts := estimate.SampleSize, estimate.Sorting.SortSize
 	estimate.Draft.Calls, estimate.Draft.MicroUSD = n, times(draftEach, n)
 	estimate.Judge.Calls, estimate.Judge.MicroUSD = n, times(judgeEach, n)
-	estimate.Calls = 2 * n
-	estimate.Minutes = int(math.Ceil(float64(n*backtestSecondsPerRow) / 60))
+	estimate.Sorting.Calls, estimate.Sorting.MicroUSD = sorts, times(sortEach, sorts)
+	estimate.Calls = 2*n + sorts
+	estimate.Minutes = int(math.Ceil(float64(n*backtestSecondsPerRow+sorts*backtestSecondsPerSort) / 60))
 	if priced {
-		total := deref64(estimate.Draft.MicroUSD) + deref64(estimate.Judge.MicroUSD)
+		total := deref64(estimate.Draft.MicroUSD) + deref64(estimate.Judge.MicroUSD) + deref64(estimate.Sorting.MicroUSD)
 		estimate.EstimateMicroUSD = &total
 	}
 	// Every provider the sample goes to, once: the judge also reads the agents' real replies.
@@ -237,7 +277,13 @@ func (s *Service) estimateBacktest(ctx context.Context, tx pgx.Tx, workspaceID s
 		estimate.Recipients = append(estimate.Recipients, BacktestRecipient{Role: role, Source: model.Source, ProviderLabel: model.ProviderLabel,
 			Model: model.Model, Calls: calls, MicroUSD: cost, providerID: deref(model.ProviderID)})
 	}
-	add(draft, "draft", estimate.Draft.Calls, estimate.Draft.MicroUSD)
+	// The draft model also sorts.
+	draftCost := estimate.Draft.MicroUSD
+	if estimate.Sorting.MicroUSD != nil {
+		sum := deref64(draftCost) + *estimate.Sorting.MicroUSD
+		draftCost = &sum
+	}
+	add(draft, "draft", estimate.Draft.Calls+sorts, draftCost)
 	add(grader, "judge", estimate.Judge.Calls, estimate.Judge.MicroUSD)
 	return estimate, nil
 }
@@ -292,18 +338,29 @@ func (s *Service) StartBacktest(ctx context.Context, workspaceID string, actor A
 		if estimate.AllowanceShort != nil {
 			return estimate.AllowanceShort
 		}
+		types, err := backtestTypes(ctx, tx, workspaceID)
+		if err != nil {
+			return err
+		}
+		// A run with too few replies still sorts the inbox; it ends not_enough_replies once it did (at once
+		// when there is nothing to sort).
 		state, code, finished := TaskQueued, "", (*time.Time)(nil)
-		if !estimate.EnoughReplies {
+		if !estimate.EnoughReplies && estimate.Sorting.SortSize == 0 {
 			state, code, finished = BacktestNotEnoughReplies, BacktestNotEnoughReplies, &now
 		}
 		draft, judge := estimate.Draft.BacktestModel, estimate.Judge.BacktestModel
 		if err := tx.QueryRow(ctx, `INSERT INTO ai_backtest_runs(workspace_id,state,error_code,trigger,knowledge,requested_size,sample_size,considered,eligible,
 				draft_source,draft_provider_id,draft_provider_label,draft_model,draft_effort,judge_source,judge_provider_id,judge_provider_label,judge_model,
-				grader_version,estimate_micro_usd,requested_by_agent_id,requested_by_token_id,created_at,finished_at)
-			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24) RETURNING id::text`,
+				grader_version,estimate_micro_usd,requested_by_agent_id,requested_by_token_id,created_at,finished_at,sort_size,sort_considered,sort_marked_spam,
+				sort_types)
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,0,$27) RETURNING id::text`,
 			workspaceID, state, nullable(code), trigger, estimate.Knowledge, estimate.RequestedSize, estimate.SampleSize, estimate.Resolved, estimate.Available,
 			draft.Source, draft.ProviderID, draft.ProviderLabel, draft.Model, estimate.effort, judge.Source, judge.ProviderID, judge.ProviderLabel, judge.Model,
-			BacktestGraderVersion, estimate.EstimateMicroUSD, nullable(actor.AgentID), nullable(actor.TokenID), now, finished).Scan(&id); err != nil {
+			BacktestGraderVersion, estimate.EstimateMicroUSD, nullable(actor.AgentID), nullable(actor.TokenID), now, finished,
+			estimate.Sorting.SortSize, estimate.Sorting.Considered, types).Scan(&id); err != nil {
+			return err
+		}
+		if err := startBacktestSorting(ctx, tx, workspaceID, id, estimate.Sorting.SortSize); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO ai_backtest_rows(workspace_id,run_id,conversation_id,position,reply_message_id,replay_at)
@@ -327,7 +384,7 @@ func (s *Service) StartBacktest(ctx context.Context, workspaceID string, actor A
 			recipients = append(recipients, recipient.ProviderLabel+" ("+recipient.Model+")")
 		}
 		if err := addEvent(ctx, tx, workspaceID, "backtest_confirmed", actor, deref(draft.ProviderID), draft.ProviderLabel, "", map[string]any{
-			"run_id": id, "trigger": trigger, "sample_size": estimate.SampleSize, "knowledge": estimate.Knowledge,
+			"run_id": id, "trigger": trigger, "sample_size": estimate.SampleSize, "sort_size": estimate.Sorting.SortSize, "knowledge": estimate.Knowledge,
 			"estimate_micro_usd": estimate.EstimateMicroUSD, "draft": draft, "judge": judge, "recipients": recipients}, now); err != nil {
 			return err
 		}

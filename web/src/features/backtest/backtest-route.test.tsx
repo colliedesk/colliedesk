@@ -19,14 +19,14 @@ const { api, ConflictError, NotFoundError } = await import('../../api/client');
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const model = { source: 'server' as const, provider_id: null, provider_label: 'Colliedesk AI', model: 'claude-haiku-5-5' };
 const longModel = 'openrouter/anthropic/claude-sonnet-5-5-extended-context-preview-2026-11-very-long-name';
-const counts = { sampled: 200, drafted: 200, scored: 200, failed: 0, pending: 0, removed: 0, sorted: 0, sort_size: 0 };
+const counts = { sampled: 200, drafted: 200, scored: 200, failed: 0, pending: 0, removed: 0, sorted: 0, sort_size: 0, sort_pending: 0 };
 function run(overrides: Partial<Backtest> = {}): Backtest {
   return backtestSchema.parse({
     id: id(1), state: 'finished', error_code: null, trigger: 'manual', knowledge: 'as_of_reply', requested_size: 200, counts,
     replies: { with_reply: 388, resolved: 400 }, kb_left_out: 0, draft: model, judge: model, grader_version: 'grade-1', estimate_micro_usd: 710_000,
     cost_micro_usd: 700_000, provider_cost: null, seconds_per_draft: 4, requested_by: { id: id(9), name: 'Mai' }, stopped_by: null,
     created_at: '2026-11-29T02:12:00Z', started_at: '2026-11-29T02:12:00Z', finished_at: '2026-11-29T02:38:00Z',
-    totals: { close: 82, partly: 72, off: 46 }, by_tag: [], by_cause: [], ...overrides,
+    totals: { close: 82, partly: 72, off: 46 }, by_tag: [], by_cause: [], by_type: [], sorting: null, ...overrides,
   });
 }
 function estimate(overrides: Partial<BacktestEstimate> = {}): BacktestEstimate {
@@ -34,7 +34,7 @@ function estimate(overrides: Partial<BacktestEstimate> = {}): BacktestEstimate {
   return estimateSchema.parse({
     knowledge: 'as_of_reply', requested_size: 200, sample_size: 200, available: 230, resolved: 240, capped_to: null, enough_replies: true, min_replies: 20,
     allowance_short: null, calls: 400, estimate_micro_usd: 710_000, recipients: [{ role: 'draft_and_judge', ...own, calls: 400 }], allowance: null, minutes: 25,
-    draft: own, judge: own, ...overrides,
+    draft: own, judge: own, sorting: null, ...overrides,
   });
 }
 const admin = ['ai_settings:update', 'conversations:read', 'messages:read', 'results:read'];
@@ -206,6 +206,17 @@ describe('the entries', () => {
     expect(screen.getByText('Your drafts use your own key: about $0.71.')).toBeInTheDocument();
     expect(screen.getByText('200 conversations · OpenRouter · about $0.71 on your key')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Run backtest' })).not.toBeInTheDocument();
+  });
+
+  it('a run with too few replies tells on Results and the import line what its sorting found', async () => {
+    const few = run({ state: 'not_enough_replies', error_code: 'not_enough_replies', counts: { ...counts, sampled: 0, drafted: 0, scored: 0, sorted: 31, sort_size: 31 },
+      totals: { close: 0, partly: 0, off: 0 } });
+    const full = { ...few, sorting: { state: 'done' as const, sort_size: 31, sorted: 31, failed: 0, automated: 10, marked_spam: 0, removed: 0, cost_micro_usd: null,
+      needs: { code_change: 0, lookup: 5, knowledge: 16, operation: 0 }, types: null, from_run: null } };
+    show(<><BacktestResultsCard isAdmin timezone="UTC" /><BacktestImportLine isAdmin /></>, { runs: [few] });
+    vi.spyOn(backtestsApi, 'get').mockResolvedValue(full);
+    expect(await screen.findAllByText('Automated mail: 10 of 31 (32%)')).toHaveLength(2);
+    expect(screen.getAllByText('Too few agent replies to replay')).toHaveLength(2);
   });
 
   it('the Settings tab names a block and its step instead of an enabled Run', async () => {

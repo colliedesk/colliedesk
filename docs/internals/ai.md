@@ -417,7 +417,8 @@ feature does by itself: `off`, `suggest`, `auto`.
 
 ## Backtests
 
-Migration `20261129100000-ai-backtests`, `server/internal/ai/backtest*.go`, issue #99.
+Migrations `20261129100000-ai-backtests` and `20261129101000-ai-backtest-sorting`,
+`server/internal/ai/backtest*.go`, issue #99.
 
 1. **One call at a time per run, as a chain.** Starting a run writes its rows and queues the first
    row's draft. A draft's `Record` writes the row and queues its grade in the same transaction; a grade's
@@ -474,9 +475,22 @@ Migration `20261129100000-ai-backtests`, `server/internal/ai/backtest*.go`, issu
    `draft_provider_cost` sum every usage row of the draft task (a retry after a provider error included)
    and are written with the draft; `seconds_per_draft` is their average, never the run's time over its
    rows, which holds the grades and the queue (`TestSecondsPerDraftIsTheDraftCallAloneNotTheGradeOrTheQueue`).
-13. **The allowance pays the score first (#99 Q4).** At least min(20, sample) replays, then more. Short of
-   those: `allowance_short` in the estimate, 402 on start, and the run after an import is skipped with a
-   log line.
+13. **The allowance pays the score first (#99 Q4).** At least min(20, sample) replays, the sorting cut to
+   leave room for them; then more replays; then the sorting. Short even with no sorting: `allowance_short`
+   in the estimate, 402 on start, and the run after an import is skipped with a log line. With fewer than
+   20 replies the floor is one sort, and the sorting is cut to what is left.
+14. **The sorting pass comes first and reads only the first message.** `ai_backtest_sorted` holds the
+   latest `sort_size` conversations (every status but spam, with a customer message), the type the team
+   set (`origin->>'type'`) and the types offered (`sort_types`, copied at start, at most 50, only this
+   workspace's). One `backtest_sort` task each, on the draft model, before the first draft; it reads the
+   subject and the first customer message only, so no cutoff applies. A run with too few replies keeps
+   `sample_size` 0, sorts, then ends `not_enough_replies`. Trap: a conversation is usually both sorted and
+   replayed, so anything keyed by (run, conversation) must also read the task's `kind`
+   (`backtestTaskEnded`): a failed sort never fails the reply row
+   (`TestASortThatFailsLeavesItsConversationsReplyToBeScored`). `counts.sort_pending` above 0 on a
+   stopped run is "stopped while sorting".
+15. **By ticket type.** The report's `by_type` scores the replays per `origin->>'type'` (the sorting's
+   label source), so a workspace with few tags still has groups.
 
 ## Prompt injection: what is stopped and what is accepted
 

@@ -149,3 +149,44 @@ func count(t *testing.T, e *env, query string, args ...any) int {
 	}
 	return n
 }
+
+// An AI agent reads what a backtest's sorting pass sorted with the rows tool (part sorted): names and
+// subjects, not only ids; a filter of the other part says what to send instead.
+func TestAnAgentListsTheConversationsABacktestSorted(t *testing.T) {
+	e, w := backtestEnv(t, "Sort Tools", "admin@sort-tools.example.com")
+	ctx := context.Background()
+	var conversation, run string
+	if err := e.pool.QueryRow(ctx, `WITH ct AS (INSERT INTO contacts(workspace_id,name,email) VALUES($1,'Lin','lin@sort.example') RETURNING id)
+		INSERT INTO conversations(workspace_id,contact_id,subject) SELECT $1,id,'Where is my order' FROM ct RETURNING id::text`, w.id).Scan(&conversation); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.pool.QueryRow(ctx, `INSERT INTO ai_backtest_runs(workspace_id,state,trigger,knowledge,requested_size,sample_size,considered,eligible,
+			draft_source,draft_provider_label,draft_model,draft_effort,judge_source,judge_provider_label,judge_model,grader_version,started_at,finished_at,
+			sort_size,sort_considered,sort_marked_spam,sort_types,error_code)
+		VALUES($1,'not_enough_replies','manual','as_of_reply',200,0,1,0,'server','Colliedesk AI','claude-haiku-5-5','low','server','Colliedesk AI',
+			'claude-haiku-5-5','grade-1',now(),now(),1,1,0,'{Billing}','not_enough_replies') RETURNING id::text`, w.id).Scan(&run); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(ctx, `INSERT INTO ai_backtest_sorted(workspace_id,run_id,conversation_id,position,state,automated,need,type_expected,type_guess,reason,
+			sorted_at) VALUES($1,$2,$3,1,'sorted',false,'lookup','Billing','Shipping','The customer asks where the order is.',now())`, w.id, run, conversation); err != nil {
+		t.Fatal(err)
+	}
+	session := e.connect(w.read, "")
+	got := e.ok(session, "colliedesk_ai_backtest_rows_list", map[string]any{"backtest_id": run, "part": "sorted", "match": "missed", "automated": false})
+	if at(t, got, "items", 0, "subject") != "Where is my order" || at(t, got, "items", 0, "need") != "lookup" || at(t, got, "items", 0, "type_guess") != "Shipping" {
+		t.Fatalf("sorted = %v", got)
+	}
+	report := e.ok(session, "colliedesk_ai_backtest_get", map[string]any{"backtest_id": run})
+	if at(t, report, "backtest", "sorting", "needs", "lookup") != float64(1) || at(t, report, "backtest", "counts", "sorted") != float64(1) {
+		t.Fatalf("report sorting = %v", at(t, report, "backtest", "sorting"))
+	}
+	for _, args := range []map[string]any{
+		{"backtest_id": run, "part": "sorted", "score": "close"},
+		{"backtest_id": run, "need": "lookup"},
+	} {
+		result := e.call(session, "colliedesk_ai_backtest_rows_list", args)
+		if !result.IsError || !strings.Contains(text(result), "part") {
+			t.Fatalf("%v: %s", args, text(result))
+		}
+	}
+}

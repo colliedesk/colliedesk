@@ -49,7 +49,7 @@ func (o WorkerOptions) withDefaults() WorkerOptions {
 	}
 	if o.Timeouts == nil {
 		o.Timeouts = map[string]time.Duration{SlotTriage: 30 * time.Second, SlotDraft: 90 * time.Second, SlotIntake: 75 * time.Second,
-			TaskBacktestDraft: 90 * time.Second, TaskBacktestJudge: 90 * time.Second}
+			TaskBacktestDraft: 90 * time.Second, TaskBacktestJudge: 90 * time.Second, TaskBacktestSort: 30 * time.Second}
 	}
 	return o
 }

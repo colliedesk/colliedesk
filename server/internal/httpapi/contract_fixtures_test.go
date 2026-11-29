@@ -423,6 +423,16 @@ func seedBacktests(t *testing.T, pool *pgxpool.Pool, workspaceID, conversationID
 		FROM messages m WHERE m.workspace_id=$1 AND m.conversation_id=$3 ORDER BY m.created_at LIMIT 1`, workspaceID, ids[0], conversationID); err != nil {
 		t.Fatal(err)
 	}
+	// The first run sorted the conversation too, with a type of the team's and the model's guess.
+	if _, err := pool.Exec(context.Background(), `UPDATE ai_backtest_runs SET sort_size=1,sort_considered=1,sort_marked_spam=0,sort_types='{Billing}' WHERE id=$1`,
+		ids[0]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(context.Background(), `INSERT INTO ai_backtest_sorted(workspace_id,run_id,conversation_id,position,state,automated,need,type_expected,
+			type_guess,reason,sorted_at)
+		VALUES($1,$2,$3,1,'sorted',false,'lookup','Billing','Billing','The customer asks where the order is.',now())`, workspaceID, ids[0], conversationID); err != nil {
+		t.Fatal(err)
+	}
 	return ids[0], ids[1]
 }
 

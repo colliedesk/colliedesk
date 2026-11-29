@@ -51,9 +51,13 @@ export function BacktestDialog({ onClose, onStarted, openRun, addProvider, pickD
   const cost = shown?.estimate_micro_usd ?? null;
   const recipients = shown?.recipients ?? [];
   const onServer = recipients.some((item) => item.source === 'server');
-  const blocked = !shown || count === 0 || shown.allowance_short !== null || start.isPending || refusal?.code === 'backtest_running';
+  const sorts = shown?.sorting?.sort_size ?? 0;
+  // Too few replies: the run only sorts the inbox, so there is no knowledge to pick.
+  const sortOnly = shown !== undefined && !shown.enough_replies;
+  const blocked = !shown || (count === 0 && sorts === 0) || shown.allowance_short !== null || start.isPending || refusal?.code === 'backtest_running';
   const label = refusal?.code === 'backtest_estimate_changed' && cost !== null ? m.runFor(m.usd(cost))
-    : shown?.capped_to !== null && shown?.capped_to !== undefined ? m.runCount(count) : m.runBacktest;
+    : sortOnly ? m.sortCount(sorts)
+      : shown?.capped_to !== null && shown?.capped_to !== undefined ? m.runCount(count) : m.runBacktest;
   const submit = () => {
     if (!shown || blocked) return;
     setRefusal(undefined);
@@ -65,7 +69,7 @@ export function BacktestDialog({ onClose, onStarted, openRun, addProvider, pickD
   const estimateCode = errorCode(estimate.error);
   return (
     <Dialog title={m.dialogTitle} titleTip={<HelpTip label={m.dialogTitle} text={m.dialogTip} link={{ href: m.docs, label: m.learnMore }} />}
-      help={m.dialogHelp} onClose={onClose} onSubmit={submit} closeLabel={m.cancel} className="ai-dialog bt-dialog"
+      help={sortOnly ? m.dialogHelpSortOnly : m.dialogHelp} onClose={onClose} onSubmit={submit} closeLabel={m.cancel} className="ai-dialog bt-dialog"
       footer={<><a className="dialog-footer-left" href={m.docs} target="_blank" rel="noopener">{m.howItWorks}</a>
         <button type="button" className="ghost" onClick={onClose}>{m.cancel}</button>
         <button type="submit" className="primary-action" disabled={blocked}>{label}</button></>}>
@@ -83,27 +87,28 @@ export function BacktestDialog({ onClose, onStarted, openRun, addProvider, pickD
         m.usd(shown.allowance_short.needed_micro_usd))} {addProvider}</p>}
       {shown?.capped_to !== null && shown?.capped_to !== undefined && <p className="warning-note">{m.allowanceCut(shown.capped_to)}</p>}
       {shown && !shown.enough_replies && <p className="warning-note">{m.notEnoughShort(shown.available, shown.min_replies)}</p>}
-      <fieldset className="ai-kind"><legend className="field-label">{m.knowledgeLabel}</legend>
+      {shown?.sorting?.capped_to !== null && shown?.sorting?.capped_to !== undefined && <p className="warning-note">{m.allowanceCutSorts(shown.sorting.capped_to)}</p>}
+      {!sortOnly && <fieldset className="ai-kind"><legend className="field-label">{m.knowledgeLabel}</legend>
         {([['as_of_reply', m.knowledgeThenOption, m.knowledgeThenOptionHelp], ['current', m.knowledgeNowOption, m.knowledgeNowOptionHelp]] as const).map(([value, title, help]) => <label key={value}>
           <input type="radio" name={`${id}-knowledge`} value={value} checked={knowledge === value} onChange={() => setKnowledge(value)} />
           <strong>{title}</strong><span>{help}</span></label>)}
-      </fieldset>
-      <div className="field"><span className="field-label">{m.draftsBy}</span>
+      </fieldset>}
+      <div className="field"><span className="field-label">{sortOnly ? m.sortedBy : m.draftsBy}</span>
         {/* The Reply drafts model drafts; another is compared from the report once a run ended. */}
         <p className="bt-fixed">{counted ? <>{counted.draft.provider_label} · {modelName(counted.draft.model)}</> : estimate.isError ? '—' : <SkeletonLine width="10rem" />}</p></div>
       {!estimate.isError && <dl className="ai-estimate" aria-busy={estimate.isFetching}>
         {!shown ? <><div><dt>{m.sentTo}</dt><dd><SkeletonLine width="8rem" /></dd></div><div><dt>{m.calls}</dt><dd><SkeletonLine width="5rem" /></dd></div></> : <>
-          <div><dt>{m.scoredByLabel}</dt><dd>{shown.judge.model === shown.draft.model && shown.judge.provider_label === shown.draft.provider_label ? m.sameModelJudge
-            : <>{shown.judge.provider_label}<small>{modelName(shown.judge.model)}</small></>}</dd></div>
+          {!sortOnly && <div><dt>{m.scoredByLabel}</dt><dd>{shown.judge.model === shown.draft.model && shown.judge.provider_label === shown.draft.provider_label ? m.sameModelJudge
+            : <>{shown.judge.provider_label}<small>{modelName(shown.judge.model)}</small></>}</dd></div>}
           <div><dt>{m.sentTo}</dt><dd>{m.joinNames([...new Set(recipients.map((item) => item.provider_label))])}</dd></div>
-          <div><dt>{m.calls}</dt><dd>{m.callsValue(shown.calls)}<small>{m.callsHelp}</small></dd></div>
+          <div><dt>{m.calls}</dt><dd>{m.callsValue(shown.calls)}<small>{sortOnly ? m.callsSortOnly : m.callsHelp(sorts)}</small></dd></div>
           <div><dt>{m.cost}</dt><dd>{cost !== null ? m.costValue(m.usd(cost)) : onServer ? m.costUnpriced : m.costOnKey}
             {cost !== null && !onServer && <small>{m.costOnYourKey}</small>}</dd></div>
           {onServer && shown.allowance && <div><dt>{m.thisMonth}</dt><dd>{m.monthLeft(m.usd(shown.allowance.left_micro_usd), m.usd(shown.allowance.limit_micro_usd))}</dd></div>}
           <div><dt>{m.time}</dt><dd>{m.timeValue(Math.max(shown.minutes, 1))}</dd></div>
         </>}
       </dl>}
-      <p className="consequence" data-quiet="consequence">{m.consequence}</p>
+      {!sortOnly && <p className="consequence" data-quiet="consequence">{m.consequence}</p>}
       <ul className="ai-facts"><li>{m.facts[0]}</li><li>{m.facts[1]}</li></ul>
     </Dialog>
   );

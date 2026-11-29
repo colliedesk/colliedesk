@@ -445,6 +445,7 @@ func successfulContractCases(f contractFixture) map[string]contractCase {
 		"DELETE /api/v1/ai/backtests/{id}":                            {path: "/api/v1/ai/backtests/" + f.backtestDeleteID, token: admin, status: 204},
 		"GET /api/v1/ai/backtests/{id}/rows":                          {path: "/api/v1/ai/backtests/" + f.backtestID + "/rows?score=partly", token: admin, status: 200},
 		"GET /api/v1/ai/backtests/{id}/rows/{conversationId}":         {path: "/api/v1/ai/backtests/" + f.backtestID + "/rows/" + f.conversationID, token: admin, status: 200},
+		"GET /api/v1/ai/backtests/{id}/sorted":                        {path: "/api/v1/ai/backtests/" + f.backtestID + "/sorted?match=matched", token: admin, status: 200},
 		"POST /api/v1/conversations/{id}/ai-drafts":                   {path: "/api/v1/conversations/" + f.conversationID + "/ai-drafts", body: map[string]any{"prompt": "Another contract draft"}, token: admin, status: 202},
 		"GET /api/v1/conversations/{id}/ai-drafts":                    {path: "/api/v1/conversations/" + f.conversationID + "/ai-drafts", token: admin, status: 200},
 		"GET /api/v1/conversations/{id}/ai-drafts/{draftId}":          {path: "/api/v1/conversations/" + f.conversationID + "/ai-drafts/" + f.aiDraftID, token: admin, status: 200},

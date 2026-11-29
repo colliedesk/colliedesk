@@ -220,3 +220,41 @@
 @media (max-width: 44rem) {
   .bt-tag-meta { display: block; }
 }
+/* ---------- What came in, Sorting by your ticket types, Sorted conversations (the sorting pass) ---------- */
+.bt-meter { height: 6px; border-radius: var(--radius-full); background: var(--surface-3); overflow: hidden; }
+.bt-meter i { display: block; height: 100%; background: var(--text-2); }
+.bt-needs li { grid-template-columns: 3rem minmax(0, 1fr) 9rem; }
+.bt-need { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; color: var(--text-1); }
+.bt-need svg { flex: none; width: 16px; height: 16px; color: var(--text-3); }
+.bt-need-share { display: grid; grid-template-columns: 3rem minmax(0, 1fr); gap: var(--space-2); align-items: center; color: var(--text-2); font-size: var(--fs-small); font-variant-numeric: tabular-nums; text-align: right; }
+.bt-auto, .bt-headline { display: flex; gap: var(--space-2) var(--space-4); align-items: baseline; flex-wrap: wrap; margin: 0; }
+.bt-auto p, .bt-headline p { flex: 1 1 18rem; min-width: 0; margin: 0; color: var(--text-1); }
+.bt-sorted > li > :is(a, div) { display: grid; grid-template-columns: minmax(0, 1fr) 11rem minmax(0, 13rem); gap: var(--space-4); align-items: start;
+  min-height: 52px; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); color: var(--text-1); text-decoration: none; }
+.bt-sorted > li > a:hover { background: var(--surface-2); }
+.bt-sorted > li > a:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.bt-sorted .bt-row-title span { color: var(--text-2); }
+.bt-sorted-kind { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text-1); font-size: var(--fs-small); min-width: 0; }
+.bt-sorted-kind svg { width: 14px; height: 14px; color: var(--text-3); flex: none; }
+.bt-sorted-type { display: grid; gap: 2px; color: var(--text-1); font-size: var(--fs-small); min-width: 0; overflow-wrap: anywhere; }
+.bt-sorted-type span { color: var(--text-3); }
+.bt-rows-head.bt-sorted-head { grid-template-columns: minmax(0, 1fr) 11rem minmax(0, 13rem); }
+.bt-rows-head.bt-sorted-head span:nth-child(n+2) { text-align: left; }
+.bt-sorted[data-types="none"] > li > :is(a, div), .bt-sorted-head[data-types="none"] { grid-template-columns: minmax(0, 1fr) 11rem; }
+/* A matched count keeps its denominator where the "With this type" column goes ("m of n"). */
+.bt-show-sm { display: none; }
+@media (max-width: 75rem) {
+  .bt-rows-head.bt-sorted-head { display: grid; }
+}
+@media (max-width: 44rem) {
+  .bt-needs li { grid-template-columns: 2.5rem minmax(0, 1fr) 3.5rem; }
+  .bt-need-share { grid-template-columns: 1fr; }
+  .bt-need-share .bt-meter { display: none; }
+  .bt-sorted > li > :is(a, div), .bt-sorted[data-types="none"] > li > :is(a, div) { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); min-height: var(--touch); padding: var(--space-3); }
+  .bt-rows-head.bt-sorted-head { display: none; }
+  .bt-show-sm { display: inline; }
+}
+@media (max-width: 44rem), (pointer: coarse) {
+  .bt-need { min-height: var(--touch); }
+  .bt-auto .results-number, .bt-headline .results-number { display: inline-flex; align-items: center; min-height: var(--touch); min-width: var(--touch); }
+}

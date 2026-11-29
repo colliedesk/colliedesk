@@ -167,6 +167,18 @@ func scoredTail(c BacktestCounts) string {
 	return fmt.Sprintf("%d scored%s. The numbers below count those %d.", c.Scored, could, c.Scored)
 }
 
+// sortedTail says what the sorting numbers count once a run stopped while it sorted (prefix "The sorting
+// numbers" before any replay, "The numbers below" for a run that only sorts); none sorted has no number.
+func sortedTail(sorted int, numbers, none string) string {
+	switch sorted {
+	case 0:
+		return none
+	case 1:
+		return numbers + " count that one."
+	}
+	return fmt.Sprintf("%s count those %d.", numbers, sorted)
+}
+
 // BacktestStopSentence is the notice of a run that ended early; ok is false for one that finished,
 // ended for too few replies or still runs.
 func BacktestStopSentence(run BacktestRun) (BacktestStop, bool) {
@@ -174,16 +186,37 @@ func BacktestStopSentence(run BacktestRun) (BacktestStop, bool) {
 	if run.StoppedBy != nil {
 		by = " by " + run.StoppedBy.Name
 	}
-	at := fmt.Sprintf("%d of %d", run.Counts.Replayed(), run.Counts.Sampled)
+	c := run.Counts
+	at := fmt.Sprintf("%d of %d", c.Replayed(), c.Sampled)
+	reason := ""
+	if run.State == TaskFailed {
+		reason = ": " + backtestStopReason(run.ErrorCode)
+	} else if run.State != TaskCancelled {
+		return BacktestStop{}, false
+	}
 	switch {
 	case run.State == TaskCancelled && run.StartedAt == nil:
-		return BacktestStop{Head: "Cancelled" + by + " before it started.", Tail: "Nothing was replayed or scored."}, true
+		return BacktestStop{Head: "Cancelled" + by + " before it started.", Tail: "Nothing was sorted, replayed or scored."}, true
+	case c.Sampled == 0 && c.SortSize > 0:
+		// A run with too few replies only sorts.
+		return BacktestStop{Head: fmt.Sprintf("Stopped%s at %d of %d sorted%s.", by, c.Sorted, c.SortSize, reason),
+			Tail: sortedTail(c.Sorted, "The numbers below", "Nothing was sorted.")}, true
+	case c.SortPending > 0:
+		return BacktestStop{Head: fmt.Sprintf("Stopped%s while sorting, at %d of %d sorted%s.", by, c.Sorted, c.SortSize, reason),
+			Tail: sortedTail(c.Sorted, "Nothing was replayed. The sorting numbers", "Nothing was sorted or replayed.")}, true
 	case run.State == TaskCancelled:
 		return BacktestStop{Head: "Stopped" + by + " at " + at + ".", Tail: scoredTail(run.Counts)}, true
 	case run.State == TaskFailed:
 		return BacktestStop{Head: "Stopped at " + at + ": " + backtestStopReason(run.ErrorCode) + ".", Tail: scoredTail(run.Counts)}, true
 	}
 	return BacktestStop{}, false
+}
+
+func percent(part, whole int) int {
+	if whole == 0 {
+		return 0
+	}
+	return (part*100 + whole/2) / whole
 }
 
 func plural(n int, one, many string) string {
@@ -238,14 +271,21 @@ func BacktestEmailText(workspace string, run BacktestRun, origin string, zone *t
 		fmt.Fprintf(&b, "Your AI backtest for %s is ready.\n\n", workspace)
 		numbers()
 	case BacktestNotEnoughReplies:
-		subject = "AI backtest: too few agent replies to replay"
-		fmt.Fprintf(&b, "%d of %d resolved conversations have an agent reply; a backtest needs %d.\n\n", run.Replies.WithReply, run.Replies.Resolved,
+		subject = "AI backtest: too few replies, your inbox was sorted"
+		fmt.Fprintf(&b, "%d of %d resolved conversations have an agent reply; a backtest needs %d.", run.Replies.WithReply, run.Replies.Resolved,
 			BacktestMinReplies)
+		if s := run.Sorting; s != nil && s.Sorted > 0 {
+			fmt.Fprintf(&b, " We sorted your inbox instead: Automated mail: %d of %d (%d%%).", s.Automated, s.Sorted, percent(s.Automated, s.Sorted))
+		}
+		b.WriteString("\n\n")
 	default:
 		stop, _ := BacktestStopSentence(run)
-		if run.Counts.Scored == 0 {
+		switch {
+		case run.Counts.Sampled == 0 || run.Counts.SortPending > 0:
+			subject = "AI backtest stopped while it sorted your inbox"
+		case run.Counts.Scored == 0:
 			subject = "AI backtest stopped: nothing was scored"
-		} else {
+		default:
 			subject = fmt.Sprintf("AI backtest stopped: %d of %d scored", run.Counts.Scored, run.Counts.Sampled)
 		}
 		b.WriteString(stop.Head + " " + stop.Tail + "\n\n")
