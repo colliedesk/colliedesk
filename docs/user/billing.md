@@ -247,10 +247,6 @@ The help desk is filled in from what you answered on **About your team**.
   one reply. Whether the move is done for you depends on your plan; we tell you in that reply.
 - Until an import finishes, the plan's import step shows **Requested on** the date and runs; it is done once
   an import finished.
-- An AI agent sends it with `colliedesk_billing_action` (`action` `migration_request`, `tool` `freshdesk`,
-  `helpscout`, `zendesk` or `other` with `tool_name`); `migration_request` of
-  `colliedesk_setup_progress_get` then shows it. The API is `POST /api/v1/billing/migration-request`
-  with `tool` and `tool_name` (Freshdesk stays the default).
 
 ## What the page shows once you pay
 
@@ -313,8 +309,10 @@ pages carries the trial's end date; **Plan and billing** does not repeat it.
 
 - An AI agent whose token holds `billing:manage` can accept a trial offer link for you with the MCP
   tool `colliedesk_trial_offer_accept`.
-- With `billing:manage`, an agent can also ask Colliedesk to move your Freshdesk data
-  (`colliedesk_billing_action`).
+- With `billing:manage`, an agent can also ask Colliedesk to move your data (`colliedesk_billing_action`,
+  `action` `migration_request`, `tool` `freshdesk`, `helpscout`, `zendesk` or `other` with `tool_name`);
+  `migration_request` of `colliedesk_setup_progress_get` then shows it. The API is
+  `POST /api/v1/billing/migration-request` with `tool` and `tool_name` (Freshdesk stays the default).
 - A trial reply refused because the customer's mail does not count carries an API reason:
   `mail_not_via_hosted_address` when the mail was posted to the inbound URL instead of the
   forwarding address, and `sender_authentication_failed` when it failed SPF, DKIM or DMARC.

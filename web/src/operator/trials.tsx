@@ -116,6 +116,10 @@ function Review({ draft, onClose, onDone }: { draft: LifecycleEmail; onClose: ()
   const [subject, setSubject] = useState(draft.subject ?? '');
   const [body, setBody] = useState(draft.body ?? '');
   const [discarding, setDiscarding] = useState(false);
+  // One key per review and per edit: a double press, or Try again after a lost answer, never sends twice; a changed
+  // subject or body is a new send.
+  const [opened] = useState(() => `review-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
+  const [edits, setEdits] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   // A send the relay refused for good comes back 200 as rejected: the dialog says so instead of closing. 409 is a draft
@@ -128,10 +132,10 @@ function Review({ draft, onClose, onDone }: { draft: LifecycleEmail; onClose: ()
         ? (problem.code === 'not_sendable' ? pm.trialsNotSendable : problem.status === 409 ? pm.trialsAlreadySent : problem.message) : m.nothingSaved)).finally(() => setBusy(false));
   };
   return <ConsoleDialog title={pm.trialsReviewTitle(draft.workspace_name)} onClose={onClose} closeLabel={pm.notNow}
-    onSubmit={() => { if (!discarding) run(() => api.sendLifecycleEmail(draft, { subject, body }), pm.trialsSent(draft.to_email ?? draft.workspace_name)); }}
+    onSubmit={() => { if (!discarding) run(() => api.sendLifecycleEmail(draft, { subject, body }, `${opened}-send-${edits}`), pm.trialsSent(draft.to_email ?? draft.workspace_name)); }}
     footer={discarding ? <>
       <button type="button" onClick={() => setDiscarding(false)}>{pm.trialsKeep}</button>
-      <button type="button" className="danger-action" disabled={busy} onClick={() => run(() => api.discardLifecycleEmail(draft), pm.trialsDiscarded)}>{pm.trialsDiscard}</button>
+      <button type="button" className="danger-action" disabled={busy} onClick={() => run(() => api.discardLifecycleEmail(draft, `${opened}-discard`), pm.trialsDiscarded)}>{pm.trialsDiscard}</button>
     </> : <>
       <button type="button" className="danger-action" disabled={busy} onClick={() => setDiscarding(true)}>{pm.trialsDiscardDraft}</button>
       <button type="button" className="link-button" onClick={onClose}>{pm.notNow}</button>
@@ -140,9 +144,9 @@ function Review({ draft, onClose, onDone }: { draft: LifecycleEmail; onClose: ()
     {discarding ? <p>{pm.trialsDiscardAsk}</p> : <>
       {draft.to_email && <p>{pm.trialsTo}: {draft.to_name ? `${draft.to_name} <${draft.to_email}>` : draft.to_email}</p>}
       <div className="field"><label className="field-label" htmlFor="draft-subject">{pm.trialsSubject}</label>
-        <input id="draft-subject" value={subject} onChange={(event) => setSubject(event.target.value)} /></div>
+        <input id="draft-subject" value={subject} onChange={(event) => { setSubject(event.target.value); setEdits((n) => n + 1); }} /></div>
       <div className="field"><label className="field-label" htmlFor="draft-body">{pm.trialsBody}</label>
-        <textarea id="draft-body" rows={14} value={body} onChange={(event) => setBody(event.target.value)} /></div>
+        <textarea id="draft-body" rows={14} value={body} onChange={(event) => { setBody(event.target.value); setEdits((n) => n + 1); }} /></div>
       <p className="help" data-quiet="consequence">{pm.trialsConsequence}</p>
     </>}
     {error && <p className="error-copy" role="alert">{error}</p>}

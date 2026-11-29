@@ -1611,7 +1611,8 @@ paths:
         (it paid, or its recipient turned them off); it stays a draft to discard. 503 `mail_unavailable`
         when the trial emails cannot send (no `lifecycle.from`, or no SMTP). 502 `mail_failed` when the
         relay did not take it for a reason that may pass; it stays a draft. A relay that refuses the
-        address for good answers 200 with status `rejected`. An operator token's call is a request (202).
+        address for good answers 200 with status `rejected`. A repeat with the same Idempotency-Key answers the
+        first answer and sends nothing. An operator token's call is a request (202).
       requestBody:
         required: false
         content:
@@ -1622,6 +1623,8 @@ paths:
               properties:
                 subject: {type: string, minLength: 1, maxLength: 200}
                 body: {type: string, minLength: 1, maxLength: 20000}
+      parameters:
+        - {$ref: '#/components/parameters/CreateIdempotencyKey'}
       responses:
         '200':
           description: The email as sent
@@ -1632,6 +1635,7 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
+        '422': {description: '`idempotency_key_reused`: the key was used for another email.', content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
         '502': {description: '`mail_failed`: the relay refused the mail; it stays a draft.', content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
         '503': {description: '`mail_unavailable`: trial emails cannot be sent from this server.', content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
   /api/v1/operator/lifecycle-emails/{workspace_id}/{key}/discard:
@@ -1646,6 +1650,8 @@ paths:
         Drops one drafted trial email (E3) without sending it; it is kept as `discarded`, so it is never
         drafted again for the workspace. 409 `not_drafted` when it is not a draft. An operator token's call
         is a request (202).
+      parameters:
+        - {$ref: '#/components/parameters/CreateIdempotencyKey'}
       responses:
         '200':
           description: The email, discarded
@@ -1655,6 +1661,7 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
+        '422': {description: '`idempotency_key_reused`: the key was used for another email.', content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
   /api/v1/conversations:
     get:
       operationId: listConversations

@@ -1050,7 +1050,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Sends one drafted trial email (E3) to the workspace's recipient, from the trial emails' sender, with the subject and body given here (the operator's edit) or else as drafted. It then counts as that day's trial email. 409 `not_drafted` when the email is not a draft any more (sent or discarded); a repeat after a send answers 409. 409 `not_sendable` when the workspace gets no more trial emails (it paid, or its recipient turned them off); it stays a draft to discard. 503 `mail_unavailable` when the trial emails cannot send (no `lifecycle.from`, or no SMTP). 502 `mail_failed` when the relay did not take it for a reason that may pass; it stays a draft. A relay that refuses the address for good answers 200 with status `rejected`. An operator token's call is a request (202). */
+        /** @description Sends one drafted trial email (E3) to the workspace's recipient, from the trial emails' sender, with the subject and body given here (the operator's edit) or else as drafted. It then counts as that day's trial email. 409 `not_drafted` when the email is not a draft any more (sent or discarded); a repeat after a send answers 409. 409 `not_sendable` when the workspace gets no more trial emails (it paid, or its recipient turned them off); it stays a draft to discard. 503 `mail_unavailable` when the trial emails cannot send (no `lifecycle.from`, or no SMTP). 502 `mail_failed` when the relay did not take it for a reason that may pass; it stays a draft. A relay that refuses the address for good answers 200 with status `rejected`. A repeat with the same Idempotency-Key answers the first answer and sends nothing. An operator token's call is a request (202). */
         post: operations["sendOperatorLifecycleEmail"];
         delete?: never;
         options?: never;
@@ -16112,7 +16112,10 @@ export interface operations {
     sendOperatorLifecycleEmail: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
             path: {
                 workspace_id: string;
                 key: components["schemas"]["LifecycleEmailKey"];
@@ -16143,6 +16146,15 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            /** @description `idempotency_key_reused`: the key was used for another email. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             /** @description `mail_failed`: the relay refused the mail; it stays a draft. */
             502: {
                 headers: {
@@ -16166,7 +16178,10 @@ export interface operations {
     discardOperatorLifecycleEmail: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
             path: {
                 workspace_id: string;
                 key: components["schemas"]["LifecycleEmailKey"];
@@ -16189,6 +16204,15 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            /** @description `idempotency_key_reused`: the key was used for another email. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     listConversations: {

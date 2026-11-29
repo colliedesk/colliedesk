@@ -92,8 +92,10 @@ func (s *Service) draftE3(ctx context.Context, f *facts, now time.Time) error {
 	}
 	var articles []article
 	err := s.config.DB.InWorkspace(ctx, f.id, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT title, slug, body_md FROM kb_articles WHERE workspace_id=$1 AND status='published' AND deleted_at IS NULL
-			ORDER BY published_at, id LIMIT 2000`, f.id)
+		// What the public help center shows (kb_public_articles): an article kept for the team is no finding.
+		rows, err := tx.Query(ctx, `SELECT a.title, a.slug, a.body_md FROM kb_articles a
+			JOIN kb_public_articles p ON p.workspace_id=a.workspace_id AND p.id=a.id
+			WHERE a.workspace_id=$1 ORDER BY a.published_at, a.id LIMIT 2000`, f.id)
 		if err != nil {
 			return err
 		}

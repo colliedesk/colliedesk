@@ -193,13 +193,17 @@ func TestE3OnlyDrafts(t *testing.T) {
 		{"Refunds", "refunds-2", strings.Repeat("A second article about refunds that nobody merged. ", 3)},
 		{"Contact us", "contact", "Write to us."},
 		{"Private notes", "private", "Never published."},
+		{"Team only", "team-only", "Kept for the team: readers never see it."},
 	} {
-		status, published := "published", any(day(0.3))
-		if i == 4 {
+		status, published, visibility := "published", any(day(0.3)), "everyone"
+		switch i {
+		case 4:
 			status, published = "draft", nil
+		case 5:
+			visibility = "agents"
 		}
-		e.exec(t, `INSERT INTO kb_articles(workspace_id,collection_id,number,title,slug,body_md,status,published_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,
-			w.ID, collection, i+1, a.title, a.slug, a.body, status, published)
+		e.exec(t, `INSERT INTO kb_articles(workspace_id,collection_id,number,title,slug,body_md,status,published_at,visibility) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+			w.ID, collection, i+1, a.title, a.slug, a.body, status, published, visibility)
 	}
 	for _, now := range []time.Time{day(4), day(4.5), day(5), day(6)} {
 		for _, key := range e.run(t, now) {
@@ -224,8 +228,8 @@ func TestE3OnlyDrafts(t *testing.T) {
 			t.Errorf("E3 draft lacks %q:\n%s", want, body)
 		}
 	}
-	if strings.Contains(body, "Private notes") {
-		t.Error("E3 read an unpublished article")
+	if strings.Contains(body, "Private notes") || strings.Contains(body, "Team only") {
+		t.Error("E3 read an article readers cannot see")
 	}
 	before := len(e.mailer.all())
 	sent, err := e.service.SendDraft(context.Background(), w.ID, "E3", "", "Hi Ada,\n\nEdited by Chinh.\n")

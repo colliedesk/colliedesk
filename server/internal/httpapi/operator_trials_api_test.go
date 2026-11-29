@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -250,5 +251,38 @@ func TestConfigSaysWhetherTrialEmailsRun(t *testing.T) {
 	})
 	if featureOn(idle) {
 		t.Fatal("a server that cannot send trial emails says trial_emails is on")
+	}
+}
+
+// A send repeated with its Idempotency-Key (a double click, a retry) answers the first answer and mails once;
+// the same key for another email is refused (CI gate TestEveryPostRouteTakesAnIdempotencyKey).
+func TestOperatorDraftSendIsIdempotent(t *testing.T) {
+	e := newTrialsEnv(t)
+	cookie := e.signIn("ops@once.example.com")
+	workspace := e.cloudSignup(t, e.workspace)
+	e.draft(t, workspace)
+	send := func(key, path string) *httptest.ResponseRecorder {
+		req := newRequest(t, http.MethodPost, path, map[string]any{}, "", cookie)
+		req.Header.Set("Origin", testOrigin)
+		req.Header.Set("Idempotency-Key", key)
+		return serve(e.api, req)
+	}
+	path := "/api/v1/operator/lifecycle-emails/" + workspace + "/E3/send"
+	first := send("send-e3-1", path)
+	if first.Code != http.StatusOK {
+		t.Fatalf("send: %d %s", first.Code, first.Body.String())
+	}
+	again := send("send-e3-1", path)
+	var repeated struct{ Status string }
+	decode(t, again, &repeated)
+	if again.Code != http.StatusOK || len(e.mailer.sent) != 1 || repeated.Status != "sent" {
+		t.Fatalf("repeat: %d %s, %d mails", again.Code, again.Body.String(), len(e.mailer.sent))
+	}
+	// The same key with another body names another email: refused, nothing sent.
+	req := newRequest(t, http.MethodPost, path, map[string]any{"body": "Another text."}, "", cookie)
+	req.Header.Set("Origin", testOrigin)
+	req.Header.Set("Idempotency-Key", "send-e3-1")
+	if reused := serve(e.api, req); reused.Code != http.StatusUnprocessableEntity || len(e.mailer.sent) != 1 {
+		t.Fatalf("the key reused for another body: %d %s", reused.Code, reused.Body.String())
 	}
 }

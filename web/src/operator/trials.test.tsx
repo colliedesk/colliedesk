@@ -106,3 +106,15 @@ test('a draft the workspace may not get any more says to discard it, and an addr
   expect(await screen.findByRole('alert')).toHaveTextContent('The mail relay refused this address for good. Nothing was sent.');
   expect(screen.getByRole('dialog')).toBeInTheDocument();
 });
+
+test('a second press of the same review sends with the same Idempotency-Key, so the server sends once', async () => {
+  const fetch = server({ 'POST /api/v1/operator/lifecycle-emails/': () => answer(502, { error: { code: 'mail_failed', message: 'Relay down.' } }) });
+  render(<Trials data={data()} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Review' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  await screen.findByRole('alert');
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  await waitFor(() => expect(fetch.mock.calls.filter(([url]) => String(url).endsWith('/E3/send'))).toHaveLength(2));
+  const keys = fetch.mock.calls.filter(([url]) => String(url).endsWith('/E3/send')).map(([, init]) => (init?.headers as Record<string, string>)['Idempotency-Key']);
+  expect(keys[0]).toBe(keys[1]);
+});

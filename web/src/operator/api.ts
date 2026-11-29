@@ -53,7 +53,7 @@ export async function call<T>(method: string, path: string, body?: unknown, head
     init.body = JSON.stringify(body);
     (init.headers as Record<string, string>)['Content-Type'] = 'application/json';
   }
-  if (method === 'POST') (init.headers as Record<string, string>)['Idempotency-Key'] = idempotencyKey();
+  if (method === 'POST' && !headers['Idempotency-Key']) (init.headers as Record<string, string>)['Idempotency-Key'] = idempotencyKey();
   const response = await fetch(path, init);
   const text = await response.text();
   const parsed = text ? JSON.parse(text) as Record<string, unknown> : {};
@@ -95,9 +95,11 @@ export const api = {
   trials: () => call<{ items: TrialWorkspace[] }>('GET', '/api/v1/operator/trials?limit=200'),
   activation: (from: string) => call<ActivationReport>('GET', `/api/v1/operator/trials/activation?from=${from}`),
   lifecycleEmails: (status: LifecycleEmail['status']) => call<{ items: LifecycleEmail[] }>('GET', `/api/v1/operator/lifecycle-emails?status=${status}`),
-  sendLifecycleEmail: (email: LifecycleEmail, body: { subject: string; body: string }) =>
-    call<LifecycleEmail>('POST', `/api/v1/operator/lifecycle-emails/${email.workspace_id}/${email.key}/send`, body),
-  discardLifecycleEmail: (email: LifecycleEmail) => call<LifecycleEmail>('POST', `/api/v1/operator/lifecycle-emails/${email.workspace_id}/${email.key}/discard`),
+  // key is the review's own: a second press of the same review is answered without sending again.
+  sendLifecycleEmail: (email: LifecycleEmail, body: { subject: string; body: string }, key: string) =>
+    call<LifecycleEmail>('POST', `/api/v1/operator/lifecycle-emails/${email.workspace_id}/${email.key}/send`, body, { 'Idempotency-Key': key }),
+  discardLifecycleEmail: (email: LifecycleEmail, key: string) =>
+    call<LifecycleEmail>('POST', `/api/v1/operator/lifecycle-emails/${email.workspace_id}/${email.key}/discard`, undefined, { 'Idempotency-Key': key }),
   pauseTrial: (id: string) => call<Schemas['TrialEmailPause']>('PUT', `/api/v1/operator/trials/${id}/pause`, { hours: 48 }),
   resumeTrial: (id: string) => call<Schemas['TrialEmailPause']>('DELETE', `/api/v1/operator/trials/${id}/pause`),
   logout: () => call<void>('POST', '/api/v1/operator/auth/logout'),

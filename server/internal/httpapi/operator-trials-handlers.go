@@ -1,13 +1,17 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"slices"
 	"strconv"
 	"time"
 
+	"github.com/colliedesk/colliedesk/server/internal/auth"
+	"github.com/colliedesk/colliedesk/server/internal/configerr"
 	"github.com/colliedesk/colliedesk/server/internal/lifecycle"
+	"github.com/colliedesk/colliedesk/server/internal/store"
 )
 
 // The operator console's Trials screen (#242): the cloud sign-ups in the trial email sequence, their
@@ -209,12 +213,9 @@ func (a *API) sendOperatorLifecycleEmail(response http.ResponseWriter, request *
 		writeError(response, http.StatusBadRequest, "invalid_request", "subject is one line of at most 200 characters; body at most 20,000.")
 		return
 	}
-	sent, err := a.lifecycleService().SendDraft(request.Context(), id, key, input.Subject, input.Body)
-	if err != nil {
-		writeLifecycleError(response, err)
-		return
-	}
-	writeJSON(response, http.StatusOK, sent)
+	a.lifecycleOnce(response, request, "lifecycle-send", []string{id, key, input.Subject, input.Body}, func(ctx context.Context) (any, error) {
+		return a.lifecycleService().SendDraft(ctx, id, key, input.Subject, input.Body)
+	})
 }
 
 func (a *API) discardOperatorLifecycleEmail(response http.ResponseWriter, request *http.Request) {
@@ -226,10 +227,49 @@ func (a *API) discardOperatorLifecycleEmail(response http.ResponseWriter, reques
 	if !ok {
 		return
 	}
-	discarded, err := a.lifecycleService().Discard(request.Context(), id, key)
-	if err != nil {
-		writeLifecycleError(response, err)
+	a.lifecycleOnce(response, request, "lifecycle-discard", []string{id, key}, func(ctx context.Context) (any, error) {
+		return a.lifecycleService().Discard(ctx, id, key)
+	})
+}
+
+// lifecycleOnce runs a send or a discard once per Idempotency-Key of the operator: a repeat answers 200 with
+// what the first answered and sends nothing again. Without a key it runs as asked.
+func (a *API) lifecycleOnce(response http.ResponseWriter, request *http.Request, operation string, input []string, run func(context.Context) (any, error)) {
+	key, ok := idempotencyKey(request)
+	if !ok {
+		writeInvalidIdempotencyKey(response)
 		return
 	}
-	writeJSON(response, http.StatusOK, discarded)
+	if key == "" || a.config.Operators == nil {
+		out, err := run(request.Context())
+		if err != nil {
+			writeLifecycleError(response, err)
+			return
+		}
+		writeJSON(response, http.StatusOK, out)
+		return
+	}
+	var first any
+	var failed error
+	stored, replayed, err := a.config.Operators.Once(request.Context(), operatorPrincipal(request).Operator.ID, operation, key,
+		[]byte(store.RequestFingerprint(input...)), func(ctx context.Context) (any, error) {
+			first, failed = run(ctx)
+			return first, failed
+		})
+	switch {
+	case failed != nil:
+		writeLifecycleError(response, failed)
+	case errors.Is(err, auth.ErrOperatorKeyReused):
+		writeSaid(response, http.StatusUnprocessableEntity, "idempotency_key_reused", configerr.Say("idempotency_key_reused", nil))
+	case errors.Is(err, auth.ErrOperatorKeyInFlight):
+		writeSaid(response, http.StatusConflict, "request_in_progress", configerr.Say("request_in_progress", nil))
+	case err != nil:
+		writeInternalError(response, err)
+	case replayed:
+		response.Header().Set("Content-Type", "application/json")
+		response.WriteHeader(http.StatusOK)
+		_, _ = response.Write(stored)
+	default:
+		writeJSON(response, http.StatusOK, first)
+	}
 }

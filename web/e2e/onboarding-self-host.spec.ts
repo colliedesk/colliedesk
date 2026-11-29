@@ -58,7 +58,8 @@ test('self-host first run: fresh database, create-workspace, pairing link, empty
   await expect(page.locator('.quick-start-dot')).toBeVisible();
   const guide = await openQuickStart(page);
   await expect(guide.getByRole('link', { name: /Receive customer email/ })).toHaveAttribute('href', '/setup/email');
-  await expect(guide.getByRole('link', { name: /Import from Freshdesk/ })).toHaveAttribute('href', '/setup/import');
+  // No help desk was named yet (About your team, #242): the import is not named after one.
+  await expect(guide.getByRole('link', { name: /Import your history/ })).toHaveAttribute('href', '/setup/import');
   await expect(guide.getByRole('link', { name: /Invite your team/ })).toHaveAttribute('href', '/setup/invite');
   await expectReadablePage(page);
 
