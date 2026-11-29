@@ -196,6 +196,12 @@ type AIBacktest struct {
 	StartedAt          *time.Time `json:"started_at"`
 	FinishedAt         *time.Time `json:"finished_at"`
 	EmailSentAt        *time.Time `json:"email_sent_at"`
+	// A comparison: the runs of one GroupID drafted the same conversations, in GroupPosition order.
+	// SampleOfRunID: the earlier run a run again replayed; SortingRunID: the run whose sorting it shows.
+	GroupID       string  `json:"group_id"`
+	GroupPosition int     `json:"group_position"`
+	SampleOfRunID *string `json:"sample_of_run_id"`
+	SortingRunID  *string `json:"sorting_run_id"`
 	// The sorting pass: SortSize conversations sorted (null: a run without one), of SortConsidered; those
 	// the team marked spam in the span, left out; the ticket types offered; and each sorted conversation.
 	SortSize       *int                  `json:"sort_size"`

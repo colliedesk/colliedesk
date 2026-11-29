@@ -5746,7 +5746,9 @@ paths:
         run at a time: 409 `backtest_running` names it. 409 `backtest_estimate_changed` carries the new
         estimate when the sample or the prices changed since; 409 `ai_feature_off` while reply drafts have no
         model; 402 `ai_allowance_reached` says what is left and what 20 replays need. Fewer than 20
-        conversations to replay ends the run at once as `not_enough_replies`, with its counts.
+        conversations to replay sorts the inbox and ends `not_enough_replies`, with its counts. `drafts`
+        (2 or 3 models) compares them on one sample, one run each, one after another, under one confirm;
+        `sample_of` runs again on an ended run's conversations (404 when it is no run of this workspace).
       parameters:
         - {$ref: '#/components/parameters/CreateIdempotencyKey'}
       requestBody:
@@ -5767,6 +5769,7 @@ paths:
           description: This month's included AI cannot pay for the replays a score needs (`ai_allowance_reached`)
           content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
         '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
         '409':
           description: 'A run is live (`backtest_running`), reply drafts have no model (`ai_feature_off`), or the estimate changed (`backtest_estimate_changed`, with `estimate`)'
           content:
@@ -5794,6 +5797,14 @@ paths:
         - {name: judge_source, in: query, required: false, description: 'Grade on another model: server or provider (with judge_provider_id) and judge_model. Left out, the drafts'' model grades.', schema: {type: string, enum: [server, provider]}}
         - {name: judge_provider_id, in: query, required: false, schema: {type: string, format: uuid}}
         - {name: judge_model, in: query, required: false, schema: {type: string, minLength: 1, maxLength: 200}}
+        - name: draft
+          in: query
+          required: false
+          description: 'A model to draft with, as source:provider_id:model (server::model for the server''s provider); 1 to 3 of them compare models on one sample. Left out, the reply drafts feature''s model.'
+          schema: {type: array, maxItems: 3, items: {type: string, minLength: 3, maxLength: 260}}
+          style: form
+          explode: true
+        - {name: sample_of, in: query, required: false, description: 'Run again on the conversations of this ended backtest, with its judge (knowledge current by default).', schema: {type: string, format: uuid}}
       responses:
         '200':
           description: The estimate
@@ -5801,6 +5812,7 @@ paths:
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
   /api/v1/ai/backtests/{id}:
     parameters: [{$ref: '#/components/parameters/ID'}]
@@ -12412,6 +12424,20 @@ components:
             source: {type: string, enum: [server, provider]}
             provider_id: {type: string, format: uuid}
             model: {type: string, minLength: 1, maxLength: 200}
+        drafts:
+          type: array
+          minItems: 1
+          maxItems: 3
+          description: 'The models to draft with (the reply drafts feature''s by default); two or three compare them: one run each, on one sample, graded by one judge, one after another.'
+          items:
+            type: object
+            additionalProperties: false
+            required: [source, model]
+            properties:
+              source: {type: string, enum: [server, provider]}
+              provider_id: {type: string, format: uuid}
+              model: {type: string, minLength: 1, maxLength: 200}
+        sample_of: {type: string, format: uuid, description: 'Run again on the conversations of this ended backtest, with its judge; sample_size and judge are left out.'}
         confirm: {type: boolean, description: 'Required true: the person confirmed the estimate.'}
         estimate_micro_usd: {type: [integer, 'null'], minimum: 0, description: 'Required: the estimate the person confirmed (null when it had none).'}
     AIBacktestModel:
@@ -12432,7 +12458,7 @@ components:
             micro_usd: {type: [integer, 'null'], description: 'Null when not priced (a workspace''s own provider).'}
     AIBacktestEstimate:
       type: object
-      required: [knowledge, requested_size, sample_size, available, resolved, capped_to, enough_replies, min_replies, sorting, allowance_short, calls, estimate_micro_usd, recipients, allowance, minutes, draft, judge]
+      required: [knowledge, requested_size, sample_size, available, resolved, capped_to, enough_replies, min_replies, sorting, per_model, allowance_short, sample_of, calls, estimate_micro_usd, recipients, allowance, minutes, draft, judge]
       properties:
         knowledge: {type: string, enum: [as_of_reply, current]}
         requested_size: {type: integer}
@@ -12443,7 +12469,7 @@ components:
         enough_replies: {type: boolean, description: 'false below min_replies: a run replays none, sorts the inbox and ends not_enough_replies.'}
         min_replies: {type: integer}
         sorting:
-          description: 'The sorting pass: the latest sort_size conversations of the inbox (not spam, with a customer message), one call each on the draft model.'
+          description: 'The sorting pass: the latest sort_size conversations of the inbox (not spam, with a customer message), one call each on the first draft model; null for a run again, which shows the earlier run''s.'
           oneOf:
             - {type: 'null'}
             - type: object
@@ -12464,7 +12490,23 @@ components:
                 needed_micro_usd: {type: integer}
                 left_micro_usd: {type: integer}
                 replays: {type: integer}
-        calls: {type: integer, description: 'A draft and a grade per conversation replayed, and a call per conversation sorted.'}
+        per_model:
+          type: array
+          description: Each draft model's drafts (sample_size each) and their cost; the first is draft.
+          items: {$ref: '#/components/schemas/AIBacktestEstimateModel'}
+        sample_of:
+          description: The earlier run a run again replays; kept of its sample_size conversations are left.
+          oneOf:
+            - {type: 'null'}
+            - type: object
+              required: [id, created_at, sample_size, kept, knowledge]
+              properties:
+                id: {type: string, format: uuid}
+                created_at: {type: string, format: date-time}
+                sample_size: {type: integer}
+                kept: {type: integer}
+                knowledge: {type: string, enum: [as_of_reply, current]}
+        calls: {type: integer, description: 'A draft and a grade per conversation replayed (per model), and a call per conversation sorted.'}
         estimate_micro_usd: {type: [integer, 'null'], description: 'What it would cost on the server''s provider, in millionths of a US dollar; null when every call goes to a workspace''s own provider, which bills it.'}
         recipients:
           type: array
@@ -12488,7 +12530,7 @@ components:
               properties:
                 left_micro_usd: {type: integer}
                 limit_micro_usd: {type: integer}
-        minutes: {type: integer, description: About how long the run takes.}
+        minutes: {type: integer, description: 'About how long the run takes (the models of a comparison run one after another).'}
         draft: {$ref: '#/components/schemas/AIBacktestEstimateModel'}
         judge: {$ref: '#/components/schemas/AIBacktestEstimateModel'}
     AIBacktestTally:
@@ -12531,10 +12573,10 @@ components:
         name: {type: string}
     AIBacktest:
       type: object
-      required: [id, state, error_code, trigger, knowledge, requested_size, counts, replies, kb_left_out, draft, judge, grader_version, estimate_micro_usd, cost_micro_usd, provider_cost, seconds_per_draft, requested_by, stopped_by, created_at, started_at, finished_at, totals, by_tag, by_type, by_cause, sorting]
+      required: [id, state, error_code, trigger, knowledge, requested_size, counts, replies, kb_left_out, draft, judge, grader_version, estimate_micro_usd, cost_micro_usd, provider_cost, seconds_per_draft, requested_by, stopped_by, created_at, started_at, finished_at, totals, by_tag, by_type, by_cause, sorting, group_id, group_position, sample_of_run_id, group, before]
       properties:
         id: {type: string, format: uuid}
-        state: {type: string, enum: [queued, running, finished, failed, cancelled, not_enough_replies]}
+        state: {type: string, enum: [queued, running, waiting, finished, failed, cancelled, not_enough_replies], description: 'waiting: a model of a comparison that runs once the one before it ended.'}
         error_code: {type: [string, 'null'], description: 'Why it stopped: not_enough_replies, ai_allowance_reached, over_estimate (it spent 1.2 times its estimate), provider_gone, workspace_locked, interrupted, cancelled (a person stopped it), a provider error code.'}
         trigger: {type: string, enum: [import, manual], description: 'import: started by itself after the first import, with reply drafts on the server''s provider.'}
         knowledge: {type: string, enum: [as_of_reply, current]}
@@ -12585,7 +12627,7 @@ components:
                   type: {type: [string, 'null']}
                   replayed: {type: integer}
         sorting:
-          description: 'What came in: the run''s sorting pass. Only in the report of one run; null in the list and for a run without one.'
+          description: 'What came in: the run''s sorting pass, or the one it shows (from_run). Only in the report of one run; null in the list and for a run without one.'
           oneOf:
             - {type: 'null'}
             - {$ref: '#/components/schemas/AIBacktestSorting'}
@@ -12598,6 +12640,46 @@ components:
             properties:
               cause: {type: string, enum: [needed_image, needed_lookup, needed_fix_status, missing_knowledge, other]}
               count: {type: integer}
+        group_id: {type: string, format: uuid, description: 'The runs compared on one sample; a run alone is its own group.'}
+        group_position: {type: integer, description: The order the models of a comparison run in.}
+        sample_of_run_id: {type: [string, 'null'], format: uuid, description: 'The earlier run a run again replayed; null once it was deleted.'}
+        group:
+          type: array
+          description: 'Every run of the comparison, in the order they run (a run alone lists itself). Only in the report of one run; empty in the list. Cost and time a draft count the draft call alone, never its grade.'
+          items:
+            type: object
+            required: [run_id, draft, state, error_code, scored, sample_size, totals, by_tag, cost_per_draft_micro_usd, provider_cost_per_draft, seconds_per_draft, knowledge, started_at, finished_at]
+            properties:
+              run_id: {type: string, format: uuid}
+              draft: {$ref: '#/components/schemas/AIBacktestModel'}
+              state: {type: string, enum: [queued, running, waiting, finished, failed, cancelled, not_enough_replies]}
+              error_code: {type: [string, 'null'], description: "Why that model's run stopped or failed, as the run's own error_code."}
+              scored: {type: integer}
+              sample_size: {type: integer}
+              totals: {$ref: '#/components/schemas/AIBacktestTally'}
+              by_tag: {type: array, items: {$ref: '#/components/schemas/AIBacktestTagTally'}}
+              cost_per_draft_micro_usd: {type: [integer, 'null'], description: 'Null when the draft model is not priced.'}
+              provider_cost_per_draft: {type: [number, 'null'], description: "What the draft model's provider itself said a draft cost, in its own unit (OpenRouter: credits), never dollars; null when it said nothing."}
+              seconds_per_draft: {type: [number, 'null']}
+              knowledge: {type: string, enum: [as_of_reply, current]}
+              started_at: {type: [string, 'null'], format: date-time, description: 'Null for a model that never started (waiting, or cancelled before it did).'}
+              finished_at: {type: [string, 'null'], format: date-time}
+        before:
+          description: 'The earlier run a run again replayed, both counted on the conversations scored in both runs (while this run replays, those it scored so far); null for a run without one, or once it was deleted. Only in the report of one run.'
+          oneOf:
+            - {type: 'null'}
+            - type: object
+              required: [run_id, created_at, knowledge, kb_left_out, compared, totals, by_tag, after_totals, after_by_tag]
+              properties:
+                run_id: {type: string, format: uuid}
+                created_at: {type: string, format: date-time}
+                knowledge: {type: string, enum: [as_of_reply, current]}
+                kb_left_out: {type: integer}
+                compared: {type: integer, description: 'Conversations scored in both runs: what before and after are counted on.'}
+                totals: {$ref: '#/components/schemas/AIBacktestTally'}
+                by_tag: {type: array, items: {$ref: '#/components/schemas/AIBacktestTagTally'}}
+                after_totals: {$ref: '#/components/schemas/AIBacktestTally', description: "This run's scores on the same conversations."}
+                after_by_tag: {type: array, items: {$ref: '#/components/schemas/AIBacktestTagTally'}}
     AIBacktestSorting:
       type: object
       required: [state, sort_size, sorted, failed, automated, marked_spam, removed, cost_micro_usd, needs, types, from_run]

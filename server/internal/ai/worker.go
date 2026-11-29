@@ -554,22 +554,48 @@ func (w *Worker) finish(ctx context.Context, item claimedTask, state, code strin
 
 // claimBacktestEmails marks the backtests that ended within a day and were not told yet as told, and
 // returns their workspace and run ids: the email is read and sent in each run's own workspace. Claimed
-// first, so two servers never send one twice. A run cancelled before it started has nothing to tell.
+// first, so two servers never send one twice. A comparison is told once, when none of its models waits or
+// runs any more: every run of it is claimed, and the email goes for its first model that ended by itself
+// (its report shows the comparison), or its first. A comparison that never started has nothing to tell.
 func (w *Worker) claimBacktestEmails(ctx context.Context, now time.Time) ([]backtestEmail, error) {
 	var due []backtestEmail
 	err := w.db.Privileged(ctx, database.PrivilegeAIJobClaim, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `UPDATE ai_backtest_runs r SET email_sent_at=$1
 			WHERE r.email_sent_at IS NULL AND r.finished_at IS NOT NULL AND r.finished_at>$2 AND r.requested_by_agent_id IS NOT NULL
-				AND r.state IN ('finished','not_enough_replies','failed','cancelled') AND NOT (r.state='cancelled' AND r.started_at IS NULL)
-			RETURNING r.workspace_id::text, r.id::text`, now, now.Add(-backtestEmailWindow))
+				AND NOT EXISTS (SELECT 1 FROM ai_backtest_runs g WHERE g.workspace_id=r.workspace_id AND g.group_id=r.group_id
+					AND g.state IN ('queued','running','waiting'))
+			RETURNING r.workspace_id::text, r.id::text, r.group_id::text, r.group_position, r.state IN ('finished','not_enough_replies','failed'),
+				NOT (r.state='cancelled' AND r.started_at IS NULL)`, now, now.Add(-backtestEmailWindow))
 		if err != nil {
 			return err
 		}
-		due, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (backtestEmail, error) {
-			var item backtestEmail
-			return item, row.Scan(&item.workspaceID, &item.runID)
+		type claimed struct {
+			backtestEmail
+			group         string
+			position      int
+			ended, worthy bool
+		}
+		runs, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (claimed, error) {
+			var item claimed
+			return item, row.Scan(&item.workspaceID, &item.runID, &item.group, &item.position, &item.ended, &item.worthy)
 		})
-		return err
+		if err != nil {
+			return err
+		}
+		first, worthy := map[string]claimed{}, map[string]bool{}
+		for _, item := range runs {
+			worthy[item.group] = worthy[item.group] || item.worthy
+			earlier, seen := first[item.group]
+			if !seen || item.ended && !earlier.ended || item.ended == earlier.ended && item.position < earlier.position {
+				first[item.group] = item
+			}
+		}
+		for _, item := range runs {
+			if first[item.group].runID == item.runID && worthy[item.group] {
+				due = append(due, item.backtestEmail)
+			}
+		}
+		return nil
 	})
 	return due, err
 }

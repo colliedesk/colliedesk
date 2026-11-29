@@ -8,8 +8,11 @@ import type { Backtest, BacktestEstimate, BacktestList } from '../../api/backtes
 // What the report, the Results card, the import line and the Settings tab read alike. No words and no styles here:
 // the entries (backtest-entry.tsx) and the report part (backtest-route.tsx) each bring their own.
 
-// A run is live while it waits for its turn or replays; the pages read it every 3 seconds until it ended.
-export const isLive = (run: Pick<Backtest, 'state'> | undefined) => run !== undefined && (run.state === 'queued' || run.state === 'running');
+// A run is live while it waits for its turn (queued, or waiting for the model before it in a comparison) or replays;
+// the pages read it every 3 seconds until it ended.
+export const isLive = (run: Pick<Backtest, 'state'> | undefined) => run !== undefined && (run.state === 'queued' || run.state === 'running' || run.state === 'waiting');
+// groupLive: the run, or another model of its comparison, is live.
+export const groupLive = (run: Backtest | undefined) => run !== undefined && (isLive(run) || run.group.some((entry) => isLive(entry)));
 
 // isNotFound is a 404: what a link names is not in this workspace (deleted, or another workspace's; the API answers both alike).
 export const isNotFound = (error: unknown) => error instanceof NotFoundError || (error instanceof InvalidRequestError && error.detail?.code === 'not_found');

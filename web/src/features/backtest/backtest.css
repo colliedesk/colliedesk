@@ -258,3 +258,54 @@
   .bt-need { min-height: var(--touch); }
   .bt-auto .results-number, .bt-headline .results-number { display: inline-flex; align-items: center; min-height: var(--touch); min-width: var(--touch); }
 }
+/* ---------- Comparison: the model switch, Models compared, Before and after, the dialog's models ---------- */
+.bt-compare { table-layout: fixed; }
+.bt-compare col.lead { width: 30%; }
+.bt-compare thead :is(th, th.n) { vertical-align: bottom; white-space: normal; overflow-wrap: break-word; }
+.bt-compare thead th small, .bt-compare td small { display: block; color: var(--text-3); font-size: var(--fs-label); font-weight: 400; }
+.bt-compare thead th small { overflow-wrap: normal; }
+.bt-compare tbody td.n { white-space: normal; overflow-wrap: break-word; }
+.bt-compare th[scope="row"] { color: var(--text-2); font-weight: 500; }
+.bt-best { font-weight: 600; }
+.bt-best-word { display: block; color: var(--text-2); font-size: var(--fs-label); font-weight: 500; }
+.bt-change { color: var(--text-1); }
+.bt-model-switch { display: flex; gap: var(--space-2) var(--space-3); align-items: center; flex-wrap: wrap; }
+.bt-model-switch > span { color: var(--text-3); font-size: var(--fs-small); }
+.bt-model-switch .results-windows button { max-width: 100%; overflow-wrap: break-word; white-space: normal; text-align: left; }
+.bt-model-switch .results-windows button small { margin-left: var(--space-1); color: var(--text-3); font-size: var(--fs-label); font-weight: 400; }
+/* Models compared: a table from 44 rem, one card per model below (the same numbers, label then value). */
+.bt-compare-cards { display: none; margin: 0; padding: 0; list-style: none; }
+.bt-compare-cards li { display: grid; gap: var(--space-2); padding: var(--space-3) 0; border-top: 1px solid var(--line); }
+.bt-compare-cards li:first-child { border-top: 0; padding-top: 0; }
+.bt-compare-cards h3 { margin: 0; display: grid; gap: 2px; color: var(--text-1); font-size: var(--fs-ui); font-weight: 600; }
+.bt-compare-cards h3 small { color: var(--text-3); font-size: var(--fs-small); font-weight: 400; }
+.bt-compare-cards dl { display: grid; gap: var(--space-1); margin: 0; }
+.bt-compare-cards dl > div { display: flex; justify-content: space-between; gap: var(--space-3); font-size: var(--fs-small); }
+.bt-compare-cards dt { color: var(--text-3); }
+.bt-compare-cards dd { margin: 0; color: var(--text-1); text-align: right; font-variant-numeric: tabular-nums; }
+/* The dialog's models: one block per model, its name and its remove button in the block's head. */
+.bt-models { display: grid; gap: var(--space-2); margin: 0; border: 0; padding: 0; min-width: 0; }
+.bt-add-model { justify-self: start; display: inline-flex; align-items: center; gap: var(--space-1); }
+.bt-model { display: grid; gap: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-2) var(--space-3) var(--space-3); min-width: 0; }
+.bt-model-head { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control); font-size: var(--fs-small); font-weight: 600; color: var(--text-1); }
+.bt-model-head small { color: var(--text-3); font-size: var(--fs-small); font-weight: 400; }
+.bt-model-head .icon-button { margin-left: auto; }
+.bt-model-head [data-tip]::after { left: auto; right: 0; translate: 0 0; }
+.bt-model-pick { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: var(--space-2); }
+.bt-model-pick select { width: 100%; min-width: 0; }
+.bt-model .error-copy { margin: 0; }
+.bt-model-full { display: none; margin: 0; color: var(--text-2); font-size: var(--fs-small); }
+.bt-dialog .ai-estimate dt { overflow-wrap: break-word; min-width: 0; }
+@media (max-width: 44rem) {
+  .bt-compare { font-size: var(--fs-small); }
+  .bt-compare col.lead { width: 34%; }
+  .bt-compare-wide { display: none; }
+  .bt-compare-cards { display: grid; }
+  .bt-model-pick { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 44rem), (pointer: coarse) {
+  .bt-compare thead th a { display: inline-flex; align-items: center; min-height: var(--touch); }
+  /* A closed select on touch is the phone's own control and may cut a long name: the full name is under it. */
+  .bt-model-full { display: block; }
+  .bt-model-head .icon-button { width: var(--touch); min-height: var(--touch); }
+}

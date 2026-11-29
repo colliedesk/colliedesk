@@ -190,3 +190,52 @@ func TestAnAgentListsTheConversationsABacktestSorted(t *testing.T) {
 		}
 	}
 }
+
+// An AI agent compares two models in three calls: the start tool for the estimate (both models priced
+// apart), the start under one confirm, and the report, whose group names both.
+func TestAnAgentComparesTwoModelsInThreeCalls(t *testing.T) {
+	e, w := backtestEnv(t, "Compare Tools", "admin@compare-tools.example.com")
+	code, provider := e.rest(http.MethodPost, "/api/v1/ai/providers", map[string]any{"kind": "anthropic", "label": "Second key", "api_key": "sk-compare-0002",
+		"models": []string{"claude-haiku-5-5"}}, w.admin)
+	if code != http.StatusCreated {
+		t.Fatalf("provider: %d %v", code, provider)
+	}
+	var first string
+	if err := e.pool.QueryRow(context.Background(), `SELECT provider_id::text FROM ai_slots WHERE workspace_id=$1 AND slot='draft'`, w.id).Scan(&first); err != nil {
+		t.Fatal(err)
+	}
+	second, _ := provider["id"].(string)
+	session := e.connect(w.adminTier, "")
+	drafts := []any{map[string]any{"source": "provider", "provider_id": first, "model": "claude-sonnet-5-5"},
+		map[string]any{"source": "provider", "provider_id": second, "model": "claude-haiku-5-5"}}
+	// With no reply to replay, a comparison is refused with what to do instead.
+	if result := e.call(session, "colliedesk_ai_backtest_start", map[string]any{"confirm": false, "drafts": drafts}); !result.IsError ||
+		!strings.Contains(text(result), "Leave drafts out") {
+		t.Fatalf("a comparison with no reply: %s", text(result))
+	}
+	// 20 resolved conversations, each a customer message and an agent reply.
+	if _, err := e.pool.Exec(context.Background(), `WITH ct AS (INSERT INTO contacts(workspace_id,name,email) VALUES($1,'Ada','ada@compare.example') RETURNING id),
+		c AS (INSERT INTO conversations(workspace_id,contact_id,subject,status) SELECT $1,ct.id,'Jam '||g,'resolved' FROM ct, generate_series(1,20) g RETURNING id),
+		i AS (INSERT INTO messages(workspace_id,conversation_id,kind,body,created_at) SELECT $1,c.id,'incoming','It jams.',now()-interval '2 days' FROM c RETURNING 1)
+		INSERT INTO messages(workspace_id,conversation_id,kind,body,created_at) SELECT $1,c.id,'outgoing','Pull the paper.',now()-interval '1 day' FROM c`,
+		w.id); err != nil {
+		t.Fatal(err)
+	}
+	estimate := e.ok(session, "colliedesk_ai_backtest_start", map[string]any{"confirm": false, "drafts": drafts})
+	if perModel, _ := at(t, estimate, "estimate", "per_model").([]any); len(perModel) != 2 {
+		t.Fatalf("estimate = %v", estimate)
+	}
+	started := e.ok(session, "colliedesk_ai_backtest_start", map[string]any{"confirm": true, "drafts": drafts, "estimate_micro_usd": at(t, estimate, "estimate", "estimate_micro_usd")})
+	run, _ := at(t, started, "backtest", "id").(string)
+	report := e.ok(session, "colliedesk_ai_backtest_get", map[string]any{"backtest_id": run})
+	group, _ := at(t, report, "backtest", "group").([]any)
+	if len(group) != 2 || at(t, report, "backtest", "group", 1, "draft", "model") != "claude-haiku-5-5" ||
+		at(t, report, "backtest", "group", 1, "draft", "provider_label") != "Second key" {
+		t.Fatalf("group = %v", at(t, report, "backtest", "group"))
+	}
+	// A run again on an id of no run of this workspace says where to find one.
+	result := e.call(session, "colliedesk_ai_backtest_start", map[string]any{"confirm": false, "sample_of": "00000000-0000-4000-8000-000000000999"})
+	if !result.IsError || !strings.Contains(text(result), "No backtest with that sample_of id") {
+		t.Fatalf("an unknown sample_of: %s", text(result))
+	}
+}

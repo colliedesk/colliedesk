@@ -63,5 +63,29 @@ for (const size of widths) {
       expect((box?.x ?? 0) + (box?.width ?? 0), 'the picker ends inside the screen').toBeLessThanOrEqual(size.width);
       expect(await smallTargets(page), 'every touch target is 44 px').toEqual([]);
     });
+
+    test(`a comparison of three models with long names never scrolls sideways at ${size.width} px`, async ({ page }) => {
+      const suffix = `compare-${size.width}-${Date.now()}-${process.pid}`;
+      const desk = createWorkspaceWithSlug(`Narrow Compare ${suffix}`, `owner-${suffix}@example.com`);
+      await redeemLink(page, desk.url);
+      const workspace = psql(`SELECT id FROM workspaces WHERE slug = '${desk.slug}'`);
+      const group = psql('SELECT gen_random_uuid()');
+      // Three models of one comparison on one sample, in run order; the 80-character name is the first.
+      const ids = [model, 'claude-haiku-5-5', `${model}-second`].map((name, index) => psql(`INSERT INTO ai_backtest_runs (workspace_id, state, trigger,
+          knowledge, requested_size, sample_size, considered, eligible, draft_source, draft_provider_label, draft_model, draft_effort, judge_source,
+          judge_provider_label, judge_model, grader_version, group_id, group_position, created_at, started_at, finished_at)
+        VALUES ('${workspace}', 'finished', 'manual', 'as_of_reply', 200, 200, 240, 230, 'server', 'Colliedesk AI', '${name}', 'low', 'server',
+          'Colliedesk AI', '${model}', 'grade-1', '${group}', ${index + 1}, '2026-11-28 22:53:39+00', '2026-11-28 22:53:39+00', '2026-11-28 23:20:00+00')
+        RETURNING id`).split('\n')[0]);
+      await page.goto(`${servers.main}/results/backtest/${ids[0]}`);
+      await expect(page.getByRole('heading', { name: 'Models compared' })).toBeVisible();
+      await expect(page.getByRole('group', { name: 'Showing' }).getByRole('button')).toHaveCount(3);
+      // Below 44 rem a card per model, above it the table: one of the two is shown.
+      const cards = page.getByRole('list', { name: 'Models compared on the same 200 conversations' });
+      if (size.width < 704) await expect(cards).toBeVisible();
+      else await expect(cards).toBeHidden();
+      expect(await overflow(page), 'nothing ends past the screen').toEqual({ sideways: 0, past: [] });
+      expect(await smallTargets(page), 'every touch target is 44 px').toEqual([]);
+    });
   });
 }

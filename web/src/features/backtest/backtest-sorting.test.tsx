@@ -25,7 +25,7 @@ function run(overrides: Partial<Backtest> = {}): Backtest {
     created_at: '2026-11-29T02:12:00Z', started_at: '2026-11-29T02:12:00Z', finished_at: '2026-11-29T02:38:00Z',
     totals: { close: 82, partly: 72, off: 46 }, by_tag: [], by_cause: [],
     by_type: [{ type: 'Bug', replayed: 60, close: 30, partly: 20, off: 10 }, { type: null, replayed: 40, close: 10, partly: 20, off: 10 }],
-    sorting: sorting(), ...overrides,
+    sorting: sorting(), group_id: id(1), group_position: 1, sample_of_run_id: null, group: [], before: null, ...overrides,
   });
 }
 const link = (children: ReactNode, className?: string) => <a href="#" className={className}>{children}</a>;
@@ -34,7 +34,7 @@ function report(overrides: Partial<BacktestReportProps> = {}) {
     run: run(), runs: [run()], loading: false, failed: false, onRetry: () => {}, timezone: 'UTC',
     access: { isAdmin: true, readsRows: true, readsText: true, writesArticles: true }, filter: {}, onFilter: vi.fn(), rowsLoading: false, page: 1, onPage: () => {},
     links: { filter: (_f, children, className) => link(children, className), sorted: (_f, children, className) => link(children, className),
-      conversation: (_c, children, className) => link(children, className), row: (_r, children, className) => link(children, className), run: () => {},
+      conversation: (_c, children, className) => link(children, className), row: (_r, children, className) => link(children, className), run: () => {}, runLink: (_r: string, children: ReactNode) => link(children),
       writeArticle: <a href="#">Write an article</a>, addProvider: <a href="#">Add your own provider</a> },
     onRun: () => {}, onStop: () => {}, onDelete: () => {}, sortedFilter: {}, onSortedFilter: vi.fn(),
     sorted: { items: [
@@ -132,7 +132,7 @@ describe('the dialog with too few replies', () => {
     vi.spyOn(backtestsApi, 'estimate').mockResolvedValue(estimateSchema.parse({
       knowledge: 'as_of_reply', requested_size: 200, sample_size: 0, available: 7, resolved: 31, capped_to: null, enough_replies: false, min_replies: 20,
       allowance_short: null, calls: 31, estimate_micro_usd: 5_000, recipients: [{ role: 'draft', source: 'server', provider_label: 'Colliedesk AI', model: 'claude-haiku-5-5', calls: 31, micro_usd: 5_000 }],
-      allowance: null, minutes: 2, draft: server, judge: server, sorting: { sort_size: 31, considered: 31, capped_to: null, calls: 31, micro_usd: 5_000 },
+      allowance: null, minutes: 2, draft: server, judge: server, sorting: { sort_size: 31, considered: 31, capped_to: null, calls: 31, micro_usd: 5_000 }, per_model: [], sample_of: null,
     }));
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(<QueryClientProvider client={client}><BacktestDialog onClose={() => {}} onStarted={() => {}} openRun={(children) => children} addProvider={null} pickDrafts={null} /></QueryClientProvider>);

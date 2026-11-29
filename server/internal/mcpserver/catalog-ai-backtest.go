@@ -18,7 +18,8 @@ const (
 	backtestScores     = `{"type":"string","enum":["close","partly","off"]}`
 	backtestCauses     = `{"type":"string","enum":["needed_image","needed_lookup","needed_fix_status","missing_knowledge","other"]}`
 	backtestRunOutput  = `{"type":"object","description":"The run: state, draft and judge (provider_label, model), counts (sampled, drafted, scored, failed, pending, removed, ` +
-		`sorted), totals (close, partly, off), by_tag (tag names), by_type, by_cause, sorting (what came in), cost_micro_usd, stopped_by, error_code."}`
+		`sorted), totals (close, partly, off), by_tag (tag names), by_type, by_cause, sorting (what came in), cost_micro_usd, stopped_by, error_code; ` +
+		`in the report group (each model of a comparison: close, cost and time a draft) and before (the run a run again replayed)."}`
 )
 
 func aiBacktestStartSpec() Spec {
@@ -29,7 +30,9 @@ func aiBacktestStartSpec() Spec {
 			`(nothing written later, and with knowledge as_of_reply no article edited later, is read), and a second model grades the draft against what the agent sent ` +
 			`(close, partly, off, with a cause). First call with confirm false: it answers the estimate (conversations, the providers that would receive them, calls, ` +
 			`cost, minutes) and starts nothing. Tell the person what it sends where and costs, and only when they agree call again with the same input, confirm true ` +
-			`and the estimate's estimate_micro_usd. One run at a time (the refusal names the run to stop); a changed estimate comes back to confirm again. ` +
+			`and the estimate's estimate_micro_usd. drafts (2 or 3 models) compares them on the same conversations, one after another, under one confirm; ` +
+			`sample_of runs again on an earlier backtest's conversations (to see whether an article edit helped). ` +
+			`One run at a time (the refusal names the run to stop); a changed estimate comes back to confirm again. ` +
 			`Read progress and the report with colliedesk_ai_backtest_get.`,
 		REST: []string{"GET /api/v1/ai/backtests/estimate", "POST /api/v1/ai/backtests"},
 		Input: `{"type":"object","additionalProperties":false,"required":["confirm"],"properties":{` +
@@ -37,6 +40,10 @@ func aiBacktestStartSpec() Spec {
 			`"knowledge":{"type":"string","enum":["as_of_reply","current"],"description":"as_of_reply (default): articles as they stood then; current: today's."},` +
 			`"judge":{"type":"object","additionalProperties":false,"required":["source","model"],"description":"Grade on another model than the drafts'.","properties":{` +
 			`"source":{"type":"string","enum":["server","provider"]},"provider_id":{"type":"string",` + uuid + `},"model":{"type":"string","minLength":1,"maxLength":200}}},` +
+			`"drafts":{"type":"array","minItems":1,"maxItems":3,"description":"Models to draft with (default the reply drafts feature's).","items":{"type":"object",` +
+			`"additionalProperties":false,"required":["source","model"],"properties":{"source":{"type":"string","enum":["server","provider"]},` +
+			`"provider_id":{"type":"string",` + uuid + `},"model":{"type":"string","minLength":1,"maxLength":200}}}},` +
+			`"sample_of":{"type":"string",` + uuid + `,"description":"An ended backtest's id: replay its conversations again."},` +
 			`"confirm":{"type":"boolean","description":"false: only the estimate. true: start, after the person agreed."},` +
 			`"estimate_micro_usd":{"type":["integer","null"],"description":"With confirm true: the estimate's estimate_micro_usd."}}}`,
 		Output: `{"type":"object","properties":{"estimate":{"type":"object"},"estimate_changed":{"type":"boolean"},"backtest":` + backtestRunOutput + `}}`,
@@ -107,6 +114,12 @@ func aiBacktestDeleteSpec() Spec {
 }
 
 func aiBacktestStart(c *call, arguments map[string]any) (any, error) {
+	notFound := ""
+	if of, _ := arguments["sample_of"].(string); of != "" {
+		notFound = "No backtest with that sample_of id in this workspace: give the id of one of its ended backtests (colliedesk_ai_backtest_get lists them), " +
+			"or leave sample_of out to replay the latest conversations."
+		c.notFound = notFound
+	}
 	query := url.Values{}
 	if size, ok := arguments["sample_size"].(float64); ok {
 		query.Set("sample_size", strconv.Itoa(int(size)))
@@ -121,6 +134,18 @@ func aiBacktestStart(c *call, arguments map[string]any) (any, error) {
 			}
 		}
 	}
+	if drafts, ok := arguments["drafts"].([]any); ok {
+		for _, item := range drafts {
+			draft, _ := item.(map[string]any)
+			source, _ := draft["source"].(string)
+			provider, _ := draft["provider_id"].(string)
+			model, _ := draft["model"].(string)
+			query.Add("draft", source+":"+provider+":"+model)
+		}
+	}
+	if of, _ := arguments["sample_of"].(string); of != "" {
+		query.Set("sample_of", of)
+	}
 	if confirm, _ := arguments["confirm"].(bool); !confirm {
 		var estimate json.RawMessage
 		if err := c.get("/api/v1/ai/backtests/estimate", query, &estimate); err != nil {
@@ -133,7 +158,7 @@ func aiBacktestStart(c *call, arguments map[string]any) (any, error) {
 			"Read it with confirm false."}
 	}
 	body := map[string]any{"confirm": true, "estimate_micro_usd": arguments["estimate_micro_usd"]}
-	for _, key := range []string{"sample_size", "knowledge", "judge"} {
+	for _, key := range []string{"sample_size", "knowledge", "judge", "drafts", "sample_of"} {
 		if value, ok := arguments[key]; ok {
 			body[key] = value
 		}
@@ -157,7 +182,7 @@ func aiBacktestStart(c *call, arguments map[string]any) (any, error) {
 	case errors.As(err, &failure) && failure.Code == "backtest_running":
 		return nil, &toolError{runningText(c)}
 	default:
-		return nil, c.refuse(err, "")
+		return nil, c.refuse(err, notFound)
 	}
 	return map[string]any{"backtest": run}, nil
 }

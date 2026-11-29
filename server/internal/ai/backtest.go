@@ -40,7 +40,9 @@ const (
 	BacktestCurrent   = "current"
 
 	// Run states beyond the task states (queued, running, failed, cancelled).
-	BacktestFinished         = "finished"
+	BacktestFinished = "finished"
+	// BacktestWaiting is a model of a comparison that runs after the one before it ends.
+	BacktestWaiting          = "waiting"
 	BacktestNotEnoughReplies = "not_enough_replies"
 
 	// CodeProviderGone: the provider a run names was deleted while it ran.
@@ -136,11 +138,51 @@ type BacktestModelInput struct {
 	Model      string `json:"model"`
 }
 
-// BacktestInput is what a run is asked for; zero values take the defaults.
+// BacktestInput is what a run is asked for; zero values take the defaults. Drafts are the models to
+// compare (1 to 3, the reply drafts feature's by default): one run each, on one sample, one after another.
+// SampleOf replays an earlier run's conversations again (today's articles by default) with its judge.
 type BacktestInput struct {
-	SampleSize int                 `json:"sample_size"`
-	Knowledge  string              `json:"knowledge"`
-	Judge      *BacktestModelInput `json:"judge"`
+	SampleSize int                  `json:"sample_size"`
+	Knowledge  string               `json:"knowledge"`
+	Judge      *BacktestModelInput  `json:"judge"`
+	Drafts     []BacktestModelInput `json:"drafts"`
+	SampleOf   string               `json:"sample_of"`
+}
+
+// BacktestGroupEntry is one model of a comparison: its run, state and numbers.
+type BacktestGroupEntry struct {
+	RunID                string        `json:"run_id"`
+	Draft                BacktestModel `json:"draft"`
+	State                string        `json:"state"`
+	ErrorCode            *string       `json:"error_code"`
+	Scored               int           `json:"scored"`
+	SampleSize           int           `json:"sample_size"`
+	Totals               BacktestTally `json:"totals"`
+	ByTag                []BacktestTag `json:"by_tag"`
+	CostPerDraftMicroUSD *int64        `json:"cost_per_draft_micro_usd"`
+	// ProviderCostPerDraft is what the draft model's provider itself said a draft cost, in its own unit
+	// (OpenRouter: credits), never converted; nil when it said nothing.
+	ProviderCostPerDraft *float64 `json:"provider_cost_per_draft"`
+	SecondsPerDraft      *float64 `json:"seconds_per_draft"`
+	Knowledge            string   `json:"knowledge"`
+	// StartedAt is null for a model that never started (waiting, or cancelled before it did).
+	StartedAt  *time.Time `json:"started_at"`
+	FinishedAt *time.Time `json:"finished_at"`
+}
+
+// BacktestBefore is the earlier run a run again replayed. Both sides count the conversations scored in
+// both runs (Compared): while the run again replays, those it scored so far, never the earlier run's whole
+// sample against a part of it.
+type BacktestBefore struct {
+	RunID       string        `json:"run_id"`
+	CreatedAt   time.Time     `json:"created_at"`
+	Knowledge   string        `json:"knowledge"`
+	KBLeftOut   int           `json:"kb_left_out"`
+	Compared    int           `json:"compared"`
+	Totals      BacktestTally `json:"totals"`
+	ByTag       []BacktestTag `json:"by_tag"`
+	AfterTotals BacktestTally `json:"after_totals"`
+	AfterByTag  []BacktestTag `json:"after_by_tag"`
 }
 
 // BacktestPerson names who started or stopped a run, or who sent a reply.
@@ -276,9 +318,22 @@ type BacktestRun struct {
 	ByType           []BacktestTypeTally `json:"by_type"`
 	ByCause          []BacktestCause     `json:"by_cause"`
 	// Sorting is the run's sorting pass, in its report only (null in the list, and for a run without one).
-	Sorting     *BacktestSorting `json:"sorting"`
-	draftEffort string
-	sortSize    *int
+	Sorting *BacktestSorting `json:"sorting"`
+	// GroupID names the runs compared on one sample (a run alone is its own group); Group lists them, in
+	// the report only. SampleOfRunID is the earlier run a run again replayed; Before its numbers.
+	GroupID       string               `json:"group_id"`
+	GroupPosition int                  `json:"group_position"`
+	SampleOfRunID *string              `json:"sample_of_run_id"`
+	Group         []BacktestGroupEntry `json:"group"`
+	Before        *BacktestBefore      `json:"before"`
+	draftEffort   string
+	sortSize      *int
+	sortingRunID  *string
+}
+
+// sameBacktestModel says whether two models are the same recipient (the provider ids are pointers).
+func sameBacktestModel(a, b BacktestModel) bool {
+	return a.Source == b.Source && deref(a.ProviderID) == deref(b.ProviderID) && a.Model == b.Model
 }
 
 // backtestBinding opens the provider a run names for one of its calls.
@@ -475,8 +530,15 @@ func backtestSpent(ctx context.Context, tx pgx.Tx, workspaceID, runID string) (i
 }
 
 // endBacktest ends a live run with its state, sums what it cost and stops its task that still waits,
-// so no later call is made. stoppedBy is the person who stopped it, nil otherwise.
+// so no later call is made. stoppedBy is the person who stopped it, nil otherwise. A run that ended by
+// itself (not a person's stop) starts the next model of its comparison; a stop cancels those waiting.
 func (s *Service) endBacktest(ctx context.Context, tx pgx.Tx, workspaceID, runID, state, code string, stoppedBy *string) error {
+	return s.endBacktestRun(ctx, tx, workspaceID, runID, state, code, stoppedBy, state != TaskCancelled)
+}
+
+// endBacktestRun is endBacktest; startNext says whether the next model waiting starts (a run that ended,
+// or was deleted) or every model waiting is cancelled with it (a person's stop).
+func (s *Service) endBacktestRun(ctx context.Context, tx pgx.Tx, workspaceID, runID, state, code string, stoppedBy *string, startNext bool) error {
 	now := s.now().UTC()
 	tag, err := tx.Exec(ctx, `UPDATE ai_backtest_runs r SET state=$3,error_code=$4,finished_at=$5,cancelled_by_agent_id=$6,
 			cost_micro_usd=(SELECT sum(u.cost_micro_usd) FROM ai_usage u JOIN ai_tasks t ON t.workspace_id=u.workspace_id AND t.id=u.task_id
@@ -485,9 +547,17 @@ func (s *Service) endBacktest(ctx context.Context, tx pgx.Tx, workspaceID, runID
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}
-	_, err = tx.Exec(ctx, `UPDATE ai_tasks SET state='cancelled',error_code=$3,claim_token=NULL,lease_until=NULL,finished_at=$4
-		WHERE workspace_id=$1 AND backtest_run_id=$2 AND state IN ('queued','running')`, workspaceID, runID, CodeCancelledByPerson, now)
-	return err
+	if _, err := tx.Exec(ctx, `UPDATE ai_tasks SET state='cancelled',error_code=$3,claim_token=NULL,lease_until=NULL,finished_at=$4
+		WHERE workspace_id=$1 AND backtest_run_id=$2 AND state IN ('queued','running')`, workspaceID, runID, CodeCancelledByPerson, now); err != nil {
+		return err
+	}
+	if !startNext {
+		_, err := tx.Exec(ctx, `UPDATE ai_backtest_runs w SET state='cancelled',error_code=$3,finished_at=$4,cancelled_by_agent_id=$5 FROM ai_backtest_runs r
+			WHERE r.workspace_id=$1 AND r.id=$2 AND w.workspace_id=r.workspace_id AND w.group_id=r.group_id AND w.state='waiting'`,
+			workspaceID, runID, CodeCancelledByPerson, now, stoppedBy)
+		return err
+	}
+	return s.startWaitingAfter(ctx, tx, workspaceID, runID)
 }
 
 // stopsTheRun are the codes after which a run cannot go on: its next call would fail the same way.
@@ -535,6 +605,13 @@ func sweepBacktests(ctx context.Context, tx pgx.Tx, now time.Time) error {
 		WHERE r.state IN ('queued','running') AND r.created_at<$3
 			AND NOT EXISTS (SELECT 1 FROM ai_tasks t WHERE t.workspace_id=r.workspace_id AND t.backtest_run_id=r.id AND t.state IN ('queued','running'))`,
 		now, CodeInterrupted, now.Add(-time.Minute)); err != nil {
+		return err
+	}
+	// A model of a comparison left waiting with nothing before it to end (that run was interrupted or
+	// deleted) never starts by itself either.
+	if _, err := tx.Exec(ctx, `UPDATE ai_backtest_runs w SET state='failed',error_code=$2,finished_at=$1
+		WHERE w.state='waiting' AND w.created_at<$3 AND NOT EXISTS (SELECT 1 FROM ai_backtest_runs r
+			WHERE r.workspace_id=w.workspace_id AND r.group_id=w.group_id AND r.state IN ('queued','running'))`, now, CodeInterrupted, now.Add(-time.Minute)); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE ai_backtest_rows b SET draft_text=NULL,missing_info=NULL,reason=NULL,warnings='[]',text_cleared_at=$1

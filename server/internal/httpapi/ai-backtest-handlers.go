@@ -44,13 +44,23 @@ func backtestInputFromQuery(request *http.Request) (ai.BacktestInput, bool) {
 	if source := query.Get("judge_source"); source != "" {
 		input.Judge = &ai.BacktestModelInput{Source: source, ProviderID: query.Get("judge_provider_id"), Model: query.Get("judge_model")}
 	}
+	// draft=<source>:<provider_id>:<model>, once per model of a comparison (a model may hold a colon).
+	for _, draft := range query["draft"] {
+		parts := strings.SplitN(draft, ":", 3)
+		if len(parts) != 3 {
+			return input, false
+		}
+		input.Drafts = append(input.Drafts, ai.BacktestModelInput{Source: parts[0], ProviderID: parts[1], Model: parts[2]})
+	}
+	input.SampleOf = query.Get("sample_of")
 	return input, true
 }
 
 func (a *API) estimateAIBacktest(response http.ResponseWriter, request *http.Request) {
 	input, ok := backtestInputFromQuery(request)
 	if !ok {
-		writeError(response, http.StatusBadRequest, "invalid_request", "sample_size is a number from 1 to 1000.")
+		writeError(response, http.StatusBadRequest, "invalid_request",
+			"sample_size is a number from 1 to 1000; each draft is source:provider_id:model (server::model for the server's provider).")
 		return
 	}
 	estimate, err := a.ai.EstimateBacktest(request.Context(), principal(request).Workspace.ID, input)
@@ -84,6 +94,10 @@ func (a *API) startAIBacktest(response http.ResponseWriter, request *http.Reques
 	if input.Judge != nil {
 		fingerprint = append(fingerprint, input.Judge.Source, input.Judge.ProviderID, input.Judge.Model)
 	}
+	for _, draft := range input.Drafts {
+		fingerprint = append(fingerprint, "draft", draft.Source, draft.ProviderID, draft.Model)
+	}
+	fingerprint = append(fingerprint, "sample_of", input.SampleOf)
 	if estimate != nil {
 		fingerprint = append(fingerprint, strconv.FormatInt(*estimate, 10))
 	}

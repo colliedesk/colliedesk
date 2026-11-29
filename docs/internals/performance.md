@@ -132,9 +132,9 @@ Seeding 30,000 conversations of five messages took 70 s, so the fixture was cut 
 like the setup progress: the run's report (`ai.Service.BacktestRunByID`: counts, totals, scores per tag
 and type, causes, sorting), the first page of its rows (`BacktestRows`) and of its sorted conversations
 (`BacktestSorted`). The fixture is the largest run a workspace can have, 1,000 scored and sorted
-conversations across 30 tags and 30 types with two cited sources each, beside a second workspace with a
-run as large. Ten warm-up reads, then 200 timed, `bestOf` 3: 12 ms locally on 2026-11-29 on a
-loaded machine. The rows are read by the run's primary key prefix (`workspace_id, run_id`), so no index
+conversations across 30 tags and 30 types with two cited sources each, compared with two more models (the
+report's group reads all three), beside a second workspace with a run as large. Ten warm-up reads, then 200 timed, `bestOf` 3: 12 ms locally on 2026-11-29 on a
+loaded machine (30 ms with the comparison, on the same loaded machine). The rows are read by the run's primary key prefix (`workspace_id, run_id`), so no index
 of its own was needed. Do not widen the 50 ms.
 
 ## AI draft read budget
