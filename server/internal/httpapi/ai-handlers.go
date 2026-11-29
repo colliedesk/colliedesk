@@ -182,13 +182,15 @@ func (a *API) setAISlot(response http.ResponseWriter, request *http.Request) {
 		Automatic    *bool           `json:"automatic"`
 		AutoParts    *[]string       `json:"auto_parts"`
 		MonthlyCap   json.RawMessage `json:"monthly_cap_micro_usd"`
+		// ConfirmAutoSend is the yes to drafts at auto, where AI emails customers by itself (#281).
+		ConfirmAutoSend bool `json:"confirm_auto_send"`
 	}
 	if err := decodeJSON(request, &input); err != nil || input.Enabled == nil {
 		writeError(response, http.StatusBadRequest, "invalid_request", "Send source (server, provider or none), enabled, and optional provider_id, model and effort.")
 		return
 	}
 	slotInput := ai.SlotInput{Source: input.Source, ProviderID: input.ProviderID, Model: input.Model, FallbackModel: input.FallbackModel, Effort: input.Effort, Enabled: *input.Enabled,
-		DefaultLevel: input.DefaultLevel, Automatic: input.Automatic, AutoParts: autoParts(input.AutoParts)}
+		DefaultLevel: input.DefaultLevel, Automatic: input.Automatic, AutoParts: autoParts(input.AutoParts), ConfirmAutoSend: input.ConfirmAutoSend}
 	// Absent: kept; null: removed.
 	if len(input.MonthlyCap) > 0 {
 		slotInput.MonthlyCapSet = true
@@ -234,9 +236,27 @@ func writeAIError(response http.ResponseWriter, err error) {
 		writeError(response, http.StatusConflict, "ai_model_in_use", inUse.Error()+".")
 	case errors.Is(err, ai.ErrNotFound):
 		writeError(response, http.StatusNotFound, "not_found", "No AI provider or feature with that name in this workspace.")
-	case errors.Is(err, ai.ErrLevelNotAllowed):
-		writeError(response, http.StatusUnprocessableEntity, "ai_level_not_allowed",
-			"Drafts are never sent by AI, so they go up to suggest; intake runs by itself only on a channel's scope, never as the workspace's default.")
+	case errors.Is(err, ai.ErrLevelNotAllowed), errors.Is(err, ai.ErrAutoSendEmailOnly):
+		writeError(response, http.StatusUnprocessableEntity, "ai_level_not_allowed", "Intake runs by itself only on a channel's scope, never as the workspace's default; drafts reach auto only on an email channel or as the workspace's default.")
+	case errors.Is(err, ai.ErrConfirmAutoSend):
+		writeError(response, http.StatusBadRequest, "confirm_needed",
+			"At auto, AI emails customers by itself the replies every cited article earned, after a 5-minute hold. Send confirm_auto_send: true to say yes; nothing changed.")
+	case errors.Is(err, ai.ErrNoSenderCheck):
+		writeError(response, http.StatusConflict, "sender_check_missing",
+			"AI sends only to senders this server can verify, and it can verify none: the server operator sets email.trusted_authserv_id, or connect a Gmail inbox. Nothing changed.")
+	case errors.Is(err, ai.ErrWorkspaceNotReady):
+		writeError(response, http.StatusConflict, "workspace_not_ready",
+			"This workspace has imported history, so AI sends by itself only once a replay of 300 past conversations drafts them with none wrong. "+
+				"Run that check from the AI backtest, then try again. Nothing changed.")
+	case errors.Is(err, ai.ErrNoArticleReady):
+		writeError(response, http.StatusConflict, "gate_closed",
+			"No article is ready yet: each needs 10 drafts from it sent as written, so AI would send nothing. See GET /api/v1/ai/draft/readiness for what each still needs. Nothing changed.")
+	case errors.Is(err, ai.ErrAlreadySent):
+		writeError(response, http.StatusConflict, "already_sent", "AI already sent this reply, so it cannot be stopped. Reply again to correct it.")
+	case errors.Is(err, ai.ErrNotHeld):
+		writeError(response, http.StatusConflict, "not_held", "AI is not about to send this draft, so there is nothing to stop.")
+	case errors.Is(err, ai.ErrNotAutoSent):
+		writeError(response, http.StatusConflict, "not_auto_sent", "Only a reply AI sent by itself is checked; this draft was not.")
 	case errors.Is(err, ai.ErrKeysMissing):
 		logMissingSettings("ai_provider_keys", "MAILBOX_TOKEN_KEYS")
 		writeError(response, http.StatusConflict, "secret_keys_missing", "This server cannot store API keys yet: its key that encrypts them is not set up, so ask whoever runs it. Nothing was saved.")

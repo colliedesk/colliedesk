@@ -35,6 +35,7 @@ func inboxSearchSpec() Spec {
 			`"awaiting":{"type":"string","enum":["team","customer"],"description":"team: the customer wrote last (notes do not count); with status open, the team owes an answer. customer: the team answered last."},` +
 			`"has_pending_draft":{"type":"boolean","description":"true: a reply draft an agent token wrote waits for a person to send it. false: none waits."},` +
 			`"delivery_failed":{"type":"boolean","description":"true: a reply could not be delivered by email and was not retried since."},` +
+			`"ai_to_check":{"type":"boolean","description":"true: AI sent a reply by itself that a person is asked to check (colliedesk_ai_auto_answer_check_set); AI's answer leaves it pending, so ask for status pending or every status."},` +
 			`"source":{"type":"string","enum":["imported","native"],"description":"imported from another helpdesk, or created in Colliedesk."},` +
 			`"channel":` + oneOrMany(`{"type":"string","enum":`+conversationChannelEnum+`}`, conversationChannelCount, `"How it started."`) + `,` +
 			`"channel_id":` + oneOrMany(`{"type":"string",`+uuid+`}`, 50, `"One channel or several (colliedesk_channels_list): conversations that came through it or whose replies leave from it."`) + `,` +

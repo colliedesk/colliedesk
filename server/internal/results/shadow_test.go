@@ -67,3 +67,27 @@ func TestShadowNumbersLeaveTheShareLink(t *testing.T) {
 		t.Fatal("the team's page lost its shadow numbers")
 	}
 }
+
+// A reply AI sent by itself is no shadow number (its own label is a check, never a person's send): it is
+// counted under auto_answer, with its check, and the shadow window leaves it out.
+func TestShadowNumbersLeaveOutAnswersAISent(t *testing.T) {
+	in := Input{Side: Live, Measured: measured, End: measured, HistorySince: ago(60), Timezone: "UTC", AutoAnswerOn: true,
+		ShadowDrafts: []ShadowDraft{
+			{ConversationID: "a", ReadyAt: ago(1), WouldSend: true, Label: "right"},
+			{ConversationID: "b", ReadyAt: ago(1), WouldSend: true, AutoSent: true, CheckWanted: true},
+			{ConversationID: "c", ReadyAt: ago(1), WouldSend: true, AutoSent: true, CheckWanted: true, Check: "right", Label: "right"},
+			{ConversationID: "d", ReadyAt: ago(2), WouldSend: true, AutoSent: true, Check: "wrong", Label: "wrong"},
+			{ConversationID: "e", ReadyAt: ago(2), WouldSend: true, AutoSent: true},
+		}}
+	week := Compute(in)["7d"]
+	if s := week.AI.Shadow; s.Eligible != 1 || s.WouldSend != 1 || s.Right != 1 {
+		t.Fatalf("shadow counts replies AI sent: %+v", s)
+	}
+	a := week.AI.AutoAnswer
+	if !a.On || a.Questions != 5 || a.Sent != 4 || a.CheckedRight != 1 || a.CheckedWrong != 1 || a.ToCheck != 1 || a.Precision != nil || len(a.Days) != 7 {
+		t.Fatalf("auto answer = %+v", a)
+	}
+	if got := sorted(week.members[MetricAIAutoToCheck]); len(got) != 1 || got[0] != "b" {
+		t.Fatalf("to check members = %v", got)
+	}
+}

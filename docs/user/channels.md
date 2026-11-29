@@ -328,6 +328,9 @@ Each channel's **AI** tab sets what each AI feature does by itself on it (triage
 comes on chat channels), apart from the workspace's default; see [AI per channel](ai.md#what-ai-does-by-itself-per-channel).
 Everyone with `ai_settings:read` sees the tab; changing it needs `ai_settings:update`.
 A change shows in the channel's history as "changed what AI triage does by itself".
+On an email channel, reply drafts also have **Auto**: AI sends the replies whose articles earned it, after
+the same dialog as in Settings ([AI sends by itself](ai.md#ai-sends-by-itself)). Other channels have no
+Auto for drafts; when they follow a workspace at Auto they only draft.
 
 ## Pause processing
 

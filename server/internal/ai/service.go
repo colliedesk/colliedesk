@@ -48,6 +48,11 @@ type Spec struct {
 
 // Config configures the service.
 type Config struct {
+	// ChecksSenders says the server trusts a receiving server's Authentication-Results
+	// (email.trusted_authserv_id), so it can prove who sent an email; without it only a connected Gmail
+	// inbox can. Drafts reach auto only where one of them holds: AI answers only mail that passed an
+	// aligned check (#281 Q3).
+	ChecksSenders bool
 	// Server is the operator's provider, nil when the server has none.
 	Server *ServerProvider
 	// ServerOff is true when the operator switched the server's provider off (features.ai_server): Server
@@ -315,6 +320,8 @@ type SlotInput struct {
 	// is unless MonthlyCapSet; nil with MonthlyCapSet removes it.
 	MonthlyCap    *int64
 	MonthlyCapSet bool
+	// ConfirmAutoSend is the admin's yes to raising drafts to auto: AI then emails customers by itself.
+	ConfirmAutoSend bool
 }
 
 func newID() string {

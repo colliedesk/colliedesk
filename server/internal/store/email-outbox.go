@@ -38,6 +38,10 @@ type Delivery struct {
 	// Opening is the first email of a conversation the team started: nothing came before it, so it is a
 	// new thread and not a reply.
 	Opening bool
+	// AutoReplied marks a reply AI sent by itself (#281): it carries Auto-Submitted: auto-replied.
+	AutoReplied bool
+	// AutoDraftID is the draft AI sent it from.
+	AutoDraftID string
 	// CC is the list stored with the reply; a retry sends to the same addresses.
 	CC    []string
 	Files []DeliveryFile
@@ -87,7 +91,8 @@ func loadDelivery(ctx context.Context, tx pgx.Tx, item *Delivery) error {
 	var conversationID string
 	var createdAt time.Time
 	err := tx.QueryRow(ctx, `SELECT COALESCE(ch.sender_name,''),COALESCE(ch.support_address,''),COALESCE(ch.verified,false),w.email_paused_at IS NOT NULL,
-			ct.name,ct.email,c.subject,m.body,COALESCE(CASE WHEN starts_with(m.external_id,'email:') THEN substr(m.external_id,7) END,''),COALESCE(`+replyTokenOf+`,''),c.id::text,m.created_at,m.cc
+			ct.name,ct.email,c.subject,m.body,COALESCE(CASE WHEN starts_with(m.external_id,'email:') THEN substr(m.external_id,7) END,''),COALESCE(`+replyTokenOf+`,''),c.id::text,m.created_at,m.cc,
+			EXISTS(SELECT 1 FROM ai_drafts ad WHERE ad.workspace_id=m.workspace_id AND ad.id=m.ai_draft_id AND ad.outcome='auto_sent'),COALESCE(m.ai_draft_id::text,'')
 		FROM messages m JOIN conversations c ON c.workspace_id=m.workspace_id AND c.id=m.conversation_id
 		JOIN contacts ct ON ct.workspace_id=c.workspace_id AND ct.id=c.contact_id
 		JOIN workspaces w ON w.id=m.workspace_id
@@ -95,7 +100,7 @@ func loadDelivery(ctx context.Context, tx pgx.Tx, item *Delivery) error {
 			FROM email_channels e`+emailDomainJoin+`) ch ON ch.workspace_id=m.workspace_id AND ch.channel_id::text=$3
 		WHERE m.workspace_id=$1 AND m.id=$2`, item.WorkspaceID, item.MessageID, item.ChannelID).
 		Scan(&item.SenderName, &item.SupportAddress, &item.DomainVerified, &item.EmailPaused, &item.ContactName, &item.ContactEmail, &item.Subject, &item.Body,
-			&item.EmailMessageID, &item.ReplyToken, &conversationID, &createdAt, &item.CC)
+			&item.EmailMessageID, &item.ReplyToken, &conversationID, &createdAt, &item.CC, &item.AutoReplied, &item.AutoDraftID)
 	if err != nil {
 		return fmt.Errorf("load delivery %s: %w", item.OutboxID, err)
 	}

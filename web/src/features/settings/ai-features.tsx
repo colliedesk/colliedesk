@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
-import type { AISettings, AISlot, AISlotInput, AISlotName } from '../../api/ai';
+import type { AILevel, AISettings, AISlot, AISlotInput, AISlotName } from '../../api/ai';
+import { slotInput } from './ai-slot-input';
 import { formatDate, formatDay } from '../../lib/format-date';
 import { selfHostGuide } from '../../lib/self-host-guide';
 import { HelpTip } from '../../ui/help-tip';
@@ -40,6 +41,10 @@ export function Features(props: AIPageProps & SheetActions & { settings: AISetti
   };
   // The sheet's own choices (provider, model) show a refusal in the page's notice; nothing here waits for them.
   const setInSheet = (slot: AISlotName, input: AISlotInput) => { void Promise.resolve(props.onSetSlot(slot, input)).catch(() => undefined); };
+  // Lowering drafts from Auto never asks: it saves at once, and Undo (only while the toast shows) puts Auto back with the
+  // confirmation the admin gave seconds ago.
+  const lowerAuto = (slot: AISlot, level: 'off' | 'suggest') => void instant((next: AILevel) => props.onSetSlot('draft', { ...slotInput(slot), default_level: next }), level, 'auto',
+    () => props.onSetSlot('draft', { ...slotInput(slot), default_level: 'auto', confirm_auto_send: true }), m.autoLowered);
   return <div className="ai-panel-stack">
     {!isAdmin && <div className="notice notice-plain" role="note"><InfoIcon /><span><strong>{m.agentNotice}</strong> {m.agentNoticeMore}</span></div>}
     {isAdmin && <AutoMovedNotice settings={settings} slotName="triage" onTurnOn={props.onConfirmAuto} />}
@@ -79,7 +84,8 @@ export function Features(props: AIPageProps & SheetActions & { settings: AISetti
     </ul>
     <p className="ai-rows-foot">{m.rowsFoot}</p>
     {opened && <FeatureSheet slot={opened} settings={settings} isAdmin={isAdmin} busy={props.busySlot === opened.slot} onClose={() => setOpen(undefined)}
-      onSetSlot={setInSheet} onOpenAutomatic={props.onOpenAutomatic} onConfirmAuto={props.onConfirmAuto} onSetAuto={props.onSetAuto} onSourceConsent={props.onSourceConsent} draftReadiness={props.draftReadiness} />}
+      onSetSlot={setInSheet} onOpenAutomatic={props.onOpenAutomatic} onConfirmAuto={props.onConfirmAuto} onSetAuto={props.onSetAuto} onSourceConsent={props.onSourceConsent} draftReadiness={props.draftReadiness}
+      autoSend={props.autoSend} onConfirmAutoSend={props.onConfirmAutoSend} onLowerAuto={lowerAuto} />}
     {consenting && <IntakeConsent slot={consenting} settings={settings} onClose={() => setAsking(undefined)} onAgree={() => agree(consenting)} />}
   </div>;
 }

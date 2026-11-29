@@ -213,19 +213,30 @@ test('the switch for every chosen tag shows once two tags are chosen, or when a 
   expect(within(await openMenu()).getByRole('checkbox', { name: 'Has every chosen tag' })).toBeChecked();
 });
 
-test('Needs attention holds Waiting on us and a failed delivery; a channel narrows the list', async () => {
+test('Needs attention holds Waiting on us, a failed delivery and AI replies to check; a channel narrows the list', async () => {
   channelList.listAll.mockResolvedValue({ items: [form], types: [{ type: 'web_form' }] });
   const onChange = vi.fn();
   render(<Harness onChange={onChange} />);
   const menu = await openMenu();
   const attention = within(menu).getByRole('group', { name: 'Needs attention' });
-  expect(within(attention).getAllByRole('checkbox').map(labelOf)).toEqual(['Waiting on us', 'Reply delivery failed']);
+  expect(within(attention).getAllByRole('checkbox').map(labelOf)).toEqual(['Waiting on us', 'Reply delivery failed', 'AI sent · to check']);
   fireEvent.click(within(attention).getByRole('checkbox', { name: 'Waiting on us' }));
   fireEvent.click(within(attention).getByRole('checkbox', { name: 'Reply delivery failed' }));
   fireEvent.click(await within(menu).findByRole('checkbox', { name: 'Web form' }));
   expect(onChange).toHaveBeenLastCalledWith({ awaiting: 'team', delivery_failed: true, channel: 'web_form' });
   fireEvent.click(within(attention).getByRole('checkbox', { name: 'Waiting on us' }));
   expect(onChange).toHaveBeenLastCalledWith({ delivery_failed: true, channel: 'web_form' });
+  // An AI reply leaves its conversation Pending, so the list of replies to check shows every status.
+  fireEvent.click(within(attention).getByRole('checkbox', { name: 'AI sent · to check' }));
+  expect(onChange).toHaveBeenLastCalledWith({ delivery_failed: true, channel: 'web_form', status: 'all', ai_to_check: true });
+});
+
+test('a link to the replies AI sent shows its chip, and the chip takes it away', async () => {
+  const onChange = vi.fn();
+  render(<Harness initial={{ status: 'all', ai_to_check: true }} onChange={onChange} />);
+  const remove = await screen.findByRole('button', { name: /AI sent · to check/ });
+  fireEvent.click(remove);
+  expect(onChange).toHaveBeenLastCalledWith({ status: 'all' });
 });
 
 test('Channel lists a channel type only once the workspace has one, never Problem report, and keeps a value already chosen', async () => {

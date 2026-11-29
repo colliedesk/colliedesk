@@ -155,8 +155,9 @@ func aiSlotSetSpec() Spec {
 		Name:  "colliedesk_ai_slot_set",
 		Title: "Set an AI feature",
 		Description: `Set one AI feature (triage suggestions, reply drafts, AI chat on the help center, or intake of chat messages): where it runs (server, provider with provider_id, or none), the model (a workspace provider's; the server's provider runs the model its operator picks), effort, and on or off. ` +
-			`default_level is what it does by itself where no channel says otherwise: off (only when someone asks), suggest (triage suggests for every new conversation; drafts are written when a customer writes, never sent; intake suggests in Review) ` +
-			`or auto (triage only: suggestions apply the auto_parts, filling only what nobody set). Left out, it stays as it is; turned on, or moved to another provider, the feature starts at suggest (triage) or off. ` +
+			`default_level is what it does by itself where no channel says otherwise: off (only when someone asks), suggest (triage suggests for every new conversation; drafts are written when a customer writes, for a person to send; intake suggests in Review) ` +
+			`or auto (triage: suggestions apply the auto_parts, filling only what nobody set; drafts: level=auto on drafts lets AI email customers by itself the replies every cited article earned, ` +
+			`after a 5-minute hold anyone can stop, and needs confirm_auto_send true: ask the person you work for first; refused with gate_closed while no article is ready, see colliedesk_ai_auto_answer_readiness_get). Left out, it stays as it is; turned on, or moved to another provider, the feature starts at suggest (triage) or off. ` +
 			`Turning a feature on sends that feature's ticket data to its provider, and automatic apply changes tickets: say so to the person you work for before you turn one on.`,
 		Idempotent: true,
 		REST:       []string{"PUT /api/v1/ai/slots/{slot}"},
@@ -167,7 +168,8 @@ func aiSlotSetSpec() Spec {
 			`"default_level":` + aiLevelName + `,` +
 			`"automatic":{"type":"boolean","description":"Deprecated, use default_level: true is auto for triage and suggest for drafts."},` +
 			`"auto_parts":{"type":"array","items":{"type":"string","enum":["tags","priority","assignee"]},"description":"Triage only: what applies by itself; tags and priority when left out as automatic turns on."},` +
-			`"monthly_cap_micro_usd":{"type":["integer","null"],"minimum":1,"description":"AI chat only: the most it may spend a UTC month in millionths of a US dollar on the workspace's own provider. Left out: kept; null removes it."}}}`,
+			`"monthly_cap_micro_usd":{"type":["integer","null"],"minimum":1,"description":"AI chat only: the most it may spend a UTC month in millionths of a US dollar on the workspace's own provider. Left out: kept; null removes it."},` +
+			`"confirm_auto_send":{"type":"boolean","description":"Drafts only: true says yes to default_level auto, where AI emails customers by itself."}}}`,
 		Output: aiSlotSchema,
 		run:    aiSlotSet,
 	}
@@ -477,14 +479,15 @@ func channelAISetSpec() Spec {
 		Name:  "colliedesk_channel_ai_set",
 		Title: "Set a channel's AI level",
 		Description: `Set what one AI feature (triage, draft, intake) does by itself on a channel or one of its scopes: off, suggest, auto, or null to follow the channel and the workspace. ` +
-			`Drafts go up to suggest (AI never sends); intake exists only on a chat channel's scopes (intake_not_supported otherwise) and takes options. ` +
+			`Drafts reach auto only on an email channel and with confirm_auto_send true: level=auto on drafts lets AI email customers by itself the replies its articles earned; intake exists only on a chat channel's scopes (intake_not_supported otherwise) and takes options. ` +
 			`A level only decides the AI's own work; people can still ask by hand while the workspace has the feature on. ` +
 			`A change that lets AI do more by itself (a higher level, a lower threshold, a source turned on, other instructions) ` +
 			`acts on customers without a person: say so to the person you work for first.`,
 		Idempotent: true,
 		REST:       []string{"PUT /api/v1/channels/{id}/ai/{slot}"},
 		Input: `{"type":"object","additionalProperties":false,"required":["channel_id","slot","scope","level"],"properties":{` + channelIDInput + `,"slot":` + aiSlotName + `,` +
-			channelAIScopeInput + `,"level":{"anyOf":[` + aiLevelName + `,{"type":"null"}]},` + intakeOptionsInput + `}}`,
+			channelAIScopeInput + `,"level":{"anyOf":[` + aiLevelName + `,{"type":"null"}]},` + intakeOptionsInput + `,` +
+			`"confirm_auto_send":{"type":"boolean","description":"Drafts only: true says yes to level auto, where AI emails customers by itself."}}}`,
 		Output: `{"type":"object","required":["channel_ai"],"properties":{"channel_ai":` + channelAISchema + `}}`,
 		run:    channelAISet,
 	}

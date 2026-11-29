@@ -19,6 +19,15 @@ export const channelsMessages = {
   aiFollowChannel: (level: string) => `Same as the channel (${level})`,
   aiWorkspaceOff: (feature: string) => `Off: ${feature} is off for the workspace.`,
   aiTurnOn: 'Turn on',
+  // Auto on reply drafts: AI sends by itself, only on email (#281).
+  aiAutoNoArticle: 'Auto (no article ready)',
+  aiAutoSenderOff: 'Auto (sender check off)',
+  aiAutoNoArticleWhy: 'Auto unlocks once an article is ready.',
+  aiAutoNeedsCheck: 'Auto (needs a check)',
+  aiAutoNeedsCheckWhy: 'Auto unlocks after a check on past conversations.',
+  aiSeeReadiness: 'See readiness',
+  aiAutoSenderOffWhy: 'Auto needs the sender check on this server.',
+  aiDraftsOnlyHere: 'Drafts only here: AI sends by itself only on email',
   aiLoadFailed: 'The AI levels could not be loaded.',
   // Intake's settings on a scope of a chat channel (docs/user/ai.md "Intake").
   intakeSettings: (scope: string) => `Intake settings · ${scope}`,

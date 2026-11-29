@@ -7,7 +7,7 @@ import { conversationSortSchema, knownChannels, prioritySchema, statusSchema } f
 
 export const listKeys = ['status', 'priority', 'assignee', 'tag', 'channel', 'channel_id', 'sla'] as const;
 export const textKeys = ['tag_match', 'contact', 'organization', 'ref', 'awaiting', 'source', 'created_after', 'created_before', 'updated_after', 'updated_before', 'sort', 'search', 'result'] as const;
-export const flagKeys = ['has_pending_draft', 'delivery_failed'] as const;
+export const flagKeys = ['has_pending_draft', 'delivery_failed', 'ai_to_check'] as const;
 
 type ListKey = (typeof listKeys)[number];
 type TextKey = (typeof textKeys)[number];

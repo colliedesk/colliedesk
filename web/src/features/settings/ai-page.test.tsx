@@ -474,7 +474,7 @@ test('OpenAI and OpenRouter need only a key: their address is filled in', async 
 test('where the page says a person accepts each suggestion, it names the admin exception, Apply suggestions automatically', () => {
   page();
   openSheet('Triage suggestions');
-  for (const claim of [/A person accepts, edits and sends/, /An agent accepts or dismisses each one/]) {
+  for (const claim of [/AI sends by itself only when an admin turned on Auto/, /An agent accepts or dismisses each one/]) {
     expect(screen.getAllByText(claim)[0]).toHaveTextContent(/unless an admin turns on Apply suggestions automatically/);
   }
 });
@@ -556,9 +556,9 @@ test('an admin agrees that chat intake may send pictures or the customer\'s prof
 
 test('Built-in AI keeps one short line, and the rest of what it does sits in its help tip', () => {
   page();
-  expect(screen.getByText('Drafts, triage and the AI chat. A person sends every reply.')).toBeVisible();
-  expect(screen.getByText(/a draft never reaches a customer until someone presses Send/)).not.toBeVisible();
-  expect(screen.getByRole('button', { name: 'About Built-in AI' })).toHaveAccessibleDescription(/a draft never reaches a customer until someone presses Send/);
+  expect(screen.getByText('Drafts, triage and the AI chat, and what each does alone.')).toBeVisible();
+  expect(screen.getByText(/AI sends by itself only when an admin turned on Auto and every article it cites has earned it; otherwise a person presses Send\./)).not.toBeVisible();
+  expect(screen.getByRole('button', { name: 'About Built-in AI' })).toHaveAccessibleDescription(/AI sends by itself only when an admin turned on Auto and every article it cites has earned it; otherwise a person presses Send\./);
 });
 
 // The page has two views: the built-in AI, and the outside agents that work through a token. The view is in the address.
@@ -618,7 +618,7 @@ test('under the selected Built-in AI tab there is no heading that repeats the ta
   page({ agents: <p>Agent tokens panel</p> });
   expect(screen.queryByRole('heading', { level: 2, name: 'Built-in AI' })).not.toBeInTheDocument();
   const panel = screen.getByRole('tabpanel', { name: 'Built-in AI' });
-  expect(within(panel).getByText('Drafts, triage and the AI chat. A person sends every reply.')).toBeInTheDocument();
+  expect(within(panel).getByText('Drafts, triage and the AI chat, and what each does alone.')).toBeInTheDocument();
   expect(within(panel).getByRole('button', { name: /Built-in AI/ })).toBeInTheDocument();
 });
 

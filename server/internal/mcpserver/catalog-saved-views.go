@@ -18,7 +18,7 @@ var (
 		`"assignee":{"type":"array","maxItems":50,"items":{"type":"string","description":"me, unassigned, anyone or a team member id"}},` +
 		`"tag":{"type":"array","maxItems":50,"items":{"type":"string",` + uuid + `}},"tag_match":{"type":"string","enum":["any","all"]},` +
 		`"contact":{"type":"string",` + uuid + `},"organization":{"type":"string","minLength":1,"maxLength":200},` +
-		`"awaiting":{"type":"string","enum":["team","customer"]},"has_pending_draft":{"type":"boolean"},"delivery_failed":{"type":"boolean"},` +
+		`"awaiting":{"type":"string","enum":["team","customer"]},"has_pending_draft":{"type":"boolean"},"delivery_failed":{"type":"boolean"},"ai_to_check":{"type":"boolean"},` +
 		`"source":{"type":"string","enum":["imported","native"]},` +
 		`"channel":{"type":"array","maxItems":` + strconv.Itoa(conversationChannelCount) + `,"items":{"type":"string","enum":` + conversationChannelEnum + `}},` +
 		`"created_after":{"type":"string","format":"date-time"},"created_before":{"type":"string","format":"date-time"},` +

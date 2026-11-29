@@ -435,6 +435,10 @@ var routeAccess = map[string]TokenAccess{
 	"GET /api/v1/ai/chat/usage": need(auth.PermBillingRead),
 	// Shadow auto-answer readiness reads the AI settings' numbers (#281).
 	"GET /api/v1/ai/draft/readiness": need(auth.PermAISettingsRead),
+	// Stopping a reply AI is about to send, and checking one it sent, are part of answering customers.
+	"POST /api/v1/conversations/{id}/ai-drafts/{draftId}/auto-send/stop": need(auth.PermMessagesSend),
+	"PUT /api/v1/conversations/{id}/ai-drafts/{draftId}/check":           need(auth.PermMessagesSend),
+	"DELETE /api/v1/conversations/{id}/ai-drafts/{draftId}/check":        need(auth.PermMessagesSend),
 	// A chat's transcript is an end user's messages, read like a conversation's; deleting one is for good.
 	"GET /api/v1/ai/chat/sessions":         need(auth.PermMessagesRead),
 	"GET /api/v1/ai/chat/sessions/{id}":    need(auth.PermMessagesRead),

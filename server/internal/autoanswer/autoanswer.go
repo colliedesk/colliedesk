@@ -1,13 +1,18 @@
 // Package autoanswer holds the rules of shadow auto-answer (#281, docs/internals/ai.md "Would have
 // sent by itself"): what makes an automatic draft a send candidate, how a person's decision labels it,
 // and what a knowledge base article must earn before AI would send a reply that cites it. Nothing here
-// sends: AI only marks what it would have sent.
+// sends: the AI worker sends a reply by itself only where an admin raised drafts to auto
+// (docs/internals/ai.md "Sends by itself"); elsewhere AI only marks what it would have sent.
 //
 // Results (shadow precision) reads labels with LabelSQL; the gate counts drafts sent as written with
 // ArticleGateSQL (owner decision 29/11/2026, docs/internals/ai.md "Would have sent by itself").
 package autoanswer
 
-import "strings"
+import (
+	"hash/fnv"
+	"strings"
+	"time"
+)
 
 // The gate (owner decision 29/11/2026: how auto-answer earns trust). A workspace with history to replay
 // earns its part from a replay of it (#99): the newest valid run drafted at least
@@ -21,6 +26,51 @@ const (
 	WorkspaceReplayDraftedNeeded   = 300
 	ImportedConversationsForReplay = 300
 	ArticleSentAsWrittenNeeded     = 10
+)
+
+// HoldWindow is how long a reply AI would send waits for anyone to stop it (#281 Q2). A constant, like
+// the gate: no setting trades it away.
+const HoldWindow = 5 * time.Minute
+
+// Sampled checks of replies AI sent (#281 Q25): every reply that cites an article is checked until that
+// article has CheckEveryUntilArticleSent replies AI sent since its last reset and the workspace has
+// CheckEveryUntilWorkspaceChecked replies AI sent that a person checked; then one in CheckOneIn.
+const (
+	CheckEveryUntilArticleSent      = 10
+	CheckEveryUntilWorkspaceChecked = 300
+	CheckOneIn                      = 10
+)
+
+// CheckWanted says whether a person is asked to check the reply AI sent from draft id, given how many
+// replies AI sent the workspace has checked and the fewest replies AI sent since its last reset of any
+// article it cites. One in CheckOneIn by the draft id, so the same draft always gets the same answer.
+func CheckWanted(draftID string, workspaceChecked, fewestArticleSent int) bool {
+	if workspaceChecked < CheckEveryUntilWorkspaceChecked || fewestArticleSent < CheckEveryUntilArticleSent {
+		return true
+	}
+	sum := fnv.New32a()
+	_, _ = sum.Write([]byte(draftID))
+	return sum.Sum32()%CheckOneIn == 0
+}
+
+// Why a reply waiting to be sent by AI did not go: Stop, a person used or discarded the draft, someone
+// replied or the customer wrote, drafts left auto, a cited article's gate closed, the workspace's check
+// closed (another model, or a newer replay with a wrong answer), the conversation is no longer open, the
+// mail did not pass an aligned DMARC check, a cited article is no longer public, the trial's limit, or the
+// reply could not be written.
+const (
+	StoppedByPerson          = "stopped"
+	StoppedUsed              = "used_or_discarded"
+	StoppedAgentReplied      = "agent_replied"
+	StoppedCustomer          = "customer_wrote"
+	StoppedSwitchedOff       = "switched_off"
+	StoppedGateClosed        = "gate_closed"
+	StoppedWorkspaceNotReady = "workspace_not_ready"
+	StoppedNotOpen           = "not_open"
+	StoppedUnaligned         = "sender_unaligned"
+	StoppedNotPublic         = "not_public"
+	StoppedTrialLimit        = "trial_limit"
+	StoppedSendFailed        = "send_failed"
 )
 
 // Why an automatic draft would not have been sent: the first rule it failed, in this order. A draft
@@ -58,12 +108,16 @@ const PublicSourcesSQL = `NOT EXISTS (SELECT 1 FROM jsonb_array_elements(d.sourc
 		JOIN help_center_languages l ON l.workspace_id=t.workspace_id AND l.locale=t.locale AND l.visible
 		WHERE t.workspace_id=d.workspace_id AND t.article_id::text=s->>'id' AND t.locale=s->>'locale')))`
 
-// LabelSQL is the label of the candidate draft d: right when a person sent it nearly unchanged; wrong
+// LabelSQL is the label of the candidate draft d. A reply AI sent is labelled only by a person's check of
+// it (ai_auto_answer_checks), never by itself (#232). Otherwise: right when a person sent it nearly
+// unchanged; wrong
 // when it was sent edited, when any other reply went out between its ready_at and its end (an agent
 // wrote their own words, whatever happened to the draft afterwards), or when a person pressed Discard;
 // NULL otherwise: silence, a discard by resolving or closing, a newer draft (superseded) or expiry say
 // nothing about whether it was right.
 const LabelSQL = `CASE
+	WHEN d.outcome='auto_sent' THEN (SELECT k.verdict FROM ai_auto_answer_checks k
+		WHERE k.workspace_id=d.workspace_id AND k.draft_id=d.id)
 	WHEN d.outcome='sent_unchanged' THEN 'right'
 	WHEN d.outcome='sent_edited' THEN 'wrong'
 	WHEN EXISTS (SELECT 1 FROM messages m WHERE m.workspace_id=d.workspace_id
@@ -77,6 +131,12 @@ END`
 // channel, so new automatic drafts are measured.
 const MeasuringSQL = `SELECT ai_level($1,NULL,'','draft') IN ('suggest','auto')
 	OR EXISTS (SELECT 1 FROM channels ch WHERE ch.workspace_id=$1 AND ai_level($1,ch.id,'','draft') IN ('suggest','auto'))`
+
+// OnSQL is true while AI sends by itself in workspace $1: drafts are at auto on an email channel, its
+// own level or followed from the workspace. AI answers only email (ExcludedNotEmail), so a workspace
+// default at auto with no email channel sends nothing.
+const OnSQL = `SELECT EXISTS (SELECT 1 FROM channels ch WHERE ch.workspace_id=$1 AND ch.type='email'
+	AND ai_level($1,ch.id,'','draft')='auto')`
 
 // Why an article's count started over: a published edit, a person's Wrong on a reply AI sent that cited
 // it, a customer's "It didn't".
@@ -102,6 +162,10 @@ func articleResets() []string {
 		WINDOW w AS (PARTITION BY v.article_id,v.locale ORDER BY v.version)) e
 	WHERE status='published' AND (prev_status IS NULL AND locale<>''
 		OR prev_status IS NOT NULL AND (prev_status<>'published' OR prev_title<>title OR prev_body<>body_md))`,
+		// A person's Wrong on a reply AI sent that cites the article.
+		`SELECT s.kb_article_id,k.checked_at,'` + ResetCheckWrong + `' FROM ai_auto_answer_checks k
+		JOIN ai_draft_sources s ON s.workspace_id=k.workspace_id AND s.draft_id=k.draft_id
+		WHERE k.workspace_id=$1 AND k.verdict='wrong' AND s.kb_article_id IN (SELECT article_id FROM wanted)`,
 	}
 }
 

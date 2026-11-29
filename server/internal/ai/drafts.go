@@ -107,6 +107,12 @@ type Draft struct {
 	WouldAutoSend     *bool           `json:"would_auto_send"`
 	AutoSendExcluded  *string         `json:"auto_send_excluded"`
 	GateSnapshot      json.RawMessage `json:"gate_snapshot"`
+	// AI sends by itself (#281): when the reply AI would send goes out unless someone stops it, and, once
+	// it did not, when, why (autoanswer.Stopped*) and who stopped it. A reply AI sent has outcome auto_sent.
+	AutoSendAt            *time.Time `json:"auto_send_at"`
+	AutoSendStoppedAt     *time.Time `json:"auto_send_stopped_at"`
+	AutoSendStoppedReason *string    `json:"auto_send_stopped_reason"`
+	AutoSendStoppedByName *string    `json:"auto_send_stopped_by_name"`
 }
 
 // DraftWrittenBy names who left a written draft: the agent token (nil when a person did) and the person.
@@ -129,7 +135,9 @@ const draftColumns = `d.id::text,d.conversation_id::text,
 	(SELECT COALESCE(NULLIF(btrim(a.display_name),''),a.email) FROM agents a WHERE a.workspace_id=d.workspace_id AND a.id=d.requested_by_agent_id),
 	(SELECT COALESCE(NULLIF(btrim(a.display_name),''),a.email) FROM agents a WHERE a.workspace_id=d.workspace_id AND a.id=d.decided_by_agent_id),d.restored_at,
 	CASE WHEN d.outcome IS NOT NULL THEN d.auto_send_candidate END,CASE WHEN d.outcome IS NOT NULL THEN d.would_auto_send END,
-	CASE WHEN d.outcome IS NOT NULL THEN d.auto_send_excluded END,CASE WHEN d.outcome IS NOT NULL THEN d.gate_snapshot END
+	CASE WHEN d.outcome IS NOT NULL THEN d.auto_send_excluded END,CASE WHEN d.outcome IS NOT NULL THEN d.gate_snapshot END,
+	d.auto_send_at,d.auto_send_stopped_at,d.auto_send_stopped_reason,
+	(SELECT COALESCE(NULLIF(btrim(a.display_name),''),a.email) FROM agents a WHERE a.workspace_id=d.workspace_id AND a.id=d.auto_send_stopped_by_agent_id)
 	FROM ai_drafts d LEFT JOIN ai_tasks t ON t.workspace_id=d.workspace_id AND t.id=d.task_id`
 
 func scanDraft(row pgx.Row) (Draft, error) {
@@ -140,7 +148,8 @@ func scanDraft(row pgx.Row) (Draft, error) {
 	err := row.Scan(&d.ID, &d.ConversationID, &d.Status, &d.ErrorCode, &d.Prompt, &d.Text, &d.MissingInfo, &sources, &warnings, &d.Model,
 		&d.Outcome, &d.Similarity, &d.SentMessageID, &d.RequestedByAgentID, &d.Automatic, &d.AnswersMessageID, &d.ReplyNeeded, &d.CreatedAt, &d.ReadyAt, &d.DecidedAt,
 		&d.Source, &d.CC, &tokenLabel, &agentName, &d.DecidedByName, &d.RestoredAt,
-		&d.AutoSendCandidate, &d.WouldAutoSend, &d.AutoSendExcluded, &snapshot)
+		&d.AutoSendCandidate, &d.WouldAutoSend, &d.AutoSendExcluded, &snapshot,
+		&d.AutoSendAt, &d.AutoSendStoppedAt, &d.AutoSendStoppedReason, &d.AutoSendStoppedByName)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Draft{}, ErrDraftNotFound
 	}
@@ -161,6 +170,7 @@ func scanDraft(row pgx.Row) (Draft, error) {
 		d.GateSnapshot = snapshot
 	}
 	d.CreatedAt, d.ReadyAt, d.DecidedAt, d.RestoredAt = d.CreatedAt.UTC(), utcPointer(d.ReadyAt), utcPointer(d.DecidedAt), utcPointer(d.RestoredAt)
+	d.AutoSendAt, d.AutoSendStoppedAt = utcPointer(d.AutoSendAt), utcPointer(d.AutoSendStoppedAt)
 	return d, nil
 }
 
@@ -552,7 +562,12 @@ func (s *Service) DiscardDraft(ctx context.Context, workspaceID string, actor Ac
 				}
 			}
 		case status == "ready" && outcome == nil:
-			if _, err := tx.Exec(ctx, `UPDATE ai_drafts SET outcome='discarded',decided_at=$3,decided_by_agent_id=$4 WHERE workspace_id=$1 AND id=$2`,
+			// Discarding a reply AI was about to send stops it (used_or_discarded).
+			if _, err := tx.Exec(ctx, `UPDATE ai_drafts SET outcome='discarded',decided_at=$3,decided_by_agent_id=$4,
+					auto_send_stopped_at=CASE WHEN auto_send_at IS NOT NULL AND auto_send_stopped_at IS NULL THEN $3 ELSE auto_send_stopped_at END,
+					auto_send_stopped_by_agent_id=CASE WHEN auto_send_at IS NOT NULL AND auto_send_stopped_at IS NULL THEN $4::uuid ELSE auto_send_stopped_by_agent_id END,
+					auto_send_stopped_reason=CASE WHEN auto_send_at IS NOT NULL AND auto_send_stopped_at IS NULL THEN 'used_or_discarded' ELSE auto_send_stopped_reason END
+				WHERE workspace_id=$1 AND id=$2`,
 				workspaceID, id, now, nullable(actor.AgentID)); err != nil {
 				return err
 			}

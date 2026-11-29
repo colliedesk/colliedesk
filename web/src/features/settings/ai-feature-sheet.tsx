@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import type { AutoSendState } from './auto-send-state';
 import type { AISettings, AISlot, AISlotInput, AISlotName } from '../../api/ai';
 import { Sheet } from '../../ui/sheet';
 import { Tooltip } from '../../ui/tooltip';
@@ -16,11 +17,15 @@ export interface SheetActions {
   onSourceConsent?: (source: string, on: boolean) => Promise<unknown>;
   // draftReadiness is shown in the Reply drafts sheet, under its level: which articles AI would send from by itself.
   draftReadiness?: ReactNode;
+  // Auto on Reply drafts: readiness (what locks it), its dialog, and lowering from it at once with Undo.
+  autoSend?: AutoSendState;
+  onConfirmAutoSend?: (slot: AISlot) => void;
+  onLowerAuto?: (slot: AISlot, level: 'off' | 'suggest') => void;
 }
 
 // FeatureSheet holds everything a feature has beyond its switch: where it runs (provider and model), what it
 // does by itself and how often, its default for channels, and the channels that differ.
-export function FeatureSheet({ slot, settings, isAdmin, busy, onClose, onSetSlot, onOpenAutomatic, onConfirmAuto, onSetAuto, onSourceConsent, draftReadiness }: SheetActions
+export function FeatureSheet({ slot, settings, isAdmin, busy, onClose, onSetSlot, onOpenAutomatic, onConfirmAuto, onSetAuto, onSourceConsent, draftReadiness, autoSend, onConfirmAutoSend, onLowerAuto }: SheetActions
   & { slot: AISlot; settings: AISettings; isAdmin: boolean; busy: boolean; onClose: () => void }) {
   const name = slotLabel(slot.slot);
   const { chosen, choices, choice, models, serverModels, serverOff } = slotChoices(slot, settings);
@@ -61,7 +66,8 @@ export function FeatureSheet({ slot, settings, isAdmin, busy, onClose, onSetSlot
           {isAdmin && <button type="button" className="link-button" onClick={onOpenAutomatic} aria-label={m.changeAutomatic}>{m.change}</button>}</span>
           : <span className="muted-copy">{slot.slot === 'chat' ? m.chatRuns : m.noAutomatic}</span>}
       </div>
-      {slot.slot === 'draft' && <AutoDraft slot={slot} settings={settings} isAdmin={isAdmin} locked={locked} hasProvider={choices.length > 0}
+      {slot.slot === 'draft' && <AutoDraft slot={slot} settings={settings} isAdmin={isAdmin} locked={locked} hasProvider={choices.length > 0} autoSend={autoSend}
+        onAutoSend={() => onConfirmAutoSend?.(slot)} onLower={(level) => onLowerAuto?.(slot, level)}
         onTurnOn={() => onConfirmAuto(slot)} onOff={() => onSetAuto('draft', { ...slotInput(slot), default_level: 'off' })} onRaise={onOpenAutomatic} />}
       {slot.slot === 'draft' && draftReadiness}
       {slot.slot === 'triage' && <AutoTriage slot={slot} settings={settings} isAdmin={isAdmin} locked={locked} hasProvider={choices.length > 0}

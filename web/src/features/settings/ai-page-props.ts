@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { AIModelsInput, AIProviderInput, AISettings, AISlotInput, AISlotName, AIUsage } from '../../api/ai';
 import type { TabChange } from '../../ui/tabs';
 import type { AIView } from './settings-anchors';
+import type { AutoSendState } from './auto-send-state';
 import type { Shown } from './settings-nav';
 
 export type AITab = 'features' | 'providers' | 'chat' | 'backtest' | 'usage' | 'history';
@@ -45,6 +46,8 @@ export interface AIPageProps {
   onOpenChat?: (id: string) => void;
   // draftReadiness is the Reply drafts sheet's readiness list (auto-answer); it loads when the sheet opens.
   draftReadiness?: ReactNode;
+  // autoSend is the auto-answer readiness the Auto level and its dialog read (Reply drafts).
+  autoSend?: AutoSendState;
   initialTab?: AITab;
   // onSetChatCap sets the AI chat feature's own monthly spend limit (null removes it).
   onSetChatCap?: (cap: number | null) => Promise<unknown>;

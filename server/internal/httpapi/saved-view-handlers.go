@@ -30,6 +30,7 @@ type conversationFilters struct {
 	Awaiting        string   `json:"awaiting,omitempty"`
 	HasPendingDraft *bool    `json:"has_pending_draft,omitempty"`
 	DeliveryFailed  *bool    `json:"delivery_failed,omitempty"`
+	AIToCheck       *bool    `json:"ai_to_check,omitempty"`
 	Source          string   `json:"source,omitempty"`
 	Channel         []string `json:"channel,omitempty"`
 	ChannelID       []string `json:"channel_id,omitempty"`
@@ -59,7 +60,7 @@ func (f conversationFilters) query() url.Values {
 			query.Set(key, value)
 		}
 	}
-	for key, value := range map[string]*bool{"has_pending_draft": f.HasPendingDraft, "delivery_failed": f.DeliveryFailed} {
+	for key, value := range map[string]*bool{"has_pending_draft": f.HasPendingDraft, "delivery_failed": f.DeliveryFailed, "ai_to_check": f.AIToCheck} {
 		if value != nil {
 			query.Set(key, strconv.FormatBool(*value))
 		}

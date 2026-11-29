@@ -374,13 +374,16 @@ type Message struct {
 	// AIDraftOutcome says whether the reply was sent as the draft was written or edited.
 	AIDraftOutcome *string `json:"ai_draft_outcome"`
 	// AIDraftSource says who wrote that draft: ai, or written by an agent token (DraftedBy).
-	AIDraftSource *string        `json:"ai_draft_source"`
-	DraftedBy     *MessageToken  `json:"drafted_by"`
-	Kind          string         `json:"kind"`
-	Body          string         `json:"body"`
-	BodyHTML      *string        `json:"body_html"`
-	Origin        *MessageOrigin `json:"origin"`
-	Attachments   []Attachment   `json:"attachments"`
+	AIDraftSource *string       `json:"ai_draft_source"`
+	DraftedBy     *MessageToken `json:"drafted_by"`
+	// AutoAnswer is set on a reply AI sent by itself (ai_draft_outcome auto_sent): whether a person is
+	// asked to check it, their check, and the articles it cited.
+	AutoAnswer  *MessageAutoAnswer `json:"auto_answer,omitempty"`
+	Kind        string             `json:"kind"`
+	Body        string             `json:"body"`
+	BodyHTML    *string            `json:"body_html"`
+	Origin      *MessageOrigin     `json:"origin"`
+	Attachments []Attachment       `json:"attachments"`
 	// CC lists the addresses an outgoing reply was copied to; empty for every other message.
 	CC        []string         `json:"cc"`
 	CreatedAt time.Time        `json:"created_at"`
@@ -598,4 +601,23 @@ type StatusChangeView struct {
 	At   time.Time `json:"at"`
 	By   string    `json:"by"`
 	Name *string   `json:"name,omitempty"`
+}
+
+// MessageAutoAnswer is what the timeline says of a reply AI sent by itself (#281): Check is needed (a
+// person is asked to check it) or not_needed (not picked; it can be checked anyway); Verdict is the
+// person's check, right or wrong, nil until someone checks it.
+type MessageAutoAnswer struct {
+	DraftID       string                     `json:"draft_id"`
+	Check         string                     `json:"check"`
+	Verdict       *string                    `json:"verdict"`
+	CheckedByName *string                    `json:"checked_by_name"`
+	CheckedAt     *time.Time                 `json:"checked_at"`
+	Articles      []MessageAutoAnswerArticle `json:"articles"`
+}
+
+// MessageAutoAnswerArticle is an article a reply AI sent cited, by its title.
+type MessageAutoAnswerArticle struct {
+	ID     string `json:"id"`
+	Number int64  `json:"number"`
+	Title  string `json:"title"`
 }

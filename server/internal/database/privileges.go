@@ -225,4 +225,8 @@ const (
 	// their knowledge base. Only workspace ids leave the transaction; each reply is then matched, sent to
 	// the workspace's model and flagged in its own workspace.
 	PrivilegeKBConflictQueue Privilege = "kb-conflict-queue"
+	// PrivilegeAutoSendClaim lists the AI drafts of every workspace whose hold before AI sends them by
+	// itself ended (#281). Only workspace and draft ids leave the transaction; each draft is then checked
+	// again, sent or stopped in its own workspace.
+	PrivilegeAutoSendClaim Privilege = "auto-send-claim"
 )

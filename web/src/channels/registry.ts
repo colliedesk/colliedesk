@@ -82,6 +82,8 @@ export interface ChannelUI {
   // pausable: the type keeps what arrives in a journal, so its processing can pause and resume
   // (PATCH processing_paused); its page offers Pause and Resume.
   pausable?: boolean;
+  // autoSend: AI may send this type's replies by itself (Auto); Settings offers Auto on its channels only then.
+  autoSend?: boolean;
 }
 
 // The order here is the order of the Add channel list and of the empty page.

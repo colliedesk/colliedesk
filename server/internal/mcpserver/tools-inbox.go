@@ -50,6 +50,7 @@ type inboxArgs struct {
 	Awaiting        string     `json:"awaiting"`
 	HasPendingDraft *bool      `json:"has_pending_draft"`
 	DeliveryFailed  *bool      `json:"delivery_failed"`
+	AIToCheck       *bool      `json:"ai_to_check"`
 	Source          string     `json:"source"`
 	Channel         stringList `json:"channel"`
 	ChannelID       stringList `json:"channel_id"`
@@ -178,7 +179,7 @@ func (c *call) inboxQuery(args inboxArgs) (url.Values, error) {
 		"updated_after": args.UpdatedAfter, "updated_before": args.UpdatedBefore, "sort": args.Sort, "search": args.Q, "result": args.Result} {
 		set(key, value)
 	}
-	for key, value := range map[string]*bool{"has_pending_draft": args.HasPendingDraft, "delivery_failed": args.DeliveryFailed} {
+	for key, value := range map[string]*bool{"has_pending_draft": args.HasPendingDraft, "delivery_failed": args.DeliveryFailed, "ai_to_check": args.AIToCheck} {
 		if value != nil {
 			query.Set(key, strconv.FormatBool(*value))
 		}

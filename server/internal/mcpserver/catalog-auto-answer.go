@@ -1,6 +1,10 @@
 package mcpserver
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"net/http"
+	"net/url"
+)
 
 // Auto-answer (#281, docs/user/ai.md "Would send by itself"): what AI would send by itself, and why.
 
@@ -30,4 +34,77 @@ func autoAnswerReadinessGet(c *call, _ map[string]any) (any, error) {
 		return nil, err
 	}
 	return map[string]any{"readiness": readiness}, nil
+}
+
+func aiDraftAutoSendStopSpec() Spec {
+	return Spec{
+		Name:  "colliedesk_ai_draft_auto_send_stop",
+		Title: "Stop a reply AI is about to send",
+		Description: `Stop the reply AI would send by itself from an automatic draft when its 5-minute hold ends (auto_send_at on the draft, colliedesk_ai_drafts_list). ` +
+			`The draft stays for a person to edit and send. reason used_or_discarded says a person took the draft to edit it. ` +
+			`Too late once AI sent it (already_sent: reply again to correct it); not_held for a draft AI was never going to send.`,
+		Idempotent: true,
+		REST:       []string{"POST /api/v1/conversations/{id}/ai-drafts/{draftId}/auto-send/stop"},
+		Input: `{"type":"object","additionalProperties":false,"required":["conversation_id","draft_id"],"properties":{` + aiDraftConversationProperty + `,` + aiDraftIDProperty + `,` +
+			`"reason":{"type":"string","enum":["stopped","used_or_discarded"],"default":"stopped"}}}`,
+		Output: aiDraftOutput,
+		run:    aiDraftAutoSendStop,
+	}
+}
+
+func autoAnswerCheckSetSpec() Spec {
+	return Spec{
+		Name:  "colliedesk_ai_auto_answer_check_set",
+		Title: "Check a reply AI sent by itself",
+		Description: `Say whether a reply AI sent by itself was right or wrong, or clear the check. The check is the reply's label: a wrong one stops AI sending from every article it cited at once. ` +
+			`Find what to check with colliedesk_inbox_search (ai_to_check true, status pending): each message AI sent carries auto_answer with its draft_id and the articles it cited, by title. ` +
+			`not_auto_sent for a draft AI did not send.`,
+		Idempotent: true,
+		REST: []string{"PUT /api/v1/conversations/{id}/ai-drafts/{draftId}/check",
+			"DELETE /api/v1/conversations/{id}/ai-drafts/{draftId}/check"},
+		Input: `{"type":"object","additionalProperties":false,"required":["conversation_id","draft_id","verdict"],"properties":{` + aiDraftConversationProperty + `,` + aiDraftIDProperty + `,` +
+			`"verdict":{"type":"string","enum":["right","wrong","clear"],"description":"clear takes the check back."}}}`,
+		Output: `{"type":"object","required":["check"],"properties":{"check":{"type":["object","null"],"properties":{"draft_id":{"type":"string"},` +
+			`"verdict":{"type":"string","enum":["right","wrong"]},"checked_by_name":{"type":["string","null"]},"checked_at":{"type":"string"}}}}}`,
+		run: autoAnswerCheckSet,
+	}
+}
+
+func aiDraftAutoSendStop(c *call, arguments map[string]any) (any, error) {
+	args, err := decodeArguments[aiDraftArguments](arguments)
+	if err != nil {
+		return nil, err
+	}
+	reason, _ := arguments["reason"].(string)
+	var body any
+	if reason != "" {
+		body = map[string]any{"reason": reason}
+	}
+	c.notFound = aiDraftNotFound
+	var draft json.RawMessage
+	if err := c.send(http.MethodPost, aiDraftsPath(args.ConversationID, "/"+url.PathEscape(args.DraftID)+"/auto-send/stop"), body, &draft); err != nil {
+		return nil, err
+	}
+	return map[string]any{"draft": draft}, nil
+}
+
+func autoAnswerCheckSet(c *call, arguments map[string]any) (any, error) {
+	args, err := decodeArguments[aiDraftArguments](arguments)
+	if err != nil {
+		return nil, err
+	}
+	verdict, _ := arguments["verdict"].(string)
+	path := aiDraftsPath(args.ConversationID, "/"+url.PathEscape(args.DraftID)+"/check")
+	c.notFound = aiDraftNotFound
+	if verdict == "clear" {
+		if err := c.send(http.MethodDelete, path, nil, nil); err != nil {
+			return nil, err
+		}
+		return map[string]any{"check": nil}, nil
+	}
+	var check json.RawMessage
+	if err := c.send(http.MethodPut, path, map[string]any{"verdict": verdict}, &check); err != nil {
+		return nil, err
+	}
+	return map[string]any{"check": check}, nil
 }

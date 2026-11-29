@@ -1016,6 +1016,9 @@ func exportAI(ctx context.Context, tx pgx.Tx, workspaceID string, sink export.Si
 	drafts, err := tx.Query(ctx, `SELECT id::text,conversation_id::text,task_id::text,requested_by_agent_id::text,requested_by_token_id::text,prompt,status,source,cc,text,missing_info,
 			sources,warnings,model,outcome,similarity::float8,sent_message_id::text,automatic,answers_message_id::text,reply_needed,created_at,ready_at,decided_at,decided_by_agent_id::text,text_cleared_at,
 			restored_at,restored_by_agent_id::text,auto_send_candidate,would_auto_send,auto_send_excluded,COALESCE(gate_snapshot,'null'),
+			auto_send_at,auto_send_stopped_at,auto_send_stopped_by_agent_id::text,auto_send_stopped_reason,auto_check_wanted,
+			COALESCE((SELECT jsonb_build_object('verdict',k.verdict,'checked_by_agent_id',k.checked_by_agent_id,'checked_by_token_id',k.checked_by_token_id,
+				'checked_at',k.checked_at) FROM ai_auto_answer_checks k WHERE k.workspace_id=d.workspace_id AND k.draft_id=d.id),'null'),
 			COALESCE((SELECT jsonb_agg(jsonb_build_object('id',f.id,'filename',f.filename,'content_type',f.content_type,'size',f.size,'sha256',f.sha256,
 				'created_at',f.created_at,'key',f.storage_key) ORDER BY f.created_at,f.id) FROM ai_draft_files f WHERE f.workspace_id=d.workspace_id AND f.draft_id=d.id),'[]')
 		FROM ai_drafts d WHERE workspace_id=$1 ORDER BY created_at,id`, workspaceID)
@@ -1028,7 +1031,8 @@ func exportAI(ctx context.Context, tx pgx.Tx, workspaceID string, sink export.Si
 		var sources, warnings, files []byte
 		if err := drafts.Scan(&r.ID, &r.ConversationID, &r.TaskID, &r.RequestedByAgentID, &r.RequestedByTokenID, &r.Prompt, &r.Status, &r.Source, &r.CC, &r.Text, &r.MissingInfo,
 			&sources, &warnings, &r.Model, &r.Outcome, &r.Similarity, &r.SentMessageID, &r.Automatic, &r.AnswersMessageID, &r.ReplyNeeded, &r.CreatedAt, &r.ReadyAt, &r.DecidedAt, &r.DecidedByAgentID, &r.TextClearedAt,
-			&r.RestoredAt, &r.RestoredByAgentID, &r.AutoSendCandidate, &r.WouldAutoSend, &r.AutoSendExcluded, &r.GateSnapshot, &files); err != nil {
+			&r.RestoredAt, &r.RestoredByAgentID, &r.AutoSendCandidate, &r.WouldAutoSend, &r.AutoSendExcluded, &r.GateSnapshot,
+			&r.AutoSendAt, &r.AutoSendStoppedAt, &r.AutoSendStoppedByAgentID, &r.AutoSendStoppedReason, &r.AutoCheckWanted, &r.AutoCheck, &files); err != nil {
 			return fmt.Errorf("export AI drafts: %w", err)
 		}
 		var stored []struct {

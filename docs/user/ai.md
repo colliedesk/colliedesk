@@ -4,8 +4,9 @@ Colliedesk can use a language model to suggest how to sort a new ticket (tags, p
 to draft a reply an agent edits and sends, and to answer customers on your help center with the
 [AI chat](ai-chat.md). In a conversation a model only suggests and drafts: a person accepts each
 suggestion, unless an admin turns on [Apply suggestions automatically](#apply-suggestions-automatically),
-which lets the picked parts (tags, priority, assignee) apply by themselves and can be undone, and a
-draft never reaches a customer until someone presses **Send**. The AI chat is the one feature that
+which lets the picked parts (tags, priority, assignee) apply by themselves and can be undone. A draft
+reaches a customer by itself only when an admin turned on [Auto](#ai-sends-by-itself) and every article it
+cites has earned it; otherwise a person presses **Send**. The AI chat is the one feature that
 answers customers by itself: only once an admin turns it on, and only from the help center's public
 articles. **Settings → AI & agents** decides which model each feature uses and records who agreed to
 send data to it.
@@ -184,7 +185,7 @@ replaces the automatic one.
 
 The draft waits above the reply box for everyone on the team, with its sources: **Use draft** puts it
 in an empty reply box; with text in the box, **Insert below** or **Replace my text**; **Discard**
-throws it away. **AI never sends**: a person reads it and presses **Send**. When the model thinks the
+throws it away. A person reads it and presses **Send** (unless drafts are at [Auto](#ai-sends-by-itself) and the draft's articles earned it). When the model thinks the
 message needs no reply (a thank-you), the draft is folded with **Show draft**. On a short screen
 every draft starts folded to one line with its buttons, so the conversation stays in view; **Hide**
 folds an open one.
@@ -206,7 +207,7 @@ Backtest**.
 ### Would AI have sent it? (auto-answer, measured)
 
 While drafts write themselves, Colliedesk measures, for every automatic draft, whether AI would have
-sent it by itself. AI sends nothing: this only measures. A draft can be sent only when the customer
+sent it by itself; at [Auto](#ai-sends-by-itself) it then sends the ones that qualify. A draft can be sent only when the customer
 wrote by email, a reply is needed, the conversation is open, the sender is verified (its mail passed DMARC, aligned with its address), nothing
 is missing or flagged, and every source it cites is a published knowledge base article everyone can read,
 in a language the help center shows. An article only your team can read, or one left out of AI, is still
@@ -231,6 +232,31 @@ right; sent after edits, discarded, or answered with a reply of your own is wron
   why its count last started over, a customer's or a person's reset first. Everyone who reads
   AI settings sees it; nobody changes it.
 - **Reports**, in the AI drafts card: **Would have sent by itself** (see [Reports](results.md)).
+
+### AI sends by itself
+
+Admins can let AI send the replies whose articles earned it: **Settings → AI & agents → Reply drafts**,
+**Default for channels** → **Auto**, or an email channel's **AI** tab (other channels have no Auto: AI
+sends only by email). A dialog lists the articles ready now and asks once; agents see the level but
+cannot change it. Auto is locked, with the reason beside it, on a self-hosted server that cannot
+check senders (the operator sets `email.trusted_authserv_id`, see [Email](../self-host/email.md)) or
+has no app address for the customer's links, while the workspace has not passed its check on past
+conversations, and while no article is ready. Picking **Suggest** or **Off** saves at once and the toast offers **Undo**
+for a few seconds; replies on hold then stay drafts.
+
+- **The hold.** A reply AI will send waits 5 minutes above the reply box: "AI sends this at 3:47 PM",
+  with **Stop**. **Use draft** and **Discard** stop it too, and so do a reply from your team and a new
+  message from the customer. A stopped reply is an ordinary draft.
+- **What it sends.** Only to a customer email from a verified sender (aligned DMARC), on an open
+  conversation, citing only ready public articles; the email says AI wrote it and carries
+  `Auto-Submitted: auto-replied`. AI sends the draft it already wrote: no extra AI cost. Its reply does
+  not count in your team's first response time. The conversation then waits as **Pending**.
+- **Checks.** The timeline shows **Sent by AI** and asks "To check: was this answer right?" with
+  **Right** and **Wrong** (**Undo** takes a check back). Every reply is checked until the workspace has
+  300 AI replies checked and each article 10 AI replies with none said wrong since its count started,
+  then 1 in 10: that is work for a person on your team. **Wrong** stops AI sending from the articles
+  the reply cited at once: each starts its count of 10 again. The inbox filter **AI sent · to check** lists the replies waiting for a check.
+- **Reports** count it in **AI answers by itself** (see [Reports](results.md)).
 
 ## Triage suggestions
 
@@ -289,7 +315,7 @@ Each feature has a level: what it does without anyone asking.
 | Feature | Off | Suggest | Auto |
 |---|---|---|---|
 | Triage | Only when someone presses **Suggest** | Suggests for every new conversation | Applies the picked parts by itself (above), with **Undo** |
-| Reply drafts | Only **Draft with AI** | Writes a draft when a customer writes | Never: AI never sends |
+| Reply drafts | Only **Draft with AI** | Writes a draft when a customer writes | On email only: sends the replies whose articles earned it, after a 5-minute hold ([AI sends by itself](#ai-sends-by-itself)) |
 | Intake (chat channels only) | The channel's rules decide | Every message a customer wrote waits in Review with AI's suggestion; a person decides | AI applies what it is sure enough of (the scope's threshold); everything else waits in Review with its suggestion. Until a channel's own decisions show AI is ready for an action, that action waits in Review too |
 
 The workspace's level is **Default for channels** in each feature's panel (open its row) in **Settings → AI & agents**. A

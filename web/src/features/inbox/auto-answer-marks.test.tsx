@@ -22,7 +22,7 @@ function draft(change: Partial<AIDraft>): AIDraft {
   return { id: crypto.randomUUID(), conversation_id: conversation, status: 'ready', source: 'ai', cc: null, written_by: null, files: [], error_code: null, prompt: '', text: 'Hi',
     missing_info: null, sources: [], warnings: [], model: 'claude-sonnet-5-5', outcome: null, similarity: null, sent_message_id: null, requested_by_agent_id: null,
     automatic: true, answers_message_id: asked.id, reply_needed: true, created_at: '2026-11-20T10:01:00Z', ready_at: '2026-11-20T10:01:00Z', decided_at: null,
-    decided_by_name: null, restored_at: null, auto_send_candidate: true, would_auto_send: true, auto_send_excluded: null, gate_snapshot: null, ...change };
+    decided_by_name: null, restored_at: null, auto_send_candidate: true, would_auto_send: true, auto_send_excluded: null, gate_snapshot: null, auto_send_at: null, auto_send_stopped_at: null, auto_send_stopped_reason: null, auto_send_stopped_by_name: null, ...change };
 }
 
 const sentDraft = (change: Partial<AIDraft> = {}) => draft({ id: sent.ai_draft_id!, outcome: 'sent_edited', similarity: 0.6, sent_message_id: sent.id,

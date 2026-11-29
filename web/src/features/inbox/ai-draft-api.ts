@@ -17,7 +17,7 @@ export const aiDraftSchema = z.object({
   error_code: z.string().nullable(), prompt: z.string(), text: z.string().nullable(), missing_info: z.string().nullable(),
   sources: z.array(aiSourceSchema),
   warnings: z.array(z.object({ kind: z.enum(['email', 'number', 'name', 'script', 'placeholder', 'link']), value: z.string() })),
-  model: z.string().nullable(), outcome: z.enum(['sent_unchanged', 'sent_edited', 'discarded', 'superseded', 'expired']).nullable(),
+  model: z.string().nullable(), outcome: z.enum(['sent_unchanged', 'sent_edited', 'discarded', 'superseded', 'expired', 'auto_sent']).nullable(),
   similarity: z.number().nullable(), sent_message_id: z.string().uuid().nullable(), requested_by_agent_id: z.string().uuid().nullable(),
   automatic: z.boolean(), answers_message_id: z.string().uuid().nullable(), reply_needed: z.boolean().nullable(),
   created_at: z.string().datetime(), ready_at: nullableDate, decided_at: nullableDate,
@@ -28,6 +28,11 @@ export const aiDraftSchema = z.object({
   auto_send_excluded: z.enum(['no_reply_needed', 'not_email', 'missing_info', 'warnings', 'no_article', 'not_public', 'not_open', 'sender_unverified',
     'workspace_not_ready', 'article_not_ready']).nullable().catch(null),
   gate_snapshot: z.object({ at: z.string().datetime(), workspace: autoAnswerWorkspaceGateSchema, articles: z.array(autoAnswerArticleGateSchema) }).nullable(),
+  // AI sends by itself: when the held reply goes unless someone stops it, and why and by whom it stopped.
+  auto_send_at: nullableDate, auto_send_stopped_at: nullableDate,
+  auto_send_stopped_reason: z.enum(['stopped', 'used_or_discarded', 'agent_replied', 'customer_wrote', 'switched_off', 'gate_closed', 'not_open', 'sender_unaligned',
+    'not_public', 'trial_limit', 'send_failed', 'workspace_not_ready']).nullable().catch(null),
+  auto_send_stopped_by_name: z.string().nullable(),
 }) satisfies z.ZodType<Generated<'AIDraft'>>;
 const aiDraftListSchema = z.object({ items: z.array(aiDraftSchema), next_before: z.string().uuid().nullable() }) satisfies z.ZodType<JsonResponse<'listAIDrafts', 200>>;
 
@@ -42,6 +47,9 @@ export const aiDraftApi = {
   get: (conversation: string, id: string, wait = 0) => request(`${base(conversation)}/${id}${wait ? `?wait=${wait}` : ''}`, aiDraftSchema),
   create: (conversation: string, prompt: string) => request(base(conversation), aiDraftSchema, { method: 'POST', body: JSON.stringify({ prompt }) }),
   discard: (conversation: string, id: string) => request(`${base(conversation)}/${id}/discard`, aiDraftSchema, { method: 'POST' }),
+  // Stops the reply AI holds to send by itself: Stop, or a person taking the draft (used_or_discarded) before it goes in the box.
+  stopAutoSend: (conversation: string, id: string, reason: 'stopped' | 'used_or_discarded' = 'stopped') =>
+    request(`${base(conversation)}/${id}/auto-send/stop`, aiDraftSchema, { method: 'POST', body: JSON.stringify({ reason }) }),
   // Brings an earlier written draft back above the reply box, with its files.
   restore: (conversation: string, id: string) => request(`${base(conversation)}/${id}/restore`, aiDraftSchema, { method: 'POST' }),
 };
@@ -64,3 +72,8 @@ export const writing = (draft: AIDraft | undefined) => draft?.status === 'queued
 export const decidedAutomatic = (drafts: AIDraft[] | undefined) => (drafts ?? []).filter((draft) => draft.automatic && draft.source === 'ai'
   && draft.would_auto_send !== null && (draft.outcome === 'sent_unchanged' || draft.outcome === 'sent_edited'
     || (draft.outcome === 'discarded' && draft.decided_by_name !== null)));
+
+// A reply AI holds to send by itself: written, undecided, not stopped. Past its time it is still held until the worker
+// sends it or records why not, so Use draft and Discard still stop it first.
+export const heldAutoSend = (draft: AIDraft | undefined) => draft !== undefined && draft.status === 'ready' && draft.outcome === null
+  && draft.auto_send_at !== null && draft.auto_send_stopped_at === null;

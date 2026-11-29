@@ -323,3 +323,26 @@
 @media (max-width: 44rem), (pointer: coarse) {
   .gate-list li a, .ai-draft-readiness .link-button { display: inline-flex; align-items: center; min-height: var(--touch); }
 }
+/* Auto on Reply drafts (#281): one column at every width (lead, words, side), so three segments, the lock and today's
+   numbers never crush the words in the 27.5 rem sheet. A locked segment says so in its colour and cursor. */
+.ai-auto.ai-auto-draft-level { grid-template-columns: minmax(0, 1fr); grid-template-areas: "lead" "desc" "side" "parts"; }
+.ai-auto-draft-level .ai-auto-side { justify-content: flex-start; }
+.seg-choice-option:has(input:disabled) { color: var(--text-3); cursor: not-allowed; }
+.seg-choice-option:has(input:disabled) input { cursor: not-allowed; }
+.ai-auto-check-link { font-size: var(--fs-small); }
+/* The dialog that lets AI send: the ready articles (at most 3 first), the facts, the consequence. */
+.ai-send-ready { display: grid; gap: var(--space-2); }
+.ai-send-ready-head { margin: 0; font-weight: 600; }
+.ai-send-ready > .link-button { justify-self: start; }
+.ai-send-consequence { margin: 0; color: var(--text-1); font-weight: 500; }
+@media (max-width: 44rem) {
+  .ai-dialog .form-dialog-footer > button { flex: 1 1 0; min-height: var(--touch); }
+}
+@media (max-width: 44rem), (pointer: coarse) {
+  .ai-auto-check-link, .ai-send-ready > .link-button, .gate-ws a { display: inline-flex; align-items: center; min-height: var(--touch); }
+}
+.ai-auto-draft-level .ai-auto-side .ai-auto-stat { margin-left: 0; }
+/* The workspace's check, first in the dialog that lets AI send: a 3 px ok mark, then its words and numbers. */
+.auto-ws { display: grid; gap: 2px; border-left: 3px solid var(--ok); padding-left: var(--space-2); font-size: var(--fs-small); }
+.auto-ws p { margin: 0; }
+.auto-ws .gate-state, .auto-ws .gate-nums { color: var(--text-2); font-variant-numeric: tabular-nums; }

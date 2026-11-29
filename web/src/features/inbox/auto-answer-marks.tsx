@@ -1,6 +1,12 @@
+import { useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { z } from 'zod';
+import { request, requestNoContent } from '../../api/client';
+import type { Message } from '../../api/schemas';
 import { formatDate, stampTitle, zoneSuffix } from '../../lib/format-date';
+import { useHolds } from '../../lib/permissions-context';
 import { HelpTip } from '../../ui/help-tip';
-import { SparklesIcon } from '../../ui/icons';
+import { CheckIcon, SparklesIcon, XIcon } from '../../ui/icons';
 import type { AIDraft } from './ai-draft-api';
 import { autoAnswerMessages } from './auto-answer-messages';
 import './auto-answer-marks.css';
@@ -51,4 +57,78 @@ export function ShadowDiscardEvent({ draft, timezone }: { draft: AIDraft; timezo
   return <p className="status-event shadow-event"><SparklesIcon /><span title={why?.title}>{`${who} · ${draft.would_auto_send ? m.would : m.wouldNotShort}`}</span>
     <Tip draft={draft} first={why?.text} />
     <time dateTime={at} title={stampTitle(at, timezone)}>{formatDate(at, timezone)}{zoneSuffix(at, timezone)}</time></p>;
+}
+
+const c = autoAnswerMessages.check;
+const checkSchema = z.object({ draft_id: z.string().uuid(), verdict: z.enum(['right', 'wrong']), checked_by_name: z.string().nullable(), checked_at: z.string().datetime() });
+const checkPath = (conversation: string, draft: string) => `/api/v1/conversations/${conversation}/ai-drafts/${draft}/check`;
+const checkApi = {
+  set: (conversation: string, draft: string, verdict: 'right' | 'wrong') => request(checkPath(conversation, draft), checkSchema, { method: 'PUT', body: JSON.stringify({ verdict }) }),
+  clear: (conversation: string, draft: string) => requestNoContent(checkPath(conversation, draft), { method: 'DELETE' }),
+};
+
+// Puts the reply box in reply mode with the caret in it (the composer listens for this event).
+const focusReply = () => window.dispatchEvent(new CustomEvent('colliedesk:insert-reply', { detail: { text: '' } }));
+
+// onBack is the way back to the list where the thread replaces it (a phone); beside the list there is none to take.
+export interface CheckNext { left: number; onNext: () => void; onBack?: () => void }
+
+// AutoCheckLine is under a reply AI sent by itself: whether a person should check it, the check, and the way back.
+// The check is the reply's label; Undo takes it back (DELETE), so no dialog asks first.
+export function AutoCheckLine({ message, timezone, next }: { message: Message; timezone: string; next?: CheckNext }) {
+  const auto = message.auto_answer;
+  const client = useQueryClient();
+  const canCheck = useHolds()('messages:send');
+  const [anyway, setAnyway] = useState(false);
+  const [said, setSaid] = useState('');
+  const [checked, setChecked] = useState(false);
+  const articles = auto?.articles ?? [];
+  const stopped = articles.length === 1 ? `“${articles[0].title}”` : `${articles.length} articles`;
+  const settle = async () => {
+    await client.invalidateQueries({ queryKey: ['messages', message.conversation_id] });
+    void client.invalidateQueries({ queryKey: ['auto-answer-readiness'] });
+  };
+  const save = useMutation({
+    mutationFn: (verdict: 'right' | 'wrong' | null) => (verdict ? checkApi.set(message.conversation_id, auto!.draft_id, verdict).then(() => verdict)
+      : checkApi.clear(message.conversation_id, auto!.draft_id).then(() => null)),
+    onSuccess: async (verdict) => {
+      setSaid(verdict === 'right' ? c.saidRight : verdict === 'wrong' ? c.saidWrong(stopped) : '');
+      setChecked(verdict !== null);
+      await settle();
+    },
+  });
+  if (!auto) return null;
+  const busy = save.isPending;
+  const pressed = save.variables;
+  const buttons = canCheck && <span className="message-auto-check-acts" role="group" aria-label={c.group}>
+    <button type="button" disabled={busy} onClick={() => save.mutate('right')}>{busy && pressed === 'right' ? c.saving : c.right}</button>
+    <button type="button" disabled={busy} onClick={() => save.mutate('wrong')}>{busy && pressed === 'wrong' ? c.saving : c.wrong}</button></span>;
+  const undo = canCheck && <button type="button" className="link-button" disabled={busy} onClick={() => save.mutate(null)}>{busy ? c.saving : c.undo}</button>;
+  const who = auto.checked_by_name ?? c.someone;
+  let line;
+  if (auto.verdict === 'right') {
+    const at = auto.checked_at ?? message.created_at;
+    line = <p className="message-auto-check" data-verdict="right"><CheckIcon /><span>{c.rightBy(who, formatDate(at, timezone))}</span>{undo}</p>;
+  } else if (auto.verdict === 'wrong') {
+    const first = articles[0];
+    line = <div className="message-auto-check" data-verdict="wrong">
+      <p data-quiet="consequence"><XIcon />{c.wrongBy(who)}{articles.length === 1 ? c.stoppedOne(articles[0].title) : c.stoppedMany(articles.length)}</p>
+      {canCheck && <span className="message-auto-check-acts"><button type="button" className="link-button" onClick={focusReply}>{c.replyToCorrect}</button>
+        {first && <a className="link-button" href={`/knowledge/articles/${first.id}`}>{c.editArticle}</a>}{undo}</span>}
+    </div>;
+  } else if (auto.check === 'not_needed' && !anyway) {
+    line = <p className="message-auto-check"><span>{c.notPicked}</span><HelpTip label={c.sampledAbout} text={c.sampledTip} />
+      {canCheck && <button type="button" className="link-button" onClick={() => setAnyway(true)}>{c.checkAnyway}</button>}</p>;
+  } else {
+    line = <p className="message-auto-check" data-verdict="none"><span><b>{c.toCheck}</b>{c.question}</span>
+      <HelpTip label={c.about} text={c.tip} />{buttons}</p>;
+  }
+  return <div className="message-auto-check-box">
+    {line}
+    {save.isError && <p role="alert" className="error-copy">{c.failed}</p>}
+    <span role="status" className="sr-only">{said}</span>
+    {checked && next && <p className="message-auto-next">{next.left > 0
+      ? <button type="button" className="link-button" onClick={next.onNext}>{c.next(next.left)}</button>
+      : <>{c.allChecked}{next.onBack && <> <button type="button" className="link-button" onClick={next.onBack}>{c.backToList}</button></>}</>}</p>}
+  </div>;
 }

@@ -7,7 +7,7 @@ import { messages } from '../../messages';
 import { aiMessages as m } from './ai-messages';
 import { aiChatMessages as chatMessages } from './ai-chat-messages';
 import { AIChatPanel } from './ai-chat-panel';
-import { AutoDraftDialog, AutoTriageDialog } from './ai-level-dialogs';
+import { AutoDraftDialog, AutoSendDialog, AutoTriageDialog } from './ai-level-dialogs';
 import { SettingsEditsProvider } from './settings-edits';
 import { SettingsNav } from './settings-nav';
 import { slotInput } from './ai-slot-input';
@@ -54,7 +54,7 @@ export function AIPage(props: AIPageProps) {
   // A change that is not a switch (a dialog's Turn on, a level) shows a refusal in the page's notice: nothing waits for it here.
   const setSlotNow = (slot: AISlotName, input: AISlotInput) => { void Promise.resolve(setSlot(slot, input)).catch(() => undefined); };
   const [tab, setTab] = useState<AITab>(props.initialTab ?? 'features');
-  const [dialog, setDialog] = useState<{ kind: 'add' } | { kind: 'automatic' } | { kind: 'auto-triage' | 'auto-draft'; slot: AISlot } | { kind: 'key' | 'delete'; provider: AIProvider }>();
+  const [dialog, setDialog] = useState<{ kind: 'add' } | { kind: 'automatic' } | { kind: 'auto-triage' | 'auto-draft' | 'auto-send'; slot: AISlot } | { kind: 'key' | 'delete'; provider: AIProvider }>();
   const ids = { tabs: useId(), views: useId() };
   const full = settings ? settings.providers.length >= settings.provider_limit : false;
   // With no provider at all the Features tab carries its own Add provider in a notice, so the tab row does not repeat it.
@@ -107,7 +107,8 @@ export function AIPage(props: AIPageProps) {
             {props.error && <p role="alert" className="error-copy">{props.error}</p>}
             <div role="tabpanel" id={panelID(ids.tabs, tab)} aria-labelledby={tabID(ids.tabs, tab)} className="ai-panel-stack">
               {tab === 'features' && <Features {...props} settings={settings} onOpenAdd={openAdd} onOpenAutomatic={() => setDialog({ kind: 'automatic' })}
-                onConfirmAuto={(slot) => setDialog({ kind: slot.slot === 'draft' ? 'auto-draft' : 'auto-triage', slot })} onSetAuto={setSlotNow} onSetSlot={setSlot} />}
+                onConfirmAuto={(slot) => setDialog({ kind: slot.slot === 'draft' ? 'auto-draft' : 'auto-triage', slot })} onSetAuto={setSlotNow} onSetSlot={setSlot}
+                onConfirmAutoSend={(slot) => setDialog({ kind: 'auto-send', slot })} />}
               {tab === 'chat' && <AIChatPanel timezone={props.timezone} onOpen={(id) => props.onOpenChat?.(id)} slot={settings.slots.find((slot) => slot.slot === 'chat')}
                 onSetCap={props.onSetChatCap} isAdmin={isAdmin} serverPrices={settings.server !== null} />}
               {tab === 'backtest' && props.backtest?.(backtestSteps)}
@@ -127,6 +128,8 @@ export function AIPage(props: AIPageProps) {
       {dialog?.kind === 'delete' && settings && <DeleteDialog provider={dialog.provider} settings={settings} onClose={() => setDialog(undefined)} onRemove={props.onRemove} />}
       {dialog?.kind === 'auto-draft' && settings && <AutoDraftDialog slot={dialog.slot} settings={settings} onClose={() => { setDialog(undefined); focusSwitch('draft'); }}
         onTurnOn={() => { setDialog(undefined); setSlotNow('draft', { ...slotInput(dialog.slot), default_level: 'suggest' }); }} />}
+      {dialog?.kind === 'auto-send' && <AutoSendDialog autoSend={props.autoSend} timezone={props.timezone} onClose={() => { setDialog(undefined); focusSwitch('draft'); }}
+        onConfirm={() => Promise.resolve(props.onSetSlot('draft', { ...slotInput(dialog.slot), default_level: 'auto', confirm_auto_send: true }))} />}
       {dialog?.kind === 'auto-triage' && <AutoTriageDialog slot={dialog.slot} onClose={() => { setDialog(undefined); focusSwitch('triage'); }}
         onTurnOn={() => { setDialog(undefined); setSlotNow('triage', { ...slotInput(dialog.slot), default_level: 'auto' }); }} />}
     </main>

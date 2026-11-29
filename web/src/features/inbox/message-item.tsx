@@ -23,6 +23,8 @@ interface MessageItemProps {
   menu?: ReactNode;
   // note is a line about the message under its header, the width of the message (why AI added it).
   note?: ReactNode;
+  // after is a line at the foot of the message, the width of the message (the check of a reply AI sent by itself).
+  after?: ReactNode;
   // channelName is the conversation's channel, the author of a notice it sent by itself (named even once removed).
   channelName?: string;
   // onOpenMedia opens the conversation's gallery at a picture, video or voice clip of this message.
@@ -30,6 +32,10 @@ interface MessageItemProps {
   // The person reading: a note that asks them says who asked.
   currentAgentId?: string;
 }
+
+// The byline of a reply AI sent by itself (#281): words only, so the first bundle carries no more than these.
+const sentByAI = { author: 'Sent by AI', cites: 'cites ', articles: (n: number) => `${n} articles` };
+const shortTitle = (title: string) => (title.length > 28 ? `${title.slice(0, 27)}…` : title);
 
 export function MessageItem(props: MessageItemProps) {
   return props.item.origin?.kind === 'automated_response' ? <AutomatedResponse {...props} /> : <FullMessage {...props} />;
@@ -54,7 +60,7 @@ function AutomatedResponse(props: MessageItemProps) {
   );
 }
 
-function FullMessage({ item, timezone, onRetryDelivery, approvedBy, label, menu, note, channelName, onOpenMedia, currentAgentId }: MessageItemProps) {
+function FullMessage({ item, timezone, onRetryDelivery, approvedBy, label, menu, note, after, channelName, onOpenMedia, currentAgentId }: MessageItemProps) {
   const [plainText, setPlainText] = useState(false);
   const showHTML = Boolean(item.body_html) && !plainText;
   // The stored raw email is offered on its own, not mixed with the customer's files.
@@ -71,13 +77,17 @@ function FullMessage({ item, timezone, onRetryDelivery, approvedBy, label, menu,
   // A token or draft line already names the person; the plain name would repeat it.
   const plainAuthor = item.author_name && !item.agent_token && !item.agent_request_id;
   const noticeAuthor = item.notice_kind ? channelName : undefined;
+  // A reply AI sent by itself names AI as its author and the articles it cited (the check line under it says more).
+  const bySelf = item.ai_draft_outcome === 'auto_sent';
+  const cited = item.auto_answer?.articles ?? [];
   return (
     // The anchor a Mentions row or a mention email opens the conversation at.
     <article className={`message message-${item.kind}`} id={`message-${item.id}`}>
       <header className="message-meta">
-        <Avatar name={item.author_name ?? item.email?.from ?? (item.notice_kind ? noticeAuthor || messages.channelNoticeAuthor : kindLabel(item))} />
+        <Avatar name={bySelf ? 'AI' : item.author_name ?? item.email?.from ?? (item.notice_kind ? noticeAuthor || messages.channelNoticeAuthor : kindLabel(item))} />
         <div className="message-byline">
-          {plainAuthor && <span className="message-author">{item.author_name}</span>}
+          {bySelf && <span className="message-author">{sentByAI.author}</span>}
+          {plainAuthor && !bySelf && <span className="message-author">{item.author_name}</span>}
           {noticeAuthor && <span className="message-author">{noticeAuthor}</span>}
           {!item.agent_token && item.agent_request_id && <span className="message-author">{messages.draftRewritten(sender)}</span>}
           {item.agent_token && <span className="message-author">{item.agent_request_id
@@ -86,8 +96,11 @@ function FullMessage({ item, timezone, onRetryDelivery, approvedBy, label, menu,
           <span className="message-kind">{item.kind === 'note' && <LockIcon />}{kindLabel(item)}</span>
           {/* A draft an agent token wrote is named by that token; only a draft the built-in AI wrote carries the AI mark. */}
           {item.ai_draft_id && item.ai_draft_source === 'written' && item.drafted_by
-            && <span className="message-kind">{messages.draftedByToken(item.drafted_by.label, item.drafted_by.agent_name, item.ai_draft_outcome)}</span>}
-          {item.ai_draft_id && item.ai_draft_source !== 'written' && <span className="message-kind message-ai"><span className="ai-chip" aria-hidden="true"><SparklesIcon />AI</span>
+            && <span className="message-kind">{messages.draftedByToken(item.drafted_by.label, item.drafted_by.agent_name, item.ai_draft_outcome === 'auto_sent' ? null : item.ai_draft_outcome)}</span>}
+          {bySelf && cited.length > 0 && <span className="message-kind message-auto">{sentByAI.cites}{cited.length === 1
+            ? <a href={`/knowledge/articles/${cited[0].id}`} title={cited[0].title}>{shortTitle(cited[0].title)}</a>
+            : <span title={cited.map((article) => article.title).join(', ')}>{sentByAI.articles(cited.length)}</span>}</span>}
+          {item.ai_draft_id && item.ai_draft_source !== 'written' && !bySelf && <span className="message-kind message-ai"><span className="ai-chip" aria-hidden="true"><SparklesIcon />AI</span>
             {item.ai_draft_outcome === 'sent_edited' ? messages.fromAIDraftEdited : item.ai_draft_outcome === 'sent_unchanged' ? messages.fromAIDraftUnchanged : messages.fromAIDraft}</span>}
           {label}
         </div>
@@ -110,6 +123,7 @@ function FullMessage({ item, timezone, onRetryDelivery, approvedBy, label, menu,
             {plainText ? messages.showFormattedEmail : messages.showPlainText}</button>
         </div>
       )}
+      {after}
     </article>
   );
 }

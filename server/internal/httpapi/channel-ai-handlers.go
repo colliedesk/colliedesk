@@ -70,6 +70,8 @@ func (a *API) setChannelAI(response http.ResponseWriter, request *http.Request) 
 		Scope   *string         `json:"scope"`
 		Level   json.RawMessage `json:"level"`
 		Options json.RawMessage `json:"options"`
+		// ConfirmAutoSend is the yes to drafts at auto, where AI emails customers by itself (#281).
+		ConfirmAutoSend bool `json:"confirm_auto_send"`
 	}
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.DisallowUnknownFields()
@@ -88,7 +90,7 @@ func (a *API) setChannelAI(response http.ResponseWriter, request *http.Request) 
 		return
 	}
 	// A call that could never run is refused now, not filed for a person to approve in vain.
-	change := ai.ChannelLevelInput{Scope: *input.Scope, Level: level, Options: input.Options}
+	change := ai.ChannelLevelInput{Scope: *input.Scope, Level: level, Options: input.Options, ConfirmAutoSend: input.ConfirmAutoSend}
 	if _, err := ai.CheckChannelLevel(ref, request.PathValue("slot"), change); err != nil {
 		writeChannelAIError(response, err)
 		return
@@ -114,9 +116,8 @@ func writeChannelAIError(response http.ResponseWriter, err error) {
 			"code": "intake_not_supported", "available_slots": unsupported.Available,
 			"message": "Intake runs only on chat channels, on the scopes their type collects messages in. Email and web forms keep their rules; triage and drafts work there.",
 		})})
-	case errors.Is(err, ai.ErrLevelNotAllowed):
-		writeError(response, http.StatusUnprocessableEntity, "ai_level_not_allowed",
-			"Drafts are never sent by AI, so they go up to suggest; intake runs by itself only on a channel's scope, never as the workspace's default.")
+	case errors.Is(err, ai.ErrLevelNotAllowed), errors.Is(err, ai.ErrAutoSendEmailOnly):
+		writeError(response, http.StatusUnprocessableEntity, "ai_level_not_allowed", "Intake runs by itself only on a channel's scope, never as the workspace's default; drafts reach auto only on an email channel or as the workspace's default.")
 	case errors.Is(err, ai.ErrNotFound):
 		writeError(response, http.StatusNotFound, "not_found", "No AI feature with that name: triage, draft or intake.")
 	default:

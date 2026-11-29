@@ -7,6 +7,7 @@ import { ago, day, range } from './results-dates';
 import type { Change } from './results-format';
 import { resultsRows } from './results-rows';
 import { ResultsShadow } from './results-shadow';
+import { autoAnswerOf, ResultsAuto } from './results-auto';
 import type { NumberLink, Side } from './results-rows';
 
 export type { NumberLink };
@@ -162,7 +163,8 @@ export function ResultsPage(props: ResultsPageProps) {
         <div><p className="results-cell-title">{m.ai.discarded}</p>{aiWindow && number('ai_discarded', String(aiWindow.discarded))}</div>
         <div className="results-saved"><p className="results-cell-title">{m.ai.hoursSaved}</p>{savedCell}</div>
       </div>
-      {!shared && <ResultsShadow snapshot={current} window={key} link={link} isAdmin={isAdmin} turnOn={turnOnDrafts} />}
+      {!shared && <ResultsAuto snapshot={current} window={key} link={link} />}
+      {!shared && <ResultsShadow snapshot={current} window={key} link={link} isAdmin={isAdmin} turnOn={turnOnDrafts} live={autoAnswerOf(current, key) !== undefined} />}
     </section>
     {!shared && backtest}
     {!shared && helpCenter}

@@ -1508,7 +1508,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** @description Sets what one AI feature does by itself on a scope of the channel (`level`: off, suggest, auto, or null to follow the channel and the workspace). Drafts go up to suggest (AI never sends); intake exists only on a chat type's intake scopes (422 `intake_not_supported` with `available_slots` otherwise) and takes `options`. A level decides only the AI's own work; people can ask by hand while the workspace has the feature on. Any change needs `ai_settings:update`, raising a level as well as lowering it. Every change is in the AI history and in the channel's. */
+        /** @description Sets what one AI feature does by itself on a scope of the channel (`level`: off, suggest, auto, or null to follow the channel and the workspace). Drafts reach auto only on an email channel (422 `ai_level_not_allowed` otherwise), with `confirm_auto_send: true` (400 `confirm_needed` otherwise) and where the server can check senders (409 `sender_check_missing`: the operator sets email.trusted_authserv_id, or the workspace connects a Gmail inbox), once the workspace passed its check (409 `workspace_not_ready`: with imported history, a replay of it with none wrong) and while at least one article has earned its gate (409 `gate_closed` otherwise, GET /api/v1/ai/draft/readiness). AI then emails customers by itself the replies every cited article earned, after a 5-minute hold anyone can stop; lowering it stops the replies on hold. intake exists only on a chat type's intake scopes (422 `intake_not_supported` with `available_slots` otherwise) and takes `options`. A level decides only the AI's own work; people can ask by hand while the workspace has the feature on. Any change needs `ai_settings:update`, raising a level as well as lowering it. Every change is in the AI history and in the channel's. */
         put: operations["setChannelAI"];
         post?: never;
         delete?: never;
@@ -3035,7 +3035,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** @description Sets one feature: where it runs (`server`, `provider` with `provider_id`, or `none`), the model (the provider's first when left out), effort, on or off, and what it does by itself where no channel sets a level (`default_level`). Turning a feature on, or moving it to another provider while it is on, records the person's consent: that feature's ticket data goes to that provider from now on, and what channels let it do by itself goes down a level (auto to suggest; a draft written by itself to one asked for). It needs `ai_settings:update`. */
+        /** @description Sets one feature: where it runs (`server`, `provider` with `provider_id`, or `none`), the model (the provider's first when left out), effort, on or off, and what it does by itself where no channel sets a level (`default_level`). Turning a feature on, or moving it to another provider while it is on, records the person's consent: that feature's ticket data goes to that provider from now on, and what channels let it do by itself goes down a level (auto to suggest; a draft written by itself to one asked for; drafts at auto or suggest go off, so AI never sends through a provider nobody chose for it). Drafts at `auto` send by themselves the replies every cited article earned (docs/user/ai.md "AI sends by itself"): raising them needs `confirm_auto_send: true`, else 400 `confirm_needed`, a server that can check senders, else 409 `sender_check_missing` (set email.trusted_authserv_id or connect a Gmail inbox), a workspace that passed its check, else 409 `workspace_not_ready`, and an article that earned its gate, else 409 `gate_closed` (GET /api/v1/ai/draft/readiness). It needs `ai_settings:update`. */
         put: operations["setAISlot"];
         post?: never;
         delete?: never;
@@ -3337,7 +3337,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Shadow auto-answer: whether AI would answer by itself (owner decision 29/11/2026). AI would send a candidate when the workspace passed its check (with 300 imported conversations a person answered, a replay of them drafted 300 questions with none wrong; without them, none is needed) and every article it cites has 10 drafts a person sent nearly as written since its last reset. AI only marks what it would have sent; it sends nothing. The numbers are fixed, never a setting. Nothing here calls a model. */
+        /** @description Shadow auto-answer: whether AI would answer by itself (owner decision 29/11/2026). AI would send a candidate when the workspace passed its check (with 300 imported conversations a person answered, a replay of them drafted 300 questions with none wrong; without them, none is needed) and every article it cites has 10 drafts a person sent nearly as written since its last reset. AI sends by itself only where an admin raised drafts to auto; elsewhere it only marks what it would have sent. A reply AI sent never counts for an article. The numbers are fixed, never a setting. Nothing here calls a model. */
         get: operations["getAutoAnswerReadiness"];
         put?: never;
         post?: never;
@@ -3561,7 +3561,7 @@ export interface paths {
         /** @description A page of the conversation's drafts (the AI's and the written ones), newest first, with how each ended: `limit` of them (20 unless asked, at most 50). `next_before` names the last one when older drafts remain; send it as `before` for the next page. 400 when `before` is not a draft of this conversation. */
         get: operations["listAIDrafts"];
         put?: never;
-        /** @description Asks for an AI draft of a reply, with an optional prompt (what the reply should say). The draft is written in the background (202, `status` queued); read it with `GET …/ai-drafts/{draftId}?wait=`. It uses the conversation (never its private notes), matching knowledge base articles and similar solved tickets, and is plain text a person edits and sends: the AI never sends. The person's earlier draft on the conversation is replaced. 409 `ai_feature_off` when reply drafts are off, 402 `ai_allowance_reached` when the server's provider spent this month's allowance, 429 `ai_drafts_rate_limited` past 30 drafts a minute in the workspace. */
+        /** @description Asks for an AI draft of a reply, with an optional prompt (what the reply should say). The draft is written in the background (202, `status` queued); read it with `GET …/ai-drafts/{draftId}?wait=`. It uses the conversation (never its private notes), matching knowledge base articles and similar solved tickets, and is plain text a person edits and sends: AI never sends a draft a person asked for. The person's earlier draft on the conversation is replaced. 409 `ai_feature_off` when reply drafts are off, 402 `ai_allowance_reached` when the server's provider spent this month's allowance, 429 `ai_drafts_rate_limited` past 30 drafts a minute in the workspace. */
         post: operations["createAIDraft"];
         delete?: never;
         options?: never;
@@ -3604,6 +3604,47 @@ export interface paths {
         /** @description Stops a draft still being written (`status` cancelled, which does not count as discarded: nobody saw it) or discards a ready one (`outcome` discarded); again on a draft already stopped or discarded it changes nothing. 409 `ai_draft_decided` once it was sent or replaced. A discarded written draft keeps its text and files and can be restored (`POST …/restore`). */
         post: operations["discardAIDraft"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conversations/{id}/ai-drafts/{draftId}/auto-send/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+                draftId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Stops the reply AI would send from this draft when its hold ends (`auto_send_at`): Stop, or Use draft with `reason` used_or_discarded. The draft stays for a person to edit and send; sending it is the way back. Again on a draft already stopped it changes nothing. 409 `already_sent` once AI sent it (reply again to correct it), 409 `not_held` for a draft that waits for nothing. */
+        post: operations["stopAIDraftAutoSend"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conversations/{id}/ai-drafts/{draftId}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+                draftId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** @description A person's check of a reply AI sent by itself (`outcome` auto_sent): right or wrong. A wrong one starts every article the reply cited over at once (each needs 10 drafts sent as written again), and the replies waiting to be sent from them stop. Taking a wrong check back takes that start back. Setting it again changes the verdict. 409 `not_auto_sent` for a draft AI did not send. To find what to check: GET /api/v1/conversations?ai_to_check=true&status=. */
+        put: operations["setAIDraftCheck"];
+        post?: never;
+        /** @description Takes a check back, and with it its label; set it again with PUT. Removing one that is not there changes nothing. */
+        delete: operations["removeAIDraftCheck"];
         options?: never;
         head?: never;
         patch?: never;
@@ -6304,7 +6345,7 @@ export interface components {
          */
         AISlotName: "triage" | "draft" | "chat" | "intake";
         /**
-         * @description What a feature does by itself: off (only when someone asks), suggest (it writes a suggestion or a draft for a person), auto (triage applies its auto_parts; intake on a chat channel's scope decides). Drafts never reach auto.
+         * @description What a feature does by itself: off (only when someone asks), suggest (it writes a suggestion or a draft for a person), auto (triage applies its auto_parts; intake on a chat channel's scope decides; drafts send by themselves, after a 5-minute hold, the replies every cited article earned, once an admin confirmed it).
          * @enum {string}
          */
         AILevel: "off" | "suggest" | "auto";
@@ -6966,6 +7007,8 @@ export interface components {
             /** @description null removes the scope's own level. */
             level: components["schemas"]["AILevel"] | null;
             options?: components["schemas"]["IntakeOptions"];
+            /** @description Drafts only: true says yes to level auto, where AI emails customers by itself (email channels only). Without it, 400 confirm_needed. */
+            confirm_auto_send?: boolean;
         };
         /** @enum {string} */
         AIProviderKind: "anthropic" | "openai_compatible";
@@ -7595,6 +7638,36 @@ export interface components {
                         wrong: number;
                     }[];
                 };
+                /** @description Replies AI sent by itself, on the team's page only (a share link leaves it out). Counted as shadow is, by the day each automatic draft was written in the workspace's timezone. The shadow numbers leave these replies out. */
+                auto_answer?: {
+                    /** Format: date-time */
+                    from: string;
+                    /** Format: date-time */
+                    to: string;
+                    timezone: string;
+                    /** @description Drafts were at auto on an email channel when the numbers were worked out. */
+                    on: boolean;
+                    /** @description Automatic drafts for a customer email that needed a reply (as shadow eligible, replies AI sent included). */
+                    questions: number;
+                    /** @description Of them, replies AI sent by itself (metric ai_auto_sent). */
+                    sent: number;
+                    /** @description A person checked it right (ai_auto_checked_right). */
+                    checked_right: number;
+                    /** @description A person checked it wrong (ai_auto_checked_wrong). */
+                    checked_wrong: number;
+                    /** @description A person is asked to check it and nobody did yet (ai_auto_to_check). */
+                    to_check: number;
+                    /** @description checked_right of the checked, 0 to 1; null below 5 checks. */
+                    precision: number | null;
+                    days: {
+                        /** Format: date */
+                        date: string;
+                        questions: number;
+                        sent: number;
+                        checked_right: number;
+                        checked_wrong: number;
+                    }[];
+                };
             };
         };
         AIUsage: {
@@ -8080,15 +8153,18 @@ export interface components {
                 value: string;
             }[];
             model: string | null;
-            /** @enum {string|null} */
-            outcome: "sent_unchanged" | "sent_edited" | "discarded" | "superseded" | "expired" | null;
+            /**
+             * @description auto_sent: AI sent it by itself after its hold (drafts at auto); its reply is sent_message_id.
+             * @enum {string|null}
+             */
+            outcome: "sent_unchanged" | "sent_edited" | "discarded" | "superseded" | "expired" | "auto_sent" | null;
             /** @description How close the sent reply stayed to the draft, 0 to 1 by words; 0.9 and above is sent_unchanged. */
             similarity: number | null;
             /** Format: uuid */
             sent_message_id: string | null;
             /** Format: uuid */
             requested_by_agent_id: string | null;
-            /** @description Written by itself when a customer wrote (the draft feature's automatic mode), not asked for by a person; the whole team sees it. Never sent by itself. */
+            /** @description Written by itself when a customer wrote (the draft feature's automatic mode), not asked for by a person; the whole team sees it. AI sends by itself only when an admin turned on Auto and every article it cites has earned it; otherwise a person presses Send. */
             automatic: boolean;
             /**
              * Format: uuid
@@ -8126,6 +8202,69 @@ export interface components {
                 workspace: components["schemas"]["AutoAnswerWorkspaceGate"];
                 articles: components["schemas"]["AutoAnswerArticleGate"][];
             };
+            /**
+             * Format: date-time
+             * @description Where drafts are at auto: when AI sends this reply unless someone stops it (5 minutes after it was written; POST …/auto-send/stop). Only a draft AI would send, to mail that passed an aligned DMARC check, waits; null otherwise. Shown while it waits, so the team sees what is about to go.
+             */
+            auto_send_at: string | null;
+            /**
+             * Format: date-time
+             * @description When the reply AI would send was stopped; null while it waits, once sent, and for other drafts.
+             */
+            auto_send_stopped_at: string | null;
+            /**
+             * @description Why AI did not send it: stopped (Stop), used_or_discarded (a person pressed Use draft or Discard), agent_replied (another reply went out), customer_wrote (the customer wrote again), switched_off (drafts left auto), gate_closed (an article it cites is no longer ready), workspace_not_ready (the workspace's check closed: drafts now use another model, or a newer replay had a wrong answer), not_open, sender_unaligned (the mail did not pass an aligned DMARC check), not_public (an article it cites is no longer one customers may read), trial_limit (the trial's reply limit), send_failed (the reply could not be written). The draft stays for a person.
+             * @enum {string|null}
+             */
+            auto_send_stopped_reason: "stopped" | "used_or_discarded" | "agent_replied" | "customer_wrote" | "switched_off" | "gate_closed" | "workspace_not_ready" | "not_open" | "sender_unaligned" | "not_public" | "trial_limit" | "send_failed" | null;
+            /** @description Who pressed Stop, Use draft or Discard; null for the other reasons. */
+            auto_send_stopped_by_name: string | null;
+        };
+        /** @description A person's check of a reply AI sent by itself. */
+        AutoAnswerCheck: {
+            /** Format: uuid */
+            draft_id: string;
+            /** @enum {string} */
+            verdict: "right" | "wrong";
+            checked_by_name: string | null;
+            /** Format: date-time */
+            checked_at: string;
+        };
+        AutoAnswerCheckInput: {
+            /** @enum {string} */
+            verdict: "right" | "wrong";
+        };
+        AutoSendStopInput: {
+            /**
+             * @description stopped (the default): Stop. used_or_discarded: a person took the draft to edit it (Use draft).
+             * @enum {string}
+             */
+            reason?: "stopped" | "used_or_discarded";
+        };
+        /** @description On a reply AI sent by itself. */
+        MessageAutoAnswer: {
+            /** Format: uuid */
+            draft_id: string;
+            /**
+             * @description needed: a person is asked to check it (every reply until each cited article has 10 replies AI sent since its last reset and the workspace 300 checked, then one in ten); not_needed: not picked, it can be checked anyway.
+             * @enum {string}
+             */
+            check: "needed" | "not_needed";
+            /**
+             * @description The check; null until someone checks it. A wrong one starts the articles it cited over.
+             * @enum {string|null}
+             */
+            verdict: "right" | "wrong" | null;
+            checked_by_name: string | null;
+            /** Format: date-time */
+            checked_at: string | null;
+            /** @description The knowledge base articles the reply cited. */
+            articles: {
+                /** Format: uuid */
+                id: string;
+                number: number;
+                title: string;
+            }[];
         };
         /** @description The workspace's part of the auto-answer gate (owner decision 29/11/2026). A workspace with at least 300 imported conversations a person answered (has_import) earns it from a replay of that history (#99): the newest valid run drafted at least 300 questions with none wrong. A workspace without them needs no replay (source none, open): its articles earn it one by one. */
         AutoAnswerWorkspaceGate: {
@@ -8186,6 +8325,28 @@ export interface components {
             public: boolean;
         };
         AutoAnswerReadiness: {
+            sender_check: {
+                /** @description The server can prove who sent an email: it trusts a receiving server's Authentication-Results (email.trusted_authserv_id), or the workspace reads a connected Gmail inbox. */
+                on: boolean;
+                /**
+                 * @description not_configured: no mail can pass the aligned DMARC check, so AI sends nothing and drafts cannot reach auto; the server operator sets email.trusted_authserv_id (docs/self-host/email.md), or the workspace connects a Gmail inbox.
+                 * @enum {string|null}
+                 */
+                reason: "not_configured" | null;
+            };
+            auto_send: {
+                /** @description Drafts are at auto on an email channel (its own level or the workspace's): AI sends the replies its articles earned. */
+                level_anywhere: boolean;
+                /**
+                 * @description Why drafts cannot be raised to auto now, the first an admin fixes: sender_check (the server cannot verify senders), workspace_not_ready (the workspace has not passed its check: see workspace), gate_closed (no article earned it yet). Null when they can.
+                 * @enum {string|null}
+                 */
+                locked_reason: "sender_check" | "workspace_not_ready" | "gate_closed" | null;
+                /** @description Replies AI sent by itself today in the workspace's timezone. */
+                sent_today: number;
+                /** @description Replies AI sent that a person is asked to check and nobody checked yet (GET /api/v1/conversations?ai_to_check=true&status=). */
+                to_check: number;
+            };
             /** @description Whether drafts write themselves on the workspace or on a channel now, so new drafts are measured. */
             measuring: boolean;
             /** @description The most articles listed (200). */
@@ -8391,6 +8552,8 @@ export interface components {
             auto_parts?: ("tags" | "priority" | "assignee")[];
             /** @description AI chat only. Left out: kept; null removes the limit. */
             monthly_cap_micro_usd?: number | null;
+            /** @description Drafts only: true says yes to default_level auto, where AI emails customers by itself the replies every cited article earned. Raising drafts to auto without it is 400 confirm_needed and changes nothing. */
+            confirm_auto_send?: boolean;
         };
         ExportLink: {
             /** @description Path on this server, for example /api/v1/export/download/<token>. */
@@ -8652,6 +8815,7 @@ export interface components {
             awaiting?: "team" | "customer";
             has_pending_draft?: boolean;
             delivery_failed?: boolean;
+            ai_to_check?: boolean;
             /** @enum {string} */
             source?: "imported" | "native";
             channel?: components["schemas"]["ConversationChannel"][];
@@ -10978,10 +11142,10 @@ export interface components {
             /** Format: date-time */
             at: string;
             /**
-             * @description agent: a team member; token: an AI agent's token (a request of it a person approved included); customer: the customer writing again; command: the customer's reopen command; auto_close: the channel closing it by itself (auto_close_hours); import: an import.
+             * @description agent: a team member; token: an AI agent's token (a request of it a person approved included); customer: the customer writing again; command: the customer's reopen command; auto_close: the channel closing it by itself (auto_close_hours); import: an import; auto_answer: AI sent its answer by itself (to pending).
              * @enum {string}
              */
-            by: "agent" | "token" | "customer" | "command" | "auto_close" | "import";
+            by: "agent" | "token" | "customer" | "command" | "auto_close" | "import" | "auto_answer";
             /** @description The team member's name, or the token's label; for a token's request approved by a person other than its owner, "<label> · approved by <name>". Missing for the others. */
             name?: string;
         };
@@ -11179,10 +11343,12 @@ export interface components {
              */
             ai_draft_id: string | null;
             /**
-             * @description Whether the reply kept the draft's words (sent_unchanged, 90 % or more) or was edited; null without a draft.
+             * @description Whether the reply kept the draft's words (sent_unchanged, 90 % or more) or was edited; auto_sent when AI sent it by itself (no author); null without a draft.
              * @enum {string|null}
              */
-            ai_draft_outcome: "sent_unchanged" | "sent_edited" | null;
+            ai_draft_outcome: "sent_unchanged" | "sent_edited" | "auto_sent" | null;
+            /** @description On a reply AI sent by itself; null or absent on every other message. */
+            auto_answer?: null | components["schemas"]["MessageAutoAnswer"];
             /**
              * @description Who wrote the draft the reply came from: ai (built-in AI) or written (an agent token, through POST /conversations/{id}/reply-drafts); null without a draft.
              * @enum {string|null}
@@ -11355,6 +11521,8 @@ export interface components {
         IncomingEmail: {
             from: string;
             authentication: components["schemas"]["EmailAuthentication"];
+            /** @description The receiving server vouched for the From domain itself (DMARC passed for it, or a DKIM signature of exactly that domain). AI sends by itself only to such mail. Absent on mail stored before it was kept, and when false. */
+            sender_aligned?: boolean;
             /**
              * @description Door the message came through; absent on mail stored before this was recorded. `web_form` is text typed into the public web form: the address is unverified (authentication `none`). `help_center` is a line left with a "No" on a help center article, also unverified. `gmail` was read from the channel's connected Gmail inbox; authentication is Gmail's verdict. Trial replies need `platform`.
              * @enum {string}
@@ -13067,7 +13235,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description The feature cannot run at that level there: ai_level_not_allowed (drafts never reach auto; intake reaches auto only on a channel's scope), or intake_not_supported (the scope has no intake; available_slots lists what it has). */
+        /** @description The feature cannot run at that level there: ai_level_not_allowed (drafts reach auto only on an email channel or the workspace; intake reaches auto only on a channel's scope), or intake_not_supported (the scope has no intake; available_slots lists what it has). */
         AILevelNotAllowed: {
             headers: {
                 [name: string]: unknown;
@@ -15331,6 +15499,8 @@ export interface operations {
                 has_pending_draft?: boolean;
                 /** @description true: a reply of the conversation could not be delivered by email and was not retried since. false: none. */
                 delivery_failed?: boolean;
+                /** @description true: AI sent a reply by itself that a person is asked to check, and nobody checked it yet (check it with PUT /api/v1/conversations/{id}/ai-drafts/{draftId}/check). false: none waits. A conversation AI answered is pending, so pair it with status= (every status) or status=pending. */
+                ai_to_check?: boolean;
                 /** @description imported (from another helpdesk) or native (created in Colliedesk). */
                 source?: "imported" | "native";
                 /** @description One channel type or several, comma-separated (see `ConversationChannel`). */
@@ -16526,6 +16696,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             422: components["responses"]["AILevelNotAllowed"];
         };
     };
@@ -20959,6 +21130,95 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["AIDraft"];
                 };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    stopAIDraftAutoSend: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+                draftId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AutoSendStopInput"];
+            };
+        };
+        responses: {
+            /** @description The draft, with auto_send_stopped_reason */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIDraft"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    setAIDraftCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+                draftId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutoAnswerCheckInput"];
+            };
+        };
+        responses: {
+            /** @description The check */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutoAnswerCheck"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    removeAIDraftCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+                draftId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];

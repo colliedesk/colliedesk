@@ -176,6 +176,15 @@ Colliedesk reads only the topmost `Authentication-Results` header with that name
 receiving server removes any `Authentication-Results` header that arrives with its own name before it
 adds its result. Otherwise a sender can write one and pass as a teammate.
 
+### AI that sends replies by itself
+
+AI sends a reply by itself (Auto on reply drafts, [docs/user/ai.md](../user/ai.md)) only to mail whose
+sender your receiving server vouched for: a DMARC pass for the From domain, or a DKIM signature of exactly
+that domain, in the `Authentication-Results` of `email.trusted_authserv_id`. A bare SPF pass is not enough.
+Without `email.trusted_authserv_id`, a workspace can raise drafts to Auto only once it connects a Gmail
+inbox (Gmail's own verdict); otherwise Settings shows Auto locked with this reason, and the API answers 409
+`sender_check_missing`. Mail stored before the server kept this verdict is never answered by AI.
+
 The `kb` name is reserved: a new mailbox never gets `kb@` as its forwarding address. A mailbox that
 already has it keeps its mail, and that workspace has no knowledge base address.
 

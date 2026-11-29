@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import type { AILevel, AISettings, AISlot, AISlotInput, AISlotName } from '../../api/ai';
 import { Choice } from '../../ui/choice';
-import { HelpTip } from '../../ui/help-tip';
+import { HelpTip, LockedReason } from '../../ui/help-tip';
 import { formatDate, formatDay } from '../../lib/format-date';
 import { aiMessages as m, slotLabel } from './ai-messages';
 import { featureName, levelMeaning, levelName, levelsOf, scopeName } from './ai-levels';
@@ -9,6 +9,8 @@ import { money, parts } from './ai-level-dialogs';
 import type { Part } from './ai-level-dialogs';
 import { slotInput } from './ai-slot-input';
 import { useInstantSave } from './settings-edits';
+import { autoLock, readyArticles } from './auto-send-state';
+import type { AutoSendState } from './auto-send-state';
 
 // levelItems are the levels a feature takes, each named for what it does.
 const levelItems = (slot: AISlotName) => levelsOf(slot).map((level) => ({ value: level, label: levelName[level] }));
@@ -104,35 +106,56 @@ export function IntakeSources({ settings, isAdmin, onSourceConsent }: { settings
   </fieldset>;
 }
 
-// AutoDraft is what reply drafts do by themselves where no channel says otherwise: only when asked, or a
-// draft for every customer message (a dialog estimates what it costs); paused for the day at its limit,
-// or until next month once it used half of the included AI.
-export function AutoDraft({ slot, settings, isAdmin, locked, hasProvider, onTurnOn, onOff, onRaise }: { slot: AISlot; settings: AISettings; isAdmin: boolean; locked: boolean;
-  hasProvider: boolean; onTurnOn: () => void; onOff: () => void; onRaise: () => void }) {
+// AutoDraft is what reply drafts do by themselves where no channel says otherwise: only when asked, a draft for every
+// customer message (a dialog estimates what it costs), or Auto: AI sends the replies whose articles earned it (its own
+// dialog first; lowering from it saves at once, with Undo). Paused for the day at its limit, or until next month once
+// it used half of the included AI.
+export function AutoDraft({ slot, settings, isAdmin, locked, hasProvider, autoSend, onTurnOn, onAutoSend, onLower, onOff, onRaise }: { slot: AISlot; settings: AISettings;
+  isAdmin: boolean; locked: boolean; hasProvider: boolean; autoSend?: AutoSendState; onTurnOn: () => void; onAutoSend: () => void;
+  onLower: (level: 'off' | 'suggest') => void; onOff: () => void; onRaise: () => void }) {
   const level: AILevel = slot.enabled ? slot.default_level : 'off';
-  const on = level === 'suggest';
+  const sends = level === 'auto';
+  const on = level === 'suggest' || sends;
   const limits = settings.automatic;
   const why = !hasProvider ? m.autoNeedsProvider : !slot.enabled ? m.autoDraftNeedsFeature : undefined;
   const half = settings.allowance ? money(Math.floor(settings.allowance.limit_micro_usd / 2)) : null;
   const pausedDay = on && limits.drafts_paused_until !== null;
   const pausedHalf = on && !pausedDay && limits.drafts_reserved_until !== null;
+  // Auto locks alone when the server cannot check senders or no article is ready; the admin's choice stays once made.
+  const lock = sends ? undefined : autoLock(autoSend);
+  const lockText = lock === 'sender_check' ? m.autoLockedSender : lock === 'workspace_not_ready' ? m.autoLockedWorkspace : lock === 'gate_closed' ? m.autoLockedGate
+    : lock === 'unknown' ? m.autoLockedUnknown : undefined;
+  const nothingReady = sends && autoSend?.readiness !== undefined && readyArticles(autoSend.readiness).length === 0;
+  const today = autoSend?.readiness?.auto_send;
+  const items = levelItems('draft').map((item) => (item.value === 'auto' ? { ...item, disabled: lock !== undefined } : item));
   const status = pausedDay ? <span className="status ai-st-warn">{m.autoDraftPausedDay(formatDate(limits.drafts_paused_until ?? '', 'UTC'))}</span>
     : pausedHalf ? <span className="status ai-st-warn">{m.autoDraftPausedDay(formatDay(limits.drafts_reserved_until ?? '', 'UTC'))}</span> : null;
+  const change = (next: AILevel) => {
+    if (next === 'auto') onAutoSend();
+    else if (sends) onLower(next === 'suggest' ? 'suggest' : 'off');
+    else if (next === 'suggest') onTurnOn();
+    else onOff();
+  };
   return (
-    <div className="ai-auto">
+    <div className="ai-auto ai-auto-draft-level">
       <div className="ai-auto-lead"><strong id="ai-auto-draft-what">{m.levelHeading}</strong>{status && <span aria-live="polite">{status}</span>}</div>
       {why ? <p className="ai-auto-desc muted-copy" id="ai-auto-draft-why">{why}</p>
         : pausedDay ? <p className="ai-auto-desc ai-auto-warn"><b>{m.autoDraftPausedDayDesc(limits.drafts_today, limits.draft_per_day)}</b>{m.autoDraftPausedDayRest}</p>
           : pausedHalf ? <p className="ai-auto-desc ai-auto-warn"><b>{m.autoDraftPausedHalfDesc(half)}</b>{m.autoDraftPausedHalfRest}</p>
-            : on ? <p className="ai-auto-desc"><span className="ai-long">{m.autoDraftDesc} </span><b>{m.autoDraftStrong}</b>{m.autoDraftCost(limits.draft_per_day)}</p>
-              : <p className="ai-auto-desc">{levelMeaning.draft.off}. <b>{m.autoDraftStrong}</b></p>}
+            : nothingReady ? <p className="ai-auto-desc" data-quiet="state"><b>{m.autoSendNothing}</b></p>
+              : sends ? <p className="ai-auto-desc">{m.autoSendDesc}</p>
+                : on ? <p className="ai-auto-desc"><span className="ai-long">{m.autoDraftDesc} </span><b>{m.autoDraftStrong}</b>{m.autoDraftCost(limits.draft_per_day)}</p>
+                  : <p className="ai-auto-desc">{levelMeaning.draft.off}. <b>{m.autoDraftStrong}</b></p>}
       <div className="ai-auto-side">
-        {on && !pausedDay && !pausedHalf && <span className="ai-auto-stat">{m.autoDraftToday(limits.drafts_today, limits.draft_per_day)}</span>}
+        {level === 'suggest' && !pausedDay && !pausedHalf && <span className="ai-auto-stat">{m.autoDraftToday(limits.drafts_today, limits.draft_per_day)}</span>}
+        {sends && !pausedDay && !pausedHalf && today && <span className="ai-auto-stat">{m.autoSendToday(today.sent_today)}</span>}
+        {sends && today && today.to_check > 0 && <a className="ai-auto-check-link" href="/?status=all&ai_to_check=true">{m.autoSendToCheck(today.to_check)}</a>}
         {pausedDay && isAdmin && <button type="button" onClick={onRaise}>{m.autoDraftRaise}</button>}
         {pausedHalf && isAdmin && <a className="button ai-link-button" href="/settings/ai?add=1">{m.autoDraftAddKey}</a>}
         {locked && !why && <span className="sr-only" id="ai-auto-draft-why">{m.autoAdminsOnly}</span>}
-        <div id="ai-auto-draft"><Choice legend={m.levelLegend(featureName.draft)} hideLegend items={levelItems('draft')} value={level} disabled={locked || !slot.enabled}
-          describedBy={why || locked ? 'ai-auto-draft-why' : 'ai-auto-draft-what'} onChange={(next) => (next === 'suggest' ? onTurnOn() : onOff())} /></div>
+        <div id="ai-auto-draft"><Choice legend={m.levelLegend(featureName.draft)} hideLegend items={items} value={level} disabled={locked || !slot.enabled}
+          describedBy={why || locked ? 'ai-auto-draft-why' : 'ai-auto-draft-what'} onChange={change} /></div>
+        {lockText && !locked && !why && <LockedReason label={m.autoLocked} text={lockText} link={lock === 'sender_check' ? m.autoLearnMore : undefined} />}
       </div>
     </div>
   );

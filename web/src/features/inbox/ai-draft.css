@@ -83,3 +83,19 @@
 /* In the card of a draft to use, Draft with AI is not the way on. */
 .ai-auto-draft > .ai-auto-draft-strip .ai-auto-draft-rest { display: none; }
 .ai-auto-draft-hide { margin-left: auto; --control: 24px; padding: 0 var(--space-2); font-size: var(--fs-label); }
+/* A reply AI holds to send by itself (#281): a solid ring, since this one goes out; Stop is last and bold. */
+.ai-auto-draft.ai-auto-draft-hold { border-style: solid; border-color: var(--line-strong); }
+.ai-auto-draft-title { margin: 0; color: var(--text-2); font-size: var(--fs-label); overflow-wrap: anywhere; }
+.ai-auto-draft-stop { font-weight: 600; }
+.ai-auto-draft-said { margin: 0; color: var(--text-2); font-size: var(--fs-small); overflow-wrap: anywhere; }
+.ai-auto-draft-said b { color: var(--text-1); font-weight: 600; }
+@media (max-width: 44rem) {
+  .ai-auto-draft-hold .ai-auto-draft-row > .muted-copy { flex: 1 1 100%; }
+  .ai-auto-draft-hold .ai-auto-draft-row > button { min-height: var(--touch); }
+}
+/* What stopped AI sending stands on its own row above the draft (a folded one on a phone too): never squeezed beside its
+   buttons. */
+.ai-auto-draft-strip > .ai-auto-draft-said { flex: 1 1 100%; min-width: 0; }
+/* The phone's folded strip keeps one line (nowrap, below): with that row it wraps, so the row stands above the draft. */
+.composer > section.ai-auto-draft-strip:has(> .ai-auto-draft-said) { flex-wrap: wrap; }
+.composer > section.ai-auto-draft-strip:has(> .ai-auto-draft-said) > span:not(.ai-chip, .ai-auto-draft-acts) { flex-basis: 0; min-width: 0; }

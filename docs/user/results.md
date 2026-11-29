@@ -96,6 +96,13 @@ that window. It is an upper bound and the page prints the formula:
 
 It assumes each of those conversations would have taken as long as it did in Freshdesk.
 
+### AI answers by itself
+
+Shown once drafts were at Auto in the window: **Sent by AI** (replies AI sent on its own) and **Checked
+right** (of the AI replies a person checked, rounded down; it appears from 5 checks), with the counts
+right, wrong and still to check. Each number opens its conversations. AI replies are not in your team's
+first response time. A share link leaves it out.
+
 ### Would have sent by itself
 
 Under the AI drafts, for automatic drafts of customer emails that needed a reply ([how AI decides](ai.md#would-ai-have-sent-it-auto-answer-measured)):
@@ -107,7 +114,7 @@ Under the AI drafts, for automatic drafts of customer emails that needed a reply
 - **By day** lists the same numbers day by day, newest first. The days are cut in the workspace's
   timezone, which the list names (the page's other dates are in yours).
 
-AI sends nothing: the block only measures. A share link leaves it out.
+The block only measures; once drafts are at Auto it counts the drafts a person decided. A share link leaves it out.
 
 ## Help center
 

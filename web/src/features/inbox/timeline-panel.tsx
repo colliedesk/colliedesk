@@ -78,6 +78,8 @@ interface TimelinePanelProps {
   // The automatic drafts a person decided on (decidedAutomatic): what AI would have done with each, on the reply sent
   // from it or at the discard.
   shadowDrafts?: AIDraft[];
+  // Inside the "AI sent · to check" list: the next conversation to check, after a check.
+  checkNext?: { left: number; onNext: () => void; onBack?: () => void };
   // The person reading, whom a note may have asked.
   currentAgentId?: string;
 }
@@ -133,7 +135,7 @@ function SpamButton({ spam, onSpam }: { spam: boolean; onSpam: (spam: boolean) =
     {spam ? <BanIcon /> : <RotateCcwIcon />}<span className={spam ? 'spam-button-label' : undefined}>{spam ? messages.spam : messages.notSpam}</span></button>;
 }
 
-export function TimelinePanel({ conversation, channelLabel, helpCenterLabel, items, afterFirstCustomerMessage, timeEntries = [], loading = false, loadFailed = false, onRetryLoad, onRetryTimeline, emptyText, timezone, onRetryDelivery, detailsOpen = false, suggestionWaiting = false, onToggleDetails, detailsToggleRef, agentNames, viewers = [], onSetStatus, onSpam, headerActions, noticesFailed = false, canManageChannels = false, onBack, autofix = false, before, messageLabel, messageMenu, messageNote, shadowDrafts, currentAgentId }: TimelinePanelProps) {
+export function TimelinePanel({ conversation, channelLabel, helpCenterLabel, items, afterFirstCustomerMessage, timeEntries = [], loading = false, loadFailed = false, onRetryLoad, onRetryTimeline, emptyText, timezone, onRetryDelivery, detailsOpen = false, suggestionWaiting = false, onToggleDetails, detailsToggleRef, agentNames, viewers = [], onSetStatus, onSpam, headerActions, noticesFailed = false, canManageChannels = false, onBack, autofix = false, before, messageLabel, messageMenu, messageNote, shadowDrafts, checkNext, currentAgentId }: TimelinePanelProps) {
   // A role that reads conversations but not their messages is told so instead of waiting for them.
   const readsMessages = useHolds()('messages:read');
   const firstCustomer = items.findIndex((item) => item.kind === 'incoming');
@@ -207,7 +209,8 @@ export function TimelinePanel({ conversation, channelLabel, helpCenterLabel, ite
           {loading && items.length === 0 && <LoadingStatus key={conversation?.id} onRetry={onRetryTimeline} shape={<TimelineSkeleton />} />}
           {before}
           {items.map((item, index) => <Fragment key={item.id}>{index === eventAt && event}{discards(index)}<MessageItem item={item} timezone={timezone} currentAgentId={currentAgentId} onRetryDelivery={onRetryDelivery} channelName={conversation?.channel_ref?.name}
-            approvedBy={item.author_agent_id ? agentNames?.get(item.author_agent_id) : undefined} label={messageLabel?.(item)} menu={messageMenu?.(item)} note={noteOf(item)} onOpenMedia={openMedia} />
+            approvedBy={item.author_agent_id ? agentNames?.get(item.author_agent_id) : undefined} label={messageLabel?.(item)} menu={messageMenu?.(item)} note={noteOf(item)} onOpenMedia={openMedia}
+            after={item.ai_draft_outcome === 'auto_sent' && item.auto_answer ? <AutoAnswerSlot height="var(--control)" render={(marks) => <marks.AutoCheckLine message={item} timezone={timezone} next={checkNext} />} /> : undefined} />
             {index === firstCustomer && afterFirstCustomerMessage}</Fragment>)}
           {eventAt === items.length && event}
           {discards(items.length)}
@@ -229,6 +232,7 @@ function StatusEvent({ conversation, timezone, canManageChannels }: { conversati
     : change.by === 'customer' ? (change.to === 'spam' ? messages.statusEvent.spamSender : messages.statusEvent.customer)
     : change.by === 'command' ? messages.statusEvent.command
     : change.by === 'import' ? messages.statusEvent.imported(messages.statuses[change.to])
+    : change.by === 'auto_answer' ? autoAnswerStatus
     : <>{messages.statusEvent.autoClose}{channel && <> ({canManageChannels ? <a href={`/settings/channels/${channel.id}?tab=messages`}>{channel.name}</a> : channel.name} {messages.statusEvent.setting})</>}</>;
   const icon = change.by === 'auto_close' ? <ClockIcon /> : change.to === 'open' ? <RotateCcwIcon /> : change.to === 'resolved' ? <CheckCircleIcon /> : <CircleDotIcon />;
   return <p className="status-event">{icon}<span>{words}</span>
@@ -256,11 +260,14 @@ type AutoAnswerMarks = typeof import('./auto-answer-marks');
 const slotHeight = 'calc(var(--fs-label) * 1.34 + 8px)';
 
 // AutoAnswerSlot draws an auto-answer line from its lazy part, holding its place while the part loads.
-function AutoAnswerSlot({ render }: { render: (marks: AutoAnswerMarks) => ReactNode }) {
+function AutoAnswerSlot({ render, height = slotHeight }: { render: (marks: AutoAnswerMarks) => ReactNode; height?: string }) {
   const state = autoAnswerPart.use();
   if (state.status === 'ready') return render(state.module);
-  return state.status === 'error' ? null : <p aria-hidden="true" style={{ minHeight: slotHeight, margin: 0 }} />;
+  return state.status === 'error' ? null : <p aria-hidden="true" style={{ minHeight: height, margin: 0 }} />;
 }
+
+// The status a reply AI sent by itself leaves (#281): the conversation waits for the customer.
+const autoAnswerStatus = 'Set to Pending after AI’s reply';
 
 // The header says which clock and when in full words, since the details (with Targets) hide below 75 rem.
 function HeaderMark({ conversation, timezone }: { conversation: Conversation; timezone: string }) {

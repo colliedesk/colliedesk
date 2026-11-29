@@ -17,7 +17,7 @@ import (
 // conversationFilterKeys are the query parameters of GET /conversations that narrow or order the list;
 // a saved view holds exactly these (ConversationFilters in the contract).
 var conversationFilterKeys = []string{"status", "priority", "assignee", "tag", "tag_match", "contact", "organization", "awaiting",
-	"has_pending_draft", "delivery_failed", "source", "channel", "created_after", "created_before", "updated_after", "updated_before", "sort", "search", "sla"}
+	"has_pending_draft", "delivery_failed", "ai_to_check", "source", "channel", "created_after", "created_before", "updated_after", "updated_before", "sort", "search", "sla"}
 
 var (
 	// The statuses a list filters by: spam is the Spam view. settableStatuses are the ones a status change sets.
@@ -127,7 +127,7 @@ func conversationFilterFromQuery(query url.Values, channels []string) (store.Con
 	if filter.Search, filter.HelpCenters, err = takeHelpCenterWords(filter.Search); err != nil {
 		return filter, err
 	}
-	for key, target := range map[string]**bool{"has_pending_draft": &filter.HasPendingDraft, "delivery_failed": &filter.DeliveryFailed} {
+	for key, target := range map[string]**bool{"has_pending_draft": &filter.HasPendingDraft, "delivery_failed": &filter.DeliveryFailed, "ai_to_check": &filter.AIToCheck} {
 		switch query.Get(key) {
 		case "":
 		case "true", "false":

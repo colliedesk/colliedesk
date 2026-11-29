@@ -47,3 +47,51 @@ func TestAutoAnswerReadinessToolNamesTheArticlesOfItsWorkspace(t *testing.T) {
 		t.Fatal("a refused call says nothing")
 	}
 }
+
+// An AI agent stops a reply AI is about to send, and checks one it sent, in one call each, in its own
+// workspace only; a wrong check is explained when the draft was not sent by AI.
+func TestAutoSendToolsStopAndCheck(t *testing.T) {
+	e := newEnv(t)
+	a := e.newWorkspace("Send Desk", "admin@send-a.example.com")
+	b := e.newWorkspace("Other Send Desk", "admin@send-b.example.com")
+	contact := e.created("/api/v1/contacts", map[string]any{"name": "Ada", "email": "ada@send.example"}, a.admin)
+	conversation := e.created("/api/v1/conversations", map[string]any{"contact_id": contact, "subject": "Printer jam"}, a.admin)
+	var held, sent string
+	if err := e.pool.QueryRow(context.Background(), `INSERT INTO ai_drafts(workspace_id,conversation_id,status,automatic,text,ready_at,reply_needed,auto_send_candidate,would_auto_send,auto_send_at)
+		VALUES($1,$2,'ready',true,'Open tray two.',now(),true,true,true,now()+interval '5 minutes') RETURNING id::text`, a.id, conversation).Scan(&held); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.pool.QueryRow(context.Background(), `INSERT INTO ai_drafts(workspace_id,conversation_id,status,automatic,text,ready_at,reply_needed,auto_send_candidate,would_auto_send,auto_send_at,
+			outcome,decided_at,auto_check_wanted) VALUES($1,$2,'ready',true,'Open tray two.',now()-interval '10 minutes',true,true,true,now()-interval '5 minutes','auto_sent',now()-interval '5 minutes',true)
+		RETURNING id::text`, a.id, conversation).Scan(&sent); err != nil {
+		t.Fatal(err)
+	}
+	session := e.connect(a.send, "")
+	stopped := e.ok(session, "colliedesk_ai_draft_auto_send_stop", map[string]any{"conversation_id": conversation, "draft_id": held})
+	e.requireMatchesOutputSchema(session, "colliedesk_ai_draft_auto_send_stop", stopped)
+	if reason := stopped["draft"].(map[string]any)["auto_send_stopped_reason"]; reason != "stopped" {
+		t.Fatalf("stopped = %v", stopped)
+	}
+	if message := e.fails(session, "colliedesk_ai_draft_auto_send_stop", map[string]any{"conversation_id": conversation, "draft_id": sent}); message == "" {
+		t.Fatal("stopping a reply AI sent says nothing")
+	}
+	checked := e.ok(session, "colliedesk_ai_auto_answer_check_set", map[string]any{"conversation_id": conversation, "draft_id": sent, "verdict": "wrong"})
+	e.requireMatchesOutputSchema(session, "colliedesk_ai_auto_answer_check_set", checked)
+	if verdict := checked["check"].(map[string]any)["verdict"]; verdict != "wrong" {
+		t.Fatalf("checked = %v", checked)
+	}
+	if cleared := e.ok(session, "colliedesk_ai_auto_answer_check_set", map[string]any{"conversation_id": conversation, "draft_id": sent, "verdict": "clear"}); cleared["check"] != nil {
+		t.Fatalf("cleared = %v", cleared)
+	}
+	if message := e.fails(session, "colliedesk_ai_auto_answer_check_set", map[string]any{"conversation_id": conversation, "draft_id": held, "verdict": "right"}); message == "" {
+		t.Fatal("checking a draft AI did not send says nothing")
+	}
+	other := e.connect(b.send, "")
+	if message := e.fails(other, "colliedesk_ai_auto_answer_check_set", map[string]any{"conversation_id": conversation, "draft_id": sent, "verdict": "right"}); message == "" {
+		t.Fatal("B checked A's reply")
+	}
+	var checks int
+	if err := e.pool.QueryRow(context.Background(), `SELECT count(*) FROM ai_auto_answer_checks WHERE draft_id=$1`, sent).Scan(&checks); err != nil || checks != 0 {
+		t.Fatalf("checks after B's call = %d %v", checks, err)
+	}
+}

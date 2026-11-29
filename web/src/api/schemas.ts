@@ -153,7 +153,7 @@ export const conversationSchema = z.object({
   // An older server sends none.
   sla: slaSchema.nullable().optional(),
   // Who set the status last when it was not a person on the team; an older server sends none.
-  last_status_change: z.object({ to: statusSchema, at: z.string().datetime(), by: z.enum(['agent', 'token', 'customer', 'command', 'auto_close', 'import']), name: z.string().optional() }).nullable().optional()
+  last_status_change: z.object({ to: statusSchema, at: z.string().datetime(), by: z.enum(['agent', 'token', 'customer', 'command', 'auto_close', 'import', 'auto_answer']), name: z.string().optional() }).nullable().optional()
     // One a newer server tells of in a way this app does not know is left out, not a failed conversation.
     .catch(null),
   // The statuses that, set now, would tell the customer in its chat (only on the conversation itself).
@@ -205,7 +205,7 @@ export const messageSchema = z.object({
   author_name: z.string().nullable(), agent_token: messageAgentTokenSchema.nullable(), agent_request_id: z.string().uuid().nullable(),
   // An older server sends no draft id.
   ai_draft_id: z.string().uuid().nullable().catch(null),
-  ai_draft_outcome: z.enum(['sent_unchanged', 'sent_edited']).nullable().catch(null),
+  ai_draft_outcome: z.enum(['sent_unchanged', 'sent_edited', 'auto_sent']).nullable().catch(null),
   ai_draft_source: z.enum(['ai', 'written']).nullable().catch(null),
   drafted_by: messageAgentTokenSchema.nullable().catch(null),
   kind: z.enum(['incoming', 'outgoing', 'note']), body: z.string(),
@@ -218,6 +218,12 @@ export const messageSchema = z.object({
   notice_kind: z.string().nullable().optional(),
   // The teammates a note asks; an older server sends none.
   mentions: z.array(noteMentionSchema).optional(),
+  // A reply AI sent by itself: the articles it cited and its check. An older server sends nothing.
+  auto_answer: z.object({
+    draft_id: z.string().uuid(), check: z.enum(['needed', 'not_needed']), verdict: z.enum(['right', 'wrong']).nullable(),
+    checked_by_name: z.string().nullable(), checked_at: z.string().datetime().nullable(),
+    articles: z.array(z.object({ id: z.string().uuid(), number: z.number().int(), title: z.string() })),
+  }).nullable().optional(),
 }) satisfies z.ZodType<Generated<'Message'>>;
 export const mentionSchema = z.object({
   id: z.string().uuid(), conversation_id: z.string().uuid(), message_id: z.string().uuid(), subject: z.string(), display_ref: z.string(),

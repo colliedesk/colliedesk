@@ -54,13 +54,14 @@ func SharedFrom(page Page, workspaceName string) Shared {
 	return shared
 }
 
-// withoutShadow copies windows without shadow auto-answer, which only the team's page shows (#281 Q16).
+// withoutShadow copies windows without shadow auto-answer and the replies AI sent, which only the team's
+// page shows (#281 Q16).
 func withoutShadow(windows map[string]*Numbers) map[string]*Numbers {
 	out := make(map[string]*Numbers, len(windows))
 	for key, numbers := range windows {
-		if numbers != nil && numbers.AI != nil && numbers.AI.Shadow != nil {
+		if numbers != nil && numbers.AI != nil && (numbers.AI.Shadow != nil || numbers.AI.AutoAnswer != nil) {
 			copied, ai := *numbers, *numbers.AI
-			ai.Shadow = nil
+			ai.Shadow, ai.AutoAnswer = nil, nil
 			copied.AI = &ai
 			numbers = &copied
 		}

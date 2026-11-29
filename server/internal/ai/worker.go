@@ -9,6 +9,7 @@ import (
 
 	"github.com/colliedesk/colliedesk/server/internal/aiprovider"
 	"github.com/colliedesk/colliedesk/server/internal/database"
+	"github.com/colliedesk/colliedesk/server/internal/domain"
 	"github.com/colliedesk/colliedesk/server/internal/store"
 	"github.com/jackc/pgx/v5"
 )
@@ -66,6 +67,38 @@ type Worker struct {
 	mu      sync.Mutex
 	running int
 	done    sync.WaitGroup
+	// sender sends the replies AI sends by itself (SendWith); nil sends none.
+	sender AutoSender
+}
+
+// AutoSender sends a reply AI is due to send, or records why not (store.Store.SendAutoAnswer).
+type AutoSender interface {
+	SendAutoAnswer(ctx context.Context, workspaceID, draftID string, now time.Time) (*domain.Message, string, error)
+}
+
+// SendWith lets the worker send the replies whose hold ended (#281, docs/internals/ai.md "Sends by itself").
+func (w *Worker) SendWith(sender AutoSender) { w.sender = sender }
+
+// autoSendBatch is the most replies one tick sends; the rest wait for the next.
+const autoSendBatch = 50
+
+// sendDue sends the replies whose hold ended, each in its own workspace's transaction. A failure is
+// logged and recorded on the draft (send_failed): it never sends twice, and never blocks the tasks.
+func (w *Worker) sendDue(ctx context.Context) error {
+	if w.sender == nil {
+		return nil
+	}
+	now := w.service.now().UTC()
+	due, err := store.AutoSendDue(ctx, w.db, now, autoSendBatch)
+	if err != nil {
+		return err
+	}
+	for _, item := range due {
+		if _, _, err := w.sender.SendAutoAnswer(ctx, item.WorkspaceID, item.DraftID, now); err != nil {
+			slog.Error("AI could not send a reply by itself", "draft", item.DraftID, "error", err)
+		}
+	}
+	return nil
 }
 
 // NewWorker makes a worker for the service's tasks; Handle registers what runs each kind.
@@ -102,6 +135,9 @@ func (w *Worker) Tick(ctx context.Context) error {
 	}
 	if err := w.sendBacktestEmails(ctx); err != nil {
 		slog.Error("AI worker could not send backtest emails", "error", err)
+	}
+	if err := w.sendDue(ctx); err != nil {
+		return err
 	}
 	w.mu.Lock()
 	room := w.options.MaxRunning - w.running
@@ -454,7 +490,7 @@ func (s *Service) automaticDraftWanted(ctx context.Context, tx pgx.Tx, workspace
 	var on bool
 	var status string
 	var answered bool
-	err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT ai_level($1,c.channel_id,c.channel_scope,'draft')='suggest' FROM conversations c WHERE c.workspace_id=$1 AND c.id=$2),false),
+	err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT ai_level($1,c.channel_id,c.channel_scope,'draft') IN ('suggest','auto') FROM conversations c WHERE c.workspace_id=$1 AND c.id=$2),false),
 			(SELECT status FROM conversations WHERE workspace_id=$1 AND id=$2),
 			COALESCE((SELECT kind<>'incoming' FROM messages WHERE workspace_id=$1 AND conversation_id=$2 AND kind IN ('incoming','outgoing')
 				AND detached_at IS NULL AND notice_kind IS NULL ORDER BY created_at DESC,id DESC LIMIT 1),false)`, workspaceID, task.ConversationID).Scan(&on, &status, &answered)
