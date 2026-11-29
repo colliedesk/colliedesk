@@ -30,8 +30,8 @@ var evalInbox = []struct{ key, contact, email, subject, message, status string }
 
 const evalSupportAddress = "help@inbox.example.com"
 
-// seedEval builds the fixture a task names: "inbox" (above) or "empty" (a new workspace with no
-// conversations and no email channel yet).
+// seedEval builds the fixture a task names: "inbox" (above), "empty" (a new workspace with no
+// conversations and no email channel yet) or "live" (a visitor waiting in a live chat).
 func seedEval(t *testing.T, e *env, seed string) evalFixture {
 	t.Helper()
 	f := evalFixture{w: e.newWorkspace("Eval Desk "+seed, "ada@"+seed+".example.com"), conversations: map[string]string{}}
@@ -60,6 +60,12 @@ func seedEval(t *testing.T, e *env, seed string) evalFixture {
 		collection := e.created("/api/v1/kb/collections", map[string]any{"name": "Billing"}, f.w.admin)
 		e.created("/api/v1/kb/articles", map[string]any{"collection_id": collection, "title": "Refund policy", "status": "published",
 			"body_md": "We approve a refund within one day. The money reaches the customer's card in 5 business days after approval."}, f.w.admin)
+	case "live":
+		// A help chat that answers live, with a visitor waiting in it, here now (#124, #374).
+		if status, body := e.rest(http.MethodPut, "/api/v1/channels/email", map[string]any{"support_address": evalSupportAddress}, f.w.admin); status != http.StatusOK {
+			t.Fatalf("connect email: %d %v", status, body)
+		}
+		f.conversations["visitor"] = seedLiveChat(t, e, f.w, "Website visitor")
 	default:
 		t.Fatalf("unknown seed %q", seed)
 	}
@@ -135,7 +141,8 @@ func evalSnapshot(t *testing.T, e *env, f evalFixture) string {
 	_, tags := e.rest(http.MethodGet, "/api/v1/tags", nil, f.w.admin)
 	var people, names []string
 	for _, c := range list(contacts["items"]) {
-		people = append(people, c["name"].(string)+" <"+c["email"].(string)+">")
+		email, _ := c["email"].(string)
+		people = append(people, c["name"].(string)+" <"+email+">")
 	}
 	for _, tag := range list(tags["items"]) {
 		names = append(names, tag["name"].(string))

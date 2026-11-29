@@ -229,6 +229,10 @@ func validSettings(definition channels.Definition, settings json.RawMessage) (js
 			return nil, &channels.FieldError{Fields: map[string]string{"settings.scopes." + key + ".gather.confirm_seconds": "Use 0 to 3600 seconds."},
 				Message: "Check the channel settings."}
 		}
+		if limits := scope.RateLimits; limits != nil && (limits.PerSender < 0 || limits.PerSender > 10000 || limits.WindowSeconds < 0 || limits.WindowSeconds > 86400) {
+			return nil, &channels.FieldError{Fields: map[string]string{"settings.scopes." + key + ".rate_limits": "Use 0 to 10000 messages in 0 to 86400 seconds."},
+				Message: "Check the channel settings."}
+		}
 		if scope.Gather != nil && (scope.Gather.ExpireSeconds < 0 || scope.Gather.ExpireSeconds > 86400) {
 			return nil, &channels.FieldError{Fields: map[string]string{"settings.scopes." + key + ".gather.expire_seconds": "Use 0 to 86400 seconds."},
 				Message: "Check the channel settings."}

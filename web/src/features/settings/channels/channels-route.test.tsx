@@ -80,7 +80,7 @@ function show(path: string, search: ChannelsSearch = {}, navigate = vi.fn()) {
   return navigate;
 }
 
-test('an empty workspace offers each type to connect, email first, and Live chat as not available yet', async () => {
+test('an empty workspace offers each type to connect, email first, and the help chat answers live', async () => {
   channelsApi.list.mockResolvedValue({ items: [], types: types(0, 0) });
   show('');
   const empty = await screen.findByRole('region', { name: 'No channel yet' });
@@ -88,7 +88,8 @@ test('an empty workspace offers each type to connect, email first, and Live chat
   expect(links[0]).toHaveTextContent('Connect your support email');
   expect(links[0]).toHaveAttribute('href', '/settings/channels/new/email');
   expect(within(empty).getByRole('link', { name: /Add a web form/ })).toHaveAttribute('href', '/settings/channels/new/web_form');
-  expect(within(empty).getByText('Live chat').closest('[aria-disabled="true"]')).toHaveTextContent('Not available yet');
+  // Live chat shipped in the help chat (#124): nothing is listed as not available yet.
+  expect(within(empty).queryByText('Not available yet')).toBeNull();
   // A type this server does not list as available (here Zalo OA) is not offered.
   expect(within(empty).queryByText(/Zalo/)).toBeNull();
 });
@@ -161,14 +162,15 @@ test('turning a channel on needs no question', async () => {
   expect(screen.queryByRole('alertdialog')).toBeNull();
 });
 
-test('Add channel lists every type, a type already added too, and only Live chat is not available yet', async () => {
-  channelsApi.list.mockResolvedValue({ items: [channel('email'), channel('web_form')], types: types() });
+test('Add channel lists every type, a type already added too, and its help chat card says it chats live', async () => {
+  channelsApi.list.mockResolvedValue({ items: [channel('email'), channel('web_form')], types: [...types(), { type: 'help_chat', available: true, count: 0, default_channel_id: null }] });
   const navigate = show('');
   const add = await screen.findByRole('button', { name: 'Add channel' });
   expect(add).toBeEnabled();
   fireEvent.click(add);
   const dialog = screen.getByRole('dialog', { name: 'Add channel' });
-  expect(within(dialog).getByText('Live chat').closest('[aria-disabled="true"]')).toHaveTextContent('Not available yet');
+  expect(within(dialog).queryByText('Not available yet')).toBeNull();
+  expect(within(dialog).getByText(/Talk to a person chats live/)).toBeInTheDocument();
   fireEvent.click(within(dialog).getByRole('button', { name: /support email/i }));
   expect(navigate).toHaveBeenCalledWith('/settings/channels/new/email');
 });
@@ -372,7 +374,7 @@ test('a web form that lists no website says so in plain words', async () => {
 
 test('a help chat whose AI chat cannot answer says why the help center shows no chat', async () => {
   channelsApi.get.mockResolvedValue({ ...channel('web_form', { type: 'help_chat', name: 'Help chat', status: { state: 'needs_attention', reason_code: 'ai_chat_off', message: null } }),
-    config: { channel_id: FORM, enabled: true, greeting: 'Hi!', suggestions: [], instructions: '', widget_origins: [] } });
+    config: { channel_id: FORM, enabled: true, greeting: 'Hi!', suggestions: [], instructions: '', widget_origins: [], live: false } });
   show(FORM);
   expect(await screen.findByText('Your help center shows no chat: the AI chat is off in Settings → Built-in AI, or this server no longer offers its model.')).toBeInTheDocument();
 });
@@ -381,7 +383,7 @@ test('a help chat whose AI chat cannot answer says why the help center shows no 
 test('a help chat channel page marks Channels in the nav, which lists no channel types under it', async () => {
   const chat = channel('web_form', { type: 'help_chat', name: 'Help chat' });
   channelsApi.list.mockResolvedValue({ items: [chat], types: types(0, 0) });
-  channelsApi.get.mockResolvedValue({ ...chat, config: { channel_id: FORM, enabled: true, greeting: 'Hi!', suggestions: [], instructions: '', widget_origins: [] } });
+  channelsApi.get.mockResolvedValue({ ...chat, config: { channel_id: FORM, enabled: true, greeting: 'Hi!', suggestions: [], instructions: '', widget_origins: [], live: false } });
   show(FORM);
   const nav = await screen.findByRole('navigation', { name: 'Settings sections' });
   await waitFor(() => expect(within(nav).getByRole('link', { name: 'Channels' })).toHaveAttribute('aria-current', 'page'));
@@ -794,7 +796,7 @@ test('the Connection tab opens the conversation its test message started, as the
   await waitFor(() => expect(navigate).toHaveBeenCalledWith('/conversations/66666666-6666-4666-8666-666666666666'));
 });
 
-const aiSlot = (slot: 'triage' | 'draft' | 'intake', change: Record<string, unknown> = {}) => ({ slot, source: 'server', provider_id: null, model: 'claude-haiku-5-5', fallback_model: null, effort: 'low',
+const aiSlot = (slot: 'triage' | 'draft' | 'intake' | 'chat', change: Record<string, unknown> = {}) => ({ slot, source: 'server', provider_id: null, model: 'claude-haiku-5-5', fallback_model: null, effort: 'low',
   enabled: true, default_level: slot === 'triage' ? 'suggest' : 'off', automatic: false, auto_parts: [], active: true, off_reason: null, consented_by: null,
   consented_at: null, updated_by: null, updated_at: null, ...change });
 const aiSettings = (slots = [aiSlot('triage'), aiSlot('draft')]) => ({ server: null, server_off: null, providers: [], slots, events: [], provider_limit: 5, can_store_keys: true,
@@ -955,8 +957,51 @@ test('a paused channel counts what it keeps again while its page is open, and an
 
 // Quiet by default: a field keeps its label and one short line; the how and why wait in a help tip that is
 // part of the field's description.
-const helpChatConfig = { channel_id: FORM, enabled: true, greeting: 'Hi!', suggestions: [], instructions: '', widget_origins: [] };
+const helpChatConfig = { channel_id: FORM, enabled: true, greeting: 'Hi!', suggestions: [], instructions: '', widget_origins: [], live: false };
 const helpChat = () => channel('web_form', { type: 'help_chat', name: 'Help chat' });
+
+test('the Answer live switch saves live and explains email continuation', async () => {
+  channelsApi.get.mockResolvedValueOnce({ ...helpChat(), config: helpChatConfig }).mockResolvedValue({ ...helpChat(), config: { ...helpChatConfig, live: true } });
+  channelsApi.update.mockResolvedValue({ ...helpChat(), config: { ...helpChatConfig, live: true } });
+  show(FORM);
+  const live = await screen.findByRole('switch', { name: 'Answer live on Help chat' });
+  expect(live).not.toBeChecked();
+  expect(live).toHaveAccessibleDescription('Reply in the chat while the visitor is on the page.');
+  fireEvent.click(screen.getByRole('button', { name: 'About Answer live' }));
+  expect(await screen.findByText(/A reply not seen in 2 minutes, or sent after the visitor leaves, goes by email\./)).toBeInTheDocument();
+  fireEvent.click(live);
+  await waitFor(() => expect(channelsApi.update).toHaveBeenCalledWith(FORM, { config: { live: true } }));
+  expect(await screen.findByText('Saved')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
+  // The page reads the channel again: the switch stays on.
+  await waitFor(() => expect(channelsApi.get).toHaveBeenCalledTimes(2));
+  expect(screen.getByRole('switch', { name: 'Answer live on Help chat' })).toBeChecked();
+});
+
+test('with AI answers off, Answer live says the chat opens on Talk to a person', async () => {
+  channelsApi.get.mockResolvedValue({ ...helpChat(), config: { ...helpChatConfig, live: true } });
+  aiApi.settings.mockResolvedValue(aiSettings([aiSlot('chat', { enabled: false, active: false })]));
+  show(FORM);
+  expect(await screen.findByRole('switch', { name: 'Answer live on Help chat' })).toBeChecked();
+  expect(await screen.findByText('AI answers are off: the chat opens on Talk to a person.')).toBeInTheDocument();
+});
+
+test('live without a working email channel says how to fix it', async () => {
+  channelsApi.get.mockResolvedValue({ ...channel('web_form', { type: 'help_chat', name: 'Help chat', status: { state: 'needs_attention', reason_code: 'live_no_email', message: null } }),
+    config: { ...helpChatConfig, live: true } });
+  show(FORM);
+  const notice = (await screen.findByText('Answer live is on, but no email channel can send: a visitor who leaves gets no reply.')).closest('.notice') as HTMLElement;
+  expect(within(notice).getByRole('link', { name: 'Set up email' })).toHaveAttribute('href', '/settings/channels/new/email');
+});
+
+test('an agent sees Answer live but cannot change it, and is told why', async () => {
+  api.me.mockResolvedValue(me('agent'));
+  channelsApi.get.mockResolvedValue({ ...helpChat(), config: helpChatConfig });
+  show(FORM);
+  const live = await screen.findByRole('switch', { name: 'Answer live on Help chat' });
+  expect(live).toBeDisabled();
+  expect(live).toHaveAccessibleDescription(/Only admins can change channels\./);
+});
 
 test('a help chat\'s greeting and instructions keep one short line, and the explanation is in their tip', async () => {
   channelsApi.get.mockResolvedValue({ ...helpChat(), config: helpChatConfig });

@@ -500,6 +500,22 @@ In the details pane (**Show details** on a narrower screen):
 - A change shows the value you picked at once, while it saves. If it cannot be saved, a message under the
   row says so (**Priority not saved. Try again.**) and the row shows the value the conversation still has.
 
+## Live chats
+
+When a help chat [answers live](help-chat.md#answer-live), a visitor who chooses **Talk to a person**
+waits for you in the inbox:
+
+- **A notification** tells of each new waiting chat, once, when notifications are on, and the tab's title
+  counts the waiting chats. Select it to open the conversation.
+- **The list** marks the conversation **Live**, with how long the visitor has waited while nobody answered.
+- **The conversation's header** says whether the visitor is here, typing, has left (and where replies
+  go: by email to their address, or nowhere while they gave none), or ended the chat, and who answered
+  first.
+- **The timeline** shows the chat as short bubbles (the visitor on the left, the team on the right) and
+  switches to email cards from the first reply that went by email, with a line that says so.
+- **Reply** in the reply box as always. While you write, the visitor sees that you are typing. Each reply
+  says where it went: **In chat · not seen yet**, **Seen in chat**, **Sent by email**, or **Not delivered · no email**.
+
 ## Spam
 
 Junk that reached the support address (adverts, phishing) does not belong in the queue. **Spam** sits
@@ -614,6 +630,8 @@ The routes are in `contracts/openapi.yaml`; the MCP tools are in [MCP](mcp.md).
 - Find by code: `?ref=` on `GET /api/v1/conversations`, or `ref` of `colliedesk_inbox_search`, finds a
   conversation by its code, with the same matching as the inbox.
 - Saved views: AI agents use them through the `colliedesk_saved_view_*` tools.
+- Live chats: AI agents wait for visitors with `colliedesk_live_chats` and answer with `colliedesk_reply_send`;
+  the route is `GET /api/v1/live-chats?wait=`.
 - Who else is on a conversation: the `viewing` field of `GET /api/v1/inbox/activity` gives the same list.
   `PUT /api/v1/conversations/{id}/presence` reports presence on one conversation.
 - Change many conversations: `PATCH /api/v1/conversations` with `{"ids": [...], "changes": {...}}` makes

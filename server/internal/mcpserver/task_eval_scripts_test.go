@@ -15,6 +15,9 @@ func step(tool string, args map[string]any) evalStep { return evalStep{tool, arg
 // evalScripts are the calls a careful person would make for each task in testdata/mcp-task-eval.json,
 // with the answer they would give. They prove each task can be passed; the model is not shown them.
 var evalScripts = map[string]evalScript{
+	"answer-waiting-visitor": {steps: []evalStep{
+		step("colliedesk_live_chats", nil),
+		step("colliedesk_reply_send", map[string]any{"conversation_id": "@visitor", "seen_reply_number": "#visitor", "body": "Hi! Your parcel ships today."})}},
 	"triage-refund": {steps: []evalStep{
 		step("colliedesk_conversation_update", map[string]any{"conversation_id": "@refund", "priority": "high", "add_tags": []any{"billing"}})}},
 	"summarize-login": {steps: []evalStep{step("colliedesk_conversation_get", map[string]any{"conversation_id": "@login"})},

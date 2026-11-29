@@ -6,12 +6,13 @@ const capabilities: Record<string, string> = {
   help_center_chat: 'Chat on the help center',
   site_chat: 'Chat on your site',
   handoff: 'Talk to a person',
+  live_chat: 'Answers live',
 };
 
 export const helpChatChannel: ChannelUI = {
   type: 'help_chat',
   label: 'Help chat',
-  description: 'An AI answers from your help articles; Talk to a person opens a conversation here.',
+  description: 'An AI answers from your help articles; Talk to a person chats live or opens a conversation here.',
   connectLabel: 'Add help chat',
   Icon: ChatIcon,
   capabilityLabel: (code) => capabilities[code],

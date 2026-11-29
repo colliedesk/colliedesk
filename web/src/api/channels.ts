@@ -27,6 +27,8 @@ export const channelSchema = z.object({
 export const helpChatConfigSchema = z.object({
   channel_id: z.string().uuid(), enabled: z.boolean(), greeting: z.string(), suggestions: z.array(z.string()), instructions: z.string(),
   widget_origins: z.array(z.string()),
+  // Answer live: a person replies in the chat while the visitor is on the page (an older server sends none).
+  live: z.boolean().catch(false),
 }) satisfies z.ZodType<Generated<'HelpChatChannelConfig'>>;
 export type HelpChatConfig = z.infer<typeof helpChatConfigSchema>;
 export const zaloConfigSchema = z.object({

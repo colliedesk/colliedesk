@@ -19,6 +19,7 @@ export const messages = {
   openContact: (name: string) => `Open ${name}'s page`,
   newConversation: 'New conversation',
   notificationNew: 'New conversation',
+  notificationLiveChat: (name: string) => `${name} is waiting in the live chat`,
   notificationAssigned: 'Assigned to you',
   notificationAssignedByAI: 'Assigned to you by AI',
   notificationNewAssignedByAI: 'New conversation · assigned to you by AI',

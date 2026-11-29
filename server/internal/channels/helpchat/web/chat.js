@@ -4,7 +4,7 @@
    its own help center (connect-src 'self'). docs/internals/ai-chat.md. */
 (function () {
   'use strict';
-  var LIMIT = 1000, COUNT_FROM = 900, POLL_EVERY = 2000, POLL_FOR = 60000;
+  var LIMIT = 1000, LINE_LIMIT = 2000, POLL_EVERY = 2000, POLL_FOR = 60000, GROUP_MS = 60000, TYPED_MS = 6000;
   // The visual viewport shrinks when the on-screen keyboard opens; 100dvh does not on iOS. CSSOM is allowed.
   if (window.visualViewport) {
     var vv = function () { document.documentElement.style.setProperty('--vvh', Math.round(visualViewport.height) + 'px'); };
@@ -20,6 +20,7 @@
     return s;
   }
   function num(n) { try { return n.toLocaleString(LANG); } catch (e) { return n.toLocaleString('en'); } }
+  function clock(at) { var d = at ? new Date(at) : new Date(); try { return d.toLocaleTimeString(LANG, { hour: 'numeric', minute: '2-digit' }); } catch (e) { return d.toLocaleTimeString('en', { hour: 'numeric', minute: '2-digit' }); } }
 
   /* ---------- tiny DOM helpers ---------- */
   var SVGNS = 'http://www.w3.org/2000/svg';
@@ -62,8 +63,9 @@
 
   /* ---------- the server ---------- */
   function Api(c) { this.c = c; }
-  Api.prototype.url = function (path) {
+  Api.prototype.url = function (path, query) {
     var u = new URL(this.c.api + path, location.href);
+    if (query) Object.keys(query).forEach(function (k) { if (query[k] != null) u.searchParams.set(k, query[k]); });
     if (this.c.channel) u.searchParams.set('channel', this.c.channel);
     if (this.c.surface === 'embed') u.searchParams.set('surface', 'widget');
     // The language the reader reads: the chat page's own ?lang, or the help center page around the box.
@@ -72,11 +74,15 @@
     if (lang) u.searchParams.set('lang', lang);
     return u.href;
   };
-  Api.prototype.call = function (method, path, body) {
+  Api.prototype.call = function (method, path, body, query, signal) {
     var init = { method: method, credentials: 'same-origin', headers: {} };
+    if (signal) init.signal = signal;
     if (body !== undefined) { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(body); }
-    return fetch(this.url(path), init);
+    return fetch(this.url(path, query), init);
   };
+  // code is an error answer's code (contracts: Error), '' when it has none.
+  function code(response) { return response.json().then(function (b) { return (b && b.error && b.error.code) || ''; }, function () { return ''; }); }
+  function retryMs(response, fallback) { var n = parseInt(response.headers.get('Retry-After'), 10); return n > 0 ? n * 1000 : fallback; }
 
   // fullPage is the chat page in the language of the page around an article's box (the server keeps
   // only a language the help center shows).
@@ -151,24 +157,39 @@
   function Chat(host, c) {
     this.host = host; this.c = c; this.api = new Api(c); this.compact = c.surface !== 'page';
     this.article = c.article || null; this.busy = false; this.handed = false;
-    this.build();
+    // ai: the AI answers here (false: a person-first chat); live: a person of the team can answer in it.
+    this.ai = c.ai !== false; this.liveOn = !!c.live; this.minutes = c.reply_minutes || null;
+    this.tell = c.tell || function () {};
+    this.reset(); this.build();
   }
+  // reset forgets the live chat (state ls: waiting, live, email, ended; null before Talk to a person).
+  Chat.prototype.reset = function () {
+    if (this.ctl) this.ctl.abort();
+    clearTimeout(this.timer);
+    this.ls = null; this.ids = {}; this.pending = []; this.cursor = null; this.teamAt = null; this.seenAt = null;
+    this.joined = false; this.email = null; this.unread = 0; this.polling = false; this.ctl = null; this.card = null;
+  };
   Chat.prototype.name = function () { return this.c.name; };
+  // person: the chat is with a person (the AI is off, or a person took over).
+  Chat.prototype.person = function () { return !this.ai || !!this.ls; };
   Chat.prototype.build = function () {
     var self = this, c = this.c;
     var root = el('div', { 'class': 'chat' + (this.compact ? ' chat-compact' : '') });
     var top = el('header', { 'class': 'chat-top' });
     function title(tag, text, id, short) {
-      var name = short ? el('span', null, [el('span', { 'class': 't-long', text: text }), el('span', { 'class': 't-short', 'aria-hidden': 'true', text: short })]) : el('span', { text: text });
-      return el(tag, { 'class': 'chat-title', id: id }, [name, el('span', { 'class': 'ai-tag', text: word('aiTag'), title: word('aiTagTitle') })]);
+      self.titleName = short ? el('span', null, [el('span', { 'class': 't-long', text: text }), el('span', { 'class': 't-short', 'aria-hidden': 'true', text: short })]) : el('span', { text: text });
+      self.aiTag = el('span', { 'class': 'ai-tag', text: word('aiTag'), title: word('aiTagTitle') });
+      self.sub = el('span', { 'class': 'chat-sub', hidden: true });
+      self.titleWords = self.titleName.cloneNode(true);
+      return el(tag, { 'class': 'chat-title', id: id }, [self.titleName, self.aiTag, self.sub]);
     }
     if (c.surface === 'page') {
       top.appendChild(el('a', { 'class': 'icon-btn chat-back', href: c.home, 'aria-label': word('backToHelpCenter'), title: word('backToHelpCenter') }, [icon('back')]));
       top.appendChild(el('a', { 'class': 'brand', href: c.home, title: word('backToHelpCenter') }, [c.logo ? el('img', { 'class': 'brand-logo', src: c.logo.url, alt: c.logo.alt, width: c.logo.width || null, height: c.logo.height || null }) : c.siteTitle]));
       top.appendChild(title('h1', word('askName', { name: c.name })));
-      this.personTop = el('button', { type: 'button', 'class': 'btn btn-quiet person', on: { click: function () { self.openHandoff(this); } } }, [icon('person'), el('span', { 'class': 'p-label', text: word('talkToPerson') })]);
-      top.appendChild(el('div', { 'class': 'top-actions' }, [this.personTop,
-        iconBtn('person', word('talkToPerson'), function () { self.openHandoff(this); }, { 'class': 'icon-btn person-icon' }),
+      this.personTop = el('button', { type: 'button', 'class': 'btn btn-quiet person', on: { click: function () { self.talk(); } } }, [icon('person'), el('span', { 'class': 'p-label', text: word('talkToPerson') })]);
+      this.personIcon = iconBtn('person', word('talkToPerson'), function () { self.talk(); }, { 'class': 'icon-btn person-icon' });
+      top.appendChild(el('div', { 'class': 'top-actions' }, [this.personTop, this.personIcon,
         el('button', { type: 'button', 'class': 'btn new', 'aria-label': word('newChat'), on: { click: function () { self.confirmNew(this); } } }, [icon('edit'), el('span', { 'class': 'label', text: word('newChat') })])]));
     } else {
       top.appendChild(title(c.surface === 'embed' ? 'h1' : 'h2', c.surface === 'article' ? word('askAboutArticle') : word('askName', { name: c.name }), 'chat-title', c.surface === 'article' ? word('thisArticle') : null));
@@ -189,74 +210,102 @@
     root.appendChild(this.live);
     this.host.appendChild(root);
     this.root = root;
+    this.header();
     this.buildComposer();
+  };
+  // header: "Ask Acme AI" while the AI answers; "{name} support" and the expected reply time with a person.
+  Chat.prototype.header = function () {
+    var person = this.person(), ls = this.ls;
+    var name = this.titleName; name.textContent = '';
+    if (person) name.textContent = word('teamTitle', { name: this.c.name });
+    else Array.prototype.slice.call(this.titleWords.cloneNode(true).childNodes).forEach(function (n) { name.appendChild(n); });
+    this.aiTag.hidden = person;
+    this.sub.hidden = !person || ls === 'ended';
+    this.sub.textContent = ls === 'email' ? word('nobodyFreeShort') : this.minutes ? word('replyIn', { n: num(this.minutes) }) : word('asSoonAs');
+    if (this.personTop) { this.personTop.hidden = !!ls; this.personIcon.hidden = !!ls; }
   };
   Chat.prototype.renderChip = function () {
     var self = this; this.chipRow.textContent = '';
     if (!this.article) { this.chipRow.hidden = true; return; }
     this.chipRow.hidden = false;
     this.chipRow.appendChild(el('span', { 'class': 'chip' }, [el('b', { text: word('askingAbout') }), el('span', { text: this.article.title, title: this.article.title }),
-      iconBtn('close', word('stopAskingAbout', { title: this.article.title }), function () { self.article = null; self.renderChip(); self.input.focus(); self.say(word('noLongerAbout')); })]));
+      iconBtn('close', word('stopAskingAbout', { title: this.article.title }), function () { self.article = null; self.renderChip(); self.focus(); self.say(word('noLongerAbout')); })]));
   };
-  Chat.prototype.placeholder = function () { return this.compact ? word('askQuestion') : word('askQuestionAbout', { name: this.c.name }); };
+  Chat.prototype.placeholder = function () { return this.person() ? word('writeMessage') : this.compact ? word('askQuestion') : word('askQuestionAbout', { name: this.c.name }); };
+  Chat.prototype.limit = function () { return this.person() ? LINE_LIMIT : LIMIT; };
   Chat.prototype.buildComposer = function () {
-    var self = this; this.foot.textContent = '';
+    var self = this, person = this.person(), ls = this.ls; this.foot.textContent = '';
     var inner = el('div', { 'class': 'composer-in' });
+    if (ls === 'ended') {
+      // The chat ended: only a new one can start here (the thread stays above).
+      this.input = null;
+      this.startBtn = el('button', { type: 'button', 'class': 'btn btn-primary', on: { click: function () { self.startOver(); } } }, [icon('edit'), word('startNew')]);
+      inner.classList.add('composer-end'); inner.appendChild(this.startBtn); this.foot.appendChild(inner);
+      return;
+    }
     this.waitLine = el('p', { 'class': 'wait-line', hidden: true, role: 'status' });
     inner.appendChild(this.waitLine);
     var id = 'q-' + this.c.surface;
     this.input = el('textarea', { id: id, rows: '1', placeholder: this.placeholder(), 'aria-describedby': id + '-note ' + id + '-count', autocomplete: 'off', enterkeyhint: 'send' });
-    this.sendBtn = el('button', { type: 'submit', 'class': 'send', 'aria-label': word('sendQuestion'), disabled: true }, [icon('send')]);
+    this.sendBtn = el('button', { type: 'submit', 'class': 'send', 'aria-label': person ? word('sendMessage') : word('sendQuestion'), disabled: true }, [icon('send')]);
     this.form = el('form', { 'class': 'composer', on: { submit: function (e) { e.preventDefault(); self.submit(); } } },
-      [el('label', { 'for': id, 'class': 'visually-hidden', text: word('yourQuestion') }), this.input, this.sendBtn]);
+      [el('label', { 'for': id, 'class': 'visually-hidden', text: person ? word('yourMessage') : word('yourQuestion') }), this.input, this.sendBtn]);
     inner.appendChild(this.form);
     this.count = el('span', { 'class': 'count', id: id + '-count', hidden: true });
-    var text = this.compact ? word('noteShort') : word('noteLong', { name: this.c.name });
-    inner.appendChild(el('div', { 'class': 'composer-meta' }, [el('p', { id: id + '-note', text: text }),
-      el('button', { type: 'button', 'class': 'link person', text: this.personLabel(), on: { click: function () { self.openHandoff(this); } } }), this.count]));
+    var text = person ? word('liveNote', { name: this.c.name }) : this.compact ? word('noteShort') : word('noteLong', { name: this.c.name });
+    // With a person: End chat once there is one to end; with the AI: Talk to a person.
+    var action = ls ? el('button', { type: 'button', 'class': 'link end', text: word('endChat'), on: { click: function () { self.confirmEnd(this); } } })
+      : person ? null : el('button', { type: 'button', 'class': 'link person', text: this.personLabel(), on: { click: function () { self.talk(); } } });
+    inner.appendChild(el('div', { 'class': 'composer-meta' }, [el('p', { id: id + '-note', text: text }), action, this.count]));
     this.foot.appendChild(inner);
-    this.input.addEventListener('input', function () { self.onInput(); });
+    this.input.addEventListener('input', function () { self.onInput(); self.typing(); });
     this.input.addEventListener('keydown', function (e) {
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); self.submit(); }
     });
     // Warm the AI's cache of the articles as the end user starts: the first answer comes sooner.
-    this.input.addEventListener('focus', function () { if (!self.warmed) { self.warmed = true; self.api.call('POST', '/prewarm').catch(function () {}); } }, { once: true });
+    if (!person) this.input.addEventListener('focus', function () { if (!self.warmed) { self.warmed = true; self.api.call('POST', '/prewarm').catch(function () {}); } }, { once: true });
     if (this.locked) { this.input.disabled = true; this.input.placeholder = this.lockText; }
   };
   Chat.prototype.onInput = function () {
-    var n = this.input.value.length, over = n > LIMIT;
-    this.count.hidden = n < COUNT_FROM;
-    this.count.textContent = num(n) + ' / ' + num(LIMIT);
+    if (!this.input) return;
+    var limit = this.limit(), n = this.input.value.length, over = n > limit;
+    this.count.hidden = n < limit * 0.9;
+    this.count.textContent = num(n) + ' / ' + num(limit);
     this.count.classList.toggle('over', over);
     this.form.classList.toggle('too-long', over);
     this.input.setAttribute('aria-invalid', over ? 'true' : 'false');
     if (!this.waiting) {
       this.waitLine.hidden = !over;
-      if (over) { this.waitLine.textContent = ''; this.waitLine.appendChild(icon('alert')); this.waitLine.appendChild(document.createTextNode(word('shorten', { limit: num(LIMIT) }))); }
+      if (over) { this.waitLine.textContent = ''; this.waitLine.appendChild(icon('alert')); this.waitLine.appendChild(document.createTextNode(word('shorten', { limit: num(limit) }))); }
     }
     this.sendBtn.disabled = !this.input.value.trim() || over || this.busy || !!this.waiting || !!this.locked;
   };
-  Chat.prototype.lock = function (text) { this.locked = true; this.lockText = text; this.input.disabled = true; this.input.placeholder = text; this.onInput(); };
-  Chat.prototype.unlock = function () { this.locked = false; this.input.disabled = false; this.input.placeholder = this.placeholder(); this.onInput(); };
+  Chat.prototype.lock = function (text) { this.locked = true; this.lockText = text; if (!this.input) return; this.input.disabled = true; this.input.placeholder = text; this.onInput(); };
+  Chat.prototype.unlock = function () { this.locked = false; if (!this.input) return; this.input.disabled = false; this.input.placeholder = this.placeholder(); this.onInput(); };
+  Chat.prototype.focus = function () { var n = this.input || this.startBtn; if (n) n.focus(); };
   Chat.prototype.say = function (t) { var l = this.live; setTimeout(function () { l.appendChild(el('p', { text: t })); }, 30); };
   Chat.prototype.hush = function () { this.live.textContent = ''; };
   Chat.prototype.bottom = function () { this.scroll.scrollTop = this.scroll.scrollHeight; };
   Chat.prototype.clear = function () { this.thread.textContent = ''; };
 
   Chat.prototype.welcome = function () {
-    var self = this, list = el('ul', { 'class': 'suggest', 'aria-label': word('suggested') });
-    (this.c.suggestions || []).forEach(function (s) { list.appendChild(el('li', null, [el('button', { type: 'button', text: s, on: { click: function () { self.ask(s); } } })])); });
+    // The visitor may have asked for a person before the chat finished loading: no welcome under it.
+    if (this.thread.querySelector('.group, .turn')) return;
+    var self = this, ai = this.ai, list = el('ul', { 'class': 'suggest', 'aria-label': word('suggested') });
+    if (ai) (this.c.suggestions || []).forEach(function (s) { list.appendChild(el('li', null, [el('button', { type: 'button', text: s, on: { click: function () { self.ask(s); } } })])); });
+    // The AI off: a person answers, so nothing here speaks of the AI.
     this.thread.appendChild(el('section', { 'class': 'welcome', 'aria-labelledby': 'w-' + this.c.surface }, [
-      el('h2', { id: 'w-' + this.c.surface, text: this.compact ? word('askName', { name: this.c.name }) : word('howCanWeHelp') }),
-      el('p', { 'class': 'who' }, [el('span', { 'class': 'ai-tag', text: word('aiTag') }), word('assistant', { name: this.c.name })]),
-      this.c.greeting ? el('p', { 'class': 'greet', text: this.c.greeting }) : null, (this.c.suggestions || []).length ? list : null]));
+      el('h2', { id: 'w-' + this.c.surface, text: this.compact && ai ? word('askName', { name: this.c.name }) : word('howCanWeHelp') }),
+      ai ? el('p', { 'class': 'who' }, [el('span', { 'class': 'ai-tag', text: word('aiTag') }), word('assistant', { name: this.c.name })]) : null,
+      this.c.greeting ? el('p', { 'class': 'greet', text: this.c.greeting }) : null, list.firstChild ? list : null]));
   };
 
   /* ---------- a turn ---------- */
-  Chat.prototype.turnEl = function (q) {
+  Chat.prototype.turnEl = function (q, at) {
     var t = el('article', { 'class': 'turn', 'aria-label': word('questionAndAnswer') });
     t.appendChild(el('p', { 'class': 'q' }, [el('span', { 'class': 'visually-hidden', text: word('youAsked') + ' ' }), q]));
     var a = el('div', { 'class': 'a' }), body = el('div', { 'class': 'a-body' });
+    a.appendChild(el('p', { 'class': 'a-meta' }, [el('span', { 'class': 'ai-tag', text: word('aiTag'), title: word('aiTagTitle') }), ' · ' + clock(at)]));
     a.appendChild(body); t.appendChild(a); this.thread.appendChild(t);
     return { t: t, a: a, body: body, q: q, w: new Writer(body), id: null };
   };
@@ -281,45 +330,64 @@
       list.appendChild(el('li', null, [el('a', { 'class': 'tab', href: s.url, title: s.title, target: self.c.surface === 'embed' ? '_blank' : null }, [
         el('span', { 'class': 'cite', 'aria-hidden': 'true', text: String(i + 1) }), el('span', { 'class': 'tab-folder', text: s.folder }), el('span', { 'class': 'tab-title', text: s.title })])]));
     });
-    turn.a.appendChild(el('div', { 'class': 'sources' }, [el('h3', { 'class': 'sources-label', text: sources.length === 1 ? word('source') : word('sources') }), list]));
+    turn.a.appendChild(el('div', { 'class': 'sources' }, [el('h3', { 'class': 'sources-label', text: word('learnMore') }), list]));
   };
-  Chat.prototype.tools = function (turn, feedback) {
-    var self = this, done = el('span', { 'class': 'done', role: 'status' });
-    var up = iconBtn('up', word('helpful'), null, { 'aria-pressed': String(feedback === 'helpful') });
-    var down = iconBtn('down', word('notHelpful'), null, { 'aria-pressed': String(feedback === 'not_helpful') });
-    function rate(btn, other, rating) {
+  // older: only the last answer asks "Did this answer your question?" and offers a person; the ones
+  // before keep Copy and the thanks they got.
+  Chat.prototype.older = function () {
+    Array.prototype.forEach.call(this.thread.querySelectorAll('.check .ask, .a > .person-cta'), function (n) { n.remove(); });
+  };
+  // check ends an answer: Did this answer your question? Yes / No (Yes thanks, No hands it to a person), Copy.
+  Chat.prototype.check = function (turn, feedback, person) {
+    var self = this, done = el('span', { 'class': 'done', role: 'status' }), row = el('div', { 'class': 'check' });
+    function thanks() {
+      Array.prototype.forEach.call(row.querySelectorAll('.ask'), function (n) { n.remove(); });
+      var line = el('p', { 'class': 'check-done', tabindex: '-1', role: 'status' }, [icon('check'), word('thanks')]);
+      row.parentNode.insertBefore(line, row); return line;
+    }
+    function rate(rating) {
       return function () {
-        var on = btn.getAttribute('aria-pressed') !== 'true';
-        btn.setAttribute('aria-pressed', String(on)); if (on) other.setAttribute('aria-pressed', 'false');
-        done.textContent = on ? word('thanks') : '';
-        self.api.call(on ? 'PUT' : 'DELETE', '/turns/' + encodeURIComponent(turn.id) + '/feedback', on ? { rating: rating } : undefined).catch(function () {});
+        self.api.call('PUT', '/turns/' + encodeURIComponent(turn.id) + '/feedback', { rating: rating }).catch(function () {});
+        var line = thanks();
+        if (rating === 'helpful') line.focus(); else self.talk(true);
       };
     }
-    up.addEventListener('click', rate(up, down, 'helpful')); down.addEventListener('click', rate(down, up, 'not_helpful'));
     var copy = iconBtn('copy', word('copyAnswer'), function () { try { navigator.clipboard.writeText(turn.w.plain()); } catch (e) {} done.textContent = word('copied'); setTimeout(function () { done.textContent = ''; }, 2000); });
-    turn.a.appendChild(el('div', { 'class': 'a-tools' }, turn.id ? [up, down, copy, done] : [copy, done]));
+    turn.a.appendChild(row);
+    if (turn.id && !feedback && !this.ls) {
+      var id = 'c-' + turn.id;
+      row.setAttribute('role', 'group'); row.setAttribute('aria-labelledby', id);
+      row.appendChild(el('p', { 'class': 'ask', id: id, text: word('didThisAnswer') }));
+      row.appendChild(el('button', { type: 'button', 'class': 'btn ask', text: word('yes'), on: { click: rate('helpful') } }));
+      row.appendChild(el('button', { type: 'button', 'class': 'btn ask', text: word('no'), on: { click: rate('not_helpful') } }));
+    } else if (feedback) thanks();
+    row.appendChild(copy); row.appendChild(done);
+    if (person && !this.ls) turn.a.appendChild(this.personBtn('person-cta'));
   };
   Chat.prototype.personLabel = function () { return this.handed ? word('messageAgain') : word('talkToPerson'); };
-  Chat.prototype.personBtn = function () { var self = this; return el('button', { type: 'button', 'class': 'btn', on: { click: function () { self.openHandoff(this); } } }, [icon('person'), this.personLabel()]); };
+  Chat.prototype.personBtn = function (kind) { var self = this; return el('button', { type: 'button', 'class': 'btn' + (kind ? ' ' + kind : ''), on: { click: function () { self.talk(); } } }, [icon('person'), this.personLabel()]); };
   // The end of an answer, streamed or read back.
   Chat.prototype.outcome = function (turn, status, sources, redacted, feedback) {
     var self = this;
+    this.older();
     if (status === 'over_limit') {
       var list = el('ul', { 'class': 'index' });
       sources = sources.filter(function (s) { return s.url; });
       sources.forEach(function (s) { list.appendChild(el('li', null, [el('a', { href: s.url, target: self.c.surface === 'embed' ? '_blank' : null }, [s.title, el('small', { text: s.folder })])])); });
       var paused = note('', 'pause', word('paused'), sources.length ? word('pausedMatches') : word('stillRead'), null);
       if (sources.length) paused.appendChild(list);
-      paused.appendChild(el('div', { 'class': 'note-actions' }, [self.personBtn()]));
+      paused.appendChild(el('div', { 'class': 'note-actions' }, [self.personBtn('person-cta btn-primary')]));
       turn.a.appendChild(paused);
       return;
     }
     this.finishSources(turn, sources);
-    if (status === 'no_source' || redacted) {
-      turn.a.appendChild(note('note-inline', 'search', status === 'no_source' ? word('notInArticles') : word('contactsMissing'),
-        redacted ? word('teamContacts') : '', [self.personBtn()]));
+    // No article covers it: a person is the answer's main action, with no Yes / No to ask.
+    if (status === 'no_source') {
+      turn.a.appendChild(note('note-inline', 'search', word('notInArticles'), redacted ? word('teamContacts') : '', this.ls ? null : [self.personBtn('person-cta btn-primary')]));
+      return;
     }
-    this.tools(turn, feedback);
+    if (redacted) turn.a.appendChild(note('note-inline', 'search', word('contactsMissing'), word('teamContacts'), null));
+    this.check(turn, feedback, true);
   };
   Chat.prototype.failed = function (turn) {
     var self = this;
@@ -352,7 +420,8 @@
     this.api.call('POST', '/turns', body).then(function (response) {
       if (response.status === 404) { turn.t.remove(); self.busy = false; return self.unavailable(); }
       if (response.status === 429) { back(note('', 'clock', word('tooMany'), word('notSent'), null, 'status')); return self.wait(response.headers.get('Retry-After')); }
-      if (response.status === 409) { turn.t.remove(); self.busy = false; return self.chatFull(); }
+      // 409: the chat is full, or a person of the team answers it live now (the line goes to them).
+      if (response.status === 409) return code(response).then(function (why) { turn.t.remove(); self.busy = false; if (why !== 'live_chat') return self.chatFull(); self.resumeLive().then(function () { if (self.ls) self.send(q); }); });
       if (!response.ok || !response.body) return back(note('note-problem', 'alert', word('couldNotSend'), word('checkConnection'), null, 'alert'));
       var reader = response.body.getReader(), decoder = new TextDecoder(), buffer = '';
       function handle(event) {
@@ -407,14 +476,18 @@
   };
   Chat.prototype.drawStored = function (turn, stored) {
     turn.id = stored.id;
+    turn.a.querySelector('.a-meta').lastChild.textContent = ' · ' + clock(stored.created_at);
     if (stored.status === 'failed') { if (stored.answer) turn.w.add(stored.answer, false); return this.failed(turn); }
     if (stored.answer) turn.w.add(stored.answer, false);
     this.outcome(turn, stored.status, stored.sources || [], stored.redacted, stored.feedback);
   };
   Chat.prototype.submit = function () {
     var q = this.input.value.trim();
-    if (!q || q.length > LIMIT || this.busy || this.waiting || this.locked) return;
-    this.ask(q);
+    if (!q || q.length > this.limit() || this.busy || this.waiting || this.locked || this.busyTalk) return;
+    if (!this.person()) return this.ask(q);
+    this.input.value = ''; this.onInput();
+    // With the AI off, the first line is the hand-off itself; the next ones go to the person.
+    if (this.ls) this.send(q); else this.handOff({ note: q }, this.mine(q, true));
   };
 
   /* ---------- states ---------- */
@@ -452,7 +525,7 @@
       el('h2', { id: 'resume-' + this.c.surface, text: word('continueTitle') }),
       el('p', { text: word('resume', { questions: n === 1 ? word('questionsOne') : word('questionsN', { n: n }), active: days === 1 ? word('activeOne') : word('activeN', { n: days }) }) }), ghost,
       el('div', { 'class': 'resume-actions' }, [
-        el('button', { type: 'button', 'class': 'btn btn-primary', text: word('continue'), on: { click: function () { self.clear(); self.unlock(); self.history(session.turns); self.bottom(); self.input.focus(); self.say(word('previousOpened')); } } }),
+        el('button', { type: 'button', 'class': 'btn btn-primary', text: word('continue'), on: { click: function () { self.clear(); self.unlock(); self.history(session.turns); self.bottom(); self.focus(); self.say(word('previousOpened')); } } }),
         el('button', { type: 'button', 'class': 'btn', text: word('newChat'), on: { click: function () { self.startOver(); } } })])]));
     this.lock(word('chooseFirst'));
   };
@@ -466,24 +539,48 @@
         if (session.idle_hours >= 24) return self.resume(session);
         self.history(session.turns); requestAnimationFrame(function () { self.bottom(); });
       });
-    }).catch(function () { self.welcome(); });
+    }).catch(function () { self.welcome(); }).then(function () { return self.resumeLive(); });
+  };
+  // resumeLive picks up this browser's live chat (a reload, the next page of the site): its lines, then on.
+  Chat.prototype.resumeLive = function () {
+    var self = this;
+    if (!this.liveOn || this.ls || this.locked) return Promise.resolve();
+    return this.api.call('GET', '/live').then(function (response) {
+      if (response.status !== 200) return self.tell({ colliedesk: 'live', on: false });
+      return response.json().then(function (d) {
+        if (d.state === 'ended') return self.tell({ colliedesk: 'live', on: false });
+        var welcome = self.thread.querySelector('.welcome'); if (welcome) welcome.remove();
+        self.handed = true; self.ls = d.state; self.apply(d, true); self.startLive(d.state); self.teamAt && self.seeable() && self.looked();
+        // A visitor back without an email can still give one, so a reply after they leave reaches them.
+        if (!self.email && !self.card) { self.botLine(word('leaveEmail')); self.emailCard(false); }
+        self.bottom();
+      });
+    }).catch(function () {});
   };
   Chat.prototype.startOver = function () {
     var self = this;
+    var live = !!this.ls;
+    this.reset();
     this.api.call('POST', '/session/end').catch(function () {}).then(function () {
       self.clear(); self.handed = false; self.waiting = false; self.busy = false; self.locked = false;
-      self.buildComposer(); self.welcome(); self.input.focus(); self.say(word('newStarted'));
+      self.header(); self.buildComposer(); self.welcome(); self.focus(); self.say(word('newStarted'));
+      if (live) self.tell({ colliedesk: 'live', on: false });
     });
   };
-  Chat.prototype.confirmNew = function (opener) {
+  // confirm asks once before a step that clears or ends the chat.
+  Chat.prototype.confirm = function (opener, title, text, ok, then) {
     var self = this;
     var d = el('dialog', { 'class': 'confirm', 'aria-labelledby': 'cn-t', 'aria-describedby': 'cn-d' }, [
-      el('h2', { id: 'cn-t', text: word('startNewTitle') }), el('p', { id: 'cn-d', text: word('clearedHere') }),
+      el('h2', { id: 'cn-t', text: title }), el('p', { id: 'cn-d', text: text }),
       el('div', { 'class': 'handoff-actions' }, [el('button', { type: 'button', 'class': 'btn', text: word('cancel'), on: { click: function () { d.close(); } } }),
-        el('button', { type: 'button', 'class': 'btn btn-primary', text: word('startNew'), on: { click: function () { d.close(); self.startOver(); } } })])]);
+        el('button', { type: 'button', 'class': 'btn btn-primary', text: ok, on: { click: function () { d.close(); then(); } } })])]);
     d.addEventListener('close', function () { d.remove(); if (document.contains(opener) && !self.root.contains(document.activeElement)) opener.focus(); });
     this.root.appendChild(d); d.showModal();
     d.querySelector('.btn').focus();
+  };
+  Chat.prototype.confirmNew = function (opener) {
+    var self = this;
+    this.confirm(opener, word('startNewTitle'), word('clearedHere'), word('startNew'), function () { self.startOver(); });
   };
   // openFull moves the chat from a site's frame to the help center's own chat page, in a new tab.
   Chat.prototype.openFull = function () {
@@ -499,50 +596,141 @@
       });
   };
 
-  /* ---------- Talk to a person ---------- */
-  Chat.prototype.openHandoff = function (opener) {
+  /* ---------- Talk to a person, in the thread ---------- */
+  // talk: the visitor asks for a person (fromNo: after No on an answer, which already said so).
+  Chat.prototype.talk = function (fromNo) {
+    if (this.ls) return this.focus();
+    // The card is already in the thread: its first field, not a second card.
+    if (this.card) return this.card.querySelector('input').focus();
+    if (this.busyTalk) return;
+    if (fromNo !== true) this.mine(this.personLabel());
+    if (!this.liveOn) return this.replyCard();
+    this.handOff({});
+  };
+  // mine draws one of the visitor's own lines; with sending, it says so under it until the server has it.
+  Chat.prototype.mine = function (text, sending) {
+    var welcome = this.thread.querySelector('.welcome'); if (welcome) welcome.remove();
+    var g = this.group('me'), q = el('p', { 'class': 'q', text: text });
+    g.appendChild(q);
+    if (this.typer) this.thread.appendChild(this.typer);
+    this.bottom();
+    if (!sending) return { g: g, q: q };
+    var line = { g: g, q: q, text: text, id: null, meta: el('p', { 'class': 'q-meta', text: word('sending') }) };
+    g.appendChild(line.meta); this.pending.push(line);
+    return line;
+  };
+  Chat.prototype.botLine = function (text, kids) { var p = el('p', { 'class': 'bot' }, [text].concat(kids || [])); this.thread.appendChild(p); this.bottom(); return p; };
+  // handOff sends the chat to the team without an email (a live channel): who is around decides what follows.
+  Chat.prototype.handOff = function (body, line) {
+    var self = this;
+    if (this.article) body.article_number = this.article.number;
+    this.busyTalk = true;
+    return this.api.call('POST', '/handoff', body).then(function (response) {
+      self.busyTalk = false;
+      if (response.status === 422) { if (line) self.unsend(line); return self.replyCard(body.note); }
+      if (response.status === 201) return response.json().then(function (sent) {
+        self.handed = true; if (line) self.sent(line);
+        if (!sent.live) return self.replyCard(body.note);
+        self.startLive(sent.live);
+        if (sent.live === 'waiting') { self.botLine(word('connecting', { name: self.c.name })); self.emailCard(false); self.say(word('connecting', { name: self.c.name })); }
+        else { self.nobodyFree(); self.say(word('nobodyFree')); }
+      });
+      throw new Error('not sent');
+    }).catch(function () {
+      self.busyTalk = false;
+      if (line) return self.notSent(line, function () { self.unsend(line); self.handOff(body, self.mine(line.text, true)); });
+      self.thread.appendChild(note('note-problem', 'alert', word('couldNotSend'), word('checkConnection'), [self.personBtn()], 'alert')); self.bottom();
+    });
+  };
+  Chat.prototype.nobodyFree = function () {
+    this.botLine(word('nobodyFree')); this.emailCard(true);
+    var meanwhile = this.botLine(word('meanwhile') + ' ', [el('a', { 'class': 'link', href: this.c.search || this.c.home, target: this.c.surface === 'embed' ? '_blank' : null, text: word('searchArticles') })]);
+    meanwhile.classList.add('meanwhile');
+  };
+  // replyCard is the hand-off of a channel that does not answer live: an email to reply to, in the thread.
+  Chat.prototype.replyCard = function (noteText) {
     var self = this, id = 'h-' + this.c.surface;
-    this.handoffOpener = opener;
+    if (this.card) this.card.remove();
     var email = el('input', { id: id + '-email', type: 'email', autocomplete: 'email', inputmode: 'email', required: true, maxlength: '254', 'aria-describedby': id + '-email-err' });
     var name = el('input', { id: id + '-name', type: 'text', autocomplete: 'name', maxlength: '120' });
     // A second hand-off of this page keeps what was typed the first time (in memory only).
     email.value = this.sentEmail || ''; name.value = this.sentName || '';
     var text = el('textarea', { id: id + '-note', rows: '3', maxlength: '2000', 'aria-describedby': id + '-note-hint' });
-    var err = el('p', { 'class': 'field-error', id: id + '-email-err', hidden: true });
-    var formErr = el('div', { 'class': 'form-error', role: 'alert', hidden: true });
-    var hint = el('p', { 'class': 'field-hint', id: id + '-note-hint', text: '0 / ' + num(2000) });
+    if (noteText) text.value = noteText;
+    var hint = el('p', { 'class': 'field-hint', id: id + '-note-hint', text: num(text.value.length) + ' / ' + num(2000) });
     text.addEventListener('input', function () { hint.textContent = num(text.value.length) + ' / ' + num(2000); });
-    var sendBtn = el('button', { type: 'submit', 'class': 'btn btn-primary', text: word('sendTo', { name: this.c.name }) });
+    var f = this.form4([el('div', { 'class': 'field' }, [el('label', { 'for': email.id, text: word('email') }), email]),
+      el('div', { 'class': 'field' }, [el('label', { 'for': name.id }, [word('name') + ' ', el('span', { text: word('optional') })]), name]),
+      el('div', { 'class': 'field' }, [el('label', { 'for': text.id }, [word('anythingToAdd') + ' ', el('span', { text: word('optional') })]), text, hint])],
+    word('replyWhere'), email, word('sendTo', { name: this.c.name }), true, function (address) {
+      return self.api.call('POST', '/handoff', { email: address, name: name.value.trim() || undefined, note: text.value.trim() || undefined, article_number: self.article ? self.article.number : undefined }).then(function (response) {
+        if (response.status !== 201) return response;
+        return response.json().then(function (sent) {
+          self.sentEmail = address; self.sentName = name.value.trim(); self.card.remove(); self.card = null; self.handedOff(sent);
+          if (sent.live) { self.email = address; self.startLive(sent.live); }
+        });
+      });
+    });
+    f.actions.className = 'handoff-actions';
+    f.form.appendChild(f.actions);
+  };
+  // emailCard asks where to reply if the visitor leaves: one field, optional while someone may answer here.
+  Chat.prototype.emailCard = function (required, value) {
+    var self = this, id = 'e-' + this.c.surface;
+    if (this.card) this.card.remove();
+    var email = el('input', { id: id, type: 'email', autocomplete: 'email', inputmode: 'email', required: required, maxlength: '254', placeholder: 'name@example.com', 'aria-describedby': id + '-hint ' + id + '-err' });
+    email.value = value || '';
+    var f = this.form4([el('div', { 'class': 'field' }, [el('label', { 'for': id }, required ? [word('email')] : [word('email') + ' ', el('span', { text: word('optional') })])])],
+      word('reachYou'), email, word('send'), required, function (address) {
+        return self.api.call('POST', '/live/email', { email: address }).then(function (response) {
+          // email_set: the contact has an address already, which only the team changes; the card says so and keeps it.
+          if (response.status === 409) return response.json().then(function (b) { var e = (b && b.error) || {}; if (e.code === 'email_set') return { problem: e.message }; self.end(); }, function () { self.end(); });
+          if (response.status !== 200) return response;
+          return response.json().then(function (saved) { self.email = saved.email || address; self.willEmail(); self.focus(); });
+        });
+      });
+    var field = f.form.querySelector('.field');
+    f.actions.className = 'row'; f.actions.insertBefore(email, f.actions.firstChild);
+    field.appendChild(f.actions); field.appendChild(el('p', { 'class': 'field-hint', id: id + '-hint', text: word('onlyToReply') })); field.appendChild(f.err);
+  };
+  // willEmail folds the card into one line that says where the reply goes, with Change.
+  Chat.prototype.willEmail = function () {
+    var self = this, line = el('p', { 'class': 'bot' }, [word('willEmail', { email: this.email }) + ' ',
+      el('button', { type: 'button', 'class': 'link', text: word('change'), on: { click: function () { line.remove(); self.emailCard(self.ls === 'email', self.email); self.card.querySelector('input').focus(); } } })]);
+    if (this.card) { this.card.replaceWith(line); this.card = null; } else this.thread.appendChild(line);
+    this.bottom();
+  };
+  // form4 is a card in the thread: a title, fields, an email checked before it is sent, one button.
+  Chat.prototype.form4 = function (fields, title, email, label, required, send) {
+    var self = this, tid = email.id + '-t';
+    var err = el('p', { 'class': 'field-error', id: email.id + '-err', hidden: true });
+    var formErr = el('div', { 'class': 'form-error', role: 'alert', hidden: true });
+    var btn = el('button', { type: 'submit', 'class': 'btn btn-primary', text: label });
     function fieldError(message) { err.hidden = false; err.textContent = ''; err.appendChild(icon('alert')); err.appendChild(document.createTextNode(message)); email.setAttribute('aria-invalid', 'true'); email.focus(); }
     function formError(message) { formErr.hidden = false; formErr.textContent = ''; formErr.appendChild(icon('alert')); formErr.appendChild(document.createTextNode(message)); }
-    var form = el('form', { 'class': 'handoff', novalidate: true, 'aria-labelledby': id + '-t', on: { submit: function (e) {
+    var form = el('form', { 'class': 'handoff handoff-inline', novalidate: true, 'aria-labelledby': tid, on: { submit: function (e) {
       e.preventDefault();
       var address = email.value.trim();
+      if (!address && !required) return;
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) return fieldError(word('emailInvalid'));
       err.hidden = true; email.setAttribute('aria-invalid', 'false'); formErr.hidden = true;
-      sendBtn.disabled = true; sendBtn.textContent = word('sending');
-      self.api.call('POST', '/handoff', { email: address, name: name.value.trim() || undefined, note: text.value.trim() || undefined, article_number: self.article ? self.article.number : undefined }).then(function (response) {
-        if (response.status === 201) return response.json().then(function (sent) { self.sentEmail = address; self.sentName = name.value.trim(); self.closeHandoff(false); self.handedOff(sent); });
-        sendBtn.disabled = false; sendBtn.textContent = word('sendTo', { name: self.c.name });
+      btn.disabled = true; btn.textContent = word('sending');
+      send(address).then(function (response) {
+        btn.disabled = false; btn.textContent = label;
+        if (!response) return;
+        if (response.problem) return formError(response.problem);
         if (response.status === 422) return fieldError(word('emailInvalid'));
         if (response.status === 429) return formError(word('tooManyRequests'));
         formError(word('couldNotSendLater'));
-      }, function () { sendBtn.disabled = false; sendBtn.textContent = word('sendTo', { name: self.c.name }); formError(word('couldNotSendConnection')); });
-    } } }, [
-      el('h2', { id: id + '-t', text: this.personLabel() }),
-      el('p', { text: word('handoffIntro', { name: this.c.name }) }),
-      formErr,
-      el('div', { 'class': 'field' }, [el('label', { 'for': email.id, text: word('email') }), email, err]),
-      el('div', { 'class': 'field' }, [el('label', { 'for': name.id }, [word('name') + ' ', el('span', { text: word('optional') })]), name]),
-      el('div', { 'class': 'field' }, [el('label', { 'for': text.id }, [word('anythingToAdd') + ' ', el('span', { text: word('optional') })]), text, hint]),
-      el('div', { 'class': 'handoff-actions' }, [el('button', { type: 'button', 'class': 'btn btn-quiet', text: word('cancel'), on: { click: function () { self.closeHandoff(true); } } }), sendBtn])]);
-    form.addEventListener('keydown', function (e) { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); self.closeHandoff(true); } });
-    this.foot.textContent = ''; this.foot.appendChild(form); this.handoffOpen = true;
-    email.focus();
+      }, function () { btn.disabled = false; btn.textContent = label; formError(word('couldNotSendConnection')); });
+    } } }, [el('h2', { id: tid, text: title }), formErr].concat(fields));
+    if (fields.length > 1) fields[0].appendChild(err);
+    this.card = form; this.thread.appendChild(form); this.bottom();
+    // A card the visitor must fill takes the focus; an optional one leaves it in the composer.
+    if (required) setTimeout(function () { email.focus(); });
+    return { form: form, actions: el('div', null, [btn]), err: err };
   };
-  Chat.prototype.closeHandoff = function () {
-    this.handoffOpen = false; this.buildComposer(); this.onInput(); this.input.focus();
-  };
+  // handedOff: the email hand-off went, with a reference to quote.
   Chat.prototype.handedOff = function (sent) {
     this.handed = true; this.buildComposer(); this.onInput();
     var label = this.root.querySelector('.top-actions .p-label'); if (label) label.textContent = this.personLabel();
@@ -550,7 +738,183 @@
     var ref = word('reference').split('{ref}');
     this.thread.appendChild(el('div', { 'class': 'note note-ok', role: 'status' }, [icon('check'), el('p', null, [el('strong', { text: message }), ' ',
       el('span', { 'class': 'more' }, [ref[0], el('span', { 'class': 'ref', text: '#' + sent.reference }), ref[1] || ''])])]));
-    this.bottom();
+    this.bottom(); this.focus();
+  };
+
+  /* ---------- the live chat: a person answers here ---------- */
+  Chat.prototype.startLive = function (state) {
+    var first = !this.polling;
+    this.ls = state; this.older();
+    Array.prototype.forEach.call(this.thread.querySelectorAll('.check .ask, .person-cta'), function (n) { n.remove(); });
+    this.header(); this.buildComposer(); this.onInput();
+    if (first) { this.tell({ colliedesk: 'live', on: true }); this.poll(); }
+  };
+  // seeable: the visitor can see this chat now (its tab shows, and the panel or box around it is open).
+  Chat.prototype.seeable = function () {
+    if (document.visibilityState === 'hidden') return false;
+    var s = this.c.surface;
+    return s === 'page' || (s === 'article' ? this.host.classList.contains('open') : !!this.shown);
+  };
+  // poll holds one GET /chat/live at a time: what the team wrote, their typing and the state come back.
+  Chat.prototype.poll = function () {
+    var self = this;
+    if (this.polling) return;
+    this.polling = true;
+    var backoff = 0;
+    function again(ms) { self.timer = setTimeout(step, Math.max(250, ms)); }
+    function step() {
+      if (!self.ls || self.ls === 'ended') { self.polling = false; return; }
+      var ctl = self.ctl = new AbortController();
+      self.api.call('GET', '/live', undefined, self.query(true), ctl.signal).then(function (response) {
+        if (ctl !== self.ctl) return;
+        if (response.status === 200) return response.json().then(function (d) { backoff = 0; self.apply(d); again(d.retry_ms); });
+        if (response.status === 204 || response.status === 404) { self.polling = false; return self.leave(); }
+        if (response.status === 429 || response.status === 503) return again(retryMs(response, 5000));
+        throw new Error('poll');
+      }).catch(function () {
+        if (ctl !== self.ctl) return;
+        backoff = Math.min(30000, backoff ? backoff * 2 : 1000); again(backoff);
+      });
+    }
+    step();
+  };
+  Chat.prototype.query = function (wait) {
+    var q = { since: this.cursor, wait: wait ? '1' : null };
+    if (this.teamAt && this.seeable()) { q.seen = this.teamAt; this.seenAt = this.teamAt; }
+    return q;
+  };
+  // looked: the chat became visible; what it shows counts as seen at once (one quick GET, not a second wait).
+  Chat.prototype.looked = function () {
+    var self = this;
+    if (!this.seeable()) return;
+    if (this.unread) { this.unread = 0; this.badge(); }
+    if (!this.ls || this.ls === 'ended' || !this.teamAt || this.teamAt === this.seenAt) return;
+    this.api.call('GET', '/live', undefined, this.query(false)).then(function (response) {
+      if (response.status === 200) return response.json().then(function (d) { self.apply(d); });
+    }).catch(function () {});
+  };
+  Chat.prototype.badge = function () {
+    var n = this.unread, who = this.lastName || this.c.name;
+    this.tell({ colliedesk: 'unread', n: n, label: n ? (n === 1 ? word('newMessage') : word('newMessages', { n: num(n) })) : '', say: n ? word('newMessageFrom', { name: who }) : '' });
+  };
+  // apply draws what changed since the last answer of GET /chat/live.
+  Chat.prototype.apply = function (d, quiet) {
+    var self = this, was = this.ls, seen = this.seeable(), added = 0;
+    if (d.cursor) this.cursor = d.cursor;
+    if (d.reply_minutes !== undefined) this.minutes = d.reply_minutes;
+    if (d.email) this.email = d.email;
+    this.typingOff();
+    (d.messages || []).forEach(function (m) {
+      if (self.ids[m.id]) return;
+      self.ids[m.id] = true;
+      if (m.from === 'visitor') {
+        // The visitor's own line may come back before its POST answered.
+        for (var i = 0; i < self.pending.length; i++) if (!self.pending[i].id && self.pending[i].text === m.text) { self.sent(self.pending[i], m.id); return; }
+        return self.line(m);
+      }
+      var who = m.author_name || (d.agent && d.agent.name) || self.c.name;
+      if (!self.joined) self.join(who);
+      self.line(m, who); self.lastName = who; self.teamLineAt = Date.now();
+      if (!self.teamAt || m.at > self.teamAt) self.teamAt = m.at;
+      if (!quiet) { self.say(who + ': ' + m.text); if (!seen) added++; }
+    });
+    if (d.agent && d.state === 'live' && !this.joined) this.join(d.agent.name);
+    if (d.state && d.state !== was) {
+      this.ls = d.state;
+      if (d.state === 'ended') return this.end(true);
+      if (d.state === 'email' && was === 'waiting' && !quiet) {
+        if (this.email) this.botLine(word('nobodyYet', { email: this.email }));
+        else { this.botLine(word('leaveEmail')); this.emailCard(false); }
+      }
+    }
+    this.header();
+    // The server says typing for a few seconds after the person's last keystroke: their reply that just came ends it.
+    if (d.agent_typing && this.ls !== 'ended' && Date.now() - (this.teamLineAt || 0) > TYPED_MS) this.typingOn((d.agent && d.agent.name) || this.lastName || this.c.name);
+    if (added) { this.unread += added; this.badge(); }
+    else if (seen && this.unread) { this.unread = 0; this.badge(); }
+    if (added || d.agent_typing) this.bottom();
+  };
+  Chat.prototype.join = function (who) {
+    this.joined = true;
+    this.thread.appendChild(el('p', { 'class': 'event-line', text: word('joined', { name: who }) }));
+    this.say(word('joined', { name: who }));
+  };
+  // group is the run of lines a line joins: the same side (and person), within a minute.
+  Chat.prototype.group = function (side, who, at) {
+    var last = this.thread.lastElementChild, t = at ? Date.parse(at) : Date.now();
+    if (last && last.classList.contains('group') && last.getAttribute('data-side') === side && (side === 'me' || last.getAttribute('data-who') === who) && t - Number(last.getAttribute('data-at')) < GROUP_MS) {
+      last.setAttribute('data-at', t); return last;
+    }
+    var g = el('div', { 'class': 'group' + (side === 'me' ? ' me' : ''), 'data-side': side, 'data-who': who || null, 'data-at': t });
+    if (side === 'team') g.appendChild(el('p', { 'class': 'p-who', text: who }));
+    this.thread.appendChild(g);
+    return g;
+  };
+  Chat.prototype.line = function (m, who) {
+    if (m.from === 'visitor') { this.group('me', null, m.at).appendChild(el('p', { 'class': 'q', text: m.text })); return; }
+    var g = this.group('team', who, m.at);
+    g.appendChild(el('p', { 'class': 'p', text: m.text }));
+    if (m.delivered_by_email) g.appendChild(el('p', { 'class': 'also', text: word('alsoEmailed') }));
+  };
+  Chat.prototype.typingOn = function (who) {
+    var dots = el('span', { 'class': 'typing' }, [el('i'), el('i'), el('i')]);
+    this.typer = el('div', { 'class': 'group typer' }, [el('p', { 'class': 'p', role: 'img', 'aria-label': word('isTyping', { name: who }) }, [dots])]);
+    this.thread.appendChild(this.typer);
+    if (!this.typed) this.say(word('isTyping', { name: who }));
+    this.typed = true;
+  };
+  Chat.prototype.typingOff = function () { if (this.typer) { this.typer.remove(); this.typer = null; } };
+  // typing tells the team the visitor is writing, at most once in 2 seconds.
+  Chat.prototype.typing = function () {
+    if (!this.ls || this.ls === 'ended' || !this.input.value.trim() || Date.now() - (this.typedAt || 0) < 2000) return;
+    this.typedAt = Date.now();
+    this.api.call('POST', '/live/typing', {}).catch(function () {});
+  };
+  // send writes one of the visitor's lines: it shows at once, "Sending…" until the server has it.
+  Chat.prototype.send = function (text, press, line) {
+    var self = this;
+    line = line || this.mine(text, true);
+    press = press || Math.random().toString(36).slice(2) + Date.now().toString(36);
+    this.api.call('POST', '/live/messages', { text: text, press: press }).then(function (response) {
+      if (response.status === 201) return response.json().then(function (m) { self.ids[m.id] = true; self.sent(line, m.id); });
+      if (response.status === 409) { self.unsend(line); self.input && (self.input.value = text); return self.end(); }
+      throw new Error('not sent');
+    }).catch(function () { self.notSent(line, function () { line.meta.textContent = word('sending'); line.meta.className = 'q-meta'; line.meta.removeAttribute('role'); self.send(text, press, line); }); });
+  };
+  Chat.prototype.sent = function (line, id) { line.id = id || true; if (line.meta) line.meta.remove(); };
+  Chat.prototype.unsend = function (line) { line.q.remove(); if (line.meta) line.meta.remove(); this.pending = this.pending.filter(function (p) { return p !== line; }); };
+  Chat.prototype.notSent = function (line, retry) {
+    line.meta.textContent = ''; line.meta.className = 'q-meta q-error'; line.meta.setAttribute('role', 'alert');
+    line.meta.appendChild(icon('alert'));
+    line.meta.appendChild(document.createTextNode(word('notSentShort') + ' '));
+    line.meta.appendChild(el('button', { type: 'button', 'class': 'link', text: word('tryAgain'), on: { click: retry } }));
+  };
+  // leave: the server has no live chat for this browser (it ended long ago): back to where it was.
+  Chat.prototype.leave = function () {
+    this.ls = null; this.typingOff(); this.tell({ colliedesk: 'live', on: false }); this.header(); this.buildComposer(); this.onInput();
+  };
+  // end: the chat ended (here, by the team, or the server says there is none to write to).
+  Chat.prototype.end = function () {
+    if (this.ctl) this.ctl.abort();
+    clearTimeout(this.timer);
+    this.ctl = null; this.polling = false; this.typingOff();
+    var had = this.ls === 'ended' && this.thread.querySelector('.event-line.ended');
+    this.ls = 'ended';
+    if (this.card) { this.card.remove(); this.card = null; }
+    if (!had) {
+      this.thread.appendChild(el('p', { 'class': 'event-line ended', text: word('ended') }));
+      if (this.email) this.botLine(word('repliesByEmail', { email: this.email }));
+      this.say(word('ended'));
+    }
+    this.header(); this.buildComposer(); this.bottom();
+    this.tell({ colliedesk: 'live', on: false });
+    if (this.root.contains(document.activeElement) || document.activeElement === document.body) this.focus();
+  };
+  Chat.prototype.confirmEnd = function (opener) {
+    var self = this;
+    this.confirm(opener, word('endTitle'), this.email ? word('endBody') : word('endBodyNoEmail'), word('endChat'), function () {
+      self.api.call('POST', '/session/end').catch(function () {}).then(function () { self.end(); self.focus(); });
+    });
   };
 
   /* ---------- where it runs ---------- */
@@ -560,15 +924,38 @@
   if (page) {
     var c = config(page);
     W = c.text || {};
+    var chat;
     if (c.surface === 'embed') {
-      // The site's frame: its × and Esc ask widget.js to close the panel; the message carries no data.
-      c.onClose = function () { parent.postMessage({ colliedesk: 'close' }, '*'); };
+      // The site's frame talks only to the page around it: widget.js says first whether its panel is open
+      // ({colliedesk:'visible'}); the frame answers to that origin alone, never '*' (frame-ancestors lets only
+      // the channel's widget_origins frame it). Until then what it has to say waits.
+      var site = null, queue = [];
+      c.tell = function (m) { if (site) parent.postMessage(m, site); else queue.push(m); };
+      // Close may come before the greeting (a site still on the cached widget.js of an hour ago, which sends
+      // none): it goes to the page that loaded the frame (its referrer), which frame-ancestors allows.
+      c.onClose = function () {
+        var to = site; try { to = to || new URL(document.referrer).origin; } catch (e) {}
+        if (to) parent.postMessage({ colliedesk: 'close' }, to);
+      };
+      window.addEventListener('message', function (e) {
+        if (e.source !== parent || !e.data || e.data.colliedesk !== 'visible') return;
+        site = e.origin;
+        // The site's page before counted lines not read yet: a resumed chat goes on from that count.
+        var before = Number(e.data.unread) || 0;
+        if (!e.data.open && before > chat.unread) { chat.unread = before; chat.badge(); }
+        queue.splice(0).forEach(c.tell);
+        var first = !chat.shown && e.data.open;
+        chat.shown = !!e.data.open; chat.looked();
+        if (first && !chat.locked && !document.querySelector('dialog[open]')) chat.focus();
+      });
       document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('dialog[open]')) c.onClose(); });
     }
-    var chat = new Chat(page, c);
+    chat = new Chat(page, c);
+    document.addEventListener('visibilitychange', function () { chat.looked(); });
     // With the chat drawn, the skip link leads to its question box.
-    var skip = document.querySelector('.skip'); if (skip) skip.setAttribute('href', '#' + chat.input.id);
-    chat.load().then(function () { if (!chat.locked) chat.input.focus(); });
+    var skip = document.querySelector('.skip'); if (skip && chat.input) skip.setAttribute('href', '#' + chat.input.id);
+    // The site's frame takes the focus when its panel opens, not while it waits hidden.
+    chat.load().then(function () { if (!chat.locked && (c.surface !== 'embed' || chat.shown)) chat.focus(); });
     return;
   }
 
@@ -591,10 +978,10 @@
   // restored: the box opens again by itself on the next article, docked only and without taking the
   // focus (the reader starts at the page, its skip link first).
   function open(restored) {
-    if (!boxChat) { bc.onClose = close; boxChat = new Chat(box, bc); boxChat.load(); }
-    box.classList.add('open'); launch.setAttribute('aria-expanded', 'true'); mode();
+    if (!boxChat) { bc.onClose = close; boxChat = new Chat(box, bc); boxChat.load(); document.addEventListener('visibilitychange', function () { boxChat.looked(); }); }
+    box.classList.add('open'); launch.setAttribute('aria-expanded', 'true'); mode(); boxChat.looked();
     try { sessionStorage.setItem('cd_chat_open', '1'); } catch (e) {}
-    if (restored !== true && !document.querySelector('dialog[open]') && !boxChat.handoffOpen) boxChat.input.focus();
+    if (restored !== true && !document.querySelector('dialog[open]')) boxChat.focus();
   }
   function close() {
     box.classList.remove('open'); launch.setAttribute('aria-expanded', 'false'); mode();

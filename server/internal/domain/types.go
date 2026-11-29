@@ -114,13 +114,16 @@ type ContactDetail struct {
 
 // ContactMerge records one duplicate merged into a contact and exactly which conversations moved.
 type ContactMerge struct {
-	ID              string     `json:"id"`
-	ContactID       string     `json:"contact_id"`
-	MergedContact   Contact    `json:"merged_contact"`
-	ConversationIDs []string   `json:"conversation_ids"`
-	MergedByAgentID *string    `json:"merged_by_agent_id"`
-	MergedAt        time.Time  `json:"merged_at"`
-	UndoneAt        *time.Time `json:"undone_at"`
+	ID              string   `json:"id"`
+	ContactID       string   `json:"contact_id"`
+	MergedContact   Contact  `json:"merged_contact"`
+	ConversationIDs []string `json:"conversation_ids"`
+	MergedByAgentID *string  `json:"merged_by_agent_id"`
+	// MergedByChannel is the channel that merged by itself (a help chat visitor gave an address another
+	// contact has); nil for a person's merge.
+	MergedByChannel *ChannelName `json:"merged_by_channel"`
+	MergedAt        time.Time    `json:"merged_at"`
+	UndoneAt        *time.Time   `json:"undone_at"`
 }
 
 // ContactMergeError refuses a merge, or a new conversation, that the merge rules do not allow; the
@@ -468,7 +471,17 @@ type MessageDelivery struct {
 	SentAt     *time.Time `json:"sent_at"`
 	// Retryable says a person's retry may succeed: a failed delivery that would not fail the same way again.
 	Retryable bool `json:"retryable"`
+	// Via is where a help chat reply went: DeliveryViaChat (the visitor's open chat) or DeliveryViaEmail
+	// (ViaReason says why); nil on every other conversation.
+	Via       *string `json:"via"`
+	ViaReason *string `json:"via_reason"`
 }
+
+// Where a help chat reply went (MessageDelivery.Via).
+const (
+	DeliveryViaChat  = "chat"
+	DeliveryViaEmail = "email"
+)
 
 // Doors an inbound message can come through.
 const (

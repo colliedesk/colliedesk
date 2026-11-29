@@ -63,7 +63,7 @@ without an AI provider of its own has no prices at all: on your own key, your pr
 rated not helpful. Open one to read it with the articles each answer cited. Every member of the team
 reads them there (the tab shows only the chats to someone who is not an admin), and from a conversation
 a hand-off opened (**Open chat transcript**); only someone with `ai_settings:update` (an admin) deletes one, for good (the conversation
-keeps its own copy).
+keeps its own copy). A chat that never asked the AI (a [live chat](help-chat.md#answer-live) with the AI off) is not listed or counted here.
 
 A chat's texts are kept 90 days after its last question, then erased; its numbers stay a year. They
 are in the [export](export.md) (`ai-chat-sessions.ndjson`).

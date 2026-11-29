@@ -45,8 +45,8 @@ and its state:
 ## Add a channel
 
 Select **Add channel** and pick a type (with no channel yet, the page lists the types at once:
-**Connect your support email**, **Add a web form**, **Add help chat**, **Connect Zalo OA**). Live chat is
-listed as not available yet. The channel exists once you save its first settings: for email, a name and
+**Connect your support email**, **Add a web form**, **Add help chat** (which can also answer visitors live,
+[Answer live](help-chat.md#answer-live)), **Connect Zalo OA**). The channel exists once you save its first settings: for email, a name and
 the support address (step 1 of the [email setup](email-channel.md#connect-your-support-email), which then
 goes on with forwarding); for the web form, its allowed origins; for a Zalo OA, its OA and app ids
 ([Connect an OA](zalo.md#connect-an-oa)).

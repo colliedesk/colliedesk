@@ -38,6 +38,10 @@ func (s *Store) AnnouncePresence(ctx context.Context, workspaceID, conversationI
 	now := s.now()
 	return scoped(ctx, s, workspaceID, func(tx pgx.Tx) ([]domain.ConversationViewer, error) {
 		batch := &pgx.Batch{}
+		// Whether this tab was writing on this conversation: a change of it reaches a live chat's visitor.
+		batch.Queue(`SELECT COALESCE((SELECT writing_since IS NOT NULL FROM conversation_presence
+			WHERE workspace_id=$1 AND session_id=$2 AND client_id=$3 AND conversation_id=$4 AND expires_at>$5),false)`,
+			workspaceID, who.SessionID, update.ClientID, conversationID, now)
 		batch.Queue(`DELETE FROM conversation_presence WHERE workspace_id=$1 AND expires_at<=$2`, workspaceID, now)
 		// A reply starts (writing_since) when the box stops being empty, and on another conversation.
 		batch.Queue(`INSERT INTO conversation_presence AS p
@@ -60,6 +64,10 @@ func (s *Store) AnnouncePresence(ctx context.Context, workspaceID, conversationI
 		queueViewers(batch, workspaceID, conversationID, who, now)
 		results := tx.SendBatch(ctx, batch)
 		defer results.Close()
+		var wasWriting bool
+		if err := results.QueryRow().Scan(&wasWriting); err != nil {
+			return nil, fmt.Errorf("read presence: %w", err)
+		}
 		for _, step := range []string{"remove expired presence", "announce presence", "cap presence"} {
 			tag, err := results.Exec()
 			if err != nil {
@@ -78,7 +86,20 @@ func (s *Store) AnnouncePresence(ctx context.Context, workspaceID, conversationI
 		if err != nil {
 			return nil, fmt.Errorf("list viewers: %w", err)
 		}
-		return collectViewers(rows)
+		viewers, err := collectViewers(rows)
+		if err != nil {
+			return nil, err
+		}
+		// A person starting, editing or stopping a reply on a live chat shows as typing to its visitor.
+		if wasWriting != update.Writing || update.Edited {
+			results.Close()
+			// The visitor waits on the conversation the chat ended up in (merges followed), which is this one.
+			if _, err := tx.Exec(ctx, `SELECT pg_notify($1,$4) WHERE `+LiveChatGoingSQL("$2::uuid", "$3"), LiveNotifyChannel, workspaceID, conversationID,
+				workspaceID+":"+conversationID); err != nil {
+				return nil, fmt.Errorf("tell the live chat: %w", err)
+			}
+		}
+		return viewers, nil
 	})
 }
 

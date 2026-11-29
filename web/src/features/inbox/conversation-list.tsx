@@ -128,7 +128,10 @@ export function ConversationList({ items, channelLabel, selectedId, timezone, on
                 </time>}
             </span>
             <span className="row-subject">{ownRef(item) && <span className="conv-ref">{ownRef(item)}</span>}<span className="conversation-subject">{item.subject}</span></span>
-            {item.latest_customer_message && <span className="row-excerpt">{item.latest_customer_message.excerpt}</span>}
+            {/* A visitor waiting in, or chatting on, the live chat (#124) is marked first on the line. */}
+            {(item.latest_customer_message || item.channel === 'help_chat') && <span className="row-excerpt">
+              {item.channel === 'help_chat' && <Part part={presenceViewPart} render={(view) => <view.LiveMark conversationId={item.id} timezone={timezone} />} />}
+              {item.latest_customer_message?.excerpt}</span>}
             <span className="time-full">{full}</span>
           </button>
           </div>

@@ -319,7 +319,24 @@ the person to 20 rows and reads who else has the conversation open. The fixture 
 of ten people on 2,000 conversations, each person with three tabs and an agent token: 40 live rows in
 the timed workspace, 16 on the timed conversation, and 40 expired rows in each other workspace. Every
 statement is bounded by the workspace (`workspace_id` leads every index of `conversation_presence`).
-Measured on the dev host: 2 ms. Do not widen the 20 ms.
+Measured on the dev host: 2 ms. Do not widen the 20 ms. The presence statement also reads whether the
+tab was writing (in the same batch, no extra round trip) and notifies a live chat only when that changes.
+
+## Live chat budget
+
+`TestLiveChatReadLatencyBudget` holds the store reads behind a visitor's `GET /chat/live` (the chat and
+its timeline) and the team's `GET /api/v1/live-chats` to 20 ms p95 each. The fixture is 2 workspaces of
+5,000 conversations, 200 live chats each (20 going), 50 lines a chat; 10 warm-up calls, then 200 timed.
+Measured on the dev host: visitor 2.7 ms, team 5.9 ms. `TestLiveChatWakeLatencyBudget` holds a commit
+that notifies to the waiter's return to 50 ms p95: 50 waiters on 50 conversations of 2 workspaces, 100
+commits; a waiter of the other workspace never wakes. Measured: 0.6 ms. A waiter holds no database
+connection (`livechat.Hub`, one `LISTEN` connection a process), so held requests never take the pool.
+Do not widen either budget.
+
+A held request takes a connection of the browser's own: on Colliedesk Cloud (HTTPS through Caddy) it is
+multiplexed over HTTP/2; on a self-hosted install served over plain HTTP/1.1 it holds 1 of the browser's
+6 connections per tab, and only while a help chat answers live. The visitor's held `GET /chat/live` ends
+after at most 25 seconds (half the time a chat counts as open, at most).
 
 ## Bulk conversation update budget
 

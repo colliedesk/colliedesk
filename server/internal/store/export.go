@@ -221,7 +221,7 @@ func exportContacts(ctx context.Context, tx pgx.Tx, workspaceID string, sink exp
 
 func exportContactMerges(ctx context.Context, tx pgx.Tx, workspaceID string, sink export.Sink) error {
 	rows, err := tx.Query(ctx, `SELECT id::text,contact_id::text,merged_contact_id::text,conversation_ids::text[],merged_by_agent_id::text,
-		token_id::text,created_at,undone_at,undone_by_agent_id::text FROM contact_merges WHERE workspace_id=$1 ORDER BY created_at,id`, workspaceID)
+		token_id::text,created_at,undone_at,undone_by_agent_id::text,merged_by_channel_id::text FROM contact_merges WHERE workspace_id=$1 ORDER BY created_at,id`, workspaceID)
 	if err != nil {
 		return fmt.Errorf("export contact merges: %w", err)
 	}
@@ -229,7 +229,7 @@ func exportContactMerges(ctx context.Context, tx pgx.Tx, workspaceID string, sin
 	for rows.Next() {
 		var record export.ContactMerge
 		if err := rows.Scan(&record.ID, &record.ContactID, &record.MergedContactID, &record.ConversationIDs, &record.MergedByAgentID,
-			&record.TokenID, &record.CreatedAt, &record.UndoneAt, &record.UndoneByAgentID); err != nil {
+			&record.TokenID, &record.CreatedAt, &record.UndoneAt, &record.UndoneByAgentID, &record.MergedByChannelID); err != nil {
 			return fmt.Errorf("export contact merges: %w", err)
 		}
 		record.CreatedAt, record.UndoneAt = domain.UTC(record.CreatedAt), domain.UTCOptional(record.UndoneAt)
@@ -1089,7 +1089,32 @@ func exportAI(ctx context.Context, tx pgx.Tx, workspaceID string, sink export.Si
 		return err
 	}
 	triage.Close()
-	return exportAIChats(ctx, tx, workspaceID, sink)
+	if err := exportAIChats(ctx, tx, workspaceID, sink); err != nil {
+		return err
+	}
+	return exportLiveChats(ctx, tx, workspaceID, sink)
+}
+
+// exportLiveChats streams the live chats; who was here and typing is presence and stays out.
+func exportLiveChats(ctx context.Context, tx pgx.Tx, workspaceID string, sink export.Sink) error {
+	rows, err := tx.Query(ctx, `SELECT session_id::text,channel_id::text,conversation_id::text,handoff_message_id::text,requested_at,started_as,
+		answered_at,answered_by_agent_id::text,ended_at,ended_by FROM live_chats WHERE workspace_id=$1 ORDER BY requested_at,session_id`, workspaceID)
+	if err != nil {
+		return fmt.Errorf("export live chats: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var r export.LiveChat
+		if err := rows.Scan(&r.SessionID, &r.ChannelID, &r.ConversationID, &r.HandoffMessageID, &r.RequestedAt, &r.StartedAs,
+			&r.AnsweredAt, &r.AnsweredByAgentID, &r.EndedAt, &r.EndedBy); err != nil {
+			return fmt.Errorf("export live chats: %w", err)
+		}
+		r.RequestedAt, r.AnsweredAt, r.EndedAt = domain.UTC(r.RequestedAt), domain.UTCOptional(r.AnsweredAt), domain.UTCOptional(r.EndedAt)
+		if err := sink.LiveChat(r); err != nil {
+			return err
+		}
+	}
+	return rowsError("export live chats", rows)
 }
 
 // exportAutoAnswer streams the customers' answers under replies AI sent (without the link's token) and

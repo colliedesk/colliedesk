@@ -6,7 +6,9 @@ import { formatDate, stampTitle, zoneSuffix } from '../../lib/format-date';
 import { messages } from '../../messages';
 import { Avatar } from '../../ui/avatar';
 import { LockIcon, SparklesIcon } from '../../ui/icons';
+import { Part } from '../../ui/lazy-part';
 import { AttachmentList } from './attachment-list';
+import { presenceViewPart } from './presence-part';
 import { EmailFrame } from './email-frame';
 import { PlainTextBody } from './plain-text-body';
 import { MarkdownBody } from './markdown-body';
@@ -156,6 +158,8 @@ function EmailEnvelope({ email, storedFiles }: { email: NonNullable<Message['ema
 
 function DeliveryStatus({ item, onRetry }: { item: Message; onRetry?: (messageId: string) => void }) {
   if (!item.delivery) return null;
+  // A help chat reply says whether it went into the chat or by email, from the presence chunk (#124).
+  if (item.delivery.via) return <Part part={presenceViewPart} render={(view) => <view.ChatDeliveryStatus item={item} onRetry={onRetry} />} />;
   const { status, last_error: lastError, reason_code: code } = item.delivery;
   // A reply saved while its channel was off, or before one was connected, waits to be retried; one with no channel or no address
   // to go to cannot be retried at all. Neither is a failed delivery.

@@ -166,9 +166,11 @@ func (s *Service) findChat(ctx context.Context, tx pgx.Tx, workspaceID string, b
 	if len(browser.TokenHash) != 32 || !isUUID(browser.ChannelID) {
 		return "", "", time.Time{}, false, nil
 	}
-	query := `SELECT id::text,status,last_turn_at FROM ai_chat_sessions WHERE workspace_id=$1 AND channel_id=$2 AND token_hash=$3 AND status<>'ended' AND last_turn_at>$4`
+	// A chat with a live chat going is kept however long ago the AI last answered (docs/internals/live-chat.md).
+	query := `SELECT id::text,status,last_turn_at FROM ai_chat_sessions s WHERE workspace_id=$1 AND channel_id=$2 AND token_hash=$3 AND status<>'ended'
+		AND (last_turn_at>$4 OR EXISTS (SELECT 1 FROM live_chats l WHERE l.workspace_id=s.workspace_id AND l.session_id=s.id AND l.ended_at IS NULL))`
 	if lock {
-		query += ` FOR UPDATE`
+		query += ` FOR UPDATE OF s`
 	}
 	err = tx.QueryRow(ctx, query, workspaceID, browser.ChannelID, browser.TokenHash, s.now().UTC().Add(-ChatKeptFor)).Scan(&id, &status, &last)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -762,4 +764,30 @@ func (s *Service) ChatHandedOff(ctx context.Context, workspaceID, sessionID, con
 			workspaceID, sessionID, conversationID, s.now().UTC())
 		return err
 	})
+}
+
+// StartChatAtHandoff starts the browser's chat at a "Talk to a person" that came before any question
+// (the AI is off, or nothing was asked): the only other way a chat starts than its first question. A
+// chat the browser has is returned as it is. It holds no turn, so no AI chat list or count sees it.
+func (s *Service) StartChatAtHandoff(ctx context.Context, workspaceID string, browser ChatBrowser, started string) (string, error) {
+	var id string
+	err := s.db.InWorkspace(ctx, workspaceID, func(tx pgx.Tx) error {
+		found := false
+		var err error
+		if id, _, _, found, err = s.findChat(ctx, tx, workspaceID, browser, true); err != nil || found {
+			return err
+		}
+		if started != SurfaceArticle && started != SurfaceWidget {
+			started = SurfaceHelpCenter
+		}
+		// A chat that ended or expired under the same token gives its token up first.
+		if _, err := tx.Exec(ctx, `UPDATE ai_chat_sessions SET token_hash=sha256(token_hash||id::text::bytea) WHERE workspace_id=$1 AND channel_id=$2 AND token_hash=$3`,
+			workspaceID, browser.ChannelID, browser.TokenHash); err != nil {
+			return err
+		}
+		now := s.now().UTC()
+		return tx.QueryRow(ctx, `INSERT INTO ai_chat_sessions(workspace_id,channel_id,token_hash,surface,created_at,last_turn_at) VALUES($1,$2,$3,$4,$5,$5) RETURNING id::text`,
+			workspaceID, browser.ChannelID, browser.TokenHash, started, now).Scan(&id)
+	})
+	return id, err
 }

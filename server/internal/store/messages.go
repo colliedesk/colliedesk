@@ -37,7 +37,8 @@ const messageSelect = `SELECT m.id::text,m.conversation_id::text,m.author_agent_
 		'resolution',rs.kind,'resolved_at',rs.confirmed_at,
 		'checked_by_name',(SELECT COALESCE(NULLIF(btrim(ca.display_name),''),ca.email) FROM agents ca WHERE ca.workspace_id=ck.workspace_id AND ca.id=ck.checked_by_agent_id),
 		'articles',COALESCE((SELECT jsonb_agg(jsonb_build_object('id',ka.id,'number',ka.number,'title',ka.title) ORDER BY ka.number) FROM ai_draft_sources ds
-			JOIN kb_articles ka ON ka.workspace_id=ds.workspace_id AND ka.id=ds.kb_article_id WHERE ds.workspace_id=ad.workspace_id AND ds.draft_id=ad.id),'[]'::jsonb)) END
+			JOIN kb_articles ka ON ka.workspace_id=ds.workspace_id AND ka.id=ds.kb_article_id WHERE ds.workspace_id=ad.workspace_id AND ds.draft_id=ad.id),'[]'::jsonb)) END,
+	o.channel_type,o.fallback_from,o.fallback_reason,COALESCE(ct.email,'')<>''
 	FROM messages m JOIN conversations c ON c.id=m.conversation_id AND c.workspace_id=m.workspace_id
 	LEFT JOIN agents aa ON aa.workspace_id=m.workspace_id AND aa.id=m.author_agent_id
 	LEFT JOIN contacts ct ON ct.workspace_id=c.workspace_id AND ct.id=c.contact_id
@@ -65,10 +66,13 @@ func scanMessage(row rowScanner) (domain.Message, error) {
 	var sentAt *time.Time
 	var final bool
 	var autoAnswer []byte
+	var outboxType, fallbackFrom, fallbackReason *string
+	var hasEmail bool
 	if err := row.Scan(&message.ID, &message.ConversationID, &message.AuthorAgentID, &message.AuthorName, &message.Kind, &message.Body,
 		&message.BodyHTML, &message.Origin, &message.CreatedAt, &meta, &message.CC, &status, &attempts, &lastError, &sentAt,
 		&tokenID, &tokenLabel, &tokenScope, &tokenAgent, &message.AgentRequestID, &message.ReplyNumber, &message.AIDraftID, &message.AIDraftOutcome, &message.AIDraftSource, &drafterID, &drafterLabel, &drafterAgent,
-		&message.ChannelID, &message.ExternalID, &channelMeta, &reasonCode, &message.OtherContactID, &message.IntakeReplyKind, &message.NoticeKind, &final, &autoAnswer); err != nil {
+		&message.ChannelID, &message.ExternalID, &channelMeta, &reasonCode, &message.OtherContactID, &message.IntakeReplyKind, &message.NoticeKind, &final, &autoAnswer,
+		&outboxType, &fallbackFrom, &fallbackReason, &hasEmail); err != nil {
 		return domain.Message{}, err
 	}
 	if autoAnswer != nil {
@@ -102,7 +106,18 @@ func scanMessage(row rowScanner) (domain.Message, error) {
 		if reasonCode != nil {
 			code = *reasonCode
 		}
-		message.Delivery.Retryable = *status == "failed" && !final && code != "channel_removed" && code != "no_recipient"
+		// A help chat visitor who left without an email gave one since: the reply can go by email now.
+		noRecipient := code == "no_recipient" && (fallbackFrom == nil || !hasEmail)
+		message.Delivery.Retryable = *status == "failed" && !final && code != "channel_removed" && !noRecipient
+		// A help chat reply says whether it went into the open chat or by email, and why.
+		switch {
+		case fallbackFrom != nil && *fallbackFrom == domain.ChannelHelpChat:
+			via := domain.DeliveryViaEmail
+			message.Delivery.Via, message.Delivery.ViaReason = &via, fallbackReason
+		case outboxType != nil && *outboxType == domain.ChannelHelpChat:
+			via := domain.DeliveryViaChat
+			message.Delivery.Via = &via
+		}
 	}
 	if meta != nil {
 		var envelope domain.IncomingEmail
@@ -191,6 +206,8 @@ type Actor struct {
 	// in, whatever channel carries the conversation's replies (a chat message moved into a conversation
 	// that came by email is told in its chat, never by email).
 	Via *channels.Channel
+	// ChannelID names a channel acting by itself (a help chat visitor's email merging contacts).
+	ChannelID string
 }
 
 // CreateMessage stores a reply or note with files already written to attachment storage (only

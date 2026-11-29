@@ -90,6 +90,6 @@ export interface ChannelUI {
 export const channelTypes: ChannelUI[] = [emailChannel, webFormChannel, helpChatChannel, zaloChannel];
 
 // Types the roadmap promises with their tracking issue; shown as not available yet, never added.
-export const upcomingChannels: { label: string; issue: number }[] = [{ label: 'Live chat', issue: 124 }];
+export const upcomingChannels: { label: string; issue: number }[] = [];
 
 export const channelUI = (type: string): ChannelUI | undefined => channelTypes.find((ui) => ui.type === type);

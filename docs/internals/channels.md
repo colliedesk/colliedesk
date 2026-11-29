@@ -15,7 +15,11 @@ exactly three parts:
    A type whose media are links implements `MediaSource` too.
 3. **Output** (`OutboundPart`): `Prepare` runs in the transaction that stores a reply (fixes the ids
    retries must reuse, applies the trial's rules); `Send` runs in the outbox worker. A type that sends
-   nothing names the type that does (`RepliesVia`: the web form replies by email).
+   nothing names the type that does (`RepliesVia`: the web form replies by email). A type that sends
+   and names one too is a **fallback type** (help chat, #124): its own sender delivers while it can reach
+   the customer now, and the carrier delivers otherwise (`DeliveryFallback` from `Prepare`,
+   `OutcomeFallback` from `Send`), with the carrier's rules. A scope may carry its own per-sender
+   limit (`Scope.RateLimits`; help chat's live lines count per chat, apart from the hand-offs).
 
 Everything else is shared and knows no type: the store's ingest (`store/channel-ingest.go`, the only
 writer of conversations, contacts and messages from a channel), the journal (`channel_inbound_events`),
@@ -314,6 +318,17 @@ media template message of its own; that a group takes the same template is not c
   when the workspace has it, else the type that carries other replies (`CarriesOtherReplies`, email) by
   its default. The first reply pins. A pinned channel that is off fails `channel_off`; it never falls
   back to the default.
+- **A fallback type** shows its replies leaving through its carrier (`ReplyType` names the carrier,
+  `replies_via` is the email channel, as before), and `enqueueReply` asks the type itself first
+  (`enqueueOwn`): only when its own channel lives and is on, the customer has an identity of its
+  `ReplyTo` kind there, and `Prepare` does not answer `DeliveryFallback`. Otherwise the reply takes the
+  carrier route unchanged, and the delivery records `fallback_from` and `fallback_reason` (the API's
+  `delivery.via` and `via_reason`). A retry asks the type first too. In the outbox, a fallback type's
+  delivery whose channel went off or was removed, or whose `Send` answers `OutcomeFallback`, moves the
+  **same row** to the carrier (`FallBackDelivery`): it holds the claim (`claim_token`, `status='queued'`)
+  like `FinishOutbox`, routes and prepares as the carrier, resets the attempts, gives the message the
+  carrier's channel and id (so email threads), and a carrier refusal (a trial) makes the row `failed`
+  with the carrier's code. `channeltest` runs the send contract only for types without a carrier.
 - **The web form's older address** (`/public/forms/<slug>`) belongs to the form with `legacy_slug`,
   set on the workspace's first form; every form also answers `/public/web-forms/<id>`.
 - **Removing** is a soft delete: the row keeps its name for old conversations; settings and secrets go.

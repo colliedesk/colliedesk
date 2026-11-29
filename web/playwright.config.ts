@@ -26,6 +26,8 @@ const webkitJourneys = ['sign-in-page.spec.ts'];
 // into it. They differ in what is plugged in: nothing, an SMTP relay, cloud sign-in. Every run starts
 // each server on a new database and migrates it, as a fresh install does. `go build` links the CLI
 // only when the binary is not current, so where CI has built it the server starts at once.
+const liveWindows = { COLLIEDESK_E2E_LIVE_HERE_SECONDS: '6', COLLIEDESK_E2E_LIVE_UNSEEN_SECONDS: '10' };
+
 function server(origin: string, env: Record<string, string> = {}, tags = '') {
   const run = binaryPath(tags);
   const build = `go build${tags ? ` -tags ${tags}` : ''} -o ${run} ./cmd/collie`;
@@ -77,7 +79,9 @@ export default defineConfig({
       COLLIEDESK_E2E_ZALO_URL: `http://127.0.0.1:${ports.zalo}`,
       // Help center article views are written every half second, so Results shows a view at once.
       COLLIEDESK_E2E_VIEW_FLUSH_MS: '500' }, 'e2e'),
-    server(servers.mail, { SMTP_HOST: '127.0.0.1', SMTP_PORT: mailpit.smtpPort, SMTP_STARTTLS: 'false', EMAIL_FROM_POLICY: 'any', AI_ALLOW_PRIVATE_BASE_URLS: '1' }, 'e2e'),
+    // A live chat's visitor counts as gone 6 s after their chat last asked (40 s shipped) and a reply the chat did
+    // not show goes by email after 10 s (2 minutes shipped), so the live chat journey never waits minutes (e2e_chat.go).
+    server(servers.mail, { SMTP_HOST: '127.0.0.1', SMTP_PORT: mailpit.smtpPort, SMTP_STARTTLS: 'false', EMAIL_FROM_POLICY: 'any', AI_ALLOW_PRIVATE_BASE_URLS: '1', ...liveWindows }, 'e2e'),
     // The cloud server also imports in the app and sends replies by SMTP, through its own outbox worker,
     // for the golden path. It sends with the mail server's From policy, so a reply leaves both the same way.
     server(servers.cloud, {
@@ -89,7 +93,7 @@ export default defineConfig({
       // The Polar values are never called; the journeys stop before checkout.
       POLAR_ACCESS_TOKEN: 'polar_oat_e2e', POLAR_WEBHOOK_SECRET: 'whsec_e2e', POLAR_API_URL: 'http://127.0.0.1:9',
       POLAR_PRODUCT_TEAM_MONTHLY: 'e2e-monthly', POLAR_PRODUCT_TEAM_YEARLY: 'e2e-yearly', POLAR_PRODUCT_FOUNDING: 'e2e-founding',
-      SIGNUP_HASH_KEY: 'e2e-signup-hash-key-0123456789abcdef', TRUSTED_PROXIES: '127.0.0.1/32,::1/128', AI_ALLOW_PRIVATE_BASE_URLS: '1',
+      SIGNUP_HASH_KEY: 'e2e-signup-hash-key-0123456789abcdef', TRUSTED_PROXIES: '127.0.0.1/32,::1/128', AI_ALLOW_PRIVATE_BASE_URLS: '1', ...liveWindows,
       // Built-in AI for reply drafts, as the hosted cloud has: the setup flow turns drafts on with it. Nothing
       // listens at its address except while a journey puts a model stand-in on ports.aiModel: the golden path
       // does for its AI backtest, and closes it before its first email. A customer message after drafts are on

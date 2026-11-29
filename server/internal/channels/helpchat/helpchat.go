@@ -2,8 +2,9 @@
 // in the chat box of an article or in a widget on the workspace's own site, an AI answers from the
 // published articles, and "Talk to a person" opens a conversation with the chat's transcript. Its
 // configuration is help_chat_channels (what the chat says first, the questions it offers, what the
-// admin adds to the AI's instructions, the sites that may embed it); it sends nothing itself, its
-// replies leave by email. The AI part (turns, the articles it reads, limits, the chat's cookie) is the
+// admin adds to the AI's instructions, the sites that may embed it, whether it answers live). It is a
+// fallback type (docs/internals/live-chat.md): a reply goes into the visitor's open chat while a live
+// chat's visitor is there, and leaves by email otherwise, with email's rules. The AI part (turns, the articles it reads, limits, the chat's cookie) is the
 // ai package's: this adapter holds the surface, the hand-off and where its routes mount.
 package helpchat
 
@@ -45,6 +46,19 @@ const NewConversationLimit = 50
 // PerAddress caps the hand-offs one address sends per window, whatever email it types.
 const PerAddress = 5
 
+// IdentitySession is the contact identity of a chat session on its channel: a reply reaches the
+// visitor's open chat by it, also when they gave no email.
+const IdentitySession = "help_chat_session"
+
+// ScopeLive is the scope of the lines a visitor writes in a live chat.
+const ScopeLive = "live"
+
+// LinesPerSession caps the lines one live chat writes per window, apart from the hand-offs' limit.
+const LinesPerSession = 120
+
+// LineRunes caps one line of a live chat.
+const LineRunes = 2000
+
 // ThreadKeyPrefix names the chat a hand-off came from: a second hand-off of one chat joins its
 // conversation.
 const ThreadKeyPrefix = "chat-session:"
@@ -66,19 +80,21 @@ type Adapter struct{ config Config }
 func New(config Config) *Adapter { return &Adapter{config: config} }
 
 func (a *Adapter) Definition() channels.Definition {
-	return channels.Definition{Type: Type, Name: "Help chat", Guide: "help-chat.md", Capabilities: []string{"help_center_chat", "site_chat", "handoff"},
-		ReplyTo: channels.IdentityEmail, RepliesVia: domain.ChannelEmail,
+	return channels.Definition{Type: Type, Name: "Help chat", Guide: "help-chat.md", Capabilities: []string{"help_center_chat", "site_chat", "handoff", "live_chat"},
+		ReplyTo: IdentitySession, RepliesVia: domain.ChannelEmail, Scopes: []string{ScopeLive},
 		// An unknown, off or locked chat answers the same, so nothing can be probed.
 		WhenOff: channels.OffRefuse,
 		Defaults: channels.Settings{JoinPolicy: channels.JoinPolicy{Kind: channels.JoinAlwaysReopen}, DefaultTags: []string{Tag},
 			RateLimits: channels.RateLimits{WindowSeconds: int(store.InboundRateWindow.Seconds()), PerSender: PerAddress, NewConversations: NewConversationLimit,
-				Scope: channels.ScopeChannel}},
+				Scope: channels.ScopeChannel},
+			Scopes: map[string]channels.Scope{ScopeLive: {Mode: channels.ModeAll,
+				RateLimits: &channels.ScopeRateLimits{WindowSeconds: int(store.InboundRateWindow.Seconds()), PerSender: LinesPerSession}}}},
 		HelpCenterRoutes: a.config.HelpCenterRoutes, HelpCenterAdditions: a.config.HelpCenterAdditions}
 }
 
 func (a *Adapter) Config() channels.ConfigPart     { return config{chatActive: a.config.ChatActive} }
 func (a *Adapter) Inbound() channels.InboundPart   { return inbound{} }
-func (a *Adapter) Outbound() channels.OutboundPart { return nil }
+func (a *Adapter) Outbound() channels.OutboundPart { return outbound{} }
 
 // ConfigValue is the help chat's configuration as the API takes it; a field left out is kept.
 type ConfigValue struct {
@@ -86,6 +102,7 @@ type ConfigValue struct {
 	Suggestions   *[]string `json:"suggestions,omitempty"`
 	Instructions  *string   `json:"instructions,omitempty"`
 	WidgetOrigins *[]string `json:"widget_origins,omitempty"`
+	Live          *bool     `json:"live,omitempty"`
 }
 
 // Surface is a help chat channel's configuration as the chat and the API read it.
@@ -96,6 +113,8 @@ type Surface struct {
 	Suggestions   []string `json:"suggestions"`
 	Instructions  string   `json:"instructions"`
 	WidgetOrigins []string `json:"widget_origins"`
+	// Live: the team answers live in the chat after Talk to a person.
+	Live bool `json:"live"`
 }
 
 type config struct {
@@ -121,7 +140,7 @@ func (config) Validate(_ context.Context, _ pgx.Tx, _ string, current *channels.
 	var value ConfigValue
 	if len(patch) > 0 {
 		if err := json.Unmarshal(patch, &value); err != nil {
-			return channels.ConfigChange{}, &channels.FieldError{Message: "The configuration must be greeting, suggestions, instructions and widget_origins."}
+			return channels.ConfigChange{}, &channels.FieldError{Message: "The configuration must be greeting, suggestions, instructions, widget_origins and live."}
 		}
 	}
 	detail := map[string]any{}
@@ -162,6 +181,9 @@ func (config) Validate(_ context.Context, _ pgx.Tx, _ string, current *channels.
 		}
 		value.WidgetOrigins, detail["widget_origins"] = &origins, origins
 	}
+	if value.Live != nil {
+		detail["live"] = *value.Live
+	}
 	if current != nil && len(detail) == 0 {
 		return channels.ConfigChange{}, nil
 	}
@@ -171,13 +193,20 @@ func (config) Validate(_ context.Context, _ pgx.Tx, _ string, current *channels.
 // Save writes what the change sets, keeping the rest.
 func (config) Save(ctx context.Context, tx pgx.Tx, channel channels.Channel, change channels.ConfigChange) (channels.Event, error) {
 	value, _ := change.Value.(ConfigValue)
-	if _, err := tx.Exec(ctx, `INSERT INTO help_chat_channels(workspace_id,channel_id,greeting,suggestions,instructions,widget_origins)
-		VALUES($1,$2,COALESCE($3,''),COALESCE($4,'{}'::text[]),COALESCE($5,''),COALESCE($6,'{}'::text[]))
+	if _, err := tx.Exec(ctx, `INSERT INTO help_chat_channels(workspace_id,channel_id,greeting,suggestions,instructions,widget_origins,live)
+		VALUES($1,$2,COALESCE($3,''),COALESCE($4,'{}'::text[]),COALESCE($5,''),COALESCE($6,'{}'::text[]),COALESCE($7,false))
 		ON CONFLICT(workspace_id,channel_id) DO UPDATE SET greeting=COALESCE($3,help_chat_channels.greeting),
 			suggestions=COALESCE($4,help_chat_channels.suggestions),instructions=COALESCE($5,help_chat_channels.instructions),
-			widget_origins=COALESCE($6,help_chat_channels.widget_origins),updated_at=now()`,
-		channel.WorkspaceID, channel.ID, value.Greeting, value.Suggestions, value.Instructions, value.WidgetOrigins); err != nil {
+			widget_origins=COALESCE($6,help_chat_channels.widget_origins),live=COALESCE($7,help_chat_channels.live),updated_at=now()`,
+		channel.WorkspaceID, channel.ID, value.Greeting, value.Suggestions, value.Instructions, value.WidgetOrigins, value.Live); err != nil {
 		return channels.Event{}, fmt.Errorf("save help chat: %w", err)
+	}
+	// Turning live answers off ends the live chats going on the channel: their replies go by email.
+	if value.Live != nil && !*value.Live {
+		if _, err := tx.Exec(ctx, `UPDATE live_chats SET ended_at=now(),ended_by='expired' WHERE workspace_id=$1 AND channel_id=$2 AND ended_at IS NULL`,
+			channel.WorkspaceID, channel.ID); err != nil {
+			return channels.Event{}, fmt.Errorf("end the live chats: %w", err)
+		}
 	}
 	return channels.Event{Kind: "config_changed", Detail: change.Detail}, nil
 }
@@ -185,8 +214,8 @@ func (config) Save(ctx context.Context, tx pgx.Tx, channel channels.Channel, cha
 // ReadSurface reads a channel's configuration in a transaction of its workspace.
 func ReadSurface(ctx context.Context, tx pgx.Tx, channel channels.Channel) (Surface, error) {
 	surface := Surface{ChannelID: channel.ID, Enabled: channel.Enabled, Suggestions: []string{}, WidgetOrigins: []string{}}
-	err := tx.QueryRow(ctx, `SELECT greeting,suggestions,instructions,widget_origins FROM help_chat_channels WHERE workspace_id=$1 AND channel_id=$2`,
-		channel.WorkspaceID, channel.ID).Scan(&surface.Greeting, &surface.Suggestions, &surface.Instructions, &surface.WidgetOrigins)
+	err := tx.QueryRow(ctx, `SELECT greeting,suggestions,instructions,widget_origins,live FROM help_chat_channels WHERE workspace_id=$1 AND channel_id=$2`,
+		channel.WorkspaceID, channel.ID).Scan(&surface.Greeting, &surface.Suggestions, &surface.Instructions, &surface.WidgetOrigins, &surface.Live)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return Surface{}, err
 	}
@@ -211,8 +240,13 @@ func (config) Summary(ctx context.Context, tx pgx.Tx, channel channels.Channel) 
 func (config) Credentials() []channels.CredentialSpec { return nil }
 
 // ReasonAIChatOff: the channel is on but the workspace's AI chat feature is off or cannot run (the
-// server's operator removed its provider or the chat's model), so the help center shows no chat.
+// server's operator removed its provider or the chat's model) and it does not answer live, so the help
+// center shows no chat.
 const ReasonAIChatOff = "ai_chat_off"
+
+// ReasonLiveNoEmail: the channel answers live, but no email channel of the workspace is on, so a
+// reply to a visitor who left cannot go out.
+const ReasonLiveNoEmail = "live_no_email"
 
 func (c config) Status(ctx context.Context, tx pgx.Tx, channel channels.Channel) (channels.Status, error) {
 	var on bool
@@ -225,8 +259,17 @@ func (c config) Status(ctx context.Context, tx pgx.Tx, channel channels.Channel)
 	if err != nil {
 		return channels.Status{}, err
 	}
-	if !on {
+	var live, email bool
+	if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT live FROM help_chat_channels WHERE workspace_id=$1 AND channel_id=$2),false),
+		EXISTS (SELECT 1 FROM channels WHERE workspace_id=$1 AND type=$3 AND enabled AND deleted_at IS NULL)`,
+		channel.WorkspaceID, channel.ID, string(domain.ChannelEmail)).Scan(&live, &email); err != nil {
+		return channels.Status{}, err
+	}
+	switch {
+	case !on && !live:
 		return channels.Status{State: channels.StateNeedsAttention, ReasonCode: ReasonAIChatOff}, nil
+	case live && !email:
+		return channels.Status{State: channels.StateNeedsAttention, ReasonCode: ReasonLiveNoEmail}, nil
 	}
 	return channels.Status{State: channels.StateWorking}, nil
 }
@@ -238,15 +281,17 @@ func (config) Remove(ctx context.Context, tx pgx.Tx, channel channels.Channel) e
 
 func (config) Snapshot(context.Context, pgx.Tx, channels.Channel) (any, error) { return nil, nil }
 
-// Handoff is an end user's "Talk to a person": who they are (typed, never verified), what they add,
-// and the chat's transcript as the team reads it.
+// Handoff is an end user's "Talk to a person": who they are (typed, never verified; on a channel that
+// answers live the email may be left out), what they add, and the chat as the team reads it.
 type Handoff struct {
 	SessionID string `json:"session_id"`
 	Email     string `json:"email"`
 	Name      string `json:"name,omitempty"`
 	Note      string `json:"note,omitempty"`
-	// Transcript is the chat as text: each turn "Customer: …" and "AI: …" with its sources' links.
-	Transcript string `json:"transcript"`
+	// Chat is the AI chat, kept with the message (channel_meta.handoff) and never as the customer's words.
+	Chat *HandoffChat `json:"chat,omitempty"`
+	// Transcript is the chat as text, from hand-offs journaled before Chat: kept as one turn.
+	Transcript string `json:"transcript,omitempty"`
 	// FirstQuestion names the conversation.
 	FirstQuestion string `json:"first_question,omitempty"`
 	// Address is a hash of where the request came from (the client's address): the rate limits count
@@ -255,6 +300,47 @@ type Handoff struct {
 	// Press names one press of the form's button; a repeat of it is the duplicate of what it stored.
 	Press string `json:"press,omitempty"`
 }
+
+// HandoffChat is the AI chat a hand-off carries (the contract's HelpChatHandoffMeta).
+type HandoffChat struct {
+	Question  *string         `json:"question"`
+	Article   *HandoffLink    `json:"article"`
+	Sources   []HandoffSource `json:"sources"`
+	Turns     []HandoffTurn   `json:"turns"`
+	SinceLast bool            `json:"since_last,omitempty"`
+}
+
+// HandoffLink is an article the chat was about.
+type HandoffLink struct {
+	Title string `json:"title"`
+	URL   string `json:"url"`
+}
+
+// HandoffSource is an article an answer cited; URL is nil for one the help center does not show.
+type HandoffSource struct {
+	Title string  `json:"title"`
+	URL   *string `json:"url"`
+}
+
+// HandoffTurn is one message of the AI chat: from the customer or the AI.
+type HandoffTurn struct {
+	From string `json:"from"`
+	Text string `json:"text"`
+}
+
+// Line is what a visitor writes in a live chat: it joins the chat's conversation as the customer's.
+type Line struct {
+	Kind      string `json:"kind"`
+	SessionID string `json:"session_id"`
+	Text      string `json:"text"`
+	Press     string `json:"press,omitempty"`
+}
+
+// LineKind marks a Line among the hand-offs a channel receives.
+const LineKind = "line"
+
+// AskedForAPerson is a hand-off's message when the visitor wrote nothing and asked nothing.
+const AskedForAPerson = "Asked for a person."
 
 // AddressKey hashes a client's address for Handoff.Address: the journal never keeps the address itself.
 func AddressKey(workspaceID, address string) string {
@@ -266,28 +352,57 @@ type inbound struct{}
 
 func (inbound) Mode() channels.IngestMode { return channels.Sync }
 
-// Parse makes a message of a hand-off. The end user typed the address and nothing checked it.
+// Parse makes a message of a hand-off, or of a line a visitor writes in a live chat. The end user
+// typed the address and nothing checked it.
 func (inbound) Parse(_ context.Context, _ channels.Channel, _ any, raw channels.Raw) ([]channels.Inbound, error) {
+	sentAt := raw.ReceivedAt
+	if sentAt.IsZero() {
+		sentAt = time.Now().UTC()
+	}
+	var line Line
+	if err := json.Unmarshal(raw.JSON, &line); err == nil && line.Kind == LineKind {
+		return parseLine(line, sentAt)
+	}
 	var handoff Handoff
 	if err := json.Unmarshal(raw.JSON, &handoff); err != nil {
 		return nil, fmt.Errorf("read help chat hand-off: %w", err)
 	}
 	address := strings.ToLower(strings.TrimSpace(handoff.Email))
 	subject := "Help chat"
-	if first := strings.Join(strings.Fields(handoff.FirstQuestion), " "); first != "" {
+	first := strings.Join(strings.Fields(handoff.FirstQuestion), " ")
+	if first != "" {
 		if utf8.RuneCountInString(first) > 120 {
 			first = string([]rune(first)[:119]) + "…"
 		}
 		subject += ": " + first
 	}
-	var text strings.Builder
-	if note := strings.TrimSpace(handoff.Note); note != "" {
-		text.WriteString(note + "\n\n")
+	// The message is the customer's own words; the AI chat goes with it, folded, in its meta.
+	text := strings.TrimSpace(handoff.Note)
+	if text == "" {
+		text = strings.TrimSpace(handoff.FirstQuestion)
 	}
-	text.WriteString("Chat with the AI on the help center:\n\n" + strings.TrimSpace(handoff.Transcript))
-	sentAt := raw.ReceivedAt
-	if sentAt.IsZero() {
-		sentAt = time.Now().UTC()
+	if text == "" {
+		text = AskedForAPerson
+	}
+	chat := handoff.Chat
+	if chat == nil {
+		chat = &HandoffChat{}
+		if first != "" {
+			chat.Question = &first
+		}
+		if transcript := strings.TrimSpace(handoff.Transcript); transcript != "" {
+			chat.Turns = []HandoffTurn{{From: "customer", Text: transcript}}
+		}
+	}
+	if chat.Sources == nil {
+		chat.Sources = []HandoffSource{}
+	}
+	if chat.Turns == nil {
+		chat.Turns = []HandoffTurn{}
+	}
+	meta, err := json.Marshal(map[string]any{"handoff": chat})
+	if err != nil {
+		return nil, err
 	}
 	externalID := ""
 	if handoff.Press != "" {
@@ -296,14 +411,45 @@ func (inbound) Parse(_ context.Context, _ channels.Channel, _ any, raw channels.
 	in := channels.Inbound{
 		ExternalID: externalID,
 		Sender:     channels.Sender{Identity: channels.Identity{Kind: channels.IdentityEmail, Value: address}, Name: strings.TrimSpace(handoff.Name), Email: address},
-		Subject:    subject, Text: text.String(), SentAt: sentAt,
+		Subject:    subject, Text: text, SentAt: sentAt, Meta: meta,
 	}
 	if handoff.SessionID != "" {
 		key := ThreadKeyPrefix + handoff.SessionID
 		in.Thread = channels.Thread{Keys: []string{key}, Record: []string{key}}
+		// The chat's identity reaches the visitor's open chat, with or without an email.
+		in.Sender.Identity = channels.Identity{Kind: IdentitySession, Value: handoff.SessionID}
+		// A contact is never named by the chat's id: by the address's name, or "Website visitor".
+		if in.Sender.Name == "" {
+			in.Sender.Name = store.LiveVisitorName
+			if at := strings.LastIndex(address, "@"); at > 0 {
+				in.Sender.Name = address[:at]
+			}
+		}
 	}
 	if handoff.Address != "" {
 		in.RateKey = "address:" + handoff.Address
+	}
+	return []channels.Inbound{in}, nil
+}
+
+// parseLine makes the customer's message of a live chat line, in the chat's conversation.
+func parseLine(line Line, sentAt time.Time) ([]channels.Inbound, error) {
+	text := strings.TrimSpace(line.Text)
+	if line.SessionID == "" || text == "" {
+		return nil, fmt.Errorf("read live chat line: no chat or no text")
+	}
+	if utf8.RuneCountInString(text) > LineRunes {
+		text = string([]rune(text)[:LineRunes])
+	}
+	key := ThreadKeyPrefix + line.SessionID
+	in := channels.Inbound{
+		Sender:  channels.Sender{Identity: channels.Identity{Kind: IdentitySession, Value: line.SessionID}},
+		Subject: "Help chat", Text: text, SentAt: sentAt, Scope: ScopeLive, Meta: json.RawMessage(`{"live":true}`),
+		Thread:  channels.Thread{Keys: []string{key}, Record: []string{key}},
+		RateKey: "session:" + line.SessionID,
+	}
+	if line.Press != "" {
+		in.ExternalID = "line:" + line.Press
 	}
 	return []channels.Inbound{in}, nil
 }

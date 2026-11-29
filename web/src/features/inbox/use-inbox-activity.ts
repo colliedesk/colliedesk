@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ConversationViewer } from '../../api/schemas';
 import { api } from '../../api/client';
 import { messages } from '../../messages';
 import { currentNotificationState } from '../shell/notification-preference';
+import { liveChatsPart } from './live-chats-part';
+import type { WaitingChat } from './live-chats';
 
 const pollMilliseconds = 20_000;
 // More items than this in one poll (a laptop that slept) become one summary notification.
@@ -37,7 +39,7 @@ interface Alert { id: string; title: string; body: string }
 // in the same poll are not announced a second time for the message that created them. A new
 // conversation AI assigns moments later is one notification: it carries the conversation's tag, so it
 // takes the place of the "New conversation" one, and says both.
-function alerts(activity: Omit<Activity, 'updated' | 'viewing'>, replies: Activity['updated'], agentId: string | undefined, viewing: (id: string) => boolean,
+function alerts(activity: Omit<Activity, 'updated' | 'viewing' | 'live_chat'>, replies: Activity['updated'], agentId: string | undefined, viewing: (id: string) => boolean,
   announcedNew: (id: string) => boolean = () => false): Alert[] {
   const body = (item: { subject: string; contact_name: string }) => `${item.subject} · ${item.contact_name}`;
   const fresh = new Set(activity.new_conversations.map((item) => item.id));
@@ -52,21 +54,25 @@ function alerts(activity: Omit<Activity, 'updated' | 'viewing'>, replies: Activi
   return [...created, ...assigned, ...replied];
 }
 
-function notify(items: Alert[]) {
+// open, when given, is what a press on a notification does with its conversation (a visitor waiting in the live chat).
+function notify(items: Alert[], open?: (id: string) => void) {
   try {
     if (items.length > individualNotifications) {
       new Notification(messages.notificationSummary(items.length), { tag: 'colliedesk-summary' });
       return;
     }
-    for (const item of items) new Notification(item.title, { body: item.body, tag: item.id });
+    for (const item of items) {
+      const shown = new Notification(item.title, { body: item.body, tag: item.id });
+      if (open) shown.onclick = () => { window.focus(); open(item.id); };
+    }
   } catch { /* some mobile browsers only allow notifications from a service worker */ }
 }
 
 // useInboxActivity keeps the signed-in app current: it polls for new, newly assigned and changed
 // conversations, reloads the list and the timelines of the changed ones, and, while the tab is in
 // the background, raises a browser notification (only when the agent turned them on) and shows the
-// count in the tab title. agentId is the signed-in agent.
-export function useInboxActivity(enabled = true, agentId?: string) {
+// count in the tab title. agentId is the signed-in agent; open opens a conversation (a live chat's notification).
+export function useInboxActivity(enabled = true, agentId?: string, open?: (conversationId: string) => void) {
   const client = useQueryClient();
   const cursor = useRef<string | undefined>(undefined);
   // The first answer only sets the cursor. Anything stamped before it was already in the list the
@@ -75,6 +81,14 @@ export function useInboxActivity(enabled = true, agentId?: string) {
   const seen = useRef({ created: new SeenIds(), assigned: new SeenIds(), updated: new SeenIds(), incoming: new SeenIds() });
   const pending = useRef(0);
   const baseTitle = useRef(document.title);
+  // tell counts what arrived in the tab title and raises the notifications, while the tab is in the background.
+  const tell = useCallback((items: Alert[], opens?: (id: string) => void) => {
+    if (items.length === 0 || document.hasFocus()) return;
+    if (pending.current === 0) baseTitle.current = document.title;
+    pending.current += items.length;
+    document.title = `(${pending.current}) ${baseTitle.current}`;
+    if (currentNotificationState() === 'on') notify(items, opens);
+  }, []);
   const activity = useQuery({
     queryKey: ['inbox-activity'],
     queryFn: async () => {
@@ -114,13 +128,18 @@ export function useInboxActivity(enabled = true, agentId?: string) {
     for (const item of changes) void client.invalidateQueries({ queryKey: ['messages', item.id] });
     // A note that asks someone changes its conversation: the Mentions count (the sidebar) and list follow.
     if (changes.length > 0) void client.invalidateQueries({ queryKey: ['mentions'] });
-    if (items.length === 0) return;
-    if (document.hasFocus()) return;
-    if (pending.current === 0) baseTitle.current = document.title;
-    pending.current += items.length;
-    document.title = `(${pending.current}) ${baseTitle.current}`;
-    if (currentNotificationState() === 'on') notify(items);
-  }, [activity.data, agentId, client]);
+    tell(items);
+  }, [activity.data, agentId, client, tell]);
+
+  // While a help chat channel answers live, one wait for its chats is held (its own chunk); a visitor who starts
+  // waiting is told like a new conversation, under the conversation's tag, so the two never both show.
+  const live = enabled && activity.data?.live_chat === true;
+  const liveChats = liveChatsPart.use(live);
+  useEffect(() => {
+    if (!live || liveChats.status !== 'ready') return;
+    return liveChats.module.startLiveChats(client, (chats: WaitingChat[]) =>
+      tell(chats.map((chat) => ({ id: chat.id, title: messages.notificationLiveChat(chat.contact), body: chat.text })), open));
+  }, [live, liveChats, client, tell, open]);
 
   useEffect(() => {
     const clear = () => {
@@ -143,3 +162,4 @@ export function useInboxViewing(): ReadonlyMap<string, ConversationViewer[]> {
   const viewing = useQuery({ queryKey: ['inbox-activity'], queryFn: skipToken, select: (data: Activity) => data.viewing ?? noViewing }).data;
   return useMemo(() => new Map((viewing ?? noViewing).map((item) => [item.conversation_id, item.viewers])), [viewing]);
 }
+

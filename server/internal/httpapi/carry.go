@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"github.com/colliedesk/colliedesk/server/internal/livechat"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -15,6 +16,10 @@ import (
 // never resets a rate limit, breaks an export link, loses a video upload's place or forgets an alert, and
 // shutdown waits for every GitHub send of every configuration. One Carry serves every API of a process.
 type Carry struct {
+	// liveHub wakes the long-polls of live chat; one per process, listening once (Server.RunLive).
+	liveHub *livechat.Hub
+	// live bounds the visitors' live chat requests per address and chat.
+	live                                *liveChatLimiters
 	exports                             *exportLimiter
 	exportLinks                         *exportLinks
 	webForms, webFormClients            *webFormLimiter
@@ -81,7 +86,7 @@ func NewCarry(config Config) *Carry {
 		liveChecks:         helpcenter.NewLiveChecks(helpCenterLiveChecks, helpCenterLiveCheckBackoff, helpCenterLiveCheckHosts, clock),
 		alerted:            &alertedSubscriptions{}, kbUploads: &kbUploadGate{}, kbUploadStart: &sync.Mutex{}, dispatches: &sync.WaitGroup{},
 		founding: &foundingState{}, trial: &trialEvidence{}, helpChat: &helpChatLimiters{}, chatGate: ai.NewChatGate(),
-		oauth: newOAuthState(),
+		oauth: newOAuthState(), live: newLiveChatLimiters(),
 	}
 }
 

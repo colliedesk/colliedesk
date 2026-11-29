@@ -472,15 +472,17 @@ type ChannelInboundFile struct {
 
 // ContactMerge is one duplicate merged into a contact, undone or not, with the conversations it moved.
 type ContactMerge struct {
-	ID              string     `json:"id"`
-	ContactID       string     `json:"contact_id"`
-	MergedContactID string     `json:"merged_contact_id"`
-	ConversationIDs []string   `json:"conversation_ids"`
-	MergedByAgentID *string    `json:"merged_by_agent_id"`
-	TokenID         *string    `json:"token_id"`
-	CreatedAt       time.Time  `json:"created_at"`
-	UndoneAt        *time.Time `json:"undone_at"`
-	UndoneByAgentID *string    `json:"undone_by_agent_id"`
+	ID              string   `json:"id"`
+	ContactID       string   `json:"contact_id"`
+	MergedContactID string   `json:"merged_contact_id"`
+	ConversationIDs []string `json:"conversation_ids"`
+	MergedByAgentID *string  `json:"merged_by_agent_id"`
+	// MergedByChannelID is the channel that merged by itself (a help chat visitor gave another contact's address).
+	MergedByChannelID *string    `json:"merged_by_channel_id"`
+	TokenID           *string    `json:"token_id"`
+	CreatedAt         time.Time  `json:"created_at"`
+	UndoneAt          *time.Time `json:"undone_at"`
+	UndoneByAgentID   *string    `json:"undone_by_agent_id"`
 }
 
 type Tag struct {
@@ -993,6 +995,22 @@ type AIChatSession struct {
 	Turns          []AIChatTurn `json:"turns"`
 }
 
+// LiveChat is a help chat session that asked for a person on a channel that answers live: when, in
+// which conversation, who answered first and how it ended. Who was here and typing is presence and is
+// never exported.
+type LiveChat struct {
+	SessionID         string     `json:"session_id"`
+	ChannelID         string     `json:"channel_id"`
+	ConversationID    string     `json:"conversation_id"`
+	HandoffMessageID  *string    `json:"handoff_message_id"`
+	RequestedAt       time.Time  `json:"requested_at"`
+	StartedAs         string     `json:"started_as"`
+	AnsweredAt        *time.Time `json:"answered_at"`
+	AnsweredByAgentID *string    `json:"answered_by_agent_id"`
+	EndedAt           *time.Time `json:"ended_at"`
+	EndedBy           *string    `json:"ended_by"`
+}
+
 // AIChatTurn is one question and its answer, with the articles it cited as they were and its feedback.
 type AIChatTurn struct {
 	ID                  string          `json:"id"`
@@ -1488,7 +1506,7 @@ type Conversation struct {
 }
 
 // Sink receives the records of one workspace in archive order: Workspace, then Agent*, Contact*,
-// ContactMerge*, Tag*, SavedReply*, SavedReplyVersion*, SavedView*, AgentRequest*, ImportJob*, ImportPerson*, ImportItem*, AIProvider*, AISlot*, AISettingsEvent*, AISourceConsent*, AIUsage*, AIDraft*, AITriage*, AIChatSession*, ResultsBaseline*, AIAutomaticLimits*, ResponseTargets*, MigrationRequest*, AutofixInstallation*, AutofixRepo*, AutofixConnector*, Fix*, FixEvent*, Channel*, ChannelEvent*, ChannelAILevel*, ChannelInboundEvent*, ChannelThread*, ChannelThreadItem*, ChannelSender*, NumberSeries*, ConversationThreadItem*, ConversationThreadKey*, IntakeGathering*, IntakeDecision*, IntakeEvalRun*, MessageMove*, AIBacktest*, then per conversation BeginConversation, Message*, EndConversation. A conversation is
+// ContactMerge*, Tag*, SavedReply*, SavedReplyVersion*, SavedView*, AgentRequest*, ImportJob*, ImportPerson*, ImportItem*, AIProvider*, AISlot*, AISettingsEvent*, AISourceConsent*, AIUsage*, AIDraft*, AITriage*, AIChatSession*, LiveChat*, ResultsBaseline*, AIAutomaticLimits*, ResponseTargets*, MigrationRequest*, AutofixInstallation*, AutofixRepo*, AutofixConnector*, Fix*, FixEvent*, Channel*, ChannelEvent*, ChannelAILevel*, ChannelInboundEvent*, ChannelThread*, ChannelThreadItem*, ChannelSender*, NumberSeries*, ConversationThreadItem*, ConversationThreadKey*, IntakeGathering*, IntakeDecision*, IntakeEvalRun*, MessageMove*, AIBacktest*, then per conversation BeginConversation, Message*, EndConversation. A conversation is
 // streamed message by message because one thread can be larger than any sensible page. Writer is the Sink that builds the archive.
 type Sink interface {
 	Workspace(Workspace) error
@@ -1536,6 +1554,7 @@ type Sink interface {
 	AIAutoAnswerFeedback(AIAutoAnswerFeedback) error
 	AIAutoAnswerResolution(AIAutoAnswerResolution) error
 	AIChatSession(AIChatSession) error
+	LiveChat(LiveChat) error
 	ResultsBaseline(ResultsBaseline) error
 	AIAutomaticLimits(AIAutomaticLimits) error
 	ResponseTargets(ResponseTargets) error

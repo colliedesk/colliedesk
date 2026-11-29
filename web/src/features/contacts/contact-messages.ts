@@ -43,6 +43,7 @@ export const contactMessages = {
   mergeFailed: 'The contacts could not be merged. Try again.',
   mergedContacts: 'Merged into this customer',
   mergedLine: (email: string, count: number) => `${email}: ${count} ${count === 1 ? 'conversation' : 'conversations'} moved`,
+  mergedByChannel: (name: string) => `by ${name}`,
   undoMerge: 'Undo merge',
   undoMergeLabel: (email: string) => `Undo merge of ${email}`,
   nameSavedNotice: 'Name saved.',

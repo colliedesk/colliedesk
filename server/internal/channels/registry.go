@@ -100,6 +100,17 @@ func NewRegistry(adapters ...Adapter) (*Registry, error) {
 	return r, nil
 }
 
+// Fallback is the adapter of a fallback type: one that sends (an OutboundPart) and names a carrier in
+// RepliesVia. Its replies go through its own sender while it can reach the customer now, and leave
+// by the carrier otherwise (DeliveryFallback, OutcomeFallback).
+func (r *Registry) Fallback(t Type) (Adapter, bool) {
+	adapter, ok := r.Adapter(t)
+	if !ok || adapter.Outbound() == nil || adapter.Definition().RepliesVia == "" {
+		return nil, false
+	}
+	return adapter, true
+}
+
 // Types lists the registered types in order.
 func (r *Registry) Types() []Type { return append([]Type(nil), r.order...) }
 
@@ -122,18 +133,19 @@ func (r *Registry) Definitions() []Definition {
 }
 
 // ReplyType is the type whose channel carries a reply on a conversation that came through origin:
-// origin itself when it sends, the type it names in RepliesVia, or, for an origin that is no
-// registered type (an agent's conversation, an import), the type that carries other replies.
+// the type it names in RepliesVia (for a fallback type too, which tries its own sender first, see
+// Fallback), origin itself when it sends, or, for an origin that is no registered type (an agent's
+// conversation, an import), the type that carries other replies.
 func (r *Registry) ReplyType(origin Type) (Type, bool) {
 	if r == nil {
 		return "", false
 	}
 	if adapter, ok := r.adapters[origin]; ok {
 		definition := adapter.Definition()
-		if adapter.Outbound() != nil {
-			return origin, true
+		if definition.RepliesVia != "" || adapter.Outbound() == nil {
+			return definition.RepliesVia, true
 		}
-		return definition.RepliesVia, true
+		return origin, true
 	}
 	for _, t := range r.order {
 		adapter := r.adapters[t]

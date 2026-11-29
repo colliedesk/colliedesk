@@ -672,3 +672,33 @@ func TestAutoSendWorkerOfWorkspaceANeverSendsADraftOfWorkspaceB(t *testing.T) {
 		}
 	}
 }
+
+// A person answering the customer live in the chat stops a held reply, also when the chat began on a
+// conversation merged into this one: the AI never talks over a person. (A live chat's conversation is auto-sent to only when the customer answered the email that
+// continued it, the one mail that can be aligned.)
+func TestAutoSendSkipsAConversationWithALiveChat(t *testing.T) {
+	d := newDraftDesk(t)
+	d.openGate(t)
+	d.autoSendOn(t)
+	conversation, draft := d.heldDraft(t)
+	// The live chat began on another conversation, since merged into this one.
+	merged := create(t, d.api, d.adminA, "/api/v1/conversations", map[string]any{"contact_id": d.contactA, "subject": "Chat first"})
+	if _, err := d.pool.Exec(context.Background(), `UPDATE conversations SET status='closed',merged_into_id=$2 WHERE id=$1`, merged, conversation); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.pool.Exec(context.Background(), `WITH c AS (INSERT INTO channels(workspace_id,type,name) VALUES($1,'help_chat','Live chat') RETURNING id),
+			s AS (INSERT INTO ai_chat_sessions(workspace_id,channel_id,token_hash,surface,status,conversation_id)
+				SELECT $1,c.id,sha256('live-auto-send'::bytea),'widget','handed_off',$2 FROM c RETURNING id,channel_id)
+		INSERT INTO live_chats(workspace_id,session_id,channel_id,conversation_id,requested_at,started_as) SELECT $1,s.id,s.channel_id,$2,now(),'waiting' FROM s`,
+		d.workspaceA, merged); err != nil {
+		t.Fatal(err)
+	}
+	d.dueNow(t, draft.ID)
+	d.sendDue(t)
+	if sent := outgoing(t, d, conversation); sent != "0" {
+		t.Fatal("AI sent while a person answers the chat live")
+	}
+	if row := d.autoSendOf(t, draft.ID); row.Reason == nil || *row.Reason != "agent_replied" {
+		t.Fatalf("held reply = %+v, want stopped as a person answering", row)
+	}
+}

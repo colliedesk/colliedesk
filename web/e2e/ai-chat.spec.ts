@@ -5,6 +5,7 @@ import type { APIRequestContext, Page } from '@playwright/test';
 import { psql, servers, uniqueSuffix } from './support/cli';
 import { redeemLink } from './support/browser';
 import { createWorkspaceWithSlug } from './support/workspace';
+import { aSite } from './support/site';
 
 const baseURL = servers.main;
 const headers = { Origin: baseURL };
@@ -35,21 +36,6 @@ async function chatModel() {
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, close: () => server.close() };
-}
-
-// aSite is a company's own site on another origin; show puts the chat's widget code on its page.
-async function aSite() {
-  let page = '<!doctype html><title>Shop</title><h1>Shop</h1>';
-  const server = createServer((_request, response) => {
-    response.setHeader('Content-Type', 'text/html; charset=utf-8');
-    response.end(page);
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  return {
-    origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
-    show: (script: string, channel: string) => { page += `<script src="${script}" data-channel="${channel}" async></script>`; },
-    close: () => server.close(),
-  };
 }
 
 interface Desk { slug: string; help: string; channel: string }
@@ -88,6 +74,11 @@ test('a customer asks the help chat, reads a cited answer, comes back to it, han
     await expect(answer.locator('.a-body')).toContainText('Orders ship in 2 days.');
     await expect(answer.locator('.sources a.tab')).toHaveAttribute('title', 'Shipping times');
     await expect(answer.locator('a.cite').first()).toHaveAttribute('aria-label', 'Source 1: Shipping times');
+    // It ends by asking whether it answered, with a person one press away; no thumbs (#124).
+    await expect(answer.getByRole('group', { name: 'Did this answer your question?' })).toBeVisible();
+    await expect(answer.getByRole('button', { name: 'Talk to a person' })).toBeVisible();
+    await answer.getByRole('button', { name: 'Yes', exact: true }).click();
+    await expect(answer.getByText('Thanks for the feedback')).toBeVisible();
 
     // The chat is the browser's: a reload shows it again.
     await page.reload();
@@ -103,8 +94,12 @@ test('a customer asks the help chat, reads a cited answer, comes back to it, han
     const handedOff = conversations.items.find((item) => item.channel === 'help_chat');
     expect(handedOff?.subject).toBe('Help chat: When does my order ship?');
     await expect(sent).toContainText(handedOff!.id.replaceAll('-', '').slice(0, 8).toUpperCase());
-    const timeline = await (await page.request.get(`${baseURL}/api/v1/conversations/${handedOff!.id}/messages`)).json() as { items: Array<{ body: string }> };
-    expect(timeline.items[0].body).toContain('Customer: When does my order ship?');
+    // The message is the customer's own words; the AI chat goes with it, folded, in its meta (#124).
+    const timeline = await (await page.request.get(`${baseURL}/api/v1/conversations/${handedOff!.id}/messages`)).json() as
+      { items: Array<{ body: string; channel_meta?: { handoff?: { question: string | null; turns: Array<{ from: string; text: string }> } } }> };
+    expect(timeline.items[0].body).toBe('When does my order ship?');
+    expect(timeline.items[0].channel_meta?.handoff?.question).toBe('When does my order ship?');
+    expect(timeline.items[0].channel_meta?.handoff?.turns.map((turn) => turn.from)).toEqual(['customer', 'ai']);
     // The team reads the chat it came from.
     await page.goto(`${baseURL}/settings/ai/conversations/${handedOff!.id}/chat`);
     await expect(page.getByText('Orders ship in 2 days [1]. Pack them before noon [1].', { exact: true })).toBeVisible();

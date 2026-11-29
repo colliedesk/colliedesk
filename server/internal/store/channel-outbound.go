@@ -285,7 +285,10 @@ func replyRecipient(ctx context.Context, tx pgx.Tx, workspaceID, conversationID,
 		Scan(&recipient.ContactID, &recipient.Name, &recipient.Email); err != nil {
 		return recipient, fmt.Errorf("load recipient: %w", err)
 	}
-	rows, err := tx.Query(ctx, `SELECT kind,value FROM contact_identities WHERE workspace_id=$1 AND contact_id=$2 AND channel_id=$3 ORDER BY created_at,id`,
+	// A contact merged into this one is this customer too: its identities reach them (a chat visitor
+	// whose contact joined the one with their email is still in the chat).
+	rows, err := tx.Query(ctx, `SELECT kind,value FROM contact_identities WHERE workspace_id=$1 AND channel_id=$3 AND (contact_id=$2
+			OR contact_id IN (SELECT id FROM contacts WHERE workspace_id=$1 AND merged_into_id=$2)) ORDER BY created_at,id`,
 		workspaceID, recipient.ContactID, channelID)
 	if err != nil {
 		return recipient, fmt.Errorf("load recipient identities: %w", err)
@@ -319,13 +322,21 @@ func reachable(recipient channels.Recipient, kind string) bool {
 // email), or cannot reach the customer queues a failed delivery that says why; a person retries it once
 // that is fixed. Only a conversation whose replies no type carries queues nothing.
 func (s *Store) enqueueReply(ctx context.Context, tx pgx.Tx, workspaceID, conversationID, messageID string, cc []string) error {
+	// A fallback type delivers itself while it can reach the customer now; otherwise the reply goes on
+	// below, by the carrier, as every reply of a type that sends nothing does.
+	fallback, err := s.enqueueOwn(ctx, tx, workspaceID, conversationID, messageID, cc)
+	if err != nil || fallback.done {
+		return err
+	}
 	route, err := s.replyRoute(ctx, tx, workspaceID, conversationID)
 	if err != nil {
 		return err
 	}
 	failed := func(channel channels.Channel, code, reason string) error {
-		_, err := tx.Exec(ctx, `INSERT INTO channel_outbox(workspace_id,message_id,status,last_error,last_error_code,created_at,recipients,transport,channel_type,channel_id)
-			VALUES($1,$2,'failed',$3,$4,$5,$6,NULL,$7,$8)`, workspaceID, messageID, reason, code, s.now(), 1+len(cc), string(channel.Type), channel.ID)
+		_, err := tx.Exec(ctx, `INSERT INTO channel_outbox(workspace_id,message_id,status,last_error,last_error_code,created_at,recipients,transport,channel_type,channel_id,
+				fallback_from,fallback_reason)
+			VALUES($1,$2,'failed',$3,$4,$5,$6,NULL,$7,$8,NULLIF($9,''),NULLIF($10,''))`, workspaceID, messageID, reason, code, s.now(), 1+len(cc), string(channel.Type), channel.ID,
+			string(fallback.from), fallback.reason)
 		if err != nil {
 			return fmt.Errorf("queue reply: %w", err)
 		}
@@ -340,9 +351,10 @@ func (s *Store) enqueueReply(ctx context.Context, tx pgx.Tx, workspaceID, conver
 			return nil
 		}
 		name := adapter.Definition().Name
-		if _, err := tx.Exec(ctx, `INSERT INTO channel_outbox(workspace_id,message_id,status,last_error,last_error_code,created_at,recipients,transport,channel_type)
-			VALUES($1,$2,'failed',$3,$4,$5,$6,NULL,$7)`, workspaceID, messageID, name+" is not connected: this reply is saved but not sent. Connect it, then retry.",
-			DeliveryCodeNotConnected, s.now(), 1+len(cc), string(route.Type)); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO channel_outbox(workspace_id,message_id,status,last_error,last_error_code,created_at,recipients,transport,channel_type,
+				fallback_from,fallback_reason)
+			VALUES($1,$2,'failed',$3,$4,$5,$6,NULL,$7,NULLIF($8,''),NULLIF($9,''))`, workspaceID, messageID, name+" is not connected: this reply is saved but not sent. Connect it, then retry.",
+			DeliveryCodeNotConnected, s.now(), 1+len(cc), string(route.Type), string(fallback.from), fallback.reason); err != nil {
 			return fmt.Errorf("queue reply: %w", err)
 		}
 		return nil
@@ -368,6 +380,94 @@ func (s *Store) enqueueReply(ctx context.Context, tx pgx.Tx, workspaceID, conver
 	if err != nil {
 		return err
 	}
+	return s.queueReply(ctx, tx, workspaceID, messageID, cc, channel, prepared, fallback)
+}
+
+// ownFallback is what a fallback type's own try decided: done when it queued the reply itself, else
+// the type it was (empty for every other type) and why its carrier carries the reply.
+type ownFallback struct {
+	done   bool
+	from   channels.Type
+	reason string
+}
+
+// enqueueOwn lets a fallback type (channels.Registry.Fallback) queue a reply on the conversation's own
+// channel when it can reach the customer now (prepareOwn). Every other conversation is left to the
+// carrier route, untouched.
+func (s *Store) enqueueOwn(ctx context.Context, tx pgx.Tx, workspaceID, conversationID, messageID string, cc []string) (ownFallback, error) {
+	channel, prepared, result, err := s.prepareOwn(ctx, tx, workspaceID, conversationID, messageID, cc, false)
+	if err != nil || channel == nil {
+		return result, err
+	}
+	return ownFallback{done: true}, s.queueReply(ctx, tx, workspaceID, messageID, cc, *channel, prepared, ownFallback{})
+}
+
+// prepareOwn runs a fallback type's own Prepare when its channel can take the reply now: the channel
+// lives and is on, the customer has an address of its ReplyTo kind there, and Prepare does not answer
+// DeliveryFallback. channel is nil when the carrier takes the reply instead; the result then says why.
+func (s *Store) prepareOwn(ctx context.Context, tx pgx.Tx, workspaceID, conversationID, messageID string, cc []string, retry bool) (*channels.Channel, channels.Prepared, ownFallback, error) {
+	if s.channels == nil {
+		return nil, channels.Prepared{}, ownFallback{}, nil
+	}
+	// One read, also of a live chat merged into the conversation (it answers that chat too), so the
+	// reply path of every other conversation costs no extra round trip.
+	var origin string
+	var channelID, chatChannel *string
+	if err := tx.QueryRow(ctx, `SELECT channel,channel_id::text,(SELECT lg.channel_id::text FROM live_chats lg WHERE lg.workspace_id=$1 AND lg.ended_at IS NULL
+			AND lg.conversation_id IN `+liveMergedSQL("$1::uuid", "$2")+` AND lg.conversation_id<>$2 ORDER BY lg.requested_at DESC LIMIT 1)
+		FROM conversations WHERE workspace_id=$1 AND id=$2`, workspaceID, conversationID).
+		Scan(&origin, &channelID, &chatChannel); err != nil {
+		return nil, channels.Prepared{}, ownFallback{}, fmt.Errorf("load conversation channel: %w", err)
+	}
+	adapter, ok := s.channels.Fallback(channels.Type(origin))
+	if !ok {
+		// A conversation a live chat was merged into answers that chat too: its channel is the chat's.
+		if chatChannel == nil {
+			return nil, channels.Prepared{}, ownFallback{}, nil
+		}
+		channel, err := s.channelByID(ctx, tx, workspaceID, *chatChannel)
+		if err != nil {
+			return nil, channels.Prepared{}, ownFallback{}, err
+		}
+		if adapter, ok = s.channels.Fallback(channel.Type); !ok {
+			return nil, channels.Prepared{}, ownFallback{}, nil
+		}
+		origin, channelID = string(channel.Type), chatChannel
+	}
+	result := ownFallback{from: channels.Type(origin), reason: channels.FallbackNotLive}
+	if channelID == nil {
+		return nil, channels.Prepared{}, result, nil
+	}
+	channel, err := s.channelByID(ctx, tx, workspaceID, *channelID)
+	if err != nil {
+		return nil, channels.Prepared{}, result, err
+	}
+	if !channel.Live() || !channel.Enabled || channel.Type != result.from {
+		return nil, channels.Prepared{}, result, nil
+	}
+	recipient, err := replyRecipient(ctx, tx, workspaceID, conversationID, channel.ID)
+	if err != nil {
+		return nil, channels.Prepared{}, result, err
+	}
+	if !reachable(recipient, adapter.Definition().ReplyTo) {
+		return nil, channels.Prepared{}, result, nil
+	}
+	prepared, err := adapter.Outbound().Prepare(ctx, tx, channels.PrepareRequest{WorkspaceID: workspaceID, Channel: channel,
+		ConversationID: conversationID, MessageID: messageID, CC: cc, Recipient: recipient, Retry: retry, Host: s})
+	if err != nil {
+		return nil, channels.Prepared{}, result, err
+	}
+	if prepared.Status == channels.DeliveryFallback {
+		if prepared.Code != "" {
+			result.reason = prepared.Code
+		}
+		return nil, channels.Prepared{}, result, nil
+	}
+	return &channel, prepared, ownFallback{}, nil
+}
+
+// queueReply stores the delivery Prepare decided on channel, and gives the reply the channel and its id there.
+func (s *Store) queueReply(ctx context.Context, tx pgx.Tx, workspaceID, messageID string, cc []string, channel channels.Channel, prepared channels.Prepared, fallback ownFallback) error {
 	if prepared.ExternalID != "" {
 		if _, err := tx.Exec(ctx, `UPDATE messages SET external_id=$3,channel_id=$4 WHERE workspace_id=$1 AND id=$2`,
 			workspaceID, messageID, string(channel.Type)+":"+prepared.ExternalID, channel.ID); err != nil {
@@ -388,9 +488,11 @@ func (s *Store) enqueueReply(ctx context.Context, tx pgx.Tx, workspaceID, conver
 	if len(prepared.Meta) > 0 {
 		meta = prepared.Meta
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO channel_outbox(workspace_id,message_id,status,last_error,last_error_code,created_at,recipients,transport,channel_type,channel_id,meta)
-		VALUES($1,$2,$3,NULLIF($4,''),NULLIF($5,''),$6,$7,NULLIF($8,''),$9,$10,$11)`,
-		workspaceID, messageID, status, prepared.Reason, prepared.Code, s.now(), recipients, prepared.Transport, string(channel.Type), channel.ID, meta); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO channel_outbox(workspace_id,message_id,status,last_error,last_error_code,created_at,recipients,transport,channel_type,channel_id,meta,
+			fallback_from,fallback_reason)
+		VALUES($1,$2,$3,NULLIF($4,''),NULLIF($5,''),$6,$7,NULLIF($8,''),$9,$10,$11,NULLIF($12,''),NULLIF($13,''))`,
+		workspaceID, messageID, status, prepared.Reason, prepared.Code, s.now(), recipients, prepared.Transport, string(channel.Type), channel.ID, meta,
+		string(fallback.from), fallback.reason); err != nil {
 		return fmt.Errorf("queue reply: %w", err)
 	}
 	return nil
@@ -488,6 +590,17 @@ func (s *Store) retryDelivery(ctx context.Context, tx pgx.Tx, workspaceID, conve
 	if message.NoticeKind != nil && message.ChannelID != nil {
 		return s.retryNotice(ctx, tx, workspaceID, conversationID, messageID, *message.ChannelID)
 	}
+	// A fallback type takes its reply back while it can reach the customer now; else its carrier does.
+	own, ownPrepared, fallback, err := s.prepareOwn(ctx, tx, workspaceID, conversationID, messageID, message.CC, true)
+	if err != nil {
+		return domain.Message{}, err
+	}
+	if own != nil {
+		if ownPrepared.Status == channels.DeliveryFailed {
+			return domain.Message{}, fmt.Errorf("%w: %s", ErrOutboundNotReady, ownPrepared.Reason)
+		}
+		return s.requeue(ctx, tx, workspaceID, messageID, message.CC, *own, ownPrepared, ownFallback{})
+	}
 	route, err := s.replyRoute(ctx, tx, workspaceID, conversationID)
 	if err != nil {
 		return domain.Message{}, err
@@ -529,6 +642,11 @@ func (s *Store) retryDelivery(ctx context.Context, tx pgx.Tx, workspaceID, conve
 	if prepared.Status == channels.DeliveryFailed {
 		return domain.Message{}, fmt.Errorf("%w: %s", ErrOutboundNotReady, prepared.Reason)
 	}
+	return s.requeue(ctx, tx, workspaceID, messageID, message.CC, channel, prepared, fallback)
+}
+
+// requeue queues a failed delivery again on channel, as Prepare decided for the retry.
+func (s *Store) requeue(ctx context.Context, tx pgx.Tx, workspaceID, messageID string, cc []string, channel channels.Channel, prepared channels.Prepared, fallback ownFallback) (domain.Message, error) {
 	// The reply is now one this channel carries, as a reply queued on it at once is (enqueueReply): it may
 	// have been saved while the channel was off, or before any channel was connected.
 	externalID := ""
@@ -542,7 +660,11 @@ func (s *Store) retryDelivery(ctx context.Context, tx pgx.Tx, workspaceID, conve
 	now := s.now()
 	recipients := prepared.Recipients
 	if recipients < 1 {
-		recipients = 1 + len(message.CC)
+		recipients = 1 + len(cc)
+	}
+	status := prepared.Status
+	if status == "" {
+		status = channels.DeliveryQueued
 	}
 	// The resend reaches everyone again, so it counts from now. While the earlier send of the row is
 	// still in the cap window its people stay counted with it; the total then lasts a full window from
@@ -551,12 +673,14 @@ func (s *Store) retryDelivery(ctx context.Context, tx pgx.Tx, workspaceID, conve
 	if len(prepared.Meta) > 0 {
 		meta = prepared.Meta
 	}
-	result, err := tx.Exec(ctx, `UPDATE channel_outbox SET status='queued',attempts=0,next_attempt_at=now(),locked_until=NULL,
+	result, err := tx.Exec(ctx, `UPDATE channel_outbox SET status=$12,attempts=0,next_attempt_at=now(),locked_until=NULL,
 		claim_token=NULL,last_error=NULL,last_error_code=NULL,updated_at=now(),
 		recipients=CASE WHEN sent_at IS NOT NULL AND created_at > $4 THEN recipients + $5 ELSE $5 END, created_at=$3,
-		transport=COALESCE(NULLIF($6,''),transport),channel_type=$7,channel_id=$8,meta=COALESCE($9,meta)
+		transport=COALESCE(NULLIF($6,''),transport),channel_type=$7,channel_id=$8,meta=COALESCE($9,meta),
+		fallback_from=NULLIF($10,''),fallback_reason=NULLIF($11,'')
 		WHERE workspace_id=$1 AND message_id=$2 AND status='failed'`,
-		workspaceID, messageID, now, now.Add(-domain.TrialReplyWindow), recipients, prepared.Transport, string(channel.Type), channel.ID, meta)
+		workspaceID, messageID, now, now.Add(-domain.TrialReplyWindow), recipients, prepared.Transport, string(channel.Type), channel.ID, meta,
+		string(fallback.from), fallback.reason, status)
 	if err != nil {
 		return domain.Message{}, fmt.Errorf("retry delivery: %w", err)
 	}
@@ -818,4 +942,118 @@ func mailboxKeys(ctx context.Context, tx pgx.Tx, workspaceID string) (map[string
 		byKey[pair[0]] = pair[1]
 	}
 	return byKey, nil
+}
+
+// DeliveryCodeTrialRefused is the carrier's trial refusal of a reply that fell back to it.
+const DeliveryCodeTrialRefused = "trial_outbound_restricted"
+
+// FallBackDelivery moves a claimed delivery of a fallback type to its carrier (OutcomeFallback, or the
+// type's own channel off or removed while it waited): the same row, routed as the carrier routes the
+// conversation's replies, with the carrier's Prepare and so its rules (a trial's among them); code is
+// why, kept as fallback_reason (the person reading the delivery sees it went by email). A carrier
+// that cannot take it makes the row failed with its code and reason. It runs while the worker still
+// holds the claim, so a worker whose lease expired cannot move a row another worker reclaimed.
+func (s *Store) FallBackDelivery(ctx context.Context, claim OutboxClaim, code string) error {
+	if s.channels == nil {
+		return channels.ErrNoRegistry
+	}
+	if code == "" {
+		code = channels.FallbackNotLive
+	}
+	moved, err := scoped(ctx, s, claim.WorkspaceID, func(tx pgx.Tx) (bool, error) {
+		var messageID, conversationID string
+		var cc []string
+		err := tx.QueryRow(ctx, `SELECT m.id::text,m.conversation_id::text,m.cc FROM channel_outbox o
+			JOIN messages m ON m.workspace_id=o.workspace_id AND m.id=o.message_id
+			WHERE o.workspace_id=$1 AND o.id=$2 AND o.claim_token=$3::uuid AND o.status='queued' FOR UPDATE OF o`,
+			claim.WorkspaceID, claim.OutboxID, claim.ClaimToken).Scan(&messageID, &conversationID, &cc)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		}
+		if err != nil {
+			return false, fmt.Errorf("load delivery: %w", err)
+		}
+		failed := func(channelType channels.Type, channelID *string, failCode, reason string) (bool, error) {
+			_, err := tx.Exec(ctx, `UPDATE channel_outbox SET status='failed',last_error=$3,last_error_code=$4,channel_type=$5,
+				channel_id=COALESCE($6::uuid,channel_id),fallback_from=$7,fallback_reason=$8,locked_until=NULL,claim_token=NULL,updated_at=now()
+				WHERE workspace_id=$1 AND id=$2`, claim.WorkspaceID, claim.OutboxID, reason, failCode, string(channelType), channelID, string(claim.Type), code)
+			if err != nil {
+				return false, fmt.Errorf("fail fallen-back delivery: %w", err)
+			}
+			return true, nil
+		}
+		route, err := s.replyRoute(ctx, tx, claim.WorkspaceID, conversationID)
+		if err != nil {
+			return false, err
+		}
+		if route.Channel == nil {
+			if route.Removed != nil {
+				return failed(route.Removed.Type, &route.Removed.ID, DeliveryCodeChannelRemoved, route.Removed.Name+" was removed, so this reply cannot be sent.")
+			}
+			name := string(route.Type)
+			if adapter, ok := s.channels.Adapter(route.Type); ok {
+				name = adapter.Definition().Name
+			}
+			return failed(route.Type, nil, DeliveryCodeNotConnected, name+" is not connected: this reply is saved but not sent. Connect it, then retry.")
+		}
+		channel := *route.Channel
+		if err := pinReply(ctx, tx, claim.WorkspaceID, conversationID, route); err != nil {
+			return false, err
+		}
+		adapter, _ := s.channels.Adapter(channel.Type)
+		recipient, err := replyRecipient(ctx, tx, claim.WorkspaceID, conversationID, channel.ID)
+		if err != nil {
+			return false, err
+		}
+		if !reachable(recipient, adapter.Definition().ReplyTo) {
+			return failed(channel.Type, &channel.ID, DeliveryCodeNoRecipient, "This customer has no address on "+channel.Name+", so the reply cannot be sent there.")
+		}
+		if !channel.Enabled {
+			return failed(channel.Type, &channel.ID, DeliveryCodeChannelOff, channel.Name+" is off: this reply is saved but not sent until the channel is on.")
+		}
+		prepared, err := adapter.Outbound().Prepare(ctx, tx, channels.PrepareRequest{WorkspaceID: claim.WorkspaceID, Channel: channel,
+			ConversationID: conversationID, MessageID: messageID, CC: cc, Recipient: recipient, Host: s})
+		var refusal *domain.TrialOutboundError
+		switch {
+		case errors.As(err, &refusal):
+			return failed(channel.Type, &channel.ID, DeliveryCodeTrialRefused, refusal.Error())
+		case err != nil:
+			return false, err
+		}
+		status := prepared.Status
+		if status == "" {
+			status = channels.DeliveryQueued
+		}
+		recipients := prepared.Recipients
+		if recipients < 1 {
+			recipients = 1 + len(cc)
+		}
+		var meta []byte
+		if len(prepared.Meta) > 0 {
+			meta = prepared.Meta
+		}
+		externalID := ""
+		if prepared.ExternalID != "" {
+			externalID = string(channel.Type) + ":" + prepared.ExternalID
+		}
+		if _, err := tx.Exec(ctx, `UPDATE messages SET channel_id=$3,external_id=COALESCE(NULLIF($4,''),external_id) WHERE workspace_id=$1 AND id=$2`,
+			claim.WorkspaceID, messageID, channel.ID, externalID); err != nil {
+			return false, fmt.Errorf("assign reply channel: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE channel_outbox SET status=$3,attempts=0,next_attempt_at=$4,locked_until=NULL,claim_token=NULL,
+				last_error=NULLIF($5,''),last_error_code=NULLIF($6,''),
+				recipients=$7,transport=NULLIF($8,''),channel_type=$9,channel_id=$10,meta=$11,fallback_from=$12,fallback_reason=$13,updated_at=now()
+			WHERE workspace_id=$1 AND id=$2`, claim.WorkspaceID, claim.OutboxID, status, s.now(), prepared.Reason, prepared.Code,
+			recipients, prepared.Transport, string(channel.Type), channel.ID, meta, string(claim.Type), code); err != nil {
+			return false, fmt.Errorf("move delivery to %s: %w", channel.Type, err)
+		}
+		return true, nil
+	})
+	if err != nil {
+		return fmt.Errorf("fall back delivery %s: %w", claim.OutboxID, err)
+	}
+	if !moved {
+		return fmt.Errorf("fall back delivery %s: %w", claim.OutboxID, ErrLeaseLost)
+	}
+	return nil
 }

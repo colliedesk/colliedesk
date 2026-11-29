@@ -8,7 +8,9 @@ import { request } from '../../api/client';
 import { CopyButton } from '../../features/settings/copy-button';
 import { HelpTip } from '../../ui/help-tip';
 import { saveState, useSaveFeedback } from '../../features/settings/save-feedback';
-import { useSaveChanges, useSettingsEdit, useUnsavedText } from '../../features/settings/settings-edits';
+import { useInstantSave, useSaveChanges, useSettingsEdit, useUnsavedText } from '../../features/settings/settings-edits';
+import { aiApi } from '../../api/ai';
+import { LockedReason } from '../../ui/help-tip';
 import { settingsMessages } from '../../features/settings/settings-messages';
 import type { SaveState } from '../../features/settings/save-feedback';
 import type { ChannelPanelProps, ConnectProps } from '../registry';
@@ -49,6 +51,13 @@ const m = {
   codeCopied: 'Code copied',
   chatPage: 'Open the chat page',
   noHelpCenter: 'Turn the help center on in Knowledge base to get the chat page and the code for your site.',
+  live: 'Answer live',
+  liveLine: 'Reply in the chat while the visitor is on the page.',
+  liveWhy: 'Visitors who choose Talk to a person can chat with whoever is signed in. A reply not seen in 2 minutes, or sent after the visitor leaves, goes by email. A visitor who gives no email gets replies only while the chat is open.',
+  liveSwitch: (name: string) => `Answer live on ${name}`,
+  liveLocked: 'Only admins can change channels.',
+  liveNoAI: 'AI answers are off: the chat opens on Talk to a person.',
+  liveFailed: 'Couldn’t save. Try again.',
 };
 
 function lines(text: string): string[] {
@@ -130,13 +139,46 @@ function useSave(channelID: string) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (config: Partial<Omit<HelpChatConfig, 'channel_id' | 'enabled'>>) => channelsApi.update(channelID, { config }),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['channels'] }),
+    // The list and the channel's own page both show what was saved.
+    onSuccess: () => Promise.all([client.invalidateQueries({ queryKey: ['channels'] }), client.invalidateQueries({ queryKey: ['channel', channelID] })]),
   });
 }
 
-function Setup({ channel, canManage }: ChannelPanelProps) {
+// AnswerLive turns live chat on for the channel (#124): Talk to a person then chats with whoever of the team is
+// around. It saves at once, says Saved with Undo, as a feature switch does.
+function AnswerLive({ channel, canManage }: ChannelPanelProps) {
+  const config = channel.config as HelpChatConfig;
   const save = useSave(channel.id);
-  return <SurfaceForm config={channel.config as HelpChatConfig} canManage={canManage} save={saveState(save)} onSave={(value) => save.mutateAsync(value)} />;
+  const instant = useInstantSave();
+  const line = useId();
+  // With AI answers off, the chat opens on Talk to a person: the row says so while live is on.
+  const ai = useQuery({ queryKey: ['ai-settings'], queryFn: aiApi.settings, enabled: canManage && config.live });
+  const aiOff = ai.data?.slots.some((slot) => slot.slot === 'chat' && !slot.active);
+  // The switch shows the asked state at once, until the saved channel is back (Undo goes the same way).
+  const [asked, setAsked] = useState<boolean>();
+  const set = (value: boolean) => { setAsked(value); return save.mutateAsync({ live: value }).finally(() => setAsked(undefined)); };
+  const turn = (live: boolean) => void instant(set, live, config.live);
+  return <div className="live-row">
+    <span className="heading-with-tip"><strong>{m.live}</strong><HelpTip label={m.live} text={m.liveWhy} /></span>
+    <span className="live-row-line" id={line}>{m.liveLine}</span>
+    {aiOff && <span className="live-row-line" data-quiet="state">{m.liveNoAI}</span>}
+    {save.isError && <span className="live-row-line error-copy" role="alert">{m.liveFailed}</span>}
+    <span className="ch-switch live-row-switch">
+      {!canManage && <LockedReason label={m.live} text={m.liveLocked} id={`${line}-why`} />}
+      {save.isPending && <span className="save-status" role="status">{settingsMessages.saving}</span>}
+      <label className="switch"><input type="checkbox" role="switch" aria-label={m.liveSwitch(channel.name)} aria-describedby={canManage ? line : `${line} ${line}-why`}
+        checked={asked ?? config.live} disabled={!canManage || save.isPending} onChange={(event) => turn(event.target.checked)} /></label>
+    </span>
+  </div>;
+}
+
+function Setup(props: ChannelPanelProps) {
+  const { channel, canManage } = props;
+  const save = useSave(channel.id);
+  return <>
+    <AnswerLive {...props} />
+    <SurfaceForm config={channel.config as HelpChatConfig} canManage={canManage} save={saveState(save)} onSave={(value) => save.mutateAsync(value)} />
+  </>;
 }
 
 // Embed is the sites that may frame the chat and the code that puts its button on them.

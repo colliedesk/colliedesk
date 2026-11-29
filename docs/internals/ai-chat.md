@@ -50,7 +50,11 @@ The help center's AI chat: end users ask, an AI answers from the published artic
   `__Secure-cd_chat_<slug>_<channel8>` with that path, in a site's frame `_w` with `SameSite=None;
   Partitioned`; a server on plain `http://` (development) sets neither prefix nor `Secure`; never
   `Domain=`. A chat starts at its first question only (the session read, the pre-warm and the widget's
-  config never start one) and its cookie is renewed for 30 days with each answer, before the first byte
+  config never start one), with one exception: a hand-off with no chat yet (the AI off on a channel that
+  answers live, or nothing asked) starts it (`ai.StartChatAtHandoff`, no turn), so the live chat has a
+  session and a cookie. A session without a turn is no AI chat: the transcript list, its counts and the
+  knowledge-gap source of a hand-off leave it out (`chatAskedAI`). A session whose live chat is going is
+  kept and found however old its last turn is ([live-chat.md](live-chat.md)) and its cookie is renewed for 30 days with each answer, before the first byte
   of the stream. A chat that ended or expired gives its token hash up (it is rehashed) so the same
   browser starts a new chat.
 
@@ -59,7 +63,8 @@ The help center's AI chat: end users ask, an AI answers from the published artic
 - `GET /chat` (the page, `helpchat/web/page.html`), `/chat/chat.js`, `/chat/chat.css`, `/chat/widget.js`
   are embedded in `channels/helpchat` (`web.go`); their addresses carry `?v=<sha256 prefix>` and are
   kept a year with it, `widget.js` (whose address a site holds) an hour without it. Budgets (gzip):
-  chat.js 25 KB, widget.js 6 KB, chat.css 8 KB, `TestTheChatFilesStayInTheirBudget`, which also refuses
+  chat.js 25 KB, widget.js 6 KB, chat.css 8 KB (with live chat, #124: 18,286 B, 3,176 B and 6,461 B),
+  `TestTheChatFilesStayInTheirBudget`, which also refuses
   `innerHTML` and friends in chat.js and a color of chat.css's own (it uses only site.css's properties,
   so the theme and custom CSS apply).
 - **CSP**: `helpcenter.ScriptPolicy` allows the script by its full address (`script-src
@@ -84,9 +89,8 @@ The help center's AI chat: end users ask, an AI answers from the published artic
 
 ## Hand-off
 
-`POST /chat/handoff` (`helpChatHandoff`) checks the typed address like the web form (`validateWebForm`),
-reads the browser's chat and writes it as text (questions, answers, cited articles with absolute
-links), and gives a `helpchat.Handoff` to the help chat adapter through `HelpCenterKit.Receive`: the
+`POST /chat/handoff` (`helpChatHandoff`) checks the typed address like the web form (`validateWebForm`;
+on a channel that answers live it may be left out), reads the browser's chat, and gives a `helpchat.Handoff` to the help chat adapter through `HelpCenterKit.Receive`: the
 shared ingest (`store/channel-ingest.go`) stores it, so the journal's rate limits (5 per address hash, 50
 new conversations per channel in 10 minutes), duplicates and threading apply as for any channel. The
 thread key `chat-session:<id>` joins a second hand-off to the first conversation. The chat is marked
@@ -94,15 +98,24 @@ thread key `chat-session:<id>` joins a second hand-off to the first conversation
 `email_meta` and no `origin`, so on a trial `customerWroteFirst` never counts it and a reply is
 `trial_outbound_restricted` (`TestTrialRepliesToHelpChatConversationsAreRefused`). The reference shown
 to the end user is the conversation id's first 8 hex digits: conversations have no number. The inbox
-finds the transcript with `GET /api/v1/ai/chat/sessions?conversation_id=`; its label and link load
+finds the transcript with `GET /api/v1/ai/chat/sessions?conversation_id=`. The message is the customer's
+own words (the note, else the first question, else "Asked for a person."); the chat goes in its
+`channel_meta.handoff` (`helpchat.HandoffChat`: question, article, cited sources once each, turns as plain
+text without citation markers), never as the customer's message (design spec, #124). Search finds the
+customer's words, not the AI's: the transcript stays in the meta, the export and the transcript page. its label and link load
 with the open conversation's chunk (`presence-view`) to keep the first bundle in its budget.
 
 An article's **Still need help?** links to `/chat?article=N`. The page resolves N with
 `ai.ChatArticleOf` (published and not `ai_excluded`, the same filter the chat's sources use) before it
 puts `{number, title}` in the page config; any other N, and the embed surface, give no article, so the
 page never names a draft. chat.js shows it as the chip and sends `article_number` with the hand-off,
-which resolves it again (the browser is not trusted) and starts the transcript with
-`Article: <title> <absolute address>`.
+which resolves it again (the browser is not trusted) and puts it in `channel_meta.handoff.article`.
+
+The widget and its frame talk by `postMessage` only: widget.js sends `{colliedesk: 'visible'}` into the
+frame first, and chat.js answers only `e.source === parent`, to that message's `e.origin`
+(`frame-ancestors` already holds the parent to the channel's `widget_origins`), never `'*'`. widget.js
+takes `unread`, `live` and `visible` only from its own frame and origin; one `sessionStorage` bit per tab
+(`colliedesk-live:<channel>`, no identifier) resumes a live chat on the next page of the site.
 
 ## Streaming
 

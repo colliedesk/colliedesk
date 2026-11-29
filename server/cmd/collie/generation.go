@@ -401,6 +401,8 @@ func newGeneration(p *process, loaded serverconfig.Loaded, config builtConfig, l
 	foundingCounter = api
 	g.api = api
 	g.Go(func(ctx context.Context) { recheckHelpCenterDomainsDaily(ctx, api) })
+	// Live chat's long-polls wake on the writes of every process (LISTEN/NOTIFY, docs/internals/live-chat.md).
+	g.Go(api.RunLive)
 	// AI tasks run in this process with the API's service, so a queued task wakes the worker at once.
 	backtests.Store(api.AI())
 	aiWorker := ai.NewWorker(api.AI(), db, ai.WorkerOptions{})

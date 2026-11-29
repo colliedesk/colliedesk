@@ -71,6 +71,8 @@ interface ReplyComposerProps {
   resolveTells?: string;
   // Where this browser keeps the unsent text (workspace, agent and conversation); without it nothing is kept.
   draftKey?: string;
+  // A help chat conversation: while its visitor is in the live chat, files or copies send the reply by email (#124).
+  liveChatFor?: string;
 }
 
 type Kind = 'outgoing' | 'note';
@@ -100,7 +102,7 @@ export const aiDraftPart = lazyPart(() => import('./ai-draft-part'));
 // A reply named a draft that was discarded, expired or replaced meanwhile: it goes without the draft.
 const draftGone = (error: unknown) => error instanceof ConflictError && error.detail?.code === 'ai_draft_not_ready';
 
-export function ReplyComposer({ disabled, noReplies = false, onSubmit, attachmentLimits, savedReplies = [], customerName, agentName, onManageSavedReplies, savedRepliesState, canManage, suggestedCc = noAddresses, onReplyDraft, onReplyEdited, latestReplyNumber, latestCustomerMessage, timezone = 'UTC', aiDraftsFor, aiDraftsOff = false, agentId, onResolve, resolveTells, draftKey, findSent, teammates = noTeammates }: ReplyComposerProps) {
+export function ReplyComposer({ disabled, noReplies = false, onSubmit, attachmentLimits, savedReplies = [], customerName, agentName, onManageSavedReplies, savedRepliesState, canManage, suggestedCc = noAddresses, onReplyDraft, onReplyEdited, latestReplyNumber, latestCustomerMessage, timezone = 'UTC', aiDraftsFor, aiDraftsOff = false, agentId, onResolve, resolveTells, draftKey, findSent, teammates = noTeammates, liveChatFor }: ReplyComposerProps) {
   // What the role holds: a reply needs messages:send, the lists under the box their own read.
   const holds = useHolds();
   const mayReply = holds('messages:send');
@@ -485,6 +487,7 @@ export function ReplyComposer({ disabled, noReplies = false, onSubmit, attachmen
             onEdit={() => { mark.current = conflict.latest; setConflict(undefined); field.current?.focus(); }} />} />}
         {problem && <p role="alert" className="composer-notice">{problem}</p>}
         {showCc && <CcField value={cc} onChange={setCcEdited} disabled={disabled || sending} onSend={submit} onBlockingChange={setCcBlocking} />}
+        {kind === 'outgoing' && liveChatFor && (files.length > 0 || (showCc && cc.length > 0)) && <Part part={presenceViewPart} render={(view) => <view.FilesGoByEmail conversationId={liveChatFor} />} />}
         <div className="composer-actions">
           {/* Send leads the row with its shortcut, Send and resolve beside it; the tools follow on the right (I1-a, I7-a). */}
           <button className="primary-action" type="button" disabled={disabled || cannotSend} aria-keyshortcuts="Control+Enter Meta+Enter" onClick={() => submit()}>

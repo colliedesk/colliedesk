@@ -355,6 +355,7 @@ func successfulContractCases(f contractFixture) map[string]contractCase {
 		"GET /api/v1/founding":                          {path: "/api/v1/founding", status: 200},
 		"GET /api/v1/conversations/{id}/time-entries":   {path: "/api/v1/conversations/" + f.conversationID + "/time-entries", token: admin, status: 200},
 		"GET /api/v1/inbox/activity":                    {path: "/api/v1/inbox/activity?since=2026-01-01T00:00:00Z", token: admin, status: 200},
+		"GET /api/v1/live-chats":                        {path: "/api/v1/live-chats?cursor=2026-01-01T00:00:00Z", token: admin, status: 200},
 		"GET /api/v1/attachments/{id}":                  {path: "/api/v1/attachments/" + f.attachmentID, token: admin, status: 200},
 		// The fixture file is text: no picture, so no thumbnail (the picture case is in attachment_thumbnail_api_test.go).
 		"GET /api/v1/attachments/{id}/thumbnail":          {path: "/api/v1/attachments/" + f.attachmentID + "/thumbnail", token: admin, status: 404},

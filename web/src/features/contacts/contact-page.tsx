@@ -176,6 +176,7 @@ function MergeList({ merges, timezone, onUndo }: { merges: ContactMerge[]; timez
           <li key={merge.id}>
             <span><a href={`/contacts/${merge.merged_contact.id}`}>{merge.merged_contact.name}</a>{' '}
               {contactMessages.mergedLine(contactAddress(merge.merged_contact), merge.conversation_ids.length)}{' '}
+              {merge.merged_by_channel && <>{contactMessages.mergedByChannel(merge.merged_by_channel.name)}{' '}</>}
               <time className="muted-copy" dateTime={merge.merged_at}>{formatDate(merge.merged_at, timezone)}</time></span>
             {onUndo && <button type="button" aria-label={contactMessages.undoMergeLabel(contactAddress(merge.merged_contact))} disabled={busy !== undefined}
               onClick={() => void undo(merge)}>{contactMessages.undoMerge}</button>}
