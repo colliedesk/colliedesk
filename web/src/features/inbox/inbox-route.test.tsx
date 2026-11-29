@@ -588,7 +588,9 @@ test('an empty inbox names the step Quick start highlights: an address waiting f
   api.conversations.mockResolvedValue({ items: [], page: 1, page_size: 50 });
   renderRoute();
   const start = await screen.findByRole('region', { name: /get started/i });
-  expect(await within(start).findByRole('link', { name: 'Connect your support email' })).toHaveAttribute('href', '/setup/email');
+  // Begun, the step is opened to see how it goes (#267): its state under the title, and its button says so.
+  expect(await within(start).findByRole('link', { name: 'Open email setup' })).toHaveAttribute('href', '/setup/email');
+  expect(within(start).getByText('Waiting for the first email')).toBeInTheDocument();
 });
 
 test('an empty inbox is text only when the person has no step left to take', async () => {

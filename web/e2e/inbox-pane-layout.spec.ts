@@ -3,6 +3,8 @@ import type { Locator, Page } from '@playwright/test';
 import { servers } from './support/cli';
 import { openQuickStart, redeemLink } from './support/browser';
 import { createWorkspaceWithSlug } from './support/workspace';
+import { IdentityProvider } from './support/identity-provider';
+import { signUp } from './support/signup';
 
 // The inbox panes keep to their own columns (Paper "15 Inbox": I5-a nothing open, I1-a a conversation, M-I2 a
 // conversation on a phone): nothing open shows no reply box and no details, Quick start's checklist ends inside the
@@ -77,7 +79,8 @@ test.describe('at 1440 px', () => {
     await page.goto(`${base}/`);
     const guide = await openQuickStart(page);
     const center = page.locator('.conversation-center');
-    await expect(center).toContainText('Nothing to open here.');
+    // A brand-new workspace has nothing to open: its centre pane holds the next step instead (#267), never a reply box.
+    await expect(center.getByRole('region', { name: 'Get started' })).toBeVisible();
     await expect(page.getByLabel('Message body')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Send reply' })).toHaveCount(0);
     await expect(page.getByRole('complementary', { name: 'Conversation details' })).toHaveCount(0);
@@ -198,5 +201,56 @@ test.describe('at 390 px', () => {
     expect.soft(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('.conversation-item') !== null, { x: last.x + 24, y: last.y + last.height / 2 }),
       'the last row is in sight, with nothing over it').toBe(true);
     await page.screenshot({ path: test.info().outputPath('inbox-list-end-390.png') });
+  });
+});
+
+// The empty inbox of a new workspace at the widths people use (#267): the list says it has nothing in one line, the
+// centre pane holds the next step with one primary button, and on a phone the pane sits under the list, its primary
+// as wide as the screen. Nothing scrolls sideways, and every control is a fingertip tall on touch.
+for (const { viewport, touch } of [
+  { viewport: { width: 1440, height: 900 }, touch: false },
+  { viewport: { width: 1024, height: 768 }, touch: true },
+  { viewport: { width: 768, height: 1024 }, touch: true },
+  { viewport: { width: 390, height: 844 }, touch: true },
+]) {
+  test.describe(`the empty inbox at ${viewport.width}px${touch ? ' (touch)' : ''}`, () => {
+    test.use({ viewport, hasTouch: touch });
+    test('the centre pane leads to the next step, in its own column, with no sideways scroll', async ({ page }) => {
+      await newWorkspace(page, 'Ánh Dương Hỗ trợ Khách hàng Quốc tế');
+      await page.goto(`${base}/`);
+      const start = page.getByRole('region', { name: 'Get started' });
+      await expect(start.getByRole('heading', { level: 2, name: 'Receive customer email' })).toBeVisible();
+      await expect(start.locator('.primary-action')).toHaveCount(1);
+      await expect(page.getByRole('region', { name: 'Conversation list' })).toContainText('No conversations yet');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+      const primary = await box(start.locator('.primary-action'));
+      if (viewport.width <= 704) {
+        const list = await box(page.locator('.list-pane'));
+        expect((await box(start)).y, 'the pane under the list').toBeGreaterThanOrEqual(list.y + list.height - 1);
+        expect(primary.width, 'the primary as wide as the pane').toBeGreaterThan(viewport.width - 64);
+      }
+      if (touch) {
+        const small = await start.evaluate((root) => Array.from(root.querySelectorAll<HTMLElement>('a, button')).flatMap((element) => {
+          const rect = element.getBoundingClientRect();
+          return rect.height > 0 && Math.round(rect.height) < 44 ? [`${element.textContent?.trim()}: ${rect.height}`] : [];
+        }));
+        expect(small).toEqual([]);
+      }
+    });
+  });
+}
+
+// A trial on a phone (#267): the trial strip's close button sits at the right edge, and its tooltip, laid out even
+// while hidden, opens leftwards from it, so the page never scrolls sideways.
+test.describe('a trial on a 390px phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  test('the trial strip and the empty inbox fit the screen', async ({ page }) => {
+    const suffix = `${Date.now()}-${process.pid}`;
+    expect((await signUp(page, new IdentityProvider(), `phone-${suffix}@example.com`, `Phone Desk ${suffix}`)).status()).toBe(201);
+    await page.goto(`${servers.cloud}/`);
+    await expect(page.getByRole('region', { name: 'Plan notices' })).toContainText(/Trial ends/);
+    await expect(page.getByRole('button', { name: 'Hide the trial notice' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Get started' })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
   });
 });

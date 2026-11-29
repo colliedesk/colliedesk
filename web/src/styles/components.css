@@ -249,15 +249,6 @@
 .row-subject .conv-ref { flex: none; }
 .row-excerpt { min-width: 0; overflow: hidden; color: var(--text-3); font-size: var(--fs-small); text-overflow: ellipsis; white-space: nowrap; }
 .pagination { display: flex; align-items: center; justify-content: center; gap: var(--space-2); padding: var(--space-2); color: var(--text-3); font-size: var(--fs-label); font-variant-numeric: tabular-nums; }
-.get-started { display: grid; gap: var(--space-2); padding: var(--space-6) var(--space-4); }
-.get-started h2 { font-size: 14px; font-weight: 600; }
-.get-started ul { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
-.get-started .recommended-step { color: var(--text-1); font-weight: 600; }
-/* The next steps are buttons, the first one filled: the main way on from an empty workspace. */
-.get-started a.button { min-height: var(--control); display: inline-flex; align-items: center; border: 1px solid var(--line-control); border-radius: var(--radius);
-  background: var(--surface-1); padding: 0 var(--space-3); color: var(--text-1); font-size: var(--fs-small); font-weight: 500; text-decoration: none; }
-.get-started a.button.primary-action { border-color: var(--accent); background: var(--accent); color: var(--on-accent); font-weight: 600; }
-.get-started li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .empty-copy { padding: var(--space-4); }
 .conversation-scroll > .empty-copy { padding-left: var(--space-8); }
 

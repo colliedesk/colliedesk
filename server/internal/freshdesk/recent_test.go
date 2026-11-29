@@ -3,12 +3,14 @@ package freshdesk_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/colliedesk/colliedesk/server/internal/freshdesk"
+	"github.com/colliedesk/colliedesk/server/internal/store"
 )
 
 // recentSince selects tickets 2, 4 and 6 of the fixture (4 is deleted at the source).
@@ -334,5 +336,73 @@ func TestARecentPassWithAFailedTicketIsFailedNotInterim(t *testing.T) {
 	}
 	if report.Status != freshdesk.StatusFailed || !report.Interim || len(report.Failures) == 0 {
 		t.Fatalf("status=%s interim=%v failures=%v missing=%v: a slice with a failure is FAILED", report.Status, report.Interim, report.Failures, report.Missing)
+	}
+}
+
+// The in-app "New import" runs the same two passes each time (importjobs: the recent pass, then the full pass, on
+// the workspace's ledger). A team that keeps answering in Freshdesk while it tries Colliedesk imports again before
+// it switches: the reply written in Freshdesk since the first import comes over, nothing is copied twice, and
+// another workspace on the server is not touched. The move steps on the empty inbox and the import page promise
+// exactly this ("Move at your own pace", docs/user/import-freshdesk.md).
+func TestImportingAgainInTheAppBringsTheRepliesWrittenInFreshdeskSince(t *testing.T) {
+	env := newImportEnv(t)
+	ctx := context.Background()
+	other, _, err := env.auth.CreateWorkspace(ctx, "Other Team", "bob@old.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The other workspace knows the same customer address the Freshdesk account has, and has a conversation.
+	carol, err := store.New(env.pool).CreateContact(ctx, other.ID, "Carol in another workspace", "carol@globex.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.New(env.pool).CreateConversation(ctx, other.ID, carol.ID, "Theirs", ""); err != nil {
+		t.Fatal(err)
+	}
+	otherRows := func() string {
+		t.Helper()
+		var parts []string
+		for _, table := range []string{"contacts", "conversations", "messages", "import_items"} {
+			parts = append(parts, fmt.Sprintf("%s=%d", table, env.countIn(t, other.ID, table)))
+		}
+		return strings.Join(parts, " ")
+	}
+	otherBefore := otherRows()
+	inApp := func() {
+		t.Helper()
+		for i, mutate := range []func(*freshdesk.Options){
+			func(o *freshdesk.Options) {
+				o.Mode, o.Since, o.MilestoneByCaller = freshdesk.ModeRecent, &recentSince, true
+			},
+			func(o *freshdesk.Options) { o.Mode, o.MilestoneByCaller = freshdesk.ModeFull, true },
+		} {
+			report, err := env.run(t, ctx, mutate)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// The recent pass is a slice (INTERIM); the full pass accounts for the whole account.
+			if want := map[bool]string{true: "INTERIM", false: "OK"}[i == 0]; report.Status != want {
+				t.Fatalf("pass %d: status=%s, want %s; failures=%+v missing=%v", i, report.Status, want, report.Failures, report.Missing)
+			}
+		}
+	}
+	inApp()
+	before := env.tableCounts(t)
+	// A reply written in Freshdesk after the first import.
+	env.fake.extraReplyOnTicket6 = true
+	inApp()
+	var body string
+	if err := env.pool.QueryRow(ctx, `SELECT body FROM messages WHERE workspace_id=$1 AND id=$2 AND conversation_id=$3`,
+		env.workspaceID, env.target(t, "conversation", "7007"), env.target(t, "ticket", "6")).Scan(&body); err != nil {
+		t.Fatalf("the reply written in Freshdesk after the first import is not on its conversation: %v", err)
+	}
+	if !strings.Contains(body, "Any news?") {
+		t.Fatalf("reply body = %q", body)
+	}
+	if got, want := env.tableCounts(t), strings.Replace(before, "messages=11", "messages=12", 1); got != want {
+		t.Fatalf("rows %s -> %s, want only the new reply added", before, got)
+	}
+	if got := otherRows(); got != otherBefore {
+		t.Fatalf("the other workspace changed: %s -> %s", otherBefore, got)
 	}
 }

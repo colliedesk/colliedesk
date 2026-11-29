@@ -23,10 +23,16 @@ type restMe struct {
 	Token *restTokenGrant `json:"token"`
 	// KBEditor is the article editor the member chose, "visual" or "markdown"; nil until they choose.
 	KBEditor *string `json:"kb_editor"`
-	Plan     *struct {
-		Locked bool `json:"locked"`
-	} `json:"plan"`
+	// Plan is nil on a self-hosted server.
+	Plan          *restPlan            `json:"plan"`
 	KBListColumns domain.KBListColumns `json:"kb_list_columns"`
+}
+
+type restPlan struct {
+	Plan          string `json:"plan"`
+	TrialEndsAt   string `json:"trial_ends_at"`
+	Locked        bool   `json:"locked"`
+	TrialExtended bool   `json:"trial_extended"`
 }
 
 type restAgent struct {

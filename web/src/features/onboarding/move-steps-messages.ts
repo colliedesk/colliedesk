@@ -1,0 +1,28 @@
+// Strings of the path off Freshdesk at the team's own pace (MoveSteps) and of the plan lines beside an import. They
+// load with the inbox's start pane and the import page, never with the first screen.
+export const moveStepsMessages = {
+  heading: 'Move at your own pace',
+  tipLabel: 'moving at your own pace',
+  // A new import of the same account runs the same passes on the same ledger as the first one, so replies written in
+  // Freshdesk since the last run come over and nothing is copied twice
+  // (server/internal/freshdesk/recent_test.go TestImportingAgainInTheAppBringsTheRepliesWrittenInFreshdeskSince).
+  // Only replies are promised: status, priority and tags are not asserted there.
+  steps: [
+    'Keep answering in Freshdesk while you try Colliedesk',
+    'Import again to bring over new replies',
+    'Forward your support email here to switch',
+  ],
+  tip: 'An import never copies a ticket twice. Run it again just before you switch: new replies since the last run come over.',
+  learnMore: 'Learn more',
+  learnMoreURL: 'https://colliedesk.com/docs/import-freshdesk#move-at-your-own-pace',
+  planLines: {
+    trial30: 'Your first import extends your trial to 30 days.',
+    founding: 'On Founding, we do the move for you.',
+    seeFounding: 'See Founding',
+    foundingPaid: 'Your plan includes the move, done for you.',
+    requestMove: 'Request the move',
+    moveRequested: (date: string) => `Move requested ${date}.`,
+    team25Paid: 'Your plan includes the import, done with you.',
+    planIt: 'Plan it',
+  },
+};

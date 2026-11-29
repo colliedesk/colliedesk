@@ -175,3 +175,7 @@
   /* A link that is the only way to a path (more time, support) is a finger-sized target. */
   .touch-link { display: inline-flex; align-items: center; min-height: var(--touch); }
 }
+/* Later is a short text button: on a touch screen it is as wide as a fingertip, its word centred. */
+@media (pointer: coarse), (max-width: 44rem) {
+  .welcome-dialog .form-dialog-footer .link-button { min-width: var(--touch); text-align: center; }
+}

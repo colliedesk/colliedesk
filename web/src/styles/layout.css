@@ -61,8 +61,9 @@
 .sidebar-new svg { flex: none; width: 14px; height: 14px; stroke-width: 1.75; }
 /* A Set up step is left: the amber dot at the ring's corner (the name says how many steps are left). */
 .quick-start-dot { position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: var(--radius-full); background: var(--warn); }
-/* Under the icon, inside the sidebar: a tooltip never scrolls the page sideways. Hidden while the checklist is open. */
-:is(.quick-start-button, .sidebar-new)[data-tip]::after { left: auto; right: 0; translate: 0 0; }
+/* Under the icon, inside the sidebar: a tooltip never scrolls the page sideways. Hidden while the checklist is open. The
+   trial strip's close button ends its line at the right edge: its tip opens leftwards too, so a phone never scrolls sideways. */
+:is(.quick-start-button, .sidebar-new, .plan-banner-close)[data-tip]::after { left: auto; right: 0; translate: 0 0; }
 .quick-start-button[aria-pressed="true"][data-tip]::after { display: none; }
 /* Its checklist: fixed to the screen where the icon opened it (quick-start.tsx), so the sidebar never clips it. */
 .quick-start-popover { position: fixed; z-index: 30; width: min(360px, calc(100vw - 2 * var(--space-2))); max-height: calc(100dvh - var(--space-12));

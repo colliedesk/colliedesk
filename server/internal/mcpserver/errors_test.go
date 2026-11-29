@@ -90,3 +90,38 @@ func TestARefusedFieldIsNamedWithWhy(t *testing.T) {
 		t.Fatalf("a wrong code: %q, want it to name site_verification and its rule", message)
 	}
 }
+
+// TestWhoamiSaysTheTrialAndWhetherAnImportExtendedIt: the web app tells a person on a trial that
+// their first import extends it to 30 days, and stops once it has; whoami gives an agent the same.
+func TestWhoamiSaysTheTrialAndWhetherAnImportExtendedIt(t *testing.T) {
+	e := newEnvWith(t, func(config *httpapi.Config) {
+		config.Billing = polar.Config{AccessToken: "token-for-test", WebhookSecret: "secret-for-test", APIURL: "http://127.0.0.1:1"}
+	})
+	w := e.newWorkspace("Trial Desk", "admin@trial-whoami.example.com")
+	session := e.connect(w.read, "")
+	before := e.ok(session, "colliedesk_whoami", nil)
+	if at(t, before, "plan", "plan") != "trial" || at(t, before, "plan", "trial_extended") != false {
+		t.Fatalf("a new trial: plan %v, want plan trial and trial_extended false", before["plan"])
+	}
+	ends, err := time.Parse(time.RFC3339, at(t, before, "plan", "trial_ends_at").(string))
+	if err != nil {
+		t.Fatalf("trial_ends_at: %v", err)
+	}
+	if _, err := e.pool.Exec(context.Background(), `UPDATE workspaces SET trial_ends_at = trial_ends_at + interval '16 days', trial_extended_at = now() WHERE id=$1`, w.id); err != nil {
+		t.Fatal(err)
+	}
+	after := e.ok(session, "colliedesk_whoami", nil)
+	extended, err := time.Parse(time.RFC3339, at(t, after, "plan", "trial_ends_at").(string))
+	if err != nil {
+		t.Fatalf("trial_ends_at: %v", err)
+	}
+	if at(t, after, "plan", "trial_extended") != true || !extended.Equal(ends.Add(16*24*time.Hour)) {
+		t.Errorf("after an import extended the trial: plan %v, want trial_extended true and the end 16 days later than %s", after["plan"], ends)
+	}
+
+	selfHosted := newEnv(t)
+	own := selfHosted.newWorkspace("Own Desk", "admin@own-whoami.example.com")
+	if plan, ok := selfHosted.ok(selfHosted.connect(own.read, ""), "colliedesk_whoami", nil)["plan"]; !ok || plan != nil {
+		t.Errorf("a self-hosted server has no plan: plan %v (present %v), want null", plan, ok)
+	}
+}

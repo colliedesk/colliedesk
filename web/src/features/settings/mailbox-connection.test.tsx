@@ -290,3 +290,9 @@ test('on Colliedesk Cloud a provider switched off is not mentioned, and with eve
   const { container } = render(block({ gmail: gmailOff, microsoft: { ...microsoft, available: false, admin_consent_url: null, off_reason: 'switched_off' } }), cloud);
   expect(container).toBeEmptyDOMElement();
 });
+
+// A new workspace has no mailbox connected: nothing can be disconnected yet (#267, Why 7).
+test('with no mailbox connected there is nothing to disconnect', () => {
+  render(block());
+  expect(screen.queryByRole('button', { name: /Disconnect/ })).not.toBeInTheDocument();
+});

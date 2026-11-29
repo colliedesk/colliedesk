@@ -89,7 +89,6 @@ export const messages = {
   tryAgain: 'Try again',
   signIn: 'Sign in',
   noConversationsYet: 'No conversations yet',
-  getStartedExplanation: 'Connect the address customers write to, or import history.',
   aiSettings: 'Built-in AI',
   aiAgents: 'External AI agents',
   channels: 'Channels',

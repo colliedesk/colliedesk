@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, InvalidRequestError } from '../../api/client';
 import { useCreateMutation } from '../../api/use-create';
@@ -6,6 +6,7 @@ import { importReportSchema, importsApi, undoReportSchema } from '../../api/impo
 import type { ImportJob } from '../../api/imports';
 import { importMessages } from './import-messages';
 import { ImportPage } from './import-page';
+import { ImportPlanLines } from '../onboarding/import-plan-lines';
 import { ImportPeople } from './import-people';
 import type { CreatedInvite } from './import-people';
 import { can } from '../../lib/can';
@@ -47,6 +48,19 @@ export function ImportRoute() {
   });
   const parsed = job?.kind === 'undo' ? undoReportSchema.safeParse(report.data) : importReportSchema.safeParse(report.data);
   const [connecting, setConnecting] = useState(false);
+  // An import seen moving that has now finished changed the plan and the setup steps too (a first import extends a
+  // trial and ends a paid plan's offer of the move): their lines read them again instead of waiting for a reload.
+  const watched = useRef<string | undefined>(undefined);
+  const jobId = job?.id;
+  const jobState = job?.state;
+  const jobKind = job?.kind;
+  useEffect(() => {
+    if (jobState && moving.has(jobState)) watched.current = jobId;
+    else if (jobKind === 'import' && jobState === 'finished' && watched.current === jobId) {
+      watched.current = undefined;
+      void Promise.all(['me', 'setup'].map((key) => client.invalidateQueries({ queryKey: [key] })));
+    }
+  }, [client, jobId, jobState, jobKind]);
   // A preview or an import moves the setup progress's import step too.
   const refresh = () => Promise.all(['imports', 'setup'].map((key) => client.invalidateQueries({ queryKey: [key] })));
   const after = { onSuccess: () => { setConnecting(false); void refresh(); } };
@@ -104,7 +118,8 @@ export function ImportRoute() {
       onInvite={onlyPeople(invite)} onRevokeInvite={onlyPeople(revokeInvite)} onLink={(externalId, agentId) => onlyPeople(link)({ externalId, agentId })} onUnlink={onlyPeople(unlink)} />
     : undefined;
   const peopleError = peopleFailed ? (peopleFailed instanceof InvalidRequestError ? peopleFailed.message : importMessages.actionFailed) : undefined;
-  return <ImportPage isAdmin={isAdmin} peopleSection={peopleSection} showBilling={billingShown}
+  // The request for a paid plan's move starts with the Freshdesk account of the latest import.
+  return <ImportPage isAdmin={isAdmin} peopleSection={peopleSection} showBilling={billingShown} planLines={<ImportPlanLines freshdeskAddress={items[0]?.domain} />}
     job={job} report={reportReady && parsed.success && job?.kind !== 'undo' ? importReportSchema.parse(report.data) : undefined}
     undoReport={reportReady && parsed.success && job?.kind === 'undo' ? undoReportSchema.parse(report.data) : undefined} history={items} timezone={me.data?.timezone ?? 'UTC'}
     loadFailed={imports.isError} error={error ?? peopleError} busy={busy} connecting={connecting}

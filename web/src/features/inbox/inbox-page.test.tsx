@@ -241,10 +241,10 @@ test('shows where an imported conversation came from', () => {
   expect(within(details).getByText('Type: Problem')).toBeInTheDocument();
 });
 
-test('an empty new workspace explains itself', () => {
+// The centre pane's next step is in inbox-page-start.test.tsx (#267), which gives the pane the session it reads.
+test('an empty new workspace explains itself: the list says it has no conversations yet', () => {
   render(<InboxPage conversations={[]} canManage />);
-  const start = screen.getByRole('region', { name: /get started/i });
-  expect(start).toHaveTextContent('No conversations yet');
+  expect(within(screen.getByRole('region', { name: 'Conversation list' })).getByText('No conversations yet')).toBeInTheDocument();
 });
 
 test('an empty filtered list says no conversation matches', () => {

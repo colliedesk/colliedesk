@@ -22,6 +22,10 @@ test('in-app freshdesk import: an admin reads the account, imports it in the bac
     await (await openQuickStart(page)).getByRole('link', { name: /Import from Freshdesk/ }).click();
     await expect(page).toHaveURL(`${baseURL}/setup/import`);
     await expect(page.getByRole('heading', { name: 'Import from Freshdesk', level: 1 })).toBeVisible();
+    // Under the import, the path off Freshdesk at the team's own pace (#267); a self-hosted server has no plan line.
+    const move = page.getByRole('region', { name: 'Move at your own pace' });
+    await expect(move.getByRole('listitem')).toHaveCount(3);
+    await expect(page.locator('.plan-line')).toHaveCount(0);
 
     await page.getByLabel('Freshdesk address').fill('acme.freshdesk.com');
     await page.getByLabel('API key of a Freshdesk admin', { exact: true }).fill(apiKey);

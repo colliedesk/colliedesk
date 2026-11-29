@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
+import { MoveSteps } from '../onboarding/move-steps';
 import type { ImportJob, ImportPreview, ImportReport, UndoReport } from '../../api/imports';
 import { reportDownloadPath } from '../../api/imports';
 import { formatDate } from '../../lib/format-date';
@@ -31,6 +32,8 @@ export interface ImportPageProps {
   history: ImportJob[];
   // peopleSection lists the Freshdesk agents of the account, once it was read.
   peopleSection?: ReactNode;
+  // planLines say what the plan gives the import (ImportPlanLines), above it, for an admin.
+  planLines?: ReactNode;
   timezone: string;
   loadFailed?: boolean;
   // error is the answer of the last action that failed.
@@ -58,9 +61,12 @@ export function ImportPage(props: ImportPageProps) {
     {!isAdmin ? <p className="muted-copy">{m.adminsOnly}</p> : <>
       {loadFailed && <p role="alert" className="error-copy">{m.loadFailed}</p>}
       {props.error && <p role="alert" className="error-copy">{props.error}</p>}
+      {/* What the plan gives the import, then the import, then the path off Freshdesk, in every state of the job. */}
+      {props.planLines}
       <section className="settings-card" aria-labelledby="import-current-heading">
         <Current {...props} />
       </section>
+      <MoveSteps />
       {props.peopleSection}
       {shownHistory(history, job).length > 0 && <History {...props} />}
     </>}

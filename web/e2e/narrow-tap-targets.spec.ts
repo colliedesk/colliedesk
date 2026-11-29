@@ -176,3 +176,28 @@ test('on a 375 px screen the setup flow\'s AI drafts, reply targets and AI agent
   await expect(page.getByRole('radiogroup', { name: 'Agent app' })).toBeVisible();
   await expectTapSized(page.locator('.setup-flow'), 'setup flow, AI agent step');
 });
+
+// A touch tablet is not a narrow window, yet a finger taps it (#267): every link of a setup step is 44 px tall there
+// too, on the AI agent step and on the import step, and its layout is the tablet's. The import, in the setup flow and
+// in Settings → Data, never scrolls sideways, on a phone either.
+for (const viewport of [{ width: 1024, height: 768 }, { width: 768, height: 1024 }, { width: 390, height: 844 }]) {
+  test.describe(`on a ${viewport.width} px touch screen`, () => {
+    test.use({ viewport, hasTouch: true });
+    test('every link of the setup flow\'s AI agent and import steps is tap-sized', async ({ page }) => {
+      await newDesk(page, 'Tablet Setup');
+      await page.goto(`${servers.main}/setup/agent`);
+      await expect(page.getByRole('heading', { level: 1, name: 'Connect your AI agent' })).toBeVisible();
+      await expectTapSized(page.locator('.setup-flow-main'), 'setup flow links, AI agent step', 'a');
+      await page.goto(`${servers.main}/setup/import`);
+      await expect(page.getByRole('heading', { level: 1, name: 'Import from Freshdesk' })).toBeVisible();
+      await expect(page.getByRole('region', { name: 'Move at your own pace' })).toBeVisible();
+      await expectTapSized(page.locator('.setup-flow-main'), 'setup flow links, import step', 'a');
+      const sideways = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(await sideways()).toBe(0);
+      await page.goto(`${servers.main}/settings/data`);
+      await expect(page.getByRole('region', { name: 'Move at your own pace' })).toBeVisible();
+      await expectTapSized(page.getByRole('region', { name: 'Move at your own pace' }), 'Move at your own pace', 'a');
+      expect(await sideways()).toBe(0);
+    });
+  });
+}

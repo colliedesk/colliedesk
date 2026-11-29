@@ -94,3 +94,7 @@
   .setup-flow-main a { display: inline-flex; align-items: center; min-height: var(--touch); }
   .setup-flow-buttons .primary-action { flex: 1 1 auto; }
 }
+/* A touch screen at any width (a tablet too): every link of a step is a fingertip tall, as in a narrow window. */
+@media (pointer: coarse) {
+  .setup-flow-main a { display: inline-flex; align-items: center; min-height: var(--touch); }
+}
