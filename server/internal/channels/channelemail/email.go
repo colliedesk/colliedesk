@@ -367,7 +367,7 @@ func (i inbound) Parse(_ context.Context, _ channels.Channel, snapshotOf any, ra
 	case parsed.Platform:
 		via = domain.ViaPlatform
 	}
-	in.EmailMeta = &domain.IncomingEmail{From: parsed.FromAddress, Authentication: parsed.Authentication, Via: via, Attachments: parsed.Attachments,
+	in.EmailMeta = &domain.IncomingEmail{From: parsed.FromAddress, Authentication: parsed.Authentication, SenderAligned: parsed.SenderAligned, Via: via, Attachments: parsed.Attachments,
 		CC: copiedAddresses(parsed, supportAddress)}
 	// Gmail sends its confirmation to the new forwarding address itself, before anything is forwarded.
 	if _, ok := ParseForwardingConfirmation(parsed.FromAddress, parsed.Subject, parsed.Body, parsed.Authentication); ok {

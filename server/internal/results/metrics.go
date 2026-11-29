@@ -73,6 +73,11 @@ type Input struct {
 	First         *time.Time
 	Conversations []Conversation
 	Drafts        []Draft
+	// ShadowDrafts (live) are the automatic drafts shadow auto-answer counts, ShadowMeasuring whether
+	// drafts write themselves anywhere now, and Timezone the workspace's, which cuts their days.
+	ShadowDrafts    []ShadowDraft
+	ShadowMeasuring bool
+	Timezone        string
 }
 
 // Draft is an AI draft a person decided on: its outcome and conversation.
@@ -143,6 +148,8 @@ type AIDrafts struct {
 	Discarded     int `json:"discarded"`
 	// ConversationsSentUnchanged have at least one draft sent nearly unchanged: hours saved count them.
 	ConversationsSentUnchanged int `json:"conversations_sent_unchanged"`
+	// Shadow is shadow auto-answer; a share link leaves it out.
+	Shadow *Shadow `json:"shadow,omitempty"`
 }
 
 // Metric names of results_members, after "<window>.".
@@ -162,7 +169,9 @@ const (
 
 // Metrics are every metric name a snapshot's members may hold.
 var Metrics = []string{MetricFirstResponse, MetricFirstResponseWaiting, MetricResolution, MetricUnresolved, MetricWithoutResolveTime,
-	MetricReopened, MetricVolume, MetricHandle, MetricAISentUnchanged, MetricAISentEdited, MetricAIDiscarded}
+	MetricReopened, MetricVolume, MetricHandle, MetricAISentUnchanged, MetricAISentEdited, MetricAIDiscarded,
+	MetricAIShadowEligible, MetricAIShadowWouldSend, MetricAIShadowPrecision, MetricAIShadowRight, MetricAIShadowWrong,
+	MetricAIShadowUnlabelled}
 
 // Compute applies the counting rules of docs/user/results.md to one side, for every window.
 func Compute(in Input) map[string]*Numbers {
@@ -222,6 +231,7 @@ func computeWindow(in Input, window Window) *Numbers {
 			n.AvailableOn = &available
 		}
 		n.AI = drafts(in, n, length)
+		n.AI.Shadow = shadow(in, n, window.Days)
 	}
 	if n.AvailableOn != nil {
 		return n

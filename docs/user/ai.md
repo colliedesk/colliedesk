@@ -203,6 +203,35 @@ with the reason a draft missed. It runs by itself after your first import when R
 built-in AI, waits for an admin to confirm on your own key, and runs from **Settings → Built-in AI →
 Backtest**.
 
+### Would AI have sent it? (auto-answer, measured)
+
+While drafts write themselves, Colliedesk measures, for every automatic draft, whether AI would have
+sent it by itself. AI sends nothing: this only measures. A draft can be sent only when the customer
+wrote by email, a reply is needed, the conversation is open, the sender is verified (its mail passed DMARC, aligned with its address), nothing
+is missing or flagged, and every source it cites is a published knowledge base article everyone can read,
+in a language the help center shows. An article only your team can read, or one left out of AI, is still
+listed under **Would send by itself** with its count, as *Team-only: AI never sends from it*. Then two gates must be open. **The workspace:** with an imported history (at least
+300 imported conversations a person answered), a check of AI on your past conversations
+(a backtest) must have drafted at least 300 of them with none wrong, on the model drafts
+use now; without one, the workspace needs nothing more. **Each article it cites:** at least 10 AI drafts
+that cited it were sent nearly unchanged by a person since its count last started. A count starts again
+when a customer says a reply AI sent from it did not help, when a person checks such a reply Wrong, and
+when an edit to the article, or a new translation of it, is published. These numbers are fixed in the code, not a setting; they are
+a first version and change only with the numbers that show they are too strict or too loose.
+
+A draft sent after edits or discarded neither counts for its articles nor starts their count again. For
+the shadow numbers in Reports a label is still your decision on the draft: sent nearly unchanged is
+right; sent after edits, discarded, or answered with a reply of your own is wrong.
+
+- **On the timeline**, once someone sent or discarded an automatic draft (never before, so the mark
+  never sways the person deciding): the reply says **AI would have sent this**, or why not ("“Refunds”
+  is not ready yet"); a discard is a line at that time.
+- **Settings → AI & agents → Reply drafts**, under the level: **Would send by itself** shows the
+  workspace's check, then each article a draft cited with how many of its 10 were sent as written and
+  why its count last started over, a customer's or a person's reset first. Everyone who reads
+  AI settings sees it; nobody changes it.
+- **Reports**, in the AI drafts card: **Would have sent by itself** (see [Reports](results.md)).
+
 ## Triage suggestions
 
 With **Triage suggestions** on, a new ticket's first customer message (by email, the web form, or from an AI agent

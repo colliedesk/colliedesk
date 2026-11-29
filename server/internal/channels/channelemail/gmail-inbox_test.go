@@ -48,3 +48,27 @@ func TestMailReadFromGmailKeepsGmailsVerdictAlsoWhenParsedAgain(t *testing.T) {
 		t.Fatalf("a forwarded copy believed mx.google.com: %s", forwarded.Authentication)
 	}
 }
+
+// A message keeps whether its trusted check vouched for the From domain (DMARC aligned): AI answers by
+// itself, and counts in the shadow numbers, only such mail (#281 Q3); SPF alone does not.
+func TestAnInboundEmailKeepsWhetherItsCheckVouchedForTheFromDomain(t *testing.T) {
+	adapter := channelemail.New(channelemail.Config{TrustedAuthServID: "mx.colliedesk.example"})
+	for header, want := range map[string]bool{
+		"mx.colliedesk.example; spf=pass smtp.mailfrom=customer.example; dmarc=pass header.from=customer.example": true,
+		"mx.colliedesk.example; spf=pass smtp.mailfrom=customer.example":                                          false,
+	} {
+		raw := []byte("Authentication-Results: " + header + "\r\nFrom: olive@customer.example\r\nTo: support@acme.example\r\nSubject: Hi\r\n" +
+			"Message-ID: <aligned@customer.example>\r\n\r\nHello.\r\n")
+		parsed, err := mailpkg.Parse(raw, "mx.colliedesk.example")
+		if err != nil {
+			t.Fatal(err)
+		}
+		messages, err := adapter.Inbound().Parse(context.Background(), channels.Channel{}, nil, channels.Raw{Parsed: parsed, Body: raw})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if meta := messages[0].EmailMeta; meta.SenderAligned != want || meta.Authentication != mailpkg.AuthPass {
+			t.Errorf("%s: %+v", header, meta)
+		}
+	}
+}

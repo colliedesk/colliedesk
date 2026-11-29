@@ -303,3 +303,23 @@
 .ai-intake-facts dd { margin: 0; font-size: var(--fs-ui); color: var(--text-2); }
 .ai-intake-agree { display: flex; align-items: flex-start; gap: var(--space-3); min-height: var(--control); font-size: var(--fs-ui); }
 .ai-intake-agree input { margin: 2px 0 0; flex-shrink: 0; }
+/* Auto-answer readiness, under the Reply drafts level (ai-draft-readiness.tsx): the box of .ai-auto, one column. */
+.ai-draft-readiness { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); margin-top: var(--space-1); border: 1px solid var(--line);
+  border-radius: var(--radius); background: var(--surface-0); padding: var(--space-2) var(--space-3); min-width: 0; }
+.ai-draft-readiness > .link-button { justify-self: start; }
+.ai-draft-readiness-head { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; min-width: 0; }
+.ai-draft-readiness-head strong { font-size: var(--fs-small); font-weight: 600; }
+.ai-draft-readiness-loading { display: grid; gap: var(--space-2); font-size: var(--fs-small); line-height: 20px; }
+/* A gate list: a 3 px mark and words (the mark is never the only cue). Closed is strong, waiting quiet, open the ok colour. */
+.gate-list { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; font-size: var(--fs-small); min-width: 0; }
+.gate-list li { display: grid; justify-items: start; border-left: 3px solid var(--line-strong); padding-left: var(--space-2); overflow-wrap: anywhere; min-width: 0; }
+.gate-list li[data-gate="open"] { border-left-color: var(--ok); }
+.gate-list li[data-gate="waiting"] { border-left-color: var(--line); }
+.gate-list li > a { display: flex; align-items: center; min-height: var(--control); max-width: 100%; }
+/* Line 2: the words, then a link on its own row (no separator): a 44 px link inside a wrapped sentence opens a gap. */
+.gate-list .gate-state { display: flex; flex-direction: column; align-items: flex-start; color: var(--text-2); font-weight: 400; }
+.gate-list .gate-nums { display: flex; flex-wrap: wrap; gap: 0 var(--space-2); color: var(--text-2); font-weight: 400; font-variant-numeric: tabular-nums; }
+.gate-list .gate-ws { color: var(--text-1); font-weight: 500; }
+@media (max-width: 44rem), (pointer: coarse) {
+  .gate-list li a, .ai-draft-readiness .link-button { display: inline-flex; align-items: center; min-height: var(--touch); }
+}

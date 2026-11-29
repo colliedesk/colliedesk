@@ -433,6 +433,8 @@ var routeAccess = map[string]TokenAccess{
 	// much automatic work runs; the monthly allowance still bounds the money.
 	"GET /api/v1/ai/usage":      need(auth.PermBillingRead),
 	"GET /api/v1/ai/chat/usage": need(auth.PermBillingRead),
+	// Shadow auto-answer readiness reads the AI settings' numbers (#281).
+	"GET /api/v1/ai/draft/readiness": need(auth.PermAISettingsRead),
 	// A chat's transcript is an end user's messages, read like a conversation's; deleting one is for good.
 	"GET /api/v1/ai/chat/sessions":         need(auth.PermMessagesRead),
 	"GET /api/v1/ai/chat/sessions/{id}":    need(auth.PermMessagesRead),

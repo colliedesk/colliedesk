@@ -5575,6 +5575,22 @@ paths:
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
+  /api/v1/ai/draft/readiness:
+    get:
+      operationId: getAutoAnswerReadiness
+      x-permission: ai_settings:read
+      description: >
+        Shadow auto-answer: whether AI would answer by itself (owner decision 29/11/2026). AI would send a
+        candidate when the workspace passed its check (with 300 imported conversations a person answered, a
+        replay of them drafted 300 questions with none wrong; without them, none is needed) and every article it
+        cites has 10 drafts a person sent nearly as written since its last reset. AI only marks what it would
+        have sent; it sends nothing. The numbers are fixed, never a setting. Nothing here calls a model.
+      responses:
+        '200':
+          description: The workspace's readiness
+          content: {application/json: {schema: {$ref: '#/components/schemas/AutoAnswerReadiness'}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
   /api/v1/ai/chat/usage:
     get:
       operationId: getAIChatUsage
@@ -12387,6 +12403,37 @@ components:
                 sent_edited: {type: integer}
                 discarded: {type: integer}
                 conversations_sent_unchanged: {type: integer}
+                shadow:
+                  description: >-
+                    Shadow auto-answer, on the team's page only (a share link leaves it out). Counted over the last
+                    window-many calendar days in the workspace's timezone, by the day each automatic draft was
+                    written, for customer emails that needed a reply, once a person decided on the draft or it ended.
+                  type: object
+                  required: [from, to, timezone, measuring, eligible, would_send, right, wrong, unlabelled, precision, coverage, days]
+                  properties:
+                    from: {type: string, format: date-time}
+                    to: {type: string, format: date-time, description: 'Exclusive: midnight after today.'}
+                    timezone: {type: string, description: 'The workspace timezone the days are cut in (IANA).'}
+                    measuring: {type: boolean, description: 'Whether drafts wrote themselves on the workspace or a channel when the numbers were worked out.'}
+                    eligible: {type: integer, description: 'Automatic drafts for an email that needed a reply (metric ai_shadow_eligible).'}
+                    would_send: {type: integer, description: 'Of them, those AI would have sent by itself (ai_shadow_would_send).'}
+                    right: {type: integer, description: 'Of those, sent nearly unchanged by a person (ai_shadow_right).'}
+                    wrong: {type: integer, description: 'Sent edited, discarded by a person, or answered with another reply (ai_shadow_wrong).'}
+                    unlabelled: {type: integer, description: 'No label yet, or none (ai_shadow_unlabelled).'}
+                    precision: {type: [number, 'null'], description: 'right of right + wrong (ai_shadow_precision), 0 to 1; null below 5 labels. An upper bound: the person read the draft before deciding.'}
+                    coverage: {type: [number, 'null'], description: 'would_send of eligible, 0 to 1; null without an eligible draft.'}
+                    days:
+                      type: array
+                      description: Every calendar day of the window, oldest first, zero counts included.
+                      items:
+                        type: object
+                        required: [date, eligible, would_send, right, wrong]
+                        properties:
+                          date: {type: string, format: date}
+                          eligible: {type: integer}
+                          would_send: {type: integer}
+                          right: {type: integer}
+                          wrong: {type: integer}
     AIUsage:
       type: object
       required: [month, allowance, rows]
@@ -12826,7 +12873,7 @@ components:
                 next_id: {type: [string, 'null'], format: uuid}
     AIDraft:
       type: object
-      required: [id, conversation_id, status, source, cc, written_by, files, error_code, prompt, text, missing_info, sources, warnings, model, outcome, similarity, sent_message_id, requested_by_agent_id, automatic, answers_message_id, reply_needed, created_at, ready_at, decided_at, decided_by_name, restored_at]
+      required: [id, conversation_id, status, source, cc, written_by, files, error_code, prompt, text, missing_info, sources, warnings, model, outcome, similarity, sent_message_id, requested_by_agent_id, automatic, answers_message_id, reply_needed, created_at, ready_at, decided_at, decided_by_name, restored_at, auto_send_candidate, would_auto_send, auto_send_excluded, gate_snapshot]
       properties:
         id: {type: string, format: uuid}
         conversation_id: {type: string, format: uuid}
@@ -12876,6 +12923,90 @@ components:
         decided_at: {type: [string, 'null'], format: date-time}
         decided_by_name: {type: [string, 'null'], description: 'Who sent, discarded or replaced it (a person''s name); null when nobody did (it expired, or was discarded when the conversation was resolved or closed).'}
         restored_at: {type: [string, 'null'], format: date-time, description: 'When an earlier written draft was last brought back (POST …/restore).'}
+        auto_send_candidate:
+          type: [boolean, 'null']
+          description: >-
+            Shadow auto-answer: whether this automatic draft was a send candidate when it was written: a reply was
+            needed, the message came by email, nothing was missing or flagged, it cited only published knowledge
+            base articles in a shown language, the conversation was open and the email came from the contact. Null
+            until the draft was decided or ended (showing it earlier would sway the person deciding), for a person's
+            draft, and for drafts written before shadow mode.
+        would_auto_send: {type: [boolean, 'null'], description: 'Whether AI would have sent it by itself: a candidate whose every cited article had earned its gate when it was written (GET /api/v1/ai/draft/readiness). Null as auto_send_candidate is.'}
+        auto_send_excluded:
+          type: [string, 'null']
+          enum: [no_reply_needed, not_email, missing_info, warnings, no_article, not_public, not_open, sender_unverified, workspace_not_ready, article_not_ready, null]
+          description: 'Why AI would not have sent it: the first rule it failed. workspace_not_ready and article_not_ready are a candidate the gate kept back. Null when it would have sent it, and as auto_send_candidate is.'
+        gate_snapshot:
+          description: 'The gate as it stood when a candidate was written; it never changes afterwards. Null for a draft that was no candidate, and as auto_send_candidate is.'
+          oneOf:
+            - {type: 'null'}
+            - type: object
+              required: [at, workspace, articles]
+              properties:
+                at: {type: string, format: date-time}
+                workspace: {$ref: '#/components/schemas/AutoAnswerWorkspaceGate'}
+                articles: {type: array, items: {$ref: '#/components/schemas/AutoAnswerArticleGate'}}
+    AutoAnswerWorkspaceGate:
+      type: object
+      description: >-
+        The workspace's part of the auto-answer gate (owner decision 29/11/2026). A workspace with at least 300
+        imported conversations a person answered (has_import) earns it from a replay of that history (#99): the
+        newest valid run drafted at least 300 questions with none wrong. A workspace without them needs no replay
+        (source none, open): its articles earn it one by one.
+      required: [source, has_import, needed, replay, gate, missing]
+      properties:
+        source: {type: string, enum: [replay, none]}
+        has_import: {type: boolean}
+        needed: {type: integer, description: Questions the replay must draft with none wrong (300).}
+        replay:
+          description: 'The replay the gate reads; null while there is none (it comes with the replay of past conversations).'
+          oneOf:
+            - {type: 'null'}
+            - $ref: '#/components/schemas/AutoAnswerReplayProof'
+        gate: {type: string, enum: [open, closed]}
+        missing: {type: array, items: {type: string, enum: [replay]}, description: What keeps the gate closed.}
+    AutoAnswerReplayProof:
+      type: object
+      description: 'A replay''s four numbers on the questions that needed a reply: drafted = handed + sendable + wrong.'
+      required: [run_id, model, finished_at, drafted, sendable, handed, wrong]
+      properties:
+        run_id: {type: string, format: uuid}
+        model: {type: string}
+        finished_at: {type: string, format: date-time}
+        drafted: {type: integer}
+        sendable: {type: integer, description: 'Sendable as written: a send candidate the judge found close.'}
+        handed: {type: integer, description: 'Handed to a person: no send candidate.'}
+        wrong: {type: integer, description: 'A send candidate the judge found partly right or off.'}
+    AutoAnswerArticleGate:
+      type: object
+      description: >-
+        One knowledge base article's part of the gate: drafts AI wrote citing it that a person sent nearly as
+        written, since its last reset (a published edit; later a person's Wrong on a reply AI sent, or a
+        customer's "It didn't"). It needs 10. A reply AI sent by itself never counts; a draft sent edited or
+        discarded neither counts nor resets it.
+      required: [id, number, title, sent_as_written, needed, since, since_reason, gate, missing, public]
+      properties:
+        id: {type: string, format: uuid}
+        number: {type: integer}
+        title: {type: string}
+        sent_as_written: {type: integer}
+        needed: {type: integer, description: Drafts sent as written the article needs (10).}
+        since: {type: [string, 'null'], format: date-time, description: 'Its last reset; the count starts there. Null when it never started over.'}
+        since_reason: {type: [string, 'null'], enum: [edited, check_wrong, didnt, null], description: 'edited: a published edit, or the first published version of a translation; check_wrong: a person marked a reply AI sent from it wrong; didnt: a customer said one did not help.'}
+        gate: {type: string, enum: [open, closed], description: 'Open needs the workspace open too for AI to send.'}
+        missing: {type: array, items: {type: string, enum: [sent_as_written]}, description: What keeps the gate closed.}
+        public: {type: boolean, description: 'AI may send from it: the AI chat may tell customers it (published, for everyone or the help chat, not excluded from AI). False for a team-only article: AI never sends from it, whatever it earned.'}
+    AutoAnswerReadiness:
+      type: object
+      required: [measuring, articles_max, workspace, articles]
+      properties:
+        measuring: {type: boolean, description: 'Whether drafts write themselves on the workspace or on a channel now, so new drafts are measured.'}
+        articles_max: {type: integer, description: The most articles listed (200).}
+        workspace: {$ref: '#/components/schemas/AutoAnswerWorkspaceGate'}
+        articles:
+          type: array
+          description: Every article a draft AI wrote cited, most sent as written first.
+          items: {$ref: '#/components/schemas/AutoAnswerArticleGate'}
     AIDraftFile:
       type: object
       required: [id, filename, content_type, size, created_at]

@@ -22,7 +22,7 @@ import { useSettleTargets, useSLARefresh } from './sla-refresh';
 import { markdownPart } from './markdown-body';
 import { largeAttachmentWarning, outboundNotice } from './outbound-notice';
 import { retryRefusalText } from './refusal-text';
-import { aiDraftApi, earlierWritten, waitingWritten } from './ai-draft-api';
+import { aiDraftApi, decidedAutomatic, earlierWritten, waitingWritten } from './ai-draft-api';
 import { can } from '../../lib/can';
 import { highlightedStep, readSkipped } from '../onboarding/setup-steps';
 import { useConversationPresence } from './use-conversation-presence';
@@ -235,6 +235,7 @@ export function InboxRoute({ list }: { list?: 'mentions' } = {}) {
   const drafts = useQuery({ queryKey: ['ai-drafts', openID], queryFn: () => aiDraftApi.list(openID!), enabled: Boolean(openID) && reads('ai_assist:read') });
   const selectedDrafts = waitingWritten(drafts.data?.items);
   const earlierDrafts = earlierWritten(drafts.data?.items);
+  const shadowDrafts = useMemo(() => decidedAutomatic(drafts.data?.items), [drafts.data?.items]);
   // What happened to a draft sent from the card belongs to its conversation: opening another one hides it.
   const [draftNotice, setDraftNotice] = useState<{ conversationId: string; text: string }>();
   const afterDraft = (conversationId: string) => {
@@ -463,6 +464,7 @@ export function InboxRoute({ list }: { list?: 'mentions' } = {}) {
     }}
     onDiscardDraft={async (draft) => { await aiDraftApi.discard(draft.conversation_id, draft.id); setDraftNotice(undefined); track('reply_draft_decided', { decision: 'discarded' }); await afterDraft(draft.conversation_id); }}
     earlierDrafts={earlierDrafts}
+    shadowDrafts={shadowDrafts}
     earlierDraftsNext={drafts.data?.next_before}
     onLoadOlderDrafts={openID ? async (before) => {
       const page = await aiDraftApi.list(openID, before);

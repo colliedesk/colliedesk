@@ -44,6 +44,8 @@ export const filterMessages = {
     first_response: 'First response', first_response_waiting: 'Waiting for a first reply', resolution: 'Time to resolve', unresolved: 'Not resolved or still settling',
     without_resolve_time: 'Without a resolve time', reopened: 'Reopened within 7 days', volume: 'Conversations per week', handle: 'Handle time',
     ai_sent_unchanged: 'AI drafts sent nearly unchanged', ai_sent_edited: 'AI drafts sent after edits', ai_discarded: 'AI drafts discarded',
+    ai_shadow_precision: 'AI would have sent: labelled', ai_shadow_right: 'AI would have sent: sent unchanged', ai_shadow_wrong: 'AI would have sent: edited or not used',
+    ai_shadow_unlabelled: 'AI would have sent: no label', ai_shadow_would_send: 'AI would have sent by itself', ai_shadow_eligible: 'Automatic drafts for emails that needed a reply',
   } as Record<string, string>,
   backToResults: 'Back to Reports',
   unknownAgent: 'Former teammate',

@@ -432,6 +432,7 @@ func successfulContractCases(f contractFixture) map[string]contractCase {
 		"DELETE /api/v1/ai/providers/{id}":                            {path: "/api/v1/ai/providers/" + f.aiProviderID, token: admin, status: 200},
 		"GET /api/v1/ai/usage":                                        {path: "/api/v1/ai/usage?month=2026-10", token: admin, status: 200},
 		"GET /api/v1/ai/chat/usage":                                   {path: "/api/v1/ai/chat/usage", token: admin, status: 200},
+		"GET /api/v1/ai/draft/readiness":                              {path: "/api/v1/ai/draft/readiness", token: admin, status: 200},
 		"GET /api/v1/ai/chat/sessions":                                {path: "/api/v1/ai/chat/sessions?status=handed_off", token: admin, status: 200},
 		"GET /api/v1/ai/chat/sessions/{id}":                           {path: "/api/v1/ai/chat/sessions/" + f.aiChatID, token: admin, status: 200},
 		"DELETE /api/v1/ai/chat/sessions/{id}":                        {path: "/api/v1/ai/chat/sessions/" + f.aiChatID, token: admin, status: 204},

@@ -408,7 +408,10 @@ func (s *Service) runDraft(ctx context.Context, run *Run) error {
 		_, err = tx.Exec(ctx, `INSERT INTO ai_draft_sources(workspace_id,draft_id,kb_article_id,created_at)
 			SELECT d.workspace_id,d.id,(s->>'id')::uuid,d.created_at FROM ai_drafts d, jsonb_array_elements(d.sources) s
 			WHERE d.workspace_id=$1 AND d.id=$2 AND s->>'kind'='kb_article' ON CONFLICT DO NOTHING`, run.Task.WorkspaceID, c.draftID)
-		return err
+		if err != nil {
+			return err
+		}
+		return recordAutoAnswer(ctx, tx, run.Task.WorkspaceID, c.draftID, s.now().UTC())
 	})
 }
 

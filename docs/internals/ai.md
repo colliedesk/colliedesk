@@ -368,6 +368,34 @@ closes its row. Only a call that would not fit with nothing running fails `ai_al
    automatic drafts never touch a person's. The model also says `reply_needed`, kept for automatic
    drafts only.
 
+## Would have sent by itself
+
+Shadow auto-answer (#281) measures, without sending, which automatic drafts AI could send on its own.
+
+1. **Marked when the draft is ready.** `recordAutoAnswer` (`ai/auto_answer.go`) runs in the
+   transaction that makes an automatic AI draft ready. `autoanswer.Excluded` names the first rule it
+   fails: no reply needed, not email (only mail through the platform address, the workspace's domain
+   or Gmail; a web form or help center line never proved its address), missing info, warnings, no
+   article, a source a customer may not read (`autoanswer.PublicSourcesSQL`: only articles the help
+   chat may quote, a cited translation in a shown language), not open, or a sender whose check did
+   not vouch for the From domain (DMARC aligned, `email_meta.sender_aligned`; SPF alone or no
+   Authentication-Results is not enough, as when AI sends: the shadow never promises more than AI would
+   send) or who is not the contact. A candidate then reads the gate in the same transaction
+   (`store.AutoAnswerGatesOf`) and keeps it in `gate_snapshot`; a later label never changes it.
+2. **Labels on Results are people's decisions** (`autoanswer.LabelSQL`): sent nearly unchanged is right;
+   sent edited, discarded by a person, or any other reply between `ready_at` and the decision is wrong; a
+   resolve, a newer draft or expiry is no label. The gate does not read them.
+3. **The gate** (owner decision 29/11/2026, `store.AutoAnswerGatesOf`). The workspace: one with at least 300
+   imported conversations a person answered (`has_import`) must pass a replay of that history (300 drafted,
+   none wrong, #281 PR5); one without needs nothing more. An article: 10 drafts AI wrote citing it that a
+   person sent as written (`autoanswer.ArticleGateSQL`), since its last reset (a published edit, or a translation's first
+   published version: text nobody proved yet; a version of kind `draft` is unpublished and resets nothing). A draft sent edited or discarded neither counts nor
+   resets. No window: an open article stays open until it resets. 300 and 10 are the first values (owner):
+   a change says which daily numbers made it. Constants, never a setting.
+4. **Hidden until decided.** The API returns the four columns only once the draft has an `outcome`
+   (`draftColumns`), and Results and readiness count only decided drafts, so the mark never sways the
+   person deciding. A share link leaves the shadow numbers out (`results.withoutShadow`).
+
 ## Levels per channel
 
 Migration `20261029120000-ai-channel-levels`. A workspace still decides whether a feature may send

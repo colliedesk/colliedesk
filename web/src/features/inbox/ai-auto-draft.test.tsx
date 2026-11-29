@@ -10,7 +10,7 @@ function draft(change: Partial<AIDraft> = {}): AIDraft {
   return { id: '55555555-5555-4555-8555-555555555555', conversation_id: conversation, status: 'ready', source: 'ai', cc: null, written_by: null, files: [], error_code: null, prompt: '', text: 'Hi Jordan, I refunded INV-20932.',
     missing_info: null, sources: [], warnings: [], model: 'claude-sonnet-5-5', outcome: null, similarity: null, sent_message_id: null, requested_by_agent_id: null,
     automatic: true, answers_message_id: '66666666-6666-4666-8666-666666666666', reply_needed: true, created_at: '2026-10-22T10:31:00Z', ready_at: '2026-10-22T10:31:20Z',
-    decided_at: null, decided_by_name: null, restored_at: null, ...change };
+    decided_at: null, decided_by_name: null, restored_at: null, auto_send_candidate: null, would_auto_send: null, auto_send_excluded: null, gate_snapshot: null, ...change };
 }
 
 function serve(items: AIDraft[], onDiscard = vi.fn()) {

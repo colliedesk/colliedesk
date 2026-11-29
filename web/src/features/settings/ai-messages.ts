@@ -1,5 +1,33 @@
 // Strings of Settings → Built-in AI. The page is a lazy part, so they live in its chunk.
 export const aiMessages = {
+  // Readiness of auto-answer, in the Reply drafts sheet (read-only): how close AI is to sending by itself.
+  draftReadiness: {
+    heading: 'Would send by itself',
+    help: 'AI sends from an article once 10 drafts that cited it were sent as written. A customer saying it didn’t help, a person checking it wrong, or publishing an edit starts its count again. With imported history, AI first drafts answers to at least 300 past questions; it may send only if none is wrong.',
+    wsNeedsCheck: 'Workspace: needs a check on your past conversations',
+    wsComing: 'Coming with the replay; until then AI only drafts.',
+    wsNone: 'Workspace: no imported history',
+    wsNoneRest: 'Each article earns it on its own.',
+    wsChecked: (drafted: number) => `Workspace: checked · 0 wrong of ${drafted} drafted`,
+    wsOn: (model: string, date: string) => `On ${model}, ${date}`,
+    nums: (drafted: number, sendable: number, handed: number, wrong: number) =>
+      `${drafted} drafted · ${sendable} sendable as written · ${handed} handed to a person · ${wrong} wrong`,
+    articleReady: (n: number) => `Ready · ${n} sent as written`,
+    teamOnly: 'Team-only: AI never sends from it',
+    articleWaits: (n: number) => `${n} sent as written · waits for the workspace check`,
+    articleOf: (n: number, needed: number) => `${n} of ${needed} sent as written`,
+    sinceDidnt: (date: string) => ` · since a customer said it didn’t help, ${date}`,
+    sinceWrong: (date: string) => ` · since a person checked it wrong, ${date}`,
+    sinceEdited: (date: string) => ` · since the article was edited, ${date}`,
+    reviewArticle: 'Review article',
+    reviewArticleOf: (title: string) => `Review article: ${title}`,
+    showAll: (n: number) => `Show all ${n}`,
+    none: 'No draft has cited an article yet.',
+    off: 'Appears once drafts write themselves.',
+    loading: 'Loading…',
+    failed: 'Readiness could not be loaded.',
+    tryAgain: 'Try again',
+  },
   heading: 'Built-in AI',
   lead: 'Drafts, triage and the AI chat. A person sends every reply.',
   // Settings → AI & agents holds the built-in AI and the AI agents that work through a token.

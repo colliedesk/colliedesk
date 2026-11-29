@@ -945,6 +945,8 @@ func Routes() []Route {
 		// A draft started from a gap beside the conversations that asked for it, and one made from a sent reply.
 		{http.MethodPost, "/api/v1/kb/gaps/{id}/article", auth.PermissionSession},
 		{http.MethodPost, "/api/v1/conversations/{id}/messages/{messageId}/article", auth.PermissionSession},
+		// Shadow auto-answer (#281): which articles AI would answer by itself.
+		{http.MethodGet, "/api/v1/ai/draft/readiness", auth.PermissionSession},
 	}
 }
 

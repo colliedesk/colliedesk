@@ -26,6 +26,7 @@ var teamSideKBFiles = map[string]string{
 	"store/kb-public.go":              "whether a change needs kb_articles:publish",
 	"store/kb-visibility.go":          "which published articles a change shows to more people",
 	"store/setup-ai-and-targets.go":   "the setup step that asks for a first published article",
+	"autoanswer/autoanswer.go":        "the article version history: a published edit or a new translation resets the article gate",
 }
 
 func directPublishedReads(source string) []string {

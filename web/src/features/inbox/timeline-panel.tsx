@@ -22,6 +22,8 @@ import { AutofixStrip } from '../autofix/autofix-slot';
 import { useHolds } from '../../lib/permissions-context';
 import { LoadingStatus } from '../../ui/loading-status';
 import { TimelineSkeleton } from './inbox-skeletons';
+import type { AIDraft } from './ai-draft-api';
+import { autoAnswerPart } from './auto-answer-part';
 
 interface TimelinePanelProps {
   conversation?: Conversation;
@@ -73,6 +75,9 @@ interface TimelinePanelProps {
   messageLabel?: (item: Message) => ReactNode;
   messageMenu?: (item: Message) => ReactNode;
   messageNote?: (item: Message) => ReactNode;
+  // The automatic drafts a person decided on (decidedAutomatic): what AI would have done with each, on the reply sent
+  // from it or at the discard.
+  shadowDrafts?: AIDraft[];
   // The person reading, whom a note may have asked.
   currentAgentId?: string;
 }
@@ -128,7 +133,7 @@ function SpamButton({ spam, onSpam }: { spam: boolean; onSpam: (spam: boolean) =
     {spam ? <BanIcon /> : <RotateCcwIcon />}<span className={spam ? 'spam-button-label' : undefined}>{spam ? messages.spam : messages.notSpam}</span></button>;
 }
 
-export function TimelinePanel({ conversation, channelLabel, helpCenterLabel, items, afterFirstCustomerMessage, timeEntries = [], loading = false, loadFailed = false, onRetryLoad, onRetryTimeline, emptyText, timezone, onRetryDelivery, detailsOpen = false, suggestionWaiting = false, onToggleDetails, detailsToggleRef, agentNames, viewers = [], onSetStatus, onSpam, headerActions, noticesFailed = false, canManageChannels = false, onBack, autofix = false, before, messageLabel, messageMenu, messageNote, currentAgentId }: TimelinePanelProps) {
+export function TimelinePanel({ conversation, channelLabel, helpCenterLabel, items, afterFirstCustomerMessage, timeEntries = [], loading = false, loadFailed = false, onRetryLoad, onRetryTimeline, emptyText, timezone, onRetryDelivery, detailsOpen = false, suggestionWaiting = false, onToggleDetails, detailsToggleRef, agentNames, viewers = [], onSetStatus, onSpam, headerActions, noticesFailed = false, canManageChannels = false, onBack, autofix = false, before, messageLabel, messageMenu, messageNote, shadowDrafts, currentAgentId }: TimelinePanelProps) {
   // A role that reads conversations but not their messages is told so instead of waiting for them.
   const readsMessages = useHolds()('messages:read');
   const firstCustomer = items.findIndex((item) => item.kind === 'incoming');
@@ -138,6 +143,14 @@ export function TimelinePanel({ conversation, channelLabel, helpCenterLabel, ite
   const next = at ? items.findIndex((item) => Date.parse(item.created_at) >= Date.parse(at)) : -1;
   const eventAt = !at ? -1 : next === -1 ? items.length : next;
   const media = useMemo(() => galleryOf(items), [items]);
+  const shadow = useMemo(() => shadowPlaces(items, shadowDrafts), [items, shadowDrafts]);
+  const noteOf = (item: Message) => {
+    const note = messageNote?.(item);
+    const sent = shadow.sent.get(item.id);
+    return sent ? <>{note}<AutoAnswerSlot render={(marks) => <marks.ShadowMark draft={sent} />} /></> : note;
+  };
+  const discards = (index: number) => shadow.discards.get(index)?.map((draft) =>
+    <AutoAnswerSlot key={draft.id} render={(marks) => <marks.ShadowDiscardEvent draft={draft} timezone={timezone} />} />);
   const [opened, setOpened] = useState<string | null>(null);
   const openMedia = useCallback((attachmentId: string) => { mediaViewerPart.preload(); setOpened(attachmentId); }, []);
   const closeMedia = useCallback(() => setOpened(null), []);
@@ -193,10 +206,11 @@ export function TimelinePanel({ conversation, channelLabel, helpCenterLabel, ite
           {conversation && !readsMessages && <p className="empty-copy">{messages.messagesClosed}</p>}
           {loading && items.length === 0 && <LoadingStatus key={conversation?.id} onRetry={onRetryTimeline} shape={<TimelineSkeleton />} />}
           {before}
-          {items.map((item, index) => <Fragment key={item.id}>{index === eventAt && event}<MessageItem item={item} timezone={timezone} currentAgentId={currentAgentId} onRetryDelivery={onRetryDelivery} channelName={conversation?.channel_ref?.name}
-            approvedBy={item.author_agent_id ? agentNames?.get(item.author_agent_id) : undefined} label={messageLabel?.(item)} menu={messageMenu?.(item)} note={messageNote?.(item)} onOpenMedia={openMedia} />
+          {items.map((item, index) => <Fragment key={item.id}>{index === eventAt && event}{discards(index)}<MessageItem item={item} timezone={timezone} currentAgentId={currentAgentId} onRetryDelivery={onRetryDelivery} channelName={conversation?.channel_ref?.name}
+            approvedBy={item.author_agent_id ? agentNames?.get(item.author_agent_id) : undefined} label={messageLabel?.(item)} menu={messageMenu?.(item)} note={noteOf(item)} onOpenMedia={openMedia} />
             {index === firstCustomer && afterFirstCustomerMessage}</Fragment>)}
           {eventAt === items.length && event}
+          {discards(items.length)}
           {timeEntries.length > 0 && <TimeEntriesSection items={timeEntries} timezone={timezone} />}
         </div>
       </div>
@@ -219,6 +233,33 @@ function StatusEvent({ conversation, timezone, canManageChannels }: { conversati
   const icon = change.by === 'auto_close' ? <ClockIcon /> : change.to === 'open' ? <RotateCcwIcon /> : change.to === 'resolved' ? <CheckCircleIcon /> : <CircleDotIcon />;
   return <p className="status-event">{icon}<span>{words}</span>
     <time dateTime={change.at} title={stampTitle(change.at, timezone)}>{formatDate(change.at, timezone)}{zoneSuffix(change.at, timezone)}</time></p>;
+}
+
+// shadowPlaces puts each decided automatic draft where it happened: on the reply sent from it, or before the first
+// message at or after the person discarded it (at the end when none came after).
+function shadowPlaces(items: Message[], drafts: AIDraft[] | undefined) {
+  const sent = new Map<string, AIDraft>();
+  const discards = new Map<number, AIDraft[]>();
+  for (const draft of drafts ?? []) {
+    if (draft.outcome === 'discarded' && draft.decided_at) {
+      const at = Date.parse(draft.decided_at);
+      const next = items.findIndex((item) => Date.parse(item.created_at) >= at);
+      const index = next === -1 ? items.length : next;
+      discards.set(index, [...(discards.get(index) ?? []), draft]);
+    } else if (draft.sent_message_id) sent.set(draft.sent_message_id, draft);
+  }
+  return { sent, discards };
+}
+
+type AutoAnswerMarks = typeof import('./auto-answer-marks');
+// The line's height while its chunk loads, so the timeline does not move when it arrives.
+const slotHeight = 'calc(var(--fs-label) * 1.34 + 8px)';
+
+// AutoAnswerSlot draws an auto-answer line from its lazy part, holding its place while the part loads.
+function AutoAnswerSlot({ render }: { render: (marks: AutoAnswerMarks) => ReactNode }) {
+  const state = autoAnswerPart.use();
+  if (state.status === 'ready') return render(state.module);
+  return state.status === 'error' ? null : <p aria-hidden="true" style={{ minHeight: slotHeight, margin: 0 }} />;
 }
 
 // The header says which clock and when in full words, since the details (with Targets) hide below 75 rem.

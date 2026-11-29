@@ -100,6 +100,13 @@ type Draft struct {
 	// DecidedByName names who sent, discarded or replaced it; RestoredAt is when it was last brought back.
 	DecidedByName *string    `json:"decided_by_name"`
 	RestoredAt    *time.Time `json:"restored_at"`
+	// Shadow auto-answer (#281): whether this automatic draft was a send candidate, whether AI would have
+	// sent it, why not, and the gate it was measured against. Nil until the draft was decided or ended:
+	// showing it earlier would sway the person deciding, and their decision is the label.
+	AutoSendCandidate *bool           `json:"auto_send_candidate"`
+	WouldAutoSend     *bool           `json:"would_auto_send"`
+	AutoSendExcluded  *string         `json:"auto_send_excluded"`
+	GateSnapshot      json.RawMessage `json:"gate_snapshot"`
 }
 
 // DraftWrittenBy names who left a written draft: the agent token (nil when a person did) and the person.
@@ -120,16 +127,20 @@ const draftColumns = `d.id::text,d.conversation_id::text,
 	d.requested_by_agent_id::text,d.automatic,d.answers_message_id::text,d.reply_needed,d.created_at,d.ready_at,d.decided_at,
 	d.source,d.cc,(SELECT s.label FROM sessions s WHERE s.workspace_id=d.workspace_id AND s.id=d.requested_by_token_id),
 	(SELECT COALESCE(NULLIF(btrim(a.display_name),''),a.email) FROM agents a WHERE a.workspace_id=d.workspace_id AND a.id=d.requested_by_agent_id),
-	(SELECT COALESCE(NULLIF(btrim(a.display_name),''),a.email) FROM agents a WHERE a.workspace_id=d.workspace_id AND a.id=d.decided_by_agent_id),d.restored_at
+	(SELECT COALESCE(NULLIF(btrim(a.display_name),''),a.email) FROM agents a WHERE a.workspace_id=d.workspace_id AND a.id=d.decided_by_agent_id),d.restored_at,
+	CASE WHEN d.outcome IS NOT NULL THEN d.auto_send_candidate END,CASE WHEN d.outcome IS NOT NULL THEN d.would_auto_send END,
+	CASE WHEN d.outcome IS NOT NULL THEN d.auto_send_excluded END,CASE WHEN d.outcome IS NOT NULL THEN d.gate_snapshot END
 	FROM ai_drafts d LEFT JOIN ai_tasks t ON t.workspace_id=d.workspace_id AND t.id=d.task_id`
 
 func scanDraft(row pgx.Row) (Draft, error) {
 	var d Draft
 	var sources, warnings []byte
 	var tokenLabel, agentName *string
+	var snapshot []byte
 	err := row.Scan(&d.ID, &d.ConversationID, &d.Status, &d.ErrorCode, &d.Prompt, &d.Text, &d.MissingInfo, &sources, &warnings, &d.Model,
 		&d.Outcome, &d.Similarity, &d.SentMessageID, &d.RequestedByAgentID, &d.Automatic, &d.AnswersMessageID, &d.ReplyNeeded, &d.CreatedAt, &d.ReadyAt, &d.DecidedAt,
-		&d.Source, &d.CC, &tokenLabel, &agentName, &d.DecidedByName, &d.RestoredAt)
+		&d.Source, &d.CC, &tokenLabel, &agentName, &d.DecidedByName, &d.RestoredAt,
+		&d.AutoSendCandidate, &d.WouldAutoSend, &d.AutoSendExcluded, &snapshot)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Draft{}, ErrDraftNotFound
 	}
@@ -145,6 +156,10 @@ func scanDraft(row pgx.Row) (Draft, error) {
 	}
 	_ = json.Unmarshal(sources, &d.Sources)
 	_ = json.Unmarshal(warnings, &d.Warnings)
+	d.GateSnapshot = json.RawMessage("null")
+	if snapshot != nil {
+		d.GateSnapshot = snapshot
+	}
 	d.CreatedAt, d.ReadyAt, d.DecidedAt, d.RestoredAt = d.CreatedAt.UTC(), utcPointer(d.ReadyAt), utcPointer(d.DecidedAt), utcPointer(d.RestoredAt)
 	return d, nil
 }

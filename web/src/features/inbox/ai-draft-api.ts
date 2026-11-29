@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { aiSourceSchema } from './ai-sources';
 import { request } from '../../api/client';
+import { autoAnswerArticleGateSchema, autoAnswerWorkspaceGateSchema } from '../../api/auto-answer-gate';
 import type { Generated, JsonResponse } from '../../api/schemas';
 
 // AI reply drafts load with their part of the reply box, so their schemas and calls are not in the first bundle.
@@ -21,6 +22,12 @@ export const aiDraftSchema = z.object({
   automatic: z.boolean(), answers_message_id: z.string().uuid().nullable(), reply_needed: z.boolean().nullable(),
   created_at: z.string().datetime(), ready_at: nullableDate, decided_at: nullableDate,
   decided_by_name: z.string().nullable(), restored_at: nullableDate,
+  // Auto-answer, measured once a person decided (null before, so it never sways them): whether AI would have sent this
+  // automatic draft by itself, why not, and the gate at the time. An unknown reason from a newer server is kept.
+  auto_send_candidate: z.boolean().nullable(), would_auto_send: z.boolean().nullable(),
+  auto_send_excluded: z.enum(['no_reply_needed', 'not_email', 'missing_info', 'warnings', 'no_article', 'not_public', 'not_open', 'sender_unverified',
+    'workspace_not_ready', 'article_not_ready']).nullable().catch(null),
+  gate_snapshot: z.object({ at: z.string().datetime(), workspace: autoAnswerWorkspaceGateSchema, articles: z.array(autoAnswerArticleGateSchema) }).nullable(),
 }) satisfies z.ZodType<Generated<'AIDraft'>>;
 const aiDraftListSchema = z.object({ items: z.array(aiDraftSchema), next_before: z.string().uuid().nullable() }) satisfies z.ZodType<JsonResponse<'listAIDrafts', 200>>;
 
@@ -50,3 +57,10 @@ export const earlierWritten = (drafts: AIDraft[] | undefined) => (drafts ?? []).
   && (draft.outcome === 'superseded' || draft.outcome === 'expired' || draft.outcome === 'discarded') && draft.text !== null);
 
 export const writing = (draft: AIDraft | undefined) => draft?.status === 'queued' || draft?.status === 'running';
+
+// The automatic drafts a person decided on, which the timeline marks with what AI would have done: sent (on the
+// reply), or discarded by a person. A discard on resolve, a newer draft and expiry carry no mark, nor does a draft
+// the server has not measured (null until a person decided).
+export const decidedAutomatic = (drafts: AIDraft[] | undefined) => (drafts ?? []).filter((draft) => draft.automatic && draft.source === 'ai'
+  && draft.would_auto_send !== null && (draft.outcome === 'sent_unchanged' || draft.outcome === 'sent_edited'
+    || (draft.outcome === 'discarded' && draft.decided_by_name !== null)));

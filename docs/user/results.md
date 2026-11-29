@@ -96,6 +96,19 @@ that window. It is an upper bound and the page prints the formula:
 
 It assumes each of those conversations would have taken as long as it did in Freshdesk.
 
+### Would have sent by itself
+
+Under the AI drafts, for automatic drafts of customer emails that needed a reply ([how AI decides](ai.md#would-ai-have-sent-it-auto-answer-measured)):
+
+- **Precision, at most**: of the drafts AI would have sent that got a label, the share a person sent
+  nearly unchanged, rounded down. It is an upper bound: a person read the draft before deciding. It
+  appears from 5 labelled drafts.
+- **Coverage**: the share of those customer emails AI would have sent a reply to by itself.
+- **By day** lists the same numbers day by day, newest first. The days are cut in the workspace's
+  timezone, which the list names (the page's other dates are in yours).
+
+AI sends nothing: the block only measures. A share link leaves it out.
+
 ## Help center
 
 For the same window, in the workspace's timezone, today included. With
