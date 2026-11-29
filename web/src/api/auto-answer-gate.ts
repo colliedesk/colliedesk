@@ -22,4 +22,6 @@ export const autoAnswerArticleGateSchema = z.object({
   gate: z.enum(['open', 'closed']), missing: z.array(z.enum(['sent_as_written'])),
   // public: false is a team-only article (or one left out of AI): listed, but AI never sends from it.
   public: z.boolean(),
+  // An article that fixed a knowledge gap: drafts use it at once, and it sends only once it earned its own 10.
+  from_gap: z.boolean(),
 }) satisfies z.ZodType<Generated<'AutoAnswerArticleGate'>>;

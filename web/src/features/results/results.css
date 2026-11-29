@@ -170,3 +170,19 @@
 .results-ai-grid.results-auto-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 @media (max-width: 75rem) { .results-ai-grid.results-auto-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 44rem) { .results-ai-grid.results-auto-grid { grid-template-columns: minmax(0, 1fr); } }
+/* Day N of 7 (results-since.tsx): one row a day, its share on the right, a neutral bar, then the counts. */
+.results-since { display: grid; gap: var(--space-1); min-width: 0; }
+.results-since > .results-muted { margin: 0; }
+.results-since-days { display: grid; gap: var(--space-3); margin: var(--space-2) 0 0; padding: 0; list-style: none; min-width: 0; }
+.results-since-days > li { display: grid; gap: var(--space-1); min-width: 0; }
+.results-since-head { display: flex; justify-content: space-between; gap: var(--space-2); margin: 0; font-size: var(--fs-small); min-width: 0; }
+.results-since-head > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.results-since-head b { font-weight: 500; }
+.results-since-head b[data-today] { font-weight: 600; }
+.results-since-share { flex: none; font-variant-numeric: tabular-nums; }
+.results-since-bar { position: relative; display: flex; width: 100%; max-width: 28rem; height: 8px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
+.results-since-done { background: var(--text-1); }
+.results-since-waiting { background: var(--line-strong); }
+.results-since-target { position: absolute; top: 0; bottom: 0; border-left: 1px dashed var(--text-3); }
+.results-since-counts { margin: 0; color: var(--text-2); font-size: var(--fs-small); overflow-wrap: anywhere; }
+.results-since-total { border-top: 1px solid var(--line); padding-top: var(--space-3); }

@@ -13,8 +13,11 @@ import (
 // kbGapSignal is one thing a customer could not find, before it is masked and filed under a gap.
 type kbGapSignal struct {
 	kind, sourceID, text string
-	asker                [32]byte
-	at                   time.Time
+	// note is a line that goes with the text: the reply a person wrote where AI found information missing,
+	// or the article AI's reply cited (#281).
+	note  string
+	asker [32]byte
+	at    time.Time
 }
 
 func kbGapAsker(prefix string, who []byte) [32]byte {
@@ -73,6 +76,39 @@ func readKBGapSource(ctx context.Context, tx pgx.Tx, workspaceID, kind, sourceID
 			s.asker = kbGapAsker("chat", []byte(session))
 			return err
 		}
+	case KBGapDraftMissingInfo:
+		// What AI found missing, once a person answered in their own words: their reply, by their name, is the
+		// note. A person's reply after the draft was ready answers it.
+		query = `SELECT d.missing_info, m.created_at, c.contact_id::text,
+				COALESCE(NULLIF(btrim(a.display_name),''),a.email)||': '||left(m.body,140)
+			FROM ai_drafts d JOIN conversations c ON c.workspace_id=d.workspace_id AND c.id=d.conversation_id
+			JOIN LATERAL (SELECT o.body,o.created_at,o.author_agent_id FROM messages o WHERE o.workspace_id=d.workspace_id
+				AND o.conversation_id=d.conversation_id AND o.kind='outgoing' AND o.notice_kind IS NULL AND o.author_agent_id IS NOT NULL
+				AND o.created_at>=d.ready_at AND o.ai_draft_id IS DISTINCT FROM d.id ORDER BY o.created_at,o.id LIMIT 1) m ON true
+			JOIN agents a ON a.workspace_id=d.workspace_id AND a.id=m.author_agent_id
+			WHERE d.workspace_id=$1 AND d.conversation_id=$2::uuid AND d.automatic AND btrim(COALESCE(d.missing_info,''))<>''
+			ORDER BY d.ready_at DESC LIMIT 1`
+		scan = func(row pgx.Row) error {
+			var contact string
+			err := row.Scan(&s.text, &s.at, &contact, &s.note)
+			s.asker = kbGapAsker("contact", []byte(contact))
+			return err
+		}
+	case KBGapAutoAnswerHandoff:
+		// The customer said AI's reply did not help: the subject says what they asked, the note the article AI
+		// answered from.
+		query = `SELECT c.subject, f.voted_at, c.contact_id::text,
+				COALESCE((SELECT k.title FROM ai_draft_sources s JOIN kb_articles k ON k.workspace_id=s.workspace_id AND k.id=s.kb_article_id
+					WHERE s.workspace_id=d.workspace_id AND s.draft_id=d.id ORDER BY k.number LIMIT 1),'')
+			FROM ai_auto_answer_feedback f JOIN ai_drafts d ON d.workspace_id=f.workspace_id AND d.id=f.draft_id
+			JOIN conversations c ON c.workspace_id=d.workspace_id AND c.id=d.conversation_id
+			WHERE f.workspace_id=$1 AND d.conversation_id=$2::uuid AND f.verdict='didnt' ORDER BY f.voted_at DESC LIMIT 1`
+		scan = func(row pgx.Row) error {
+			var contact string
+			err := row.Scan(&s.text, &s.at, &contact, &s.note)
+			s.asker = kbGapAsker("contact", []byte(contact))
+			return err
+		}
 	default:
 		return nil, false, fmt.Errorf("unknown knowledge gap signal kind %q", kind)
 	}
@@ -97,4 +133,32 @@ func readKBGapSource(ctx context.Context, tx pgx.Tx, workspaceID, kind, sourceID
 		s.text = *question
 	}
 	return &s, true, nil
+}
+
+// Knowledge gap signals of auto-answer (#281 gap loop): what AI found missing, and what a customer said did
+// not help. The source of both is the conversation, so the gap lists it and an article starts from it.
+const (
+	KBGapDraftMissingInfo  = "draft_missing_info"
+	KBGapAutoAnswerHandoff = "auto_answer_handoff"
+)
+
+// queueMissingInfoGaps queues, when a person replies in their own words, the automatic drafts of the
+// conversation that found information missing: what AI could not answer becomes a knowledge gap, with the
+// person's reply. A reply AI sent, an agent token's reply, a channel's notice and a reply sent from the
+// draft itself queue nothing.
+func queueMissingInfoGaps(ctx context.Context, tx pgx.Tx, workspaceID, conversationID string, actor Actor) error {
+	if actor.AgentID == "" || actor.TokenID != "" || actor.AutoSent || actor.NoticeKind != "" || actor.Via != nil {
+		return nil
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO kb_gap_pending(workspace_id, kind, source_id)
+		SELECT DISTINCT d.workspace_id, '`+KBGapDraftMissingInfo+`', d.conversation_id::text FROM ai_drafts d
+		WHERE d.workspace_id=$1 AND d.conversation_id=$2 AND d.automatic AND d.source='ai' AND d.status='ready'
+			AND btrim(COALESCE(d.missing_info,''))<>'' AND d.id::text IS DISTINCT FROM NULLIF($3,'')
+			AND NOT EXISTS (SELECT 1 FROM kb_gap_pending p WHERE p.workspace_id=d.workspace_id AND p.kind='`+KBGapDraftMissingInfo+`' AND p.source_id=d.conversation_id::text)
+			AND NOT EXISTS (SELECT 1 FROM kb_gap_signals g WHERE g.workspace_id=d.workspace_id AND g.kind='`+KBGapDraftMissingInfo+`' AND g.source_id=d.conversation_id::text)`,
+		workspaceID, conversationID, actor.AIDraftID)
+	if err != nil {
+		return fmt.Errorf("queue what AI found missing: %w", err)
+	}
+	return nil
 }

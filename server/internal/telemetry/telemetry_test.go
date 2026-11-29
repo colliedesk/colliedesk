@@ -461,6 +461,25 @@ func fixture(t *testing.T, db *database.DB) (acme, beta string) {
 	backtest(a.ID, "not_enough_replies", "2 hours")
 	backtest(a.ID, "finished", "3 hours")
 	backtest(b.ID, "cancelled", "1 hour")
+	// Auto-answer after Acme's newest import that was not undone (3 hours after sign-up): on its day 2 two
+	// customer emails, one AI answered and the customer said it helped, one a person sent; on its day 6 one
+	// a person edited. So AI resolved 1 of 2 in the first 3 days, 1 of 3 in the first 7 (#281 Q13).
+	draft := func(after, outcome string, resolved bool) {
+		exec(`WITH c AS (INSERT INTO contacts(workspace_id,name,email) VALUES($1,'Ann','ann-'||gen_random_uuid()||'@example.com') RETURNING id),
+			v AS (INSERT INTO conversations(workspace_id,contact_id,subject,status,created_at)
+				SELECT $1,c.id,'Printer','resolved',w.created_at+interval '3 hours' FROM c, workspaces w WHERE w.id=$1 RETURNING id),
+			d AS (INSERT INTO ai_drafts(workspace_id,conversation_id,status,automatic,text,created_at,ready_at,reply_needed,auto_send_candidate,would_auto_send,
+					auto_send_at,outcome,similarity,decided_at,auto_check_wanted)
+				SELECT $1,v.id,'ready',true,'x',w.created_at+interval '3 hours'+$2::interval,w.created_at+interval '3 hours'+$2::interval,true,true,true,
+					CASE WHEN $3='auto_sent' THEN w.created_at+interval '3 hours'+$2::interval END,$3,
+					CASE WHEN $3 IN ('sent_unchanged','sent_edited') THEN 1 END,w.created_at+interval '3 hours'+$2::interval+interval '5 minutes',
+					CASE WHEN $3='auto_sent' THEN true END
+				FROM v, workspaces w WHERE w.id=$1 RETURNING id)
+			INSERT INTO ai_auto_answer_resolutions(workspace_id,draft_id,kind,confirmed_at) SELECT $1,id,'helped',now() FROM d WHERE $4`, a.ID, after, outcome, resolved)
+	}
+	draft("1 day", "auto_sent", true)
+	draft("1 day 2 hours", "sent_unchanged", false)
+	draft("5 days", "sent_edited", false)
 	return a.ID, b.ID
 }
 
@@ -555,6 +574,7 @@ func TestCloudSendsOneSnapshotPerWorkspace(t *testing.T) {
 			"time_to_first_result_seconds": float64(5420),
 			"time_to_backtest_seconds":     float64(7200),
 			"workspace_name":               "Acme Support", "workspace_slug": "acme-support",
+			"auto_answer_coverage_day3": 0.5, "auto_answer_coverage_day7": 0.333,
 		},
 		beta: {
 			"plan": "team", "trial_days_left": nil, "days_since_created": float64(45),
@@ -566,6 +586,7 @@ func TestCloudSendsOneSnapshotPerWorkspace(t *testing.T) {
 			"time_to_first_result_seconds": float64(172805),
 			"time_to_backtest_seconds":     nil,
 			"workspace_name":               "Beta Help", "workspace_slug": "beta-help",
+			"auto_answer_coverage_day3": nil, "auto_answer_coverage_day7": nil,
 		},
 		gamma.ID: {"freshdesk_import": false, "time_to_first_result_seconds": nil, "workspace_name": "Gamma Desk",
 			"email_state": "none", "inbound_messages_7d": float64(0), "mailbox_connected": false},
@@ -584,7 +605,7 @@ func TestCloudSendsOneSnapshotPerWorkspace(t *testing.T) {
 			t.Errorf("workspace %s realm/version/$process_person_profile = %#v/%#v/%#v", id, event.Properties["realm"], event.Properties["version"], event.Properties["$process_person_profile"])
 		}
 		// The fields are exactly the ones docs/user/telemetry.md lists; a new one needs the docs first.
-		const listed = "$process_person_profile,agents_active_30d,agents_active_7d,agents_total,ai_agent_replies_7d,chat_answers_month,chat_handoffs_month,conversations_created_7d,conversations_open,days_since_created,email_channel,email_state,freshdesk_import,help_chat,inbound_messages_7d,mailbox_connected,plan,realm,replies_30d,replies_7d,time_to_backtest_seconds,time_to_first_result_seconds,tokens_active,trial_days_left,version,web_form,workspace_name,workspace_slug"
+		const listed = "$process_person_profile,agents_active_30d,agents_active_7d,agents_total,ai_agent_replies_7d,auto_answer_coverage_day3,auto_answer_coverage_day7,chat_answers_month,chat_handoffs_month,conversations_created_7d,conversations_open,days_since_created,email_channel,email_state,freshdesk_import,help_chat,inbound_messages_7d,mailbox_connected,plan,realm,replies_30d,replies_7d,time_to_backtest_seconds,time_to_first_result_seconds,tokens_active,trial_days_left,version,web_form,workspace_name,workspace_slug"
 		if got := keys(event.Properties); got != listed {
 			t.Errorf("workspace %s property keys = %s, want %s", id, got, listed)
 		}

@@ -203,6 +203,11 @@ func (s *Store) RecordAutoAnswerFeedback(ctx context.Context, token, verdict str
 		if err := StopHeldCitingIn(ctx, tx, workspaceID, draftID, now); err != nil {
 			return f, err
 		}
+		// What AI answered and the customer said did not help is a knowledge gap (#281 gap loop).
+		if _, err := tx.Exec(ctx, `INSERT INTO kb_gap_pending(workspace_id, kind, source_id) VALUES($1, '`+KBGapAutoAnswerHandoff+`', $2)`,
+			workspaceID, conversationID); err != nil {
+			return f, fmt.Errorf("queue the knowledge gap: %w", err)
+		}
 		f.Verdict, f.ChangedFrom = verdict, ""
 		if changed != nil {
 			f.ChangedFrom = FeedbackHelped

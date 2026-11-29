@@ -9,7 +9,7 @@ type Auto = NonNullable<NonNullable<ResultsSnapshot['windows']['30d']['ai']>['au
 const id = '11111111-1111-4111-8111-111111111111';
 const range = { from: '2026-10-29T23:00:00Z', to: '2026-11-28T23:00:00Z' };
 const auto = (change: Partial<Auto> = {}): Auto => ({ ...range, timezone: 'Europe/Berlin', on: true, questions: 60, sent: 31, checked_right: 18, checked_wrong: 0, to_check: 13,
-  precision: 1, confirmed: 24, helped: 18, silent: 6, didnt: 3, coverage: 0.62, cost_per_resolution_micro_usd: 40_000, days: [], ...change });
+  precision: 1, confirmed: 24, helped: 18, silent: 6, didnt: 3, coverage: 0.62, cost_per_resolution_micro_usd: 40_000, since_start: null, days: [], ...change });
 const shadow = { ...range, timezone: 'Europe/Berlin', measuring: true, eligible: 10, would_send: 4, right: 3, wrong: 0, unlabelled: 1, precision: null, coverage: 0.4, days: [] };
 const snapshot = (a?: Auto): ResultsSnapshot => {
   const window = { created: range, resolved_created: range, available_on: null, first_response: { median_seconds: null, p90_seconds: null, answered: 0, waiting: 0 }, resolution: null,
@@ -40,6 +40,13 @@ describe('ResultsAuto', () => {
     expect(screen.getByText('$0.04')).toHaveClass('results-number-plain');
     expect(screen.getByText('No charge yet')).toBeVisible();
     expect(screen.getByRole('button', { name: 'About AI answers by itself' })).toHaveAccessibleDescription(/wrote nothing for 7 days and your team did not reply/);
+  });
+
+  it('opens with Day N of 7 while the first days are counted', () => {
+    const since = { started_at: range.from, from: 'workspace' as const, timezone: 'UTC', day: 2, of: 7, target: 0.8, questions: 0, confirmed: 0, awaiting: 0, needed_person: 0, coverage: null,
+      days: [] };
+    render(<ResultsAuto snapshot={snapshot(auto({ since_start: since }))} window="30d" link={link} />);
+    expect(screen.getByText('Day 2 of 7 since you started · target 80%')).toBeVisible();
   });
 
   it('shows no cost before the first resolution', () => {

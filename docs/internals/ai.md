@@ -463,6 +463,22 @@ Every reply AI sent carries two links to one page, `/f/<token>` on the app's own
 5. **The meter.** A confirmed resolution is what billing reads later (#262): nothing is charged.
    Results show `cost_per_resolution_micro_usd` from the usage of the drafts AI sent.
 
+## The gap loop and the first 7 days
+
+1. **What AI could not answer is a knowledge gap** (#281 Must 3). A person's own reply on a conversation
+   whose automatic draft found information missing queues `draft_missing_info` (`queueMissingInfoGaps`, in
+   the reply's transaction; a reply sent from that draft, a token's, AI's or a channel's notice queues
+   nothing); a customer's "It didn't" queues `auto_answer_handoff`. The source of both is the
+   conversation, so the gap lists it and an article starts from it; the note is the person's reply (by
+   name) or the article AI cited. A deleted conversation takes its signals with it.
+2. **An article from a gap** drafts the next question at once and sends by itself only once it earned its
+   own 10 (readiness `from_gap`).
+3. **Day N of 7** (`results.sinceStart`): from the workspace's creation or its newest finished import that
+   was not undone, by the day each question arrived in the workspace's timezone: confirmed, AI sent and
+   waiting, needed a person (an undecided draft included, though shadow and live numbers leave it out). A
+   day is final 7 days after it; shown until day 30. Telemetry sends the internal target as
+   `auto_answer_coverage_day3` and `_day7` once those days passed after an import.
+
 ## Levels per channel
 
 Migration `20261029120000-ai-channel-levels`. A workspace still decides whether a feature may send

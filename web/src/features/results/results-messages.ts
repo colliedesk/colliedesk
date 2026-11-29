@@ -108,6 +108,21 @@ export const resultsMessages = {
       dollars: (micro: number) => `$${(micro / 1e6).toFixed(2)}`,
       noCharge: 'No charge yet',
     },
+    // The first 7 days of auto-answer, by the day each question came (Q13, Q17).
+    since: {
+      lead: (n: number, of: number, from: 'workspace' | 'import', target: string) => `Day ${n} of ${of} since ${from === 'import' ? 'your import' : 'you started'} · target ${target}`,
+      over: (target: string) => `Your first 7 days · target ${target}`,
+      noEmailToday: 'No customer email yet today.',
+      day: (n: number) => `Day ${n}`,
+      noEmail: 'no customer email',
+      soFar: (share: string) => `${share} so far`,
+      counts: (resolved: number, awaiting: number, person: number) => `${resolved} resolved · ${awaiting} awaiting · ${person} needed a person`,
+      final: ' · final',
+      finalOn: (on: string) => ` · final ${on}`,
+      total: (n: number) => `${n} days`,
+      read: (n: number, date: string, share: string, resolved: number, questions: number, awaiting: number, person: number, finalOn: string | null) =>
+        `Day ${n}, ${date}: ${share} resolved by AI, ${resolved} of ${questions}; ${awaiting} awaiting confirmation; ${person} needed a person${finalOn ? `; final on ${finalOn}` : ''}.`,
+    },
     // Auto-answer in shadow: what AI would have sent by itself (the team's page only, never a share link).
     shadow: {
       heading: 'Would have sent by itself',

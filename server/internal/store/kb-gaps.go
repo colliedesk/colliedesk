@@ -29,7 +29,7 @@ var kbGapSelect = `SELECT g.id::text, g.title, g.status, s.kinds, g.askers, s.re
 var kbGapRankWindow = strconv.Itoa(domain.KBGapRankDays) + " days"
 
 // kbGapConversationKinds are the signal kinds whose source is a conversation.
-const kbGapConversationKinds = `('requested', 'recurring_topic')`
+const kbGapConversationKinds = `('requested', 'recurring_topic', 'draft_missing_info', 'auto_answer_handoff')`
 
 // maxKBGapConversationsShown bounds the conversations a gap's detail lists.
 const maxKBGapConversationsShown = 100

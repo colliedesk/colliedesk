@@ -18,7 +18,12 @@ import (
 type ShadowDraft struct {
 	ConversationID string
 	ReadyAt        time.Time
-	WouldSend      bool
+	// ArrivedAt is when the customer's message it answers arrived (its question's day, #281 Q17).
+	ArrivedAt time.Time
+	// Undecided: nobody decided on it yet and it did not end. Only the first 7 days count it (a question
+	// waiting for a person); shadow and live numbers never do (it would sway the person deciding).
+	Undecided bool
+	WouldSend bool
 	// Label is autoanswer.LabelRight, LabelWrong or "" (no label yet, or none).
 	Label string
 	// AutoSent: AI sent it by itself (outcome auto_sent); CheckWanted: a person is asked to check it;
@@ -94,7 +99,7 @@ func shadow(in Input, n *Numbers, days int) *Shadow {
 		}
 	}
 	for _, d := range in.ShadowDrafts {
-		if d.AutoSent || d.ReadyAt.Before(from) || !d.ReadyAt.Before(to) || d.ReadyAt.After(in.Measured) {
+		if d.Undecided || d.AutoSent || d.ReadyAt.Before(from) || !d.ReadyAt.Before(to) || d.ReadyAt.After(in.Measured) {
 			continue
 		}
 		day := &s.Days[index[d.ReadyAt.In(loc).Format(DateLayout)]]

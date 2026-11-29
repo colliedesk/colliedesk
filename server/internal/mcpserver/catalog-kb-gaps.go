@@ -8,7 +8,7 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/domain"
 )
 
-const kbGapKinds = `["search_no_result","vote_no","chat_handoff","chat_unanswered","recurring_topic","requested"]`
+const kbGapKinds = `["search_no_result","vote_no","chat_handoff","chat_unanswered","recurring_topic","requested","draft_missing_info","auto_answer_handoff"]`
 
 // kbGapOutput is one knowledge gap. Its title is the words of a reader, so it sits under
 // untrusted_customer_content.

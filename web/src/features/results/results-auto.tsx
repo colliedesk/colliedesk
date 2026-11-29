@@ -4,6 +4,7 @@ import { minSample } from './results-format';
 import { resultsMessages as m } from './results-messages';
 import type { NumberLink } from './results-rows';
 import { percentDown } from './results-shadow';
+import { SinceStart } from './results-since';
 
 // autoAnswerOf is the window's live auto-answer block, when drafts were at Auto there or AI sent a reply in it.
 export function autoAnswerOf(snapshot: ResultsSnapshot | undefined, key: WindowKey) {
@@ -22,6 +23,7 @@ export function ResultsAuto({ snapshot, window: key, link }: { snapshot?: Result
   const checked = auto.checked_right + auto.checked_wrong;
   return <section className="results-shadow results-auto" aria-labelledby="results-auto">
     <div className="heading-with-tip"><h3 id="results-auto">{a.heading}</h3><HelpTip label={a.heading} text={a.how} /></div>
+    {auto.since_start && <SinceStart since={auto.since_start} />}
     <div className="results-ai-grid results-auto-grid">
       <div><p className="results-cell-title">{a.resolved}</p>
         {auto.coverage !== null ? open('ai_auto_confirmed', percentDown(auto.coverage), 'results-number') : noValue}

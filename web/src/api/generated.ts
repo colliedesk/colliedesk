@@ -7687,6 +7687,43 @@ export interface components {
                     coverage: number | null;
                     /** @description AI spend on the drafts AI sent, per confirmed resolution, in micro-dollars; null without one. Nothing is charged per resolution yet (#262). */
                     cost_per_resolution_micro_usd: number | null;
+                    /** @description The target of auto-answer: AI resolves 80% of the questions in the first 7 calendar days (in the workspace's timezone) from the start, the workspace's creation or its newest finished import (from). Counted by the day each question arrived: confirmed resolutions, replies AI sent still waiting for their confirmation, and questions that needed a person. A day is final 7 days after it ended. The same in every window; null after day 30. */
+                    since_start: null | {
+                        /** Format: date-time */
+                        started_at: string;
+                        /** @enum {string} */
+                        from: "workspace" | "import";
+                        timezone: string;
+                        /** @description Today's day, 1 on the start day. */
+                        day: number;
+                        /** @description 7 */
+                        of: number;
+                        /** @description 0.8 */
+                        target: number;
+                        questions: number;
+                        confirmed: number;
+                        awaiting: number;
+                        needed_person: number;
+                        /** @description confirmed of questions, 0 to 1; null without a question. */
+                        coverage: number | null;
+                        /** @description Day 1 to today, at most 7. */
+                        days: {
+                            day: number;
+                            /** Format: date */
+                            date: string;
+                            questions: number;
+                            confirmed: number;
+                            awaiting: number;
+                            needed_person: number;
+                            coverage: number | null;
+                            final: boolean;
+                            /**
+                             * Format: date
+                             * @description The day its numbers stop changing: 7 days after it.
+                             */
+                            final_on: string;
+                        }[];
+                    };
                     /** Format: date-time */
                     from: string;
                     /** Format: date-time */
@@ -8418,6 +8455,8 @@ export interface components {
             gate: "open" | "closed";
             /** @description What keeps the gate closed. */
             missing: "sent_as_written"[];
+            /** @description The article fixed a knowledge gap: AI drafts from it at once, and sends by itself only once 10 drafts from it are sent as written. */
+            from_gap: boolean;
             /** @description AI may send from it: the AI chat may tell customers it (published, for everyone or the help chat, not excluded from AI). False for a team-only article: AI never sends from it, whatever it earned. */
             public: boolean;
         };
@@ -10360,8 +10399,11 @@ export interface components {
             /** @description The most searched words that listed articles of which the reader opened none. */
             nothing_opened: components["schemas"]["KBSearchTerm"][];
         };
-        /** @enum {string} */
-        KBGapSignalKind: "search_no_result" | "vote_no" | "chat_handoff" | "chat_unanswered" | "recurring_topic" | "requested";
+        /**
+         * @description draft_missing_info: an automatic AI draft found information missing (text) and a person answered in their own words (note: "{name}: " and the first 140 characters of their reply). auto_answer_handoff: a customer said a reply AI sent by itself did not help (text: the conversation's subject; note: the title of the article it cited).
+         * @enum {string}
+         */
+        KBGapSignalKind: "search_no_result" | "vote_no" | "chat_handoff" | "chat_unanswered" | "recurring_topic" | "requested" | "draft_missing_info" | "auto_answer_handoff";
         /** @description What readers asked for and did not find, grouped by their words. */
         KBGap: {
             /** Format: uuid */
@@ -10407,7 +10449,7 @@ export interface components {
             kind: components["schemas"]["KBGapSignalKind"];
             /** @description What the reader searched, wrote or asked, masked. */
             text: string;
-            /** @description The one line a team member wrote with a request, masked; null on every other signal. */
+            /** @description The one line a team member wrote with a request; for draft_missing_info the person's reply that answered what AI found missing; for auto_answer_handoff the article AI's reply cited. Masked; null on every other signal. */
             note: string | null;
             /** Format: date-time */
             created_at: string;

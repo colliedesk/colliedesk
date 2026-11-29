@@ -263,6 +263,14 @@ for a few seconds; replies on hold then stay drafts.
 - **Seven quiet days.** When the customer writes nothing and your team does not reply for 7 days after
   AI's answer, the conversation is resolved, said on the timeline, and counts as a confirmed resolution.
   **Reopen** takes it back.
+- **The gap loop.** A draft that found information missing, which a person then answered in their own
+  words, and a reply the customer said did not help become [knowledge gaps](knowledge-base.md#gaps)
+  ("AI could not answer", "Customer said AI did not help"). **Draft an article** there turns the answer
+  into an article; drafts cite it at once, and it sends by itself once 10 drafts from it were sent as
+  written.
+- **The first 7 days.** Reports show "Day N of 7 since you started" (or since your import finished),
+  with the share of each day's customer questions AI resolved, the ones awaiting the customer, and the
+  ones that needed a person, against a target of 80%. A day's numbers are final 7 days after it.
 - **Cost.** Reports show the AI cost per confirmed resolution. Nothing is charged per resolution yet: it
   will be $0.75 once billing ships (#262).
 - **Checks.** The timeline shows **Sent by AI** and asks "To check: was this answer right?" with

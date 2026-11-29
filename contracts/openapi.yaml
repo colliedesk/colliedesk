@@ -12585,7 +12585,7 @@ components:
                     by the day each automatic draft was written in the workspace's timezone. The shadow numbers leave
                     these replies out.
                   type: object
-                  required: [from, to, timezone, 'on', questions, sent, checked_right, checked_wrong, to_check, precision, confirmed, helped, silent, didnt, coverage, cost_per_resolution_micro_usd, days]
+                  required: [from, to, timezone, 'on', questions, sent, checked_right, checked_wrong, to_check, precision, confirmed, helped, silent, didnt, coverage, cost_per_resolution_micro_usd, since_start, days]
                   properties:
                     confirmed: {type: integer, description: 'Replies AI sent that resolved the question (metric ai_auto_confirmed): the customer said it helped, or stayed quiet 7 days with no reply of the team. Never one the customer said did not help.'}
                     helped: {type: integer}
@@ -12593,6 +12593,45 @@ components:
                     didnt: {type: integer, description: 'The customer asked for a person (metric ai_auto_didnt). Wrong for the gate, never a check.'}
                     coverage: {type: [number, 'null'], description: 'confirmed of questions, 0 to 1: the share of questions AI resolved by itself; null without a question.'}
                     cost_per_resolution_micro_usd: {type: [integer, 'null'], description: 'AI spend on the drafts AI sent, per confirmed resolution, in micro-dollars; null without one. Nothing is charged per resolution yet (#262).'}
+                    since_start:
+                      description: >-
+                        The target of auto-answer: AI resolves 80% of the questions in the first 7 calendar days (in the
+                        workspace's timezone) from the start, the workspace's creation or its newest finished import (from).
+                        Counted by the day each question arrived: confirmed resolutions, replies AI sent still waiting for
+                        their confirmation, and questions that needed a person. A day is final 7 days after it ended. The
+                        same in every window; null after day 30.
+                      oneOf:
+                        - {type: 'null'}
+                        - type: object
+                          required: [started_at, from, timezone, day, of, target, questions, confirmed, awaiting, needed_person, coverage, days]
+                          properties:
+                            started_at: {type: string, format: date-time}
+                            from: {type: string, enum: [workspace, import]}
+                            timezone: {type: string}
+                            day: {type: integer, description: 'Today''s day, 1 on the start day.'}
+                            of: {type: integer, description: '7'}
+                            target: {type: number, description: '0.8'}
+                            questions: {type: integer}
+                            confirmed: {type: integer}
+                            awaiting: {type: integer}
+                            needed_person: {type: integer}
+                            coverage: {type: [number, 'null'], description: 'confirmed of questions, 0 to 1; null without a question.'}
+                            days:
+                              type: array
+                              description: Day 1 to today, at most 7.
+                              items:
+                                type: object
+                                required: [day, date, questions, confirmed, awaiting, needed_person, coverage, final, final_on]
+                                properties:
+                                  day: {type: integer}
+                                  date: {type: string, format: date}
+                                  questions: {type: integer}
+                                  confirmed: {type: integer}
+                                  awaiting: {type: integer}
+                                  needed_person: {type: integer}
+                                  coverage: {type: [number, 'null']}
+                                  final: {type: boolean}
+                                  final_on: {type: string, format: date, description: 'The day its numbers stop changing: 7 days after it.'}
                     from: {type: string, format: date-time}
                     to: {type: string, format: date-time}
                     timezone: {type: string}
@@ -13252,7 +13291,7 @@ components:
         written, since its last reset (a published edit; later a person's Wrong on a reply AI sent, or a
         customer's "It didn't"). It needs 10. A reply AI sent by itself never counts; a draft sent edited or
         discarded neither counts nor resets it.
-      required: [id, number, title, sent_as_written, needed, since, since_reason, gate, missing, public]
+      required: [id, number, title, sent_as_written, needed, since, since_reason, gate, missing, from_gap, public]
       properties:
         id: {type: string, format: uuid}
         number: {type: integer}
@@ -13263,6 +13302,7 @@ components:
         since_reason: {type: [string, 'null'], enum: [edited, check_wrong, didnt, null], description: 'edited: a published edit, or the first published version of a translation; check_wrong: a person marked a reply AI sent from it wrong; didnt: a customer said one did not help.'}
         gate: {type: string, enum: [open, closed], description: 'Open needs the workspace open too for AI to send.'}
         missing: {type: array, items: {type: string, enum: [sent_as_written]}, description: What keeps the gate closed.}
+        from_gap: {type: boolean, description: 'The article fixed a knowledge gap: AI drafts from it at once, and sends by itself only once 10 drafts from it are sent as written.'}
         public: {type: boolean, description: 'AI may send from it: the AI chat may tell customers it (published, for everyone or the help chat, not excluded from AI). False for a team-only article: AI never sends from it, whatever it earned.'}
     AutoAnswerReadiness:
       type: object
@@ -15309,7 +15349,8 @@ components:
           items: {$ref: '#/components/schemas/KBSearchTerm'}
     KBGapSignalKind:
       type: string
-      enum: [search_no_result, vote_no, chat_handoff, chat_unanswered, recurring_topic, requested]
+      description: 'draft_missing_info: an automatic AI draft found information missing (text) and a person answered in their own words (note: "{name}: " and the first 140 characters of their reply). auto_answer_handoff: a customer said a reply AI sent by itself did not help (text: the conversation''s subject; note: the title of the article it cited).'
+      enum: [search_no_result, vote_no, chat_handoff, chat_unanswered, recurring_topic, requested, draft_missing_info, auto_answer_handoff]
     KBGap:
       type: object
       description: What readers asked for and did not find, grouped by their words.
@@ -15366,7 +15407,7 @@ components:
       properties:
         kind: {$ref: '#/components/schemas/KBGapSignalKind'}
         text: {type: string, description: 'What the reader searched, wrote or asked, masked.'}
-        note: {type: [string, 'null'], description: 'The one line a team member wrote with a request, masked; null on every other signal.'}
+        note: {type: [string, 'null'], description: 'The one line a team member wrote with a request; for draft_missing_info the person''s reply that answered what AI found missing; for auto_answer_handoff the article AI''s reply cited. Masked; null on every other signal.'}
         created_at: {type: string, format: date-time}
     KBArticleRequest:
       type: object

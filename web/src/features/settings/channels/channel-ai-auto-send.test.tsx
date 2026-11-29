@@ -24,7 +24,7 @@ const slot = (name: 'triage' | 'draft', level = 'off') => ({ slot: name, source:
   effort: 'low', enabled: true, default_level: level, automatic: false, auto_parts: [], active: true, off_reason: null, consented_by: null, consented_at: null, updated_by: null, updated_at: null });
 const settings = (draftLevel = 'suggest') => ({ slots: [slot('triage'), slot('draft', draftLevel)], source_consents: [] }) as unknown as AISettings;
 const article = (gate: 'open' | 'closed') => ({ id: '00000000-0000-4000-8000-000000000001', number: 1, title: 'Refunds', sent_as_written: gate === 'open' ? 10 : 2, needed: 10, since: null,
-  since_reason: null, public: true, gate, missing: gate === 'open' ? [] : ['sent_as_written'] });
+  since_reason: null, from_gap: false, public: true, gate, missing: gate === 'open' ? [] : ['sent_as_written'] });
 const readiness = (gate: 'open' | 'closed', sender = true, workspace = true) => ({ sender_check: { on: sender, reason: sender ? null : 'not_configured' },
   auto_send: { level_anywhere: false, sent_today: 0, to_check: 0, locked_reason: !sender ? 'sender_check' : !workspace ? 'workspace_not_ready' : gate === 'closed' ? 'gate_closed' : null },
   measuring: true, articles_max: 200, workspace: workspace ? { source: 'none', has_import: false, needed: 300, replay: null, gate: 'open', missing: [] }

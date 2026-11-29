@@ -9,7 +9,7 @@ import { AutoSendDialog } from './ai-level-dialogs';
 // Auto on Reply drafts (#281): locked with its reason, a dialog before AI emails customers, lowering with Undo.
 
 const article = (n: number, gate: 'open' | 'closed' = 'open') => ({ id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, number: n, title: `Article ${n}`,
-  sent_as_written: gate === 'open' ? 12 : 3, needed: 10, since: null, since_reason: null, public: true, gate, missing: gate === 'open' ? [] : ['sent_as_written' as const] });
+  sent_as_written: gate === 'open' ? 12 : 3, needed: 10, since: null, since_reason: null, from_gap: false, public: true, gate, missing: gate === 'open' ? [] : ['sent_as_written' as const] });
 type AutoSend = AutoAnswerReadiness['auto_send'];
 const noImport = { source: 'none' as const, has_import: false, needed: 300, replay: null, gate: 'open' as const, missing: [] };
 function readiness(change: Partial<AutoAnswerReadiness> = {}, autoSend: Partial<AutoSend> = {}): AutoAnswerReadiness {

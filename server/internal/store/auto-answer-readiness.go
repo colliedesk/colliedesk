@@ -62,6 +62,9 @@ type AutoAnswerArticle struct {
 	SinceReason   *string    `json:"since_reason"`
 	Gate          string     `json:"gate"`
 	Missing       []string   `json:"missing"`
+	// FromGap says the article fixed a knowledge gap: AI drafts from it at once, and sends by itself only
+	// once it earned its own gate (#281 Q18).
+	FromGap bool `json:"from_gap"`
 	// Public says AI may send from the article: the AI chat may tell customers it (PublicSourcesSQL). A
 	// team-only article never reaches a customer without a person, whatever it earned.
 	Public bool `json:"public"`
@@ -131,6 +134,7 @@ func AutoAnswerGatesOf(ctx context.Context, tx pgx.Tx, workspaceID string, artic
 		UNION SELECT unnest($3::uuid[])`
 	rows, err := tx.Query(ctx, `WITH g AS (`+autoanswer.ArticleGateSQL(wanted)+`)
 		SELECT k.id::text,k.number,k.title,g.count,g.at,g.reason,
+			EXISTS (SELECT 1 FROM kb_gaps x WHERE x.workspace_id=k.workspace_id AND x.fixed_by_article_id=k.id),
 			NOT k.ai_excluded AND EXISTS (SELECT 1 FROM kb_help_chat_articles a WHERE a.workspace_id=k.workspace_id AND a.id=k.id)
 		FROM g JOIN kb_articles k ON k.workspace_id=$1 AND k.id=g.article_id AND k.deleted_at IS NULL
 		ORDER BY 4 DESC,k.number LIMIT $4`, workspaceID, now, nilIfEmpty(articleIDs), MaxAutoAnswerArticles)
@@ -140,7 +144,7 @@ func AutoAnswerGatesOf(ctx context.Context, tx pgx.Tx, workspaceID string, artic
 	defer rows.Close()
 	for rows.Next() {
 		a := AutoAnswerArticle{Needed: autoanswer.ArticleSentAsWrittenNeeded, Missing: []string{}}
-		if err := rows.Scan(&a.ID, &a.Number, &a.Title, &a.SentAsWritten, &a.Since, &a.SinceReason, &a.Public); err != nil {
+		if err := rows.Scan(&a.ID, &a.Number, &a.Title, &a.SentAsWritten, &a.Since, &a.SinceReason, &a.FromGap, &a.Public); err != nil {
 			return gates, fmt.Errorf("read auto-answer articles: %w", err)
 		}
 		a.Since = domain.UTCOptional(a.Since)

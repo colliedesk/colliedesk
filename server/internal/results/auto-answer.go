@@ -31,8 +31,108 @@ type AutoAnswer struct {
 	Coverage  *float64 `json:"coverage"`
 	// CostPerResolution is what writing the replies AI sent cost, per confirmed resolution, in micro-dollars;
 	// nil without one. Nothing is charged per resolution yet (#262).
-	CostPerResolution *int64          `json:"cost_per_resolution_micro_usd"`
-	Days              []AutoAnswerDay `json:"days"`
+	CostPerResolution *int64 `json:"cost_per_resolution_micro_usd"`
+	// SinceStart is the first 7 days from the start, the same in every window; nil after day 30.
+	SinceStart *SinceStart     `json:"since_start"`
+	Days       []AutoAnswerDay `json:"days"`
+}
+
+// The target of auto-answer (#281 coverage target): AI resolves this share of the questions within the
+// first StartDays calendar days from the start. Shown until day SinceStartShown.
+const (
+	StartDays       = 7
+	StartTarget     = 0.8
+	SinceStartShown = 30
+)
+
+// SinceStart is the first 7 days of auto-answer, by the day each question arrived in the workspace's
+// timezone (#281 Q17): confirmed resolutions, replies AI sent still waiting for their confirmation, and
+// questions that needed a person. A day is final StartDays after it.
+type SinceStart struct {
+	StartedAt    time.Time       `json:"started_at"`
+	From         string          `json:"from"`
+	Timezone     string          `json:"timezone"`
+	Day          int             `json:"day"`
+	Of           int             `json:"of"`
+	Target       float64         `json:"target"`
+	Questions    int             `json:"questions"`
+	Confirmed    int             `json:"confirmed"`
+	Awaiting     int             `json:"awaiting"`
+	NeededPerson int             `json:"needed_person"`
+	Coverage     *float64        `json:"coverage"`
+	Days         []SinceStartDay `json:"days"`
+}
+
+// SinceStartDay is one of the first 7 days.
+type SinceStartDay struct {
+	Day          int      `json:"day"`
+	Date         string   `json:"date"`
+	Questions    int      `json:"questions"`
+	Confirmed    int      `json:"confirmed"`
+	Awaiting     int      `json:"awaiting"`
+	NeededPerson int      `json:"needed_person"`
+	Coverage     *float64 `json:"coverage"`
+	Final        bool     `json:"final"`
+	FinalOn      string   `json:"final_on"`
+}
+
+// sinceStart counts the first StartDays days from in.StartedAt, nil after day SinceStartShown.
+func sinceStart(in Input) *SinceStart {
+	if in.StartedAt.IsZero() {
+		return nil
+	}
+	loc := Location(in.Timezone)
+	start := in.StartedAt.In(loc)
+	first := time.Date(start.Year(), start.Month(), start.Day(), 0, 0, 0, 0, loc)
+	now := in.Measured.In(loc)
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
+	day := int(today.Sub(first).Hours()/24+0.5) + 1
+	if day < 1 || day > SinceStartShown {
+		return nil
+	}
+	s := &SinceStart{StartedAt: in.StartedAt, From: in.StartedFrom, Timezone: loc.String(), Day: day, Of: StartDays, Target: StartTarget,
+		Days: []SinceStartDay{}}
+	index := map[string]int{}
+	for n := 1; n <= min(day, StartDays); n++ {
+		date := time.Date(first.Year(), first.Month(), first.Day()+n-1, 0, 0, 0, 0, loc)
+		finalOn := time.Date(date.Year(), date.Month(), date.Day()+StartDays, 0, 0, 0, 0, loc)
+		index[date.Format(DateLayout)] = len(s.Days)
+		s.Days = append(s.Days, SinceStartDay{Day: n, Date: date.Format(DateLayout), FinalOn: finalOn.Format(DateLayout), Final: !today.Before(finalOn)})
+	}
+	for _, d := range in.ShadowDrafts {
+		at := d.ArrivedAt
+		if at.IsZero() {
+			at = d.ReadyAt
+		}
+		if at.Before(in.StartedAt) || at.After(in.Measured) {
+			continue
+		}
+		i, ok := index[at.In(loc).Format(DateLayout)]
+		if !ok {
+			continue
+		}
+		row := &s.Days[i]
+		row.Questions++
+		switch {
+		case d.AutoSent && d.Resolution != "" && !d.Didnt:
+			row.Confirmed++
+		case d.AutoSent && !d.Didnt:
+			row.Awaiting++
+		default:
+			row.NeededPerson++
+		}
+	}
+	for i := range s.Days {
+		row := &s.Days[i]
+		s.Questions, s.Confirmed, s.Awaiting, s.NeededPerson = s.Questions+row.Questions, s.Confirmed+row.Confirmed, s.Awaiting+row.Awaiting, s.NeededPerson+row.NeededPerson
+		if row.Questions > 0 {
+			row.Coverage = shareOf(row.Confirmed, row.Questions)
+		}
+	}
+	if s.Questions > 0 {
+		s.Coverage = shareOf(s.Confirmed, s.Questions)
+	}
+	return s
 }
 
 // AutoAnswerDay is one calendar day of a window.
@@ -73,7 +173,7 @@ func autoAnswer(in Input, n *Numbers, days int) *AutoAnswer {
 		}
 	}
 	for _, d := range in.ShadowDrafts {
-		if d.ReadyAt.Before(from) || !d.ReadyAt.Before(to) || d.ReadyAt.After(in.Measured) {
+		if d.Undecided || d.ReadyAt.Before(from) || !d.ReadyAt.Before(to) || d.ReadyAt.After(in.Measured) {
 			continue
 		}
 		day := &a.Days[index[d.ReadyAt.In(loc).Format(DateLayout)]]
@@ -126,5 +226,6 @@ func autoAnswer(in Input, n *Numbers, days int) *AutoAnswer {
 		per := cost / int64(a.Confirmed)
 		a.CostPerResolution = &per
 	}
+	a.SinceStart = sinceStart(in)
 	return a
 }

@@ -7,7 +7,7 @@ export const gapsMessages = {
   gapsTab: 'Gaps',
   heading: 'Knowledge gaps',
   lead: 'What readers asked for and did not find.',
-  tip: 'Gaps are grouped by their words; the most askers in 30 days come first. A gap gathers help center searches with no result, "No" votes with what was missing, and help chats handed to a person. An email address or a long number is removed before it is kept. Who asked is never shown.',
+  tip: 'Gaps are grouped by their words; the most askers in 30 days come first. A gap gathers help center searches with no result, "No" votes with what was missing, help chats handed to a person, AI drafts that found information missing, and AI answers a customer said did not help. An email address or a long number is removed before it is kept. Who asked is never shown.',
   status: 'Status',
   kind: 'Kind',
   allKinds: 'All kinds',
@@ -16,6 +16,7 @@ export const gapsMessages = {
   kinds: {
     search_no_result: 'Searched, no result', vote_no: 'Voted No', chat_handoff: 'Chat handed to a person',
     chat_unanswered: 'Chat not answered', recurring_topic: 'Recurring topic', requested: 'Requested from a conversation',
+    draft_missing_info: 'AI could not answer', auto_answer_handoff: 'Customer said AI did not help',
   } satisfies Record<KBGapKind, string>,
   kindsLabel: 'Kinds',
   conversations: (n: number) => `Asked from ${count(n, 'conversation', 'conversations')}`,
@@ -26,7 +27,7 @@ export const gapsMessages = {
   startFailed: 'The draft could not be started. Try again.',
   stats: (recent: number, all: number, lastSeen: string) => `${count(recent, 'asker', 'askers')} in 30 days · ${all.toLocaleString('en')} in all · last seen ${lastSeen}`,
   empty: {
-    open: 'No open gaps. A help center search with no result, a "No" vote or a help chat handed to a person shows here within a minute.',
+    open: 'No open gaps. A help center search with no result, a "No" vote, a help chat handed to a person, or an AI draft that found information missing shows here within a minute.',
     fixed: 'No gap is fixed yet. Link an open gap to the article that answers it.',
     dismissed: 'No gap is dismissed.',
   } satisfies Record<KBGapStatus, string>,
@@ -45,6 +46,9 @@ export const gapsMessages = {
   signalsFailed: 'What readers asked could not be loaded.',
   saveFailed: 'The gap could not be changed. Try again.',
   draft: 'Draft an article',
+  // An article from a gap AI could not answer drafts the next answer at once, and sends by itself only once it is ready.
+  sendsAfter: 'AI sends from it after 10 drafts are sent as written.',
+  aiCited: (title: string) => `AI cited: ${title}`,
   drafting: 'Drafting…',
   draftTitle: 'The AI writes a draft from what readers asked and the resolved conversations that match it, usually in 10 to 20 seconds. It is never published until you publish it.',
   draftFailed: 'The article could not be drafted. Try again in a moment.',

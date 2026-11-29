@@ -26,9 +26,9 @@ async function articleModel() {
   return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, close: () => server.close() };
 }
 
-test('auto-answer: an admin lets AI send; a held reply is stopped and sent by a person; the next one AI sends by email, and a person checks it right from the list to check; the customer says it did not help and the conversation goes back to a person', { tag: '@journey' }, async ({ page }) => {
+test('auto-answer: an admin lets AI send; a held reply is stopped and sent by a person; the next one AI sends by email, and a person checks it right from the list to check; the customer says it did not help and the conversation goes back to a person, and Knowledge gaps has it for an article', { tag: '@journey' }, async ({ page }) => {
   // Two drafts wait for an AI worker tick each, the held reply for the send worker, the mail for Mailpit.
-  test.setTimeout(150_000);
+  test.setTimeout(210_000);
   await page.clock.install();
   const suffix = uniqueSuffix();
   const support = `support-${suffix}@acme.example`;
@@ -131,6 +131,20 @@ test('auto-answer: an admin lets AI send; a held reply is stopped and sent by a 
     await expect.poll(() => sql(`SELECT status FROM conversations WHERE id='${second}'`)).toBe('open');
     await page.goto(`${baseURL}/conversations/${second}`);
     await expect(page.getByText(/^Reopened: the customer said AI’s answer did not help/)).toBeVisible();
+
+    // Knowledge → Gaps: the answer that did not help is a gap naming the article AI cited; Start a draft opens the
+    // editor beside the conversation, and the gap says AI sends from the new article only after its own labels.
+    // The gaps worker gathers pending signals every 30 s. A gap's words never keep a long number (the suffix here).
+    await expect.poll(async () => JSON.stringify(await (await page.request.get(`${baseURL}/api/v1/kb/gaps?status=open`)).json()), { timeout: 60_000 })
+      .toContain('auto_answer_handoff');
+    await page.goto(`${baseURL}/knowledge/gaps`);
+    const gap = page.getByRole('listitem').filter({ has: page.getByRole('button', { name: /^Printer jams/ }) });
+    await gap.getByRole('button', { name: /^Printer jams/ }).click();
+    await expect(gap.getByText('Customer said AI did not help', { exact: true }).first()).toBeVisible();
+    await expect(gap.getByText('AI cited: Printer paper jams')).toBeVisible();
+    await expect(gap.getByText('AI sends from it after 10 drafts are sent as written.')).toBeVisible();
+    await gap.getByRole('button', { name: 'Start a draft' }).click();
+    await expect(page).toHaveURL(/\/knowledge\/articles\/[0-9a-f-]{36}/);
 
     // A phone: nothing scrolls sideways.
     await page.setViewportSize({ width: 390, height: 844 });
