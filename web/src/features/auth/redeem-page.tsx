@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { WorkspaceChoice } from '../../api/schemas';
 import { messages } from '../../messages';
+import { signInMessages } from './sign-in-messages';
 import { lazyPart, Part, PartUnavailable } from '../../ui/lazy-part';
 import { LogoMark, LogoWordmark } from '../../ui/logo';
 import './auth.css';
@@ -66,9 +67,9 @@ export function RedeemPage({
             <button type="button" className="link-action" onClick={onUseAnotherEmail} disabled={pending}>{messages.useAnotherEmail}</button></p>}
         </> : <>
           {/* Without a link in hand, cloud sign-in is an emailed code, so the page is titled as a sign-in. */}
-          <h1>{buyer ? messages.buyingTitle(buying) : newTeam ? messages.cloudTrialTitle : !token && cloudEnabled ? messages.cloudSignInTitle : messages.openSecureLink}</h1>
+          <h1>{buyer ? signInMessages.buyingTitle(buying) : newTeam ? messages.cloudTrialTitle : !token && cloudEnabled ? messages.cloudSignInTitle : messages.openSecureLink}</h1>
           {buyer && buying === 'founding' && <p className="signin-offer">{messages.buyingFoundingOffer}</p>}
-          <p>{buyer ? messages.buyingExplanation : newTeam ? messages.cloudTrialExplanation : !token && cloudEnabled ? messages.cloudSignInExplanation : messages.redeemExplanation}</p>
+          <p>{buyer ? signInMessages.buyingExplanation : newTeam ? signInMessages.cloudTrialExplanation : !token && cloudEnabled ? signInMessages.cloudSignInExplanation : signInMessages.redeemExplanation}</p>
           {(buyer || newTeam) && <p className="muted-copy">{messages.workspaceExplained}</p>}
         </>}
         {!token && !cloudEnabled && <p className="muted-copy">{messages.requestLink}</p>}
@@ -89,7 +90,7 @@ export function RedeemPage({
             <a href={messages.privacyURL} target="_blank" rel="noreferrer">{messages.consentPrivacy}</a>.</p>}
         </div>}
         {failed && workspaces.length === 0 && <p role="alert" className="error-copy">
-          {token ? (planLimited ? messages.linkPlanLimited : messages.invalidLink) : messages.cloudSignInFailed}
+          {token ? (planLimited ? signInMessages.linkPlanLimited : signInMessages.invalidLink) : messages.cloudSignInFailed}
         </p>}
         {token && <button className="primary-action" type="button" onClick={onRedeem} disabled={pending}>
           {pending ? messages.redeeming : messages.continue}

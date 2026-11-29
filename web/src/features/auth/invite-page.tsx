@@ -1,6 +1,7 @@
 import type { InvitePreview } from '../../api/schemas';
 import { browserTimeZone, formatDate, formatMonthDay } from '../../lib/format-date';
 import { messages } from '../../messages';
+import { signInMessages } from './sign-in-messages';
 import { LogoMark } from '../../ui/logo';
 import { inviteMessages as copy } from './invite-messages';
 import './auth.css';
@@ -39,7 +40,7 @@ export function InvitePage({ preview, cloud, pending = false, planLimited = fals
             <li><span>{copy.role(preview.roles.length)}</span><span>{preview.roles.join(', ')}</span></li>
             <li><span>{copy.expires}</span><span>{until}</span></li>
           </ul>}
-          {failed && !planLimited && <p role="alert" className="error-copy">{messages.invalidLink}</p>}
+          {failed && !planLimited && <p role="alert" className="error-copy">{signInMessages.invalidLink}</p>}
           <button className="primary-action" type="button" onClick={onJoin} disabled={pending}>
             {pending ? copy.joining : planLimited ? copy.tryAgain : copy.join(workspace)}
           </button>

@@ -15,8 +15,6 @@ import { keepContentScroll } from './lib/content-scroll';
 import { PermissionsContext } from './lib/permissions-context';
 import type { TokenPermission } from './api/schemas';
 import { useIntakeSummary } from './features/review/use-intake-summary';
-import { RedeemRoute } from './features/auth/redeem-route';
-import { HandoffSignIn } from './features/auth/handoff-sign-in';
 import { clearCheckoutIntent, readCheckoutIntent, rememberCheckoutIntent, signInCheckoutIntent } from './features/settings/checkout-intent';
 import { parsePlanIntent, signInPlanIntent } from './features/settings/plan-intent';
 import { rememberSignupAttribution } from './lib/signup-attribution';
@@ -48,6 +46,7 @@ import { knowledgeSearchFrom } from './features/kb/knowledge-search';
 import { channelsRoutePart, preloadChannelsPage } from './features/settings/channels/channels-preload';
 import { preloadSetupStep, setupFlowPart } from './features/onboarding/setup-flow-part';
 import { lazyPart, Part, PartUnavailable } from './ui/lazy-part';
+import { SignInLoading } from './features/auth/sign-in-loading';
 import type { LazyPart } from './ui/lazy-part';
 import { LogoMark } from './ui/logo';
 import { resetProductAnalytics, useProductAnalytics } from './lib/product-analytics';
@@ -75,6 +74,8 @@ const lockedRoutePart = lazyPart(() => import('./features/shell/locked-route'));
 const trialOfferPart = lazyPart(() => import('./features/auth/trial-offer-page'));
 // The consent page carries help tips, so it loads with its own chunk, not with the first screen.
 const oauthConsentPart = lazyPart(() => import('./features/auth/oauth-consent'));
+// The sign-in page (a pairing or invite link, the sign-in form, a hand-off) is a chunk of its own.
+const signInPart = lazyPart(() => import('./features/auth/sign-in-part'));
 
 // pageChunk is the loader of a route whose page is a lazy part. Moving inside the app, it waits for the page's
 // chunk, so the router keeps the current page on screen, Settings nav included, until the next one can show:
@@ -677,11 +678,27 @@ const signInRoute = createRoute({
   // ad click IDs of the website's links are kept for the sign-up from the raw address: the parsed search
   // would turn `utm_content=07` into a number (see rememberSignupAttribution).
   beforeLoad: ({ search, location, preload }) => { if (preload) return; signInCheckoutIntent(search); signInPlanIntent(search); rememberSignupAttribution(location.searchStr); },
+  // The page reads the server's config and, for a link, what the link is: both start with its chunk, not after it.
+  loader: ({ context: { queryClient }, ...navigation }) => {
+    const token = (navigation.location.search as { token?: unknown }).token;
+    if (queryClient && !navigation.preload) {
+      void queryClient.prefetchQuery({ queryKey: ['public-config'], queryFn: api.config });
+      if (typeof token === 'string' && token !== '' && !navigation.location.hash.startsWith('handoff='))
+        void queryClient.prefetchQuery({ queryKey: ['invite-preview', token], queryFn: () => api.previewInvite(token), staleTime: Infinity });
+    }
+    return pageChunk(signInPart)(navigation);
+  },
   component: function SignIn() {
     const { token, buy, signed_out: signedOut, intent, next, workspace } = signInRoute.useSearch();
     const handoff = useRouterState({ select: (state) => /^handoff=(.+)$/.exec(state.location.hash)?.[1] });
-    if (handoff) return <HandoffSignIn token={handoff} next={next} />;
-    return <RedeemRoute token={token ?? ''} buy={buy} trial={intent === 'trial'} signedOut={signedOut === true} next={next} workspace={workspace} />;
+    // On the first load nothing is on screen to keep: until the chunk is there the page holds the sign-in form's grey
+    // shape and names the wait, never a blank page.
+    const chunk = signInPart.use();
+    if (chunk.status === 'loading') return <main className="redeem-page" aria-busy="true"><SignInLoading /></main>;
+    if (chunk.status === 'error') return <main className="settings-page"><PartUnavailable /></main>;
+    const { HandoffSignIn, RedeemRoute } = chunk.module;
+    return handoff ? <HandoffSignIn token={handoff} next={next} />
+      : <RedeemRoute token={token ?? ''} buy={buy} trial={intent === 'trial'} signedOut={signedOut === true} next={next} workspace={workspace} />;
   },
 });
 
