@@ -109,6 +109,9 @@ func LoadLive(ctx context.Context, tx pgx.Tx, workspaceID string, m time.Time) (
 	if err := drafts.Err(); err != nil {
 		return in, err
 	}
+	if err := loadSurveys(ctx, tx, workspaceID, m, &in); err != nil {
+		return in, err
+	}
 	return in, loadShadow(ctx, tx, workspaceID, m, &in)
 }
 

@@ -6,7 +6,7 @@ func resultsGetSpec() Spec {
 		Title: "Show the results page",
 		Description: `Show the team's numbers in Colliedesk next to the baseline of the history it imported (Freshdesk), for the last 30 and 7 days: ` +
 			`first response time (median, p90), time to resolve (resolutions that stayed resolved 7 days), reopened within 7 days, conversations per week, ` +
-			`handle time from the import, AI drafts sent nearly unchanged, edited or discarded, and hours saved (an upper bound). ` +
+			`handle time from the import, AI drafts sent nearly unchanged, edited or discarded, hours saved (an upper bound) and customer ratings. ` +
 			`Nothing is computed when you call it: computed_at says when the numbers were worked out. A median below 5 values is null. ` +
 			`To read the conversations behind a number, call colliedesk_inbox_search with result "<snapshot id>:<window>.<metric>" (for example the current id and "30d.first_response"). ` +
 			`help_center is read live: help center article views, requests opened (colliedesk_inbox_search with source native, created_after from, created_before to) and the self-service score, views per request (null without a request), per week and per day, ` +

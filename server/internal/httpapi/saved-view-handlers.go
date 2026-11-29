@@ -41,12 +41,16 @@ type conversationFilters struct {
 	Sort            string   `json:"sort,omitempty"`
 	Search          string   `json:"search,omitempty"`
 	SLA             []string `json:"sla,omitempty"`
+	Satisfaction    []string `json:"satisfaction,omitempty"`
+	RatedAfter      string   `json:"rated_after,omitempty"`
+	RatedBefore     string   `json:"rated_before,omitempty"`
 }
 
 // query is the same filters as GET /conversations takes them.
 func (f conversationFilters) query() url.Values {
 	query := url.Values{}
-	lists := map[string][]string{"status": f.Status, "priority": f.Priority, "assignee": f.Assignee, "tag": f.Tag, "channel": f.Channel, "channel_id": f.ChannelID, "sla": f.SLA}
+	lists := map[string][]string{"status": f.Status, "priority": f.Priority, "assignee": f.Assignee, "tag": f.Tag, "channel": f.Channel, "channel_id": f.ChannelID, "sla": f.SLA,
+		"satisfaction": f.Satisfaction}
 	for key, values := range lists {
 		if len(values) > 0 {
 			query.Set(key, strings.Join(values, ","))
@@ -54,7 +58,7 @@ func (f conversationFilters) query() url.Values {
 	}
 	texts := map[string]string{"tag_match": f.TagMatch, "contact": f.Contact, "organization": f.Organization, "awaiting": f.Awaiting,
 		"source": f.Source, "created_after": f.CreatedAfter, "created_before": f.CreatedBefore, "updated_after": f.UpdatedAfter,
-		"updated_before": f.UpdatedBefore, "sort": f.Sort, "search": f.Search}
+		"updated_before": f.UpdatedBefore, "sort": f.Sort, "search": f.Search, "rated_after": f.RatedAfter, "rated_before": f.RatedBefore}
 	for key, value := range texts {
 		if value != "" {
 			query.Set(key, value)

@@ -154,3 +154,6 @@ export function AutoAnswerEvent({ line, timezone }: { line: AutoAnswerLine; time
   return <p className="status-event auto-answer-event">{icon}<span title={title}>{words}</span>
     <time dateTime={line.at} title={stampTitle(line.at, timezone)}>{formatDate(line.at, timezone)}{zoneSuffix(line.at, timezone)}</time></p>;
 }
+
+// The rating lines share this chunk (satisfaction-part.ts).
+export { RatingMark, SatisfactionLine, SurveyAfter, satisfactionPlaces } from './satisfaction-marks';

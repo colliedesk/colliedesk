@@ -35,7 +35,9 @@ func appHandler(api, console http.Handler, served fs.FS) http.Handler {
 	files := http.FileServer(http.FS(served))
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		// /f/<token> is the customer's page under a reply AI sent by itself, which the server renders (#281).
-		if strings.HasPrefix(request.URL.Path, "/api/") || strings.HasPrefix(request.URL.Path, "/f/") || oauthPath(request.URL.Path) {
+		// /r/<token> is the customer's rating page (#120), rendered the same way.
+		if strings.HasPrefix(request.URL.Path, "/api/") || strings.HasPrefix(request.URL.Path, "/f/") || strings.HasPrefix(request.URL.Path, "/r/") ||
+			oauthPath(request.URL.Path) {
 			api.ServeHTTP(response, request)
 			return
 		}

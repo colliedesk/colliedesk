@@ -119,13 +119,18 @@ func (a *API) me(response http.ResponseWriter, request *http.Request) {
 		writeStoreError(response, err)
 		return
 	}
+	ratings, err := a.store.SatisfactionSettingsOf(request.Context(), identity.Workspace.ID)
+	if err != nil {
+		writeStoreError(response, err)
+		return
+	}
 	// permissions is what this call may do: the person's roles, and for a token what it was given
 	// limited to that. token is what a token was given; null for a person's session.
 	writeJSON(response, http.StatusOK, map[string]any{
 		"agent": identity.Agent, "workspace": identity.Workspace, "timezone": effectiveTimezone, "token": identity.Token, "permissions": identity.Effective(), "plan": plan,
 		"onboarding_goal": goal, "ai_features": features, "setup_guide_hidden": identity.Agent.SetupGuideHidden, "trial_emails": !identity.Agent.TrialEmailsOff,
 		"kb_list_columns": domain.EffectiveKBListColumns(identity.Agent.KBListColumns),
-		"kb_editor":       identity.Agent.KBEditor,
+		"kb_editor":       identity.Agent.KBEditor, "satisfaction": ratings,
 	})
 }
 

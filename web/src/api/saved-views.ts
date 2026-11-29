@@ -16,6 +16,9 @@ export const conversationFiltersSchema = z.object({
   channel_id: z.array(z.string().uuid()).optional(), sla: z.array(z.enum(['overdue', 'due_soon'])).optional(),
   created_after: z.string().datetime({ offset: true }).optional(), created_before: z.string().datetime({ offset: true }).optional(),
   updated_after: z.string().datetime({ offset: true }).optional(), updated_before: z.string().datetime({ offset: true }).optional(),
+  // What the customer said when last asked for a rating (docs/user/satisfaction.md).
+  satisfaction: z.array(z.enum(['good', 'bad', 'unrated', 'asked', 'none'])).optional(),
+  rated_after: z.string().datetime({ offset: true }).optional(), rated_before: z.string().datetime({ offset: true }).optional(),
   sort: conversationSortSchema.optional(), search: z.string().optional(),
 }) satisfies z.ZodType<Generated<'ConversationFilters'>>;
 export const viewFields = {

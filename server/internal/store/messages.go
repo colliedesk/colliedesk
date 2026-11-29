@@ -160,6 +160,9 @@ func listMessages(ctx context.Context, tx pgx.Tx, workspaceID, conversationID st
 	if err := attachMentions(ctx, tx, workspaceID, messages); err != nil {
 		return nil, err
 	}
+	if err := attachMessageSatisfaction(ctx, tx, workspaceID, messages); err != nil {
+		return nil, err
+	}
 	return messages, attachConversationFiles(ctx, tx, workspaceID, conversationID, messages)
 }
 
@@ -178,6 +181,9 @@ func getMessage(ctx context.Context, query messageQuerier, workspaceID, messageI
 	}
 	one := []domain.Message{message}
 	if err := attachMentions(ctx, query, workspaceID, one); err != nil {
+		return domain.Message{}, err
+	}
+	if err := attachMessageSatisfaction(ctx, query, workspaceID, one); err != nil {
 		return domain.Message{}, err
 	}
 	return one[0], nil
@@ -490,7 +496,7 @@ func (s *Store) createMessage(ctx context.Context, tx pgx.Tx, workspaceID, conve
 			return domain.Message{}, err
 		}
 	} else if kind == "outgoing" {
-		if err := s.enqueueReply(ctx, tx, workspaceID, conversationID, messageID, cc); err != nil {
+		if err := s.enqueueReplyOn(ctx, tx, workspaceID, conversationID, messageID, cc, actor.NoticeKind != SatisfactionNotice); err != nil {
 			return domain.Message{}, err
 		}
 	}

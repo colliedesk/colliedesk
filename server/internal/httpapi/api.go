@@ -426,7 +426,8 @@ func New(pool *pgxpool.Pool, config Config) *Server {
 		alerted: carry.alerted, kbUploads: carry.kbUploads, kbUploadStart: carry.kbUploadStart, dispatches: carry.dispatches, founding: carry.founding, helpChat: carry.helpChat,
 		auth: auth.NewWithDB(db, config.Origin).WithWorkspaceHosts(config.HelpCenterDomain).WithClock(clock).WithPlanLimits(limits).WithPlansOnSale(config.Billing.PlansOnSale()),
 		store: store.NewWithDB(db).WithObjects(config.Attachments).WithOutbound(outbound).WithClock(clock).WithPlanLimits(limits).WithPlansOnSale(config.Billing.PlansOnSale()).
-			WithSealKeys(config.Google.Keys).WithHelpCenterHosts(config.Origin, config.HelpCenterDomain)}
+			WithSealKeys(config.Google.Keys).WithHelpCenterHosts(config.Origin, config.HelpCenterDomain).
+			WithSurveyLinks(netguard.LinkableOrigin(config.Origin, config.AI.AllowPrivateBaseURLs))}
 	api.store = api.store.WithChannels(Channels(config, outbound, helpchat.Config{HelpCenterRoutes: api.helpChatRoutes(), HelpCenterAdditions: api.helpChatAdditions,
 		ChatActive: func(ctx context.Context, tx pgx.Tx, workspaceID string) (bool, error) {
 			return api.ai.ChatActiveIn(ctx, tx, workspaceID)
@@ -998,6 +999,10 @@ func Routes() []Route {
 		{http.MethodGet, "/api/v1/ai/auto-answer/feedback", auth.PermissionSession},
 		// A replay of past conversations as auto-answer reads it (#281): its four numbers and whether it opens.
 		{http.MethodGet, "/api/v1/ai/backtests/{id}/auto-answer", auth.PermissionSession},
+		// Customer ratings after a resolve (#120): on or off, and the customer's page behind the two links.
+		{http.MethodPatch, "/api/v1/workspace/satisfaction", auth.PermissionSession},
+		{http.MethodGet, satisfactionPagePath, auth.PermissionPublic},
+		{http.MethodPost, satisfactionPagePath, auth.PermissionPublic},
 	}
 }
 

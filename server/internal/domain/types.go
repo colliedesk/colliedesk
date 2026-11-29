@@ -197,9 +197,15 @@ type Conversation struct {
 	// StatusNotices are the statuses that, set by the team now, would tell its customer (its chat channel
 	// has words for them); read with one conversation only.
 	StatusNotices []string `json:"status_notices,omitempty"`
+	// RatingOn are the statuses of StatusNotices that would ask its customer for a rating by email (#120).
+	RatingOn []string `json:"rating_on,omitempty"`
+	// ChatNotices are the statuses of StatusNotices its chat channel tells.
+	ChatNotices []string `json:"chat_notices,omitempty"`
 	// MayTellCustomer says a status the team sets may tell its customer: its chat channel is live and has
 	// words for a status other than this one (StatusNotices names which, on the detail).
 	MayTellCustomer bool `json:"may_tell_customer"`
+	// Satisfaction is its newest rating request and the customer's answer (#120); nil when none was asked.
+	Satisfaction *Satisfaction `json:"satisfaction"`
 	// ChatChannelID is the channel of the chat it is in (its newest linked item's), read with it.
 	ChatChannelID *string `json:"-"`
 	// LatestCustomerMessage is what its customer wrote last, one line of it; read with the conversation
@@ -411,6 +417,9 @@ type Message struct {
 	// NoticeKind marks a reply the channel sent by itself (received: its received notice); nil for a
 	// reply of the team.
 	NoticeKind *string `json:"notice_kind"`
+	// Satisfaction is the rating request a message with notice_kind satisfaction_survey sent, and the
+	// customer's answer; nil on every other message.
+	Satisfaction *Satisfaction `json:"satisfaction,omitempty"`
 	// Mentions are the teammates a private note asks, in the order they were asked; empty otherwise.
 	Mentions []NoteMention `json:"mentions"`
 }
@@ -644,4 +653,41 @@ type MessageAutoAnswerArticle struct {
 	ID     string `json:"id"`
 	Number int64  `json:"number"`
 	Title  string `json:"title"`
+}
+
+// Satisfaction is one rating request of a conversation and the customer's answer (#120,
+// docs/user/satisfaction.md). State is scheduled, sent, rated or cancelled.
+type Satisfaction struct {
+	ID           string             `json:"id"`
+	State        string             `json:"state"`
+	Rating       *string            `json:"rating"`
+	Comment      *string            `json:"comment"`
+	Changed      bool               `json:"changed"`
+	CreatedAt    time.Time          `json:"created_at"`
+	DueAt        time.Time          `json:"due_at"`
+	SentAt       *time.Time         `json:"sent_at"`
+	RatedAt      *time.Time         `json:"rated_at"`
+	ExpiresAt    *time.Time         `json:"expires_at"`
+	CancelReason *string            `json:"cancel_reason"`
+	CancelledAt  *time.Time         `json:"cancelled_at"`
+	Agent        *SatisfactionAgent `json:"agent"`
+	MessageID    *string            `json:"message_id"`
+}
+
+// SatisfactionAgent is the team member a rating counts for: the assignee when the conversation was resolved.
+type SatisfactionAgent struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// SatisfactionSettings says whether a workspace asks for ratings and whether a request can go out now.
+type SatisfactionSettings struct {
+	Enabled       bool    `json:"enabled"`
+	Sends         bool    `json:"sends"`
+	BlockedReason *string `json:"blocked_reason"`
+	DelayMinutes  int     `json:"delay_minutes"`
+	LinkDays      int     `json:"link_days"`
+	RepeatDays    int     `json:"repeat_days"`
+	// Cancelled is, in the answer of turning ratings off, how many waiting requests it cancelled.
+	Cancelled *int `json:"cancelled,omitempty"`
 }

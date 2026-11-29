@@ -2,7 +2,7 @@ import { Fragment, useCallback, useMemo, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import type { Conversation, ConversationViewer, Message, SettableStatus, TimeEntry } from '../../api/schemas';
 import { messages } from '../../messages';
-import { BanIcon, CheckCircleIcon, ChevronLeftIcon, CircleDotIcon, ClockIcon, CopyIcon, PanelRightIcon, RotateCcwIcon } from '../../ui/icons';
+import { BanIcon, CheckCircleIcon, CheckIcon, ChevronLeftIcon, CircleDotIcon, ClockIcon, CopyIcon, PanelRightIcon, RotateCcwIcon } from '../../ui/icons';
 import { formatDate, stampTitle, zoneSuffix } from '../../lib/format-date';
 import { CopyButton } from '../settings/copy-button';
 import { Part } from '../../ui/lazy-part';
@@ -12,7 +12,7 @@ import { useNewestInView } from './newest-in-view';
 import { mediaKind } from './media-kind';
 import type { GalleryItem } from './media-kind';
 import { mediaViewerPart } from './media-part';
-import { mayTell, noticesOf } from './status-tell';
+import { chatNoticesOf, mayTell, noticesOf, ratingOf } from './status-tell';
 import { presenceViewPart } from './presence-part';
 import { ownRef } from './conversation-ref';
 import { slaMark, slaOf } from '../../lib/sla';
@@ -24,6 +24,7 @@ import { LoadingStatus } from '../../ui/loading-status';
 import { TimelineSkeleton } from './inbox-skeletons';
 import type { AIDraft } from './ai-draft-api';
 import { autoAnswerPart } from './auto-answer-part';
+import { satisfactionPart } from './satisfaction-part';
 
 interface TimelinePanelProps {
   conversation?: Conversation;
@@ -103,6 +104,10 @@ function StatusButton({ conversation, onSetStatus, noticesFailed }: { conversati
   const tells = known && notices.includes(target);
   const waiting = !known && mayTell(conversation) && !noticesFailed;
   const quietOffered = tells || (!known && mayTell(conversation) && noticesFailed);
+  // Resolving an email conversation may ask its customer for a rating, its chat may tell them, or both.
+  const asks = !done && ratingOf(conversation).includes(target);
+  const chat = chatNoticesOf(conversation)?.includes(target) ?? false;
+  const tellName = done ? messages.reopenAndTellName(channel) : asks ? messages.resolveAndAskName(chat ? channel : undefined) : messages.resolveAndTellName(channel);
   const change = (quiet: boolean) => {
     if (busy || waiting) return;
     setBusy(target);
@@ -111,12 +116,13 @@ function StatusButton({ conversation, onSetStatus, noticesFailed }: { conversati
   };
   // aria-disabled, not disabled: a disabled button drops the keyboard focus, and Reopen takes its place.
   const button = <button type="button" className="status-button" aria-disabled={Boolean(busy) || waiting || undefined} aria-busy={waiting || undefined} onClick={() => change(false)}
-    aria-label={tells && !busy ? (done ? messages.reopenAndTellName(channel) : messages.resolveAndTellName(channel)) : undefined}>
+    aria-label={tells && !busy ? tellName : undefined} data-tip={tells && !busy && asks ? tellName : undefined}>
     {done ? <RotateCcwIcon /> : <CheckCircleIcon />}{busy ? (busy === 'resolved' ? messages.resolving : messages.reopening) : tells ? (done ? messages.reopenAndTell : messages.resolveAndTell) : done ? messages.reopen : messages.resolve}</button>;
   return <>
     {quietOffered ? <span className="status-split">{button}
       <ActionMenu label={done ? messages.moreWaysToReopen : messages.moreWaysToResolve} icon={null} disabled={Boolean(busy)} onApply={() => change(true)}>
-        {(apply) => <button type="button" onClick={() => apply(undefined)}>{done ? <>{messages.reopenQuietly}{' '}<small>{messages.reopenQuietlyUse}</small></> : messages.resolveQuietly}</button>}
+        {(apply) => <button type="button" onClick={() => apply(undefined)}>{done ? <>{messages.reopenQuietly}{' '}<small>{messages.reopenQuietlyUse}</small></>
+          : asks ? <>{messages.resolveQuietly}{' '}<small>{messages.noRatingRequest(chat)}</small></> : messages.resolveQuietly}</button>}
       </ActionMenu></span> : button}
     {failed && <p role="alert" className="error-copy status-button-error">{messages.statusChangeFailed}</p>}
   </>;
@@ -152,9 +158,19 @@ export function TimelinePanel({ conversation, channelLabel, helpCenterLabel, ite
     return sent ? <>{note}<AutoAnswerSlot render={(marks) => <marks.ShadowMark draft={sent} />} /></> : note;
   };
   const autoEvents = useMemo(() => autoAnswerPlaces(items), [items]);
+  // A conversation asked for a rating loads its lines (and the header's rating) from their own chunk.
+  const latest = conversation?.satisfaction ?? undefined;
+  const asked = Boolean(latest) || items.some((item) => item.notice_kind === 'satisfaction_survey');
+  const rating = satisfactionPart.use(asked);
+  const ratings = rating.status === 'ready' ? rating.module : undefined;
+  // Until they can be drawn, the messages wait under the skeleton: a line that arrives after them would move them.
+  const holding = asked && rating.status === 'loading';
+  const ratingEvents = useMemo(() => ratings?.satisfactionPlaces(items, latest), [ratings, items, latest]);
+  const contact = conversation?.contact_name ?? messages.someone;
   const discards = (index: number) => <>{shadow.discards.get(index)?.map((draft) =>
     <AutoAnswerSlot key={draft.id} render={(marks) => <marks.ShadowDiscardEvent draft={draft} timezone={timezone} />} />)}
-    {autoEvents.get(index)?.map((line) => <AutoAnswerSlot key={`${line.message.id}:${line.kind}`} render={(marks) => <marks.AutoAnswerEvent line={line} timezone={timezone} />} />)}</>;
+    {autoEvents.get(index)?.map((line) => <AutoAnswerSlot key={`${line.message.id}:${line.kind}`} render={(marks) => <marks.AutoAnswerEvent line={line} timezone={timezone} />} />)}
+    {ratings && ratingEvents?.get(index)?.map((line) => <ratings.SatisfactionLine key={`${line.satisfaction.id}:${line.kind}`} line={line} contact={contact} timezone={timezone} />)}</>;
   const [opened, setOpened] = useState<string | null>(null);
   const openMedia = useCallback((attachmentId: string) => { mediaViewerPart.preload(); setOpened(attachmentId); }, []);
   const closeMedia = useCallback(() => setOpened(null), []);
@@ -162,7 +178,8 @@ export function TimelinePanel({ conversation, channelLabel, helpCenterLabel, ite
   const aroundAfter = (index: number) => (index === firstCustomer ? afterFirstCustomerMessage : null);
   const card = (item: Message, index: number) => <Fragment key={item.id}>{aroundBefore(index)}<MessageItem item={item} timezone={timezone} currentAgentId={currentAgentId} onRetryDelivery={onRetryDelivery} channelName={conversation?.channel_ref?.name}
     approvedBy={item.author_agent_id ? agentNames?.get(item.author_agent_id) : undefined} label={messageLabel?.(item)} menu={messageMenu?.(item)} note={noteOf(item)} onOpenMedia={openMedia}
-    after={item.ai_draft_outcome === 'auto_sent' && item.auto_answer ? <AutoAnswerSlot height="var(--control)" render={(marks) => <marks.AutoCheckLine message={item} timezone={timezone} next={checkNext} />} /> : undefined} />
+    after={item.ai_draft_outcome === 'auto_sent' && item.auto_answer ? <AutoAnswerSlot height="var(--control)" render={(marks) => <marks.AutoCheckLine message={item} timezone={timezone} next={checkNext} />} />
+      : ratings && item.notice_kind === 'satisfaction_survey' ? <ratings.SurveyAfter message={item} latest={latest} timezone={timezone} /> : undefined} />
     {aroundAfter(index)}</Fragment>;
   // A help chat conversation lays out its chat lines as bubbles (#124), from the presence chunk; until it is there, as cards.
   const chatView = presenceViewPart.use(conversation?.channel === 'help_chat');
@@ -189,6 +206,10 @@ export function TimelinePanel({ conversation, channelLabel, helpCenterLabel, ite
             <CopyButton value={ownRef(conversation) ?? ''} className="icon-button" label={messages.copyReference(ownRef(conversation) ?? '')}><CopyIcon /></CopyButton></span>}
             {/* Status and priority are in the details; the line says what is pressing and who wrote (I1-a). */}
             <HeaderMark conversation={conversation} timezone={timezone} />
+            {ratings ? <ratings.RatingMark conversation={conversation} timezone={timezone} />
+              // The same words hold the mark's place while its chunk loads, so the header does not move.
+              : latest?.state === 'rated' && latest.rating && <span className="rating-mark" data-rating={latest.rating} aria-hidden="true">
+                {latest.rating === 'good' && <CheckIcon />}{messages.ratedMark(latest.rating)}</span>}
             {channelLabel && <span className="channel-pill">{channelLabel}</span>}
             {helpCenterLabel && <span className="channel-pill">{helpCenterLabel}</span>}
             {/* Anyone can type any address into the help chat: say so, and link the chat it came from. */}
@@ -217,12 +238,14 @@ export function TimelinePanel({ conversation, channelLabel, helpCenterLabel, ite
           {!conversation && loadFailed && <div role="alert" className="empty-copy"><p>{messages.conversationNotLoaded}</p>
             <button type="button" onClick={onRetryLoad}>{messages.retryLoad}</button></div>}
           {conversation && !readsMessages && <p className="empty-copy">{messages.messagesClosed}</p>}
-          {loading && items.length === 0 && <LoadingStatus key={conversation?.id} onRetry={onRetryTimeline} shape={<TimelineSkeleton />} />}
+          {((loading && items.length === 0) || holding) && <LoadingStatus key={conversation?.id} onRetry={onRetryTimeline} shape={<TimelineSkeleton />} />}
           {before}
+          {!holding && <>
           {chatView.status === 'ready' && conversation ? <chatView.module.ChatTimeline items={items} conversationId={conversation.id} contactName={conversation.contact_name} timezone={timezone} card={card} before={aroundBefore} after={aroundAfter} menu={messageMenu} onRetryDelivery={onRetryDelivery} />
             : items.map(card)}
           {eventAt === items.length && event}
           {discards(items.length)}
+          </>}
           {timeEntries.length > 0 && <TimeEntriesSection items={timeEntries} timezone={timezone} />}
         </div>
       </div>

@@ -186,3 +186,31 @@
 .results-since-target { position: absolute; top: 0; bottom: 0; border-left: 1px dashed var(--text-3); }
 .results-since-counts { margin: 0; color: var(--text-2); font-size: var(--fs-small); overflow-wrap: anywhere; }
 .results-since-total { border-top: 1px solid var(--line); padding-top: var(--space-3); }
+
+/* Customer satisfaction (results-satisfaction.tsx): totals, then one row per team member. */
+.results-satisfaction { display: grid; gap: var(--space-4); padding: var(--space-5); min-width: 0; }
+.results-satisfaction > header { display: flex; align-items: baseline; gap: var(--space-3); flex-wrap: wrap; }
+.results-satisfaction h2 { margin: 0; font-size: 16px; font-weight: 600; line-height: 24px; }
+.results-satisfaction .results-ai-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.results-agent-table { width: 100%; border-collapse: collapse; font-size: var(--fs-ui); font-variant-numeric: tabular-nums; }
+.results-agent-table :is(th, td) { padding: var(--space-2) var(--space-3) var(--space-2) 0; border-bottom: 1px solid var(--line); text-align: right; vertical-align: top; font-weight: 400; }
+.results-agent-table :is(th, td):first-child { text-align: left; overflow-wrap: anywhere; width: 100%; }
+.results-agent-table thead th { color: var(--text-2); font-size: var(--fs-small); font-weight: 600; white-space: nowrap; }
+.results-agent-table tbody th { color: var(--text-1); font-weight: 500; }
+.results-agent-table td { white-space: nowrap; min-width: 7ch; }
+.results-agent-table .results-removed, .results-agent-table .results-unassigned { color: var(--text-2); font-weight: 400; }
+.results-agent-table .results-needs { color: var(--text-3); font-size: var(--fs-small); }
+.results-agent-table .results-sublink { color: var(--text-1); }
+@media (max-width: 64rem) { .results-satisfaction .results-ai-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 44rem) {
+  .results-satisfaction { padding: var(--space-4); }
+  .results-agent-table thead { display: none; }
+  .results-agent-table tr { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); border-bottom: 1px solid var(--line); padding: var(--space-2) 0; }
+  .results-agent-table :is(th, td) { border: 0; padding: 0; text-align: left; }
+  .results-agent-table tbody th { flex: 1 1 100%; }
+  .results-agent-table td { min-width: 0; display: inline-flex; align-items: center; gap: var(--space-1); }
+  .results-agent-table td .results-narrow { display: inline; color: var(--text-3); font-size: var(--fs-small); }
+}
+/* Its Settings links: as tall as a sublink with a mouse, 44 px on phones and touch tablets. */
+.results-satisfaction .results-muted a { padding-block: 8px; }
+@media (max-width: 44rem), (pointer: coarse) { .results-satisfaction :is(.results-notice, .results-muted) a { display: inline-flex; align-items: center; min-height: var(--touch); } }

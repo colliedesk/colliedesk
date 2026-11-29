@@ -42,6 +42,12 @@ type ConversationFilter struct {
 	CreatedBefore *time.Time
 	UpdatedAfter  *time.Time
 	UpdatedBefore *time.Time
+	// Satisfaction keeps the conversations by what the customer said when the team last sent them a rating
+	// request: good, bad, unrated (no answer yet), asked (any), none (never sent one). RatedAfter and
+	// RatedBefore narrow by when they last answered.
+	Satisfaction []string
+	RatedAfter   *time.Time
+	RatedBefore  *time.Time
 	// Ref keeps the conversations whose code (display_ref) is the one a person typed, read by the
 	// formats of the workspace's series: another case or padding matches, another year does not.
 	Ref string
@@ -254,6 +260,9 @@ func (s *Store) withChannelRef(ctx context.Context, tx pgx.Tx, workspaceID strin
 		if err := attachStatusChanges(ctx, tx, workspaceID, items); err != nil {
 			return domain.Conversation{}, err
 		}
+		if err := attachSatisfaction(ctx, tx, workspaceID, items); err != nil {
+			return domain.Conversation{}, err
+		}
 		return items[0], nil
 	}
 }
@@ -299,6 +308,9 @@ func (s *Store) ListConversations(ctx context.Context, workspaceID string, filte
 			return page, err
 		}
 		if err := attachStatusChanges(ctx, tx, workspaceID, page.Items); err != nil {
+			return page, err
+		}
+		if err := attachSatisfaction(ctx, tx, workspaceID, page.Items); err != nil {
 			return page, err
 		}
 		return page, s.attachSLA(ctx, tx, workspaceID, page.Items)
@@ -402,6 +414,28 @@ func conversationConditions(workspaceID string, filter ConversationFilter, now t
 		toCheck := `EXISTS(SELECT 1 FROM ai_drafts d WHERE d.workspace_id=c.workspace_id AND d.conversation_id=c.id AND d.outcome='auto_sent'
 			AND d.auto_check_wanted AND NOT EXISTS(SELECT 1 FROM ai_auto_answer_checks k WHERE k.workspace_id=d.workspace_id AND k.draft_id=d.id))`
 		q.and(negateUnless(*filter.AIToCheck, toCheck))
+	}
+	if len(filter.Satisfaction) > 0 || filter.RatedAfter != nil || filter.RatedBefore != nil {
+		// The last request sent (index satisfaction_surveys_conversation).
+		last := `(SELECT %s FROM satisfaction_surveys v WHERE v.workspace_id=c.workspace_id AND v.conversation_id=c.id AND v.state='sent'
+			ORDER BY v.created_at DESC,v.id DESC LIMIT 1)`
+		if len(filter.Satisfaction) > 0 {
+			values := []string{}
+			for _, value := range filter.Satisfaction {
+				if value == "asked" {
+					values = append(values, "good", "bad", "unrated")
+				} else {
+					values = append(values, value)
+				}
+			}
+			q.and(fmt.Sprintf(`COALESCE(`+last+`,'none')=ANY(`+q.arg(values)+`::text[])`, "COALESCE(v.rating,'unrated')"))
+		}
+		if filter.RatedAfter != nil {
+			q.and(fmt.Sprintf(last, "v.rated_at") + `>` + q.arg(*filter.RatedAfter))
+		}
+		if filter.RatedBefore != nil {
+			q.and(fmt.Sprintf(last, "v.rated_at") + `<` + q.arg(*filter.RatedBefore))
+		}
 	}
 	if filter.DeliveryFailed != nil {
 		failed := `EXISTS(SELECT 1 FROM channel_outbox o JOIN messages m ON m.workspace_id=o.workspace_id AND m.id=o.message_id

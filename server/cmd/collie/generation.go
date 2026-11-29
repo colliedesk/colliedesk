@@ -37,6 +37,7 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/mcpserver"
 	"github.com/colliedesk/colliedesk/server/internal/mentionmail"
 	"github.com/colliedesk/colliedesk/server/internal/metaconversions"
+	"github.com/colliedesk/colliedesk/server/internal/netguard"
 	"github.com/colliedesk/colliedesk/server/internal/pageview"
 	"github.com/colliedesk/colliedesk/server/internal/providerdomain"
 	"github.com/colliedesk/colliedesk/server/internal/resend"
@@ -188,7 +189,7 @@ func newGeneration(p *process, loaded serverconfig.Loaded, config builtConfig, l
 	// replies that need them fail with the reason. The journal worker processes what Async channels received.
 	channelConfig := httpapi.Config{Email: emailConfig, Google: googleConfig, Microsoft: microsoftConfig, Billing: billing, ExtraChannelTypes: e2eChannelTypes, Zalo: e2eZalo}
 	channelStore := store.NewWithDB(db).WithObjects(storage).WithChannels(httpapi.Channels(channelConfig, httpapi.Outbound(channelConfig), helpchat.Config{})).
-		WithSealKeys(googleConfig.Keys).WithPlanLimits(billingOn)
+		WithSealKeys(googleConfig.Keys).WithPlanLimits(billingOn).WithSurveyLinks(netguard.LinkableOrigin(origin, config.AllowPrivateBaseURLs))
 	var sender emailoutbox.Sender
 	if emailConfig.SMTP.Configured() {
 		sender = email.SMTPSender{Config: emailConfig.SMTP}
@@ -221,6 +222,10 @@ func newGeneration(p *process, loaded serverconfig.Loaded, config builtConfig, l
 	g.Go(func(ctx context.Context) { autoclose.Worker{Store: channelStore}.Run(ctx, time.Minute) })
 	// A bulk status change tells its customers in their chats a few seconds after it commits.
 	g.Go(func(ctx context.Context) { autoclose.Notices{Store: channelStore}.Run(ctx, 5*time.Second) })
+	// A rating request goes an hour after the resolve that asked it, while the conversation stays resolved.
+	// It queues an email as a reply does, so its store knows how this server sends email.
+	surveys := channelStore.WithOutbound(httpapi.Outbound(channelConfig))
+	g.Go(func(ctx context.Context) { autoclose.Surveys{Store: surveys}.Run(ctx, 30*time.Second) })
 	// Their reminder and overdue emails go from the platform address, on a server that sends mail.
 	if emailConfig.SMTP.Configured() && emailConfig.MailFromDomain != "" {
 		alerts := sla.Alerts{Store: channelStore, Mailer: email.SMTPSender{Config: emailConfig.SMTP}, From: "noreply@" + emailConfig.MailFromDomain,

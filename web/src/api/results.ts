@@ -8,6 +8,14 @@ const date = z.string().datetime();
 const range = z.object({ from: date, to: date });
 const count = z.number().int();
 const seconds = count.nullable();
+// Customer ratings of the window (docs/user/results.md "Customer satisfaction"): the requests sent in it and the last
+// answers to them. A share link sends no by_agent; an older server sends no block.
+const ratingCounts = { asked: count, rated: count, good: count, bad: count, rate: z.number().nullable() };
+const satisfactionWindowSchema = z.object({
+  ...ratingCounts, response_rate: z.number().nullable(),
+  by_agent: z.array(z.object({ ...ratingCounts, active: z.boolean(), agent: z.object({ id: z.string().uuid(), name: z.string() }).nullable() })),
+});
+export type ResultsSatisfaction = z.infer<typeof satisfactionWindowSchema>;
 const resultsWindowSchema = z.object({
   created: range, resolved_created: range, available_on: date.nullable(),
   first_response: z.object({ median_seconds: seconds, p90_seconds: seconds, answered: count, waiting: count }),
@@ -15,6 +23,7 @@ const resultsWindowSchema = z.object({
   reopened: z.object({ rate: z.number().nullable(), reopened: count, resolutions: count }).nullable(),
   volume: z.object({ count, from: date, days: z.number(), per_week: z.number().nullable() }),
   handle: z.object({ median_minutes: count.nullable(), conversations: count }).nullable(),
+  satisfaction: satisfactionWindowSchema.nullable().optional().catch(null),
   ai: z.object({
     sent_unchanged: count, sent_edited: count, discarded: count, conversations_sent_unchanged: count,
     // Auto-answer in shadow: only on the team's page (a share link leaves it out).

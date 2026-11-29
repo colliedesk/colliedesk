@@ -89,7 +89,8 @@ it must keep its MIT notice in `THIRD-PARTY-NOTICES.md`.
 | Automation | Rules on conversation events (assign, tag, set status), macros (saved replies + actions) | later |
 | SLA | First-response and resolution targets, business hours, breach alerts | later |
 | Time tracking | Time entries per conversation, CSV export (MSP need) | later |
-| CSAT and reports | Rating after resolve; response/resolution times, volume per agent | later |
+| CSAT | Rating after resolve, one click by email, on the conversation and per agent in Reports (`docs/user/satisfaction.md`) | 1.x |
+| Reports per agent | Response/resolution times, volume per agent and tag ([#121](https://github.com/colliedesk/colliedesk/issues/121)) | later |
 | Live chat widget | Embeddable website chat into the same inbox: Answer live on a help chat, replies into the open chat, email when the visitor leaves (`docs/user/help-chat.md`) | shipped |
 | MCP + Agent Skills | Agents (Claude, Codex) work the queue through MCP with tokens that hold the permissions their person chose: `/mcp` serves read and triage tools (`docs/user/mcp.md`); every inbox action available to them later | 1.0 (MCP read and triage tools), AI included (skills, drafts) |
 | Billing | 14-day free trial, then a Polar subscription; an expired workspace is locked (sign in, pay, export only) | cloud only |

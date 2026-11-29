@@ -5,6 +5,7 @@ import type { Results } from '../../api/results';
 import { messages } from '../../messages';
 import { XIcon } from '../../ui/icons';
 import { zonedDay } from '../../lib/zoned-day';
+import { formatMonthDay } from '../../lib/format-date';
 import { listOf, withoutValue } from '../../lib/inbox-query-edit';
 import type { InboxQueryKey } from '../../lib/inbox-query';
 import { channelLabel, filterMessages as text } from './filter-messages';
@@ -23,10 +24,13 @@ const resolvedMetrics = new Set(['resolution', 'unresolved', 'without_resolve_ti
 
 // A number of the results page: `<snapshot id>:<window>.<metric>`. With the page's numbers at hand (they
 // are cached from Results, or read once) the chip says which side it counts and the days it covers.
-export function resultLabel(result: string, results: Results | undefined, timeZone: string): string {
+// A number of one team member (`….satisfaction_bad.<agent id>`) carries their name, from the page's numbers or the team.
+export function resultLabel(result: string, results: Results | undefined, timeZone: string, nameOf?: (agentId: string) => string): string {
   const [snapshot, key] = result.split(':');
-  const [window, metric] = (key ?? '').split('.');
-  const metricName = text.resultMetrics[metric] ?? metric;
+  const [window, metric, agent] = (key ?? '').split('.');
+  const member = agent && (agent === 'unassigned' ? text.unassignedAgent
+    : results?.current?.windows[window as '30d' | '7d']?.satisfaction?.by_agent.find((row) => row.agent?.id === agent)?.agent?.name ?? nameOf?.(agent) ?? text.unknownAgent);
+  const metricName = `${text.resultMetrics[metric] ?? metric}${member ? ` · ${member}` : ''}`;
   const side = results?.current?.id === snapshot ? results.current : results?.baseline?.id === snapshot ? results.baseline : undefined;
   const numbers = side?.windows[window as '30d' | '7d'];
   if (!side || !numbers) return text.countedIn(metricName, text.resultWindows[window] ?? window);
@@ -95,7 +99,10 @@ export function FilterChips(props: FilterPartProps) {
     ...(query.source === 'imported' || query.source === 'native' ? [{ key: 'source' as const, field: text.source, text: text.sources[query.source] }] : []),
     ...(query.organization ? [{ key: 'organization' as const, field: text.organization, text: query.organization }] : []),
     ...(query.ref ? [{ key: 'ref' as const, field: text.reference, text: query.ref }] : []),
-    ...(query.result ? [{ key: 'result' as const, text: resultLabel(query.result, results, timezone) }] : []),
+    ...(query.result ? [{ key: 'result' as const, text: resultLabel(query.result, results, timezone, agentName) }] : []),
+    ...listOf(query, 'satisfaction').map((value) => ({ key: 'satisfaction' as const, value, field: text.rating, text: text.ratings[value] ?? value })),
+    ...(query.rated_after ? [{ key: 'rated_after' as const, field: text.rated, text: text.ratedAfter(formatMonthDay(query.rated_after, timezone)) }] : []),
+    ...(query.rated_before ? [{ key: 'rated_before' as const, field: text.rated, text: text.ratedBefore(formatMonthDay(query.rated_before, timezone)) }] : []),
     ...dateFilters.flatMap(([name, after, before]) => (query[after] || query[before]
       ? [{ key: after, field: text[name], text: text.dateRange(query[after] ? zonedDay(query[after], timezone) : undefined, query[before] ? lastDay(query[before], timezone) : undefined) }]
       : [])),

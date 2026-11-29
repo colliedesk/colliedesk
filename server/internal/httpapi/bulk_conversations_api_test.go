@@ -296,7 +296,13 @@ func TestBulkUpdateOfFiftyConversationsCostsNoMoreStatementsThanOneAndStaysInBud
 		defer counter.mu.Unlock()
 		return counter.statements, elapsed
 	}
-	one, _ := run(f.ids[:1], "pending")
+	// Each status against itself: a resolve also reads who it asks for a rating (#120), once whatever the ids.
+	onePending, _ := run(f.ids[:1], "pending")
+	if fifty, _ := run(f.ids, "pending"); fifty != onePending {
+		t.Errorf("50 ids cost %d statements, 1 id costs %d; the cost must not grow with the ids", fifty, onePending)
+	}
+	one, _ := run(f.ids[:1], "resolved")
+	run(f.ids[:1], "pending")
 	fifty, best := run(f.ids, "resolved")
 	if fifty != one {
 		t.Errorf("50 ids cost %d statements, 1 id costs %d; the cost must not grow with the ids", fifty, one)

@@ -26,6 +26,8 @@ type restMe struct {
 	// Plan is nil on a self-hosted server.
 	Plan          *restPlan            `json:"plan"`
 	KBListColumns domain.KBListColumns `json:"kb_list_columns"`
+	// Satisfaction is whether the workspace asks customers for a rating after a resolve (#120).
+	Satisfaction *domain.SatisfactionSettings `json:"satisfaction"`
 }
 
 type restPlan struct {
@@ -95,6 +97,8 @@ type restConversation struct {
 	LastStatusChange json.RawMessage `json:"last_status_change"`
 	// MayTellCustomer says a status set now may tell its customer in their chat.
 	MayTellCustomer bool `json:"may_tell_customer"`
+	// Satisfaction is its newest rating request and the customer's answer (#120).
+	Satisfaction *domain.Satisfaction `json:"satisfaction"`
 }
 
 type restDelivery struct {

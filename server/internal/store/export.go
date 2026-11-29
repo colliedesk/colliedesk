@@ -1061,6 +1061,9 @@ func exportAI(ctx context.Context, tx pgx.Tx, workspaceID string, sink export.Si
 	if err := exportAutoAnswer(ctx, tx, workspaceID, sink); err != nil {
 		return err
 	}
+	if err := exportSatisfaction(ctx, tx, workspaceID, sink); err != nil {
+		return err
+	}
 	triage, err := tx.Query(ctx, `SELECT id::text,conversation_id::text,task_id::text,automatic,requested_by_agent_id::text,requested_by_token_id::text,status,tag_ids::text[],
 			priority,assignee_agent_id::text,reason,sources,base,stale,model,outcome,applied,created_at,ready_at,decided_at,decided_by_agent_id::text,
 			auto_applied_at,auto_applied,skipped,undone_parts,kept,undone_at,undone_by_agent_id::text
@@ -1115,6 +1118,30 @@ func exportLiveChats(ctx context.Context, tx pgx.Tx, workspaceID string, sink ex
 		}
 	}
 	return rowsError("export live chats", rows)
+}
+
+// exportSatisfaction streams the rating requests and the customers' answers, without the link's token (#120).
+func exportSatisfaction(ctx context.Context, tx pgx.Tx, workspaceID string, sink export.Sink) error {
+	rows, err := tx.Query(ctx, `SELECT id::text,conversation_id::text,status_change_id::text,agent_id::text,message_id::text,state,cancel_reason,
+			cancelled_at,due_at,sent_at,expires_at,rating,comment,rated_at,changed,created_at
+		FROM satisfaction_surveys WHERE workspace_id=$1 ORDER BY created_at,id`, workspaceID)
+	if err != nil {
+		return fmt.Errorf("export rating requests: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var r export.SatisfactionSurvey
+		if err := rows.Scan(&r.ID, &r.ConversationID, &r.StatusChangeID, &r.AgentID, &r.MessageID, &r.State, &r.CancelReason, &r.CancelledAt,
+			&r.DueAt, &r.SentAt, &r.ExpiresAt, &r.Rating, &r.Comment, &r.RatedAt, &r.Changed, &r.CreatedAt); err != nil {
+			return fmt.Errorf("export rating requests: %w", err)
+		}
+		r.DueAt, r.CreatedAt = domain.UTC(r.DueAt), domain.UTC(r.CreatedAt)
+		r.CancelledAt, r.SentAt, r.ExpiresAt, r.RatedAt = domain.UTCOptional(r.CancelledAt), domain.UTCOptional(r.SentAt), domain.UTCOptional(r.ExpiresAt), domain.UTCOptional(r.RatedAt)
+		if err := sink.SatisfactionSurvey(r); err != nil {
+			return err
+		}
+	}
+	return rowsError("export rating requests", rows)
 }
 
 // exportAutoAnswer streams the customers' answers under replies AI sent (without the link's token) and

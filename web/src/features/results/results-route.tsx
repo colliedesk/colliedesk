@@ -67,6 +67,7 @@ export function ResultsRoute({ window = '30d', onWindow }: { window?: WindowKey;
     helpCenter={results.data && <ResultsHelpCenterChoice workspace={results.data.help_center} window={window} links={helpLinks}
       readsHelpCenters={can(me.data, 'help_center:read')} />}
     importLink={<Link to="/settings/data" className="button">{m.openImport}</Link>}
+    ratings={me.data?.satisfaction} ratingsLink={can(me.data, 'workspace:update') ? (children) => <Link to="/settings/general" hash="satisfaction-heading">{children}</Link> : undefined}
     turnOnDrafts={<Link to="/settings/ai/$" params={{ _splat: '' }} className="results-sublink">{m.ai.shadow.turnOn}</Link>}
     admin={isAdmin ? <ResultsAdmin timezone={timezone} link={shareLink.data?.link} linkFailed={shareLink.isError} created={created} replacedOld={replacedOld}
       busy={share.isPending} shareFailed={share.isError} onCreate={() => share.mutate('create')} onTurnOff={() => share.mutate('off')}

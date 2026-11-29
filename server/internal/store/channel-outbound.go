@@ -201,6 +201,18 @@ func (s *Store) attachChannelRefs(ctx context.Context, tx pgx.Tx, workspaceID st
 	// The mailbox of an import is read only for an unpinned import: the workspace's mailboxes are read
 	// once, at the first one, and every address is looked up in them.
 	var mailboxes map[string]*channels.Channel
+	// Resolving a conversation may also ask its customer for a rating by email (#120): the same rule as
+	// surveysAsked, with the reply route read here.
+	open := make([]string, 0, len(items))
+	for _, item := range items {
+		if item.Status == "open" || item.Status == "pending" {
+			open = append(open, item.ID)
+		}
+	}
+	candidates, err := s.surveyCandidates(ctx, tx, workspaceID, open)
+	if err != nil {
+		return err
+	}
 	for i := range items {
 		if items[i].ChatChannelID != nil {
 			items[i].MayTellCustomer = mayTell(byID[*items[i].ChatChannelID], items[i].Status)
@@ -240,6 +252,9 @@ func (s *Store) attachChannelRefs(ctx context.Context, tx pgx.Tx, workspaceID st
 		})
 		if err != nil {
 			return err
+		}
+		if candidates[items[i].ID] && emailRoute(route.Channel) != nil {
+			items[i].MayTellCustomer = true
 		}
 		switch {
 		case choice.own != nil:
@@ -322,11 +337,21 @@ func reachable(recipient channels.Recipient, kind string) bool {
 // email), or cannot reach the customer queues a failed delivery that says why; a person retries it once
 // that is fixed. Only a conversation whose replies no type carries queues nothing.
 func (s *Store) enqueueReply(ctx context.Context, tx pgx.Tx, workspaceID, conversationID, messageID string, cc []string) error {
+	return s.enqueueReplyOn(ctx, tx, workspaceID, conversationID, messageID, cc, true)
+}
+
+// enqueueReplyOn is enqueueReply; own false leaves out the fallback type's own try, so the carrier (email)
+// takes it: a rating request is emailed even while the customer is in the live chat (#120 Q7).
+func (s *Store) enqueueReplyOn(ctx context.Context, tx pgx.Tx, workspaceID, conversationID, messageID string, cc []string, own bool) error {
 	// A fallback type delivers itself while it can reach the customer now; otherwise the reply goes on
 	// below, by the carrier, as every reply of a type that sends nothing does.
-	fallback, err := s.enqueueOwn(ctx, tx, workspaceID, conversationID, messageID, cc)
-	if err != nil || fallback.done {
-		return err
+	var fallback ownFallback
+	if own {
+		var err error
+		fallback, err = s.enqueueOwn(ctx, tx, workspaceID, conversationID, messageID, cc)
+		if err != nil || fallback.done {
+			return err
+		}
 	}
 	route, err := s.replyRoute(ctx, tx, workspaceID, conversationID)
 	if err != nil {

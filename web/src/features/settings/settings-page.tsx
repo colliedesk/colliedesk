@@ -76,6 +76,8 @@ interface SettingsPageProps {
   savedRepliesSection?: ReactNode;
   // numbersSection is the conversation number series; everyone who reads conversations sees it.
   numbersSection?: ReactNode;
+  // satisfactionSection is whether a resolve asks the customer for a rating (workspace:update only).
+  satisfactionSection?: ReactNode;
   // showInvites is false for a person whose roles may not read the team (team:read).
   showInvites?: boolean;
   // mcpAddress is this server's MCP address, which Connected AI apps tells a person to add in their app.
@@ -94,7 +96,7 @@ const titles: Record<SettingsPageName, string> = { account: messages.account, ge
 // SettingsPage draws one of the settings pages that hold the sections of the old one-page Settings: Account
 // (what belongs to the person signed in), General, Members and Saved replies (what the workspace shares).
 export function SettingsPage(props: SettingsPageProps) {
-  const { page, timezone, canManageWorkspace = false, loading = false, error, teamSection, savedRepliesSection, numbersSection, showBilling = false, showInvites = true } = props;
+  const { page, timezone, canManageWorkspace = false, loading = false, error, teamSection, savedRepliesSection, numbersSection, satisfactionSection, showBilling = false, showInvites = true } = props;
   return (
     <SettingsFrame page={`/settings/${page}`} title={titles[page]} lead={settingsMessages.pageLeads[page]} loading={loading}
       shown={{ general: canManageWorkspace, conversations: page === 'general' ? Boolean(numbersSection) : undefined, team: Boolean(teamSection) || showInvites, invites: showInvites, channels: true,
@@ -103,6 +105,7 @@ export function SettingsPage(props: SettingsPageProps) {
       {page === 'account' && <AccountSections {...props} />}
       {page === 'general' && <>
         {canManageWorkspace && <GeneralSection {...props} />}
+        {canManageWorkspace && satisfactionSection}
         {numbersSection}
       </>}
       {page === 'members' && <MembersPanels {...props} />}

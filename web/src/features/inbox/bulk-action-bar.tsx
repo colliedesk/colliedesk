@@ -19,6 +19,8 @@ interface BulkActionBarProps {
   // Files the selection in Spam (true) or takes it out (false); missing where the caller cannot.
   onSpam?: (spam: boolean) => void;
   onClear: () => void;
+  // The workspace asks customers for a rating after a resolve: the tip says a resolve may ask them.
+  ratings?: boolean;
 }
 
 const settable = ['open', 'pending', 'resolved', 'closed'] as const;
@@ -30,7 +32,7 @@ function tagState(selected: Conversation[], tagId: string): 'true' | 'mixed' | '
   return carrying === selected.length ? 'true' : 'mixed';
 }
 
-export function BulkActionBar({ selected, total, agents, tags, currentAgentId, busy, onApply, onSpam, onClear }: BulkActionBarProps) {
+export function BulkActionBar({ selected, total, agents, tags, currentAgentId, busy, onApply, onSpam, onClear, ratings = false }: BulkActionBarProps) {
   const others = agents.filter((agent) => agent.id !== currentAgentId && !agent.deactivated_at);
   // Ticked again for each new selection: the bar is drawn afresh when rows are picked after none.
   const [tell, setTell] = useState(true);
@@ -47,7 +49,7 @@ export function BulkActionBar({ selected, total, agents, tags, currentAgentId, b
   return (
     <div className="bulk-bar" role="group" aria-label={messages.bulkActions} onKeyDown={clearOnEscape}>
       <strong className="bulk-count">{messages.selectedCount(selected.length, total)}</strong>
-      {offersTell && <label className="bulk-tell" data-tip={messages.tellCustomersTip}>
+      {offersTell && <label className="bulk-tell" data-tip={ratings ? messages.tellOrAskTip : messages.tellCustomersTip}>
         <input type="checkbox" checked={tell} disabled={busy} onChange={(event) => setTell(event.target.checked)} />{messages.tellCustomers}</label>}
       <div className="bulk-actions">
         {inSpam ? onSpam && <button type="button" className="icon-button" aria-label={messages.notSpam} data-tip={messages.notSpamTip} disabled={busy}

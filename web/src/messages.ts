@@ -163,7 +163,9 @@ export const messages = {
     senders.length === 1 ? senders[0] : 'their senders'} reaches the inbox again.`,
   spamFailed: 'Spam could not be changed. Nothing was changed; try again.',
   undo: 'Undo',
-  conversationResolved: (told?: string) => `Conversation resolved.${told ? ` ${told} told the customer.` : ''}`,
+  conversationResolved: (told?: string, rating?: { contact: string; at: string }) =>
+    `Conversation resolved.${told ? ` ${told} told the customer.` : ''}${rating ? ` ${rating.contact} gets a rating request at ${rating.at}.` : ''}`,
+  ratingCancelled: (status: string) => `Back to ${status}. The rating request is cancelled.`,
   dismiss: 'Dismiss',
   // The header's Resolve / Reopen when the change would tell the customer in their chat.
   resolveAndTell: 'Resolve and tell',
@@ -173,6 +175,10 @@ export const messages = {
   moreWaysToResolve: 'More ways to resolve',
   moreWaysToReopen: 'More ways to reopen',
   resolveQuietly: 'Resolve without telling the customer',
+  // Resolving an email conversation asks its customer for a rating an hour later (docs/user/satisfaction.md).
+  resolveAndAskName: (chat?: string) => `Resolve${chat ? `, tell the customer on ${chat} and` : ' and'} ask ${chat ? '' : 'the customer '}for a rating by email`,
+  noRatingRequest: (chat: boolean) => `${chat ? 'No message, no' : 'No'} rating request`,
+  ratingsAsked: (also: boolean) => `Resolved and Closed ${also ? 'also ' : ''}ask for a rating by email.`,
   reopenQuietly: 'Reopen without telling the customer',
   reopenQuietlyUse: 'To add a note or fix a detail',
   // The timeline's line for the last status change not made by a person on the team.
@@ -201,12 +207,13 @@ export const messages = {
   // Telling customers in a chat when the team sets a status (a chat channel's status notices).
   tellCustomers: 'Tell customers',
   tellCustomersTip: 'Customers in a chat whose channel has words for the new status are told',
+  tellOrAskTip: 'Customers are told in their chat, or asked for a rating by email an hour later',
   resolveAndTellBulk: 'Resolve and tell customers',
   resolveQuietlyBulk: 'Resolve quietly',
   setStatusQuietly: 'Set status quietly',
   bulkMayHaveTold: ' Customers in a chat were told where their channel has a message for that status.',
-  customersTold: (count: number, status: 'open' | 'pending' | 'resolved' | 'closed', told: number) =>
-    `${count} conversation${count === 1 ? '' : 's'} ${status === 'resolved' || status === 'closed' ? status : `set to ${status === 'open' ? 'Open' : 'Pending'}`}; ${told === 0 ? 'no customer is told' : `${told} customer${told === 1 ? '' : 's'} will be told in a few seconds`}.`,
+  customersTold: (count: number, status: 'open' | 'pending' | 'resolved' | 'closed', told: number, ratings = false) =>
+    `${count} conversation${count === 1 ? '' : 's'} ${status === 'resolved' || status === 'closed' ? status : `set to ${status === 'open' ? 'Open' : 'Pending'}`}; ${told === 0 ? 'no customer is told' : `${told} customer${told === 1 ? '' : 's'} will be ${ratings && (status === 'resolved' || status === 'closed') ? 'told or asked for a rating' : 'told in a few seconds'}`}.`,
   bulkUpdateFailed: 'The conversations could not be updated. Nothing was changed; try again.',
   clearFilters: 'Clear filters',
   showContactConversations: (name: string) => `All conversations of ${name}`,
@@ -256,6 +263,8 @@ export const messages = {
   keepMyDraft: 'Keep mine',
   replyMode: 'Reply',
   channelNotice: 'Sent by the channel · not a reply',
+  ratingRequest: 'Rating request · not a reply',
+  ratedMark: (rating: 'good' | 'bad') => `Rated ${rating === 'good' ? 'Good' : 'Bad'}`,
   channelNoticeAuthor: 'Channel',
   copyReference: (ref: string) => `Copy reference ${ref}`,
   targets: 'Targets',

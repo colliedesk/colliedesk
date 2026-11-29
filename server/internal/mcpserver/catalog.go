@@ -119,13 +119,14 @@ const (
 // conversationRowSchema lists how a conversation started from the registry (channel-values.go), so it is not a constant.
 var conversationRowSchema = `{"type":"object","required":["id","status","priority","assignee","tags","updated_at","untrusted_customer_content"],"properties":{` +
 	`"id":{"type":"string"},"display_ref":{"type":"string","description":"The code customers see and type back (#12); find one with ref."},` +
-	`"sla":{"type":"object","description":"Its response clocks (state overdue, due_soon, ok, paused, stopped or met; first_response and resolution with due_at, overdue, business_minutes_left); left out when it has none."},"status":{"type":"string","enum":["open","pending","resolved","closed","spam"]},` +
+	`"sla":{"type":"object","description":"Its response clocks (state, first_response, resolution with due_at); left out when it has none."},"status":{"type":"string","enum":["open","pending","resolved","closed","spam"]},` +
 	`"priority":{"type":"string","enum":["low","normal","high","urgent"]},"assignee":` + personSchema + `,` +
 	`"tags":{"type":"array","items":{"type":"string"}},` +
 	`"channel":{"type":"string","enum":` + conversationChannelEnum + `,"description":"How it started: a customer's mail, the web form, an import from another helpdesk, a team member, or Report a problem."},` +
 	`"created_at":{"type":"string"},"updated_at":{"type":"string","description":"UTC, to the second"},` +
 	`"contact_id":{"type":"string"},` +
-	`"last_status_change":{"type":"object","description":"The newest change of its status: to, at, by (agent, token, customer, command, auto_close or import) and the name of the team member or token; left out when it never changed."},` +
-	`"may_tell_customer":{"type":"boolean","description":"true: a status set now may tell its customer in their chat (colliedesk_conversation_update notify); left out when it would not."},` +
-	`"untrusted_customer_content":{"type":"object","required":["subject","contact"],"properties":{"subject":{"type":"string"},` +
+	`"last_status_change":{"type":"object","description":"The newest change of its status: to, at, by and the name; left out when it never changed."},` +
+	`"may_tell_customer":{"type":"boolean","description":"true: a status set now may tell its customer (colliedesk_conversation_update notify); left out when it would not."},` +
+	`"satisfaction":{"type":"object","description":"Newest rating request; left out when none."},` +
+	`"untrusted_customer_content":{"type":"object","required":["subject","contact"],"properties":{"subject":{"type":"string"},"rating_comment":{"type":"string"},` +
 	`"contact":{"type":["object","null"],"properties":{"name":{"type":"string"},"email":{"type":"string"},"organization":{"type":["string","null"]}}}}}}}`

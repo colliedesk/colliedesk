@@ -1928,14 +1928,24 @@ paths:
             words still match. A handle no live help center has matches nothing; one that cannot be a handle
             is 400.
           schema: {type: string, maxLength: 200}
+        - name: satisfaction
+          in: query
+          description: >-
+            What the customer said when the team last asked for a rating (`satisfaction` on the conversation),
+            one value or several, comma-separated: good, bad, unrated (asked and no answer yet), asked (asked,
+            whatever the answer), none (never asked). A request still waiting to be sent is not asked yet.
+          schema: {type: string, example: 'bad'}
+        - {name: rated_after, in: query, description: 'Rated after this time (the last answer, see satisfaction.rated_at).', schema: {type: string, format: date-time}}
+        - {name: rated_before, in: query, description: 'Rated before this time.', schema: {type: string, format: date-time}}
         - name: result
           in: query
           description: >-
             Only the conversations one number of the results page counts: `<snapshot id>:<window>.<metric>`, as
-            `GET /results` names them (for example `…:30d.first_response`). Send it without a status filter: a
+            `GET /results` names them (for example `…:30d.first_response`; a number of one team member adds
+            `.<agent id>` or `.unassigned`, for example `…:30d.satisfaction_bad.unassigned`). Send it without a status filter: a
             number counts conversations in any status. A snapshot that is no longer kept (numbers are worked out
             again every hour or so; a replaced one stays 24 hours) answers 410 `results_refreshed`.
-          schema: {type: string, maxLength: 120, pattern: '^[0-9a-f-]{36}:(30d|7d)\.[a-z_]+$'}
+          schema: {type: string, maxLength: 160, pattern: '^[0-9a-f-]{36}:(30d|7d)\.[a-z_]+(\.([0-9a-f-]{36}|unassigned))?$'}
         - {name: page, in: query, schema: {type: integer, minimum: 1, default: 1}}
         - {name: page_size, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
       responses:
@@ -2086,6 +2096,10 @@ paths:
         (`PUT /api/v1/conversations/spam`): a status change answers 409 `conversation_spam`. A caller without `messages:send` is refused (403
         `permission_missing`) when the change would tell a customer; `notify: false` changes it without
         telling them. The conversation's `status_notices` says beforehand which statuses would tell.
+        Where the workspace asks for ratings (`PATCH /api/v1/workspace/satisfaction`), setting an open or
+        pending conversation of an email customer to resolved or closed also asks them, an hour later, by
+        email, whether the team's help was good or bad (`satisfaction` on the conversation): that tells the
+        customer too, needs `messages:send` the same way, and `notify: false` asks nothing.
       requestBody:
         required: true
         content:
@@ -2097,7 +2111,7 @@ paths:
                 priority: {$ref: '#/components/schemas/Priority'}
                 assignee_id: {type: [string, 'null'], format: uuid}
                 tag_ids: {type: array, items: {type: string, format: uuid}}
-                notify: {type: boolean, description: 'false sets the status without telling the customer (the channel''s status notice). true by default.'}
+                notify: {type: boolean, description: 'false sets the status without telling the customer (the channel''s status notice) and, for resolved or closed, without asking them for a rating. true by default.'}
       responses:
         '200': {$ref: '#/components/responses/Conversation'}
         '400': {$ref: '#/components/responses/BadRequest'}
@@ -4105,6 +4119,34 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '422': {$ref: '#/components/responses/NameNotAllowed'}
+  /api/v1/workspace/satisfaction:
+    patch:
+      operationId: updateWorkspaceSatisfaction
+      x-permission: workspace:update
+      description: >
+        Turns ratings on or off for the workspace (docs/user/satisfaction.md). While on, an hour after the team
+        sets an open or pending conversation of an email customer to resolved or closed, the customer gets an
+        email asking whether the help was good or bad, with an optional comment; `notify: false` on the status
+        change asks nothing. Turning it off cancels the requests still waiting to be sent; links already sent
+        keep working until they expire. The answer says whether requests can go out now (`sends`) and, when
+        not, why (`blocked_reason`). Safe to repeat. Read the state with `GET /api/v1/auth/me` (`satisfaction`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [enabled]
+              properties:
+                enabled: {type: boolean}
+      responses:
+        '200':
+          description: The workspace's rating settings
+          content: {application/json: {schema: {$ref: '#/components/schemas/SatisfactionSettings'}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
   /api/v1/conversation-number-series:
     get:
       operationId: listConversationNumberSeries
@@ -6682,6 +6724,50 @@ paths:
       responses:
         '303': {description: Recorded; see the page}
         '400': {description: v is neither helped nor didnt, content: {text/plain: {schema: {type: string}}}}
+        '404': {description: The link no longer works, content: {text/html: {schema: {type: string}}}}
+  /r/{token}:
+    parameters:
+      - {name: token, in: path, required: true, schema: {type: string, maxLength: 64}}
+    get:
+      operationId: getSatisfactionPage
+      x-permission: public
+      description: >-
+        The customer's page behind the two links of a rating request (docs/user/satisfaction.md): an HTML page on
+        the server's own address, in the primary help center's language. Opening it records nothing (a link
+        checker opens links too): v (good or bad) puts that button first, or, once rated the other way, offers
+        to change it. done and saved say a rating or a comment was just recorded; edit opens the comment to
+        change. An unknown, expired (30 days after it was sent) or rotated link answers 404 with one page that
+        names no workspace.
+      parameters:
+        - {name: v, in: query, schema: {type: string, enum: [good, bad]}}
+        - {name: done, in: query, schema: {type: string}}
+        - {name: saved, in: query, schema: {type: string}}
+        - {name: edit, in: query, schema: {type: string}}
+      responses:
+        '200': {description: The page, content: {text/html: {schema: {type: string}}}}
+        '404': {description: The link no longer works, content: {text/html: {schema: {type: string}}}}
+    post:
+      operationId: postSatisfactionPage
+      x-permission: public
+      description: >-
+        Records the customer's rating (form field v) and, with the comment field, their comment (at most 1000
+        characters; empty removes it). The rating and the comment can change until the link expires; Results
+        count the last rating. A browser signed in to the workspace as a team member records nothing (403:
+        ratings come from customers). Answers 303 to the same page with done=1, or saved=1 after a comment.
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [v]
+              properties:
+                v: {type: string, enum: [good, bad]}
+                comment: {type: string, maxLength: 1000}
+      responses:
+        '303': {description: Recorded; see the page}
+        '400': {description: 'v is neither good nor bad (text), or the comment is longer than 1000 characters (the page, saying so)', content: {text/plain: {schema: {type: string}}, text/html: {schema: {type: string}}}}
+        '403': {description: A team member of the workspace is signed in; nothing was recorded, content: {text/html: {schema: {type: string}}}}
         '404': {description: The link no longer works, content: {text/html: {schema: {type: string}}}}
   /api/v1/conversations/{id}/ai-drafts/{draftId}/restore:
     parameters:
@@ -13126,6 +13212,14 @@ components:
               properties:
                 median_minutes: {type: [integer, 'null']}
                 conversations: {type: integer}
+        satisfaction:
+          description: >-
+            Customer ratings (docs/user/results.md "Customer satisfaction"), Colliedesk's numbers only (null for
+            the imported history): the rating requests sent in the window, by the day each was sent, and the
+            customers' last answers to them. A share link leaves out by_agent.
+          oneOf:
+            - {type: 'null'}
+            - {$ref: '#/components/schemas/ResultsSatisfaction'}
         ai:
           oneOf:
             - type: 'null'
@@ -14437,6 +14531,10 @@ components:
         sort: {$ref: '#/components/schemas/ConversationSort'}
         search: {type: string, minLength: 1, maxLength: 200}
         sla: {type: array, maxItems: 2, uniqueItems: true, items: {type: string, enum: [overdue, due_soon]}, description: 'overdue (a running response target is past), due_soon (one is within warn_before_minutes of its target).'}
+        satisfaction: {type: array, maxItems: 5, uniqueItems: true, items: {$ref: '#/components/schemas/SatisfactionFilter'}}
+        rated_after: {type: string, format: date-time}
+        rated_before: {type: string, format: date-time}
+    SatisfactionFilter: {type: string, enum: [good, bad, unrated, asked, none]}
     KBArticleFilters:
       type: object
       additionalProperties: false
@@ -14617,6 +14715,91 @@ components:
               activated_within_7_days: {type: integer}
               share_within_7_days: {type: [number, 'null'], description: 'activated_within_7_days / signups; null with no sign-ups.'}
               median_hours_to_activation: {type: [number, 'null'], description: 'Of the sign-ups activated so far; null when none was.'}
+    SatisfactionSettings:
+      type: object
+      required: [enabled, sends, blocked_reason, delay_minutes, link_days, repeat_days]
+      description: >-
+        Whether the workspace asks customers for a rating after the team resolves (docs/user/satisfaction.md).
+        Always on GET /api/v1/auth/me.
+      properties:
+        enabled: {type: boolean, description: 'Turned on (PATCH /api/v1/workspace/satisfaction). A new workspace starts on; one that existed before ratings shipped starts off.'}
+        sends:
+          type: boolean
+          description: True when enabled and a request can go out now; false while off or blocked.
+        blocked_reason:
+          type: [string, 'null']
+          enum: [no_public_address, no_email_channel, null]
+          description: >-
+            Why an enabled workspace sends no request: no_public_address (this server has no address a customer
+            can open, so the links would not work: whoever runs it sets APP_ORIGIN), no_email_channel (no email
+            channel is connected and on: add or turn one on in Settings → Email). Null otherwise.
+        delay_minutes: {type: integer, description: 'How long after the resolve the request goes (60). Reopening before cancels it.'}
+        link_days: {type: integer, description: 'How long the customer can rate and change the rating (30).'}
+        repeat_days: {type: integer, description: 'A conversation asked in the last repeat_days (7) is not asked again.'}
+        cancelled: {type: integer, description: 'Only in the answer of PATCH /api/v1/workspace/satisfaction: how many waiting requests turning ratings off cancelled.'}
+    Satisfaction:
+      type: object
+      required: [id, state, rating, comment, changed, created_at, due_at, sent_at, rated_at, expires_at, cancel_reason, cancelled_at, agent, message_id]
+      description: >-
+        One rating request: scheduled (waits to be sent at due_at), sent (no answer yet), rated (the customer
+        answered good or bad; they may change it until expires_at), cancelled (reopened before it went, ratings
+        turned off, or no longer asked: cancel_reason).
+      properties:
+        id: {type: string, format: uuid}
+        state: {type: string, enum: [scheduled, sent, rated, cancelled]}
+        rating: {type: [string, 'null'], enum: [good, bad, null], description: The customer's last answer.}
+        comment: {type: [string, 'null'], maxLength: 1000, description: 'What the customer wrote with it, line breaks kept; null without one.'}
+        changed: {type: boolean, description: True when the customer changed their rating after they first gave one.}
+        created_at: {type: string, format: date-time, description: 'When it was asked for: the resolve.'}
+        due_at: {type: string, format: date-time, description: When it goes (or went) out.}
+        sent_at: {type: [string, 'null'], format: date-time}
+        rated_at: {type: [string, 'null'], format: date-time, description: When the customer last answered.}
+        expires_at: {type: [string, 'null'], format: date-time, description: Until when the links work; null until sent.}
+        cancel_reason: {type: [string, 'null'], enum: [reopened, turned_off, not_asked, null], description: 'reopened: set back to open or pending before it went; turned_off: ratings were turned off; not_asked: when it was due the conversation no longer qualified (asked in the last 7 days, no email, spam).'}
+        cancelled_at: {type: [string, 'null'], format: date-time}
+        agent:
+          description: The team member the conversation was assigned to when it was resolved, whom the rating counts for; null when it was unassigned.
+          oneOf:
+            - {type: 'null'}
+            - {$ref: '#/components/schemas/SatisfactionAgent'}
+        message_id: {type: [string, 'null'], format: uuid, description: The request's message on the timeline; null until sent.}
+    SatisfactionAgent:
+      type: object
+      required: [id, name]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+    ResultsSatisfaction:
+      type: object
+      required: [asked, rated, good, bad, rate, response_rate, by_agent]
+      properties:
+        asked: {type: integer, description: 'Rating requests sent in the window (metric satisfaction_asked).'}
+        rated: {type: integer, description: 'Of them, the ones the customer answered (satisfaction_rated).'}
+        good: {type: integer, description: 'Answered good (satisfaction_good).'}
+        bad: {type: integer, description: 'Answered bad (satisfaction_bad).'}
+        rate: {type: [number, 'null'], description: 'good of rated, 0 to 1; null below 5 answers.'}
+        response_rate: {type: [number, 'null'], description: 'rated of asked, 0 to 1; null below 5 requests.'}
+        by_agent:
+          type: array
+          description: >-
+            Per team member the conversation was assigned to when it was resolved (null agent: unassigned),
+            most requests first, unassigned last. Every role reads it. Empty on a share link. A team member's numbers open with
+            the metric and `.<agent id>` (or `.unassigned`), for example `satisfaction_bad.<agent id>`.
+          items: {$ref: '#/components/schemas/ResultsSatisfactionAgent'}
+    ResultsSatisfactionAgent:
+      type: object
+      required: [agent, active, asked, rated, good, bad, rate]
+      properties:
+        active: {type: boolean, description: 'False for a team member deactivated or removed since (their name stays).'}
+        agent:
+          oneOf:
+            - {type: 'null'}
+            - {$ref: '#/components/schemas/SatisfactionAgent'}
+        asked: {type: integer}
+        rated: {type: integer}
+        good: {type: integer}
+        bad: {type: integer}
+        rate: {type: [number, 'null'], description: 'good of rated; null below 5 answers.'}
     SetupProgress:
       type: object
       required: [steps, plan, summary, answers, migration_request, complete, recommended, reply_target_presets, reply_target_hours, reply_target_suggestion]
@@ -14871,6 +15054,7 @@ components:
             chat: {type: boolean, description: 'The help center''s AI chat answers end users (a server before it sends none).'}
         agent: {$ref: '#/components/schemas/Agent'}
         workspace: {$ref: '#/components/schemas/Workspace'}
+        satisfaction: {$ref: '#/components/schemas/SatisfactionSettings'}
         timezone: {type: string}
         onboarding_goal:
           description: The goal given at cloud sign-up; the empty inbox starts with the matching step. Null when none was given and on self-hosted instances.
@@ -16933,14 +17117,36 @@ components:
           items: {$ref: '#/components/schemas/SettableConversationStatus'}
           description: >-
             The statuses that, set by the team now, would tell its customer: the ones its live chat channel has
-            a notice for, other than its status. Only on GET /conversations/{id};
-            missing in lists and for a conversation of no chat.
+            a notice for, other than its status, and resolved and closed when they would ask the customer for a
+            rating by email (an open or pending conversation the workspace asks ratings for). Only on GET
+            /conversations/{id}; missing in lists and for a conversation neither tells.
+        chat_notices:
+          type: array
+          items: {$ref: '#/components/schemas/SettableConversationStatus'}
+          description: >-
+            The statuses of status_notices that would tell its customer in its chat (its live chat channel has
+            a notice for them). Only on GET /conversations/{id}; missing when none would.
+        rating_on:
+          type: array
+          items: {$ref: '#/components/schemas/SettableConversationStatus'}
+          description: >-
+            The statuses that, set by the team now, would ask its customer for a rating by email an hour later
+            (resolved and closed, for an open or pending conversation the workspace asks ratings for); the rest
+            of status_notices tell it in its chat. Only on GET /conversations/{id}; missing when none would ask.
         may_tell_customer:
           type: boolean
           description: >-
             true when a status the team sets now may tell its customer: the chat it is in (a chat message moved
-            into it included) has a channel live and on with a notice for a status other than its own. In lists too,
+            into it included) has a channel live and on with a notice for a status other than its own, or
+            resolving it would ask the customer for a rating by email. In lists too,
             so a bulk change can offer to tell; status_notices on the detail names which statuses.
+        satisfaction:
+          description: >-
+            The newest rating request of the conversation and the customer's answer; null when none was ever
+            asked. In lists too. Each request sent also sits on its message (`satisfaction` on the message).
+          oneOf:
+            - {type: 'null'}
+            - {$ref: '#/components/schemas/Satisfaction'}
         number: {type: integer, minimum: 1, description: 'Its number in number_series, which counts on and never restarts.'}
         number_series: {type: string, description: 'The series it is numbered in: default, or the one its channel names (settings.number_series).'}
         display_ref: {type: string, description: 'The code customers see and type back, in the format of its series when it was opened ("#12"). Find it with GET /api/v1/conversations?ref=.'}
@@ -17075,13 +17281,13 @@ components:
             assignee_id: {type: [string, 'null'], format: uuid}
             add_tag_ids: {type: array, items: {type: string, format: uuid}, maxItems: 50}
             remove_tag_ids: {type: array, items: {type: string, format: uuid}, maxItems: 50}
-            notify: {type: boolean, description: 'false sets the status without telling the customers (the channels'' status notices); a caller without messages:send is refused when one would be told. true by default.'}
+            notify: {type: boolean, description: 'false sets the status without telling the customers (the channels'' status notices) and without asking them for a rating; a caller without messages:send is refused when one would be told or asked. true by default.'}
     BulkConversationUpdateResult:
       type: object
       required: [updated]
       properties:
         updated: {type: integer, minimum: 1}
-        told: {type: integer, minimum: 0, description: 'How many customers its status change tells in their chats, a few seconds after it commits; 0 for a quiet change or no status.'}
+        told: {type: integer, minimum: 0, description: 'How many customers its status change tells in their chats, a few seconds after it commits, or asks for a rating by email an hour later; 0 for a quiet change or no status.'}
     ConversationPage:
       type: object
       required: [items, page, page_size]
@@ -17226,7 +17432,12 @@ components:
       properties:
         channel_id: {type: [string, 'null'], format: uuid, description: The channel that carried the message; null for a note and for messages stored before channels were recorded.}
         other_contact_id: {type: [string, 'null'], format: uuid, description: 'A customer message moved into a conversation of another contact: the contact whose conversation it came from. A reply suggests no copy to them, and replies never go to them.'}
-        notice_kind: {type: [string, 'null'], description: 'A reply the channel sent by itself, which counts as no reply of the team: it does not make the conversation answered, nor its first reply in Results. received, unmatched, ask_confirm, cancelled, ask_description and expired come with chat intake; reopened, reopen_noted, reopen_not_found and reopen_legacy answer a reopen command (reopened also tells a status the team set to open); help answers the help command; status_pending, status_resolved and status_closed tell a status the team set (status_closed also when the channel closes it by itself). Null for a reply of the team.'}
+        notice_kind: {type: [string, 'null'], description: 'A reply the channel sent by itself, which counts as no reply of the team: it does not make the conversation answered, nor its first reply in Results. received, unmatched, ask_confirm, cancelled, ask_description and expired come with chat intake; reopened, reopen_noted, reopen_not_found and reopen_legacy answer a reopen command (reopened also tells a status the team set to open); help answers the help command; status_pending, status_resolved and status_closed tell a status the team set (status_closed also when the channel closes it by itself); satisfaction_survey asks the customer by email for a rating an hour after the team resolved (`satisfaction` on the message). Null for a reply of the team.'}
+        satisfaction:
+          description: On a rating request (notice_kind satisfaction_survey), the request and the customer's answer; null or absent on every other message.
+          oneOf:
+            - {type: 'null'}
+            - {$ref: '#/components/schemas/Satisfaction'}
         intake_reply_kind: {type: [string, 'null'], enum: [substantive, acknowledgement, null], description: 'What intake said a chat customer''s message added to the conversation it joined: acknowledgement (a thank-you, an "ok") kept a resolved conversation resolved and asked for no automatic draft. Null when intake did not say.'}
         external_id: {type: [string, 'null'], description: 'The message''s id on its channel, prefixed by the type ("email:<Message-ID>").'}
         channel_meta:

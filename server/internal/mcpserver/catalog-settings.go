@@ -60,26 +60,31 @@ func workspaceSettingsGetSpec() Spec {
 	return Spec{
 		Name:  "colliedesk_workspace_settings_get",
 		Title: "Show the workspace settings",
-		Description: `Show the workspace's name, address (slug) and timezone, and your own timezone and knowledge base list columns (the team member this token acts as). ` +
-			`Times in Colliedesk are stored in UTC; the timezone decides how they are shown and what "today" means.`,
+		Description: `Show the workspace's name, address (slug), timezone and ratings, and your own timezone and knowledge base list columns (the team member this token acts as). ` +
+			`Times are stored in UTC; the timezone decides how they show and what "today" means.`,
 		REST:  []string{"GET /api/v1/auth/me"},
 		Input: noArguments,
 		Output: `{"type":"object","required":["workspace","your_timezone"],"properties":{"workspace":{"type":"object","properties":{"name":{"type":"string"},"slug":{"type":"string"},"timezone":{"type":"string"}}},` +
-			`"your_timezone":{"type":"string"},"your_timezone_is_the_workspace_default":{"type":"boolean"},"your_kb_list_columns":` + kbListColumnsSchema + `}}`,
+			`"your_timezone":{"type":"string"},"your_timezone_is_the_workspace_default":{"type":"boolean"},"your_kb_list_columns":` + kbListColumnsSchema + `,"ratings":` + ratingsSchema + `}}`,
 		run: workspaceSettingsGet,
 	}
 }
 
+// ratingsSchema is the workspace's rating settings (#120) as the settings tools answer them.
+const ratingsSchema = `{"type":"object","description":"blocked_reason says why nothing is sent."}`
+
 func workspaceSettingsUpdateSpec() Spec {
 	return Spec{
-		Name:        "colliedesk_workspace_settings_update",
-		Title:       "Change the workspace timezone",
-		Description: `Set the workspace timezone (an IANA name such as Europe/Berlin). It changes how every team member without a timezone of their own sees times. It is safe to repeat.`,
-		Idempotent:  true,
-		REST:        []string{"PATCH /api/v1/workspace/timezone"},
-		Input:       `{"type":"object","additionalProperties":false,"required":["timezone"],"properties":{"timezone":{"type":"string","minLength":1,"maxLength":64}}}`,
-		Output:      `{"type":"object","required":["workspace"],"properties":{"workspace":{"type":"object","properties":{"name":{"type":"string"},"slug":{"type":"string"},"timezone":{"type":"string"}}}}}`,
-		run:         workspaceSettingsUpdate,
+		Name:  "colliedesk_workspace_settings_update",
+		Title: "Change the workspace timezone or ratings",
+		Description: `Set the workspace timezone (an IANA name such as Europe/Berlin): how members without their own timezone see times. ` +
+			`ratings turns the rating email after a resolve on or off. Give one or both. Safe to repeat.`,
+		Idempotent: true,
+		REST:       []string{"PATCH /api/v1/workspace/timezone", "PATCH /api/v1/workspace/satisfaction"},
+		Input:      `{"type":"object","additionalProperties":false,"properties":{"timezone":{"type":"string","minLength":1,"maxLength":64},"ratings":{"type":"boolean"}}}`,
+		Output: `{"type":"object","properties":{"workspace":{"type":"object","properties":{"name":{"type":"string"},"slug":{"type":"string"},"timezone":{"type":"string"}}},` +
+			`"ratings":{"type":"object"}}}`,
+		run: workspaceSettingsUpdate,
 	}
 }
 

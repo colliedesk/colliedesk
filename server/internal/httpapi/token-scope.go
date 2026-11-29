@@ -346,6 +346,7 @@ var routeAccess = map[string]TokenAccess{
 	"GET /api/v1/billing":                                          need(auth.PermBillingRead),
 	"PATCH /api/v1/workspace/timezone":                             need(auth.PermWorkspaceUpdate),
 	"PATCH /api/v1/workspace/name":                                 need(auth.PermWorkspaceUpdate),
+	"PATCH /api/v1/workspace/satisfaction":                         need(auth.PermWorkspaceUpdate),
 	"PATCH /api/v1/agents/{id}":                                    need(auth.PermTeamManageRoles),
 	"DELETE /api/v1/auth/invites/{id}":                             need(auth.PermTeamRevoke),
 	"PUT /api/v1/channels/web-form":                                need(auth.PermChannelsUpdate),
@@ -460,6 +461,9 @@ var routeAccess = map[string]TokenAccess{
 	// The customer's own page under a reply AI sent: an end customer has no account, and the link is theirs.
 	"GET " + feedbackPagePath:  notForPeople,
 	"POST " + feedbackPagePath: notForPeople,
+	// The customer's page behind a rating request (#120): the same, and a team member records nothing there.
+	"GET " + satisfactionPagePath:  notForPeople,
+	"POST " + satisfactionPagePath: notForPeople,
 	// A chat's transcript is an end user's messages, read like a conversation's; deleting one is for good.
 	"GET /api/v1/ai/chat/sessions":         need(auth.PermMessagesRead),
 	"GET /api/v1/ai/chat/sessions/{id}":    need(auth.PermMessagesRead),

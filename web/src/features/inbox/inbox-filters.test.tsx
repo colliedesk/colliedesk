@@ -652,3 +652,16 @@ test('Targets filters what is late or due soon, shows as chips, and is offered o
   fireEvent.click(within(targets).getByRole('checkbox', { name: 'Due soon' }));
   expect(onChange).toHaveBeenLastCalledWith({ sla: 'overdue,due_soon' });
 });
+
+test('a rating filter from Reports or a saved view shows its chips, counted, and each chip takes its value away', async () => {
+  const onChange = vi.fn();
+  render(<Harness initial={{ status: 'all', satisfaction: 'bad,none', rated_after: '2026-11-22T00:00:00Z', rated_before: '2026-11-29T00:00:00Z' }} onChange={onChange} />);
+  const chips = await screen.findByRole('list', { name: 'Active filters' });
+  expect(within(chips).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Rating: Bad', 'Rating: Not asked', 'Rated: after Nov 22', 'Rated: before Nov 29']);
+  // The rated range counts once, like the other date ranges.
+  expect(screen.getByLabelText('2 filters active')).toBeInTheDocument();
+  fireEvent.click(within(chips).getByRole('button', { name: 'Remove filter Rating: Bad' }));
+  expect(onChange).toHaveBeenLastCalledWith({ status: 'all', satisfaction: 'none', rated_after: '2026-11-22T00:00:00Z', rated_before: '2026-11-29T00:00:00Z' });
+  const menu = await openMenu();
+  expect(within(menu).queryByRole('group', { name: 'Rating' })).not.toBeInTheDocument();
+});

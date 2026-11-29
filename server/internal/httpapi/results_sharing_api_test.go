@@ -114,7 +114,10 @@ func TestResultsShareLinkShowsTotalsOnlyAndCanBeTurnedOff(t *testing.T) {
 		"first_response", "first_response.median_seconds", "first_response.p90_seconds", "first_response.answered", "first_response.waiting",
 		"resolution", "resolution.median_seconds", "resolution.resolved", "resolution.unresolved", "resolution.without_resolve_time",
 		"reopened", "reopened.rate", "reopened.reopened", "reopened.resolutions", "volume", "volume.count", "volume.from", "volume.days", "volume.per_week",
-		"handle", "ai", "ai.sent_unchanged", "ai.sent_edited", "ai.discarded", "ai.conversations_sent_unchanged"} {
+		"handle", "ai", "ai.sent_unchanged", "ai.sent_edited", "ai.discarded", "ai.conversations_sent_unchanged",
+		// Ratings: totals only; by_agent stays empty, so no name of the team leaves (#120 Q6).
+		"satisfaction", "satisfaction.asked", "satisfaction.rated", "satisfaction.good", "satisfaction.bad", "satisfaction.rate", "satisfaction.response_rate",
+		"satisfaction.by_agent"} {
 		allowed["current.windows.<window>."+field] = true
 	}
 	var extra []string

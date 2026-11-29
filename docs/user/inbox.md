@@ -264,7 +264,11 @@ A link can set filters that the menu does not list. They work and show as chips:
 `has_pending_draft=true`, `assignee=anyone`, `channel=problem_report`, `source=imported` or
 `source=native`, `organization=<exact name, any case>`, and the date ranges `created_after`,
 `created_before`, `updated_after` and `updated_before` (UTC instants; the chip shows the days in your
-timezone, see [Timezones](timezones.md)).
+timezone, see [Timezones](timezones.md)). The customer's last rating
+([Customer satisfaction](satisfaction.md)) is `satisfaction=good`, `bad`, `unrated`, `asked` or `none`
+(chip **Rating Bad**), with `rated_after` and `rated_before` (chips **Rated after Nov 22**, **Rated before
+Nov 29**); a number of Reports' Customer satisfaction card opens its conversations the same way, and a saved
+view keeps them.
 
 The order (at the right of the status, the arrows icon and the order in use in words, such as **Due first**) opens
 the **Sort** menu. It orders the list by **Due first** (the default:
@@ -488,12 +492,23 @@ the list's title names the view on screen.
   change would tell the customer (below), the button reads **Resolve and tell** or **Reopen and tell**,
   and the arrow beside it offers **Resolve without telling the customer** or **Reopen without telling
   the customer** (to add a note or fix a detail).
+- Where the workspace asks for ratings ([Customer satisfaction](satisfaction.md)), resolving an email
+  conversation a customer started and the team answered also asks the customer, an hour later, by email,
+  whether the help was good or bad. The button then reads **Resolve and tell** (its tip: **Resolve and ask
+  the customer for a rating by email**), the arrow's **Resolve without telling the customer** says **No
+  rating request**, and the note says when it goes (**Ada Lovelace gets a rating request at 3:42 PM.**).
+  **Undo** cancels the request before it goes, and the note says **The rating request is cancelled.**
+  The timeline shows the request waiting, then as the channel's message **Rating request · not a reply**
+  (its Good and Bad links are left out, so no one on the team can rate for the customer), then the
+  customer's answer with their comment. The newest answer shows in the header as **Rated Good** or
+  **Rated Bad**; pressing it opens the request.
 
 In the details pane (**Show details** on a narrower screen):
 - **Status**: a menu; a status changes only once you choose it. Every status can be changed back, for
   example Resolved → Open to reopen. On a conversation whose status may tell the customer, **Tell the
-  customer** comes first, ticked each time the menu opens, and says which statuses its channel tells;
-  untick it and the status you pick is set quietly.
+  customer** comes first, ticked each time the menu opens, and says which statuses its channel tells
+  (and, where it asks for ratings, **Resolved and Closed ask for a rating by email.**); untick it and the
+  status you pick is set quietly, with no rating request.
 - **Priority**: Urgent, High, Normal, Low.
 - **Assignee**: **Me** first, then each teammate, then **Unassigned**.
 - **Tags**: see [Tags](tags.md).

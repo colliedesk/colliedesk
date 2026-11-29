@@ -244,4 +244,12 @@ const (
 	// quiet for 7 days. Only workspace, draft and conversation ids leave the transaction; each is checked
 	// again and resolved in its own workspace.
 	PrivilegeAutoAnswerQuietClaim Privilege = "auto-answer-quiet-claim"
+	// PrivilegeSatisfactionLink resolves the workspace and survey of a customer's rating link (/r/<token>)
+	// from the hash of its token (#120). Only the two ids leave the transaction; the page is read and the
+	// rating recorded in that workspace.
+	PrivilegeSatisfactionLink Privilege = "satisfaction-link"
+	// PrivilegeSatisfactionClaim lists the rating requests of every workspace whose hour after the resolve
+	// is over (#120). Only workspace and survey ids leave the transaction; each is checked again and sent
+	// or cancelled in its own workspace.
+	PrivilegeSatisfactionClaim Privilege = "satisfaction-claim"
 )

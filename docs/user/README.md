@@ -21,6 +21,7 @@ Running Colliedesk on your own server? Install, email delivery, configuration an
 - [Tags](tags.md)
 - [Customers (contacts)](contacts.md)
 - [Response targets](response-targets.md)
+- [Customer satisfaction ratings](satisfaction.md)
 - [Review: chat messages that wait for a person](review.md)
 
 ## Channels and help center

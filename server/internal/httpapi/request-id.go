@@ -87,5 +87,9 @@ func loggedPath(path string) string {
 	if strings.HasPrefix(path, "/f/") && len(path) > len("/f/") {
 		return "/f/…"
 	}
+	// The same for a rating link (/r/<token>, #120).
+	if strings.HasPrefix(path, "/r/") && len(path) > len("/r/") {
+		return "/r/…"
+	}
 	return path
 }

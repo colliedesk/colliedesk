@@ -60,6 +60,9 @@ type inboxArgs struct {
 	UpdatedBefore   string     `json:"updated_before"`
 	Sort            string     `json:"sort"`
 	SLA             stringList `json:"sla"`
+	Satisfaction    stringList `json:"satisfaction"`
+	RatedAfter      string     `json:"rated_after"`
+	RatedBefore     string     `json:"rated_before"`
 	Q               string     `json:"q"`
 	Query           string     `json:"query"`
 	Result          string     `json:"result"`
@@ -174,9 +177,13 @@ func (c *call) inboxQuery(args inboxArgs) (url.Values, error) {
 	if len(args.SLA) > 0 {
 		set("sla", strings.Join(args.SLA, ","))
 	}
+	if len(args.Satisfaction) > 0 {
+		set("satisfaction", strings.Join(args.Satisfaction, ","))
+	}
 	for key, value := range map[string]string{"tag_match": args.TagMatch, "contact": args.ContactID, "ref": args.Ref, "organization": args.Organization,
 		"awaiting": args.Awaiting, "source": args.Source, "created_after": args.CreatedAfter, "created_before": args.CreatedBefore,
-		"updated_after": args.UpdatedAfter, "updated_before": args.UpdatedBefore, "sort": args.Sort, "search": args.Q, "result": args.Result} {
+		"updated_after": args.UpdatedAfter, "updated_before": args.UpdatedBefore, "sort": args.Sort, "search": args.Q, "result": args.Result,
+		"rated_after": args.RatedAfter, "rated_before": args.RatedBefore} {
 		set(key, value)
 	}
 	for key, value := range map[string]*bool{"has_pending_draft": args.HasPendingDraft, "delivery_failed": args.DeliveryFailed, "ai_to_check": args.AIToCheck} {

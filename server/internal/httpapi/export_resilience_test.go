@@ -263,6 +263,7 @@ func (s idleSink) AITriage(export.AITriage) error                               
 func (s idleSink) LiveChat(export.LiveChat) error                                       { return nil }
 func (s idleSink) AIAutoAnswerFeedback(export.AIAutoAnswerFeedback) error               { return nil }
 func (s idleSink) AIAutoAnswerResolution(export.AIAutoAnswerResolution) error           { return nil }
+func (s idleSink) SatisfactionSurvey(export.SatisfactionSurvey) error                   { return nil }
 func (s idleSink) AIChatSession(export.AIChatSession) error                             { return nil }
 func (s idleSink) ResultsBaseline(export.ResultsBaseline) error                         { return nil }
 func (s idleSink) AIAutomaticLimits(export.AIAutomaticLimits) error                     { return nil }

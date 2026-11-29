@@ -1335,6 +1335,28 @@ type AIAutoAnswerResolution struct {
 	ConfirmedAt time.Time `json:"confirmed_at"`
 }
 
+// SatisfactionSurvey is a rating request after a resolve and the customer's answer (#120): the link's
+// token is never exported. AgentID is whom it counts for (the assignee when resolved), MessageID the
+// request on the conversation's timeline.
+type SatisfactionSurvey struct {
+	ID             string     `json:"id"`
+	ConversationID string     `json:"conversation_id"`
+	StatusChangeID string     `json:"status_change_id"`
+	AgentID        *string    `json:"agent_id"`
+	MessageID      *string    `json:"message_id"`
+	State          string     `json:"state"`
+	CancelReason   *string    `json:"cancel_reason"`
+	CancelledAt    *time.Time `json:"cancelled_at"`
+	DueAt          time.Time  `json:"due_at"`
+	SentAt         *time.Time `json:"sent_at"`
+	ExpiresAt      *time.Time `json:"expires_at"`
+	Rating         *string    `json:"rating"`
+	Comment        *string    `json:"comment"`
+	RatedAt        *time.Time `json:"rated_at"`
+	Changed        bool       `json:"changed"`
+	CreatedAt      time.Time  `json:"created_at"`
+}
+
 type AITriage struct {
 	ID                 string          `json:"id"`
 	ConversationID     string          `json:"conversation_id"`
@@ -1553,6 +1575,7 @@ type Sink interface {
 	AITriage(AITriage) error
 	AIAutoAnswerFeedback(AIAutoAnswerFeedback) error
 	AIAutoAnswerResolution(AIAutoAnswerResolution) error
+	SatisfactionSurvey(SatisfactionSurvey) error
 	AIChatSession(AIChatSession) error
 	LiveChat(LiveChat) error
 	ResultsBaseline(ResultsBaseline) error

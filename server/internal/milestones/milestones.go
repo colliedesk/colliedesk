@@ -79,6 +79,9 @@ const teamReply = `m.kind='outgoing' AND m.origin IS NULL AND m.notice_kind IS N
 		JOIN agents a ON a.workspace_id=c.workspace_id AND a.email=lower(k.email)
 		WHERE c.workspace_id=m.workspace_id AND c.id=m.conversation_id)`
 
+// TeamReplySQL is teamReply for other packages: a rating request goes only after one (#120).
+const TeamReplySQL = teamReply
+
 // RecordCustomerMessage records the workspace's first live customer message when messageID, just stored
 // in tx, is one (liveCustomerMessage), at the time the message carries.
 func RecordCustomerMessage(ctx context.Context, tx pgx.Tx, workspaceID, messageID string) error {

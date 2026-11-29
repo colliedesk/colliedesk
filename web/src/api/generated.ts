@@ -1207,7 +1207,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** @description Changes a conversation. A status the team sets is told to the customer in the conversation's chat when its chat channel has words for that status (`settings.notices.status_pending`, `status_resolved`, `status_closed`, and `reopened` for open), as the channel's own message quoting what they wrote first; `notify: false` changes it quietly (and a conversation resolved quietly closes by itself quietly). A removed channel tells nothing. A conversation in Spam keeps its status until it is marked Not spam (`PUT /api/v1/conversations/spam`): a status change answers 409 `conversation_spam`. A caller without `messages:send` is refused (403 `permission_missing`) when the change would tell a customer; `notify: false` changes it without telling them. The conversation's `status_notices` says beforehand which statuses would tell. */
+        /** @description Changes a conversation. A status the team sets is told to the customer in the conversation's chat when its chat channel has words for that status (`settings.notices.status_pending`, `status_resolved`, `status_closed`, and `reopened` for open), as the channel's own message quoting what they wrote first; `notify: false` changes it quietly (and a conversation resolved quietly closes by itself quietly). A removed channel tells nothing. A conversation in Spam keeps its status until it is marked Not spam (`PUT /api/v1/conversations/spam`): a status change answers 409 `conversation_spam`. A caller without `messages:send` is refused (403 `permission_missing`) when the change would tell a customer; `notify: false` changes it without telling them. The conversation's `status_notices` says beforehand which statuses would tell. Where the workspace asks for ratings (`PATCH /api/v1/workspace/satisfaction`), setting an open or pending conversation of an email customer to resolved or closed also asks them, an hour later, by email, whether the team's help was good or bad (`satisfaction` on the conversation): that tells the customer too, needs `messages:send` the same way, and `notify: false` asks nothing. */
         patch: operations["updateConversation"];
         trace?: never;
     };
@@ -2441,6 +2441,23 @@ export interface paths {
         head?: never;
         /** @description Rename the workspace. The team sees the name in the workspace switcher and Settings. Customers see it as the help center title while the help center has no title of its own; replies never carry it, because every email channel keeps its own `sender_name`. Spaces at the ends are removed; a name is 2 to 60 characters without line breaks or other control characters (400 otherwise). On Colliedesk Cloud a name with a well-known brand in it is refused (422), as at sign-up. */
         patch: operations["updateWorkspaceName"];
+        trace?: never;
+    };
+    "/api/v1/workspace/satisfaction": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** @description Turns ratings on or off for the workspace (docs/user/satisfaction.md). While on, an hour after the team sets an open or pending conversation of an email customer to resolved or closed, the customer gets an email asking whether the help was good or bad, with an optional comment; `notify: false` on the status change asks nothing. Turning it off cancels the requests still waiting to be sent; links already sent keep working until they expire. The answer says whether requests can go out now (`sends`) and, when not, why (`blocked_reason`). Safe to repeat. Read the state with `GET /api/v1/auth/me` (`satisfaction`). */
+        patch: operations["updateWorkspaceSatisfaction"];
         trace?: never;
     };
     "/api/v1/conversation-number-series": {
@@ -3968,6 +3985,26 @@ export interface paths {
         put?: never;
         /** @description Records the customer's answer (form field v): helped confirms the resolution; didnt hands the conversation back to a person (open, unassigned) and counts the reply as wrong, which closes the gate of the articles it cited. helped can change to didnt within 7 days; didnt is final. Answers 303 to the same page with done=1. */
         post: operations["postAutoAnswerFeedback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/r/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        /** @description The customer's page behind the two links of a rating request (docs/user/satisfaction.md): an HTML page on the server's own address, in the primary help center's language. Opening it records nothing (a link checker opens links too): v (good or bad) puts that button first, or, once rated the other way, offers to change it. done and saved say a rating or a comment was just recorded; edit opens the comment to change. An unknown, expired (30 days after it was sent) or rotated link answers 404 with one page that names no workspace. */
+        get: operations["getSatisfactionPage"];
+        put?: never;
+        /** @description Records the customer's rating (form field v) and, with the comment field, their comment (at most 1000 characters; empty removes it). The rating and the comment can change until the link expires; Results count the last rating. A browser signed in to the workspace as a team member records nothing (403: ratings come from customers). Answers 303 to the same page with done=1, or saved=1 after a comment. */
+        post: operations["postSatisfactionPage"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8050,6 +8087,8 @@ export interface components {
                 median_minutes: number | null;
                 conversations: number;
             };
+            /** @description Customer ratings (docs/user/results.md "Customer satisfaction"), Colliedesk's numbers only (null for the imported history): the rating requests sent in the window, by the day each was sent, and the customers' last answers to them. A share link leaves out by_agent. */
+            satisfaction?: null | components["schemas"]["ResultsSatisfaction"];
             ai: null | {
                 sent_unchanged: number;
                 sent_edited: number;
@@ -9433,7 +9472,14 @@ export interface components {
             search?: string;
             /** @description overdue (a running response target is past), due_soon (one is within warn_before_minutes of its target). */
             sla?: ("overdue" | "due_soon")[];
+            satisfaction?: components["schemas"]["SatisfactionFilter"][];
+            /** Format: date-time */
+            rated_after?: string;
+            /** Format: date-time */
+            rated_before?: string;
         };
+        /** @enum {string} */
+        SatisfactionFilter: "good" | "bad" | "unrated" | "asked" | "none";
         /** @description The filters of `GET /api/v1/kb/articles` as one object, under the same names and checked as that list checks them; a list holds the values the query string repeats (tag) or separates with commas (author). Tags are kept cleaned (lowercase). A date is midnight in the workspace's timezone when the view is opened. An empty object is every article outside the trash. */
         KBArticleFilters: {
             q?: string;
@@ -9631,6 +9677,110 @@ export interface components {
                 median_hours_to_activation: number | null;
             }[];
         };
+        /** @description Whether the workspace asks customers for a rating after the team resolves (docs/user/satisfaction.md). Always on GET /api/v1/auth/me. */
+        SatisfactionSettings: {
+            /** @description Turned on (PATCH /api/v1/workspace/satisfaction). A new workspace starts on; one that existed before ratings shipped starts off. */
+            enabled: boolean;
+            /** @description True when enabled and a request can go out now; false while off or blocked. */
+            sends: boolean;
+            /**
+             * @description Why an enabled workspace sends no request: no_public_address (this server has no address a customer can open, so the links would not work: whoever runs it sets APP_ORIGIN), no_email_channel (no email channel is connected and on: add or turn one on in Settings → Email). Null otherwise.
+             * @enum {string|null}
+             */
+            blocked_reason: "no_public_address" | "no_email_channel" | null;
+            /** @description How long after the resolve the request goes (60). Reopening before cancels it. */
+            delay_minutes: number;
+            /** @description How long the customer can rate and change the rating (30). */
+            link_days: number;
+            /** @description A conversation asked in the last repeat_days (7) is not asked again. */
+            repeat_days: number;
+            /** @description Only in the answer of PATCH /api/v1/workspace/satisfaction: how many waiting requests turning ratings off cancelled. */
+            cancelled?: number;
+        };
+        /** @description One rating request: scheduled (waits to be sent at due_at), sent (no answer yet), rated (the customer answered good or bad; they may change it until expires_at), cancelled (reopened before it went, ratings turned off, or no longer asked: cancel_reason). */
+        Satisfaction: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            state: "scheduled" | "sent" | "rated" | "cancelled";
+            /**
+             * @description The customer's last answer.
+             * @enum {string|null}
+             */
+            rating: "good" | "bad" | null;
+            /** @description What the customer wrote with it, line breaks kept; null without one. */
+            comment: string | null;
+            /** @description True when the customer changed their rating after they first gave one. */
+            changed: boolean;
+            /**
+             * Format: date-time
+             * @description When it was asked for: the resolve.
+             */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description When it goes (or went) out.
+             */
+            due_at: string;
+            /** Format: date-time */
+            sent_at: string | null;
+            /**
+             * Format: date-time
+             * @description When the customer last answered.
+             */
+            rated_at: string | null;
+            /**
+             * Format: date-time
+             * @description Until when the links work; null until sent.
+             */
+            expires_at: string | null;
+            /**
+             * @description reopened: set back to open or pending before it went; turned_off: ratings were turned off; not_asked: when it was due the conversation no longer qualified (asked in the last 7 days, no email, spam).
+             * @enum {string|null}
+             */
+            cancel_reason: "reopened" | "turned_off" | "not_asked" | null;
+            /** Format: date-time */
+            cancelled_at: string | null;
+            /** @description The team member the conversation was assigned to when it was resolved, whom the rating counts for; null when it was unassigned. */
+            agent: null | components["schemas"]["SatisfactionAgent"];
+            /**
+             * Format: uuid
+             * @description The request's message on the timeline; null until sent.
+             */
+            message_id: string | null;
+        };
+        SatisfactionAgent: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        ResultsSatisfaction: {
+            /** @description Rating requests sent in the window (metric satisfaction_asked). */
+            asked: number;
+            /** @description Of them, the ones the customer answered (satisfaction_rated). */
+            rated: number;
+            /** @description Answered good (satisfaction_good). */
+            good: number;
+            /** @description Answered bad (satisfaction_bad). */
+            bad: number;
+            /** @description good of rated, 0 to 1; null below 5 answers. */
+            rate: number | null;
+            /** @description rated of asked, 0 to 1; null below 5 requests. */
+            response_rate: number | null;
+            /** @description Per team member the conversation was assigned to when it was resolved (null agent: unassigned), most requests first, unassigned last. Every role reads it. Empty on a share link. A team member's numbers open with the metric and `.<agent id>` (or `.unassigned`), for example `satisfaction_bad.<agent id>`. */
+            by_agent: components["schemas"]["ResultsSatisfactionAgent"][];
+        };
+        ResultsSatisfactionAgent: {
+            /** @description False for a team member deactivated or removed since (their name stays). */
+            active: boolean;
+            agent: null | components["schemas"]["SatisfactionAgent"];
+            asked: number;
+            rated: number;
+            good: number;
+            bad: number;
+            /** @description good of rated; null below 5 answers. */
+            rate: number | null;
+        };
         SetupProgress: {
             steps: components["schemas"]["SetupStep"][];
             /** @description The setup plan, in order: the core steps the team's answers call for. email, then import (left out when the team answers email only), invite (left out for a team of one), saved_replies, tags and first_reply. ai_drafts, reply_targets and agent are offers outside the plan. */
@@ -9806,6 +9956,7 @@ export interface components {
             };
             agent: components["schemas"]["Agent"];
             workspace: components["schemas"]["Workspace"];
+            satisfaction?: components["schemas"]["SatisfactionSettings"];
             timezone: string;
             /** @description The goal given at cloud sign-up; the empty inbox starts with the matching step. Null when none was given and on self-hosted instances. */
             onboarding_goal: null | components["schemas"]["OnboardingGoal"];
@@ -11815,10 +11966,16 @@ export interface components {
             latest_reply_number: number;
             /** @description The newest change of its status and who made it; null when it never changed in Colliedesk or an import. */
             last_status_change?: components["schemas"]["StatusChange"] | null;
-            /** @description The statuses that, set by the team now, would tell its customer: the ones its live chat channel has a notice for, other than its status. Only on GET /conversations/{id}; missing in lists and for a conversation of no chat. */
+            /** @description The statuses that, set by the team now, would tell its customer: the ones its live chat channel has a notice for, other than its status, and resolved and closed when they would ask the customer for a rating by email (an open or pending conversation the workspace asks ratings for). Only on GET /conversations/{id}; missing in lists and for a conversation neither tells. */
             status_notices?: components["schemas"]["SettableConversationStatus"][];
-            /** @description true when a status the team sets now may tell its customer: the chat it is in (a chat message moved into it included) has a channel live and on with a notice for a status other than its own. In lists too, so a bulk change can offer to tell; status_notices on the detail names which statuses. */
+            /** @description The statuses of status_notices that would tell its customer in its chat (its live chat channel has a notice for them). Only on GET /conversations/{id}; missing when none would. */
+            chat_notices?: components["schemas"]["SettableConversationStatus"][];
+            /** @description The statuses that, set by the team now, would ask its customer for a rating by email an hour later (resolved and closed, for an open or pending conversation the workspace asks ratings for); the rest of status_notices tell it in its chat. Only on GET /conversations/{id}; missing when none would ask. */
+            rating_on?: components["schemas"]["SettableConversationStatus"][];
+            /** @description true when a status the team sets now may tell its customer: the chat it is in (a chat message moved into it included) has a channel live and on with a notice for a status other than its own, or resolving it would ask the customer for a rating by email. In lists too, so a bulk change can offer to tell; status_notices on the detail names which statuses. */
             may_tell_customer?: boolean;
+            /** @description The newest rating request of the conversation and the customer's answer; null when none was ever asked. In lists too. Each request sent also sits on its message (`satisfaction` on the message). */
+            satisfaction?: null | components["schemas"]["Satisfaction"];
             /** @description Its number in number_series, which counts on and never restarts. */
             number?: number;
             /** @description The series it is numbered in: default, or the one its channel names (settings.number_series). */
@@ -11926,13 +12083,13 @@ export interface components {
                 assignee_id?: string | null;
                 add_tag_ids?: string[];
                 remove_tag_ids?: string[];
-                /** @description false sets the status without telling the customers (the channels' status notices); a caller without messages:send is refused when one would be told. true by default. */
+                /** @description false sets the status without telling the customers (the channels' status notices) and without asking them for a rating; a caller without messages:send is refused when one would be told or asked. true by default. */
                 notify?: boolean;
             };
         };
         BulkConversationUpdateResult: {
             updated: number;
-            /** @description How many customers its status change tells in their chats, a few seconds after it commits; 0 for a quiet change or no status. */
+            /** @description How many customers its status change tells in their chats, a few seconds after it commits, or asks for a rating by email an hour later; 0 for a quiet change or no status. */
             told?: number;
         };
         ConversationPage: {
@@ -12061,8 +12218,10 @@ export interface components {
              * @description A customer message moved into a conversation of another contact: the contact whose conversation it came from. A reply suggests no copy to them, and replies never go to them.
              */
             other_contact_id?: string | null;
-            /** @description A reply the channel sent by itself, which counts as no reply of the team: it does not make the conversation answered, nor its first reply in Results. received, unmatched, ask_confirm, cancelled, ask_description and expired come with chat intake; reopened, reopen_noted, reopen_not_found and reopen_legacy answer a reopen command (reopened also tells a status the team set to open); help answers the help command; status_pending, status_resolved and status_closed tell a status the team set (status_closed also when the channel closes it by itself). Null for a reply of the team. */
+            /** @description A reply the channel sent by itself, which counts as no reply of the team: it does not make the conversation answered, nor its first reply in Results. received, unmatched, ask_confirm, cancelled, ask_description and expired come with chat intake; reopened, reopen_noted, reopen_not_found and reopen_legacy answer a reopen command (reopened also tells a status the team set to open); help answers the help command; status_pending, status_resolved and status_closed tell a status the team set (status_closed also when the channel closes it by itself); satisfaction_survey asks the customer by email for a rating an hour after the team resolved (`satisfaction` on the message). Null for a reply of the team. */
             notice_kind?: string | null;
+            /** @description On a rating request (notice_kind satisfaction_survey), the request and the customer's answer; null or absent on every other message. */
+            satisfaction?: null | components["schemas"]["Satisfaction"];
             /**
              * @description What intake said a chat customer's message added to the conversation it joined: acknowledgement (a thank-you, an "ok") kept a resolved conversation resolved and asked for no automatic draft. Null when intake did not say.
              * @enum {string|null}
@@ -16773,7 +16932,13 @@ export interface operations {
                 counts?: boolean;
                 /** @description Words to find in the subject, in any message text, or in the name or email of the contact. A word `help_center:<handle>` is not text to find: it keeps the conversations that came through that help center (`help_center:primary` for the primary; several such words keep any of them), and the other words still match. A handle no live help center has matches nothing; one that cannot be a handle is 400. */
                 search?: string;
-                /** @description Only the conversations one number of the results page counts: `<snapshot id>:<window>.<metric>`, as `GET /results` names them (for example `…:30d.first_response`). Send it without a status filter: a number counts conversations in any status. A snapshot that is no longer kept (numbers are worked out again every hour or so; a replaced one stays 24 hours) answers 410 `results_refreshed`. */
+                /** @description What the customer said when the team last asked for a rating (`satisfaction` on the conversation), one value or several, comma-separated: good, bad, unrated (asked and no answer yet), asked (asked, whatever the answer), none (never asked). A request still waiting to be sent is not asked yet. */
+                satisfaction?: string;
+                /** @description Rated after this time (the last answer, see satisfaction.rated_at). */
+                rated_after?: string;
+                /** @description Rated before this time. */
+                rated_before?: string;
+                /** @description Only the conversations one number of the results page counts: `<snapshot id>:<window>.<metric>`, as `GET /results` names them (for example `…:30d.first_response`; a number of one team member adds `.<agent id>` or `.unassigned`, for example `…:30d.satisfaction_bad.unassigned`). Send it without a status filter: a number counts conversations in any status. A snapshot that is no longer kept (numbers are worked out again every hour or so; a replaced one stays 24 hours) answers 410 `results_refreshed`. */
                 result?: string;
                 page?: number;
                 page_size?: number;
@@ -16939,7 +17104,7 @@ export interface operations {
                     /** Format: uuid */
                     assignee_id?: string | null;
                     tag_ids?: string[];
-                    /** @description false sets the status without telling the customer (the channel's status notice). true by default. */
+                    /** @description false sets the status without telling the customer (the channel's status notice) and, for resolved or closed, without asking them for a rating. true by default. */
                     notify?: boolean;
                 };
             };
@@ -19420,6 +19585,35 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             422: components["responses"]["NameNotAllowed"];
+        };
+    };
+    updateWorkspaceSatisfaction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    enabled: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description The workspace's rating settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SatisfactionSettings"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     listConversationNumberSeries: {
@@ -22782,6 +22976,98 @@ export interface operations {
                 };
                 content: {
                     "text/plain": string;
+                };
+            };
+            /** @description The link no longer works */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+        };
+    };
+    getSatisfactionPage: {
+        parameters: {
+            query?: {
+                v?: "good" | "bad";
+                done?: string;
+                saved?: string;
+                edit?: string;
+            };
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+            /** @description The link no longer works */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+        };
+    };
+    postSatisfactionPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    /** @enum {string} */
+                    v: "good" | "bad";
+                    comment?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Recorded; see the page */
+            303: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description v is neither good nor bad (text), or the comment is longer than 1000 characters (the page, saying so) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                    "text/html": string;
+                };
+            };
+            /** @description A team member of the workspace is signed in; nothing was recorded */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
                 };
             };
             /** @description The link no longer works */
