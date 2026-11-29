@@ -27,6 +27,8 @@ export const channelsMessages = {
   aiAutoNoFeedbackWhy: 'Auto needs this server’s public address: ask whoever runs it.',
   aiAutoNeedsCheck: 'Auto (needs a check)',
   aiAutoNeedsCheckWhy: 'Auto unlocks after a check on past conversations.',
+  aiAutoNeedsCheckModelWhy: (model: string) => `Auto unlocks after a check on ${model}.`,
+  aiAutoNothingModel: 'Sends nothing now: drafts use a model not yet checked.',
   aiSeeReadiness: 'See readiness',
   aiAutoSenderOffWhy: 'Auto needs the sender check on this server.',
   aiDraftsOnlyHere: 'Drafts only here: AI sends by itself only on email',

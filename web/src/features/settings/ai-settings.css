@@ -346,3 +346,14 @@
 .auto-ws { display: grid; gap: 2px; border-left: 3px solid var(--ok); padding-left: var(--space-2); font-size: var(--fs-small); }
 .auto-ws p { margin: 0; }
 .auto-ws .gate-state, .auto-ws .gate-nums { color: var(--text-2); font-variant-numeric: tabular-nums; }
+/* #281 PR 5: the workspace's check on past conversations in the readiness list: a wrong answer in the danger colour with a
+   cross and the word, the next step, the button that starts a check, and model names that break only after / and -. */
+.gate-list .gate-wrong { color: var(--danger); font-weight: 600; }
+.gate-list .gate-wrong svg { width: 12px; height: 12px; margin-right: 2px; vertical-align: -1px; }
+.gate-list .gate-next { margin: var(--space-1) 0 0; color: var(--text-2); font-weight: 400; }
+.gate-list .gate-start { justify-self: start; margin-top: var(--space-1); white-space: normal; }
+.gate-list .gate-nums a { color: inherit; }
+.ai-model-name { overflow-wrap: break-word; word-break: normal; }
+@media (max-width: 44rem), (pointer: coarse) {
+  .gate-list .gate-start, .gate-list .gate-nums a { min-height: var(--touch); display: inline-flex; align-items: center; }
+}

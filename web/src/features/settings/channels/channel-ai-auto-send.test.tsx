@@ -27,8 +27,8 @@ const article = (gate: 'open' | 'closed') => ({ id: '00000000-0000-4000-8000-000
   since_reason: null, from_gap: false, public: true, gate, missing: gate === 'open' ? [] : ['sent_as_written'] });
 const readiness = (gate: 'open' | 'closed', sender = true, workspace = true) => ({ sender_check: { on: sender, reason: sender ? null : 'not_configured' },
   auto_send: { level_anywhere: false, sent_today: 0, to_check: 0, locked_reason: !sender ? 'sender_check' : !workspace ? 'workspace_not_ready' : gate === 'closed' ? 'gate_closed' : null },
-  measuring: true, articles_max: 200, workspace: workspace ? { source: 'none', has_import: false, needed: 300, replay: null, gate: 'open', missing: [] }
-    : { source: 'none', has_import: true, needed: 300, replay: null, gate: 'closed', missing: ['replay'] }, articles: [article(gate)] });
+  measuring: true, articles_max: 200, workspace: workspace ? { source: 'none', has_import: false, needed: 300, replay: null, drafts_model: 'claude-sonnet-5-5', history_used_up: false, resolved_to_recheck: 0, gate: 'open', missing: [] }
+    : { source: 'none', has_import: true, needed: 300, replay: null, drafts_model: 'claude-sonnet-5-5', history_used_up: false, resolved_to_recheck: 0, gate: 'closed', missing: ['replay'] }, articles: [article(gate)] });
 
 const view = (channel: ChannelDetail) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
   <SettingsEditsProvider><ChannelAITab channel={channel} isAdmin /></SettingsEditsProvider></QueryClientProvider>);

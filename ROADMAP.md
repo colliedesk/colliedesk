@@ -41,6 +41,10 @@ uptime and self-hosted installs.
   tickets, with their sources shown; your own provider key or the server's; optionally a draft for
   every customer message and suggestions that apply themselves (with Undo). AI sends a reply by itself
   only where an admin turned on Auto, and only from articles that earned it.
+- **Auto-answer**: off until an admin turns it on; AI sends a reply by itself only from articles whose
+  drafts a person sent as written 10 times and, with imported history, after a check on past
+  conversations found none wrong; every reply waits 5 minutes with Stop, is checked by a person at
+  first, and tells the customer how to reach a person.
 - **Help chat**: an AI on your help center (its chat page, every article, and your own site) that
   answers customers only from your published articles, shows its sources, and hands the chat to
   your team as a conversation; with its own monthly limit and every transcript kept for the team.
@@ -56,7 +60,6 @@ uptime and self-hosted installs.
 
 ## Then: AI included
 
-- Auto-answer only for topics where drafts proved accurate, with a human in the loop.
 - Usage metering; bring your own AI key.
 
 ## Later

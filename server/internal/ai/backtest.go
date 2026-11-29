@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/colliedesk/colliedesk/server/internal/autoanswer"
 	"slices"
 	"strings"
 	"time"
@@ -147,7 +148,17 @@ type BacktestInput struct {
 	Judge      *BacktestModelInput  `json:"judge"`
 	Drafts     []BacktestModelInput `json:"drafts"`
 	SampleOf   string               `json:"sample_of"`
+	// Purpose is backtest, or auto_answer_gate for "Run the replay" (#281): a check of the workspace for
+	// auto-answer, on autoanswer.ReplayGateSampleSize conversations as of each reply, with the drafts model,
+	// leaving out what an earlier check that did not pass replayed. Only such a run opens auto-answer.
+	Purpose string `json:"purpose"`
 }
+
+// The purposes of a run.
+const (
+	BacktestPurposeBacktest = "backtest"
+	BacktestPurposeGate     = autoanswer.ReplayGatePurpose
+)
 
 // BacktestGroupEntry is one model of a comparison: its run, state and numbers.
 type BacktestGroupEntry struct {
@@ -321,14 +332,16 @@ type BacktestRun struct {
 	Sorting *BacktestSorting `json:"sorting"`
 	// GroupID names the runs compared on one sample (a run alone is its own group); Group lists them, in
 	// the report only. SampleOfRunID is the earlier run a run again replayed; Before its numbers.
-	GroupID       string               `json:"group_id"`
-	GroupPosition int                  `json:"group_position"`
-	SampleOfRunID *string              `json:"sample_of_run_id"`
-	Group         []BacktestGroupEntry `json:"group"`
-	Before        *BacktestBefore      `json:"before"`
-	draftEffort   string
-	sortSize      *int
-	sortingRunID  *string
+	GroupID       string  `json:"group_id"`
+	GroupPosition int     `json:"group_position"`
+	SampleOfRunID *string `json:"sample_of_run_id"`
+	// Purpose is backtest, or auto_answer_gate for a check of the workspace for auto-answer (#281).
+	Purpose      string               `json:"purpose"`
+	Group        []BacktestGroupEntry `json:"group"`
+	Before       *BacktestBefore      `json:"before"`
+	draftEffort  string
+	sortSize     *int
+	sortingRunID *string
 }
 
 // sameBacktestModel says whether two models are the same recipient (the provider ids are pointers).
@@ -424,14 +437,9 @@ func (s *Service) backtestModel(ctx context.Context, tx pgx.Tx, workspaceID, sou
 	return BacktestModel{}, invalid("%s.source is server or provider.", field)
 }
 
-// backtestCandidates are the conversations a run can replay, newest reply first: resolved or closed,
-// with a first agent reply (not a channel's notice) that answers a customer message.
-const backtestCandidates = `SELECT c.id, r.id AS reply_id, r.created_at AS replay_at FROM conversations c
-	CROSS JOIN LATERAL (SELECT m.id, m.created_at FROM messages m WHERE m.workspace_id=c.workspace_id AND m.conversation_id=c.id AND m.kind='outgoing'
-		AND m.notice_kind IS NULL AND m.detached_at IS NULL ORDER BY m.created_at, m.id LIMIT 1) r
-	WHERE c.workspace_id=$1 AND c.status IN ('resolved','closed')
-		AND EXISTS (SELECT 1 FROM messages i WHERE i.workspace_id=c.workspace_id AND i.conversation_id=c.id AND i.kind='incoming'
-			AND i.detached_at IS NULL AND i.created_at<r.created_at)`
+// backtestCandidates are the conversations a run can replay (autoanswer.ReplayCandidatesSQL, shared with
+// auto-answer's readiness so both count the same history).
+const backtestCandidates = autoanswer.ReplayCandidatesSQL
 
 // backtestSortable are the conversations a run sorts, newest first: any status but spam, with a customer
 // message (a conversation an agent started has nothing that came in), and the type the team set.

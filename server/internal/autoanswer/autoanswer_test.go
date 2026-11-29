@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"strconv"
 	"testing"
 )
 
@@ -72,5 +73,12 @@ func TestSampledChecksTakeEveryAnswerUntilTheArticleHasTenAndTheWorkspaceThreeHu
 	}
 	if picked < 800 || picked > 1200 {
 		t.Fatalf("picked %d of 10000, want about 1000", picked)
+	}
+}
+
+// The SQL that finds the checks that did not pass reads the same 300 as the gate.
+func TestTheReplaySQLReadsTheGateNumbers(t *testing.T) {
+	if replayNeededText != strconv.Itoa(WorkspaceReplayDraftedNeeded) || ReplayGateSampleSize <= WorkspaceReplayDraftedNeeded {
+		t.Fatalf("replayNeededText %s, gate %d, sample %d", replayNeededText, WorkspaceReplayDraftedNeeded, ReplayGateSampleSize)
 	}
 }

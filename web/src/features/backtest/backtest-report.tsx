@@ -53,6 +53,8 @@ export interface BacktestReportProps {
   page: number;
   onPage: (page: number) => void;
   links: BacktestLinks;
+  // autoAnswer is "Auto-answer on replay" (#281), under Totals: what this run does for auto-answer.
+  autoAnswer?: ReactNode;
   onRun: () => void;
   // onRunAgain opens the dialog on the shown run's conversations.
   onRunAgain?: () => void;
@@ -262,6 +264,7 @@ function Rows(props: BacktestReportProps & { run: Backtest }) {
   if (filter.score) chips.push({ key: 'score', field: m.scoreFilter, value: m.score[filter.score] });
   if (filter.tag) chips.push({ key: 'tag', field: m.tag, value: filter.tag === 'none' ? m.noTag : tags.find((tag) => tag.tag_id === filter.tag)?.name ?? filter.tag });
   if (filter.cause) chips.push({ key: 'cause', field: m.why, value: m.cause[filter.cause] });
+  if (filter.auto_answer) chips.push({ key: 'auto_answer', field: m.autoAnswer.chip, value: m.autoAnswer.part[filter.auto_answer] });
   const without = (key: keyof BacktestFilter) => { const next = { ...filter }; delete next[key]; return next; };
   // All counts every row the list holds, those not scored (stopped, failed) included.
   const total = run.counts.drafted + run.counts.failed + run.counts.pending;
@@ -413,6 +416,7 @@ export function BacktestReport(props: BacktestReportProps) {
     <ModelsCompared run={run} readsRows={access.readsRows} tagLink={(tag, children) => props.links.filter({ tag }, children)} />
     {replays && (run.counts.scored > 0 || !isLive(run)) && <>
       <Totals run={run} links={props.links} readsRows={access.readsRows} />
+      {props.autoAnswer}
       <ByTag run={run} links={props.links} readsRows={access.readsRows} />
       <ByType run={run} />
       <Causes run={run} links={props.links} readsRows={access.readsRows} writesArticles={access.writesArticles} />

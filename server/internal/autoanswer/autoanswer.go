@@ -229,3 +229,77 @@ func Excluded(f Facts) string {
 	}
 	return ""
 }
+
+// A replay (#99) checks the workspace on its own past conversations (owner decision 29/11/2026). Each
+// question that needed a reply and was scored is one of: handed to a person (AI would not have sent it:
+// the first rule of Excluded it fails), sendable as written (AI would have sent it and the judge found it
+// close to the team's reply), or wrong (AI would have sent it, partly right or off). drafted is the three
+// together.
+const (
+	ReplayHanded   = "handed"
+	ReplaySendable = "sendable"
+	ReplayWrong    = "wrong"
+)
+
+// ReplayGatePurpose marks a run started to check the workspace for auto-answer ("Run the replay"): only
+// such runs prove the workspace's gate, and only they skip the conversations an earlier one of them
+// answered wrong. ReplayGateSampleSize is how many conversations it replays, so that at least
+// WorkspaceReplayDraftedNeeded of them need a reply.
+const (
+	ReplayGatePurpose    = "auto_answer_gate"
+	ReplayGateSampleSize = 400
+)
+
+// ReplayPublicSQL is PublicSourcesSQL for the row b of a replay: every source is an article the AI chat may
+// tell customers today (a replay cannot know what was public when the reply was written; today is what AI
+// would send), and a cited translation is published in a language the help center shows. A solved
+// conversation as a source keeps the question for a person.
+const ReplayPublicSQL = `NOT EXISTS (SELECT 1 FROM ai_backtest_sources s WHERE s.workspace_id=b.workspace_id AND s.run_id=b.run_id
+		AND s.conversation_id=b.conversation_id AND (s.kb_article_id IS NULL
+	OR NOT EXISTS (SELECT 1 FROM kb_help_chat_articles a JOIN kb_articles k
+		ON k.workspace_id=a.workspace_id AND k.id=a.id AND NOT k.ai_excluded
+		WHERE a.workspace_id=s.workspace_id AND a.id=s.kb_article_id)
+	OR (COALESCE(s.kb_locale,'')<>'' AND NOT EXISTS (SELECT 1 FROM kb_help_chat_translations t
+		JOIN help_center_languages l ON l.workspace_id=t.workspace_id AND l.locale=t.locale AND l.visible
+		WHERE t.workspace_id=s.workspace_id AND t.article_id=s.kb_article_id AND t.locale=s.kb_locale))))`
+
+// ReplayRowSQL is the class of the replayed row b (ReplayHanded, ReplaySendable, ReplayWrong), NULL for a
+// row that needed no reply or is not scored yet. The rules are Excluded's, in its order, on the row's facts
+// (TestReplayCoverageAndPrecisionUseTheSameCandidateRulesAsLive): a replay is of an email conversation,
+// with no state or sender to check now.
+const ReplayRowSQL = `CASE WHEN b.reply_needed IS NOT TRUE OR b.score IS NULL THEN NULL
+	WHEN b.has_missing_info IS NOT FALSE OR b.warning_count>0
+		OR NOT EXISTS (SELECT 1 FROM ai_backtest_sources s0 WHERE s0.workspace_id=b.workspace_id AND s0.run_id=b.run_id
+			AND s0.conversation_id=b.conversation_id AND s0.kb_article_id IS NOT NULL)
+		OR NOT ` + ReplayPublicSQL + ` THEN '` + ReplayHanded + `'
+	WHEN b.score='close' THEN '` + ReplaySendable + `' ELSE '` + ReplayWrong + `' END`
+
+// ReplayCandidatesSQL are the conversations of workspace $1 a replay (#99) can replay, newest reply first:
+// resolved or closed, with a first agent reply (not a channel's notice) that answers a customer message.
+// Columns c.id, reply_id, replay_at.
+const ReplayCandidatesSQL = `SELECT c.id, r.id AS reply_id, r.created_at AS replay_at FROM conversations c
+	CROSS JOIN LATERAL (SELECT m.id, m.created_at FROM messages m WHERE m.workspace_id=c.workspace_id AND m.conversation_id=c.id AND m.kind='outgoing'
+		AND m.notice_kind IS NULL AND m.detached_at IS NULL ORDER BY m.created_at, m.id LIMIT 1) r
+	WHERE c.workspace_id=$1 AND c.status IN ('resolved','closed')
+		AND EXISTS (SELECT 1 FROM messages i WHERE i.workspace_id=c.workspace_id AND i.conversation_id=c.id AND i.kind='incoming'
+			AND i.detached_at IS NULL AND i.created_at<r.created_at)`
+
+// ReplayGateFailedSQL are the finished runs g of workspace $1 that checked the workspace and did not pass:
+// a wrong answer, or fewer than WorkspaceReplayDraftedNeeded questions drafted. A new check replays other
+// conversations (ReplaySkippedSQL): the same ones would repeat the same answers.
+const ReplayGateFailedSQL = `SELECT g.id FROM ai_backtest_runs g WHERE g.workspace_id=$1 AND g.purpose='` + ReplayGatePurpose + `'
+	AND g.state='finished' AND g.knowledge='as_of_reply' AND (SELECT count(*) FILTER (WHERE x.class='` + ReplayWrong + `')>0 OR count(x.class)<` + replayNeededText + `
+		FROM (SELECT ` + ReplayRowSQL + ` AS class FROM ai_backtest_rows b WHERE b.workspace_id=g.workspace_id AND b.run_id=g.id) x)`
+
+// ReplaySkippedSQL is true for a conversation c of workspace $1 a check of the workspace leaves out: one
+// that a run of failedRuns (a uuid[] parameter, read first with ReplayGateFailedSQL) replayed. Reading the
+// runs first keeps their four numbers out of the per-conversation plan.
+func ReplaySkippedSQL(failedRuns string) string {
+	return `EXISTS (SELECT 1 FROM ai_backtest_rows k WHERE k.workspace_id=c.workspace_id AND k.conversation_id=c.id
+	AND k.run_id=ANY(` + failedRuns + `))`
+}
+
+// ReplayGateFailedIDsSQL reads ReplayGateFailedSQL's runs as one uuid[] (never NULL).
+const ReplayGateFailedIDsSQL = `SELECT COALESCE(array_agg(id),'{}')::uuid[] FROM (` + ReplayGateFailedSQL + `) f`
+
+const replayNeededText = "300"

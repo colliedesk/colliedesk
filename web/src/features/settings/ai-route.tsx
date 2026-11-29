@@ -130,7 +130,7 @@ function AISettingsRoute({ tab, view, onView, onOpenChat }: { tab?: 'chat'; view
   useScrollToHashWhenReady(!me.isPending);
   if (!me.data) return <main className="settings-page" aria-busy="true" />;
   const error = failed ? refusal(failed).text : undefined;
-  return <AIPage draftReadiness={<DraftReadiness timezone={me.data.timezone ?? 'UTC'} />} autoSend={{ readiness: readiness.data, loading: readiness.isPending, failed: readiness.isError, retry: () => void readiness.refetch() }} chatChannels={chatChannels} isAdmin={isAdmin} workspaceName={me.data.workspace.name} timezone={me.data.timezone ?? 'UTC'}
+  return <AIPage draftReadiness={<DraftReadiness timezone={me.data.timezone ?? 'UTC'} access={{ isAdmin, readsRows: can(me.data, 'conversations:read') }} />} autoSend={{ readiness: readiness.data, loading: readiness.isPending, failed: readiness.isError, retry: () => void readiness.refetch(), readsRows: can(me.data, 'conversations:read') }} chatChannels={chatChannels} isAdmin={isAdmin} workspaceName={me.data.workspace.name} timezone={me.data.timezone ?? 'UTC'}
     shown={{ general: isAdmin, team: isAdmin, channels: true, savedReplies: true, exportData: isAdmin,
       billing: billingShown, importData: isAdmin, ai: true }}
     builtIn={readsAI} agents={agentTokensShown(me.data, sessions.data?.items) ? <AIAgentsSections /> : undefined} view={view} onView={onView}

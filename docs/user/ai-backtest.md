@@ -143,6 +143,33 @@ were, the report says how many it left out: part of the difference comes from th
 another model to draft with, so a change can come from the model too. A backtest that replayed nothing
 (too few replies) cannot be run again: its report offers **Run backtest** instead.
 
+## Auto-answer on replay
+
+With imported history (at least 300 imported conversations a person answered), AI may send replies by itself
+([AI sends by itself](ai.md#ai-sends-by-itself)) only after a check of AI on past conversations: a run with the
+purpose of a check, started from **Settings → AI & agents → Reply drafts** (**Check AI on 400 past conversations**)
+or from this page. It replays 400 past conversations with the knowledge as it was before each reply and the model
+drafts use now, leaving out the conversations an earlier check that did not pass replayed. A backtest you start
+yourself (New backtest, Run again, a comparison) is never such a check.
+
+The card **Auto-answer on replay**, under the totals, says what the check does for auto-answer, with four numbers,
+each opening those replayed conversations:
+
+- **Drafted**: the questions that needed a reply.
+- **Sendable as written**: AI would have sent it, and the score is close.
+- **Handed to a person**: AI found something missing, flagged a check, or cited something other than a public article.
+- **Wrong**: AI would have sent it, and the score is partly or off.
+
+It **opens auto-answer** at 300 or more drafted with none wrong. One wrong keeps it off: check another set of past
+conversations (articles you fix afterwards are proven by live drafts, 10 sent as written each); fewer than 300
+drafted does not open it either. The newest check on the model drafts use decides: a newer one with a wrong answer
+closes it again, and a change of the drafts' model closes it until a check on the new model passes (Auto stays as
+the admin set it). When fewer than 300 past conversations are left to check, it stays off whatever the last check
+found (a wrong answer, or none wrong but fewer than 300 drafted): the card and **Would send by itself** say how many
+more conversations must be resolved before you can check again; meanwhile fix the articles any wrong answers cited.
+With more than a
+fifth of the questions needing a lookup or an action, the card says so: AI cannot answer those yet (#104).
+
 ## Cost
 
 A backtest makes two calls per conversation it replays (per model, when it compares models), a draft and
@@ -165,7 +192,7 @@ they are, and its calls stay in the AI usage. Every run, with its rows, is part 
 ## For developers and AI agents
 
 `colliedesk_ai_backtest_start` (first with `confirm` false for the estimate, then with `confirm` true
-once the person agreed; `drafts` compares models, `sample_of` runs again on an earlier run's
+once the person agreed; `purpose` `auto_answer_gate` starts a check for auto-answer; `drafts` compares models, `sample_of` runs again on an earlier run's
 conversations), `colliedesk_ai_backtest_get` (without an id: the newest report, the runs, and
 `first_run`, why none started by itself; its `sorting` is what came in), `colliedesk_ai_backtest_rows_list`
 (`part` `sorted` for the sorted conversations), `colliedesk_ai_backtest_cancel`

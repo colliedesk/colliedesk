@@ -144,3 +144,31 @@ func autoAnswerFeedbackList(c *call, arguments map[string]any) (any, error) {
 	}
 	return map[string]any{"items": list.Items}, nil
 }
+
+func autoAnswerReplayGetSpec() Spec {
+	return Spec{
+		Name:  "colliedesk_ai_auto_answer_replay_get",
+		Title: "Read a replay as auto-answer reads it",
+		Description: `Read a replay of past conversations (a backtest) as AI sending by itself reads it: of the questions that needed a reply, drafted = handed to a person ` +
+			`+ sendable as written + wrong, and whether this run opens the workspace's check (opens: 300 drafted, none wrong; decides: the check reads this run now; ` +
+			`not_a_gate: backtest when people started it, not "Run the replay"). needs_actions: over a fifth needed a lookup or an action. List each number's ` +
+			`conversations with colliedesk_ai_backtest_rows_list and auto_answer; start a check with colliedesk_ai_backtest_start and purpose auto_answer_gate.`,
+		REST:  []string{"GET /api/v1/ai/backtests/{id}/auto-answer"},
+		Input: `{"type":"object","additionalProperties":false,"required":["backtest_id"],"properties":{` + backtestIDProperty + `}}`,
+		Output: `{"type":"object","required":["replay"],"properties":{"replay":{"type":"object","required":["run_id","model","drafted","sendable","handed","wrong","opens"],"properties":{` +
+			`"run_id":{"type":"string"},"model":{"type":"string"},"drafted":{"type":"integer"},"sendable":{"type":"integer"},"handed":{"type":"integer"},` +
+			`"wrong":{"type":"integer"},"needs_actions":{"type":"boolean"},"not_a_gate":{"type":"string"},"decides":{"type":"boolean"},"opens":{"type":"boolean"},` +
+			`"workspace":{"type":"object"}}}}}`,
+		run: autoAnswerReplayGet,
+	}
+}
+
+func autoAnswerReplayGet(c *call, arguments map[string]any) (any, error) {
+	c.notFound = backtestNotFound
+	id, _ := arguments["backtest_id"].(string)
+	var replay json.RawMessage
+	if err := c.get("/api/v1/ai/backtests/"+url.PathEscape(id)+"/auto-answer", nil, &replay); err != nil {
+		return nil, err
+	}
+	return map[string]any{"replay": replay}, nil
+}

@@ -11,7 +11,7 @@ import { AutoSendDialog } from './ai-level-dialogs';
 const article = (n: number, gate: 'open' | 'closed' = 'open') => ({ id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, number: n, title: `Article ${n}`,
   sent_as_written: gate === 'open' ? 12 : 3, needed: 10, since: null, since_reason: null, from_gap: false, public: true, gate, missing: gate === 'open' ? [] : ['sent_as_written' as const] });
 type AutoSend = AutoAnswerReadiness['auto_send'];
-const noImport = { source: 'none' as const, has_import: false, needed: 300, replay: null, gate: 'open' as const, missing: [] };
+const noImport = { source: 'none' as const, has_import: false, needed: 300, replay: null, drafts_model: 'claude-sonnet-5-5', history_used_up: false, resolved_to_recheck: 0, gate: 'open' as const, missing: [] };
 function readiness(change: Partial<AutoAnswerReadiness> = {}, autoSend: Partial<AutoSend> = {}): AutoAnswerReadiness {
   return { sender_check: { on: true, reason: null }, auto_send: { level_anywhere: false, sent_today: 0, to_check: 0, locked_reason: null, ...autoSend }, measuring: true,
     articles_max: 200, workspace: noImport, articles: [article(1), article(2), article(3), article(4), article(5, 'closed')], ...change };
@@ -116,10 +116,30 @@ test('an agent sees the level and the replies to check, and changes nothing', ()
 
 test('imported history locks Auto until its check on past conversations, said before any article reason', () => {
   page({ settings: settings({ server, slots: [slot(), drafts('suggest')] }), autoSend: state(readiness({
-    workspace: { source: 'none', has_import: true, needed: 300, replay: null, gate: 'closed', missing: ['replay'] } }, { locked_reason: 'workspace_not_ready' })) });
+    workspace: { source: 'none', has_import: true, needed: 300, replay: null, drafts_model: 'claude-sonnet-5-5', history_used_up: false, resolved_to_recheck: 0, gate: 'closed', missing: ['replay'] } }, { locked_reason: 'workspace_not_ready' })) });
   openSheet('Reply drafts');
   expect(levels().getByRole('radio', { name: 'Auto' })).toBeDisabled();
-  expect(screen.getByRole('button', { name: 'Why Auto is locked' })).toHaveAccessibleDescription(/needs a check on past conversations first/);
+  expect(screen.getByRole('button', { name: 'Why Auto is locked' })).toHaveAccessibleDescription(/at least 300 of your past questions; Auto unlocks only if none is wrong/);
+});
+
+test('a check with wrong answers that used up the past conversations says how many more to resolve before checking again', () => {
+  page({ settings: settings({ server, slots: [slot(), drafts('suggest')] }), autoSend: state(readiness({
+    workspace: { source: 'replay', has_import: true, needed: 300, drafts_model: 'claude-sonnet-5-5', history_used_up: true, resolved_to_recheck: 249, gate: 'closed', missing: ['replay_wrong'],
+      replay: { run_id: '00000000-0000-4000-8000-000000000999', model: 'claude-sonnet-5-5', judge_model: 'claude-haiku-5-5', finished_at: '2026-11-28T10:00:00Z', drafted: 312, sendable: 240, handed: 71,
+        wrong: 1, needs_action: 4, needs_actions: false } } }, { locked_reason: 'workspace_not_ready' })) });
+  openSheet('Reply drafts');
+  expect(levels().getByRole('radio', { name: 'Auto' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Why Auto is locked' })).toHaveAccessibleDescription('The check found 1 wrong of 312 drafted. Check again when 249 more conversations are resolved.');
+});
+
+test('with past conversations used up, a check of too few with none wrong still locks Auto until more are resolved', () => {
+  page({ settings: settings({ server, slots: [slot(), drafts('suggest')] }), autoSend: state(readiness({
+    workspace: { source: 'replay', has_import: true, needed: 300, drafts_model: 'claude-sonnet-5-5', history_used_up: true, resolved_to_recheck: 50, gate: 'closed', missing: ['replay_too_few'],
+      replay: { run_id: '00000000-0000-4000-8000-000000000999', model: 'claude-sonnet-5-5', judge_model: 'claude-haiku-5-5', finished_at: '2026-11-28T10:00:00Z', drafted: 250, sendable: 200, handed: 50,
+        wrong: 0, needs_action: 0, needs_actions: false } } }, { locked_reason: 'workspace_not_ready' })) });
+  openSheet('Reply drafts');
+  expect(levels().getByRole('radio', { name: 'Auto' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Why Auto is locked' })).toHaveAccessibleDescription('Too few past conversations are left to check. Check again when 50 more conversations are resolved.');
 });
 
 test('the dialog shows the workspace check first: no imported history, or the passed check with its numbers', () => {
@@ -128,12 +148,12 @@ test('the dialog shows the workspace check first: no imported history, or the pa
   expect(screen.getByText('Each article earns it on its own.')).toBeVisible();
   expect(screen.getByText(/Wrong starts its articles over\./)).toBeVisible();
   unmount();
-  render(<AutoSendDialog timezone="UTC" autoSend={state(readiness({ workspace: { source: 'replay', has_import: true, needed: 300, gate: 'open', missing: [],
-    replay: { run_id: '00000000-0000-4000-8000-000000000999', model: 'claude-sonnet-5-5', finished_at: '2026-11-28T10:00:00Z', drafted: 312, sendable: 240, handed: 72, wrong: 0 } } }))}
+  render(<AutoSendDialog timezone="UTC" autoSend={state(readiness({ workspace: { source: 'replay', has_import: true, needed: 300, gate: 'open', missing: [], drafts_model: 'claude-sonnet-5-5', history_used_up: false, resolved_to_recheck: 0,
+    replay: { run_id: '00000000-0000-4000-8000-000000000999', model: 'claude-sonnet-5-5', judge_model: 'claude-haiku-5-5', finished_at: '2026-11-28T10:00:00Z', drafted: 312, sendable: 240, handed: 72, wrong: 0, needs_action: 4, needs_actions: false } } }))}
     onClose={vi.fn()} onConfirm={vi.fn()} />);
   expect(screen.getByText('Checked on 312 past questions: 0 wrong')).toBeVisible();
   expect(screen.getByText('On claude-sonnet-5-5, Nov 28')).toBeVisible();
-  expect(screen.getByText('312 drafted · 240 sendable as written · 72 handed to a person · 0 wrong')).toBeVisible();
+  expect(screen.getByText(/312 drafted/).closest('.gate-nums')).toHaveTextContent('312 drafted · 240 sendable as written · 72 handed to a person · 0 wrong');
 });
 
 test('a refusal because the workspace check no longer passes says so in the dialog', async () => {
@@ -148,4 +168,13 @@ test('a server without a public address locks Auto second, with how to fix it, a
   openSheet('Reply drafts');
   expect(levels().getByRole('radio', { name: 'Auto' })).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Why Auto is locked' })).toHaveAccessibleDescription(/This server has no public address set: ask whoever runs it\./);
+});
+
+test('Auto kept while drafts moved to a model the check did not run on says AI sends nothing now', () => {
+  page({ settings: settings({ server, slots: [slot(), drafts('auto')] }), autoSend: state(readiness({ workspace: { source: 'replay', has_import: true, needed: 300,
+    replay: { run_id: '00000000-0000-4000-8000-000000000999', model: 'claude-sonnet-5-0', judge_model: 'claude-haiku-5-5', finished_at: '2026-11-28T10:00:00Z', drafted: 312, sendable: 240, handed: 72, wrong: 0,
+      needs_action: 4, needs_actions: false }, drafts_model: 'claude-sonnet-5-5', history_used_up: false, resolved_to_recheck: 0, gate: 'closed', missing: ['replay_model'] } })) });
+  openSheet('Reply drafts');
+  expect(screen.getByText('Sends nothing now: drafts use a model not yet checked.')).toBeVisible();
+  expect(levels().getByRole('radio', { name: 'Auto' })).toBeChecked();
 });

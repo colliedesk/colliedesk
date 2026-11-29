@@ -52,7 +52,7 @@ func backtestInputFromQuery(request *http.Request) (ai.BacktestInput, bool) {
 		}
 		input.Drafts = append(input.Drafts, ai.BacktestModelInput{Source: parts[0], ProviderID: parts[1], Model: parts[2]})
 	}
-	input.SampleOf = query.Get("sample_of")
+	input.SampleOf, input.Purpose = query.Get("sample_of"), query.Get("purpose")
 	return input, true
 }
 
@@ -98,6 +98,9 @@ func (a *API) startAIBacktest(response http.ResponseWriter, request *http.Reques
 		fingerprint = append(fingerprint, "draft", draft.Source, draft.ProviderID, draft.Model)
 	}
 	fingerprint = append(fingerprint, "sample_of", input.SampleOf)
+	if input.Purpose != "" {
+		fingerprint = append(fingerprint, "purpose", input.Purpose)
+	}
 	if estimate != nil {
 		fingerprint = append(fingerprint, strconv.FormatInt(*estimate, 10))
 	}
@@ -146,7 +149,7 @@ func (a *API) deleteAIBacktest(response http.ResponseWriter, request *http.Reque
 
 func backtestRowFilter(request *http.Request) (ai.BacktestRowFilter, error) {
 	query := request.URL.Query()
-	filter := ai.BacktestRowFilter{Score: query.Get("score"), Cause: query.Get("cause"), TagID: query.Get("tag")}
+	filter := ai.BacktestRowFilter{Score: query.Get("score"), Cause: query.Get("cause"), TagID: query.Get("tag"), AutoAnswer: query.Get("auto_answer")}
 	var err error
 	if filter.Before, err = ai.BacktestPositionCursor(query.Get("before")); err != nil {
 		return filter, err

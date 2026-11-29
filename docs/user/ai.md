@@ -213,8 +213,9 @@ is missing or flagged, and every source it cites is a published knowledge base a
 in a language the help center shows. An article only your team can read, or one left out of AI, is still
 listed under **Would send by itself** with its count, as *Team-only: AI never sends from it*. Then two gates must be open. **The workspace:** with an imported history (at least
 300 imported conversations a person answered), a check of AI on your past conversations
-(a backtest) must have drafted at least 300 of them with none wrong, on the model drafts
-use now; without one, the workspace needs nothing more. **Each article it cites:** at least 10 AI drafts
+([Auto-answer on replay](ai-backtest.md#auto-answer-on-replay)) must have drafted at least 300 of them with none wrong, on the model drafts
+use now. When fewer than 300 past conversations are left to check, it stays closed until enough new ones are resolved to
+check again, even after a check with none wrong. Without imported history, the workspace needs nothing more. **Each article it cites:** at least 10 AI drafts
 that cited it were sent nearly unchanged by a person since its count last started. A count starts again
 when a customer says a reply AI sent from it did not help, when a person checks such a reply Wrong, and
 when an edit to the article, or a new translation of it, is published. These numbers are fixed in the code, not a setting; they are

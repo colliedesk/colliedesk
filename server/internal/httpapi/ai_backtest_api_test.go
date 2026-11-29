@@ -191,6 +191,9 @@ func (d backtestDesk) estimate(t *testing.T, token string, body map[string]any) 
 	if knowledge, ok := body["knowledge"].(string); ok {
 		query.Set("knowledge", knowledge)
 	}
+	if purpose, ok := body["purpose"].(string); ok {
+		query.Set("purpose", purpose)
+	}
 	if judge, ok := body["judge"].(map[string]any); ok {
 		for key, value := range judge {
 			query.Set("judge_"+key, fmt.Sprint(value))

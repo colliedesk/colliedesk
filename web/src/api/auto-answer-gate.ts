@@ -6,14 +6,19 @@ import type { Generated } from './schemas';
 // (auto-answer.ts). The workspace's gate is a check of AI on past conversations when it has imported history; an
 // article's is 10 drafts from it sent as written since its count last started.
 
-const replayProofSchema = z.object({
-  run_id: z.string().uuid(), model: z.string(), finished_at: z.string().datetime(),
+export const replayProofSchema = z.object({
+  run_id: z.string().uuid(), model: z.string(), judge_model: z.string(), finished_at: z.string().datetime().nullable(),
   drafted: z.number().int(), sendable: z.number().int(), handed: z.number().int(), wrong: z.number().int(),
+  needs_action: z.number().int(), needs_actions: z.boolean(),
 }) satisfies z.ZodType<Generated<'AutoAnswerReplayProof'>>;
 
 export const autoAnswerWorkspaceGateSchema = z.object({
   source: z.enum(['replay', 'none']), has_import: z.boolean(), needed: z.number().int(), replay: replayProofSchema.nullable(),
-  gate: z.enum(['open', 'closed']), missing: z.array(z.enum(['replay'])),
+  drafts_model: z.string().nullable(), history_used_up: z.boolean(),
+  // resolved_to_recheck: how many more conversations must be resolved before a check can run again, after a check with
+  // wrong answers used up the past conversations (0 otherwise).
+  resolved_to_recheck: z.number().int(),
+  gate: z.enum(['open', 'closed']), missing: z.array(z.enum(['replay', 'replay_model', 'replay_wrong', 'replay_too_few'])),
 }) satisfies z.ZodType<Generated<'AutoAnswerWorkspaceGate'>>;
 
 export const autoAnswerArticleGateSchema = z.object({

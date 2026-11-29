@@ -386,15 +386,48 @@ Shadow auto-answer (#281) measures, without sending, which automatic drafts AI c
    sent edited, discarded by a person, or any other reply between `ready_at` and the decision is wrong; a
    resolve, a newer draft or expiry is no label. The gate does not read them.
 3. **The gate** (owner decision 29/11/2026, `store.AutoAnswerGatesOf`). The workspace: one with at least 300
-   imported conversations a person answered (`has_import`) must pass a replay of that history (300 drafted,
-   none wrong, #281 PR5); one without needs nothing more. An article: 10 drafts AI wrote citing it that a
-   person sent as written (`autoanswer.ArticleGateSQL`), since its last reset (a published edit, or a translation's first
-   published version: text nobody proved yet; a version of kind `draft` is unpublished and resets nothing). A draft sent edited or discarded neither counts nor
-   resets. No window: an open article stays open until it resets. 300 and 10 are the first values (owner):
-   a change says which daily numbers made it. Constants, never a setting.
+   imported conversations a person answered (`has_import`) must pass a check of that history (below); one
+   without needs nothing more. An article: 10 drafts AI wrote citing it that a person sent as written
+   (`autoanswer.ArticleGateSQL`), since its last reset (a published edit, or a translation's first published
+   version: text nobody proved yet; a version of kind `draft` is unpublished and resets nothing). A draft
+   sent edited or discarded neither counts nor resets. No window: an open article stays open until it
+   resets. 300 and 10 are the first values (owner): a change says which daily numbers made it. Constants,
+   never a setting.
 4. **Hidden until decided.** The API returns the four columns only once the draft has an `outcome`
    (`draftColumns`), and Results and readiness count only decided drafts, so the mark never sways the
    person deciding. A share link leaves the shadow numbers out (`results.withoutShadow`).
+
+## The workspace's check
+
+A workspace with history proves itself on it before AI sends (#281, owner decision 29/11/2026;
+`store/auto-answer-replay.go`).
+
+1. **Only "Run the replay" proves it.** A backtest (#99) started with `purpose=auto_answer_gate` is a check:
+   400 conversations as of each reply (`as_of_reply`), with the model drafts use, graded by the drafts'
+   own judge (no `judge` of a person's choosing: a lenient one would prove nothing), no `sample_of`. A
+   backtest people start (New backtest, Run again, a comparison, the one after an import) has purpose
+   `backtest` and never opens or closes the gate, so pressing New backtest never changes what AI sends.
+2. **Four numbers, one SQL.** `autoanswer.ReplayRowSQL` classes each graded row that needed a reply:
+   handed (fails `Excluded`'s rules on the row's facts: missing information, a warning, no article, a
+   source no customer may read today, `ReplayPublicSQL`), sendable (`close`) or wrong (`partly`, `off`).
+   The proof, the `auto_answer` filter of the rows routes (list, total, prev/next) and the skip set all
+   read it; `TestReplayCoverageAndPrecisionUseTheSameCandidateRulesAsLive` pins it to `Excluded`.
+3. **The newest finished check on the drafts model decides** (`draftModelMatchSQL`: source, provider,
+   model). It passes with 300 drafted and none wrong. None on this model but one on another: closed,
+   `replay_model` (#281 Q23); the level an admin chose stays, and AI sends again once a check on the new
+   model passes. A later live wrong ("It didn't", a Wrong check) resets only its articles.
+4. **A new check replays other conversations** (Q22): a check leaves out every conversation an earlier
+   check that did not pass (a wrong, or under 300 drafted) replayed; the estimate says how many
+   (`skipped_checked`). The failed runs are read first (`ReplayGateFailedIDsSQL`) and passed as an array:
+   inlined, the planner re-ran their four numbers for every conversation (a minute on 2,500).
+5. **History used up.** When fewer than 300 conversations are left to check, the gate stays closed
+   (`history_used_up`): auto-answer is switched on only after a check of at least 300 drafted with none
+   wrong (owner), so neither a wrong answer nor a check that drafted too few lets the articles take over.
+   Readiness shows the newest check that answered one wrong (any model; a later one that drafted too few
+   proves nothing), else the last check, so its answers stay one link away (`rows?auto_answer=wrong`),
+   and `resolved_to_recheck` (300 − left) says how many more resolved conversations a new check needs.
+   Only a workspace without that history (fewer than 300 imported, Q-B8) earns the gate from its articles.
+   The count stops at 300 (`historyLeftSQL`) and runs only while the gate is closed.
 
 ## Sends by itself
 
