@@ -22,7 +22,9 @@ const backtestRunColumns = `r.id::text,r.state,r.error_code,r.trigger,r.knowledg
 	r.cancelled_by_agent_id::text,COALESCE(NULLIF(x.display_name,''),x.email,''),r.created_at,r.started_at,r.finished_at,
 	n.drafted,n.scored,n.failed,n.pending,n.rows,n.close,n.partly,n.off,n.draft_ms,n.provider_cost,
 	(SELECT sum(u.cost_micro_usd) FROM ai_usage u JOIN ai_tasks t ON t.workspace_id=u.workspace_id AND t.id=u.task_id
-		WHERE u.workspace_id=r.workspace_id AND t.backtest_run_id=r.id)
+		WHERE u.workspace_id=r.workspace_id AND t.backtest_run_id=r.id),
+	r.sort_size,(SELECT count(*) FROM ai_backtest_sorted s WHERE s.workspace_id=r.workspace_id AND s.run_id=r.id AND s.state='sorted'),
+	(SELECT count(*) FROM ai_backtest_sorted s WHERE s.workspace_id=r.workspace_id AND s.run_id=r.id AND s.state='queued')
 	FROM ai_backtest_runs r LEFT JOIN agents a ON a.workspace_id=r.workspace_id AND a.id=r.requested_by_agent_id
 		LEFT JOIN agents x ON x.workspace_id=r.workspace_id AND x.id=r.cancelled_by_agent_id
 		CROSS JOIN LATERAL (SELECT count(*) FILTER (WHERE b.state IN ('drafted','scored')) AS drafted, count(*) FILTER (WHERE b.state='scored') AS scored,
@@ -43,7 +45,7 @@ func scanBacktestRun(row pgx.Row) (BacktestRun, error) {
 		&run.Judge.Source, &judgeProvider, &run.Judge.ProviderLabel, &run.Judge.Model, &run.GraderVersion, &run.EstimateMicroUSD, &cost, &agent, &agentName,
 		&stopper, &stopperName, &run.CreatedAt, &run.StartedAt, &run.FinishedAt,
 		&run.Counts.Drafted, &run.Counts.Scored, &run.Counts.Failed, &run.Counts.Pending, &rows, &run.Totals.Close, &run.Totals.Partly, &run.Totals.Off,
-		&draftMS, &run.ProviderCost, &running)
+		&draftMS, &run.ProviderCost, &running, &run.sortSize, &run.Counts.Sorted, &run.Counts.SortPending)
 	if err != nil {
 		return run, err
 	}
@@ -60,6 +62,9 @@ func scanBacktestRun(row pgx.Row) (BacktestRun, error) {
 	}
 	// A row goes with its conversation: what the sample lost to an import undone.
 	run.Counts.Removed = max(run.Counts.Sampled-rows, 0)
+	if run.sortSize != nil {
+		run.Counts.SortSize = *run.sortSize
+	}
 	if agent != nil {
 		run.RequestedBy = &BacktestPerson{ID: *agent, Name: agentName}
 	}
@@ -74,7 +79,7 @@ func scanBacktestRun(row pgx.Row) (BacktestRun, error) {
 		seconds := math.Round(*draftMS/100) / 10
 		run.SecondsPerDraft = &seconds
 	}
-	run.ByTag, run.ByCause = []BacktestTag{}, []BacktestCause{}
+	run.ByTag, run.ByType, run.ByCause = []BacktestTag{}, []BacktestTypeTally{}, []BacktestCause{}
 	return run, nil
 }
 
@@ -112,6 +117,12 @@ func (s *Service) BacktestRunByID(ctx context.Context, workspaceID, id string) (
 			return err
 		}
 		if run.ByTag, err = backtestByTag(ctx, tx, workspaceID, id); err != nil {
+			return err
+		}
+		if run.ByType, err = backtestByType(ctx, tx, workspaceID, id); err != nil {
+			return err
+		}
+		if err := backtestSorting(ctx, tx, workspaceID, &run); err != nil {
 			return err
 		}
 		rows, err := tx.Query(ctx, `SELECT cause, count(*) FROM ai_backtest_rows WHERE workspace_id=$1 AND run_id=$2 AND state='scored' AND cause IS NOT NULL
@@ -153,6 +164,29 @@ func backtestByTag(ctx context.Context, tx pgx.Tx, workspaceID, runID string) ([
 		tags = []BacktestTag{}
 	}
 	return tags, err
+}
+
+// backtestByType is a run's scores per ticket type the team set on its conversations (the type the
+// sorting compares with; a nil type is those without one), the most replayed first. A workspace with few
+// tags still gets groups.
+func backtestByType(ctx context.Context, tx pgx.Tx, workspaceID, runID string) ([]BacktestTypeTally, error) {
+	rows, err := tx.Query(ctx, `SELECT NULLIF(btrim(cv.origin->>'type'),''), count(*), count(*) FILTER (WHERE b.score='close'),
+			count(*) FILTER (WHERE b.score='partly'), count(*) FILTER (WHERE b.score='off')
+		FROM ai_backtest_rows b JOIN conversations cv ON cv.workspace_id=b.workspace_id AND cv.id=b.conversation_id
+		WHERE b.workspace_id=$1 AND b.run_id=$2 AND b.state='scored'
+		GROUP BY 1 ORDER BY count(*) DESC, 1 IS NULL, 1`, workspaceID, runID)
+	if err != nil {
+		return nil, err
+	}
+	types, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (BacktestTypeTally, error) {
+		var tally BacktestTypeTally
+		err := row.Scan(&tally.Type, &tally.Replayed, &tally.Close, &tally.Partly, &tally.Off)
+		return tally, err
+	})
+	if types == nil {
+		types = []BacktestTypeTally{}
+	}
+	return types, err
 }
 
 // BacktestRowFilter narrows a run's rows: a score, a cause, a tag (BacktestTagNone: the rows without a tag).

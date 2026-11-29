@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"encoding/json"
 	"os"
 	"regexp"
 	"strings"
@@ -50,37 +51,39 @@ func TestTheEmailSaysTheSameCountsAsTheReport(t *testing.T) {
 			t.Fatalf("the report names %s otherwise than the email's %q", cause, words)
 		}
 	}
-	// The report's templates, as the email fills them.
-	for _, template := range []string{"'Nothing was scored, so there are no scores yet.'", "`1 scored${could}. The numbers below count that one.`",
-		"`${scored} scored${could}. The numbers below count those ${scored}.`", "`Cancelled${by} before it started.`", "'Nothing was replayed or scored.'",
-		"`Stopped${by} at ${at}.`", "`Stopped at ${at}: ${stopReason(run.error_code ?? 'failed')}.`", "` by ${run.stopped_by.name}`",
-		"`, ${failed} could not be`", "counts.drafted + counts.failed"} {
-		if !strings.Contains(web, template) {
-			t.Fatalf("the report's words lack %s: the email and the report drifted apart", template)
+	// Every way a run ends early, from the table the web app's test reads too.
+	table, err := os.ReadFile("testdata/backtest-stop-sentences.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sentences struct {
+		Cases []struct {
+			Name, State, Head, Tail string
+			Started                 bool
+			StoppedBy               *string `json:"stopped_by"`
+			ErrorCode               *string `json:"error_code"`
+			Counts                  BacktestCounts
 		}
 	}
+	if err := json.Unmarshal(table, &sentences); err != nil || len(sentences.Cases) < 10 {
+		t.Fatalf("the table of stop sentences: %v", err)
+	}
 	started := time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
-	code := func(c string) *string { return &c }
-	for _, c := range []struct {
-		name       string
-		run        BacktestRun
-		head, tail string
-	}{
-		{"stopped by a person, some failed", BacktestRun{State: TaskCancelled, StartedAt: &started, StoppedBy: &BacktestPerson{Name: "Ada"},
-			Counts: BacktestCounts{Sampled: 200, Drafted: 40, Scored: 38, Failed: 2}}, "Stopped by Ada at 42 of 200.", "38 scored, 2 could not be. The numbers below count those 38."},
-		{"one scored", BacktestRun{State: TaskCancelled, StartedAt: &started, Counts: BacktestCounts{Sampled: 10, Drafted: 1, Scored: 1}},
-			"Stopped at 1 of 10.", "1 scored. The numbers below count that one."},
-		{"none scored", BacktestRun{State: TaskCancelled, StartedAt: &started, Counts: BacktestCounts{Sampled: 10, Drafted: 1}},
-			"Stopped at 1 of 10.", "Nothing was scored, so there are no scores yet."},
-		{"cancelled before it started", BacktestRun{State: TaskCancelled, StoppedBy: &BacktestPerson{Name: "Ada"}, Counts: BacktestCounts{Sampled: 10}},
-			"Cancelled by Ada before it started.", "Nothing was replayed or scored."},
-		{"failed", BacktestRun{State: TaskFailed, StartedAt: &started, ErrorCode: code(CodeAllowanceReached), Counts: BacktestCounts{Sampled: 200, Drafted: 21, Scored: 20, Failed: 1}},
-			"Stopped at 22 of 200: this month’s AI allowance is used up.", "20 scored, 1 could not be. The numbers below count those 20."},
-	} {
-		stop, ok := BacktestStopSentence(c.run)
-		if !ok || stop.Head != c.head || stop.Tail != c.tail {
-			t.Fatalf("%s: %+v, want %q %q", c.name, stop, c.head, c.tail)
+	for _, c := range sentences.Cases {
+		run := BacktestRun{State: c.State, ErrorCode: c.ErrorCode, Counts: c.Counts}
+		if c.Started {
+			run.StartedAt = &started
 		}
+		if c.StoppedBy != nil {
+			run.StoppedBy = &BacktestPerson{Name: *c.StoppedBy}
+		}
+		stop, ok := BacktestStopSentence(run)
+		if !ok || stop.Head != c.Head || stop.Tail != c.Tail {
+			t.Fatalf("%s: %+v, want %q %q", c.Name, stop, c.Head, c.Tail)
+		}
+	}
+	if !strings.Contains(web, "backtest-stop-sentences.json") && !strings.Contains(webTest(t), "backtest-stop-sentences.json") {
+		t.Fatal("the web app's stop sentences are not checked against the same table")
 	}
 	if _, ok := BacktestStopSentence(BacktestRun{State: BacktestFinished}); ok {
 		t.Fatal("a finished run has a stop notice")
@@ -131,4 +134,14 @@ func TestTheEmailSaysTheSameCountsAsTheReport(t *testing.T) {
 		strings.Contains(body, "0 of 0") || strings.Contains(body, "0%") {
 		t.Fatalf("%s\n%s", subject, body)
 	}
+}
+
+// webTest is the web app's test of the words that count a run.
+func webTest(t *testing.T) string {
+	t.Helper()
+	source, err := os.ReadFile("../../../web/src/features/backtest/backtest-messages.test.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(source)
 }

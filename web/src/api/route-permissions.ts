@@ -7,6 +7,7 @@ export const routePermissions: ReadonlyArray<readonly [string, string]> = [
   ['/api/v1/ai/backtests/{id}', 'results:read'],
   ['/api/v1/ai/backtests/{id}/rows', 'conversations:read'],
   ['/api/v1/ai/backtests/{id}/rows/{conversationId}', 'messages:read'],
+  ['/api/v1/ai/backtests/{id}/sorted', 'conversations:read'],
   ['/api/v1/ai/backtests/estimate', 'ai_settings:update'],
   ['/api/v1/ai/chat/sessions', 'messages:read'],
   ['/api/v1/ai/chat/sessions/{id}', 'messages:read'],

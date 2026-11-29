@@ -2,9 +2,11 @@ import { expect, test } from 'vitest';
 import type { BacktestCounts } from '../../api/backtests';
 import { backtestEntryMessages as e, replayed, stopSentence, usd } from './backtest-entry-messages';
 import type { StoppedRun } from './backtest-entry-messages';
+// The table the Go email's test reads too (TestTheEmailSaysTheSameCountsAsTheReport): one set of sentences for both.
+import table from '../../../../server/internal/ai/testdata/backtest-stop-sentences.json';
 
 // The stop sentence (spec §6): one source of counts, the same words in the report, the entries and the email.
-const counts = (over: Partial<BacktestCounts> = {}): BacktestCounts => ({ sampled: 10, drafted: 0, scored: 0, failed: 0, pending: 10, removed: 0, sorted: 0, sort_size: 0, ...over });
+const counts = (over: Partial<BacktestCounts> = {}): BacktestCounts => ({ sampled: 10, drafted: 0, scored: 0, failed: 0, pending: 10, removed: 0, sorted: 0, sort_size: 0, sort_pending: 0, ...over });
 const run = (over: Partial<StoppedRun> = {}): StoppedRun => ({ state: 'cancelled', error_code: 'cancelled', started_at: '2026-11-29T08:00:00Z',
   counts: counts(), stopped_by: { name: 'Mai' }, ...over });
 
@@ -30,7 +32,7 @@ test('a stop with no person names nobody', () => {
 });
 
 test('cancelled before it started counts nothing', () => {
-  expect(stopSentence(run({ started_at: null }))).toEqual({ head: 'Cancelled by Mai before it started.', tail: 'Nothing was replayed or scored.' });
+  expect(stopSentence(run({ started_at: null }))).toEqual({ head: 'Cancelled by Mai before it started.', tail: 'Nothing was sorted, replayed or scored.' });
 });
 
 test('a failure says its reason in the head and counts the same way', () => {
@@ -52,6 +54,31 @@ test('the short forms count from the same numbers', () => {
   expect(e.partClose(44, 88, 200)).toBe('AI backtest: 44% close on 88 of 200 scored');
   expect(e.draftsOffHelp(1, null)).toBe('Replays 1 resolved conversation.');
   expect(e.confirmLine(1, '$0.02')).toBe('1 conversation · about $0.02 on your key');
+});
+
+test('stopped while sorting counts what was sorted, never "0 of 0"', () => {
+  const sorting = (sorted: number) => counts({ sort_size: 150, sorted, sort_pending: 150 - sorted });
+  expect(stopSentence(run({ counts: sorting(12) }))).toEqual({
+    head: 'Stopped by Mai while sorting, at 12 of 150 sorted.', tail: 'Nothing was replayed. The sorting numbers count those 12.',
+  });
+  expect(stopSentence(run({ counts: sorting(1) }))?.tail).toBe('Nothing was replayed. The sorting numbers count that one.');
+  expect(stopSentence(run({ counts: sorting(0) }))?.tail).toBe('Nothing was sorted or replayed.');
+  // Sorting done, stopped before a replay: the replay's sentence.
+  expect(stopSentence(run({ counts: counts({ sort_size: 150, sorted: 150 }) }))?.head).toBe('Stopped by Mai at 0 of 10.');
+  expect(stopSentence(run({ state: 'failed', error_code: 'ai_allowance_reached', stopped_by: null, counts: sorting(40) }))?.head)
+    .toBe('Stopped while sorting, at 40 of 150 sorted: this month’s AI allowance is used up.');
+});
+
+test('a sort-only run (too few replies) stopped counts its sorted conversations', () => {
+  const only = counts({ sampled: 0, pending: 0, sort_size: 31, sorted: 9 });
+  expect(stopSentence(run({ counts: only }))).toEqual({ head: 'Stopped by Mai at 9 of 31 sorted.', tail: 'The numbers below count those 9.' });
+  expect(stopSentence(run({ counts: { ...only, sorted: 1 } }))?.tail).toBe('The numbers below count that one.');
+  expect(stopSentence(run({ counts: { ...only, sorted: 0 } }))?.tail).toBe('Nothing was sorted.');
+});
+
+test.each(table.cases)('the shared table (backtest-stop-sentences.json): $name', (entry) => {
+  expect(stopSentence({ state: entry.state, error_code: entry.error_code, started_at: entry.started ? '2026-11-28T09:00:00Z' : null, counts: entry.counts,
+    stopped_by: entry.stopped_by ? { name: entry.stopped_by } : null })).toEqual({ head: entry.head, tail: entry.tail });
 });
 
 test('a cost above 0 never reads as $0.000', () => {

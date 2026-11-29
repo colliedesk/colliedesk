@@ -5902,6 +5902,30 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/ai/backtests/{id}/sorted:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    get:
+      operationId: listAIBacktestSorted
+      x-permission: conversations:read
+      description: >
+        A page of a backtest's sorted conversations (the latest of the inbox, newest first), with their number,
+        subject, what the model sorted them as and why. automated (true or false), need and match (matched,
+        missed: the team's type and another guess, unlabelled: no type set) narrow them; before is the page's
+        next_before.
+      parameters:
+        - {name: automated, in: query, required: false, schema: {type: string, enum: ['true', 'false']}}
+        - {name: need, in: query, required: false, schema: {type: string, enum: [code_change, lookup, knowledge, operation]}}
+        - {name: match, in: query, required: false, schema: {type: string, enum: [matched, missed, unlabelled]}}
+        - {name: before, in: query, required: false, schema: {type: integer, minimum: 0}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+      responses:
+        '200':
+          description: A page of sorted conversations
+          content: {application/json: {schema: {$ref: '#/components/schemas/AIBacktestSortedPage'}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
   /api/v1/conversations/{id}/ai-drafts:
     parameters: [{$ref: '#/components/parameters/ID'}]
     post:
@@ -12408,7 +12432,7 @@ components:
             micro_usd: {type: [integer, 'null'], description: 'Null when not priced (a workspace''s own provider).'}
     AIBacktestEstimate:
       type: object
-      required: [knowledge, requested_size, sample_size, available, resolved, capped_to, enough_replies, min_replies, allowance_short, calls, estimate_micro_usd, recipients, allowance, minutes, draft, judge]
+      required: [knowledge, requested_size, sample_size, available, resolved, capped_to, enough_replies, min_replies, sorting, allowance_short, calls, estimate_micro_usd, recipients, allowance, minutes, draft, judge]
       properties:
         knowledge: {type: string, enum: [as_of_reply, current]}
         requested_size: {type: integer}
@@ -12416,10 +12440,22 @@ components:
         available: {type: integer, description: 'Resolved or closed conversations with an agent reply to a customer message: those a run can replay.'}
         resolved: {type: integer, description: Resolved or closed conversations.}
         capped_to: {type: [integer, 'null'], description: 'Set when the allowance left pays for fewer replays than asked.'}
-        enough_replies: {type: boolean, description: 'false below min_replies: a run replays none and ends not_enough_replies.'}
+        enough_replies: {type: boolean, description: 'false below min_replies: a run replays none, sorts the inbox and ends not_enough_replies.'}
         min_replies: {type: integer}
+        sorting:
+          description: 'The sorting pass: the latest sort_size conversations of the inbox (not spam, with a customer message), one call each on the draft model.'
+          oneOf:
+            - {type: 'null'}
+            - type: object
+              required: [sort_size, considered, capped_to, calls, micro_usd]
+              properties:
+                sort_size: {type: integer}
+                considered: {type: integer, description: The conversations it could sort.}
+                capped_to: {type: [integer, 'null'], description: 'Set when the allowance left pays for fewer sorts.'}
+                calls: {type: integer}
+                micro_usd: {type: [integer, 'null']}
         allowance_short:
-          description: 'Set when the allowance left cannot pay for the replays a score needs (20, or a smaller sample): a start is refused (402 ai_allowance_reached).'
+          description: 'Set when the allowance left cannot pay for the replays a score needs (20, or a smaller sample), even with no sorting; or, with too few replies to replay, for one sort: a start is refused (402 ai_allowance_reached).'
           oneOf:
             - {type: 'null'}
             - type: object
@@ -12428,7 +12464,7 @@ components:
                 needed_micro_usd: {type: integer}
                 left_micro_usd: {type: integer}
                 replays: {type: integer}
-        calls: {type: integer, description: 'A draft and a grade per conversation replayed.'}
+        calls: {type: integer, description: 'A draft and a grade per conversation replayed, and a call per conversation sorted.'}
         estimate_micro_usd: {type: [integer, 'null'], description: 'What it would cost on the server''s provider, in millionths of a US dollar; null when every call goes to a workspace''s own provider, which bills it.'}
         recipients:
           type: array
@@ -12476,7 +12512,7 @@ components:
       description: >
         Where the run's conversations are, the one source every sentence about it counts from (the report,
         the Results card, the email). A conversation replayed is drafted + failed: a draft was tried.
-      required: [sampled, drafted, scored, failed, pending, removed, sorted, sort_size]
+      required: [sampled, drafted, scored, failed, pending, removed, sorted, sort_size, sort_pending]
       properties:
         sampled: {type: integer, description: The conversations chosen to replay.}
         drafted: {type: integer, description: 'Rows with a draft written that did not fail (scored, or waiting for their grade).'}
@@ -12484,8 +12520,9 @@ components:
         failed: {type: integer, description: 'Rows whose draft or grade failed (a refused or unreadable answer); each has its error_code.'}
         pending: {type: integer, description: Rows not replayed yet; they stay when a run stops.}
         removed: {type: integer, description: Rows an import undone took since.}
-        sorted: {type: integer, description: Conversations the sorting pass sorted (0 for a run without one).}
+        sorted: {type: integer, description: 'Conversations the sorting pass sorted, those whose sort failed left out (0 for a run without one).'}
         sort_size: {type: integer, description: Conversations the sorting pass was to sort (0 for a run without one).}
+        sort_pending: {type: integer, description: 'Conversations not sorted yet: a run stopped while some were left stopped while it sorted, before any replay.'}
     AIBacktestPerson:
       type: object
       required: [id, name]
@@ -12494,7 +12531,7 @@ components:
         name: {type: string}
     AIBacktest:
       type: object
-      required: [id, state, error_code, trigger, knowledge, requested_size, counts, replies, kb_left_out, draft, judge, grader_version, estimate_micro_usd, cost_micro_usd, provider_cost, seconds_per_draft, requested_by, stopped_by, created_at, started_at, finished_at, totals, by_tag, by_cause]
+      required: [id, state, error_code, trigger, knowledge, requested_size, counts, replies, kb_left_out, draft, judge, grader_version, estimate_micro_usd, cost_micro_usd, provider_cost, seconds_per_draft, requested_by, stopped_by, created_at, started_at, finished_at, totals, by_tag, by_type, by_cause, sorting]
       properties:
         id: {type: string, format: uuid}
         state: {type: string, enum: [queued, running, finished, failed, cancelled, not_enough_replies]}
@@ -12536,6 +12573,22 @@ components:
           type: array
           description: Only in the report of one run; empty in the list.
           items: {$ref: '#/components/schemas/AIBacktestTagTally'}
+        by_type:
+          type: array
+          description: 'Only in the report of one run; empty in the list. The scores per ticket type the team set (`type` null: conversations without one), the source of the sorting''s types.'
+          items:
+            allOf:
+              - {$ref: '#/components/schemas/AIBacktestTally'}
+              - type: object
+                required: [type, replayed]
+                properties:
+                  type: {type: [string, 'null']}
+                  replayed: {type: integer}
+        sorting:
+          description: 'What came in: the run''s sorting pass. Only in the report of one run; null in the list and for a run without one.'
+          oneOf:
+            - {type: 'null'}
+            - {$ref: '#/components/schemas/AIBacktestSorting'}
         by_cause:
           type: array
           description: Only in the report of one run; empty in the list. The scored rows that were not close, per cause.
@@ -12545,6 +12598,76 @@ components:
             properties:
               cause: {type: string, enum: [needed_image, needed_lookup, needed_fix_status, missing_knowledge, other]}
               count: {type: integer}
+    AIBacktestSorting:
+      type: object
+      required: [state, sort_size, sorted, failed, automated, marked_spam, removed, cost_micro_usd, needs, types, from_run]
+      properties:
+        state: {type: string, enum: [queued, running, done, failed], description: 'done: every conversation sorted or failed; failed: the run stopped while it sorted (its error_code says why).'}
+        sort_size: {type: integer}
+        sorted: {type: integer}
+        failed: {type: integer, description: Conversations whose sort failed; each sorted row has its error_code.}
+        automated: {type: integer, description: 'Automated mail: no person needed to answer these (the model''s judgement).'}
+        marked_spam: {type: integer, description: 'Conversations the team marked spam in the same span, left out of the sorting.'}
+        removed: {type: integer, description: Sorted conversations an import undone took since.}
+        cost_micro_usd: {type: [integer, 'null'], description: 'What the sorting cost on the server''s provider, apart from the replays; null on a workspace''s own key.'}
+        needs:
+          type: object
+          description: What the sorted conversations that were not automated mail needed.
+          required: [code_change, lookup, knowledge, operation]
+          properties:
+            code_change: {type: integer}
+            lookup: {type: integer}
+            knowledge: {type: integer}
+            operation: {type: integer}
+        types:
+          description: 'The model''s ticket types against the team''s (not automated mail, with a type set); null when the workspace has no ticket types.'
+          oneOf:
+            - {type: 'null'}
+            - type: object
+              required: [labelled, matched, by_type]
+              properties:
+                labelled: {type: integer}
+                matched: {type: integer}
+                by_type:
+                  type: array
+                  items:
+                    type: object
+                    required: [type, labelled, matched]
+                    properties:
+                      type: {type: string}
+                      labelled: {type: integer}
+                      matched: {type: integer}
+        from_run:
+          description: The earlier run whose sorting this run shows; null when it sorted itself.
+          oneOf:
+            - {type: 'null'}
+            - type: object
+              required: [id, created_at]
+              properties:
+                id: {type: string, format: uuid}
+                created_at: {type: string, format: date-time}
+    AIBacktestSortedItem:
+      type: object
+      required: [conversation_id, number, subject, state, automated, need, type_expected, type_guess, reason, error_code, text_cleared]
+      properties:
+        conversation_id: {type: string, format: uuid}
+        number: {type: [integer, 'null']}
+        subject: {type: string}
+        state: {type: string, enum: [queued, sorted, failed]}
+        automated: {type: [boolean, 'null'], description: Null before it is sorted.}
+        need: {type: [string, 'null'], enum: [code_change, lookup, knowledge, operation, null], description: Null for automated mail and before it is sorted.}
+        type_expected: {type: [string, 'null'], description: The type the team set.}
+        type_guess: {type: [string, 'null'], description: 'The type the model picked; null when none fitted.'}
+        reason: {type: [string, 'null'], description: 'The model''s reason; erased 90 days after the run ended (text_cleared).'}
+        error_code: {type: [string, 'null']}
+        text_cleared: {type: boolean}
+    AIBacktestSortedPage:
+      type: object
+      required: [items, total, next_before]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/AIBacktestSortedItem'}}
+        total: {type: integer}
+        next_before: {type: [integer, 'null']}
     AIBacktestRow:
       type: object
       required: [conversation_id, number, subject, tags, state, score, cause, similarity, replay_at, error_code]

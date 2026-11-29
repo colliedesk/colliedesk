@@ -167,36 +167,59 @@ type MessageMove struct {
 // sources. A row's draft text is null 90 days after the run ended; the agent's reply is the message
 // reply_message_id names, in conversations.ndjson.
 type AIBacktest struct {
-	ID                 string          `json:"id"`
-	State              string          `json:"state"`
-	ErrorCode          *string         `json:"error_code"`
-	Trigger            string          `json:"trigger"`
-	Knowledge          string          `json:"knowledge"`
-	RequestedSize      int             `json:"requested_size"`
-	SampleSize         int             `json:"sample_size"`
-	Considered         int             `json:"considered"`
-	Eligible           int             `json:"eligible"`
-	KBEditedAfter      int             `json:"kb_edited_after"`
-	DraftSource        string          `json:"draft_source"`
-	DraftProviderID    *string         `json:"draft_provider_id"`
-	DraftProviderLabel string          `json:"draft_provider_label"`
-	DraftModel         string          `json:"draft_model"`
-	DraftEffort        string          `json:"draft_effort"`
-	JudgeSource        string          `json:"judge_source"`
-	JudgeProviderID    *string         `json:"judge_provider_id"`
-	JudgeProviderLabel string          `json:"judge_provider_label"`
-	JudgeModel         string          `json:"judge_model"`
-	GraderVersion      string          `json:"grader_version"`
-	EstimateMicroUSD   *int64          `json:"estimate_micro_usd"`
-	CostMicroUSD       *int64          `json:"cost_micro_usd"`
-	RequestedByAgentID *string         `json:"requested_by_agent_id"`
-	RequestedByTokenID *string         `json:"requested_by_token_id"`
-	CancelledByAgentID *string         `json:"cancelled_by_agent_id"`
-	CreatedAt          time.Time       `json:"created_at"`
-	StartedAt          *time.Time      `json:"started_at"`
-	FinishedAt         *time.Time      `json:"finished_at"`
-	EmailSentAt        *time.Time      `json:"email_sent_at"`
-	Rows               []AIBacktestRow `json:"rows"`
+	ID                 string     `json:"id"`
+	State              string     `json:"state"`
+	ErrorCode          *string    `json:"error_code"`
+	Trigger            string     `json:"trigger"`
+	Knowledge          string     `json:"knowledge"`
+	RequestedSize      int        `json:"requested_size"`
+	SampleSize         int        `json:"sample_size"`
+	Considered         int        `json:"considered"`
+	Eligible           int        `json:"eligible"`
+	KBEditedAfter      int        `json:"kb_edited_after"`
+	DraftSource        string     `json:"draft_source"`
+	DraftProviderID    *string    `json:"draft_provider_id"`
+	DraftProviderLabel string     `json:"draft_provider_label"`
+	DraftModel         string     `json:"draft_model"`
+	DraftEffort        string     `json:"draft_effort"`
+	JudgeSource        string     `json:"judge_source"`
+	JudgeProviderID    *string    `json:"judge_provider_id"`
+	JudgeProviderLabel string     `json:"judge_provider_label"`
+	JudgeModel         string     `json:"judge_model"`
+	GraderVersion      string     `json:"grader_version"`
+	EstimateMicroUSD   *int64     `json:"estimate_micro_usd"`
+	CostMicroUSD       *int64     `json:"cost_micro_usd"`
+	RequestedByAgentID *string    `json:"requested_by_agent_id"`
+	RequestedByTokenID *string    `json:"requested_by_token_id"`
+	CancelledByAgentID *string    `json:"cancelled_by_agent_id"`
+	CreatedAt          time.Time  `json:"created_at"`
+	StartedAt          *time.Time `json:"started_at"`
+	FinishedAt         *time.Time `json:"finished_at"`
+	EmailSentAt        *time.Time `json:"email_sent_at"`
+	// The sorting pass: SortSize conversations sorted (null: a run without one), of SortConsidered; those
+	// the team marked spam in the span, left out; the ticket types offered; and each sorted conversation.
+	SortSize       *int                  `json:"sort_size"`
+	SortConsidered *int                  `json:"sort_considered"`
+	SortMarkedSpam *int                  `json:"sort_marked_spam"`
+	SortTypes      []string              `json:"sort_types"`
+	Rows           []AIBacktestRow       `json:"rows"`
+	Sorted         []AIBacktestSortedRow `json:"sorted"`
+}
+
+// AIBacktestSortedRow is one conversation a backtest sorted. reason is null 90 days after the run ended.
+type AIBacktestSortedRow struct {
+	ConversationID string     `json:"conversation_id"`
+	Position       int        `json:"position"`
+	State          string     `json:"state"`
+	ErrorCode      *string    `json:"error_code"`
+	Automated      *bool      `json:"automated"`
+	Need           *string    `json:"need"`
+	TypeExpected   *string    `json:"type_expected"`
+	TypeGuess      *string    `json:"type_guess"`
+	Reason         *string    `json:"reason"`
+	CostMicroUSD   *int64     `json:"cost_micro_usd"`
+	SortedAt       *time.Time `json:"sorted_at"`
+	TextClearedAt  *time.Time `json:"text_cleared_at"`
 }
 
 // AIBacktestRow is one replayed conversation of a backtest.

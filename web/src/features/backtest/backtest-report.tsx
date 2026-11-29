@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { backtestCauses, backtestScores } from '../../api/backtests';
-import type { Backtest, BacktestCause, BacktestFilter, BacktestRow, BacktestRowPage, BacktestScore } from '../../api/backtests';
+import type { Backtest, BacktestCause, BacktestFilter, BacktestRow, BacktestRowPage, BacktestScore, BacktestSortedFilter, BacktestSortedPage } from '../../api/backtests';
 import { HelpTip } from '../../ui/help-tip';
 import { LockIcon } from '../../ui/icons';
 import { SkeletonLine } from '../../ui/skeleton';
@@ -12,12 +12,14 @@ import { backtestMessages as m } from './backtest-messages';
 import { modelName, shares } from './backtest-format';
 import type { Tally } from './backtest-format';
 import { isLive } from './backtest-data';
+import { CameIn, SortedList, SortingProgress, SortingTypes, sortingLive } from './backtest-sorting';
+import type { SortingLinks } from './backtest-sorting';
 
 // The report of one run: its state, the totals, the scores per tag, why drafts missed, and its conversations.
 // Presentational: backtest-route.tsx reads and acts.
 
 // The links a number, tag, cause or row opens, made by the route (they carry the run and its filters).
-export interface BacktestLinks {
+export interface BacktestLinks extends SortingLinks {
   filter: (filter: BacktestFilter, children: ReactNode, className?: string) => ReactNode;
   row: (conversationId: string, children: ReactNode, className?: string) => ReactNode;
   run: (runId: string) => void;
@@ -59,6 +61,15 @@ export interface BacktestReportProps {
   empty?: ReactNode;
   // meta is the header's line when there is no run to tell of (the import the Confirm waits on).
   meta?: string;
+  // The sorted conversations: their filters (in the address), the page read and its state.
+  sortedFilter?: BacktestSortedFilter;
+  onSortedFilter?: (filter: BacktestSortedFilter) => void;
+  sorted?: BacktestSortedPage;
+  sortedLoading?: boolean;
+  sortedFailed?: boolean;
+  onSortedRetry?: () => void;
+  sortedPage?: number;
+  onSortedPage?: (page: number) => void;
 }
 
 export function ScoreMark({ score, large }: { score: BacktestScore; large?: boolean }) {
@@ -106,7 +117,7 @@ function Progress({ run }: { run: Backtest }) {
     </div></div>
     <div className="ai-bar" role="progressbar" aria-label={m.progress} aria-valuemin={0} aria-valuemax={counts.sampled} aria-valuenow={done}
       aria-valuetext={m.progressText(done, counts.sampled, counts.scored)}><i style={{ width: `${counts.sampled ? (done * 100) / counts.sampled : 0}%` }} /></div>
-    <p className="results-muted">{queued ? m.queuedFoot(counts.sampled) : m.runningFoot(counts.scored, spent, estimate)}</p>
+    <p className="results-muted">{queued ? m.queuedFoot(counts.sort_size, counts.sampled) : m.runningFoot(counts.scored, spent, estimate)}</p>
   </section>;
 }
 
@@ -118,10 +129,11 @@ function Notices({ run, isAdmin, addProvider }: { run: Backtest; isAdmin: boolea
       <p data-quiet="state"><strong>{stop.head}</strong> {stop.tail}</p>
       {failed && run.error_code === 'ai_allowance_reached' && isAdmin && addProvider}
     </div>}
-    <div className="results-notice"><p data-quiet="state"><strong>{run.knowledge === 'as_of_reply' ? m.knowledgeThen : m.knowledgeNow}</strong>
+    {/* A run that only sorts drafts nothing: no knowledge to tell of. */}
+    {run.counts.sampled > 0 && <div className="results-notice"><p data-quiet="state"><strong>{run.knowledge === 'as_of_reply' ? m.knowledgeThen : m.knowledgeNow}</strong>
       {run.knowledge === 'as_of_reply' && m.leftOut(run.kb_left_out)}</p>
       <HelpTip label={run.knowledge === 'as_of_reply' ? m.knowledgeThen : m.knowledgeNow} text={run.knowledge === 'as_of_reply' ? m.knowledgeThenTip : m.knowledgeNowTip}
-        link={{ href: m.docs, label: m.learnMore }} /></div>
+        link={{ href: m.docs, label: m.learnMore }} /></div>}
     {run.counts.removed > 0 && <div className="results-notice"><p data-quiet="state">{m.removed(run.counts.removed)}</p></div>}
   </div>;
 }
@@ -186,6 +198,34 @@ function ByTag({ run, links, readsRows }: { run: Backtest; links: BacktestLinks;
       })}</tbody>
     </table>
     {!all && few.length > 0 && <p className="results-muted"><button type="button" className="link-button" onClick={() => setAll(true)}>{m.fewTags(few.length)}</button></p>}
+  </section>;
+}
+
+// ByType is the scores per ticket type the team set (a workspace with few tags still has groups), the By tag recipe.
+function ByType({ run }: { run: Backtest }) {
+  const [all, setAll] = useState(false);
+  const named = run.by_type.filter((type) => type.type !== null).sort((a, b) => b.replayed - a.replayed);
+  if (named.length === 0) return null;
+  const none = run.by_type.find((type) => type.type === null);
+  const few = named.filter((type) => type.replayed < 5);
+  const shown = [...(all ? named : named.filter((type) => type.replayed >= 5)), ...(none ? [none] : [])];
+  return <section className="results-card bt-card" aria-labelledby="bt-by-type">
+    <header><div className="heading-with-tip"><h2 id="bt-by-type">{m.byType}</h2><HelpTip label={m.byType} text={m.byTypeTip} /></div></header>
+    <table className="bt-table">
+      <thead><tr><th scope="col">{m.typeHead}</th><th scope="col" className="n">{m.rowsHead.replayed}</th>
+        {backtestScores.map((score) => <th key={score} scope="col" className={`n${score === 'close' ? '' : ' hide-sm'}`}>{m.score[score]}</th>)}
+        <th scope="col" className="bar"><span className="sr-only">{m.share}</span></th></tr></thead>
+      <tbody>{shown.map((type) => {
+        const share = shares(type);
+        return <tr key={type.type ?? 'none'}>
+          <th scope="row">{type.type ?? m.noTypeRow}<span className="bt-tag-meta">{m.tagMeta(share.partly, share.off)}</span></th>
+          <td className="n">{type.replayed}</td>
+          {backtestScores.map((score) => <td key={score} className={`n${score === 'close' ? '' : ' hide-sm'}`}>{share[score]}%</td>)}
+          <td className="bar"><ShareBar tally={type} small /></td>
+        </tr>;
+      })}</tbody>
+    </table>
+    {!all && few.length > 0 && <p className="results-muted"><button type="button" className="link-button" onClick={() => setAll(true)}>{m.fewTypesScored(few.length)}</button></p>}
   </section>;
 }
 
@@ -318,21 +358,36 @@ export function BacktestReport(props: BacktestReportProps) {
   }
   if (!run) return <main className="settings-page bt-page">{header}{props.empty}</main>;
   const adminNote = !isAdmin && <p className="results-muted">{m.adminRuns}</p>;
+  const s = run.sorting;
+  const cameIn = s && <CameIn sorting={s} links={props.links} readsRows={access.readsRows} />;
+  const sortedList = s && <SortedList sorting={s} readsRows={access.readsRows} filter={props.sortedFilter ?? {}} onFilter={props.onSortedFilter ?? (() => {})}
+    page={props.sorted} loading={props.sortedLoading ?? false} failed={props.sortedFailed ?? false} onRetry={props.onSortedRetry ?? (() => {})}
+    pageNumber={props.sortedPage ?? 1} onPage={props.onSortedPage ?? (() => {})} links={props.links} />;
   if (run.state === 'not_enough_replies') {
+    // Too few replies: it sorted the inbox instead, and the sorting by ticket types comes first.
     return <main className="settings-page bt-page">{header}
       <StateCard title={m.notEnoughTitle} help={m.notEnoughHelp(run.replies.with_reply, run.replies.resolved)} foot={m.notEnoughFoot(20)} tip={m.notEnoughTip} />
+      {s && <SortingTypes sorting={s} links={props.links} readsRows={access.readsRows} featured />}
+      {cameIn}
+      {sortedList}
       {adminNote}</main>;
   }
+  // A run that sorts only, or stopped while it sorted, has no score to show.
+  const replays = run.counts.sampled > 0 && !(s?.state === 'failed' && run.counts.scored === 0);
   return <main className="settings-page bt-page">
     {header}
-    {runLive && <Progress run={run} />}
+    {runLive && (sortingLive(s) ? <SortingProgress run={run} /> : <Progress run={run} />)}
     <Notices run={run} isAdmin={isAdmin} addProvider={props.links.addProvider} />
-    {(run.counts.scored > 0 || !runLive) && <>
+    {replays && (run.counts.scored > 0 || !runLive) && <>
       <Totals run={run} links={props.links} readsRows={access.readsRows} />
       <ByTag run={run} links={props.links} readsRows={access.readsRows} />
+      <ByType run={run} />
       <Causes run={run} links={props.links} readsRows={access.readsRows} writesArticles={access.writesArticles} />
       <Rows {...props} run={run} />
     </>}
+    {cameIn}
+    {s && (s.state === 'done' || s.state === 'failed') && <SortingTypes sorting={s} links={props.links} readsRows={access.readsRows} />}
+    {sortedList}
     {adminNote}
     <footer className="results-footer"><a href={m.docs} target="_blank" rel="noopener">{m.footHow}</a> · <span>{m.footSafe}</span></footer>
   </main>;

@@ -17,8 +17,8 @@ const (
 	backtestIDProperty = `"backtest_id":{"type":"string",` + uuid + `,"description":"From colliedesk_ai_backtest_get."}`
 	backtestScores     = `{"type":"string","enum":["close","partly","off"]}`
 	backtestCauses     = `{"type":"string","enum":["needed_image","needed_lookup","needed_fix_status","missing_knowledge","other"]}`
-	backtestRunOutput  = `{"type":"object","description":"The run: state, draft and judge (provider_label, model), counts (sampled, drafted, scored, failed, pending, removed), ` +
-		`totals (close, partly, off), by_tag (tag names), by_cause, cost_micro_usd, stopped_by, error_code."}`
+	backtestRunOutput  = `{"type":"object","description":"The run: state, draft and judge (provider_label, model), counts (sampled, drafted, scored, failed, pending, removed, ` +
+		`sorted), totals (close, partly, off), by_tag (tag names), by_type, by_cause, sorting (what came in), cost_micro_usd, stopped_by, error_code."}`
 )
 
 func aiBacktestStartSpec() Spec {
@@ -66,11 +66,14 @@ func aiBacktestRowsListSpec() Spec {
 		Title: "List an AI backtest's conversations",
 		Description: `List a backtest's replayed conversations (number, subject, tags, score, cause, word match), narrowed by score, cause or tag (a tag's id from ` +
 			`by_tag, or none). With conversation_id it answers that one side by side: what the customer wrote before the reply, the AI's draft, what the agent sent, ` +
-			`the sources the draft cited and the judge's reason (this needs messages:read). before is a page's next_before.`,
-		REST: []string{"GET /api/v1/ai/backtests/{id}/rows", "GET /api/v1/ai/backtests/{id}/rows/{conversationId}"},
+			`the sources the draft cited and the judge's reason (this needs messages:read). part sorted lists the conversations its sorting pass sorted instead ` +
+			`(automated mail or the need, the team's type and the model's), narrowed by automated, need or match. before is a page's next_before.`,
+		REST: []string{"GET /api/v1/ai/backtests/{id}/rows", "GET /api/v1/ai/backtests/{id}/rows/{conversationId}", "GET /api/v1/ai/backtests/{id}/sorted"},
 		Input: `{"type":"object","additionalProperties":false,"required":["backtest_id"],"properties":{` + backtestIDProperty + `,` +
+			`"part":{"type":"string","enum":["replies","sorted"],"description":"replies (default) or sorted."},` +
 			`"conversation_id":{"type":"string",` + uuid + `},"score":` + backtestScores + `,"cause":` + backtestCauses + `,` +
-			`"tag":{"type":"string","maxLength":36},"before":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":100}}}`,
+			`"tag":{"type":"string","maxLength":36},"automated":{"type":"boolean"},"need":{"type":"string","enum":["code_change","lookup","knowledge","operation"]},` +
+			`"match":{"type":"string","enum":["matched","missed","unlabelled"]},"before":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":100}}}`,
 		Output: `{"type":"object","description":"A page (items, total, next_before) or, with conversation_id, one row with draft_text, real_reply_text, ` +
 			`customer_messages, sources and reason."}`,
 		run: aiBacktestRowsList,
@@ -211,6 +214,14 @@ func aiBacktestGet(c *call, arguments map[string]any) (any, error) {
 func aiBacktestRowsList(c *call, arguments map[string]any) (any, error) {
 	c.notFound = backtestNotFound
 	id, _ := arguments["backtest_id"].(string)
+	if part, _ := arguments["part"].(string); part == "sorted" {
+		return aiBacktestSortedList(c, id, arguments)
+	}
+	for _, key := range []string{"automated", "need", "match"} {
+		if _, ok := arguments[key]; ok {
+			return nil, &toolError{key + " narrows the sorted conversations: send part sorted with it, or leave it out to list the replayed ones."}
+		}
+	}
 	query := url.Values{}
 	for _, key := range []string{"score", "cause", "tag"} {
 		if value, _ := arguments[key].(string); value != "" {
@@ -234,6 +245,34 @@ func aiBacktestRowsList(c *call, arguments map[string]any) (any, error) {
 	}
 	var answer json.RawMessage
 	if err := c.get(path, query, &answer); err != nil {
+		return nil, err
+	}
+	return answer, nil
+}
+
+func aiBacktestSortedList(c *call, id string, arguments map[string]any) (any, error) {
+	for _, key := range []string{"conversation_id", "score", "cause", "tag"} {
+		if _, ok := arguments[key]; ok {
+			return nil, &toolError{key + " is for the replayed conversations (part replies). The sorted ones narrow by automated, need or match; " +
+				"open one with colliedesk_conversation_get."}
+		}
+	}
+	query := url.Values{}
+	if automated, ok := arguments["automated"].(bool); ok {
+		query.Set("automated", strconv.FormatBool(automated))
+	}
+	for _, key := range []string{"need", "match"} {
+		if value, _ := arguments[key].(string); value != "" {
+			query.Set(key, value)
+		}
+	}
+	for _, key := range []string{"before", "limit"} {
+		if value, ok := arguments[key].(float64); ok {
+			query.Set(key, strconv.Itoa(int(value)))
+		}
+	}
+	var answer json.RawMessage
+	if err := c.get("/api/v1/ai/backtests/"+url.PathEscape(id)+"/sorted", query, &answer); err != nil {
 		return nil, err
 	}
 	return answer, nil

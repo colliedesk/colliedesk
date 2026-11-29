@@ -451,6 +451,7 @@ var routeAccess = map[string]TokenAccess{
 	"DELETE /api/v1/ai/backtests/{id}":                    need(auth.PermAISettingsUpdate),
 	"GET /api/v1/ai/backtests/{id}/rows":                  need(auth.PermConversationsRead),
 	"GET /api/v1/ai/backtests/{id}/rows/{conversationId}": need(auth.PermMessagesRead),
+	"GET /api/v1/ai/backtests/{id}/sorted":                need(auth.PermConversationsRead),
 	// An AI draft never reaches a customer: a person edits and sends it, like a note.
 	"POST /api/v1/conversations/{id}/ai-drafts":                         need(auth.PermAIAssistCreate),
 	"GET /api/v1/conversations/{id}/ai-drafts":                          need(auth.PermAIAssistRead),

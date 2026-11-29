@@ -19,14 +19,15 @@ finished card of a [Freshdesk import](import-freshdesk.md).
   starts it.
 - **When Reply drafts was off at the import**, nothing starts: the report offers **Run backtest**.
 - **When an admin runs it**: **Run backtest** opens a dialog that says how many conversations it
-  replays, which providers receive them, how many calls it makes, what it costs and about how long it
+  sorts and replays, which providers receive them, how many calls it makes, what it costs and about how long it
   takes. Pressing **Run backtest** there is the consent to send that sample, and it is recorded in the
   AI settings history. The admin who ran it gets an email when it is ready.
 
 One backtest runs at a time in a workspace. It runs in the background, after the AI work your team
 is waiting for, so a run of 200 conversations takes about half a minute each: you can leave the page.
 **Stop** ends it; what it scored stays in the report, which says how far it got and how many it
-scored ("Stopped at 42 of 200. 38 scored, 2 could not be."). **Delete** removes it.
+scored ("Stopped at 42 of 200. 38 scored, 2 could not be."), or, stopped while it sorted, how many it
+sorted. **Delete** removes it.
 
 ## What a draft may read
 
@@ -63,6 +64,38 @@ same order, the same measure that counts a draft as sent unchanged. It is a hint
 The scoring model can be wrong. A draft that missed because the agent looked something up elsewhere
 is a limit of what a draft can know, not a gap in your knowledge base.
 
+## What came in
+
+Before it replays, a backtest sorts the latest conversations of your inbox (as many as it replays, 200
+by default), whether your team replied or not: every status but spam, each with a message from the
+customer. A conversation your team started has nothing that came in and is left out. The model that
+writes your drafts reads each one's subject and first customer message, never your replies, notes or
+later messages, and says:
+
+- **Automated mail**: a notification, a receipt, an auto-reply or a newsletter that no person needed
+  to answer. The report shows "Automated mail: X of N (Y%)". Conversations your team marked spam in the
+  same span are left out and counted apart. Colliedesk does not filter these by itself today; the line
+  is the model's judgement, to show how much of your inbox they are.
+- For the others, what answering needed: **Code change** (only a fix to your product solves it),
+  **Lookup** (data from another system, such as an order), **Knowledge** (an answer you could write
+  down once) or **Operation** (a person must do something, such as a refund).
+
+The sorting runs once per backtest and costs one call per conversation, counted in the estimate you
+confirm. A conversation whose sort failed is counted apart; its replay, if it has one, still runs. Like
+the score, the sorting can be wrong.
+
+### Sorting by your ticket types
+
+When your tickets have types (a [Freshdesk import](import-freshdesk.md) brings each ticket's type),
+the model also picks each conversation's type from your own list, and the report says "Sorting
+matched your types on X of Y": Y are the sorted conversations your team gave a type, automated mail
+left out. Without ticket types, the report says "No ticket types to compare with". This compares the
+model with your team's own labels; it does not grade [AI triage](ai.md). The replays' scores are also
+shown **By ticket type**, so a team that uses few tags still sees where drafts do well.
+
+**Sorted conversations** lists them, filtered by what they were sorted as or by whether their type
+matched; each opens its conversation.
+
 ## The report
 
 - **How close the drafts came**: the share of close, partly and off, with their counts, what the run
@@ -78,22 +111,25 @@ Anyone who reads Reports sees the numbers. The list of conversations needs the *
 permission; opening one, which shows the ticket's text, needs **Read messages**. Starting, stopping and
 deleting a backtest needs the permission to change the AI settings.
 
-When fewer than 20 resolved conversations have an agent reply to replay, the backtest replays none and
-says how many it found. A conversation removed by an [import undo](import-freshdesk.md) leaves the
+When fewer than 20 resolved conversations have an agent reply to replay, the backtest replays none,
+says how many it found, and sorts your inbox instead: its report shows what came in and how the model's
+types matched your team's. A conversation removed by an [import undo](import-freshdesk.md) leaves the
 report, and the report says how many were removed.
 
 ## Cost
 
-A backtest makes two calls per conversation it replays, a draft and a score, each metered like any AI
-call (see [AI usage](ai.md)). On the built-in AI it counts against this month's included AI: what is
-left pays first for the 20 replays a score needs (or all of a smaller sample), then more replays. When it
-cannot pay for those 20, nothing runs: the page, Results and Settings → Backtest say how much is left and
+A backtest makes two calls per conversation it replays, a draft and a score, and one per conversation it
+sorts, each metered like any AI call (see [AI usage](ai.md)). On the built-in AI it counts against this
+month's included AI: what is left pays first for the 20 replays a score needs (or all of a smaller
+sample), the sorting cut to leave room for them; then more replays; then the rest of the sorting. With
+fewer than 20 replies to replay, it pays for the sorting alone. When it cannot pay for those 20 (or, with
+no reply to replay, for one sort), nothing runs: the page, Results and Settings → Backtest say how much is left and
 what it needs, with **Add your own provider**. A run stops when it would spend more than 1.2 times its
 estimate. On your own provider's key, your provider bills you.
 
 ## Keeping and deleting
 
-The drafts' text and the scores' reasons are deleted 90 days after a run ended; its scores and numbers
+The drafts' text and the reasons (of scores and of sorts) are deleted 90 days after a run ended; its scores and numbers
 stay, including whether each draft asked for missing information and how many warnings it had.
 **Delete** removes a run for good with its drafts and scores; your conversations and articles stay as
 they are, and its calls stay in the AI usage. Every run, with its rows, is part of the
@@ -103,6 +139,7 @@ they are, and its calls stay in the AI usage. Every run, with its rows, is part 
 
 `colliedesk_ai_backtest_start` (first with `confirm` false for the estimate, then with `confirm` true
 once the person agreed), `colliedesk_ai_backtest_get` (without an id: the newest report, the runs, and
-`first_run`, why none started by itself), `colliedesk_ai_backtest_rows_list`, `colliedesk_ai_backtest_cancel`
+`first_run`, why none started by itself; its `sorting` is what came in), `colliedesk_ai_backtest_rows_list`
+(`part` `sorted` for the sorted conversations), `colliedesk_ai_backtest_cancel`
 and `colliedesk_ai_backtest_delete`; see [MCP](mcp.md). The API is `/api/v1/ai/backtests` in the
 [contract](../../contracts/openapi.yaml).

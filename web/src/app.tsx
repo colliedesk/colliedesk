@@ -656,12 +656,21 @@ const autofixSettingsRoute = createRoute({
 });
 // The AI backtest: the newest run, one run, and one of its rows side by side. The rows' filters are in the address,
 // so a number opened from the report comes back to it.
-const backtestSearch = ({ score, cause, tag, page }: Record<string, unknown>): BacktestSearch => ({
-  ...(score === 'close' || score === 'partly' || score === 'off' ? { score } : {}),
-  ...(typeof cause === 'string' && ['missing_knowledge', 'needed_image', 'needed_lookup', 'needed_fix_status', 'other'].includes(cause) ? { cause: cause as BacktestSearch['cause'] } : {}),
-  ...(typeof tag === 'string' && /^([0-9a-f-]{36}|none)$/.test(tag) ? { tag } : {}),
-  ...(typeof page === 'number' && Number.isInteger(page) && page > 1 ? { page } : {}),
-});
+const backtestSearch = (search: Record<string, unknown>): BacktestSearch => {
+  const kept: Record<string, unknown> = {};
+  const keep = (key: string, ok: (value: unknown) => boolean) => { if (ok(search[key])) kept[key] = search[key]; };
+  const one = (...values: string[]) => (value: unknown) => values.includes(value as string);
+  const page = (value: unknown) => Number.isInteger(value) && (value as number) > 1;
+  keep('score', one('close', 'partly', 'off'));
+  keep('cause', one('missing_knowledge', 'needed_image', 'needed_lookup', 'needed_fix_status', 'other'));
+  keep('tag', (value) => typeof value === 'string' && /^([0-9a-f-]{36}|none)$/.test(value));
+  keep('page', page);
+  keep('sorted', one('automated', 'person'));
+  keep('need', one('code_change', 'lookup', 'knowledge', 'operation'));
+  keep('match', one('matched', 'missed', 'unlabelled'));
+  keep('spage', page);
+  return kept as BacktestSearch;
+};
 const backtestFailed = <main className="settings-page"><PartUnavailable /></main>;
 const backtestRoute = createRoute({
   getParentRoute: () => rootRoute, path: '/results/backtest', loader: pageChunk(backtestPart), validateSearch: backtestSearch,

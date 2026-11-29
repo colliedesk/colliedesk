@@ -33,16 +33,32 @@ function scoredTail({ scored, failed }: BacktestCounts): string {
   return scored === 1 ? `1 scored${could}. The numbers below count that one.` : `${scored} scored${could}. The numbers below count those ${scored}.`;
 }
 
+// sortedTail says what the sorting numbers count once a run stopped before replaying: those sorted; none has no number.
+function sortedTail(sorted: number, replayedToo: boolean): string {
+  const lead = replayedToo ? 'Nothing was replayed. ' : '';
+  if (sorted === 0) return replayedToo ? 'Nothing was sorted or replayed.' : 'Nothing was sorted.';
+  return sorted === 1 ? `${lead}The ${replayedToo ? 'sorting ' : ''}numbers ${replayedToo ? '' : 'below '}count that one.`
+    : `${lead}The ${replayedToo ? 'sorting ' : ''}numbers ${replayedToo ? '' : 'below '}count those ${sorted}.`;
+}
+
 // stopSentence is the notice of a run that ended early (stopped by a person or by the server, failed, cancelled before
 // it started); undefined for a run that finished or still runs.
 export function stopSentence(run: StoppedRun): StopSentence | undefined {
   const by = run.stopped_by ? ` by ${run.stopped_by.name}` : '';
   const { counts } = run;
   const at = `${replayed(counts)} of ${counts.sampled}`;
-  if (run.state === 'cancelled' && run.started_at === null) return { head: `Cancelled${by} before it started.`, tail: 'Nothing was replayed or scored.' };
-  if (run.state === 'cancelled') return { head: `Stopped${by} at ${at}.`, tail: scoredTail(counts) };
-  if (run.state !== 'failed') return undefined;
-  return { head: `Stopped at ${at}: ${stopReason(run.error_code ?? 'failed')}.`, tail: scoredTail(counts) };
+  const ended = run.state === 'cancelled' || run.state === 'failed';
+  if (!ended) return undefined;
+  const why = run.state === 'failed' ? `: ${stopReason(run.error_code ?? 'failed')}` : '';
+  if (run.state === 'cancelled' && run.started_at === null) return { head: `Cancelled${by} before it started.`, tail: 'Nothing was sorted, replayed or scored.' };
+  // A run with too few replies only sorts: its numbers are the sorting's.
+  if (counts.sampled === 0 && counts.sort_size > 0) {
+    return { head: `Stopped${by} at ${counts.sorted} of ${counts.sort_size} sorted${why}.`, tail: sortedTail(counts.sorted, false) };
+  }
+  // Stopped while it sorted (some left to sort): nothing was replayed yet, so the numbers are the sorting's,
+  // never "0 of 0" (sort_pending above 0 means there was something to sort).
+  if (counts.sort_pending > 0) return { head: `Stopped${by} while sorting, at ${counts.sorted} of ${counts.sort_size} sorted${why}.`, tail: sortedTail(counts.sorted, true) };
+  return { head: `Stopped${by} at ${at}${why}.`, tail: scoredTail(counts) };
 }
 
 export const backtestEntryMessages = {
@@ -100,6 +116,10 @@ export const backtestEntryMessages = {
   nothingScored: 'AI backtest: no draft scored',
   nothingScoredHelp: (done: number, n: number) => `Stopped at ${done} of ${n}. Nothing was scored.`,
   notEnoughTitle: 'Too few agent replies to replay',
+  sortOnlyLead: 'Too few agent replies to replay: it sorts your inbox.',
+  draftsOffSortOnly: (sorts: number, cost: string | null) => `Too few replies to replay; sorts ${plural(sorts, 'conversation', 'conversations')}.${cost ? ` About ${cost}.` : ''}`,
+  automatedLine: (automated: number, sorted: number, pct: number) => `Automated mail: ${automated} of ${sorted} (${pct}%)`,
+  allowanceNoSort: (left: string) => `${left} of AI left this month: not enough to sort your inbox.`,
   scoredOf: (scored: number, n: number) => `${scored} of ${n} scored`,
   drafts: (n: number) => plural(n, 'draft', 'drafts'),
   score: { close: 'Close', partly: 'Partly', off: 'Off' },

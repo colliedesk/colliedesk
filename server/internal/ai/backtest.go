@@ -23,7 +23,9 @@ const (
 	// The two calls of a backtest row, as task kinds; both are metered as the backtest feature.
 	TaskBacktestDraft = "backtest_draft"
 	TaskBacktestJudge = "backtest_judge"
-	FeatureBacktest   = "backtest"
+	// TaskBacktestSort sorts one conversation of the inbox (docs/user/ai-backtest.md "What came in").
+	TaskBacktestSort = "backtest_sort"
+	FeatureBacktest  = "backtest"
 
 	// BacktestGraderVersion names the grading prompt; a change of it starts a new version.
 	BacktestGraderVersion = "grade-1"
@@ -54,7 +56,13 @@ const (
 	// A typical grade: the customer's messages, the draft and the reply in, a short verdict out.
 	typicalJudgeInput, typicalJudgeOutput = 4000, 300
 	judgeMaxOutput                        = 1000
-	backtestOverrun                       = 1.2
+	// A typical sort: a subject and a first message in, a short verdict out.
+	typicalSortInput, typicalSortOutput = 800, 100
+	sortMaxOutput                       = 400
+	backtestSecondsPerSort              = 5
+	// backtestMaxTypes is the most ticket types a sort offers the model.
+	backtestMaxTypes = 50
+	backtestOverrun  = 1.2
 	// backtestSecondsPerRow is about how long a row's two calls take, for the time a run is shown to need.
 	backtestSecondsPerRow = 30
 	backtestTextRetention = 90 * 24 * time.Hour
@@ -65,10 +73,12 @@ const (
 var (
 	BacktestScores = []string{"close", "partly", "off"}
 	BacktestCauses = []string{"needed_image", "needed_lookup", "needed_fix_status", "missing_knowledge", "other"}
+	// BacktestNeeds are what a conversation that is not automated mail needed (#99 comment 1).
+	BacktestNeeds = []string{"code_change", "lookup", "knowledge", "operation"}
 )
 
 func isBacktestKind(kind string) bool {
-	return kind == TaskBacktestDraft || kind == TaskBacktestJudge
+	return kind == TaskBacktestDraft || kind == TaskBacktestJudge || kind == TaskBacktestSort
 }
 
 // featureOf is the usage feature a task's calls are metered as.
@@ -160,6 +170,61 @@ type BacktestCause struct {
 	Count int    `json:"count"`
 }
 
+// BacktestTypeTally is a ticket type's share of a run's scored rows (the type the team set, as the
+// sorting reads it); a nil Type is the rows without one.
+type BacktestTypeTally struct {
+	Type     *string `json:"type"`
+	Replayed int     `json:"replayed"`
+	BacktestTally
+}
+
+// BacktestNeedCounts counts the sorted conversations that were not automated mail by what they needed.
+type BacktestNeedCounts struct {
+	CodeChange int `json:"code_change"`
+	Lookup     int `json:"lookup"`
+	Knowledge  int `json:"knowledge"`
+	Operation  int `json:"operation"`
+}
+
+// BacktestTypeCount is one ticket type: how many sorted conversations the team gave it (not automated
+// mail) and how many of them the model gave it too.
+type BacktestTypeCount struct {
+	Type     string `json:"type"`
+	Labelled int    `json:"labelled"`
+	Matched  int    `json:"matched"`
+}
+
+// BacktestTypes compares the model's types with the team's; nil when the workspace has none.
+type BacktestTypes struct {
+	Labelled int                 `json:"labelled"`
+	Matched  int                 `json:"matched"`
+	ByType   []BacktestTypeCount `json:"by_type"`
+}
+
+// BacktestRunRef names an earlier run.
+type BacktestRunRef struct {
+	ID        string    `json:"id"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// BacktestSorting is what came in: the run's sorting pass. State is queued or running while it sorts,
+// done when every conversation was sorted or failed, and failed when the run stopped before.
+type BacktestSorting struct {
+	State      string `json:"state"`
+	SortSize   int    `json:"sort_size"`
+	Sorted     int    `json:"sorted"`
+	Failed     int    `json:"failed"`
+	Automated  int    `json:"automated"`
+	MarkedSpam int    `json:"marked_spam"`
+	// Removed: sorted conversations an import undone took since; CostMicroUSD: what the sorting cost on
+	// the server's provider (null on a workspace's own key), apart from the replays'.
+	Removed      int                `json:"removed"`
+	CostMicroUSD *int64             `json:"cost_micro_usd"`
+	Needs        BacktestNeedCounts `json:"needs"`
+	Types        *BacktestTypes     `json:"types"`
+	FromRun      *BacktestRunRef    `json:"from_run"`
+}
+
 // BacktestCounts is where a run's conversations are: the one source every sentence about a run counts
 // from (the report, the Results card, the email). Replayed is Drafted + Failed: a draft was tried.
 type BacktestCounts struct {
@@ -171,6 +236,9 @@ type BacktestCounts struct {
 	Removed  int `json:"removed"`
 	Sorted   int `json:"sorted"`
 	SortSize int `json:"sort_size"`
+	// SortPending are the conversations not sorted yet: a run stopped while some were left stopped while
+	// it sorted, before any replay.
+	SortPending int `json:"sort_pending"`
 }
 
 // Replayed is how many rows a draft was tried for.
@@ -190,23 +258,27 @@ type BacktestRun struct {
 		WithReply int `json:"with_reply"`
 		Resolved  int `json:"resolved"`
 	} `json:"replies"`
-	KBLeftOut        int             `json:"kb_left_out"`
-	Draft            BacktestModel   `json:"draft"`
-	Judge            BacktestModel   `json:"judge"`
-	GraderVersion    string          `json:"grader_version"`
-	EstimateMicroUSD *int64          `json:"estimate_micro_usd"`
-	CostMicroUSD     *int64          `json:"cost_micro_usd"`
-	ProviderCost     *float64        `json:"provider_cost"`
-	SecondsPerDraft  *float64        `json:"seconds_per_draft"`
-	RequestedBy      *BacktestPerson `json:"requested_by"`
-	StoppedBy        *BacktestPerson `json:"stopped_by"`
-	CreatedAt        time.Time       `json:"created_at"`
-	StartedAt        *time.Time      `json:"started_at"`
-	FinishedAt       *time.Time      `json:"finished_at"`
-	Totals           BacktestTally   `json:"totals"`
-	ByTag            []BacktestTag   `json:"by_tag"`
-	ByCause          []BacktestCause `json:"by_cause"`
-	draftEffort      string
+	KBLeftOut        int                 `json:"kb_left_out"`
+	Draft            BacktestModel       `json:"draft"`
+	Judge            BacktestModel       `json:"judge"`
+	GraderVersion    string              `json:"grader_version"`
+	EstimateMicroUSD *int64              `json:"estimate_micro_usd"`
+	CostMicroUSD     *int64              `json:"cost_micro_usd"`
+	ProviderCost     *float64            `json:"provider_cost"`
+	SecondsPerDraft  *float64            `json:"seconds_per_draft"`
+	RequestedBy      *BacktestPerson     `json:"requested_by"`
+	StoppedBy        *BacktestPerson     `json:"stopped_by"`
+	CreatedAt        time.Time           `json:"created_at"`
+	StartedAt        *time.Time          `json:"started_at"`
+	FinishedAt       *time.Time          `json:"finished_at"`
+	Totals           BacktestTally       `json:"totals"`
+	ByTag            []BacktestTag       `json:"by_tag"`
+	ByType           []BacktestTypeTally `json:"by_type"`
+	ByCause          []BacktestCause     `json:"by_cause"`
+	// Sorting is the run's sorting pass, in its report only (null in the list, and for a run without one).
+	Sorting     *BacktestSorting `json:"sorting"`
+	draftEffort string
+	sortSize    *int
 }
 
 // backtestBinding opens the provider a run names for one of its calls.
@@ -306,14 +378,53 @@ const backtestCandidates = `SELECT c.id, r.id AS reply_id, r.created_at AS repla
 		AND EXISTS (SELECT 1 FROM messages i WHERE i.workspace_id=c.workspace_id AND i.conversation_id=c.id AND i.kind='incoming'
 			AND i.detached_at IS NULL AND i.created_at<r.created_at)`
 
-// advanceBacktest queues the run's next call, the draft of its next row, or ends the run when none is
-// left or it spent more than it was confirmed for. It runs in the transaction that ended the call before.
+// backtestSortable are the conversations a run sorts, newest first: any status but spam, with a customer
+// message (a conversation an agent started has nothing that came in), and the type the team set.
+const backtestSortable = `SELECT c.id, c.created_at, NULLIF(btrim(c.origin->>'type'),'') AS type FROM conversations c
+	WHERE c.workspace_id=$1 AND c.status IN ('open','pending','resolved','closed')
+		AND EXISTS (SELECT 1 FROM messages i WHERE i.workspace_id=c.workspace_id AND i.conversation_id=c.id AND i.kind='incoming' AND i.detached_at IS NULL)`
+
+// backtestTypes are the workspace's ticket types (the type a Freshdesk import gives), at most
+// backtestMaxTypes, the ones most used first. Only this workspace's conversations are read.
+func backtestTypes(ctx context.Context, tx pgx.Tx, workspaceID string) ([]string, error) {
+	rows, err := tx.Query(ctx, `SELECT t FROM (SELECT btrim(origin->>'type') AS t, count(*) AS n FROM conversations WHERE workspace_id=$1
+			AND char_length(btrim(origin->>'type')) BETWEEN 1 AND 200 GROUP BY 1) x ORDER BY n DESC, t LIMIT $2`, workspaceID, backtestMaxTypes)
+	if err != nil {
+		return nil, err
+	}
+	types, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if types == nil {
+		types = []string{}
+	}
+	return types, err
+}
+
+// startBacktestSorting writes the run's size latest sortable conversations, each with the type the team
+// set, and counts those the team marked spam in the same span.
+func startBacktestSorting(ctx context.Context, tx pgx.Tx, workspaceID, runID string, size int) error {
+	if _, err := tx.Exec(ctx, `INSERT INTO ai_backtest_sorted(workspace_id,run_id,conversation_id,position,type_expected)
+		SELECT $1,$2,x.id,row_number() OVER (ORDER BY x.created_at DESC, x.id DESC),x.type
+		FROM (`+backtestSortable+` ORDER BY c.created_at DESC, c.id DESC LIMIT $3) x`, workspaceID, runID, size); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `UPDATE ai_backtest_runs r SET sort_marked_spam=(SELECT count(*) FROM conversations c WHERE c.workspace_id=r.workspace_id
+			AND c.status='spam' AND c.created_at>=(SELECT min(o.created_at) FROM ai_backtest_sorted s
+				JOIN conversations o ON o.workspace_id=s.workspace_id AND o.id=s.conversation_id WHERE s.workspace_id=r.workspace_id AND s.run_id=r.id))
+		WHERE r.workspace_id=$1 AND r.id=$2 AND r.sort_size>0`, workspaceID, runID)
+	return err
+}
+
+// advanceBacktest queues the run's next call: the sort of its next conversation, then the draft of its
+// next row; or ends the run when none is left or it spent more than it was confirmed for. A run with too
+// few replies replays none and ends not_enough_replies once it sorted. It runs in the transaction that
+// ended the call before.
 func (s *Service) advanceBacktest(ctx context.Context, tx pgx.Tx, workspaceID, runID string) error {
 	var state string
 	var estimate *int64
 	var agent, token *string
-	if err := tx.QueryRow(ctx, `SELECT state,estimate_micro_usd,requested_by_agent_id::text,requested_by_token_id::text FROM ai_backtest_runs
-		WHERE workspace_id=$1 AND id=$2 FOR UPDATE`, workspaceID, runID).Scan(&state, &estimate, &agent, &token); err != nil {
+	var sampleSize, eligible int
+	if err := tx.QueryRow(ctx, `SELECT state,estimate_micro_usd,requested_by_agent_id::text,requested_by_token_id::text,sample_size,eligible FROM ai_backtest_runs
+		WHERE workspace_id=$1 AND id=$2 FOR UPDATE`, workspaceID, runID).Scan(&state, &estimate, &agent, &token, &sampleSize, &eligible); err != nil {
 		return err
 	}
 	if state != TaskRunning && state != TaskQueued {
@@ -328,16 +439,28 @@ func (s *Service) advanceBacktest(ctx context.Context, tx pgx.Tx, workspaceID, r
 			return s.endBacktest(ctx, tx, workspaceID, runID, TaskFailed, CodeOverEstimate, nil)
 		}
 	}
+	actor := Actor{AgentID: deref(agent), TokenID: deref(token)}
 	var next string
-	err := tx.QueryRow(ctx, `SELECT conversation_id::text FROM ai_backtest_rows WHERE workspace_id=$1 AND run_id=$2 AND state='queued' ORDER BY position LIMIT 1`,
+	err := tx.QueryRow(ctx, `SELECT conversation_id::text FROM ai_backtest_sorted WHERE workspace_id=$1 AND run_id=$2 AND state='queued' ORDER BY position LIMIT 1`,
+		workspaceID, runID).Scan(&next)
+	if err == nil {
+		_, err = s.Enqueue(ctx, tx, workspaceID, NewTask{Kind: TaskBacktestSort, ConversationID: next, BacktestRunID: runID, Actor: actor})
+		return err
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	err = tx.QueryRow(ctx, `SELECT conversation_id::text FROM ai_backtest_rows WHERE workspace_id=$1 AND run_id=$2 AND state='queued' ORDER BY position LIMIT 1`,
 		workspaceID, runID).Scan(&next)
 	if errors.Is(err, pgx.ErrNoRows) {
+		if sampleSize == 0 && eligible < BacktestMinReplies {
+			return s.endBacktest(ctx, tx, workspaceID, runID, BacktestNotEnoughReplies, BacktestNotEnoughReplies, nil)
+		}
 		return s.endBacktest(ctx, tx, workspaceID, runID, BacktestFinished, "", nil)
 	}
 	if err != nil {
 		return err
 	}
-	actor := Actor{AgentID: deref(agent), TokenID: deref(token)}
 	_, err = s.Enqueue(ctx, tx, workspaceID, NewTask{Kind: TaskBacktestDraft, ConversationID: next, BacktestRunID: runID, Actor: actor})
 	return err
 }
@@ -376,8 +499,9 @@ var stopsTheRun = []string{CodeAllowanceReached, CodeWorkspaceLocked, CodeProvid
 // when the cause would stop every later call too. A person's stop ended the run already.
 func (s *Service) backtestTaskEnded(ctx context.Context, tx pgx.Tx, workspaceID, taskID, code string) error {
 	var run, conversation *string
-	if err := tx.QueryRow(ctx, `SELECT backtest_run_id::text,conversation_id::text FROM ai_tasks WHERE workspace_id=$1 AND id=$2`, workspaceID, taskID).
-		Scan(&run, &conversation); err != nil {
+	var kind string
+	if err := tx.QueryRow(ctx, `SELECT kind,backtest_run_id::text,conversation_id::text FROM ai_tasks WHERE workspace_id=$1 AND id=$2`, workspaceID, taskID).
+		Scan(&kind, &run, &conversation); err != nil {
 		return err
 	}
 	if run == nil || code == CodeCancelledByPerson {
@@ -386,9 +510,14 @@ func (s *Service) backtestTaskEnded(ctx context.Context, tx pgx.Tx, workspaceID,
 	if code == "" {
 		code = CodeInternal
 	}
+	// A conversation is often both sorted and replayed: a failed sort fails its sorting only.
 	if conversation != nil {
-		if _, err := tx.Exec(ctx, `UPDATE ai_backtest_rows SET state='failed',error_code=$4 WHERE workspace_id=$1 AND run_id=$2 AND conversation_id=$3
-			AND state IN ('queued','drafted')`, workspaceID, *run, *conversation, code); err != nil {
+		update := `UPDATE ai_backtest_rows SET state='failed',error_code=$4 WHERE workspace_id=$1 AND run_id=$2 AND conversation_id=$3
+			AND state IN ('queued','drafted')`
+		if kind == TaskBacktestSort {
+			update = `UPDATE ai_backtest_sorted SET state='failed',error_code=$4 WHERE workspace_id=$1 AND run_id=$2 AND conversation_id=$3 AND state='queued'`
+		}
+		if _, err := tx.Exec(ctx, update, workspaceID, *run, *conversation, code); err != nil {
 			return err
 		}
 	}
@@ -408,15 +537,22 @@ func sweepBacktests(ctx context.Context, tx pgx.Tx, now time.Time) error {
 		now, CodeInterrupted, now.Add(-time.Minute)); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `UPDATE ai_backtest_rows b SET draft_text=NULL,missing_info=NULL,reason=NULL,warnings='[]',text_cleared_at=$1
+	if _, err := tx.Exec(ctx, `UPDATE ai_backtest_rows b SET draft_text=NULL,missing_info=NULL,reason=NULL,warnings='[]',text_cleared_at=$1
+		FROM ai_backtest_runs r WHERE r.workspace_id=b.workspace_id AND r.id=b.run_id AND b.text_cleared_at IS NULL AND r.finished_at<$2`,
+		now, now.Add(-backtestTextRetention)); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `UPDATE ai_backtest_sorted b SET reason=NULL,text_cleared_at=$1
 		FROM ai_backtest_runs r WHERE r.workspace_id=b.workspace_id AND r.id=b.run_id AND b.text_cleared_at IS NULL AND r.finished_at<$2`,
 		now, now.Add(-backtestTextRetention))
 	return err
 }
 
-// BacktestDraftHandler writes a row's draft as of its reply; BacktestJudgeHandler grades it.
+// BacktestDraftHandler writes a row's draft as of its reply; BacktestJudgeHandler grades it;
+// BacktestSortHandler sorts a conversation of the inbox.
 func (s *Service) BacktestDraftHandler() Handler { return HandlerFunc(s.runBacktestDraft) }
 func (s *Service) BacktestJudgeHandler() Handler { return HandlerFunc(s.runBacktestJudge) }
+func (s *Service) BacktestSortHandler() Handler  { return HandlerFunc(s.runBacktestSort) }
 
 func (s *Service) runBacktestDraft(ctx context.Context, run *Run) error {
 	ws := run.Task.WorkspaceID

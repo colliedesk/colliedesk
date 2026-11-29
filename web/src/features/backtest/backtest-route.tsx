@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { api } from '../../api/client';
 import { backtestsApi } from '../../api/backtests';
-import type { Backtest, BacktestEstimate, BacktestFilter } from '../../api/backtests';
+import type { Backtest, BacktestEstimate, BacktestFilter, BacktestSortedFilter } from '../../api/backtests';
 import { useCreateMutation } from '../../api/use-create';
 import { can } from '../../lib/can';
 import { formatDate, formatDateTime } from '../../lib/format-date';
@@ -24,8 +24,8 @@ import './backtest.css';
 
 export { BacktestDialog };
 
-// The address holds the rows' filters and page.
-export type BacktestSearch = BacktestFilter & { page?: number };
+// The address holds the rows' filters and page, and the sorted conversations' (sorted, need, match, spage).
+export type BacktestSearch = BacktestFilter & BacktestSortedFilter & { page?: number; spage?: number };
 
 const poll = (run: Backtest | undefined) => (isLive(run) ? 3_000 : false);
 
@@ -46,7 +46,7 @@ export function DeleteBacktestDialog({ run, timezone, onClose, onDeleted }: { ru
   return <Dialog alert className="bt-delete" title={m.deleteTitle(formatDateTime(run.created_at, timezone))} onClose={onClose} onSubmit={() => remove.mutate()} closeLabel={m.cancel}
     footer={<><button type="button" onClick={onClose} autoFocus>{m.cancel}</button><button type="submit" className="ai-danger-solid" disabled={remove.isPending}>{m.deleteButton}</button></>}>
     {remove.isError && <p role="alert" className="error-copy">{remove.error.message}</p>}
-    <p className="consequence" data-quiet="consequence">{m.deleteConsequence(run.counts.drafted + run.counts.failed)}</p>
+    <p className="consequence" data-quiet="consequence">{m.deleteConsequence(run.counts.drafted + run.counts.failed, run.counts.sorted > 0)}</p>
     <p>{m.deleteKeeps}</p>
   </Dialog>;
 }
@@ -96,13 +96,14 @@ function NoRunCard({ state, isAdmin, waitsForKey, onRun, onStarted, onChanged }:
       return <StateCard title={m.allowanceTooLowTitle} help={m.allowanceShort(m.usd(state.left), state.replays, m.usd(state.needed))} warning action={settingsLink(m.addOwnProvider, true)} />;
     case 'nothing':
       return <StateCard title={m.nothingTitle} help={m.nothingHelp} action={<Link to="/settings/data" className="button primary-action">{m.openImport}</Link>} />;
-    case 'too_few':
-      return <StateCard title={m.notEnoughTitle} help={m.notEnoughHelp(state.withReply, state.resolved)} foot={m.notEnoughFoot(state.min)} tip={m.notEnoughTip} />;
+    case 'allowance_sort':
+      return <StateCard title={m.allowanceTooLowTitle} help={m.allowanceNoSort(m.usd(state.left))} warning action={settingsLink(m.addOwnProvider, true)} />;
     case 'own_key':
       return <OwnKeyConfirm estimate={state.estimate} onStarted={onStarted} onChange={onRun} onChanged={onChanged} />;
     case 'offer': {
       const cost = state.estimate.estimate_micro_usd;
-      return <StateCard title={m.draftsOffTitle} help={m.draftsOffHelp(state.estimate.sample_size, cost !== null ? m.usd(cost) : null)}
+      const price = cost !== null ? m.usd(cost) : null;
+      return <StateCard title={m.draftsOffTitle} help={state.sortOnly ? m.draftsOffSortOnly(state.estimate.sorting?.sort_size ?? 0, price) : m.draftsOffHelp(state.estimate.sample_size, price)}
         foot={state.draftsOff ? m.draftsOffFoot : undefined} action={<button type="button" className="primary-action" onClick={onRun}>{m.runBacktest}</button>} />;
     }
   }
@@ -121,7 +122,8 @@ export function BacktestReportRoute({ runId, search, onSearch }: { runId?: strin
   // A 404 is an answer (query-client.ts does not ask again); the run polls while it is live.
   const run = useQuery({ queryKey: ['backtest', chosen], queryFn: () => backtestsApi.get(chosen ?? ''), enabled: readsResults && Boolean(chosen), retry: retryAnswered,
     refetchInterval: (query) => poll(query.state.data) });
-  const { page = 1, ...filter } = search;
+  const { page = 1, spage = 1, sorted: sortedAs, need, match, ...filter } = search;
+  const sortedFilter: BacktestSortedFilter = { ...(sortedAs ? { sorted: sortedAs } : {}), ...(need ? { need } : {}), ...(match ? { match } : {}) };
   // Pages are read with the position the last one ended at; the pages already seen keep theirs.
   const [cursors, setCursors] = useState<Record<string, number>>({});
   const cursorKey = (n: number) => `${chosen}:${filter.score ?? ''}:${filter.cause ?? ''}:${filter.tag ?? ''}:${n}`;
@@ -133,6 +135,14 @@ export function BacktestReportRoute({ runId, search, onSearch }: { runId?: strin
     queryFn: () => backtestsApi.rows(chosen ?? '', filter, known), retry: retryAnswered, enabled: Boolean(chosen) && access.readsRows && run.isSuccess,
     refetchInterval: () => poll(run.data),
   });
+  const sortedKey = (n: number) => `sorted:${chosen}:${sortedAs ?? ''}:${need ?? ''}:${match ?? ''}:${n}`;
+  const sortedKnown = spage > 1 ? cursors[sortedKey(spage)] : undefined;
+  const shownSortedPage = sortedKnown === undefined ? 1 : spage;
+  const sorted = useQuery({
+    queryKey: ['backtest-sorted', chosen, sortedAs ?? null, need ?? null, match ?? null, sortedKnown ?? 0],
+    queryFn: () => backtestsApi.sorted(chosen ?? '', sortedFilter, sortedKnown), retry: retryAnswered, enabled: Boolean(chosen) && access.readsRows && Boolean(run.data?.sorting),
+    refetchInterval: () => poll(run.data),
+  });
   const offer = useBacktestOffer(access.isAdmin && runs.data !== undefined && runs.data.items.length === 0);
   const [dialog, setDialog] = useState<'run' | 'delete'>();
   const stop = useMutation({
@@ -140,8 +150,9 @@ export function BacktestReportRoute({ runId, search, onSearch }: { runId?: strin
     onSuccess: (stopped) => {
       client.setQueryData(['backtest', stopped.id], stopped);
       void client.invalidateQueries({ queryKey: ['backtests'] });
-      // What it replayed until the stop shows at once.
+      // What it sorted and replayed until the stop shows at once.
       void client.invalidateQueries({ queryKey: ['backtest-rows', chosen] });
+      void client.invalidateQueries({ queryKey: ['backtest-sorted', chosen] });
     },
   });
   // After a delete the page h1 takes the focus (the button that opened the dialog is gone).
@@ -153,6 +164,9 @@ export function BacktestReportRoute({ runId, search, onSearch }: { runId?: strin
   const links: BacktestLinks = {
     filter: (next, children, className) => <Link to={chosen ? '/results/backtest/$runId' : '/results/backtest'} params={{ runId: chosen ?? '' }}
       search={next} hash="rows" className={className}>{children}</Link>,
+    sorted: (next, children, className) => <Link to={chosen ? '/results/backtest/$runId' : '/results/backtest'} params={{ runId: chosen ?? '' }}
+      search={next} hash="sorted" className={className}>{children}</Link>,
+    conversation: (conversationId, children, className) => <Link to="/conversations/$conversationId" params={{ conversationId }} className={className}>{children}</Link>,
     row: (conversationId, children, className) => <Link to="/results/backtest/$runId/$conversationId" params={{ runId: chosen ?? '', conversationId }}
       search={filter} className={className}>{children}</Link>,
     run: (next) => void navigate({ to: '/results/backtest/$runId', params: { runId: next } }),
@@ -172,7 +186,14 @@ export function BacktestReportRoute({ runId, search, onSearch }: { runId?: strin
       const at = rows.data.next_before;
       setCursors((seen) => ({ ...seen, [cursorKey(next)]: at }));
     }
-    onSearch({ ...filter, ...(next > 1 ? { page: next } : {}) });
+    onSearch({ ...filter, ...sortedFilter, ...(next > 1 ? { page: next } : {}), ...(shownSortedPage > 1 ? { spage: shownSortedPage } : {}) });
+  };
+  const onSortedPage = (next: number) => {
+    if (next > shownSortedPage && sorted.data?.next_before !== null && sorted.data?.next_before !== undefined) {
+      const at = sorted.data.next_before;
+      setCursors((seen) => ({ ...seen, [sortedKey(next)]: at }));
+    }
+    onSearch({ ...filter, ...sortedFilter, ...(shownPage > 1 ? { page: shownPage } : {}), ...(next > 1 ? { spage: next } : {}) });
   };
   if (me.data && !readsResults) {
     return <main className="settings-page bt-page"><section className="results-card results-state"><h2>{m.resultsLockedTitle}</h2><p>{m.resultsLockedHelp}</p></section></main>;
@@ -189,7 +210,10 @@ export function BacktestReportRoute({ runId, search, onSearch }: { runId?: strin
       failed={me.isError || runs.isError || (run.isError && !gone)} gone={gone}
       latest={<Link to="/results/backtest" className="button primary-action">{m.openLatest}</Link>} onRetry={() => { void runs.refetch(); void run.refetch(); }}
       timezone={timezone} meta={waitsForKey && list?.first_run ? m.importFinished(formatDate(list.first_run.import_finished_at, timezone)) : undefined}
-      filter={filter} onFilter={(next) => onSearch(next)} rows={rows.data} rowsLoading={rows.isPending} rowsFailed={rows.isError} onRowsRetry={() => void rows.refetch()}
+      filter={filter} onFilter={(next) => onSearch({ ...next, ...sortedFilter })}
+      sortedFilter={sortedFilter} onSortedFilter={(next) => onSearch({ ...filter, ...next, ...(shownPage > 1 ? { page: shownPage } : {}) })}
+      sorted={sorted.data} sortedLoading={sorted.isPending} sortedFailed={sorted.isError} onSortedRetry={() => void sorted.refetch()}
+      sortedPage={shownSortedPage} onSortedPage={onSortedPage} rows={rows.data} rowsLoading={rows.isPending} rowsFailed={rows.isError} onRowsRetry={() => void rows.refetch()}
       page={shownPage} onPage={onPage} links={links}
       onRun={() => setDialog('run')} onStop={() => stop.mutate()} stopping={stop.isPending} stopFailed={stop.isError} onDelete={() => setDialog('delete')} empty={empty} />
     {dialog === 'run' && <BacktestDialog onClose={() => setDialog(undefined)} onStarted={onStarted}
@@ -205,7 +229,7 @@ export function BacktestRowRoute({ runId, conversationId, search }: { runId: str
   const navigate = useNavigate();
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
   const readsText = can(me.data, 'messages:read');
-  const { page: _page, ...filter } = search;
+  const { page: _page, spage: _spage, sorted: _sorted, need: _need, match: _match, ...filter } = search;
   const row = useQuery({ queryKey: ['backtest-row', runId, conversationId, filter.score ?? null, filter.cause ?? null, filter.tag ?? null],
     queryFn: () => backtestsApi.row(runId, conversationId, filter), enabled: readsText, retry: retryAnswered });
   const onStep = useCallback((next: string) => void navigate({ to: '/results/backtest/$runId/$conversationId', params: { runId, conversationId: next }, search }),

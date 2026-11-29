@@ -20,8 +20,9 @@ const (
 
 // TestBacktestReportLatencyBudget times what the backtest report page reads (docs/internals/performance.md
 // "Backtest report budget"): the run's report (GET /api/v1/ai/backtests/{id}: its counts, totals, scores
-// per tag and causes) and the first page of its rows (GET …/rows), on the largest run a workspace can
-// have, 1,000 scored conversations across 30 tags, beside a second workspace with a run as large.
+// per tag and type, causes and sorting), the first page of its rows (GET …/rows) and of its sorted
+// conversations (GET …/sorted), on the largest run a workspace can have, 1,000 scored and sorted
+// conversations across 30 tags and 30 types, beside a second workspace with a run as large.
 func TestBacktestReportLatencyBudget(t *testing.T) {
 	fake := &aiprovider.Fake{}
 	api, service, pool, _ := testAPIWithConfig(t, func(config *httpapi.Config) { config.AI = fakeAIConfig(fake) })
@@ -31,7 +32,7 @@ func TestBacktestReportLatencyBudget(t *testing.T) {
 	runA := seedBacktestReport(t, pool, workspaceA, 1000, 30)
 	seedBacktestReport(t, pool, workspaceID(t, api, tokenB), 1000, 30)
 	ctx := context.Background()
-	for _, table := range []string{"conversations", "messages", "ai_backtest_runs", "ai_backtest_rows", "ai_backtest_sources", "conversation_tags"} {
+	for _, table := range []string{"conversations", "messages", "ai_backtest_runs", "ai_backtest_rows", "ai_backtest_sources", "ai_backtest_sorted", "conversation_tags"} {
 		if _, err := pool.Exec(ctx, `ANALYZE `+table); err != nil {
 			t.Fatal(err)
 		}
@@ -47,8 +48,13 @@ func TestBacktestReportLatencyBudget(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		sorted, err := backtests.BacktestSorted(ctx, workspaceA, runA, ai.BacktestSortedFilter{Match: "missed"})
+		if err != nil {
+			t.Fatal(err)
+		}
 		elapsed := time.Since(started)
-		if run.Counts.Scored != 1000 || len(run.ByTag) != 30 || len(run.ByCause) == 0 || page.Total != 1000 || len(page.Items) != 25 {
+		if run.Counts.Scored != 1000 || len(run.ByTag) != 30 || len(run.ByCause) == 0 || page.Total != 1000 || len(page.Items) != 25 || run.Sorting == nil ||
+			run.Sorting.Sorted != 1000 || run.Sorting.Types == nil || len(run.Sorting.Types.ByType) != 30 || len(sorted.Items) != 50 || len(run.ByType) != 30 {
 			t.Fatalf("the fixture must hold the whole run: scored=%d tags=%d rows=%d/%d", run.Counts.Scored, len(run.ByTag), len(page.Items), page.Total)
 		}
 		return elapsed
@@ -79,8 +85,9 @@ func seedBacktestReport(t *testing.T, pool *pgxpool.Pool, workspace string, rows
 	if err := pool.QueryRow(ctx, `WITH
 		ct AS (INSERT INTO contacts(workspace_id,name,email) VALUES($1::uuid,'Budget Person','budget-'||$1::text||'@backtest.example') RETURNING id),
 		tg AS (INSERT INTO tags(workspace_id,name) SELECT $1,'Topic '||n FROM generate_series(1,$3::int) n RETURNING id,name),
-		c AS (INSERT INTO conversations(workspace_id,contact_id,subject,status,created_at,updated_at)
-			SELECT $1,ct.id,'Budget question '||g,'resolved',now()-g*interval '1 hour',now()-g*interval '1 hour' FROM ct, generate_series(1,$2::int) g
+		c AS (INSERT INTO conversations(workspace_id,contact_id,subject,status,created_at,updated_at,origin)
+			SELECT $1,ct.id,'Budget question '||g,'resolved',now()-g*interval '1 hour',now()-g*interval '1 hour',
+				jsonb_build_object('system','freshdesk','external_id',g::text,'type','Type '||(1+g%30)) FROM ct, generate_series(1,$2::int) g
 			RETURNING id,created_at),
 		ct2 AS (INSERT INTO conversation_tags(workspace_id,conversation_id,tag_id)
 			SELECT $1,c.id,(SELECT id FROM tg ORDER BY name OFFSET (abs(hashtext(c.id::text)) % $3) LIMIT 1) FROM c RETURNING 1),
@@ -109,6 +116,16 @@ func seedBacktestReport(t *testing.T, pool *pgxpool.Pool, workspace string, rows
 		SELECT b.workspace_id,b.run_id,b.conversation_id,p,b.conversation_id FROM ai_backtest_rows b, generate_series(1,2) p
 		WHERE b.workspace_id=$1 AND b.run_id=$2`, workspace, run); err != nil {
 		t.Fatalf("seed backtest sources: %v", err)
+	}
+	// The sorting pass over the same conversations, typed by the team in 30 types.
+	if _, err := pool.Exec(ctx, `WITH u AS (UPDATE ai_backtest_runs SET sort_size=$3,sort_considered=$3,sort_marked_spam=4,
+			sort_types=(SELECT array_agg('Type '||n) FROM generate_series(1,30) n) WHERE id=$2 RETURNING 1)
+		INSERT INTO ai_backtest_sorted(workspace_id,run_id,conversation_id,position,state,automated,need,type_expected,type_guess,reason,sorted_at)
+		SELECT b.workspace_id,b.run_id,b.conversation_id,b.position,'sorted',b.position%7=0,
+			CASE WHEN b.position%7=0 THEN NULL ELSE (ARRAY['code_change','lookup','knowledge','operation'])[1+b.position%4] END,
+			'Type '||(1+b.position%30),'Type '||(1+b.position%29),'The customer asks how to clear a jam.',now() FROM ai_backtest_rows b, u
+		WHERE b.workspace_id=$1 AND b.run_id=$2`, workspace, run, rows); err != nil {
+		t.Fatalf("seed backtest sorting: %v", err)
 	}
 	return run
 }

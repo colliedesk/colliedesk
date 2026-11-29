@@ -772,6 +772,7 @@ func Routes() []Route {
 		{http.MethodDelete, "/api/v1/ai/backtests/{id}", auth.PermissionSession},
 		{http.MethodGet, "/api/v1/ai/backtests/{id}/rows", auth.PermissionSession},
 		{http.MethodGet, "/api/v1/ai/backtests/{id}/rows/{conversationId}", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/ai/backtests/{id}/sorted", auth.PermissionSession},
 		{http.MethodPost, "/api/v1/conversations/{id}/ai-drafts", auth.PermissionSession},
 		{http.MethodGet, "/api/v1/conversations/{id}/ai-drafts", auth.PermissionSession},
 		{http.MethodGet, "/api/v1/conversations/{id}/ai-drafts/{draftId}", auth.PermissionSession},

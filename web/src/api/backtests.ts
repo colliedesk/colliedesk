@@ -18,7 +18,17 @@ const modelSchema = z.object({ source: z.enum(['server', 'provider']), provider_
 const tallySchema = z.object({ close: count, partly: count, off: count }) satisfies z.ZodType<Generated<'AIBacktestTally'>>;
 const tagTallySchema = tallySchema.extend({ tag_id: id.nullable(), name: z.string(), replayed: count }) satisfies z.ZodType<Generated<'AIBacktestTagTally'>>;
 // The one source every sentence about a run counts from: the report, the Results card, the import line and the email.
-const countsSchema = z.object({ sampled: count, drafted: count, scored: count, failed: count, pending: count, removed: count, sorted: count, sort_size: count }) satisfies z.ZodType<Generated<'AIBacktestCounts'>>;
+export const backtestNeeds = ['code_change', 'lookup', 'knowledge', 'operation'] as const;
+const need = z.enum(backtestNeeds);
+// What came in: the run's sorting pass of the latest conversations (automated mail, and what the others needed).
+const sortingSchema = z.object({
+  state: z.enum(['queued', 'running', 'done', 'failed']), sort_size: count, sorted: count, failed: count, automated: count, marked_spam: count,
+  removed: count, cost_micro_usd: count.nullable(),
+  needs: z.object({ code_change: count, lookup: count, knowledge: count, operation: count }),
+  types: z.object({ labelled: count, matched: count, by_type: z.array(z.object({ type: z.string(), labelled: count, matched: count })) }).nullable(),
+  from_run: z.object({ id, created_at: date }).nullable(),
+}) satisfies z.ZodType<Generated<'AIBacktestSorting'>>;
+const countsSchema = z.object({ sampled: count, drafted: count, scored: count, failed: count, pending: count, removed: count, sorted: count, sort_size: count, sort_pending: count }) satisfies z.ZodType<Generated<'AIBacktestCounts'>>;
 
 export const backtestSchema = z.object({
   id, state: z.enum(['queued', 'running', 'finished', 'failed', 'cancelled', 'not_enough_replies']), error_code: z.string().nullable(),
@@ -29,6 +39,7 @@ export const backtestSchema = z.object({
   requested_by: personSchema.nullable(), stopped_by: personSchema.nullable(),
   created_at: date, started_at: date.nullable(), finished_at: date.nullable(),
   totals: tallySchema, by_tag: z.array(tagTallySchema), by_cause: z.array(z.object({ cause, count })),
+  by_type: z.array(tallySchema.extend({ type: z.string().nullable(), replayed: count })), sorting: sortingSchema.nullable(),
 }) satisfies z.ZodType<Generated<'AIBacktest'>>;
 const listSchema = z.object({
   items: z.array(backtestSchema),
@@ -46,6 +57,7 @@ export const estimateSchema = z.object({
     calls: count, micro_usd: count.nullable() })),
   allowance: z.object({ left_micro_usd: count, limit_micro_usd: count }).nullable(),
   minutes: count, draft: estimateModelSchema, judge: estimateModelSchema,
+  sorting: z.object({ sort_size: count, considered: count, capped_to: count.nullable(), calls: count, micro_usd: count.nullable() }).nullable(),
 }) satisfies z.ZodType<Generated<'AIBacktestEstimate'>>;
 
 const rowSchema = z.object({
@@ -62,7 +74,21 @@ const rowDetailSchema = rowSchema.extend({
   position: z.object({ index: count, total: count, prev_id: id.nullable(), next_id: id.nullable() }),
 }) satisfies z.ZodType<Generated<'AIBacktestRowDetail'>>;
 
+const sortedItemSchema = z.object({
+  conversation_id: id, number: count.nullable(), subject: z.string(), state: z.enum(['queued', 'sorted', 'failed']), automated: z.boolean().nullable(),
+  need: need.nullable(), type_expected: z.string().nullable(), type_guess: z.string().nullable(), reason: z.string().nullable(),
+  error_code: z.string().nullable(), text_cleared: z.boolean(),
+}) satisfies z.ZodType<Generated<'AIBacktestSortedItem'>>;
+const sortedPageSchema = z.object({ items: z.array(sortedItemSchema), total: count, next_before: count.nullable() }) satisfies z.ZodType<Generated<'AIBacktestSortedPage'>>;
+
 export type Backtest = z.infer<typeof backtestSchema>;
+export type BacktestSorting = z.infer<typeof sortingSchema>;
+export type BacktestNeed = z.infer<typeof need>;
+export type BacktestSortedItem = z.infer<typeof sortedItemSchema>;
+export type BacktestSortedPage = z.infer<typeof sortedPageSchema>;
+// The sorted conversations' filters, as the address holds them: sorted as automated mail or for a person, a need, and
+// whether the model's type matched the team's (unlabelled: no type set).
+export interface BacktestSortedFilter { sorted?: 'automated' | 'person'; need?: BacktestNeed; match?: 'matched' | 'missed' | 'unlabelled' }
 export type BacktestCounts = z.infer<typeof countsSchema>;
 export type BacktestList = z.infer<typeof listSchema>;
 export type BacktestFirstRun = NonNullable<BacktestList['first_run']>;
@@ -94,6 +120,10 @@ export const backtestsApi = {
   remove: (runId: string) => requestNoContent(`/api/v1/ai/backtests/${encodeURIComponent(runId)}`, { method: 'DELETE' }),
   rows: (runId: string, filter: BacktestFilter, before?: number, limit = 50) =>
     request(`/api/v1/ai/backtests/${encodeURIComponent(runId)}/rows` + query({ ...filter, before, limit }), rowPageSchema),
+  sorted: (runId: string, filter: BacktestSortedFilter, before?: number, limit = 50) =>
+    request(`/api/v1/ai/backtests/${encodeURIComponent(runId)}/sorted` + query({
+      automated: filter.sorted === undefined ? undefined : String(filter.sorted === 'automated'), need: filter.need, match: filter.match, before, limit,
+    }), sortedPageSchema),
   row: (runId: string, conversationId: string, filter: BacktestFilter) =>
     request(`/api/v1/ai/backtests/${encodeURIComponent(runId)}/rows/${encodeURIComponent(conversationId)}` + query({ ...filter }), rowDetailSchema),
 };

@@ -90,7 +90,7 @@ type NewTask struct {
 }
 
 // taskKinds are the kinds of task the queue runs: one per feature, and the calls of a backtest.
-var taskKinds = append(append([]string{}, Slots...), TaskBacktestDraft, TaskBacktestJudge)
+var taskKinds = append(append([]string{}, Slots...), TaskBacktestDraft, TaskBacktestJudge, TaskBacktestSort)
 
 // Enqueue adds a task in tx, the caller's workspace-scoped transaction, so the task and what it
 // belongs to (a draft) are written together. It never calls a provider.

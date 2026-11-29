@@ -34,6 +34,8 @@ const (
 	otherDeskCanary    = "CANARY-B-7731"
 	draftSystemPrefix  = "You draft replies"
 	judgeSystemPrefix  = "You grade a reply draft"
+	sortSystemPrefix   = "You sort a customer support conversation"
+	sortAnswer         = `{"automated":false,"need":"knowledge","type":"none","reason":"The customer asks how to clear a jam."}`
 )
 
 type backtestDesk struct {
@@ -69,6 +71,7 @@ func newBacktestDesk(t *testing.T, configure ...func(*httpapi.Config)) backtestD
 	d.worker = ai.NewWorker(server.AI(), database.New(pool), ai.WorkerOptions{})
 	d.worker.Handle(ai.TaskBacktestDraft, server.AI().BacktestDraftHandler())
 	d.worker.Handle(ai.TaskBacktestJudge, server.AI().BacktestJudgeHandler())
+	d.worker.Handle(ai.TaskBacktestSort, server.AI().BacktestSortHandler())
 	d.worker.Handle(ai.SlotDraft, server.AI().DraftHandler())
 	d.adminA = createSession(t, api, service, "Backtest Desk A", "admin@backtest-a.example.com")
 	d.adminB = createSession(t, api, service, "Backtest Desk B", "admin@backtest-b.example.com")
@@ -162,9 +165,12 @@ func fakeResponse(text string) aiprovider.Response {
 		Hops: []aiprovider.Hop{{Model: "claude-sonnet-5-5", Usage: usage}}}
 }
 
-// answer answers every draft the same and grades with grade (by default partly, needed_lookup).
+// answer answers every draft and sort the same and grades with grade (by default partly, needed_lookup).
 func (d backtestDesk) answer(grade ...func(aiprovider.Request) string) {
 	d.fake.Answer = func(request aiprovider.Request) (aiprovider.Response, error) {
+		if strings.HasPrefix(request.System, sortSystemPrefix) {
+			return fakeResponse(sortAnswer), nil
+		}
 		if strings.HasPrefix(request.System, draftSystemPrefix) {
 			return fakeResponse(`{"reply_text":"Open tray two and pull the paper out.","source_ids":["kb1","past1"],"missing_info":"","reply_needed":true}`), nil
 		}
@@ -344,6 +350,9 @@ func TestWordMatchIsASecondNumberNotTheScore(t *testing.T) {
 	d := newBacktestDesk(t)
 	// The judge says close and the words differ a little: the score is the judge's, the word match its own.
 	d.fake.Answer = func(request aiprovider.Request) (aiprovider.Response, error) {
+		if strings.HasPrefix(request.System, sortSystemPrefix) {
+			return fakeResponse(sortAnswer), nil
+		}
 		if strings.HasPrefix(request.System, draftSystemPrefix) {
 			return fakeResponse(`{"reply_text":"Pull the paper out of tray two, please.","source_ids":[],"missing_info":"","reply_needed":true}`), nil
 		}
@@ -374,7 +383,8 @@ func TestABacktestSamplesTheLatestResolvedConversationsWithAReply(t *testing.T) 
 	d.message(t, d.workspaceA, open, "outgoing", "Looking.", at.Add(time.Minute))
 	opened := d.seed(t, d.adminA, d.workspaceA, d.contactA, "Your order shipped", "Thanks.", at.Add(time.Minute), "It ships today.", at)
 	estimate := d.estimate(t, d.adminA, map[string]any{"sample_size": 5})
-	if estimate.Available != 22 || estimate.SampleSize != 5 || estimate.RequestedSize != 5 || estimate.Resolved != 24 || estimate.Calls != 10 {
+	if estimate.Available != 22 || estimate.SampleSize != 5 || estimate.RequestedSize != 5 || estimate.Resolved != 24 || estimate.Calls != 15 ||
+		estimate.Sorting == nil || estimate.Sorting.SortSize != 5 {
 		t.Fatalf("estimate = %+v", estimate)
 	}
 	if def := d.estimate(t, d.adminA, nil); def.RequestedSize != 200 || def.SampleSize != 22 {
@@ -592,10 +602,6 @@ func TestBacktestsOfOneWorkspaceCannotBeReadStartedStoppedOrDeletedFromAnother(t
 	if response := request(t, d.api, http.MethodGet, "/api/v1/ai/backtests/"+run.ID+"/rows/"+otherConversation, nil, d.adminA, nil); response.Code != http.StatusNotFound {
 		t.Fatalf("A's run, B's conversation: %d", response.Code)
 	}
-	// B starts its own (ending at once for too few replies) while A's runs: one live run is per workspace.
-	if b := d.start(t, d.adminB, nil); b.State != "not_enough_replies" {
-		t.Fatalf("B's run = %+v", b)
-	}
 	d.finish(t, d.workspaceA, run.ID)
 	if report := d.report(t, d.adminA, run.ID); report.State != "finished" || report.Counts.Scored != 22 {
 		t.Fatalf("A's run = %+v", report)
@@ -605,6 +611,22 @@ func TestBacktestsOfOneWorkspaceCannotBeReadStartedStoppedOrDeletedFromAnother(t
 			t.Fatal("a prompt of A's run holds B's text")
 		}
 	}
+	// B starts its own while A's is live: one live run is per workspace. It sorts B's inbox only.
+	live := d.start(t, d.adminA, map[string]any{"sample_size": 1})
+	sent := len(d.fake.Requests())
+	b := d.start(t, d.adminB, nil)
+	d.finish(t, d.workspaceB, b.ID)
+	if report := d.report(t, d.adminB, b.ID); report.State != "not_enough_replies" || report.Counts.Sorted != 3 {
+		t.Fatalf("B's run = %+v", report)
+	}
+	// A's run is live beside it: a prompt of B's (one holding B's text) holds nothing of A's.
+	for _, request := range d.fake.Requests()[sent:] {
+		text := request.Messages[0].Text
+		if strings.Contains(text, otherDeskCanary) && (strings.Contains(text, "Printer jam 1") || strings.Contains(text, "Pull the paper out")) {
+			t.Fatalf("a prompt of B's run holds A's text:\n%s", text)
+		}
+	}
+	d.finish(t, d.workspaceA, live.ID)
 }
 
 // R11b: the list of rows needs conversations:read; one row's text needs messages:read, like a
@@ -657,8 +679,8 @@ func TestAStoppedBacktestKeepsWhatItScored(t *testing.T) {
 	if second.Code != http.StatusConflict || !strings.Contains(second.Body.String(), "backtest_running") || !strings.Contains(second.Body.String(), run.ID) {
 		t.Fatalf("second run: %d %s, want 409 naming the run to stop", second.Code, second.Body.String())
 	}
-	// Two rows' draft and grade, then a stop.
-	for range 4 {
+	// The 23 sorts, two rows' draft and grade, then a stop.
+	for range 23 + 4 {
 		d.tick(t)
 	}
 	stopped := request(t, d.api, http.MethodPatch, "/api/v1/ai/backtests/"+run.ID, map[string]any{"state": "cancelled"}, d.adminA, nil)
@@ -700,8 +722,8 @@ func TestDeletingABacktestKeepsConversationsAndArticles(t *testing.T) {
 	conversations := d.count(t, `SELECT count(*) FROM conversations WHERE workspace_id=$1`, d.workspaceA)
 	articles := d.count(t, `SELECT count(*) FROM kb_articles WHERE workspace_id=$1`, d.workspaceA)
 	usage := d.count(t, `SELECT count(*) FROM ai_usage WHERE workspace_id=$1 AND feature='backtest'`, d.workspaceA)
-	if usage != 6 {
-		t.Fatalf("usage rows = %d, want 6", usage)
+	if usage != 9 {
+		t.Fatalf("usage rows = %d, want 9 (3 sorts, 3 drafts, 3 grades)", usage)
 	}
 	if deleted := request(t, d.api, http.MethodDelete, "/api/v1/ai/backtests/"+run.ID, nil, d.adminA, nil); deleted.Code != http.StatusNoContent {
 		t.Fatalf("delete: %d %s", deleted.Code, deleted.Body.String())
@@ -779,19 +801,18 @@ func TestABacktestConfirmMustMatchTheEstimate(t *testing.T) {
 	}
 }
 
-func TestABacktestWithTooFewRepliesSaysHowManyItFound(t *testing.T) {
+func TestABacktestWithTooFewRepliesSaysHowManyItFoundAndSortsTheInboxInstead(t *testing.T) {
 	d := newBacktestDesk(t)
-	calls := len(d.fake.Requests())
+	d.answer()
 	run := d.start(t, d.adminB, nil)
+	d.finish(t, d.workspaceB, run.ID)
+	run = d.report(t, d.adminB, run.ID)
 	if run.State != "not_enough_replies" || run.ErrorCode == nil || *run.ErrorCode != "not_enough_replies" || run.Replies.WithReply != 3 || run.Replies.Resolved != 3 ||
-		run.Counts.Sampled != 0 || run.FinishedAt == nil {
+		run.Counts.Sampled != 0 || run.FinishedAt == nil || run.Counts.Sorted != 3 || run.Sorting == nil || run.Sorting.State != "done" {
 		t.Fatalf("run = %+v", run)
 	}
-	if len(d.fake.Requests()) != calls {
-		t.Fatal("a run with too few replies called a provider")
-	}
-	if n := d.count(t, `SELECT count(*) FROM ai_tasks WHERE workspace_id=$1`, d.workspaceB); n != 0 {
-		t.Fatalf("tasks = %d", n)
+	if len(d.requests(draftSystemPrefix)) != 0 || len(d.requests(judgeSystemPrefix)) != 0 || len(d.requests(sortSystemPrefix)) != 3 {
+		t.Fatal("a run with too few replies replayed, or did not sort")
 	}
 }
 
@@ -809,6 +830,7 @@ func TestABacktestRunsInTheQueueBehindPeoplesWork(t *testing.T) {
 	worker := ai.NewWorker(d.service, database.New(d.pool), ai.WorkerOptions{PerWorkspace: 1, MaxRunning: 1})
 	worker.Handle(ai.TaskBacktestDraft, d.service.BacktestDraftHandler())
 	worker.Handle(ai.TaskBacktestJudge, d.service.BacktestJudgeHandler())
+	worker.Handle(ai.TaskBacktestSort, d.service.BacktestSortHandler())
 	worker.Handle(ai.SlotDraft, d.service.DraftHandler())
 	if err := worker.Tick(context.Background()); err != nil {
 		t.Fatal(err)
@@ -868,6 +890,9 @@ func TestBacktestCallsAreMeteredAndARunStopsPastItsEstimate(t *testing.T) {
 	d := pricedBacktestDesk(t, 100)
 	// Each answer costs far more than the typical call the estimate counts.
 	d.fake.Answer = func(request aiprovider.Request) (aiprovider.Response, error) {
+		if strings.HasPrefix(request.System, sortSystemPrefix) {
+			return fakeResponse(sortAnswer), nil
+		}
 		text := `{"score":"close","cause":"other","reason":"Same."}`
 		if strings.HasPrefix(request.System, draftSystemPrefix) {
 			text = `{"reply_text":"Pull the paper out.","source_ids":[],"missing_info":"","reply_needed":true}`
@@ -889,8 +914,8 @@ func TestBacktestCallsAreMeteredAndARunStopsPastItsEstimate(t *testing.T) {
 		t.Fatalf("report = %+v (estimate %d)", report, *estimate.EstimateMicroUSD)
 	}
 	calls := d.count(t, `SELECT count(*) FROM ai_usage WHERE workspace_id=$1 AND feature='backtest' AND billed_to='server'`, d.workspaceA)
-	if calls != report.Counts.Scored*2 {
-		t.Fatalf("metered calls = %d, want %d", calls, report.Counts.Scored*2)
+	if calls != report.Counts.Scored*2+report.Counts.Sorted {
+		t.Fatalf("metered calls = %d, want %d", calls, report.Counts.Scored*2+report.Counts.Sorted)
 	}
 	var usage struct {
 		Items []struct {
@@ -1032,8 +1057,9 @@ func TestABacktestEmailsWhoRanItOnceWithTheSameCountsAsTheReport(t *testing.T) {
 	mail := &backtestMailbox{}
 	d := newBacktestDesk(t, withBacktestMail(mail))
 	d.answer()
-	run := d.start(t, d.adminA, nil)
-	for range 2 {
+	run := d.start(t, d.adminA, map[string]any{"sample_size": 2})
+	// Its 2 sorts, then one row's draft and grade.
+	for range 4 {
 		d.tick(t)
 	}
 	if response := request(t, d.api, http.MethodPatch, "/api/v1/ai/backtests/"+run.ID, map[string]any{"state": "cancelled"}, d.adminA, nil); response.Code != http.StatusOK {
@@ -1049,7 +1075,7 @@ func TestABacktestEmailsWhoRanItOnceWithTheSameCountsAsTheReport(t *testing.T) {
 	if len(mail.sent) != 1 || mail.to[0] != "admin@backtest-a.example.com" {
 		t.Fatalf("emails to %v", mail.to)
 	}
-	for _, want := range []string{"Subject: AI backtest stopped: 1 of 22 scored", stop.Head + " " + stop.Tail, "/results/backtest/" + run.ID,
+	for _, want := range []string{"Subject: AI backtest stopped: 1 of 2 scored", stop.Head + " " + stop.Tail, "/results/backtest/" + run.ID,
 		"because you confirmed the run"} {
 		if !strings.Contains(mail.sent[0], want) {
 			t.Fatalf("email lacks %q:\n%s", want, mail.sent[0])
@@ -1074,6 +1100,9 @@ func TestABacktestEmailsWhoRanItOnceWithTheSameCountsAsTheReport(t *testing.T) {
 func TestABacktestRowKeepsWhatMadeItACandidateAfterItsTextIsErased(t *testing.T) {
 	d := newBacktestDesk(t)
 	d.fake.Answer = func(request aiprovider.Request) (aiprovider.Response, error) {
+		if strings.HasPrefix(request.System, sortSystemPrefix) {
+			return fakeResponse(sortAnswer), nil
+		}
 		if strings.HasPrefix(request.System, draftSystemPrefix) {
 			return fakeResponse(`{"reply_text":"Call us on 0203 555 7788 and pull the paper out.","source_ids":["kb1"],"missing_info":"The printer model","reply_needed":true}`), nil
 		}
@@ -1144,6 +1173,9 @@ func TestSecondsPerDraftIsTheDraftCallAloneNotTheGradeOrTheQueue(t *testing.T) {
 		clock = clock.Add(by)
 	}
 	d.fake.Answer = func(request aiprovider.Request) (aiprovider.Response, error) {
+		if strings.HasPrefix(request.System, sortSystemPrefix) {
+			return fakeResponse(sortAnswer), nil
+		}
 		if strings.HasPrefix(request.System, draftSystemPrefix) {
 			advance(2 * time.Second)
 			return fakeResponse(`{"reply_text":"Pull the paper out of tray two.","source_ids":[],"missing_info":"","reply_needed":true}`), nil
@@ -1176,6 +1208,9 @@ func TestABacktestStopsWhenItsProviderRefusesItsKeyMidRun(t *testing.T) {
 	var mu sync.Mutex
 	drafts := 0
 	d.fake.Answer = func(request aiprovider.Request) (aiprovider.Response, error) {
+		if strings.HasPrefix(request.System, sortSystemPrefix) {
+			return fakeResponse(sortAnswer), nil
+		}
 		if strings.HasPrefix(request.System, draftSystemPrefix) {
 			mu.Lock()
 			drafts++

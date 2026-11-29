@@ -3513,6 +3513,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai/backtests/{id}/sorted": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        /** @description A page of a backtest's sorted conversations (the latest of the inbox, newest first), with their number, subject, what the model sorted them as and why. automated (true or false), need and match (matched, missed: the team's type and another guess, unlabelled: no type set) narrow them; before is the page's next_before. */
+        get: operations["listAIBacktestSorted"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/conversations/{id}/ai-drafts": {
         parameters: {
             query?: never;
@@ -7597,16 +7616,26 @@ export interface components {
             resolved: number;
             /** @description Set when the allowance left pays for fewer replays than asked. */
             capped_to: number | null;
-            /** @description false below min_replies: a run replays none and ends not_enough_replies. */
+            /** @description false below min_replies: a run replays none, sorts the inbox and ends not_enough_replies. */
             enough_replies: boolean;
             min_replies: number;
-            /** @description Set when the allowance left cannot pay for the replays a score needs (20, or a smaller sample): a start is refused (402 ai_allowance_reached). */
+            /** @description The sorting pass: the latest sort_size conversations of the inbox (not spam, with a customer message), one call each on the draft model. */
+            sorting: null | {
+                sort_size: number;
+                /** @description The conversations it could sort. */
+                considered: number;
+                /** @description Set when the allowance left pays for fewer sorts. */
+                capped_to: number | null;
+                calls: number;
+                micro_usd: number | null;
+            };
+            /** @description Set when the allowance left cannot pay for the replays a score needs (20, or a smaller sample), even with no sorting; or, with too few replies to replay, for one sort: a start is refused (402 ai_allowance_reached). */
             allowance_short: null | {
                 needed_micro_usd: number;
                 left_micro_usd: number;
                 replays: number;
             };
-            /** @description A draft and a grade per conversation replayed. */
+            /** @description A draft and a grade per conversation replayed, and a call per conversation sorted. */
             calls: number;
             /** @description What it would cost on the server's provider, in millionths of a US dollar; null when every call goes to a workspace's own provider, which bills it. */
             estimate_micro_usd: number | null;
@@ -7659,10 +7688,12 @@ export interface components {
             pending: number;
             /** @description Rows an import undone took since. */
             removed: number;
-            /** @description Conversations the sorting pass sorted (0 for a run without one). */
+            /** @description Conversations the sorting pass sorted, those whose sort failed left out (0 for a run without one). */
             sorted: number;
             /** @description Conversations the sorting pass was to sort (0 for a run without one). */
             sort_size: number;
+            /** @description Conversations not sorted yet: a run stopped while some were left stopped while it sorted, before any replay. */
+            sort_pending: number;
         };
         AIBacktestPerson: {
             /** Format: uuid */
@@ -7716,12 +7747,90 @@ export interface components {
             totals: components["schemas"]["AIBacktestTally"];
             /** @description Only in the report of one run; empty in the list. */
             by_tag: components["schemas"]["AIBacktestTagTally"][];
+            /** @description Only in the report of one run; empty in the list. The scores per ticket type the team set (`type` null: conversations without one), the source of the sorting's types. */
+            by_type: (components["schemas"]["AIBacktestTally"] & {
+                type: string | null;
+                replayed: number;
+            })[];
+            /** @description What came in: the run's sorting pass. Only in the report of one run; null in the list and for a run without one. */
+            sorting: null | components["schemas"]["AIBacktestSorting"];
             /** @description Only in the report of one run; empty in the list. The scored rows that were not close, per cause. */
             by_cause: {
                 /** @enum {string} */
                 cause: "needed_image" | "needed_lookup" | "needed_fix_status" | "missing_knowledge" | "other";
                 count: number;
             }[];
+        };
+        AIBacktestSorting: {
+            /**
+             * @description done: every conversation sorted or failed; failed: the run stopped while it sorted (its error_code says why).
+             * @enum {string}
+             */
+            state: "queued" | "running" | "done" | "failed";
+            sort_size: number;
+            sorted: number;
+            /** @description Conversations whose sort failed; each sorted row has its error_code. */
+            failed: number;
+            /** @description Automated mail: no person needed to answer these (the model's judgement). */
+            automated: number;
+            /** @description Conversations the team marked spam in the same span, left out of the sorting. */
+            marked_spam: number;
+            /** @description Sorted conversations an import undone took since. */
+            removed: number;
+            /** @description What the sorting cost on the server's provider, apart from the replays; null on a workspace's own key. */
+            cost_micro_usd: number | null;
+            /** @description What the sorted conversations that were not automated mail needed. */
+            needs: {
+                code_change: number;
+                lookup: number;
+                knowledge: number;
+                operation: number;
+            };
+            /** @description The model's ticket types against the team's (not automated mail, with a type set); null when the workspace has no ticket types. */
+            types: null | {
+                labelled: number;
+                matched: number;
+                by_type: {
+                    type: string;
+                    labelled: number;
+                    matched: number;
+                }[];
+            };
+            /** @description The earlier run whose sorting this run shows; null when it sorted itself. */
+            from_run: null | {
+                /** Format: uuid */
+                id: string;
+                /** Format: date-time */
+                created_at: string;
+            };
+        };
+        AIBacktestSortedItem: {
+            /** Format: uuid */
+            conversation_id: string;
+            number: number | null;
+            subject: string;
+            /** @enum {string} */
+            state: "queued" | "sorted" | "failed";
+            /** @description Null before it is sorted. */
+            automated: boolean | null;
+            /**
+             * @description Null for automated mail and before it is sorted.
+             * @enum {string|null}
+             */
+            need: "code_change" | "lookup" | "knowledge" | "operation" | null;
+            /** @description The type the team set. */
+            type_expected: string | null;
+            /** @description The type the model picked; null when none fitted. */
+            type_guess: string | null;
+            /** @description The model's reason; erased 90 days after the run ended (text_cleared). */
+            reason: string | null;
+            error_code: string | null;
+            text_cleared: boolean;
+        };
+        AIBacktestSortedPage: {
+            items: components["schemas"]["AIBacktestSortedItem"][];
+            total: number;
+            next_before: number | null;
         };
         AIBacktestRow: {
             /** Format: uuid */
@@ -20438,6 +20547,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AIBacktestRowDetail"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listAIBacktestSorted: {
+        parameters: {
+            query?: {
+                automated?: "true" | "false";
+                need?: "code_change" | "lookup" | "knowledge" | "operation";
+                match?: "matched" | "missed" | "unlabelled";
+                before?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of sorted conversations */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIBacktestSortedPage"];
                 };
             };
             400: components["responses"]["BadRequest"];

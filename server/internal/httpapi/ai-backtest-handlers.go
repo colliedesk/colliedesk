@@ -175,6 +175,30 @@ func (a *API) getAIBacktestRow(response http.ResponseWriter, request *http.Reque
 	writeJSON(response, http.StatusOK, row)
 }
 
+func (a *API) listAIBacktestSorted(response http.ResponseWriter, request *http.Request) {
+	query := request.URL.Query()
+	filter := ai.BacktestSortedFilter{Automated: query.Get("automated"), Need: query.Get("need"), Match: query.Get("match")}
+	var err error
+	if filter.Before, err = ai.BacktestPositionCursor(query.Get("before")); err != nil {
+		writeBacktestError(response, err)
+		return
+	}
+	if limit := query.Get("limit"); limit != "" {
+		n, convErr := strconv.Atoi(limit)
+		if convErr != nil || n < 1 {
+			writeBacktestError(response, &ai.InvalidError{Message: "limit is 1 to 100."})
+			return
+		}
+		filter.Limit = n
+	}
+	page, err := a.ai.BacktestSorted(request.Context(), principal(request).Workspace.ID, request.PathValue("id"), filter)
+	if err != nil {
+		writeBacktestError(response, err)
+		return
+	}
+	writeJSON(response, http.StatusOK, page)
+}
+
 func writeBacktestError(response http.ResponseWriter, err error) {
 	var changed *ai.BacktestEstimateChanged
 	var short *ai.BacktestAllowanceShort
