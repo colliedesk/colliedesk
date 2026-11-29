@@ -22,7 +22,7 @@ const longModel = 'openrouter/anthropic/claude-sonnet-5-5-extended-context-previ
 const counts = { sampled: 200, drafted: 200, scored: 200, failed: 0, pending: 0, removed: 0, sorted: 0, sort_size: 0, sort_pending: 0 };
 function run(overrides: Partial<Backtest> = {}): Backtest {
   return backtestSchema.parse({
-    id: id(1), state: 'finished', error_code: null, trigger: 'manual', knowledge: 'as_of_reply', requested_size: 200, counts,
+    id: id(1), state: 'finished', error_code: null, trigger: 'manual', knowledge: 'as_of_reply', purpose: 'backtest', requested_size: 200, counts,
     replies: { with_reply: 388, resolved: 400 }, kb_left_out: 0, draft: model, judge: model, grader_version: 'grade-1', estimate_micro_usd: 710_000,
     cost_micro_usd: 700_000, provider_cost: null, seconds_per_draft: 4, requested_by: { id: id(9), name: 'Mai' }, stopped_by: null,
     created_at: '2026-11-29T02:12:00Z', started_at: '2026-11-29T02:12:00Z', finished_at: '2026-11-29T02:38:00Z',
@@ -32,7 +32,7 @@ function run(overrides: Partial<Backtest> = {}): Backtest {
 function estimate(overrides: Partial<BacktestEstimate> = {}): BacktestEstimate {
   const own = { source: 'provider', provider_id: id(5), provider_label: 'OpenRouter', model: longModel, calls: 230, micro_usd: null };
   return estimateSchema.parse({
-    knowledge: 'as_of_reply', requested_size: 200, sample_size: 200, available: 230, resolved: 240, capped_to: null, enough_replies: true, min_replies: 20,
+    knowledge: 'as_of_reply', purpose: 'backtest', skipped_checked: 0, requested_size: 200, sample_size: 200, available: 230, resolved: 240, capped_to: null, enough_replies: true, min_replies: 20,
     allowance_short: null, calls: 400, estimate_micro_usd: 710_000, recipients: [{ role: 'draft_and_judge', ...own, calls: 400 }], allowance: null, minutes: 25,
     draft: own, judge: own, sorting: null, per_model: [], sample_of: null, ...overrides,
   });

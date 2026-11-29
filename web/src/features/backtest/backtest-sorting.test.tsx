@@ -18,7 +18,7 @@ const sorting = (over: Partial<BacktestSorting> = {}): BacktestSorting => ({
 });
 function run(overrides: Partial<Backtest> = {}): Backtest {
   return backtestSchema.parse({
-    id: id(1), state: 'finished', error_code: null, trigger: 'manual', knowledge: 'as_of_reply', requested_size: 200,
+    id: id(1), state: 'finished', error_code: null, trigger: 'manual', knowledge: 'as_of_reply', purpose: 'backtest', requested_size: 200,
     counts: { sampled: 200, drafted: 200, scored: 200, failed: 0, pending: 0, removed: 0, sorted: 140, sort_size: 150, sort_pending: 0 },
     replies: { with_reply: 230, resolved: 240 }, kb_left_out: 0, draft: model, judge: model, grader_version: 'grade-1', estimate_micro_usd: 710_000,
     cost_micro_usd: 700_000, provider_cost: null, seconds_per_draft: 4, requested_by: null, stopped_by: { id: id(9), name: 'Mai' },
@@ -130,7 +130,7 @@ describe('the dialog with too few replies', () => {
   it('sorts only: no knowledge to pick, "Sorted by", and the button says how many it sorts', async () => {
     const server = { ...model, calls: 31, micro_usd: 5_000 };
     vi.spyOn(backtestsApi, 'estimate').mockResolvedValue(estimateSchema.parse({
-      knowledge: 'as_of_reply', requested_size: 200, sample_size: 0, available: 7, resolved: 31, capped_to: null, enough_replies: false, min_replies: 20,
+      knowledge: 'as_of_reply', purpose: 'backtest', skipped_checked: 0, requested_size: 200, sample_size: 0, available: 7, resolved: 31, capped_to: null, enough_replies: false, min_replies: 20,
       allowance_short: null, calls: 31, estimate_micro_usd: 5_000, recipients: [{ role: 'draft', source: 'server', provider_label: 'Colliedesk AI', model: 'claude-haiku-5-5', calls: 31, micro_usd: 5_000 }],
       allowance: null, minutes: 2, draft: server, judge: server, sorting: { sort_size: 31, considered: 31, capped_to: null, calls: 31, micro_usd: 5_000 }, per_model: [], sample_of: null,
     }));

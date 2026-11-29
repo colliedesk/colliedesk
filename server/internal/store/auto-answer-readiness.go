@@ -32,22 +32,41 @@ type AutoAnswerWorkspaceGate struct {
 	HasImport bool   `json:"has_import"`
 	// Needed is how many questions the replay must draft with none wrong.
 	Needed int `json:"needed"`
-	// Replay is the run that decides it; nil while there is none.
-	Replay  *AutoAnswerReplayProof `json:"replay"`
-	Gate    string                 `json:"gate"`
-	Missing []string               `json:"missing"`
+	// Replay is the check that decides it: the newest on the model drafts use now, or the newest on another
+	// model when there is none on it; nil while there is none.
+	Replay *AutoAnswerReplayProof `json:"replay"`
+	// DraftsModel is the model drafts use now, to compare with the replay's.
+	DraftsModel *string `json:"drafts_model"`
+	// HistoryUsedUp: the checks that did not pass left too little history for another one; Replay is the
+	// last check. When it answered one wrong, auto-answer stays locked ("switched on only when that replay
+	// has 0 wrong answers", owner) and ResolvedToRecheck says how many more resolved conversations a new
+	// check needs; otherwise (none wrong, too few drafted) the articles earn the gate on their own (Source
+	// none).
+	HistoryUsedUp     bool     `json:"history_used_up"`
+	ResolvedToRecheck int      `json:"resolved_to_recheck"`
+	Gate              string   `json:"gate"`
+	Missing           []string `json:"missing"`
 }
 
 // AutoAnswerReplayProof is the replay a workspace's gate reads: its run, the model it ran, and its four
 // numbers: drafted = handed + sendable + wrong.
 type AutoAnswerReplayProof struct {
-	RunID      string    `json:"run_id"`
-	Model      string    `json:"model"`
-	FinishedAt time.Time `json:"finished_at"`
-	Drafted    int       `json:"drafted"`
-	Sendable   int       `json:"sendable"`
-	Handed     int       `json:"handed"`
-	Wrong      int       `json:"wrong"`
+	RunID string `json:"run_id"`
+	Model string `json:"model"`
+	// JudgeModel graded the drafts.
+	JudgeModel string     `json:"judge_model"`
+	FinishedAt *time.Time `json:"finished_at"`
+	Drafted    int        `json:"drafted"`
+	Sendable   int        `json:"sendable"`
+	Handed     int        `json:"handed"`
+	Wrong      int        `json:"wrong"`
+	// NeedsAction counts the drafted questions that needed a lookup or an action in another system;
+	// NeedsActions says they are more than NeedsActionShare of them (#104).
+	NeedsAction  int    `json:"needs_action"`
+	NeedsActions bool   `json:"needs_actions"`
+	Purpose      string `json:"-"`
+	Knowledge    string `json:"-"`
+	State        string `json:"-"`
 }
 
 // AutoAnswerArticle is one article's part of the gate: the drafts citing it a person sent as written since
@@ -101,23 +120,6 @@ const importedConversationsSQL = `SELECT count(*) FROM conversations c WHERE c.w
 	AND EXISTS (SELECT 1 FROM messages i WHERE i.workspace_id=c.workspace_id AND i.conversation_id=c.id AND i.kind='incoming'
 		AND EXISTS (SELECT 1 FROM messages o WHERE o.workspace_id=c.workspace_id AND o.conversation_id=c.id AND o.kind='outgoing'
 			AND o.created_at>i.created_at))`
-
-// workspaceGateOf reads the workspace's part of the gate at now.
-func workspaceGateOf(ctx context.Context, tx pgx.Tx, workspaceID string) (AutoAnswerWorkspaceGate, error) {
-	w := AutoAnswerWorkspaceGate{Source: WorkspaceGateNone, Needed: autoanswer.WorkspaceReplayDraftedNeeded, Missing: []string{}}
-	var imported int
-	if err := tx.QueryRow(ctx, importedConversationsSQL, workspaceID).Scan(&imported); err != nil {
-		return w, fmt.Errorf("count the imported history: %w", err)
-	}
-	w.HasImport = imported >= autoanswer.ImportedConversationsForReplay
-	if w.HasImport {
-		// The replay that proves it comes with the replay of past conversations (#281 PR5).
-		w.Source = WorkspaceGateReplay
-		w.Missing = append(w.Missing, "replay")
-	}
-	w.Gate = gateOf(w.Missing)
-	return w, nil
-}
 
 // AutoAnswerGatesOf reads the gate at now in the workspace's transaction. articleIDs names the articles to
 // read; nil reads every article a draft AI wrote cited. A deleted article is not listed (so a candidate

@@ -1650,7 +1650,7 @@ func exportAIBacktests(ctx context.Context, tx pgx.Tx, workspaceID string, sink 
 			draft_source,draft_provider_id::text,draft_provider_label,draft_model,draft_effort,judge_source,judge_provider_id::text,judge_provider_label,judge_model,
 			grader_version,estimate_micro_usd,cost_micro_usd,requested_by_agent_id::text,requested_by_token_id::text,cancelled_by_agent_id::text,
 			created_at,started_at,finished_at,email_sent_at,sort_size,sort_considered,sort_marked_spam,sort_types,group_id::text,group_position,
-			sample_of_run_id::text,sorting_run_id::text
+			sample_of_run_id::text,sorting_run_id::text,purpose
 		FROM ai_backtest_runs WHERE workspace_id=$1 ORDER BY created_at,group_position,id`, workspaceID)
 	if err != nil {
 		return fmt.Errorf("export AI backtests: %w", err)
@@ -1661,7 +1661,7 @@ func exportAIBacktests(ctx context.Context, tx pgx.Tx, workspaceID string, sink 
 			&r.DraftSource, &r.DraftProviderID, &r.DraftProviderLabel, &r.DraftModel, &r.DraftEffort, &r.JudgeSource, &r.JudgeProviderID, &r.JudgeProviderLabel,
 			&r.JudgeModel, &r.GraderVersion, &r.EstimateMicroUSD, &r.CostMicroUSD, &r.RequestedByAgentID, &r.RequestedByTokenID, &r.CancelledByAgentID,
 			&r.CreatedAt, &r.StartedAt, &r.FinishedAt, &r.EmailSentAt, &r.SortSize, &r.SortConsidered, &r.SortMarkedSpam, &r.SortTypes,
-			&r.GroupID, &r.GroupPosition, &r.SampleOfRunID, &r.SortingRunID)
+			&r.GroupID, &r.GroupPosition, &r.SampleOfRunID, &r.SortingRunID, &r.Purpose)
 		r.CreatedAt, r.StartedAt, r.FinishedAt, r.EmailSentAt = domain.UTC(r.CreatedAt), domain.UTCOptional(r.StartedAt), domain.UTCOptional(r.FinishedAt),
 			domain.UTCOptional(r.EmailSentAt)
 		return r, err

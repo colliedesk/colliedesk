@@ -9,7 +9,7 @@ import { money, parts } from './ai-level-dialogs';
 import type { Part } from './ai-level-dialogs';
 import { slotInput } from './ai-slot-input';
 import { useInstantSave } from './settings-edits';
-import { autoLock, readyArticles } from './auto-send-state';
+import { autoLock, readyArticles, workspaceLock } from './auto-send-state';
 import type { AutoSendState } from './auto-send-state';
 
 // levelItems are the levels a feature takes, each named for what it does.
@@ -123,9 +123,12 @@ export function AutoDraft({ slot, settings, isAdmin, locked, hasProvider, autoSe
   const pausedHalf = on && !pausedDay && limits.drafts_reserved_until !== null;
   // Auto locks alone when the server cannot check senders or no article is ready; the admin's choice stays once made.
   const lock = sends ? undefined : autoLock(autoSend);
-  const lockText = lock === 'sender_check' ? m.autoLockedSender : lock === 'feedback_link' ? m.autoLockedFeedback : lock === 'workspace_not_ready' ? m.autoLockedWorkspace : lock === 'gate_closed' ? m.autoLockedGate
+  const lockText = lock === 'sender_check' ? m.autoLockedSender : lock === 'feedback_link' ? m.autoLockedFeedback : lock === 'workspace_not_ready' ? workspaceWords(autoSend) : lock === 'gate_closed' ? m.autoLockedGate
     : lock === 'unknown' ? m.autoLockedUnknown : undefined;
   const nothingReady = sends && autoSend?.readiness !== undefined && readyArticles(autoSend.readiness).length === 0;
+  // At Auto the admin's choice stays when the workspace check closes (a model change, a newer check with wrong answers).
+  const closedBy = sends && autoSend?.readiness?.workspace.gate === 'closed' ? workspaceLock(autoSend.readiness).kind : undefined;
+  const nothingWords = closedBy === 'model' ? m.autoSendNothingModel : closedBy === 'wrong' ? m.autoSendNothingWrong : m.autoSendNothing;
   const today = autoSend?.readiness?.auto_send;
   const items = levelItems('draft').map((item) => (item.value === 'auto' ? { ...item, disabled: lock !== undefined } : item));
   const status = pausedDay ? <span className="status ai-st-warn">{m.autoDraftPausedDay(formatDate(limits.drafts_paused_until ?? '', 'UTC'))}</span>
@@ -142,7 +145,7 @@ export function AutoDraft({ slot, settings, isAdmin, locked, hasProvider, autoSe
       {why ? <p className="ai-auto-desc muted-copy" id="ai-auto-draft-why">{why}</p>
         : pausedDay ? <p className="ai-auto-desc ai-auto-warn"><b>{m.autoDraftPausedDayDesc(limits.drafts_today, limits.draft_per_day)}</b>{m.autoDraftPausedDayRest}</p>
           : pausedHalf ? <p className="ai-auto-desc ai-auto-warn"><b>{m.autoDraftPausedHalfDesc(half)}</b>{m.autoDraftPausedHalfRest}</p>
-            : nothingReady ? <p className="ai-auto-desc" data-quiet="state"><b>{m.autoSendNothing}</b></p>
+            : nothingReady ? <p className="ai-auto-desc" data-quiet="state"><b>{nothingWords}</b></p>
               : sends ? <p className="ai-auto-desc">{m.autoSendDesc}</p>
                 : on ? <p className="ai-auto-desc"><span className="ai-long">{m.autoDraftDesc} </span><b>{m.autoDraftStrong}</b>{m.autoDraftCost(limits.draft_per_day)}</p>
                   : <p className="ai-auto-desc">{levelMeaning.draft.off}. <b>{m.autoDraftStrong}</b></p>}
@@ -196,4 +199,15 @@ export function AutoMovedNotice({ settings, slotName, onTurnOn }: { settings: AI
   const title = slotName === 'draft' ? m.autoDraftTitle : m.autoTitle;
   return <div className="notice" role="status"><span>{m.autoMovedNotice(title, slotLabel(slotName), String(detail.to?.provider_label ?? ''))}</span>
     <button type="button" onClick={() => onTurnOn(slot)}>{m.autoTurnOnAgain}</button></div>;
+}
+
+// workspaceWords is why Auto waits for the workspace's check on past conversations, in the check's state.
+function workspaceWords(autoSend?: AutoSendState) {
+  const lock = workspaceLock(autoSend?.readiness);
+  if (lock.kind === 'checking') return m.autoLockedChecking;
+  if (lock.kind === 'wrong') return lock.recheck > 0 ? m.autoLockedWrongWait(lock.wrong, lock.drafted, lock.recheck) : m.autoLockedWrong(lock.wrong, lock.drafted);
+  if (lock.kind === 'used_up') return m.autoLockedUsedUp(lock.recheck);
+  if (lock.kind === 'too_few') return m.autoLockedTooFew(lock.drafted);
+  if (lock.kind === 'model') return m.autoLockedModel(lock.model, lock.now);
+  return m.autoLockedWorkspace;
 }

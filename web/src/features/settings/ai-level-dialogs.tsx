@@ -5,6 +5,7 @@ import { Dialog as SharedDialog } from '../../ui/dialog';
 import { HelpTip } from '../../ui/help-tip';
 import { formatMonthDay } from '../../lib/format-date';
 import { readyArticles } from './auto-send-state';
+import { GateNumbers } from './ai-draft-readiness';
 import type { AutoAnswerReadiness } from '../../api/auto-answer';
 import type { AutoSendState } from './auto-send-state';
 import { aiMessages as m } from './ai-messages';
@@ -109,7 +110,7 @@ export function AutoSendDialog({ autoSend, channel, timezone = 'UTC', onClose, o
     <AIDialog alert title={channel ? t.titleOn(channel) : t.title} help={t.lead} onClose={onClose} onSubmit={() => void confirm()}
       footer={<><button type="button" className="ghost" autoFocus disabled={saving} onClick={onClose}>{m.cancel}</button>
         <button type="submit" className="primary-action" disabled={saving || ready.length === 0}>{saving ? t.saving : t.confirm}</button></>}>
-      {autoSend?.readiness && <WorkspaceCheck workspace={autoSend.readiness.workspace} timezone={timezone} />}
+      {autoSend?.readiness && <WorkspaceCheck workspace={autoSend.readiness.workspace} timezone={timezone} readsRows={autoSend.readsRows ?? false} />}
       {list}
       <ul className="ai-facts">{t.facts.map((fact) => <li key={fact}>{fact}</li>)}
         <li>{t.factSender} <HelpTip label={t.tipLabel} text={t.tip} /></li></ul>
@@ -121,13 +122,13 @@ export function AutoSendDialog({ autoSend, channel, timezone = 'UTC', onClose, o
 
 // WorkspaceCheck is the workspace's check, said first in the dialog: the admin sees the result before AI sends. The
 // dialog opens only while Auto is not locked, so it has passed (or the workspace has no imported history to check).
-function WorkspaceCheck({ workspace, timezone }: { workspace: AutoAnswerReadiness['workspace']; timezone: string }) {
+function WorkspaceCheck({ workspace, timezone, readsRows }: { workspace: AutoAnswerReadiness['workspace']; timezone: string; readsRows: boolean }) {
   const t = m.autoSend;
   const replay = workspace.replay;
   if (workspace.source === 'replay' && replay) {
     return <div className="auto-ws"><p><b>{t.wsChecked(replay.drafted)}</b></p>
-      <p className="gate-state">{m.draftReadiness.wsOn(replay.model, formatMonthDay(replay.finished_at, timezone))}</p>
-      <p className="gate-nums">{m.draftReadiness.nums(replay.drafted, replay.sendable, replay.handed, replay.wrong)}</p></div>;
+      <p className="gate-state">{m.draftReadiness.wsOn(replay.model, replay.finished_at ? formatMonthDay(replay.finished_at, timezone) : '')}</p>
+      <p><GateNumbers replay={replay} readsRows={readsRows} /></p></div>;
   }
   return <div className="auto-ws"><p><b>{t.wsNone}</b></p><p className="gate-state">{t.wsNoneRest}</p></div>;
 }

@@ -16,7 +16,7 @@ const later: Message = { ...base, id: '55555555-5555-4555-8555-555555555555', ki
 
 const article = (title: string, gate: 'open' | 'closed') => ({ id: crypto.randomUUID(), number: 1, title, sent_as_written: gate === 'open' ? 10 : 3, needed: 10,
   since: null, since_reason: null, from_gap: false, public: true, gate, missing: gate === 'open' ? [] : ['sent_as_written' as const] });
-const gate = { source: 'none' as const, has_import: false, needed: 300, replay: null, gate: 'open' as const, missing: [] };
+const gate = { source: 'none' as const, has_import: false, needed: 300, replay: null, drafts_model: 'claude-sonnet-5-5', history_used_up: false, resolved_to_recheck: 0, gate: 'open' as const, missing: [] };
 
 function draft(change: Partial<AIDraft>): AIDraft {
   return { id: crypto.randomUUID(), conversation_id: conversation, status: 'ready', source: 'ai', cc: null, written_by: null, files: [], error_code: null, prompt: '', text: 'Hi',

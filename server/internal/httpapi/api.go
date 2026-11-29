@@ -962,6 +962,8 @@ func Routes() []Route {
 		{http.MethodGet, feedbackPagePath, auth.PermissionPublic},
 		{http.MethodPost, feedbackPagePath, auth.PermissionPublic},
 		{http.MethodGet, "/api/v1/ai/auto-answer/feedback", auth.PermissionSession},
+		// A replay of past conversations as auto-answer reads it (#281): its four numbers and whether it opens.
+		{http.MethodGet, "/api/v1/ai/backtests/{id}/auto-answer", auth.PermissionSession},
 	}
 }
 

@@ -35,6 +35,8 @@ const runState = z.enum(['queued', 'running', 'waiting', 'finished', 'failed', '
 export const backtestSchema = z.object({
   id, state: runState, error_code: z.string().nullable(),
   trigger: z.enum(['import', 'manual']), knowledge, requested_size: count, counts: countsSchema,
+  // auto_answer_gate: a check of the workspace for AI sending by itself (#281); only such a run opens auto-answer.
+  purpose: z.enum(['backtest', 'auto_answer_gate']),
   replies: z.object({ with_reply: count, resolved: count }), kb_left_out: count,
   draft: modelSchema, judge: modelSchema, grader_version: z.string(),
   estimate_micro_usd: count.nullable(), cost_micro_usd: count.nullable(), provider_cost: z.number().nullable(), seconds_per_draft: z.number().nullable(),
@@ -61,7 +63,8 @@ const listSchema = z.object({
 
 const estimateModelSchema = modelSchema.extend({ calls: count, micro_usd: count.nullable() });
 export const estimateSchema = z.object({
-  knowledge, requested_size: count, sample_size: count, available: count, resolved: count, capped_to: count.nullable(),
+  knowledge, purpose: z.enum(['backtest', 'auto_answer_gate']), skipped_checked: count,
+  requested_size: count, sample_size: count, available: count, resolved: count, capped_to: count.nullable(),
   enough_replies: z.boolean(), min_replies: count,
   allowance_short: z.object({ needed_micro_usd: count, left_micro_usd: count, replays: count }).nullable(),
   calls: count, estimate_micro_usd: count.nullable(),
@@ -113,11 +116,16 @@ export type BacktestRowDetail = z.infer<typeof rowDetailSchema>;
 export type BacktestScore = z.infer<typeof score>;
 export type BacktestCause = z.infer<typeof cause>;
 export type BacktestKnowledge = z.infer<typeof knowledge>;
-export interface BacktestFilter { score?: BacktestScore; cause?: BacktestCause; tag?: string }
+// auto_answer: the replies as auto-answer reads them (#281): sendable as written, handed to a person, or wrong.
+export const backtestAutoAnswerParts = ['sendable', 'handed', 'wrong'] as const;
+export type BacktestAutoAnswerPart = (typeof backtestAutoAnswerParts)[number];
+export interface BacktestFilter { score?: BacktestScore; cause?: BacktestCause; tag?: string; auto_answer?: BacktestAutoAnswerPart }
 export type BacktestGroupEntry = Backtest['group'][number];
 export interface BacktestModelInput { source: 'server' | 'provider'; provider_id?: string; model: string }
 // drafts: two or three models compare on one sample; sample_of: run again on an ended run's conversations.
-export interface BacktestInput { sample_size?: number; knowledge?: BacktestKnowledge; drafts?: BacktestModelInput[]; sample_of?: string }
+// purpose auto_answer_gate is "Run the replay" (#281): the server picks its 400 conversations, as of each reply, with the drafts'
+// model; sample_size, knowledge, drafts and sample_of are left out then.
+export interface BacktestInput { sample_size?: number; knowledge?: BacktestKnowledge; drafts?: BacktestModelInput[]; sample_of?: string; purpose?: 'auto_answer_gate' }
 
 const query = (values: Record<string, string | number | undefined>) => {
   const params = new URLSearchParams();
@@ -130,14 +138,16 @@ export const backtestsApi = {
   list: () => request('/api/v1/ai/backtests', listSchema),
   get: (runId: string) => request(`/api/v1/ai/backtests/${encodeURIComponent(runId)}`, backtestSchema),
   estimate: (input: BacktestInput) => {
-    const params = new URLSearchParams(query({ sample_size: input.sample_size, knowledge: input.knowledge, sample_of: input.sample_of }).slice(1));
+    const params = new URLSearchParams(query(input.purpose ? { purpose: input.purpose }
+      : { sample_size: input.sample_size, knowledge: input.knowledge, sample_of: input.sample_of }).slice(1));
     for (const draft of input.drafts ?? []) params.append('draft', `${draft.source}:${draft.provider_id ?? ''}:${draft.model}`);
     const text = params.toString();
     return request('/api/v1/ai/backtests/estimate' + (text ? `?${text}` : ''), estimateSchema);
   },
   // The person saw the estimate and confirmed it; the server refuses (409 backtest_estimate_changed) when it changed since.
   start: (input: BacktestInput & { estimate_micro_usd: number | null }, key: string) => request('/api/v1/ai/backtests', backtestSchema,
-    { method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify({ ...input, confirm: true }) }),
+    { method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify(input.purpose
+      ? { purpose: input.purpose, estimate_micro_usd: input.estimate_micro_usd, confirm: true } : { ...input, confirm: true }) }),
   stop: (runId: string) => request(`/api/v1/ai/backtests/${encodeURIComponent(runId)}`, backtestSchema, { method: 'PATCH', body: JSON.stringify({ state: 'cancelled' }) }),
   remove: (runId: string) => requestNoContent(`/api/v1/ai/backtests/${encodeURIComponent(runId)}`, { method: 'DELETE' }),
   rows: (runId: string, filter: BacktestFilter, before?: number, limit = 50) =>

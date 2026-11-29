@@ -58,6 +58,7 @@ work together, keep the knowledge base. Tag `@journey`; CI job `e2e`.
 - `knowledge base review: the author sends a draft for review, the reviewer approves it from Reviews, the author publishes it` (`web/e2e/knowledge-base-review.spec.ts`)
 - `auto-answer in shadow: a person sends an automatic draft unchanged, the timeline says AI would have sent it, Settings shows the ready article, and Reports counts it and opens that conversation` (`web/e2e/ai-shadow-auto-answer.spec.ts`)
 - `auto-answer: an admin lets AI send; a held reply is stopped and sent by a person; the next one AI sends by email, and a person checks it right from the list to check; the customer says it did not help and the conversation goes back to a person, and Knowledge gaps has it for an article` (`web/e2e/ai-auto-send.spec.ts`)
+- `auto-answer check: imported history locks Auto until a check on past conversations; with none wrong Auto opens, and a newer check with one wrong keeps AI from sending and links the wrong answer` (`web/e2e/ai-auto-answer-replay.spec.ts`)
 
 ## Running them
 

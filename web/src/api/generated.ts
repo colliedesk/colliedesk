@@ -3500,7 +3500,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** @description A page of a backtest's replayed conversations, in the order they were replayed (newest reply first), with their number, subject, tags and grade: no ticket text (one row's text is `GET /api/v1/ai/backtests/{id}/rows/{conversationId}`). score, cause and tag (a tag's id, or none) narrow them; before is the page's next_before. */
+        /** @description A page of a backtest's replayed conversations, in the order they were replayed (newest reply first), with their number, subject, tags and grade: no ticket text (one row's text is `GET /api/v1/ai/backtests/{id}/rows/{conversationId}`). score, cause, tag (a tag's id, or none) and auto_answer narrow them; before is the page's next_before. */
         get: operations["listAIBacktestRows"];
         put?: never;
         post?: never;
@@ -3520,8 +3520,27 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** @description One replayed conversation side by side: what the customer wrote before the reply, the AI's draft, what the agent sent, the sources the draft cited, and the grade with its reason and the word match. It holds ticket text, so it needs what reading a conversation's messages needs. The filters of the list (score, cause, tag) give `position` within them, to step to the next row. */
+        /** @description One replayed conversation side by side: what the customer wrote before the reply, the AI's draft, what the agent sent, the sources the draft cited, and the grade with its reason and the word match. It holds ticket text, so it needs what reading a conversation's messages needs. The filters of the list (score, cause, tag, auto_answer) give `position` within them, to step to the next row. */
         get: operations["getAIBacktestRow"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/backtests/{id}/auto-answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        /** @description A replay of past conversations as auto-answer reads it: of the questions that needed a reply and were graded, drafted = handed to a person (AI would not send it: a source no customer may read, missing information, a warning) + sendable as written (AI would send it and it is close to the team's reply) + wrong (AI would send it; partly right or off). Each number lists its conversations with `GET /api/v1/ai/backtests/{id}/rows?auto_answer=`. Only a check for auto-answer (purpose auto_answer_gate, finished, on the model drafts use now) decides the workspace's gate: `decides` says this run is the one read now, `opens` that it passed (300 drafted, none wrong); `not_a_gate` says why a run can never decide it, and `workspace` is the gate now. needs_actions: more than a fifth of the questions needed a lookup or an action in another system (#104). A run of another workspace answers the same 404 as none. */
+        get: operations["getAIBacktestAutoAnswer"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7808,6 +7827,12 @@ export interface components {
              * @description Run again on the conversations of this ended backtest, with its judge; sample_size and judge are left out.
              */
             sample_of?: string;
+            /**
+             * @description backtest (the default), or auto_answer_gate: a check of the workspace for AI sending replies by itself ("Run the replay"). It replays 400 past conversations as of each reply with the model drafts use, leaving out those an earlier check that did not pass replayed (skipped_checked); graded by the drafts' own judge; sample_size, knowledge, judge, drafts and sample_of are left out. Only such a run opens auto-answer.
+             * @default backtest
+             * @enum {string}
+             */
+            purpose: "backtest" | "auto_answer_gate";
             /** @description Required true: the person confirmed the estimate. */
             confirm?: boolean;
             /** @description Required: the estimate the person confirmed (null when it had none). */
@@ -7832,6 +7857,10 @@ export interface components {
         AIBacktestEstimate: {
             /** @enum {string} */
             knowledge: "as_of_reply" | "current";
+            /** @enum {string} */
+            purpose: "backtest" | "auto_answer_gate";
+            /** @description A check for auto-answer: the conversations it leaves out because an earlier check that did not pass replayed them (available counts the rest). 0 for a backtest. */
+            skipped_checked: number;
             requested_size: number;
             /** @description What would be replayed: 0 when there are too few replies. */
             sample_size: number;
@@ -8013,6 +8042,11 @@ export interface components {
              * @description The earlier run a run again replayed; null once it was deleted.
              */
             sample_of_run_id: string | null;
+            /**
+             * @description auto_answer_gate: a check of the workspace for AI sending replies by itself; its auto-answer numbers are GET /api/v1/ai/backtests/{id}/auto-answer.
+             * @enum {string}
+             */
+            purpose: "backtest" | "auto_answer_gate";
             /** @description Every run of the comparison, in the order they run (a run alone lists itself). Only in the report of one run; empty in the list. Cost and time a draft count the draft call alone, never its grade. */
             group: {
                 /** Format: uuid */
@@ -8400,27 +8434,38 @@ export interface components {
                 title: string;
             }[];
         };
-        /** @description The workspace's part of the auto-answer gate (owner decision 29/11/2026). A workspace with at least 300 imported conversations a person answered (has_import) earns it from a replay of that history (#99): the newest valid run drafted at least 300 questions with none wrong. A workspace without them needs no replay (source none, open): its articles earn it one by one. */
+        /** @description The workspace's part of the auto-answer gate (owner decision 29/11/2026). A workspace with at least 300 imported conversations a person answered (has_import) earns it from a check: a replay "Run the replay" started (purpose auto_answer_gate). The newest finished one on the model drafts use now decides; it passes with at least 300 questions drafted and none wrong. A backtest people start themselves never decides it. A workspace without that history needs no check (source none, open): its articles earn it one by one. When the checks that did not pass leave fewer than 300 conversations to check again, history_used_up is true and the gate stays closed (auto-answer is switched on only after a check of at least 300 drafted with none wrong): replay is the newest check that answered one wrong (missing replay_wrong), else the last check (replay_too_few, replay_model, or replay with none), so its answers can be read; resolved_to_recheck says how many more resolved conversations another check needs. */
         AutoAnswerWorkspaceGate: {
             /** @enum {string} */
             source: "replay" | "none";
             has_import: boolean;
-            /** @description Questions the replay must draft with none wrong (300). */
+            /** @description Questions the check must draft with none wrong (300). */
             needed: number;
-            /** @description The replay the gate reads; null while there is none (it comes with the replay of past conversations). */
+            /** @description The check the gate reads: the newest on the model drafts use now, else the newest on another model (missing replay_model); null while there is none. */
             replay: null | components["schemas"]["AutoAnswerReplayProof"];
+            /** @description The model drafts use now (to say "Checked on A; drafts now use B"). */
+            drafts_model: string | null;
+            /** @description Too little history is left for another check: the gate stays closed until resolved_to_recheck more conversations are resolved. */
+            history_used_up: boolean;
+            /** @description With history_used_up: how many more conversations must be resolved before another check can run ("Check again when N more conversations are resolved"). 0 otherwise. */
+            resolved_to_recheck: number;
             /** @enum {string} */
             gate: "open" | "closed";
-            /** @description What keeps the gate closed. */
-            missing: "replay"[];
+            /** @description What keeps the gate closed: replay (no check yet: run one), replay_model (the check ran on another model: run one for drafts_model), replay_wrong (the newest check answered one wrong: run another; it replays other conversations), replay_too_few (it drafted fewer than 300: run another). */
+            missing: ("replay" | "replay_model" | "replay_wrong" | "replay_too_few")[];
         };
-        /** @description A replay's four numbers on the questions that needed a reply: drafted = handed + sendable + wrong. */
+        /** @description A replay's four numbers on the questions that needed a reply and were graded: drafted = handed + sendable + wrong; each lists its conversations with GET /api/v1/ai/backtests/{id}/rows?auto_answer=. */
         AutoAnswerReplayProof: {
             /** Format: uuid */
             run_id: string;
             model: string;
-            /** Format: date-time */
-            finished_at: string;
+            /** @description The model that graded the drafts against the team's replies (a check always uses the drafts' own judge). */
+            judge_model: string;
+            /**
+             * Format: date-time
+             * @description Null while the run has not ended.
+             */
+            finished_at: string | null;
             drafted: number;
             /** @description Sendable as written: a send candidate the judge found close. */
             sendable: number;
@@ -8428,6 +8473,24 @@ export interface components {
             handed: number;
             /** @description A send candidate the judge found partly right or off. */
             wrong: number;
+            /** @description Drafted questions that needed a lookup or an action in another system. */
+            needs_action: number;
+            /** @description needs_action is more than a fifth of drafted: auto-answer cannot reach its target without actions (#104). */
+            needs_actions: boolean;
+        };
+        AutoAnswerReplay: components["schemas"]["AutoAnswerReplayProof"] & {
+            /** @description Questions a check must draft with none wrong (300). */
+            needed: number;
+            /**
+             * @description Why this run can never decide the gate: backtest (people started it, not "Run the replay"), knowledge (it read today's articles), not_finished; empty for a check.
+             * @enum {string}
+             */
+            not_a_gate: "" | "backtest" | "knowledge" | "not_finished";
+            /** @description The workspace's gate reads this run now. */
+            decides: boolean;
+            /** @description This run passed and opens the workspace's gate. */
+            opens: boolean;
+            workspace: components["schemas"]["AutoAnswerWorkspaceGate"];
         };
         /** @description One knowledge base article's part of the gate: drafts AI wrote citing it that a person sent nearly as written, since its last reset (a published edit; later a person's Wrong on a reply AI sent, or a customer's "It didn't"). It needs 10. A reply AI sent by itself never counts; a draft sent edited or discarded neither counts nor resets it. */
         AutoAnswerArticleGate: {
@@ -20948,6 +21011,8 @@ export interface operations {
                 draft?: string[];
                 /** @description Run again on the conversations of this ended backtest, with its judge (knowledge current by default). */
                 sample_of?: string;
+                /** @description backtest (the default), or auto_answer_gate: a check of the workspace for AI sending replies by itself ("Run the replay"). It replays 400 past conversations as of each reply with the model drafts use, leaving out those an earlier check that did not pass replayed (skipped_checked); graded by the drafts' own judge; sample_size, knowledge, judge, drafts and sample_of are left out. Only such a run opens auto-answer. */
+                purpose?: "backtest" | "auto_answer_gate";
             };
             header?: never;
             path?: never;
@@ -21059,6 +21124,8 @@ export interface operations {
                 score?: "close" | "partly" | "off";
                 cause?: "needed_image" | "needed_lookup" | "needed_fix_status" | "missing_knowledge" | "other";
                 tag?: string;
+                /** @description How auto-answer reads the question (GET /api/v1/ai/backtests/{id}/auto-answer): sendable as written, handed to a person, or wrong. */
+                auto_answer?: "sendable" | "handed" | "wrong";
                 before?: number;
                 limit?: number;
             };
@@ -21091,6 +21158,8 @@ export interface operations {
                 score?: "close" | "partly" | "off";
                 cause?: "needed_image" | "needed_lookup" | "needed_fix_status" | "missing_knowledge" | "other";
                 tag?: string;
+                /** @description How auto-answer reads the question (GET /api/v1/ai/backtests/{id}/auto-answer): sendable as written, handed to a person, or wrong. */
+                auto_answer?: "sendable" | "handed" | "wrong";
             };
             header?: never;
             path: {
@@ -21111,6 +21180,31 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getAIBacktestAutoAnswer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run as auto-answer reads it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutoAnswerReplay"];
+                };
+            };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];

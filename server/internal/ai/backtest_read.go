@@ -3,6 +3,7 @@ package ai
 import (
 	"context"
 	"errors"
+	"github.com/colliedesk/colliedesk/server/internal/autoanswer"
 	"math"
 	"slices"
 	"strconv"
@@ -25,7 +26,7 @@ const backtestRunColumns = `r.id::text,r.state,r.error_code,r.trigger,r.knowledg
 		WHERE u.workspace_id=r.workspace_id AND t.backtest_run_id=r.id),
 	r.sort_size,(SELECT count(*) FROM ai_backtest_sorted s WHERE s.workspace_id=r.workspace_id AND s.run_id=r.id AND s.state='sorted'),
 	(SELECT count(*) FROM ai_backtest_sorted s WHERE s.workspace_id=r.workspace_id AND s.run_id=r.id AND s.state='queued'),
-	r.group_id::text,r.group_position,r.sample_of_run_id::text,r.sorting_run_id::text
+	r.group_id::text,r.group_position,r.sample_of_run_id::text,r.sorting_run_id::text,r.purpose
 	FROM ai_backtest_runs r LEFT JOIN agents a ON a.workspace_id=r.workspace_id AND a.id=r.requested_by_agent_id
 		LEFT JOIN agents x ON x.workspace_id=r.workspace_id AND x.id=r.cancelled_by_agent_id
 		CROSS JOIN LATERAL (SELECT count(*) FILTER (WHERE b.state IN ('drafted','scored')) AS drafted, count(*) FILTER (WHERE b.state='scored') AS scored,
@@ -47,7 +48,7 @@ func scanBacktestRun(row pgx.Row) (BacktestRun, error) {
 		&stopper, &stopperName, &run.CreatedAt, &run.StartedAt, &run.FinishedAt,
 		&run.Counts.Drafted, &run.Counts.Scored, &run.Counts.Failed, &run.Counts.Pending, &rows, &run.Totals.Close, &run.Totals.Partly, &run.Totals.Off,
 		&draftMS, &run.ProviderCost, &running, &run.sortSize, &run.Counts.Sorted, &run.Counts.SortPending,
-		&run.GroupID, &run.GroupPosition, &run.SampleOfRunID, &run.sortingRunID)
+		&run.GroupID, &run.GroupPosition, &run.SampleOfRunID, &run.sortingRunID, &run.Purpose)
 	if err != nil {
 		return run, err
 	}
@@ -203,6 +204,9 @@ func backtestByType(ctx context.Context, tx pgx.Tx, workspaceID, runID string) (
 // BacktestRowFilter narrows a run's rows: a score, a cause, a tag (BacktestTagNone: the rows without a tag).
 type BacktestRowFilter struct {
 	Score, Cause, TagID string
+	// AutoAnswer keeps the questions auto-answer reads as sendable, handed or wrong (#281: the four numbers
+	// of a check open these lists).
+	AutoAnswer string
 	// Before is the position of the last row read; Limit is 25 by default, at most 100.
 	Before int
 	Limit  int
@@ -276,6 +280,9 @@ func (f BacktestRowFilter) check() error {
 	if f.Score != "" && !slices.Contains(BacktestScores, f.Score) {
 		return invalid("score is close, partly or off.")
 	}
+	if f.AutoAnswer != "" && f.AutoAnswer != autoanswer.ReplaySendable && f.AutoAnswer != autoanswer.ReplayHanded && f.AutoAnswer != autoanswer.ReplayWrong {
+		return invalid("auto_answer is sendable, handed or wrong.")
+	}
 	if f.Cause != "" && !slices.Contains(BacktestCauses, f.Cause) {
 		return invalid("cause is needed_image, needed_lookup, needed_fix_status, missing_knowledge or other.")
 	}
@@ -286,6 +293,15 @@ func (f BacktestRowFilter) check() error {
 		return invalid("limit is 1 to 100; before is the next_before of the page read.")
 	}
 	return nil
+}
+
+// where filters rows b of run $2 by $3 score, $4 cause, $5 tag, and by how auto-answer reads them (a
+// checked value, so it is written into the query).
+func (f BacktestRowFilter) where() string {
+	if f.AutoAnswer == "" {
+		return backtestRowWhere
+	}
+	return backtestRowWhere + ` AND (` + autoanswer.ReplayRowSQL + `)='` + f.AutoAnswer + `'`
 }
 
 // backtestRowWhere filters rows b of run $2 by $3 score, $4 cause, $5 tag.
@@ -340,11 +356,11 @@ func (s *Service) BacktestRows(ctx context.Context, workspaceID, runID string, f
 		if err := backtestRunExists(ctx, tx, workspaceID, runID); err != nil {
 			return err
 		}
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM ai_backtest_rows b WHERE `+backtestRowWhere, workspaceID, runID, filter.Score, filter.Cause,
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM ai_backtest_rows b WHERE `+filter.where(), workspaceID, runID, filter.Score, filter.Cause,
 			filter.TagID).Scan(&page.Total); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT `+backtestRowItemColumns+backtestRowFrom+` WHERE `+backtestRowWhere+` AND b.position>$6 ORDER BY b.position LIMIT $7`,
+		rows, err := tx.Query(ctx, `SELECT `+backtestRowItemColumns+backtestRowFrom+` WHERE `+filter.where()+` AND b.position>$6 ORDER BY b.position LIMIT $7`,
 			workspaceID, runID, filter.Score, filter.Cause, filter.TagID, filter.Before, filter.Limit+1)
 		if err != nil {
 			return err
@@ -436,10 +452,10 @@ func (s *Service) BacktestRow(ctx context.Context, workspaceID, runID, conversat
 		if err != nil {
 			return err
 		}
-		if err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM ai_backtest_rows b WHERE `+backtestRowWhere+` AND b.position<$6),
-				(SELECT count(*) FROM ai_backtest_rows b WHERE `+backtestRowWhere+`),
-				(SELECT b.conversation_id::text FROM ai_backtest_rows b WHERE `+backtestRowWhere+` AND b.position<$6 ORDER BY b.position DESC LIMIT 1),
-				(SELECT b.conversation_id::text FROM ai_backtest_rows b WHERE `+backtestRowWhere+` AND b.position>$6 ORDER BY b.position LIMIT 1)`,
+		if err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM ai_backtest_rows b WHERE `+filter.where()+` AND b.position<$6),
+				(SELECT count(*) FROM ai_backtest_rows b WHERE `+filter.where()+`),
+				(SELECT b.conversation_id::text FROM ai_backtest_rows b WHERE `+filter.where()+` AND b.position<$6 ORDER BY b.position DESC LIMIT 1),
+				(SELECT b.conversation_id::text FROM ai_backtest_rows b WHERE `+filter.where()+` AND b.position>$6 ORDER BY b.position LIMIT 1)`,
 			workspaceID, runID, filter.Score, filter.Cause, filter.TagID, item.position).
 			Scan(&detail.Position.Index, &detail.Position.Total, &detail.Position.PrevID, &detail.Position.NextID); err != nil {
 			return err

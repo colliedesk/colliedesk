@@ -663,6 +663,7 @@ const backtestSearch = (search: Record<string, unknown>): BacktestSearch => {
   const page = (value: unknown) => Number.isInteger(value) && (value as number) > 1;
   keep('score', one('close', 'partly', 'off'));
   keep('cause', one('missing_knowledge', 'needed_image', 'needed_lookup', 'needed_fix_status', 'other'));
+  keep('auto_answer', one('sendable', 'handed', 'wrong'));
   keep('tag', (value) => typeof value === 'string' && /^([0-9a-f-]{36}|none)$/.test(value));
   keep('page', page);
   keep('sorted', one('automated', 'person'));

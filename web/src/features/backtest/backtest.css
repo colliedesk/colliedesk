@@ -309,3 +309,22 @@
   .bt-model-full { display: block; }
   .bt-model-head .icon-button { width: var(--touch); min-height: var(--touch); }
 }
+
+/* #281: "Auto-answer on replay", the check of the workspace (backtest-auto-answer.tsx). The verdict says it in words and an
+   icon (colour never alone); four cells in a row, two by two on a phone; a wrong answer is the danger colour with a cross. */
+.bt-auto-gate { display: grid; gap: var(--space-4); }
+.bt-verdict { display: flex; align-items: center; gap: var(--space-2); margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.bt-verdict svg { width: 16px; height: 16px; flex: none; color: var(--text-3); }
+.bt-verdict[data-verdict="opens"] svg { color: var(--ok); }
+.bt-verdict[data-verdict="wrong"] svg { color: var(--danger); }
+.bt-three.bt-four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.bt-cell-wrong { color: var(--danger); font-weight: 600; }
+.bt-cell-wrong svg { width: 12px; height: 12px; margin-right: 2px; vertical-align: -1px; }
+.bt-gate-acts { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.bt-gate-acts:empty { display: none; }
+.bt-gate-acts .gate-next { flex: 1 1 100%; margin: 0; font-size: var(--fs-small); }
+.bt-gate-acts button, .bt-gate-acts .button { white-space: normal; }
+@media (max-width: 44rem) { .bt-three.bt-four { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (pointer: coarse), (max-width: 44rem) {
+  .bt-auto-gate .results-number, .bt-gate-acts button, .bt-gate-acts a { display: inline-flex; align-items: center; min-height: var(--touch); }
+}

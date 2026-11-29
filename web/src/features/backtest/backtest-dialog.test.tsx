@@ -10,13 +10,13 @@ const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')
 const server = { source: 'server', provider_id: null, provider_label: 'Colliedesk AI', model: 'claude-haiku-5-5', calls: 200, micro_usd: 300_000 };
 function estimate(overrides: Partial<BacktestEstimate> = {}): BacktestEstimate {
   return estimateSchema.parse({
-    knowledge: 'as_of_reply', requested_size: 200, sample_size: 120, available: 120, resolved: 130, capped_to: null, enough_replies: true, min_replies: 20,
+    knowledge: 'as_of_reply', purpose: 'backtest', skipped_checked: 0, requested_size: 200, sample_size: 120, available: 120, resolved: 130, capped_to: null, enough_replies: true, min_replies: 20,
     allowance_short: null, calls: 240, estimate_micro_usd: 400_000, recipients: [{ role: 'draft_and_judge', source: 'server', provider_label: 'Colliedesk AI', model: 'claude-haiku-5-5', calls: 240, micro_usd: 400_000 }],
     allowance: { left_micro_usd: 4_000_000, limit_micro_usd: 5_000_000 }, minutes: 12, draft: server, judge: server, sorting: null, per_model: [], sample_of: null, ...overrides,
   });
 }
 const started = backtestSchema.parse({
-  id: id(1), state: 'queued', error_code: null, trigger: 'manual', knowledge: 'as_of_reply', requested_size: 200,
+  id: id(1), state: 'queued', error_code: null, trigger: 'manual', knowledge: 'as_of_reply', purpose: 'backtest', requested_size: 200,
   counts: { sampled: 120, drafted: 0, scored: 0, failed: 0, pending: 120, removed: 0, sorted: 0, sort_size: 0, sort_pending: 0 }, replies: { with_reply: 120, resolved: 130 }, kb_left_out: 0,
   draft: server, judge: server, grader_version: 'grade-1', estimate_micro_usd: 400_000, cost_micro_usd: null, provider_cost: null, seconds_per_draft: null,
   requested_by: null, stopped_by: null, created_at: '2026-11-29T02:12:00Z', started_at: null, finished_at: null, totals: { close: 0, partly: 0, off: 0 }, by_tag: [], by_cause: [], by_type: [], sorting: null, group_id: id(1), group_position: 1, sample_of_run_id: null, group: [], before: null,

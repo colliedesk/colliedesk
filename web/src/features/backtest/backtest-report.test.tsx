@@ -11,7 +11,7 @@ const model = { source: 'server' as const, provider_id: null, provider_label: 'C
 const longTag = 'refund-request-after-the-annual-plan-renewal-was-charged-twice';
 function run(overrides: Partial<Backtest> = {}): Backtest {
   return backtestSchema.parse({
-    id: id(1), state: 'finished', error_code: null, trigger: 'import', knowledge: 'as_of_reply', requested_size: 230,
+    id: id(1), state: 'finished', error_code: null, trigger: 'import', knowledge: 'as_of_reply', purpose: 'backtest', requested_size: 230,
     counts: { sampled: 230, drafted: 226, scored: 226, failed: 4, pending: 0, removed: 1, sorted: 0, sort_size: 0, sort_pending: 0 },
     replies: { with_reply: 230, resolved: 240 }, kb_left_out: 3, draft: model, judge: model, grader_version: 'grade-1', estimate_micro_usd: 710_000,
     cost_micro_usd: 700_000, provider_cost: null, seconds_per_draft: 0.4, requested_by: { id: id(9), name: 'Mai' }, stopped_by: null,
@@ -108,6 +108,17 @@ describe('the report of a finished run', () => {
     expect(screen.getByRole('button', { name: `Remove Tag: ${longTag}` })).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole('button', { name: 'Clear filters' })[0]);
     expect(props.onFilter).toHaveBeenCalledWith({});
+  });
+
+  it('rows opened from an auto-answer number show their chip, and the chip takes it away', () => {
+    const props = report({ filter: { auto_answer: 'wrong' }, rows: rows([]) });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Auto-answer: wrong' }));
+    expect(props.onFilter).toHaveBeenCalledWith({});
+  });
+
+  it('the auto-answer card stands under the totals', () => {
+    report({ autoAnswer: <section aria-label="Auto-answer on replay" /> });
+    expect(screen.getByRole('region', { name: 'Auto-answer on replay' })).toBeInTheDocument();
   });
 
   it('without conversations:read the numbers are plain and the rows card says which permission it needs', () => {

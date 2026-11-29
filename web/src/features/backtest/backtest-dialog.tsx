@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { aiApi } from '../../api/ai';
 import { backtestsApi } from '../../api/backtests';
-import type { Backtest, BacktestKnowledge, BacktestModelInput } from '../../api/backtests';
+import type { BacktestInput, Backtest, BacktestKnowledge, BacktestModelInput } from '../../api/backtests';
 import { InvalidRequestError } from '../../api/client';
 import { useCreateMutation } from '../../api/use-create';
 import { formatDay } from '../../lib/format-date';
@@ -14,6 +14,8 @@ import { SkeletonLine } from '../../ui/skeleton';
 import { slotChoices } from '../settings/ai-slot-choice';
 import { errorCode } from './backtest-data';
 import { backtestMessages as m } from './backtest-messages';
+
+const g = m.autoAnswer;
 import { modelName } from './backtest-format';
 
 // The run dialog: how many conversations (or, run again, the same ones as an earlier run), which knowledge, the models
@@ -27,9 +29,11 @@ const same = (a: ModelRow, b: ModelRow) => a.source === b.source && a.model === 
 const input = (row: ModelRow): BacktestModelInput =>
   row.source === 'server' ? { source: 'server', model: row.model } : { source: 'provider', provider_id: row.source, model: row.model };
 
-export function BacktestDialog({ onClose, onStarted, openRun, addProvider, pickDrafts, sampleOf, timezone = 'UTC' }: {
+// gate starts a check of the workspace for auto-answer (#281, "Run the replay"): the server picks its conversations (400, as of
+// each reply, none a failed check replayed) and drafts with the Reply drafts model, so there is nothing to type or pick.
+export function BacktestDialog({ onClose, onStarted, openRun, addProvider, pickDrafts, sampleOf, gate = false, timezone = 'UTC' }: {
   onClose: () => void; onStarted: (run: Backtest) => void; openRun: (children: ReactNode) => ReactNode; addProvider: ReactNode; pickDrafts: ReactNode;
-  sampleOf?: Backtest; timezone?: string;
+  sampleOf?: Backtest; gate?: boolean; timezone?: string;
 }) {
   const id = useId();
   const [typed, setTyped] = useState('');
@@ -65,8 +69,8 @@ export function BacktestDialog({ onClose, onStarted, openRun, addProvider, pickD
   const duplicate = rows.findIndex((row, index) => rows.slice(0, index).some((earlier) => same(earlier, row)));
   // Only the feature's model: nothing is sent, the server uses its own.
   const drafts = rows.length > 1 ? rows.map(input) : undefined;
-  const asked = { sample_size: sampleOf ? undefined : size, knowledge, drafts, sample_of: sampleOf?.id };
-  const estimate = useQuery({ queryKey: ['backtest-estimate', asked.sample_size ?? null, knowledge, JSON.stringify(drafts ?? null), sampleOf?.id ?? null],
+  const asked: BacktestInput = gate ? { purpose: 'auto_answer_gate' } : { sample_size: sampleOf ? undefined : size, knowledge, drafts, sample_of: sampleOf?.id };
+  const estimate = useQuery({ queryKey: ['backtest-estimate', gate ? 'auto_answer_gate' : null, asked.sample_size ?? null, knowledge, JSON.stringify(drafts ?? null), sampleOf?.id ?? null],
     queryFn: () => backtestsApi.estimate(asked), enabled: duplicate < 0, retry: false });
   const [refusal, setRefusal] = useState<{ code: string; message: string }>();
   const alertRef = useRef<HTMLParagraphElement>(null);
@@ -93,9 +97,10 @@ export function BacktestDialog({ onClose, onStarted, openRun, addProvider, pickD
   const models = rows.length || 1;
   const many = (shown?.per_model.length ?? 0) > 1;
   // Too few replies: the run only sorts the inbox, so there is no knowledge to pick and no model to compare.
-  const sortOnly = shown !== undefined && !shown.enough_replies && !sampleOf;
+  const sortOnly = shown !== undefined && !shown.enough_replies && !sampleOf && !gate;
   const blocked = !shown || (count === 0 && sorts === 0) || shown.allowance_short !== null || duplicate >= 0 || start.isPending || refusal?.code === 'backtest_running';
   const label = refusal?.code === 'backtest_estimate_changed' && cost !== null ? m.runFor(m.usd(cost))
+    : gate ? g.run(count)
     : sortOnly ? m.sortCount(sorts)
       : shown?.capped_to !== null && shown?.capped_to !== undefined ? (models > 1 ? m.runEach(count) : m.runCount(count))
         : models > 1 ? m.runModels(models) : m.runBacktest;
@@ -125,10 +130,10 @@ export function BacktestDialog({ onClose, onStarted, openRun, addProvider, pickD
     setRows((list) => list.filter((_, i) => i !== index));
     requestAnimationFrame(() => addButton.current?.focus());
   };
-  const title = sampleOf ? m.rerunTitle : m.dialogTitle;
+  const title = gate ? g.dialogTitle : sampleOf ? m.rerunTitle : m.dialogTitle;
   return (
     <Dialog title={title} titleTip={<HelpTip label={title} text={m.dialogTip} link={{ href: sampleOf ? m.rerunDocs : m.docs, label: m.learnMore }} />}
-      help={sampleOf ? m.rerunHelp(sampleOf.counts.sampled, day) : sortOnly ? m.dialogHelpSortOnly : m.dialogHelp}
+      help={gate ? g.dialogHelp : sampleOf ? m.rerunHelp(sampleOf.counts.sampled, day) : sortOnly ? m.dialogHelpSortOnly : m.dialogHelp}
       onClose={onClose} onSubmit={submit} closeLabel={m.cancel} className="ai-dialog bt-dialog"
       footer={<><a className="dialog-footer-left" href={m.docs} target="_blank" rel="noopener">{m.howItWorks}</a>
         <button type="button" className="ghost" onClick={onClose}>{m.cancel}</button>
@@ -139,7 +144,10 @@ export function BacktestDialog({ onClose, onStarted, openRun, addProvider, pickD
         ? <p role="alert" className="error-copy">{estimate.error.message}{estimateCode === 'ai_feature_off' && <> {pickDrafts}</>}</p>
         : <div role="alert" className="bt-estimate-failed"><p className="error-copy">{m.estimateFailed}.</p>
           <button type="button" onClick={() => void estimate.refetch()}>{m.retry}</button></div>)}
-      {sampleOf ? <div className="field"><span className="field-label">{m.sizeLabel}</span>
+      {gate ? <div className="field"><span className="field-label">{m.sizeLabel}</span>
+        {counted ? <p className="bt-fixed">{g.size(counted.sample_size)}{counted.skipped_checked > 0 && <small>{g.skipped(counted.skipped_checked)}</small>}</p>
+          : estimate.isError ? <p className="bt-fixed">—</p> : <SkeletonLine width="12rem" />}</div>
+        : sampleOf ? <div className="field"><span className="field-label">{m.sizeLabel}</span>
         {counted?.sample_of ? <p className="bt-fixed">{counted.sample_of.kept === 0 ? m.noneLeft(counted.sample_of.sample_size, day) : m.keptOf(counted.sample_of.kept, counted.sample_of.sample_size, day)}
           {counted.sample_of.kept < counted.sample_of.sample_size && counted.sample_of.kept > 0 && <small>{m.removedSince(counted.sample_of.sample_size - counted.sample_of.kept)}</small>}</p>
           : estimate.isError ? <p className="bt-fixed">—</p> : <SkeletonLine width="12rem" />}</div>
@@ -152,7 +160,8 @@ export function BacktestDialog({ onClose, onStarted, openRun, addProvider, pickD
       {shown?.capped_to !== null && shown?.capped_to !== undefined && <p className="warning-note">{models > 1 ? m.allowanceCutEach(shown.capped_to) : m.allowanceCut(shown.capped_to)}</p>}
       {shown && !shown.enough_replies && !sampleOf && <p className="warning-note">{m.notEnoughShort(shown.available, shown.min_replies)}</p>}
       {shown?.sorting?.capped_to !== null && shown?.sorting?.capped_to !== undefined && <p className="warning-note">{m.allowanceCutSorts(shown.sorting.capped_to)}</p>}
-      {!sortOnly && <fieldset className="ai-kind"><legend className="field-label">{m.knowledgeLabel}</legend>
+      {gate && <div className="field"><span className="field-label">{m.knowledgeLabel}</span><p className="bt-fixed">{m.knowledgeThenOption}</p></div>}
+      {!sortOnly && !gate && <fieldset className="ai-kind"><legend className="field-label">{m.knowledgeLabel}</legend>
         {([['as_of_reply', m.knowledgeThenOption, m.knowledgeThenOptionHelp], ['current', m.knowledgeNowOption, m.knowledgeNowOptionHelp]] as const).map(([value, option, help]) => <label key={value}>
           {/* Run again has no count to type: the focus goes to the knowledge picked. */}
           <input type="radio" name={`${id}-knowledge`} value={value} checked={knowledge === value} onChange={() => setKnowledge(value)}
@@ -160,7 +169,7 @@ export function BacktestDialog({ onClose, onStarted, openRun, addProvider, pickD
           <strong>{option}</strong><span>{help}</span></label>)}
       </fieldset>}
       <fieldset className="bt-models"><legend className="field-label">{sortOnly ? m.sortedBy : m.draftsBy}</legend>
-        {pickable <= 1 || rows.length === 0 || sortOnly ? <p className="bt-fixed">{counted ? <>{counted.draft.provider_label} · {modelName(counted.draft.model)}</> : estimate.isError ? '—' : <SkeletonLine width="10rem" />}</p> : <>
+        {pickable <= 1 || rows.length === 0 || sortOnly || gate ? <p className="bt-fixed">{counted ? <>{counted.draft.provider_label} · {modelName(counted.draft.model)}</> : estimate.isError ? '—' : <SkeletonLine width="10rem" />}</p> : <>
           {rows.map((row, index) => {
             const options = choices.find((item) => item.value === row.source)?.models ?? [];
             const dup = index === duplicate;

@@ -3,6 +3,7 @@ package mcpserver_test
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -120,5 +121,54 @@ func TestAutoAnswerFeedbackToolListsByName(t *testing.T) {
 	}
 	if other := e.ok(e.connect(b.read, ""), "colliedesk_ai_auto_answer_feedback_list", map[string]any{})["items"].([]any); len(other) != 0 {
 		t.Fatalf("B lists A's answers: %v", other)
+	}
+}
+
+// An AI agent reads a replay as auto-answer reads it in one call (its four numbers, whether it opens AI
+// sending by itself), lists the wrong ones with the rows tool, and is told how to fix a filter sent with
+// the sorted part (#281).
+func TestAnAgentReadsAReplayAsAutoAnswerReadsIt(t *testing.T) {
+	e, w := backtestEnv(t, "Replay Tools", "admin@replay-tools.example.com")
+	ctx := context.Background()
+	var conversation, message, run string
+	if err := e.pool.QueryRow(ctx, `WITH ct AS (INSERT INTO contacts(workspace_id,name,email) VALUES($1,'Lin','lin@replay.example') RETURNING id)
+		INSERT INTO conversations(workspace_id,contact_id,subject,status) SELECT $1,id,'Where is my order','resolved' FROM ct RETURNING id::text`, w.id).Scan(&conversation); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.pool.QueryRow(ctx, `INSERT INTO messages(workspace_id,conversation_id,kind,body) VALUES($1,$2,'outgoing','It ships today.') RETURNING id::text`,
+		w.id, conversation).Scan(&message); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.pool.QueryRow(ctx, `INSERT INTO ai_backtest_runs(workspace_id,state,trigger,knowledge,requested_size,sample_size,considered,eligible,
+			draft_source,draft_provider_label,draft_model,draft_effort,judge_source,judge_provider_label,judge_model,grader_version,started_at,finished_at,purpose)
+		VALUES($1,'finished','manual','as_of_reply',400,1,1,1,'provider','Team key','claude-sonnet-5-5','low','provider','Team key','claude-sonnet-5-5','grade-1',now(),now(),
+			'auto_answer_gate') RETURNING id::text`, w.id).Scan(&run); err != nil {
+		t.Fatal(err)
+	}
+	collection := e.created("/api/v1/kb/collections", map[string]any{"name": "Help"}, w.admin)
+	article := e.created("/api/v1/kb/articles", map[string]any{"collection_id": collection, "title": "Shipping times", "body_md": "Orders ship in a day.", "status": "published"}, w.admin)
+	if _, err := e.pool.Exec(ctx, `WITH r AS (INSERT INTO ai_backtest_rows(workspace_id,run_id,conversation_id,position,reply_message_id,replay_at,state,reply_needed,
+			has_missing_info,score) VALUES($1,$2,$3,1,$4,now(),'scored',true,false,'partly') RETURNING 1)
+		INSERT INTO ai_backtest_sources(workspace_id,run_id,conversation_id,position,kb_article_id) SELECT $1,$2,$3,1,$5 FROM r`, w.id, run, conversation, message, article); err != nil {
+		t.Fatal(err)
+	}
+	session := e.connect(w.read, "")
+	out := e.ok(session, "colliedesk_ai_auto_answer_replay_get", map[string]any{"backtest_id": run})
+	e.requireMatchesOutputSchema(session, "colliedesk_ai_auto_answer_replay_get", out)
+	replay := out["replay"].(map[string]any)
+	if replay["drafted"].(float64) != 1 || replay["wrong"].(float64) != 1 || replay["opens"] != false || replay["model"] != "claude-sonnet-5-5" || replay["not_a_gate"] != "" {
+		t.Fatalf("replay = %v", replay)
+	}
+	page := e.ok(session, "colliedesk_ai_backtest_rows_list", map[string]any{"backtest_id": run, "auto_answer": "wrong"})
+	if items, _ := page["items"].([]any); len(items) != 1 || at(t, page, "items", 0, "subject") != "Where is my order" {
+		t.Fatalf("wrong rows = %v", page)
+	}
+	if result := e.call(session, "colliedesk_ai_backtest_rows_list", map[string]any{"backtest_id": run, "part": "sorted", "auto_answer": "wrong"}); !result.IsError ||
+		!strings.Contains(text(result), "auto_answer is for the replayed conversations") {
+		t.Fatalf("auto_answer with part sorted: %s", text(result))
+	}
+	other := e.newWorkspace("Other Replay Tools", "admin@replay-tools-b.example.com")
+	if message := e.fails(e.connect(other.adminTier, ""), "colliedesk_ai_auto_answer_replay_get", map[string]any{"backtest_id": run}); !strings.Contains(message, "No backtest") {
+		t.Fatalf("B reads A's replay: %s", message)
 	}
 }

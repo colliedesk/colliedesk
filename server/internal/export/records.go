@@ -201,7 +201,9 @@ type AIBacktest struct {
 	GroupID       string  `json:"group_id"`
 	GroupPosition int     `json:"group_position"`
 	SampleOfRunID *string `json:"sample_of_run_id"`
-	SortingRunID  *string `json:"sorting_run_id"`
+	// Purpose: backtest, or auto_answer_gate for a check of the workspace for auto-answer (#281).
+	Purpose      string  `json:"purpose"`
+	SortingRunID *string `json:"sorting_run_id"`
 	// The sorting pass: SortSize conversations sorted (null: a run without one), of SortConsidered; those
 	// the team marked spam in the span, left out; the ticket types offered; and each sorted conversation.
 	SortSize       *int                  `json:"sort_size"`

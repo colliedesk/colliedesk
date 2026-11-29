@@ -10,7 +10,7 @@ import { formatDay } from '../../../lib/format-date';
 import { HelpTip } from '../../../ui/help-tip';
 import { AutoDraftDialog, AutoSendDialog, AutoTriageDialog } from '../ai-level-dialogs';
 import { autoAnswerApi } from '../../../api/auto-answer';
-import { autoLock } from '../auto-send-state';
+import { autoLock, workspaceLock } from '../auto-send-state';
 import { aiMessages } from '../ai-messages';
 import { featureName, levelMeaning, levelName, levelsOf, scopeName } from '../ai-levels';
 import { IntakeSettings } from './channel-intake-settings';
@@ -138,7 +138,10 @@ export function ChannelAITab({ channel, isAdmin, timezone = 'UTC' }: { channel: 
               : slot === 'draft' && !email && asked === 'auto' ? <small className="ch-ai-why muted-copy">{m.aiDraftsOnlyHere}</small>
                 : <small className="ch-ai-why muted-copy">{levelMeaning[slot][asked]}</small>}
             {slot === 'draft' && email && asked !== 'auto' && lock && lock !== 'unknown' && isAdmin
-              && <small className="ch-ai-why">{lockWhy[lock]} <a href="/settings/ai">{m.aiSeeReadiness}</a></small>}
+              && <small className="ch-ai-why">{lock === 'workspace_not_ready' && workspaceLock(autoSend.readiness).kind === 'model'
+                ? m.aiAutoNeedsCheckModelWhy(workspaceLock(autoSend.readiness).now) : lockWhy[lock]} <a href="/settings/ai">{m.aiSeeReadiness}</a></small>}
+            {slot === 'draft' && email && asked === 'auto' && autoSend.readiness?.workspace.gate === 'closed' && workspaceLock(autoSend.readiness).kind === 'model'
+              && <small className="ch-ai-why">{m.aiAutoNothingModel} <a href="/settings/ai">{m.aiSeeReadiness}</a></small>}
           </td>;
         })}
       </tr>)}</tbody>
