@@ -7,12 +7,16 @@ import type { Me } from './api/schemas';
 // even while an older successful me response is still cached. A 402 workspace_locked on any request
 // means the trial or subscription ended: the cached me is marked locked so the app shows the locked
 // screen at once; a 402 seat_paused marks it paused the same way. None of them is retried.
+// retryQuery is the app's retry of a failed read; a page that takes more errors as answers wraps it
+// (features/backtest/backtest-data.ts retryAnswered), so it never retries more than the app does.
+export const retryQuery = (failures: number, error: Error) => !(error instanceof UnauthorizedError) && !(error instanceof WorkspaceLockedError) && failures < 1;
+
 export function createQueryClient(): QueryClient {
   const client: QueryClient = new QueryClient({
     queryCache: new QueryCache({ onError: (error, query) => { signedOut(error, query.queryKey[0]); locked(error); paused(error); } }),
     mutationCache: new MutationCache({ onError: (error) => { signedOut(error); locked(error); paused(error); } }),
     defaultOptions: { queries: {
-      staleTime: 15_000, retry: (failures, error) => !(error instanceof UnauthorizedError) && !(error instanceof WorkspaceLockedError) && failures < 1,
+      staleTime: 15_000, retry: retryQuery,
     } },
   });
   function signedOut(error: Error, key?: unknown) {

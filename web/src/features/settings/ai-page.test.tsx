@@ -626,3 +626,31 @@ test('a page with no tabs keeps the heading of its one view', () => {
   page({});
   expect(screen.getByRole('heading', { level: 2, name: 'Built-in AI' })).toBeInTheDocument();
 });
+
+test('the Backtest tab sits between AI chat and Usage, and its steps move the page and the focus to the tab they open', async () => {
+  const steps: { openFeatures: () => void; addProvider: () => void }[] = [];
+  page({ settings: settings({ server }), backtest: (given) => { steps.push(given); return <p>Backtest panel</p>; } });
+  expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(expect.arrayContaining(['AI chat', 'Backtest', 'Usage']));
+  const names = screen.getAllByRole('tab').map((tab) => tab.textContent ?? '');
+  expect(names.indexOf('Backtest')).toBe(names.indexOf('AI chat') + 1);
+  expect(names.indexOf('Usage')).toBe(names.indexOf('Backtest') + 1);
+  fireEvent.click(screen.getByRole('tab', { name: 'Backtest' }));
+  expect(screen.getByText('Backtest panel')).toBeInTheDocument();
+  act(() => steps[steps.length - 1].openFeatures());
+  await waitFor(() => expect(screen.getByRole('tab', { name: 'Features' })).toHaveFocus());
+  expect(screen.getByRole('tab', { name: 'Features' })).toHaveAttribute('aria-selected', 'true');
+});
+
+test('without a backtest panel (no results:read) the page has no Backtest tab', () => {
+  page({ settings: settings({ server }) });
+  expect(screen.queryByRole('tab', { name: 'Backtest' })).not.toBeInTheDocument();
+});
+
+test('the history names every provider and model a confirmed backtest sends the conversations to', () => {
+  page({ settings: settings({ events: [
+    { id: 'e3', kind: 'backtest_confirmed', actor_agent_id: null, actor_name: 'Mai Tran', via_token: false, provider_id: null, provider_label: null, slot: null,
+      detail: { sample_size: 200, recipients: ['Colliedesk AI (claude-haiku-5-5)', 'OpenRouter (anthropic/claude-sonnet-5-5)'] }, created_at: '2026-11-29T08:00:00Z' },
+  ] }) });
+  fireEvent.click(screen.getByRole('tab', { name: 'History' }));
+  expect(screen.getByText(/ran an AI backtest of 200 conversations, sent to Colliedesk AI \(claude-haiku-5-5\) and OpenRouter \(anthropic\/claude-sonnet-5-5\)/)).toBeInTheDocument();
+});

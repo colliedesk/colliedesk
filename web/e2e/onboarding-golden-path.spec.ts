@@ -1,4 +1,7 @@
+import { createServer } from 'node:http';
 import { expect, test } from '@playwright/test';
+import { ports } from './support/checkout';
+import { openQuickStart } from './support/browser';
 import { servers, uniqueSuffix } from './support/cli';
 import { FakeFreshdesk, fixture, requesterEmail, ticketSubject } from './support/fake-freshdesk';
 import { IdentityProvider } from './support/identity-provider';
@@ -9,10 +12,36 @@ import { signUp } from './support/signup';
 // It signs up, imports the account in the app, sees the reconcile report OK and answers its first
 // conversation by email. The stand-ins are the identity provider, the Freshdesk API v2 and Mailpit as the
 // SMTP relay. Later steps extend this test, never a copy of it:
-//   #99: the AI backtest is ready, after the baseline (with its own time-to-backtest usage field).
+//   #99: the AI backtest, after the baseline: drafts were turned on after the import, so it did not start by itself;
+//   Results offers it, its report says how close the drafts came, and one conversation opens side by side.
 const baseURL = servers.cloud;
 const apiKey = 'fd-e2e-golden-path-key-never-shown';
 const provider = new IdentityProvider();
+
+interface ChatRequest { messages?: Array<{ role: string; content: string }> }
+
+// backtestModel stands in for the cloud's built-in AI at its address (ports.aiModel) while the backtest runs: a draft
+// that cites what the prompt offered, and a grade of it. It is closed before the first email.
+async function backtestModel() {
+  const server = createServer((request, response) => {
+    let body = '';
+    request.on('data', (chunk: Buffer) => { body += chunk.toString(); });
+    request.on('end', () => {
+      const chat = JSON.parse(body || '{}') as ChatRequest;
+      const system = chat.messages?.find((message) => message.role === 'system')?.content ?? '';
+      const user = chat.messages?.filter((message) => message.role === 'user').map((message) => message.content).join('\n') ?? '';
+      const content = system.startsWith('You grade')
+        ? JSON.stringify({ score: 'partly', cause: 'needed_lookup', reason: 'The agent checked the order first.' })
+        : JSON.stringify({ reply_text: 'Thanks for writing in, we are looking into it.', source_ids: [...user.matchAll(/id="((?:kb|past)\d+)"/g)].map((match) => match[1]),
+          missing_info: '', reply_needed: true });
+      response.setHeader('Content-Type', 'application/json');
+      response.end(JSON.stringify({ id: 'fake', model: 'e2e-draft', choices: [{ message: { content }, finish_reason: 'stop' }], usage: { prompt_tokens: 900, completion_tokens: 40 } }));
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(ports.aiModel, '127.0.0.1', resolve));
+  // The server's client keeps its connections alive: they are closed too, or close would wait for them.
+  return { close: () => new Promise<void>((resolve) => { server.close(() => resolve()); server.closeAllConnections(); }) };
+}
 
 test('golden path: a new team signs up on the cloud, imports Freshdesk in the app, reconcile OK, answers its first conversation by email', { tag: '@onboarding' }, async ({ page }) => {
   test.setTimeout(240_000);
@@ -90,6 +119,40 @@ test('golden path: a new team signs up on the cloud, imports Freshdesk in the ap
     await expect(firstResponse.getByRole('link', { name: `${fixture.tickets} answered` })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Time to resolve' }).getByRole('link', { name: '40 min' }).first()).toBeVisible();
     await expect(page.getByText('Freshdesk, before you moved')).toBeVisible();
+
+    // The AI backtest (#99): drafts were turned on after the import, so the first run did not start by itself.
+    // Results offers it; the dialog shows what it sends where, and the report then says how close the drafts came.
+    const model = await backtestModel();
+    try {
+      const card = page.getByRole('region', { name: 'AI backtest' });
+      await expect(card.getByText('See how AI drafts would answer your tickets')).toBeVisible();
+      await card.getByRole('link', { name: 'Run backtest' }).click();
+      await expect(page).toHaveURL(`${baseURL}/results/backtest`);
+      await expect(page.getByText('Reply drafts were off at the import, so it did not start.')).toBeVisible();
+      await page.getByRole('button', { name: 'Run backtest' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Run an AI backtest' });
+      await expect(dialog.getByText(/Latest resolved, with an agent reply\. \d+ available\./)).toBeVisible();
+      await dialog.getByLabel('Conversations').fill('20');
+      // 20 replayed: a draft and a score each.
+      await expect(dialog.getByRole('definition').filter({ hasText: /^About 40a draft and a score for each$/ })).toBeVisible();
+      await expect(dialog.getByText('Colliedesk AI', { exact: true })).toBeVisible();
+      await dialog.getByRole('button', { name: 'Run backtest' }).click();
+      await expect(page).toHaveURL(new RegExp(`${baseURL}/results/backtest/[0-9a-f-]{36}`));
+      // The AI backtest is ready.
+      await expect(page.getByText('20 conversations replayed')).toBeVisible({ timeout: 120_000 });
+      const totals = page.getByRole('region', { name: 'How close the drafts came' });
+      for (const score of ['Close', 'Partly', 'Off']) await expect(totals.getByText(score, { exact: true })).toBeVisible();
+      await expect(totals.getByRole('link', { name: '100%' })).toBeVisible();
+      await page.getByRole('region', { name: 'Conversations' }).getByRole('listitem').first().getByRole('link').click();
+      await expect(page.getByRole('heading', { name: 'AI draft' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: /^What .+ sent$/ })).toBeVisible();
+      await expect(page.getByText('Thanks for writing in, we are looking into it.')).toBeVisible();
+      const runs = await (await page.request.get(`${baseURL}/api/v1/ai/backtests`)).json() as { items: Array<{ state: string; counts: { scored: number } }> };
+      expect(runs.items[0]).toMatchObject({ state: 'finished', counts: { scored: 20 } });
+    } finally {
+      await model.close();
+    }
+    await page.getByRole('link', { name: 'Back to backtest' }).click();
 
     // Connect the support address: replies now go out by email.
     const support = `support-${suffix}@acme.example`;

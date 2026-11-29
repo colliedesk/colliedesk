@@ -195,6 +195,14 @@ AI: the other half stays for drafts people ask for and for triage. Paused, the c
 Settings say until when; **Draft with AI** keeps working. Restoring a workspace from a backup turns
 the automatic mode off.
 
+### Try drafts on your past tickets first
+
+An [AI backtest](ai-backtest.md) writes drafts again for resolved conversations, as of the moment your
+agent first replied, and scores each against what the agent sent: close, partly or off, per tag and
+with the reason a draft missed. It runs by itself after your first import when Reply drafts is on the
+built-in AI, waits for an admin to confirm on your own key, and runs from **Settings → Built-in AI →
+Backtest**.
+
 ## Triage suggestions
 
 With **Triage suggestions** on, a new ticket's first customer message (by email, the web form, or from an AI agent

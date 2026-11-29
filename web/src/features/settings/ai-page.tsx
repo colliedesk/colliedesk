@@ -61,11 +61,24 @@ export function AIPage(props: AIPageProps) {
   const noProvider = Boolean(settings) && settings?.providers.length === 0 && !settings?.server;
   const tabs: { id: AITab; label: string; count?: number }[] = [
     { id: 'features', label: m.tabFeatures }, { id: 'providers', label: m.tabProviders, count: settings ? settings.providers.length + (settings.server ? 1 : 0) : undefined },
-    { id: 'chat', label: chatMessages.tab }, ...(isAdmin ? [{ id: 'usage' as const, label: m.tabUsage }] : []), { id: 'history', label: m.tabHistory },
+    { id: 'chat', label: chatMessages.tab }, ...(props.backtest ? [{ id: 'backtest' as const, label: m.tabBacktest }] : []),
+    ...(isAdmin ? [{ id: 'usage' as const, label: m.tabUsage }] : []), { id: 'history', label: m.tabHistory },
   ];
   const [month, setMonth] = useState(() => recentMonths()[0]);
   const show = (next: AITab) => { setTab(next); if (next === 'usage') props.onUsageMonth(month); };
   const openAdd = () => { setTab('providers'); setDialog({ kind: 'add' }); };
+  // A step taken from the Backtest tab moves the page to another tab, so the control that took it is gone: the
+  // focus goes to the tab it opened, and back to it when the Add provider dialog it opened closes.
+  const backAfterAdd = useRef(false);
+  const focusTab = (id: AITab) => requestAnimationFrame(() => document.getElementById(tabID(ids.tabs, id))?.focus());
+  const backtestSteps = {
+    openFeatures: () => { show('features'); focusTab('features'); },
+    addProvider: () => { backAfterAdd.current = true; openAdd(); },
+  };
+  const closeAdd = () => {
+    setDialog(undefined);
+    if (backAfterAdd.current) { backAfterAdd.current = false; focusTab('providers'); }
+  };
   // Two views: the built-in AI, and the agents that work through a token. A person who may not read the AI
   // settings has the agents alone, and a page given no agents has the built-in AI alone: neither has a tab row.
   const views = props.builtIn !== false && props.agents !== undefined;
@@ -97,6 +110,7 @@ export function AIPage(props: AIPageProps) {
                 onConfirmAuto={(slot) => setDialog({ kind: slot.slot === 'draft' ? 'auto-draft' : 'auto-triage', slot })} onSetAuto={setSlotNow} onSetSlot={setSlot} />}
               {tab === 'chat' && <AIChatPanel timezone={props.timezone} onOpen={(id) => props.onOpenChat?.(id)} slot={settings.slots.find((slot) => slot.slot === 'chat')}
                 onSetCap={props.onSetChatCap} isAdmin={isAdmin} serverPrices={settings.server !== null} />}
+              {tab === 'backtest' && props.backtest?.(backtestSteps)}
               {tab === 'usage' && <Usage usage={props.usage} failed={props.usageFailed} month={month} onMonth={(next) => { setMonth(next); props.onUsageMonth(next); }} />}
               {tab === 'providers' && <Providers {...props} settings={settings}
                 onKey={(provider) => setDialog({ kind: 'key', provider })} onDelete={(provider) => setDialog({ kind: 'delete', provider })} />}
@@ -107,7 +121,7 @@ export function AIPage(props: AIPageProps) {
           {view === 'external' && (views ? <div role="tabpanel" id={panelID(ids.views, view)} aria-labelledby={tabID(ids.views, view)} className="ai-view-panel">{props.agents}</div> : props.agents)}
         </SettingsEditsProvider></div>
       </div>
-      {dialog?.kind === 'add' && settings && <AddDialog settings={settings} onClose={() => setDialog(undefined)} onAdd={props.onAdd} onListModels={props.onListModels} />}
+      {dialog?.kind === 'add' && settings && <AddDialog settings={settings} onClose={closeAdd} onAdd={props.onAdd} onListModels={props.onListModels} />}
       {dialog?.kind === 'key' && <KeyDialog provider={dialog.provider} onClose={() => setDialog(undefined)} onSetKey={props.onSetKey} />}
       {dialog?.kind === 'automatic' && settings && <AutomaticDialog settings={settings} onClose={() => setDialog(undefined)} onSave={props.onSetAutomatic} />}
       {dialog?.kind === 'delete' && settings && <DeleteDialog provider={dialog.provider} settings={settings} onClose={() => setDialog(undefined)} onRemove={props.onRemove} />}

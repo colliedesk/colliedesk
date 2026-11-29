@@ -1,0 +1,61 @@
+/* web/src/features/backtest/backtest-entry.css: imported only by backtest-entry.tsx, the small part that the
+   Results chunk (the "AI backtest" card), the import chunk (the line on a finished import) and the Settings → AI
+   chunk (the Backtest tab) render. Never in the first chunk. It reuses .bt-score from backtest.css by repeating the
+   three mark rules (a few lines), so the Results card does not pull the report's stylesheet. Tokens only. */
+.bt-score { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font-size: var(--fs-small); font-weight: 500; white-space: nowrap; }
+.bt-score::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: var(--radius-full); }
+.bt-score[data-score="close"]::before { background: var(--text-1); }
+.bt-score[data-score="partly"]::before { background: linear-gradient(90deg, var(--text-2) 50%, transparent 50%); box-shadow: inset 0 0 0 1.5px var(--text-2); }
+.bt-score[data-score="off"]::before { box-shadow: inset 0 0 0 1.5px var(--text-3); }
+
+/* One line: what the backtest is at, its next step on the right (Results card, import card). */
+.bt-entry { display: flex; gap: var(--space-2) var(--space-4); align-items: center; flex-wrap: wrap; min-width: 0; }
+.bt-entry > div { flex: 1 1 20rem; display: grid; gap: 2px; min-width: 0; }
+.bt-entry strong { font-weight: 600; overflow-wrap: anywhere; }
+.bt-entry span { color: var(--text-3); font-size: var(--fs-small); overflow-wrap: anywhere; }
+.bt-entry .bt-entry-scores { display: flex; gap: var(--space-2) var(--space-4); flex-wrap: wrap; color: var(--text-1); font-size: var(--fs-ui); }
+.bt-entry .bt-entry-scores b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.bt-entry .button-row { margin: 0; flex-wrap: wrap; }
+.bt-import-line { border-top: 1px solid var(--line); padding-top: var(--space-3); }
+.bt-results { display: grid; gap: var(--space-3); padding: var(--space-5); }
+.bt-results > header { display: flex; align-items: baseline; gap: var(--space-2) var(--space-3); flex-wrap: wrap; }
+.bt-results > header h2 { margin: 0; font: 600 16px/24px var(--font-sans); }
+.bt-results > header .results-muted { margin-left: auto; }
+
+/* Settings → AI → Backtest. */
+.bt-tab-top { display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap; padding: var(--space-3) var(--space-4); }
+.bt-tab-top > div { flex: 1 1 20rem; display: grid; gap: 2px; min-width: 0; }
+.bt-tab-top strong { font-size: var(--fs-ui); font-weight: 600; overflow-wrap: anywhere; }
+.bt-tab-top span { color: var(--text-3); font-size: var(--fs-small); overflow-wrap: anywhere; }
+.bt-tab-top .button-row { margin: 0; flex-wrap: wrap; }
+.bt-tab-why { border-top: 1px solid var(--line); }
+.bt-locked { display: inline-flex; gap: var(--space-2); align-items: center; }
+.bt-runs { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.bt-runs li { display: grid; grid-template-columns: minmax(0, 1fr) 10rem 6rem auto; gap: var(--space-4); align-items: center; padding: var(--space-3) var(--space-4); }
+.bt-runs li + li { border-top: 1px solid var(--line); }
+.bt-runs li > div { display: grid; gap: 2px; min-width: 0; }
+.bt-runs a { color: var(--text-1); font-weight: 500; }
+.bt-runs span { color: var(--text-3); font-size: var(--fs-small); overflow-wrap: anywhere; min-width: 0; }
+.bt-runs .status { color: var(--text-2); }
+.bt-runs .bt-cost { text-align: right; font-variant-numeric: tabular-nums; }
+.bt-tab-foot { padding: var(--space-3) var(--space-4); border-top: 1px solid var(--line); }
+.ai-st-run { --dot: var(--open); }
+@media (max-width: 44rem) {
+  .bt-results { padding: var(--space-4); }
+  .bt-runs li { grid-template-columns: minmax(0, 1fr) auto; gap: 2px var(--space-3); padding: var(--space-3); }
+  .bt-runs li > div { grid-column: 1; }
+  .bt-runs .status { grid-column: 1; grid-row: 2; }
+  .bt-runs .bt-cost { display: none; }   /* the state stays, the cost goes (run 1, §10 item 5) */
+  .bt-runs .row-menu-wrap { grid-column: 2; grid-row: 1 / span 2; }
+  .bt-entry .button-row > * { flex: 1 1 auto; }
+}
+@media (max-width: 44rem), (pointer: coarse) {
+  .bt-runs a, .bt-entry a:not(.button), .bt-tab-foot a { display: inline-flex; align-items: center; min-height: var(--touch); }
+}
+.bt-runs .status { display: inline-flex; align-items: center; gap: 6px; }
+.bt-runs .status::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--dot, var(--line-control)); }
+:is(.bt-entry, .bt-tab-top) a.button.primary-action { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+:is(.bt-entry, .bt-tab-top) a.button.primary-action:hover { border-color: var(--accent-hover); background: var(--accent-hover); color: var(--on-accent); }
+/* The ⋯ of a run sits at the right edge: its tip opens leftward, so it never widens the page (390 px). */
+.bt-runs .row-menu-wrap [data-tip]::after { left: auto; right: 0; translate: 0 0; }
+.bt-model-name { overflow-wrap: break-word; word-break: normal; }

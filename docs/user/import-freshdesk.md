@@ -332,6 +332,13 @@ workspace and the person who started it get an email with the result and a link 
 Colliedesk Cloud and on a server whose operator set up outgoing email (SMTP and the mail domain). A preview and
 an import you stop yourself send none.
 
+When the import's report is ready, the first [AI backtest](ai-backtest.md) starts by itself if
+**Reply drafts** is on with the server's built-in AI: it replays the imported conversations to show how
+close AI drafts would have come, and emails the person who ran the import when it is ready. A line
+under the import's report says where it is. With drafts off, that line offers **Run backtest**; with
+drafts on your own AI key, it waits for an admin to **Review and confirm** its estimate, because your
+provider bills those calls.
+
 **Stop import** stops it within a minute; what was imported stays. Start a new import to finish it, or
 undo it. Only one import or undo runs in a workspace at a time.
 

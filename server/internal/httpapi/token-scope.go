@@ -440,6 +440,17 @@ var routeAccess = map[string]TokenAccess{
 	// A trial answer costs money and reaches no customer, like a draft.
 	"POST /api/v1/ai/chat/preview":    need(auth.PermAIAssistCreate),
 	"PUT /api/v1/ai/automatic-limits": need(auth.PermAISettingsUpdate),
+	// A backtest's report holds numbers and names; its list of rows holds subjects, as the inbox list does;
+	// one row holds ticket text (the customer's messages, the draft, the agent's reply), so it needs what
+	// reading a conversation's messages needs. Starting, stopping and deleting one spends and sends data.
+	"GET /api/v1/ai/backtests":                            need(auth.PermResultsRead),
+	"POST /api/v1/ai/backtests":                           need(auth.PermAISettingsUpdate),
+	"GET /api/v1/ai/backtests/estimate":                   need(auth.PermAISettingsUpdate),
+	"GET /api/v1/ai/backtests/{id}":                       need(auth.PermResultsRead),
+	"PATCH /api/v1/ai/backtests/{id}":                     need(auth.PermAISettingsUpdate),
+	"DELETE /api/v1/ai/backtests/{id}":                    need(auth.PermAISettingsUpdate),
+	"GET /api/v1/ai/backtests/{id}/rows":                  need(auth.PermConversationsRead),
+	"GET /api/v1/ai/backtests/{id}/rows/{conversationId}": need(auth.PermMessagesRead),
 	// An AI draft never reaches a customer: a person edits and sends it, like a note.
 	"POST /api/v1/conversations/{id}/ai-drafts":                         need(auth.PermAIAssistCreate),
 	"GET /api/v1/conversations/{id}/ai-drafts":                          need(auth.PermAIAssistRead),

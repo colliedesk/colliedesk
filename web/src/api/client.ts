@@ -115,8 +115,17 @@ export class ReplyConflictError extends Error {
   }
 }
 
+// NotFoundError is a 404: what was asked for is not there, or not in this workspace (the API answers the two
+// alike). Its message stays "API 404", as every failure's, so a page tells "gone" from a failed connection by its class.
+export class NotFoundError extends Error {
+  constructor() {
+    super('API 404');
+    this.name = 'NotFoundError';
+  }
+}
+
 function failure(status: number): Error {
-  return status === 401 ? new UnauthorizedError() : new Error(`API ${status}`);
+  return status === 401 ? new UnauthorizedError() : status === 404 ? new NotFoundError() : new Error(`API ${status}`);
 }
 
 async function planLimitFailure(response: Response): Promise<PlanLimitError> {

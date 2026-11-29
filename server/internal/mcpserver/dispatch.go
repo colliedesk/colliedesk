@@ -40,6 +40,9 @@ type restError struct {
 	Ask                []string
 	// Where is the place in the web app where a person does what a token may not (person_only).
 	Where string
+	// Body is the whole answer, for a tool that reads more of a refusal than its error (a backtest's
+	// new estimate).
+	Body json.RawMessage
 }
 
 func (e *restError) Error() string {
@@ -169,7 +172,7 @@ type agentRequested struct {
 func (e *agentRequested) Error() string { return "filed as agent request " + e.RequestID }
 
 func parseRESTError(r *recorder) *restError {
-	failure := &restError{Status: r.status, RetryAfter: r.header.Get("Retry-After")}
+	failure := &restError{Status: r.status, RetryAfter: r.header.Get("Retry-After"), Body: json.RawMessage(bytes.Clone(r.body.Bytes()))}
 	var envelope struct {
 		Error struct {
 			Code               string            `json:"code"`

@@ -76,6 +76,8 @@ type contractFixture struct {
 	aiProviderID string
 	// aiDraftID is a draft of conversationID, still queued: read, then discarded by the cases.
 	aiDraftID string
+	// backtestID is a finished backtest of conversationID that the cases read; backtestDeleteID one they delete.
+	backtestID, backtestDeleteID string
 	// aiTriageID is a ready suggestion of conversationID (high priority), accepted by the cases;
 	// aiTriageOtherID a ready one of another conversation, dismissed.
 	aiTriageID, aiTriageOtherID, aiTriageOtherConversation, aiTriageNewConversation, aiDraftsProviderID string
@@ -282,6 +284,7 @@ func newContractFixture(t *testing.T) contractFixture {
 	}
 	aiDraftID := draft.ID
 	aiChatID := seedChatSession(t, pool, workspaceID(t, api, adminToken), conversationID)
+	backtestID, backtestDeleteID := seedBacktests(t, pool, workspaceID(t, api, adminToken), conversationID)
 	if response := request(t, api, http.MethodPut, "/api/v1/ai/slots/triage", map[string]any{"source": "provider", "provider_id": draftsProvider, "enabled": true}, adminToken, nil); response.Code != http.StatusOK {
 		t.Fatalf("turn triage on: %d %s", response.Code, response.Body.String())
 	}
@@ -314,7 +317,7 @@ func newContractFixture(t *testing.T) contractFixture {
 		t.Fatal(err)
 	}
 	oauthClientID := registerContractOAuthClient(t, api)
-	return contractFixture{trialOfferToken: trialOfferToken, trialAcceptToken: trialAcceptToken, oauthClientID: oauthClientID, intakeCardID: intakeCardID, operatorRequestID: operatorRequestID, operatorCancelID: operatorCancelID, operatorLink: operatorLink, operatorToken: operatorToken, operatorLogoutToken: operatorLogoutToken, operatorCookie: operatorCookie, github: github, fixID: fixID, webFormChannelID: channelIDs["web_form"], emailChannelID: channelIDs["email"], secondEmailChannelID: billing.ID, aiTriageAutoID: aiTriageAutoID, aiTriageAutoConversation: autoTriageConversation, aiDraftID: aiDraftID, aiChatID: aiChatID, aiTriageID: aiTriageID, aiTriageOtherID: aiTriageOtherID, aiTriageOtherConversation: otherTriageConversation, aiTriageNewConversation: newTriageConversation, aiDraftsProviderID: draftsProvider, aiProviderID: aiProviderID, imports: imports, requestToken: requestToken, approveRequestID: approveRequestID, rejectRequestID: rejectRequestID, cancelRequestID: cancelRequestID, roleID: roleID, spareRoleID: spareRoleID, deletedRoleID: deletedRoleID, agentID: agentID, api: api, portalToken: portalToken, webhookBody: string(subscription.event("subscription.updated")), inboundSecret: inboundSecret, failedReplyID: failedReplyID, noteID: noteID, deleteChannelToken: deleteChannelToken, adminToken: adminToken, agentToken: agentSession.Token,
+	return contractFixture{trialOfferToken: trialOfferToken, trialAcceptToken: trialAcceptToken, oauthClientID: oauthClientID, intakeCardID: intakeCardID, operatorRequestID: operatorRequestID, operatorCancelID: operatorCancelID, operatorLink: operatorLink, operatorToken: operatorToken, operatorLogoutToken: operatorLogoutToken, operatorCookie: operatorCookie, github: github, fixID: fixID, webFormChannelID: channelIDs["web_form"], emailChannelID: channelIDs["email"], secondEmailChannelID: billing.ID, aiTriageAutoID: aiTriageAutoID, aiTriageAutoConversation: autoTriageConversation, aiDraftID: aiDraftID, aiChatID: aiChatID, backtestID: backtestID, backtestDeleteID: backtestDeleteID, aiTriageID: aiTriageID, aiTriageOtherID: aiTriageOtherID, aiTriageOtherConversation: otherTriageConversation, aiTriageNewConversation: newTriageConversation, aiDraftsProviderID: draftsProvider, aiProviderID: aiProviderID, imports: imports, requestToken: requestToken, approveRequestID: approveRequestID, rejectRequestID: rejectRequestID, cancelRequestID: cancelRequestID, roleID: roleID, spareRoleID: spareRoleID, deletedRoleID: deletedRoleID, agentID: agentID, api: api, portalToken: portalToken, webhookBody: string(subscription.event("subscription.updated")), inboundSecret: inboundSecret, failedReplyID: failedReplyID, noteID: noteID, deleteChannelToken: deleteChannelToken, adminToken: adminToken, agentToken: agentSession.Token,
 		contactID: contactID, conversationID: conversationID, mergeDuplicateID: mergeDuplicateID, undoMergeID: undoMergeID, inviteID: inviteID, sessionID: sessionID,
 		updateTagID: updateTagID, deleteTagID: deleteTagID, updateReplyID: updateReplyID, updateReplySeen: updateReplySeen, deleteReplyID: deleteReplyID, trashReplyID: trashReplyID, restoreReplyID: restoreReplyID, restoreReplySeen: restoreReplySeen, deleteReplySeen: deleteReplySeen, trashReplySeen: trashReplySeen, updateViewID: updateViewID, updateViewSeen: updateViewSeen, deleteViewID: deleteViewID, trashViewID: trashViewID, attachmentID: attachmentID, mailImagePath: mailImagePath, remoteImageURL: imageHost.URL + "/pasted.png", redeemToken: linkToken(t, redeemURL), usedInviteToken: linkToken(t, agentURL), logoutToken: logout.Token, kb: kb, kbTemplates: kbTemplates, kbReviews: kbReviews}
 }
@@ -399,6 +402,28 @@ func memberIDByEmail(t *testing.T, api http.Handler, token, email string) string
 	}
 	t.Fatalf("no agent %s", email)
 	return ""
+}
+
+// seedBacktests writes two finished backtests, the first with one scored row of the conversation.
+func seedBacktests(t *testing.T, pool *pgxpool.Pool, workspaceID, conversationID string) (string, string) {
+	t.Helper()
+	ids := make([]string, 2)
+	for i := range ids {
+		if err := pool.QueryRow(context.Background(), `INSERT INTO ai_backtest_runs(workspace_id,state,trigger,knowledge,requested_size,sample_size,considered,eligible,
+				draft_source,draft_provider_label,draft_model,draft_effort,judge_source,judge_provider_label,judge_model,grader_version,started_at,finished_at)
+			VALUES($1,'finished','manual','as_of_reply',200,1,1,1,'server','Contract AI','claude-haiku-5-5','low','server','Contract AI','claude-haiku-5-5','grade-1',
+				now(),now())
+			RETURNING id::text`, workspaceID).Scan(&ids[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := pool.Exec(context.Background(), `INSERT INTO ai_backtest_rows(workspace_id,run_id,conversation_id,position,reply_message_id,replay_at,state,
+			draft_text,score,cause,reason,similarity,has_missing_info)
+		SELECT $1,$2,$3,1,m.id,m.created_at,'scored','Try tray two.','partly','needed_lookup','The agent looked up the order.',0.4,false
+		FROM messages m WHERE m.workspace_id=$1 AND m.conversation_id=$3 ORDER BY m.created_at LIMIT 1`, workspaceID, ids[0], conversationID); err != nil {
+		t.Fatal(err)
+	}
+	return ids[0], ids[1]
 }
 
 // seedChatSession adds a help chat channel and one handed-off chat of the workspace with every field

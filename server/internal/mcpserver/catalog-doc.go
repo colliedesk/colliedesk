@@ -323,4 +323,9 @@ var toolDocs = map[string]string{
 	"colliedesk_channel_ai_intake_readiness_get":     "Shows, per action, whether intake's AI may act on its own on a chat scope, and what keeps it a suggestion",
 	"colliedesk_channel_ai_intake_evaluations_list":  "Lists the offline evaluations recorded for a chat channel's intake",
 	"colliedesk_channel_ai_intake_evaluation_record": "Records an offline evaluation of a chat scope's intake, which can open a gate",
+	"colliedesk_ai_backtest_start":                   "Estimates, then after the person confirms starts, a backtest of AI drafts on resolved conversations",
+	"colliedesk_ai_backtest_get":                     "Reads a backtest's report: how close the drafts came, per tag and cause",
+	"colliedesk_ai_backtest_rows_list":               "Lists a backtest's conversations, or shows one draft beside the reply the agent sent",
+	"colliedesk_ai_backtest_cancel":                  "Stops a running backtest, keeping what it scored",
+	"colliedesk_ai_backtest_delete":                  "Deletes a backtest with its drafts' texts",
 }

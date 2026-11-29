@@ -415,6 +415,69 @@ feature does by itself: `off`, `suggest`, `auto`.
    (`images`, `contact_profile`, `external:<name>`); giving and taking one back both need
    `ai_settings:update`.
 
+## Backtests
+
+Migration `20261129100000-ai-backtests`, `server/internal/ai/backtest*.go`, issue #99.
+
+1. **One call at a time per run, as a chain.** Starting a run writes its rows and queues the first
+   row's draft. A draft's `Record` writes the row and queues its grade in the same transaction; a grade's
+   `Record` scores the row and queues the next row's draft, or ends the run. A task that fails or is
+   cancelled moves the run on from `Worker.finish`, after it changed the task (`backtestTaskEnded`): the
+   row fails with the code, and a code no later call would escape (`ai_allowance_reached`, a key or a
+   model refused, `provider_gone`, `workspace_locked`) ends the run `failed`. `release`, `retry` and a
+   lost claim never move it. So a run never has two calls out, and at most one run lives per workspace
+   (a partial unique index, and the start holds the workspace's advisory lock).
+2. **Last in the queue.** The claim orders backtest tasks after people's and automatic ones. They are
+   not automatic (no row of `ai_automatic_limits` or `draft_per_day`): the run bounds itself (its
+   sample, and it stops `over_estimate` once it spent 1.2 times its confirmed estimate). A run is
+   `queued` until its first call starts, then `running`.
+3. **Its own models.** A run copies the drafts' and the judge's source, provider and model; the worker
+   binds them (`resolveBacktest`), not `ai_slots`, so a slot turned off mid-run does not stop it, and a
+   provider deleted mid-run (`ON DELETE SET NULL`) stops it `provider_gone`. Confirming is the consent:
+   an `ai_settings_events` row `backtest_confirmed` names the recipients.
+4. **The run after an import (#99 Q1, Q1b).** `importjobs.WorkerOptions.AfterReport` hands the workspace
+   to `StartBacktestAfterImport` once the reconcile report committed. It starts only while the draft slot
+   is on and active on the server's provider, whose allowance bounds what it spends; on the workspace's
+   own key, which bills it, nothing starts and `GET /api/v1/ai/backtests` answers `first_run`
+   (`own_key`, `drafts_off` or `allowance_short`) so the report offers the estimate and one Confirm.
+5. **Nothing written later is read.** T is the first `outgoing` message without `notice_kind` and not
+   detached; the sample is resolved or closed conversations with a customer message before T, newest T
+   first. The draft reuses the draft engine (`loadDraftThreadAndSources`, `writeDraft`) with T as the
+   cutoff of the thread and of retrieval (`docs/internals/ai-retrieval.md`, point 5);
+   `TestBacktestDraftNeverSeesMessagesAfterTheReplayedReply` plants canaries after T in the thread, in a
+   past conversation, in a note and in an article. The judge alone reads the agent's real reply.
+6. **The real reply is never copied.** A row names it (`reply_message_id`) and reads it; a row goes with
+   its conversation (an import undone), and the report counts what left (`counts.removed`). Draft text
+   and reasons are erased 90 days after the run ended; scores stay.
+7. **One source of counts.** `BacktestCounts` (sampled, drafted, scored, failed, pending, removed) is what
+   the report, the Results card and the email count from; the email's sentences
+   (`BacktestStopSentence`, `backtest_email.go`) are the report's (`backtest-entry-messages.ts`), held equal
+   by `TestTheEmailSaysTheSameCountsAsTheReport`. A run replayed `drafted + failed`; what its numbers
+   count is `scored`, and none scored has no number.
+8. **A run left without a task fails `interrupted`.** The restore script drops `ai_tasks`, and an undo
+   takes a conversation's tasks: the sweep ends a live run with no queued or running task (a run is
+   never resumed by itself, which would spend again unasked).
+9. **Cancel is a PATCH, the estimate a GET.** The start takes an Idempotency-Key and the confirm carries
+   the estimate it shows (409 `backtest_estimate_changed` when it differs now); stopping is
+   `PATCH {state: cancelled}` and records who stopped it.
+10. **The email** is claimed once per run (`email_sent_at`) by the worker's tick, to the person who
+   confirmed it (for the run after an import, who ran the import), with totals only, times in their zone.
+   A run cancelled before it started sends none.
+11. **What the AI auto-answer gate reads (#281) stays.** The gate counts a row as a candidate from
+   `ai_backtest_runs` (`draft_source`, `draft_provider_id`, `draft_model`, `knowledge`, `state`,
+   `finished_at`), `ai_backtest_rows` (`score`, `reply_needed`, `has_missing_info`, `warning_count`) and
+   `ai_backtest_sources.kb_article_id`. The sweep never erases those columns: `has_missing_info` and
+   `warning_count` are written with the draft beside the texts they summarize, and `has_missing_info` is
+   NULL until a row is drafted (not false), so a row never drafted is never counted.
+   `TestABacktestRowKeepsWhatMadeItACandidateAfterItsTextIsErased`. The candidate rule itself is #281's.
+12. **Time and cost per draft are the draft call's own.** `draft_latency_ms`, `draft_cost_micro_usd` and
+   `draft_provider_cost` sum every usage row of the draft task (a retry after a provider error included)
+   and are written with the draft; `seconds_per_draft` is their average, never the run's time over its
+   rows, which holds the grades and the queue (`TestSecondsPerDraftIsTheDraftCallAloneNotTheGradeOrTheQueue`).
+13. **The allowance pays the score first (#99 Q4).** At least min(20, sample) replays, then more. Short of
+   those: `allowance_short` in the estimate, 402 on start, and the run after an import is skipped with a
+   log line.
+
 ## Prompt injection: what is stopped and what is accepted
 
 Customer text can ask a model anything, and wrapping it as data only lowers the odds that the model obeys.

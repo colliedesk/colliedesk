@@ -72,10 +72,12 @@ type Task struct {
 	ConversationID string
 	// GatheringID is the intake card an intake task decides.
 	GatheringID string
-	Automatic   bool
-	Actor       Actor
-	Attempts    int
-	CreatedAt   time.Time
+	// BacktestRunID is the backtest a backtest task works for (ConversationID is the replayed one).
+	BacktestRunID string
+	Automatic     bool
+	Actor         Actor
+	Attempts      int
+	CreatedAt     time.Time
 }
 
 // NewTask is what Enqueue needs.
@@ -84,18 +86,23 @@ type NewTask struct {
 	ConversationID string
 	Automatic      bool
 	Actor          Actor
+	BacktestRunID  string
 }
+
+// taskKinds are the kinds of task the queue runs: one per feature, and the calls of a backtest.
+var taskKinds = append(append([]string{}, Slots...), TaskBacktestDraft, TaskBacktestJudge)
 
 // Enqueue adds a task in tx, the caller's workspace-scoped transaction, so the task and what it
 // belongs to (a draft) are written together. It never calls a provider.
 func (s *Service) Enqueue(ctx context.Context, tx pgx.Tx, workspaceID string, task NewTask) (string, error) {
-	if !slices.Contains(Slots, task.Kind) {
+	if !slices.Contains(taskKinds, task.Kind) {
 		return "", fmt.Errorf("unknown AI task kind %q", task.Kind)
 	}
 	var id string
-	err := tx.QueryRow(ctx, `INSERT INTO ai_tasks(workspace_id,kind,conversation_id,automatic,requested_by_agent_id,requested_by_token_id,state,next_run_at,created_at)
-		VALUES($1,$2,$3,$4,$5,$6,'queued',$7,$7) RETURNING id::text`, workspaceID, task.Kind, nullable(task.ConversationID), task.Automatic,
-		nullable(task.Actor.AgentID), nullable(task.Actor.TokenID), s.now().UTC()).Scan(&id)
+	err := tx.QueryRow(ctx, `INSERT INTO ai_tasks(workspace_id,kind,conversation_id,automatic,requested_by_agent_id,requested_by_token_id,state,next_run_at,created_at,
+			backtest_run_id)
+		VALUES($1,$2,$3,$4,$5,$6,'queued',$7,$7,$8) RETURNING id::text`, workspaceID, task.Kind, nullable(task.ConversationID), task.Automatic,
+		nullable(task.Actor.AgentID), nullable(task.Actor.TokenID), s.now().UTC(), nullable(task.BacktestRunID)).Scan(&id)
 	if err == nil {
 		s.wake()
 	}
@@ -215,7 +222,7 @@ func (r *Run) Metered(ctx context.Context, request aiprovider.Request) (aiprovid
 		request.Effort = r.Binding.Effort
 	}
 	call := r.Binding.call
-	call.Feature, call.TaskID, call.Automatic, call.Actor = r.Task.Kind, r.Task.ID, r.Task.Automatic, r.Task.Actor
+	call.Feature, call.TaskID, call.Automatic, call.Actor = featureOf(r.Task.Kind), r.Task.ID, r.Task.Automatic, r.Task.Actor
 	fallback := r.Binding.FallbackModel
 	if fallback == "" || request.Model != r.Binding.Model || fallback == request.Model {
 		return r.service.Metered(ctx, call, r.Binding.Provider, request)

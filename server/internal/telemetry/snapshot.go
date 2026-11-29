@@ -118,6 +118,16 @@ func readSnapshots(ctx context.Context, tx pgx.Tx, now time.Time, emailState ema
 	if err != nil {
 		return nil, fmt.Errorf("read first results: %w", err)
 	}
+	// Time to backtest: from sign-up to the first AI backtest that ended with a report, finished or
+	// ended at once for too few replies; a failed or stopped run is no report.
+	firstBacktests, err := countsByWorkspace(ctx, tx, 1, `SELECT r.workspace_id::text,
+		floor(extract(epoch FROM min(r.finished_at) - w.created_at))::bigint
+		FROM ai_backtest_runs r JOIN workspaces w ON w.id = r.workspace_id
+		WHERE r.state IN ('finished','not_enough_replies')
+		GROUP BY r.workspace_id, w.created_at`)
+	if err != nil {
+		return nil, fmt.Errorf("read first backtests: %w", err)
+	}
 	// The help chat: AI answers this month (UTC, the month its limits count) and chats handed to the team.
 	chats, err := countsByWorkspace(ctx, tx, 2, `SELECT workspace_id::text,
 		count(*) FILTER (WHERE kind='answer'), count(*) FILTER (WHERE kind='handoff') FROM (
@@ -147,6 +157,10 @@ func readSnapshots(ctx context.Context, tx pgx.Tx, now time.Time, emailState ema
 		if row, ok := firstResults[w.id]; ok {
 			firstResult = max(row[0], 0)
 		}
+		var firstBacktest any // null until the first backtest report is ready
+		if row, ok := firstBacktests[w.id]; ok {
+			firstBacktest = max(row[0], 0)
+		}
 		email, _, err := emailState(ctx, w.id)
 		if err != nil {
 			return nil, fmt.Errorf("read email state: %w", err)
@@ -175,6 +189,7 @@ func readSnapshots(ctx context.Context, tx pgx.Tx, now time.Time, emailState ema
 			"chat_handoffs_month":          chatCounts[1],
 			"freshdesk_import":             imports[w.id],
 			"time_to_first_result_seconds": firstResult,
+			"time_to_backtest_seconds":     firstBacktest,
 			"workspace_name":               w.name,
 			"workspace_slug":               w.slug,
 		}})

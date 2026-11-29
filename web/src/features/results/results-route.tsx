@@ -11,6 +11,7 @@ import type { HelpCenterLinks } from './results-help-center';
 import { ResultsPage } from './results-page';
 import type { NumberLink } from './results-page';
 import { can } from '../../lib/can';
+import { BacktestResultsCard } from '../backtest/backtest-entry';
 import './results.css';
 
 // A number opens the inbox on the conversations it counts, in any status.
@@ -62,6 +63,7 @@ export function ResultsRoute({ window = '30d', onWindow }: { window?: WindowKey;
   return <ResultsPage results={results.data} loading={results.isPending || me.isPending} failed={results.isError || me.isError}
     onRetry={() => void results.refetch()} window={window} onWindow={onWindow}
     timezone={timezone} isAdmin={isAdmin} now={now} link={numberLink}
+    backtest={<BacktestResultsCard isAdmin={can(me.data, 'ai_settings:update')} timezone={timezone} />}
     helpCenter={results.data && <ResultsHelpCenterChoice workspace={results.data.help_center} window={window} links={helpLinks}
       readsHelpCenters={can(me.data, 'help_center:read')} />}
     importLink={<Link to="/settings/data" className="button">{m.openImport}</Link>}

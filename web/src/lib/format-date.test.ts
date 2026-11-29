@@ -1,4 +1,4 @@
-import { dayGroup, formatDate, formatListTime, formatMonthDay, formatShortDate, stampTitle, zoneSuffix } from './format-date';
+import { dayGroup, formatDate, formatDateTime, formatListTime, formatMonthDay, formatShortDate, stampTitle, zoneSuffix } from './format-date';
 import { expect, test } from 'vitest';
 
 test('formats UTC timestamps in the agent effective IANA timezone', () => {
@@ -75,4 +75,13 @@ test('a month and day of a near date follow the timezone and carry the year only
   expect(formatMonthDay('2026-11-13T00:30:00Z', 'America/New_York', now)).toBe('Nov 12');
   expect(formatMonthDay('2026-11-13T00:30:00Z', 'Asia/Ho_Chi_Minh', now)).toBe('Nov 13');
   expect(formatMonthDay('2027-01-02T12:00:00Z', 'UTC', now)).toBe('Jan 2, 2027');
+});
+
+test('formatDateTime keeps the time, adds the year when asked, and the seconds that tell two runs of one minute apart', () => {
+  const now = new Date('2026-11-29T12:00:00Z');
+  expect(formatDateTime('2026-11-29T02:12:40Z', 'Asia/Ho_Chi_Minh', {}, now)).toMatch(/^Nov 29, 9:12\sAM$/);
+  expect(formatDateTime('2026-11-29T02:12:40Z', 'Asia/Ho_Chi_Minh', { year: true }, now)).toMatch(/^Nov 29, 2026, 9:12\sAM$/);
+  expect(formatDateTime('2026-11-29T02:12:40Z', 'Asia/Ho_Chi_Minh', { seconds: true }, now)).toMatch(/^Nov 29, 9:12:40\sAM$/);
+  // The viewer's zone, never the workspace's: the same moment in New York is the evening before.
+  expect(formatDateTime('2026-11-29T02:12:40Z', 'America/New_York', {}, now)).toMatch(/^Nov 28, 9:12\sPM$/);
 });

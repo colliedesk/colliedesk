@@ -1,0 +1,222 @@
+/* web/src/features/backtest/backtest.css: the AI backtest's lazy part (report, side by side, dialog).
+   Design spec of #99 round 2. Tokens only, no hex, no new colour. Nothing here scrolls: long text wraps,
+   so the only scrollbars are the app's own (base-plain.css). Breakpoints are the app's: 75 rem, 44 rem. */
+
+/* ---------- Score mark (close / partly / off): a shape plus a word, never colour ---------- */
+.bt-score { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font-size: var(--fs-small); font-weight: 500; white-space: nowrap; }
+.bt-score::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: var(--radius-full); }
+.bt-score[data-score="close"]::before { background: var(--text-1); }
+.bt-score[data-score="partly"]::before { background: linear-gradient(90deg, var(--text-2) 50%, transparent 50%); box-shadow: inset 0 0 0 1.5px var(--text-2); }
+.bt-score[data-score="off"]::before { box-shadow: inset 0 0 0 1.5px var(--text-3); }
+.bt-score[data-score="none"] { color: var(--text-3); font-weight: 400; white-space: normal; }
+.bt-score[data-score="none"]::before { display: none; }
+.bt-score-lg { font-size: var(--fs-ui); font-weight: 600; color: var(--text-1); }
+.bt-score-lg::before { width: 10px; height: 10px; }
+
+/* ---------- Share bar: decorative (aria-hidden), the numbers beside it carry the value ---------- */
+.bt-bar { display: flex; height: 8px; gap: 2px; overflow: hidden; border-radius: var(--radius-full); background: var(--surface-3); }
+.bt-bar i { display: block; height: 100%; min-width: 2px; }
+.bt-bar i[data-score="close"] { background: var(--text-1); }
+.bt-bar i[data-score="partly"] { background: var(--line-strong); }
+.bt-bar i[data-score="off"] { background: transparent; }
+.bt-bar-sm { height: 6px; width: 100%; min-width: 64px; }
+
+/* ---------- Page: the Results column and cards ---------- */
+.bt-page { display: grid; gap: var(--space-6); align-content: start; min-width: 0; }
+.bt-page > * { width: 100%; max-width: 960px; min-width: 0; }
+.bt-page > header.results-header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; margin-bottom: 0; }
+.bt-page .results-title { flex: 1 1 28rem; min-width: 0; }
+/* The header's actions. Every child may shrink (min-width: 0): the run picker's label is long (day, time,
+   count, an 80-character model name) and a flex child is as wide as its content otherwise (lesson run 1). */
+.bt-actions { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.bt-actions > * { min-width: 0; }
+.bt-actions select { flex: 0 1 22rem; width: 22rem; max-width: 100%; min-width: 0; text-overflow: ellipsis; }
+.bt-actions .bt-stop-note { flex: 1 0 100%; }
+.bt-card, .bt-totals, .bt-state { display: grid; gap: var(--space-3); padding: var(--space-5); min-width: 0; }
+.bt-totals { gap: var(--space-4); }
+.bt-card > header, .bt-totals > header { display: flex; align-items: baseline; gap: var(--space-2) var(--space-3); flex-wrap: wrap; }
+.bt-card > header .results-muted, .bt-totals > header .bt-so-far { margin-left: auto; }
+:is(.bt-card, .bt-totals, .bt-state) h2 { margin: 0; font: 600 16px/24px var(--font-sans); }
+.bt-card h3 { margin: 0; color: var(--text-2); font-size: var(--fs-small); font-weight: 600; }
+.bt-sub { display: grid; gap: var(--space-2); border-top: 1px solid var(--line); padding-top: var(--space-3); }
+.bt-so-far { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: var(--radius-full); padding: 0 var(--space-2); color: var(--text-2); font-size: var(--fs-label); font-weight: 600; white-space: nowrap; }
+.bt-three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); }
+.bt-three > div { display: grid; gap: 2px; align-content: start; min-width: 0; }
+.bt-big { margin: 0; color: var(--text-1); font: 500 var(--fs-heading)/32px var(--font-sans); font-variant-numeric: tabular-nums; }
+.bt-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); margin: 0; border-top: 1px solid var(--line); padding-top: var(--space-4); }
+.bt-facts > div { display: grid; gap: 2px; min-width: 0; }
+.bt-facts dt { color: var(--text-3); font-size: var(--fs-small); }
+.bt-facts dd { margin: 0; color: var(--text-1); font-size: var(--fs-ui); font-weight: 500; overflow-wrap: anywhere; }
+.bt-facts dd small { display: block; color: var(--text-3); font-size: var(--fs-small); font-weight: 400; }
+.bt-empty { display: grid; gap: var(--space-2); justify-items: start; padding: var(--space-4) var(--space-3); color: var(--text-2); }
+.bt-empty p { margin: 0; }
+.bt-skeleton { display: grid; gap: var(--space-3); padding: var(--space-5); }
+/* State cards (results-card + results-state) with a bar or the estimate. */
+.bt-state-top { display: flex; gap: var(--space-3) var(--space-6); align-items: flex-start; flex-wrap: wrap; }
+.bt-state-top > div { flex: 1 1 24rem; display: grid; gap: var(--space-1); min-width: 0; }
+.bt-state p { margin: 0; color: var(--text-2); }
+.bt-state .button-row { margin: 0; }
+/* The estimate in a state card (own key waiting for Confirm, drafts off): the dialog's facts, three across. */
+.bt-state .bt-facts { border-top: 1px solid var(--line); }
+
+/* ---------- Tables (By tag) ---------- */
+.bt-table { width: 100%; border-collapse: collapse; font-size: var(--fs-ui); font-variant-numeric: tabular-nums; }
+.bt-table th { color: var(--text-2); font-size: var(--fs-small); font-weight: 500; text-align: left; }
+.bt-table :is(th, td) { padding: var(--space-2) var(--space-3) var(--space-2) 0; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.bt-table tr:last-child :is(th, td) { border-bottom: 0; }
+.bt-table th[scope="row"] { overflow-wrap: anywhere; }
+.bt-table .n { text-align: right; white-space: nowrap; }
+.bt-table .bar { width: 22%; padding-right: 0; }
+.bt-table a { color: var(--text-1); font-weight: 500; text-decoration: underline; text-decoration-color: var(--line-control); text-underline-offset: 3px; }
+.bt-table a:hover { text-decoration-color: currentColor; }
+.bt-table .few { color: var(--text-3); font-size: var(--fs-small); }
+
+/* ---------- Lists: causes (Why drafts missed) ---------- */
+.bt-causes { display: grid; margin: 0; padding: 0; list-style: none; }
+.bt-causes li { display: grid; grid-template-columns: 3rem minmax(0, 1fr) auto; gap: var(--space-3); align-items: center; padding: var(--space-2) 0; border-bottom: 1px solid var(--line); }
+.bt-causes li:last-child { border-bottom: 0; }
+.bt-causes b { font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+.bt-causes a { color: var(--text-1); }
+
+/* ---------- Rows: filters, chips, rows (each row one link, or plain text when locked) ---------- */
+.bt-filters { display: flex; gap: var(--space-2) var(--space-3); align-items: center; flex-wrap: wrap; min-width: 0; }
+.bt-filters label { display: inline-flex; align-items: center; gap: var(--space-2); max-width: 100%; min-width: 0; color: var(--text-2); font-size: var(--fs-small); font-weight: 500; }
+.bt-filters select { min-width: 0; max-width: 100%; }
+.bt-page .results-windows { flex-wrap: wrap; max-width: 100%; }
+.bt-page .results-windows button { min-height: var(--control); }
+.bt-card .filter-chips { padding-left: 0; }
+.bt-rows { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.bt-row > :is(a, div) { display: grid; grid-template-columns: minmax(0, 1fr) 6.5rem minmax(0, 12rem) 5.5rem 6rem; gap: var(--space-4); align-items: center;
+  min-height: 52px; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); color: var(--text-1); text-decoration: none; }
+.bt-row > a:hover { background: var(--surface-2); }
+.bt-row > a:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.bt-row-title { display: grid; gap: 2px; min-width: 0; }
+.bt-row-title strong { font-weight: 500; overflow-wrap: anywhere; }
+.bt-row-title span { color: var(--text-3); font-size: var(--fs-small); overflow-wrap: anywhere; }
+.bt-row-cause, .bt-row-sim, .bt-row time { color: var(--text-3); font-size: var(--fs-small); overflow-wrap: anywhere; }
+.bt-row-sim, .bt-row time { text-align: right; font-variant-numeric: tabular-nums; }
+.bt-sim-label { display: none; }
+.bt-rows-head { display: grid; grid-template-columns: minmax(0, 1fr) 6.5rem minmax(0, 12rem) 5.5rem 6rem; gap: var(--space-4); padding: var(--space-2) var(--space-3); color: var(--text-3); font-size: var(--fs-small); }
+.bt-rows-head span:nth-child(n+4) { text-align: right; }
+/* ---------- Side by side ---------- */
+.bt-pair-page { display: grid; gap: var(--space-4); align-content: start; min-width: 0; }
+.bt-back { display: inline-flex; align-items: center; gap: var(--space-1); justify-self: start; min-height: var(--control); color: var(--text-2); font-size: var(--fs-small); text-decoration: none; }
+.bt-back:hover { color: var(--text-1); }
+.bt-pair-head { display: flex; gap: var(--space-2) var(--space-4); align-items: flex-start; flex-wrap: wrap; }
+.bt-pair-head > div:first-child { flex: 1 1 28rem; display: grid; gap: var(--space-1); min-width: 0; }
+.bt-pair-head h1 { margin: 0; letter-spacing: 0; font: 600 16px/24px var(--font-sans); overflow-wrap: anywhere; }
+.bt-meta { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); align-items: center; color: var(--text-3); font-size: var(--fs-small); }
+.bt-meta .ref { font-family: var(--font-mono); }
+.bt-step { display: flex; gap: var(--space-2); align-items: center; margin-left: auto; color: var(--text-3); font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
+.bt-step [data-tip]::after { left: auto; right: 0; translate: 0 0; }
+.bt-customer { border-radius: var(--radius-lg); background: var(--surface-1); box-shadow: var(--shadow-1); padding: var(--space-3) var(--space-4); }
+.bt-customer summary { cursor: pointer; min-height: var(--control); display: flex; align-items: center; color: var(--text-2); font-size: var(--fs-small); font-weight: 600; }
+.bt-customer-list { margin: var(--space-1) 0 0; padding: 0; list-style: none; }
+.bt-customer-list li { display: grid; gap: 2px; padding: var(--space-2) 0; }
+.bt-customer-list li + li { border-top: 1px solid var(--line); }
+.bt-customer-list time { color: var(--text-3); font-size: var(--fs-small); }
+.bt-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 17rem; gap: var(--space-4); align-items: start; }
+.bt-col { display: grid; gap: var(--space-2); min-width: 0; }
+.bt-col > h2 { margin: 0; display: flex; gap: var(--space-2); align-items: center; color: var(--text-2); font-size: var(--fs-small); font-weight: 600; overflow-wrap: anywhere; }
+.bt-draft { border: 1px dashed var(--line-strong); border-radius: var(--radius-lg); background: var(--surface-2); padding: var(--space-3) var(--space-4); }
+.bt-sent { border-radius: var(--radius-lg); background: var(--surface-1); box-shadow: var(--shadow-1); padding: var(--space-3) var(--space-4); }
+.bt-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 22px; }
+.bt-gone { margin: 0; color: var(--text-3); font-size: var(--fs-small); }
+.bt-draft-signal { margin: var(--space-2) 0 0; color: var(--text-2); font-size: var(--fs-small); }
+.bt-draft-signal strong { color: var(--text-1); font-weight: 600; }
+.bt-aside { display: grid; gap: var(--space-4); border-radius: var(--radius-lg); background: var(--surface-0); box-shadow: var(--shadow-1); padding: var(--space-4); min-width: 0; }
+.bt-aside section { display: grid; gap: var(--space-1); min-width: 0; }
+.bt-aside h3 { margin: 0; display: flex; align-items: center; gap: var(--space-1); color: var(--text-3); font-size: var(--fs-small); font-weight: 500; }
+.bt-aside p { margin: 0; overflow-wrap: anywhere; }
+.bt-aside ul { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-1); }
+.bt-aside li a { overflow-wrap: anywhere; }
+/* The sources in the aside, one per line that wraps (AISources layout="list"), never a line scrolling sideways. */
+.ai-sources[data-layout="list"] { display: grid; gap: var(--space-1); overflow: visible; }
+.ai-sources[data-layout="list"] ul { display: grid; gap: var(--space-1); mask-image: none; overflow: visible; }
+.ai-sources[data-layout="list"] li { white-space: normal; }
+.ai-sources[data-layout="list"] a { align-items: flex-start; overflow-wrap: anywhere; }
+.ai-sources[data-layout="list"] a > svg { margin-top: 3px; }
+
+/* ---------- Dialog ---------- */
+.bt-dialog { width: min(36rem, 100%); }
+.bt-dialog .ai-estimate dt { color: var(--text-2); }
+.bt-dialog .ai-estimate dd { margin: 0; color: var(--text-1); font-weight: 500; text-align: right; overflow-wrap: anywhere; min-width: 0; }
+.bt-dialog .ai-estimate dd small { display: block; color: var(--text-3); font-weight: 400; font-size: var(--fs-small); }
+.bt-dialog .ai-estimate .bt-total :is(dt, dd) { font-weight: 600; color: var(--text-1); }
+.bt-dialog .ai-estimate .bt-total { border-top: 1px solid var(--line); padding-top: var(--space-2); }
+/* A refusal is red: ui/controls.css gives every dialog-body p the helper colour (run 1, F3). */
+:is(.bt-dialog, .bt-delete) .form-dialog-body p.error-copy { color: var(--danger); }
+.bt-dialog .consequence { margin: 0; color: var(--text-1); font-size: var(--fs-small); font-weight: 500; }
+.bt-estimate-failed { display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap; }
+.bt-estimate-failed p { margin: 0; }
+.bt-fixed { margin: 0; color: var(--text-1); overflow-wrap: anywhere; }
+.bt-fixed small { display: block; color: var(--text-3); font-size: var(--fs-small); }
+.bt-dialog .dialog-footer-left { margin-right: auto; align-self: center; font-size: var(--fs-small); }
+
+/* ---------- 44–75 rem: rows stack, side by side in two columns ---------- */
+@media (max-width: 75rem) {
+  .bt-rows-head { display: none; }
+  .bt-row > :is(a, div) { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "title score" "cause sim"; gap: 2px var(--space-3); min-height: var(--touch); padding: var(--space-3); }
+  .bt-row .bt-row-title { grid-area: title; } .bt-row .bt-score { grid-area: score; justify-self: end; }
+  .bt-row-cause { grid-area: cause; } .bt-row-sim { grid-area: sim; }
+  .bt-row time { display: none; }
+  .bt-sim-label { display: inline; }
+  .bt-actions { width: 100%; }
+  .bt-actions select { flex: 1 1 14rem; width: auto; }
+  .bt-pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .bt-aside { grid-column: 1 / -1; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); }
+}
+/* ---------- < 44 rem (phone) ---------- */
+@media (max-width: 44rem) {
+  .bt-page { gap: var(--space-3); }
+  .bt-three { gap: var(--space-2); }
+  .bt-big { font-size: 20px; line-height: 28px; }
+  .bt-facts { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+  .bt-card, .bt-totals, .bt-state { padding: var(--space-4); }
+  .bt-table .bar, .bt-table .hide-sm { display: none; }
+  .bt-actions > :is(button, a.button) { flex: 1 1 auto; }
+  .bt-actions select { flex: 1 1 100%; }
+  .bt-page .results-windows { width: 100%; }
+  .bt-page .results-windows button { flex: 1 1 auto; }
+  .bt-pair, .bt-aside { grid-template-columns: minmax(0, 1fr); }
+}
+/* ---------- Touch: every target 44 px, also on a tablet (pointer: coarse) ---------- */
+@media (max-width: 44rem), (pointer: coarse) {
+  .bt-back, .bt-customer summary { min-height: var(--touch); }
+  .bt-back { min-width: var(--touch); }
+  .bt-table th[scope="row"] a, .bt-causes li > a,
+  .bt-card .results-muted a, .bt-page .results-footer a, .bt-pair-page a:not(.button), .bt-page .results-notice a:not(.button) {
+    display: inline-flex; align-items: center; min-height: var(--touch); }
+  .bt-table th[scope="row"] a { min-width: var(--touch); }
+  .bt-three .results-number { display: inline-flex; align-items: center; min-height: var(--touch); min-width: var(--touch); }
+  .bt-card .chip-remove { width: var(--touch); height: var(--touch); min-height: var(--touch); }
+  .bt-card .filter-chips li { min-height: var(--touch); }
+  .bt-dialog .dialog-footer-left { display: inline-flex; align-items: center; min-height: var(--touch); }
+}
+/* A link drawn as the primary button keeps the primary's colours: a:where(.button) (components.css) gives every
+   link-button the ink text, and each page that uses an orange link restores it (as .import-page does). */
+.bt-page a.button.primary-action { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.bt-page a.button.primary-action:hover { border-color: var(--accent-hover); background: var(--accent-hover); color: var(--on-accent); }
+@media (pointer: coarse) { .bt-totals .results-sublink { display: inline-flex; align-items: center; min-height: var(--touch); } }
+/* A filter select is as wide as its longest option (a 60-character tag): it is capped, and on a phone each filter
+   takes the row with its select shrinking to it (min-width: 0 on the label and the select, lesson run 1). */
+.bt-filters select { width: auto; max-width: min(100%, 16rem); text-overflow: ellipsis; }
+@media (max-width: 44rem) {
+  .bt-filters label { flex: 1 1 100%; }
+  .bt-filters label select { flex: 1 1 0; width: 0; max-width: none; }
+}
+.bt-actions .row-menu-wrap [data-tip]::after { left: auto; right: 0; translate: 0 0; }
+/* A card is a grid: each block in it may shrink, so a long chip (a 60-character tag) is cut with "…" inside its
+   chip (components.css .chip-value) instead of widening the card. */
+:is(.bt-card, .bt-totals, .bt-state) > * { min-width: 0; }
+/* A chip's value wraps instead of being cut ("…"): a tag name is what the person must read to clear it. */
+.bt-card .filter-chips li { height: auto; padding-block: 2px; }
+.bt-card .filter-chips .chip-value { white-space: normal; overflow-wrap: anywhere; overflow: visible; }
+/* A model name breaks only where the dev puts <wbr> (after "/" and "-", modelName() in backtest-format.ts), never
+   inside a word; a segment longer than its box is the only place a word may break. */
+.bt-model-name { overflow-wrap: break-word; word-break: normal; }
+/* Narrow tables keep their meaning: a tag shows its Partly and Off under it. */
+.bt-tag-meta { display: none; color: var(--text-3); font-size: var(--fs-small); font-weight: 400; }
+@media (max-width: 44rem) {
+  .bt-tag-meta { display: block; }
+}

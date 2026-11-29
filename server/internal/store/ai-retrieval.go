@@ -60,6 +60,12 @@ type AIRetrievalQuery struct {
 	// HelpChat searches only the articles help chat may read (kb_help_chat_articles); left false, every
 	// published article counts, those kept for the team included (internal drafts and triage).
 	HelpChat bool
+	// Before, when set, returns only what existed before that moment (a backtest replaying a reply
+	// sent then): past conversations whose every public message came before it, and, with KBAsOf,
+	// articles and translations whose text was last changed at or before it. The filter runs before the
+	// window of newest conversations, so an old replay still finds its sources. Nil is today.
+	Before *time.Time
+	KBAsOf bool
 }
 
 // AIRetrievedDoc is one source. Title and Number come from the database, so a source shown to a
@@ -163,7 +169,11 @@ func AIRetrieve(ctx context.Context, tx pgx.Tx, workspaceID string, query AIRetr
 	if err != nil {
 		return nil, fmt.Errorf("read AI retrieval terms: %w", err)
 	}
-	kb, err := aiRetrieveKB(ctx, tx, workspaceID, terms, query.KBLimit, query.KBReader, query.HelpChat)
+	var kbBefore *time.Time
+	if query.KBAsOf {
+		kbBefore = query.Before
+	}
+	kb, err := aiRetrieveKB(ctx, tx, workspaceID, terms, query.KBLimit, query.KBReader, query.HelpChat, kbBefore)
 	if err != nil {
 		return nil, err
 	}
@@ -212,11 +222,23 @@ func aiPublishedTranslationOf(alias string, helpChat bool) string {
 	AND kt.article_id=` + alias + `.kb_article_id AND kt.locale=` + alias + `.kb_locale))`
 }
 
-func aiRetrieveKB(ctx context.Context, tx pgx.Tx, workspaceID string, terms []string, limit int, reader *string, helpChat bool) ([]AIRetrievedDoc, error) {
+// aiKBAsOf keeps the rows of ai_retrieval_docs (unaliased columns) whose article, and translation for
+// a translated row, were last changed at or before the timestamp $n; a NULL $n keeps every row. An
+// import keeps the source's updated_at, so an imported article counts from when it was last edited
+// where it came from.
+func aiKBAsOf(n int) string {
+	p := fmt.Sprintf("$%d::timestamptz", n)
+	return ` AND (` + p + ` IS NULL OR (kb_article_id IN (SELECT ka.id FROM kb_articles ka WHERE ka.workspace_id=$1 AND ka.updated_at<=` + p + `)
+		AND (kb_locale IS NULL OR (kb_article_id, kb_locale) IN (SELECT kt.article_id, kt.locale FROM kb_article_translations kt
+			WHERE kt.workspace_id=$1 AND kt.updated_at<=` + p + `))))`
+}
+
+func aiRetrieveKB(ctx context.Context, tx pgx.Tx, workspaceID string, terms []string, limit int, reader *string, helpChat bool, before *time.Time) ([]AIRetrievedDoc, error) {
 	_, translations := aiKBViews(helpChat)
 	var tokens int64
 	if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(d.tokens),0) FROM ai_retrieval_docs d JOIN kb_articles a ON `+aiReadableArticle(helpChat)+`
-		WHERE d.workspace_id=$1 AND d.kb_article_id IS NOT NULL AND d.kb_locale IS NULL`, workspaceID).Scan(&tokens); err != nil {
+		WHERE d.workspace_id=$1 AND d.kb_article_id IS NOT NULL AND d.kb_locale IS NULL AND ($2::timestamptz IS NULL OR a.updated_at<=$2)`,
+		workspaceID, before).Scan(&tokens); err != nil {
 		return nil, fmt.Errorf("size the knowledge base for AI: %w", err)
 	}
 	whole := tokens <= aiWholeKBTokens
@@ -227,14 +249,14 @@ func aiRetrieveKB(ctx context.Context, tx pgx.Tx, workspaceID string, terms []st
 	var err error
 	if whole {
 		// Every article in its own language, the matching ones first.
-		rows, err = tx.Query(ctx, `WITH `+aiScored(`SELECT id, kb_article_id AS source, kb_locale AS locale, folded FROM ai_retrieval_docs WHERE workspace_id=$1 AND kb_article_id IS NOT NULL AND kb_locale IS NULL`)+`
+		rows, err = tx.Query(ctx, `WITH `+aiScored(`SELECT id, kb_article_id AS source, kb_locale AS locale, folded FROM ai_retrieval_docs WHERE workspace_id=$1 AND kb_article_id IS NOT NULL AND kb_locale IS NULL`+aiKBAsOf(3))+`
 			SELECT d.kb_article_id::text, '', a.number, d.title, d.body, COALESCE(score.s, 0)
 			FROM ai_retrieval_docs d JOIN kb_articles a ON `+aiReadableArticle(helpChat)+` LEFT JOIN score ON score.id=d.id
-			WHERE d.workspace_id=$1 AND d.kb_article_id IS NOT NULL AND d.kb_locale IS NULL
-			ORDER BY COALESCE(score.s, 0) DESC, a.number`, workspaceID, terms)
+			WHERE d.workspace_id=$1 AND d.kb_article_id IS NOT NULL AND d.kb_locale IS NULL AND ($3::timestamptz IS NULL OR a.updated_at<=$3)
+			ORDER BY COALESCE(score.s, 0) DESC, a.number`, workspaceID, terms, before)
 	} else {
 		// Each article once, in its best language; the text is read for the few that are returned.
-		args := []any{workspaceID, terms, limit}
+		args := []any{workspaceID, terms, limit, before}
 		languages, readable := ``, ``
 		switch {
 		case reader != nil && *reader == "":
@@ -243,15 +265,15 @@ func aiRetrieveKB(ctx context.Context, tx pgx.Tx, workspaceID string, terms []st
 			// The reader's text of each article, left out of the scoring otherwise (a row exists only
 			// for a published translation, the trigger removes it on unpublish or trash).
 			args = append(args, *reader)
-			readable = ` AND kt.locale=$4`
-			languages = ` AND (kb_locale = $4 OR (kb_locale IS NULL AND kb_article_id NOT IN (SELECT o.kb_article_id FROM ai_retrieval_docs o
-				WHERE o.workspace_id=$1 AND o.kb_article_id IS NOT NULL AND o.kb_locale=$4 INTERSECT SELECT article_id FROM readable)))`
+			readable = ` AND kt.locale=$5`
+			languages = ` AND (kb_locale = $5 OR (kb_locale IS NULL AND kb_article_id NOT IN (SELECT o.kb_article_id FROM ai_retrieval_docs o
+				WHERE o.workspace_id=$1 AND o.kb_article_id IS NOT NULL AND o.kb_locale=$5 INTERSECT SELECT article_id FROM readable)))`
 		}
 		// The readable translations are read once and matched by hash: checked row by row, the help chat
 		// views and the reader's policies would run again for every scored row. INTERSECT keeps the
 		// planner from looping over them for each indexed translation, which it estimates at one row.
 		kbSQL := `WITH readable AS MATERIALIZED (SELECT kt.article_id, kt.locale FROM ` + translations + ` kt WHERE kt.workspace_id=$1` + readable + `),
-			` + aiScored(`SELECT id, kb_article_id AS source, kb_locale AS locale, folded FROM ai_retrieval_docs WHERE workspace_id=$1 AND kb_article_id IS NOT NULL`+languages) + `,
+			` + aiScored(`SELECT id, kb_article_id AS source, kb_locale AS locale, folded FROM ai_retrieval_docs WHERE workspace_id=$1 AND kb_article_id IS NOT NULL`+languages+aiKBAsOf(4)) + `,
 			best AS (SELECT DISTINCT ON (source) id, s FROM score
 				WHERE score.locale IS NULL OR (score.source::uuid, score.locale) IN (SELECT article_id, locale FROM readable)
 				ORDER BY source, s DESC, locale NULLS FIRST),
@@ -297,14 +319,15 @@ func aiRetrieveConversations(ctx context.Context, tx pgx.Tx, workspaceID string,
 		return nil, nil
 	}
 	conversationSQL := `WITH ` + aiScored(`SELECT id, conversation_id AS source, NULL::text AS locale, folded FROM ai_retrieval_docs
-				WHERE workspace_id=$1 AND conversation_id IS NOT NULL AND conversation_id IS DISTINCT FROM $4::uuid ORDER BY updated_at DESC LIMIT $5`) + `
+				WHERE workspace_id=$1 AND conversation_id IS NOT NULL AND conversation_id IS DISTINCT FROM $4::uuid
+					AND ($6::timestamptz IS NULL OR source_last_at<$6) ORDER BY updated_at DESC LIMIT $5`) + `
 ,
 		top AS (SELECT id, s FROM score ORDER BY s DESC LIMIT $3 + ` + aiRecheckSlack + `)
 		SELECT d.conversation_id::text, d.title, d.body, top.s
 		FROM top JOIN ai_retrieval_docs d ON d.workspace_id=$1 AND d.id=top.id
 		JOIN conversations c ON c.workspace_id=d.workspace_id AND c.id=d.conversation_id AND c.status IN ('resolved','closed')
 		ORDER BY top.s DESC, d.updated_at DESC LIMIT $3`
-	rows, err := tx.Query(ctx, conversationSQL, workspaceID, terms, query.ConversationLimit, optionalID(query.ExcludeConversationID), aiRetrievalWindow)
+	rows, err := tx.Query(ctx, conversationSQL, workspaceID, terms, query.ConversationLimit, optionalID(query.ExcludeConversationID), aiRetrievalWindow, query.Before)
 	if err != nil {
 		return nil, fmt.Errorf("search resolved conversations for AI: %w", err)
 	}
@@ -609,10 +632,13 @@ type aiDocRows struct {
 	titles, bodies, folded           []string
 	tokens                           []int
 	updated                          []time.Time
+	// lastAt is when a conversation's newest public message was written (nil for an article).
+	lastAt []*time.Time
 }
 
 // add adds a row; words are found like the title but are not text the model reads (an article's tags).
-func (r *aiDocRows) add(article, locale, conversation *string, title, words, body string, updated time.Time) {
+func (r *aiDocRows) add(article, locale, conversation *string, title, words, body string, updated time.Time, lastAt *time.Time) {
+	r.lastAt = append(r.lastAt, lastAt)
 	r.articles, r.locales, r.conversations = append(r.articles, article), append(r.locales, locale), append(r.conversations, conversation)
 	r.titles, r.bodies = append(r.titles, title), append(r.bodies, body)
 	r.folded = append(r.folded, FoldForAIRetrieval(title+"\n"+words+"\n"+body))
@@ -623,10 +649,11 @@ func (r *aiDocRows) insert(ctx context.Context, tx pgx.Tx, workspaceID string) e
 	if len(r.titles) == 0 {
 		return nil
 	}
-	_, err := tx.Exec(ctx, `INSERT INTO ai_retrieval_docs(workspace_id,kb_article_id,kb_locale,conversation_id,title,body,folded,tokens,updated_at)
-		SELECT $1, x.article::uuid, x.locale, x.conversation::uuid, x.title, x.body, kb_search_vector(x.folded), x.tokens, x.updated
-		FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::int[], $9::timestamptz[]) AS x(article, locale, conversation, title, body, folded, tokens, updated)`,
-		workspaceID, r.articles, r.locales, r.conversations, r.titles, r.bodies, r.folded, r.tokens, r.updated)
+	_, err := tx.Exec(ctx, `INSERT INTO ai_retrieval_docs(workspace_id,kb_article_id,kb_locale,conversation_id,title,body,folded,tokens,updated_at,source_last_at)
+		SELECT $1, x.article::uuid, x.locale, x.conversation::uuid, x.title, x.body, kb_search_vector(x.folded), x.tokens, x.updated, x.last_at
+		FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::int[], $9::timestamptz[], $10::timestamptz[])
+			AS x(article, locale, conversation, title, body, folded, tokens, updated, last_at)`,
+		workspaceID, r.articles, r.locales, r.conversations, r.titles, r.bodies, r.folded, r.tokens, r.updated, r.lastAt)
 	return err
 }
 
@@ -674,7 +701,7 @@ func buildAIArticles(ctx context.Context, tx pgx.Tx, workspaceID string, ids []s
 		if s.locale != nil {
 			locale = *s.locale
 		}
-		docs.add(&s.article, s.locale, nil, s.title, s.tags, s.body+kbFilesText(s.title, files.shown(s.article, locale)), s.updated)
+		docs.add(&s.article, s.locale, nil, s.title, s.tags, s.body+kbFilesText(s.title, files.shown(s.article, locale)), s.updated, nil)
 	}
 	return docs.insert(ctx, tx, workspaceID)
 }
@@ -702,7 +729,8 @@ func buildAIConversations(ctx context.Context, tx pgx.Tx, workspaceID string, id
 				WHERE f.workspace_id=c.workspace_id AND f.kind='organization' AND (x.id=c.contact_id OR x.merged_into_id=c.contact_id)),
 			c.updated_at,
 			(SELECT m.body FROM messages m WHERE m.workspace_id=c.workspace_id AND m.conversation_id=c.id AND m.kind='incoming' AND m.detached_at IS NULL ORDER BY m.created_at, m.id LIMIT 1),
-			(SELECT m.body FROM messages m WHERE m.workspace_id=c.workspace_id AND m.conversation_id=c.id AND m.kind='outgoing' AND m.notice_kind IS NULL ORDER BY m.created_at DESC, m.id DESC LIMIT 1)
+			(SELECT m.body FROM messages m WHERE m.workspace_id=c.workspace_id AND m.conversation_id=c.id AND m.kind='outgoing' AND m.notice_kind IS NULL ORDER BY m.created_at DESC, m.id DESC LIMIT 1),
+			(SELECT max(m.created_at) FROM messages m WHERE m.workspace_id=c.workspace_id AND m.conversation_id=c.id AND m.kind IN ('incoming','outgoing'))
 		FROM conversations c
 		WHERE c.workspace_id=$1 AND c.id=ANY($2::uuid[]) AND c.status IN ('resolved','closed')`, workspaceID, ids)
 	if err != nil {
@@ -714,7 +742,8 @@ func buildAIConversations(ctx context.Context, tx pgx.Tx, workspaceID string, id
 		var contact aiContact
 		var updated time.Time
 		var incoming, reply *string
-		if err := rows.Scan(&id, &subject, &contact.names, &contact.organizations, &updated, &incoming, &reply); err != nil {
+		var lastAt *time.Time
+		if err := rows.Scan(&id, &subject, &contact.names, &contact.organizations, &updated, &incoming, &reply, &lastAt); err != nil {
 			rows.Close()
 			return err
 		}
@@ -729,7 +758,7 @@ func buildAIConversations(ctx context.Context, tx pgx.Tx, workspaceID string, id
 			body += "\n\nReply: " + IndentFollowingLines(maskAIText(strings.TrimSpace(*reply), contact))
 		}
 		title := cutRunes(maskAIText(subject, contact), 300)
-		docs.add(nil, nil, &id, title, "", cutRunes(body, aiConversationRunes-utf8.RuneCountInString(title)), updated)
+		docs.add(nil, nil, &id, title, "", cutRunes(body, aiConversationRunes-utf8.RuneCountInString(title)), updated, lastAt)
 	}
 	if err := rows.Err(); err != nil {
 		return err

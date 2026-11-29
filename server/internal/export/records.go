@@ -163,6 +163,84 @@ type MessageMove struct {
 	UndoneByTokenID     *string         `json:"undone_by_token_id"`
 }
 
+// AIBacktest is one AI backtest with its rows: each replayed conversation's draft, grade and cited
+// sources. A row's draft text is null 90 days after the run ended; the agent's reply is the message
+// reply_message_id names, in conversations.ndjson.
+type AIBacktest struct {
+	ID                 string          `json:"id"`
+	State              string          `json:"state"`
+	ErrorCode          *string         `json:"error_code"`
+	Trigger            string          `json:"trigger"`
+	Knowledge          string          `json:"knowledge"`
+	RequestedSize      int             `json:"requested_size"`
+	SampleSize         int             `json:"sample_size"`
+	Considered         int             `json:"considered"`
+	Eligible           int             `json:"eligible"`
+	KBEditedAfter      int             `json:"kb_edited_after"`
+	DraftSource        string          `json:"draft_source"`
+	DraftProviderID    *string         `json:"draft_provider_id"`
+	DraftProviderLabel string          `json:"draft_provider_label"`
+	DraftModel         string          `json:"draft_model"`
+	DraftEffort        string          `json:"draft_effort"`
+	JudgeSource        string          `json:"judge_source"`
+	JudgeProviderID    *string         `json:"judge_provider_id"`
+	JudgeProviderLabel string          `json:"judge_provider_label"`
+	JudgeModel         string          `json:"judge_model"`
+	GraderVersion      string          `json:"grader_version"`
+	EstimateMicroUSD   *int64          `json:"estimate_micro_usd"`
+	CostMicroUSD       *int64          `json:"cost_micro_usd"`
+	RequestedByAgentID *string         `json:"requested_by_agent_id"`
+	RequestedByTokenID *string         `json:"requested_by_token_id"`
+	CancelledByAgentID *string         `json:"cancelled_by_agent_id"`
+	CreatedAt          time.Time       `json:"created_at"`
+	StartedAt          *time.Time      `json:"started_at"`
+	FinishedAt         *time.Time      `json:"finished_at"`
+	EmailSentAt        *time.Time      `json:"email_sent_at"`
+	Rows               []AIBacktestRow `json:"rows"`
+}
+
+// AIBacktestRow is one replayed conversation of a backtest.
+type AIBacktestRow struct {
+	ConversationID string          `json:"conversation_id"`
+	Position       int             `json:"position"`
+	ReplyMessageID string          `json:"reply_message_id"`
+	ReplayAt       time.Time       `json:"replay_at"`
+	State          string          `json:"state"`
+	ErrorCode      *string         `json:"error_code"`
+	DraftText      *string         `json:"draft_text"`
+	MissingInfo    *string         `json:"missing_info"`
+	ReplyNeeded    *bool           `json:"reply_needed"`
+	Warnings       json.RawMessage `json:"warnings"`
+	SourceCount    int             `json:"source_count"`
+	DraftModel     *string         `json:"draft_model"`
+	Score          *string         `json:"score"`
+	Cause          *string         `json:"cause"`
+	Reason         *string         `json:"reason"`
+	Similarity     *float64        `json:"similarity"`
+	CostMicroUSD   *int64          `json:"cost_micro_usd"`
+	ProviderCost   *float64        `json:"provider_cost"`
+	// HasMissingInfo and WarningCount stay when the texts go; NULL has_missing_info: never drafted.
+	HasMissingInfo *bool `json:"has_missing_info"`
+	WarningCount   int   `json:"warning_count"`
+	// DraftLatencyMS, DraftCostMicroUSD and DraftProviderCost are the draft call alone, without its grade;
+	// the provider's cost is in its own unit (OpenRouter: credits).
+	DraftLatencyMS    *int64             `json:"draft_latency_ms"`
+	DraftCostMicroUSD *int64             `json:"draft_cost_micro_usd"`
+	DraftProviderCost *float64           `json:"draft_provider_cost"`
+	DraftedAt         *time.Time         `json:"drafted_at"`
+	ScoredAt          *time.Time         `json:"scored_at"`
+	TextClearedAt     *time.Time         `json:"text_cleared_at"`
+	Sources           []AIBacktestSource `json:"sources"`
+}
+
+// AIBacktestSource is an article (and language) or a past conversation a row's draft cited.
+type AIBacktestSource struct {
+	Position             int     `json:"position"`
+	KBArticleID          *string `json:"kb_article_id"`
+	KBLocale             *string `json:"kb_locale"`
+	SourceConversationID *string `json:"source_conversation_id"`
+}
+
 // IntakeEvalRun is one recorded offline evaluation of a channel scope's intake.
 type IntakeEvalRun struct {
 	ID            string          `json:"id"`
@@ -1345,7 +1423,7 @@ type Conversation struct {
 }
 
 // Sink receives the records of one workspace in archive order: Workspace, then Agent*, Contact*,
-// ContactMerge*, Tag*, SavedReply*, SavedReplyVersion*, SavedView*, AgentRequest*, ImportJob*, ImportPerson*, ImportItem*, AIProvider*, AISlot*, AISettingsEvent*, AISourceConsent*, AIUsage*, AIDraft*, AITriage*, AIChatSession*, ResultsBaseline*, AIAutomaticLimits*, ResponseTargets*, MigrationRequest*, AutofixInstallation*, AutofixRepo*, AutofixConnector*, Fix*, FixEvent*, Channel*, ChannelEvent*, ChannelAILevel*, ChannelInboundEvent*, ChannelThread*, ChannelThreadItem*, ChannelSender*, NumberSeries*, ConversationThreadItem*, ConversationThreadKey*, IntakeGathering*, IntakeDecision*, IntakeEvalRun*, MessageMove*, then per conversation BeginConversation, Message*, EndConversation. A conversation is
+// ContactMerge*, Tag*, SavedReply*, SavedReplyVersion*, SavedView*, AgentRequest*, ImportJob*, ImportPerson*, ImportItem*, AIProvider*, AISlot*, AISettingsEvent*, AISourceConsent*, AIUsage*, AIDraft*, AITriage*, AIChatSession*, ResultsBaseline*, AIAutomaticLimits*, ResponseTargets*, MigrationRequest*, AutofixInstallation*, AutofixRepo*, AutofixConnector*, Fix*, FixEvent*, Channel*, ChannelEvent*, ChannelAILevel*, ChannelInboundEvent*, ChannelThread*, ChannelThreadItem*, ChannelSender*, NumberSeries*, ConversationThreadItem*, ConversationThreadKey*, IntakeGathering*, IntakeDecision*, IntakeEvalRun*, MessageMove*, AIBacktest*, then per conversation BeginConversation, Message*, EndConversation. A conversation is
 // streamed message by message because one thread can be larger than any sensible page. Writer is the Sink that builds the archive.
 type Sink interface {
 	Workspace(Workspace) error
@@ -1414,6 +1492,7 @@ type Sink interface {
 	IntakeDecision(IntakeDecision) error
 	IntakeEvalRun(IntakeEvalRun) error
 	MessageMove(MessageMove) error
+	AIBacktest(AIBacktest) error
 	BeginConversation(ConversationHead) error
 	Message(Message) error
 	EndConversation(timeEntries []domain.TimeEntry, statusChanges []StatusChange) error

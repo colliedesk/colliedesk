@@ -3418,6 +3418,101 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai/backtests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The workspace's AI backtests, newest first (at most 20), each with its state, counts and totals. A backtest writes reply drafts again for resolved conversations as of the moment their first agent reply was sent, and a second model grades each against that reply (docs/user/ai-backtest.md). `first_run` says why no backtest started by itself after the first import, while there is none. */
+        get: operations["listAIBacktests"];
+        put?: never;
+        /** @description Starts a backtest once a person saw its estimate (`GET /api/v1/ai/backtests/estimate` with the same input) and confirmed it: `confirm` true and `estimate_micro_usd` as the estimate said (null when it had none). Confirming is the consent to send the sample to the providers the estimate names (the drafts' and the judge's, which also reads the agent's real reply); it is kept in the AI settings history. One run at a time: 409 `backtest_running` names it. 409 `backtest_estimate_changed` carries the new estimate when the sample or the prices changed since; 409 `ai_feature_off` while reply drafts have no model; 402 `ai_allowance_reached` says what is left and what 20 replays need. Fewer than 20 conversations to replay ends the run at once as `not_enough_replies`, with its counts. */
+        post: operations["startAIBacktest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/backtests/estimate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description What a backtest asked for would do, before it starts: how many conversations it would replay (at most `sample_size`, those resolved or closed with an agent reply, cut to what the allowance left pays for), the providers that would receive them, the calls (a draft and a grade each), what it would cost on the server's provider (null on a workspace's own key, whose provider bills it) and about how long it takes. Nothing is stored or sent. 409 `ai_feature_off` while reply drafts have no model. */
+        get: operations["estimateAIBacktest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/backtests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        /** @description One backtest's report: its state and counts, who started it on which models, its totals (close, partly, off), its scores per tag (`tag_id` null: conversations without a tag), the causes of what was not close, what it cost and how long a draft took. Numbers and names only; the rows hold the text. A run that does not exist and a run of another workspace answer the same 404. */
+        get: operations["getAIBacktest"];
+        put?: never;
+        post?: never;
+        /** @description Deletes a backtest for good, with its rows and the drafts' texts (a live run is stopped first). Conversations and articles stay; the usage of its calls stays in the AI usage. */
+        delete: operations["deleteAIBacktest"];
+        options?: never;
+        head?: never;
+        /** @description Stops a live backtest (`state` cancelled): its next call is not made, a call already running ends unrecorded (its usage stays), and the rows scored so far stay in the report. Stopping a stopped run answers it unchanged; a run that ended otherwise is 409 `backtest_ended`. Start another with POST. */
+        patch: operations["stopAIBacktest"];
+        trace?: never;
+    };
+    "/api/v1/ai/backtests/{id}/rows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        /** @description A page of a backtest's replayed conversations, in the order they were replayed (newest reply first), with their number, subject, tags and grade: no ticket text (one row's text is `GET /api/v1/ai/backtests/{id}/rows/{conversationId}`). score, cause and tag (a tag's id, or none) narrow them; before is the page's next_before. */
+        get: operations["listAIBacktestRows"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/backtests/{id}/rows/{conversationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+                conversationId: string;
+            };
+            cookie?: never;
+        };
+        /** @description One replayed conversation side by side: what the customer wrote before the reply, the AI's draft, what the agent sent, the sources the draft cited, and the grade with its reason and the word match. It holds ticket text, so it needs what reading a conversation's messages needs. The filters of the list (score, cause, tag) give `position` within them, to step to the next row. */
+        get: operations["getAIBacktestRow"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/conversations/{id}/ai-drafts": {
         parameters: {
             query?: never;
@@ -6919,7 +7014,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "provider_added" | "provider_changed" | "provider_key_changed" | "provider_removed" | "slot_changed" | "automatic_limits_changed" | "chat_deleted" | "channel_level_changed" | "source_consent_changed";
+            kind: "provider_added" | "provider_changed" | "provider_key_changed" | "provider_removed" | "slot_changed" | "automatic_limits_changed" | "chat_deleted" | "channel_level_changed" | "source_consent_changed" | "backtest_confirmed";
             /** Format: uuid */
             actor_agent_id: string | null;
             actor_name: string | null;
@@ -7434,7 +7529,7 @@ export interface components {
             allowance: components["schemas"]["AIAllowance"] | null;
             rows: {
                 /** @enum {string} */
-                feature: "check" | "triage" | "draft" | "chat" | "intake";
+                feature: "check" | "triage" | "draft" | "chat" | "intake" | "backtest";
                 /** @enum {string} */
                 billed_to: "server" | "workspace_key";
                 provider_label: string;
@@ -7448,6 +7543,253 @@ export interface components {
                 /** @description What the provider itself said the calls cost, in its own unit (OpenRouter: credits), never converted to dollars; null when it said nothing. */
                 provider_cost: number | null;
             }[];
+        };
+        AIBacktestInput: {
+            /**
+             * @description The most conversations to replay, newest reply first.
+             * @default 200
+             */
+            sample_size: number;
+            /**
+             * @description as_of_reply: the articles as they stood when each reply was sent (one edited since is left out); current: today's. Past conversations are always as of the reply.
+             * @default as_of_reply
+             * @enum {string}
+             */
+            knowledge: "as_of_reply" | "current";
+            /** @description Grade on another model than the drafts'. */
+            judge?: {
+                /** @enum {string} */
+                source: "server" | "provider";
+                /** Format: uuid */
+                provider_id?: string;
+                model: string;
+            };
+            /** @description Required true: the person confirmed the estimate. */
+            confirm?: boolean;
+            /** @description Required: the estimate the person confirmed (null when it had none). */
+            estimate_micro_usd?: number | null;
+        };
+        AIBacktestModel: {
+            /** @enum {string} */
+            source: "server" | "provider";
+            /**
+             * Format: uuid
+             * @description The workspace's provider; null for the server's, or once the provider was deleted.
+             */
+            provider_id: string | null;
+            provider_label: string;
+            model: string;
+        };
+        AIBacktestEstimateModel: components["schemas"]["AIBacktestModel"] & {
+            calls: number;
+            /** @description Null when not priced (a workspace's own provider). */
+            micro_usd: number | null;
+        };
+        AIBacktestEstimate: {
+            /** @enum {string} */
+            knowledge: "as_of_reply" | "current";
+            requested_size: number;
+            /** @description What would be replayed: 0 when there are too few replies. */
+            sample_size: number;
+            /** @description Resolved or closed conversations with an agent reply to a customer message: those a run can replay. */
+            available: number;
+            /** @description Resolved or closed conversations. */
+            resolved: number;
+            /** @description Set when the allowance left pays for fewer replays than asked. */
+            capped_to: number | null;
+            /** @description false below min_replies: a run replays none and ends not_enough_replies. */
+            enough_replies: boolean;
+            min_replies: number;
+            /** @description Set when the allowance left cannot pay for the replays a score needs (20, or a smaller sample): a start is refused (402 ai_allowance_reached). */
+            allowance_short: null | {
+                needed_micro_usd: number;
+                left_micro_usd: number;
+                replays: number;
+            };
+            /** @description A draft and a grade per conversation replayed. */
+            calls: number;
+            /** @description What it would cost on the server's provider, in millionths of a US dollar; null when every call goes to a workspace's own provider, which bills it. */
+            estimate_micro_usd: number | null;
+            /** @description Every provider that would receive the conversations, once each; the judge also reads the agent's real reply. */
+            recipients: {
+                /** @enum {string} */
+                role: "draft" | "judge" | "draft_and_judge";
+                /** @enum {string} */
+                source: "server" | "provider";
+                provider_label: string;
+                model: string;
+                calls: number;
+                micro_usd: number | null;
+            }[];
+            /** @description What is left of this month's included AI; null when no call is priced or the plan has no limit. */
+            allowance: null | {
+                left_micro_usd: number;
+                limit_micro_usd: number;
+            };
+            /** @description About how long the run takes. */
+            minutes: number;
+            draft: components["schemas"]["AIBacktestEstimateModel"];
+            judge: components["schemas"]["AIBacktestEstimateModel"];
+        };
+        AIBacktestTally: {
+            close: number;
+            partly: number;
+            off: number;
+        };
+        AIBacktestTagTally: components["schemas"]["AIBacktestTally"] & {
+            /**
+             * Format: uuid
+             * @description Null: the conversations without a tag.
+             */
+            tag_id: string | null;
+            name: string;
+            /** @description Scored conversations with this tag; one with two tags counts in both. */
+            replayed: number;
+        };
+        /** @description Where the run's conversations are, the one source every sentence about it counts from (the report, the Results card, the email). A conversation replayed is drafted + failed: a draft was tried. */
+        AIBacktestCounts: {
+            /** @description The conversations chosen to replay. */
+            sampled: number;
+            /** @description Rows with a draft written that did not fail (scored, or waiting for their grade). */
+            drafted: number;
+            scored: number;
+            /** @description Rows whose draft or grade failed (a refused or unreadable answer); each has its error_code. */
+            failed: number;
+            /** @description Rows not replayed yet; they stay when a run stops. */
+            pending: number;
+            /** @description Rows an import undone took since. */
+            removed: number;
+            /** @description Conversations the sorting pass sorted (0 for a run without one). */
+            sorted: number;
+            /** @description Conversations the sorting pass was to sort (0 for a run without one). */
+            sort_size: number;
+        };
+        AIBacktestPerson: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        AIBacktest: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            state: "queued" | "running" | "finished" | "failed" | "cancelled" | "not_enough_replies";
+            /** @description Why it stopped: not_enough_replies, ai_allowance_reached, over_estimate (it spent 1.2 times its estimate), provider_gone, workspace_locked, interrupted, cancelled (a person stopped it), a provider error code. */
+            error_code: string | null;
+            /**
+             * @description import: started by itself after the first import, with reply drafts on the server's provider.
+             * @enum {string}
+             */
+            trigger: "import" | "manual";
+            /** @enum {string} */
+            knowledge: "as_of_reply" | "current";
+            requested_size: number;
+            counts: components["schemas"]["AIBacktestCounts"];
+            /** @description When the run started, resolved or closed conversations and those of them with an agent reply to replay. */
+            replies: {
+                with_reply: number;
+                resolved: number;
+            };
+            /** @description Published articles edited after the earliest reply replayed, which as_of_reply leaves out of the replays before their edit. */
+            kb_left_out: number;
+            draft: components["schemas"]["AIBacktestModel"];
+            judge: components["schemas"]["AIBacktestModel"];
+            grader_version: string;
+            /** @description The estimate confirmed; null when it had none. */
+            estimate_micro_usd: number | null;
+            /** @description What its calls cost on the server's provider; null on a workspace's own provider. */
+            cost_micro_usd: number | null;
+            /** @description What a workspace's own provider itself said its calls cost, in its own unit (OpenRouter: credits), never dollars; null when it said nothing. */
+            provider_cost: number | null;
+            /** @description The average time of a draft call alone, from its usage (not its grade, not the queue's wait); null before the first draft. */
+            seconds_per_draft: number | null;
+            /** @description Who confirmed it, or ran the import that started it; the email goes to them. */
+            requested_by: null | components["schemas"]["AIBacktestPerson"];
+            /** @description Who stopped it; null when it was not stopped by a person. */
+            stopped_by: null | components["schemas"]["AIBacktestPerson"];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            started_at: string | null;
+            /** Format: date-time */
+            finished_at: string | null;
+            totals: components["schemas"]["AIBacktestTally"];
+            /** @description Only in the report of one run; empty in the list. */
+            by_tag: components["schemas"]["AIBacktestTagTally"][];
+            /** @description Only in the report of one run; empty in the list. The scored rows that were not close, per cause. */
+            by_cause: {
+                /** @enum {string} */
+                cause: "needed_image" | "needed_lookup" | "needed_fix_status" | "missing_knowledge" | "other";
+                count: number;
+            }[];
+        };
+        AIBacktestRow: {
+            /** Format: uuid */
+            conversation_id: string;
+            number: number | null;
+            subject: string;
+            tags: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            }[];
+            /** @enum {string} */
+            state: "queued" | "drafted" | "scored" | "failed";
+            /** @enum {string|null} */
+            score: "close" | "partly" | "off" | null;
+            /** @enum {string|null} */
+            cause: "needed_image" | "needed_lookup" | "needed_fix_status" | "missing_knowledge" | "other" | null;
+            /** @description Word match of the draft to the reply, 0 to 1 (the measure of a draft sent unchanged): a second number, not the grade. */
+            similarity: number | null;
+            /**
+             * Format: date-time
+             * @description When the agent's reply was sent: the draft read nothing written from then on.
+             */
+            replay_at: string;
+            error_code: string | null;
+        };
+        AIBacktestRowPage: {
+            items: components["schemas"]["AIBacktestRow"][];
+            /** @description The rows the filters keep. */
+            total: number;
+            next_before: number | null;
+        };
+        AIBacktestRowDetail: components["schemas"]["AIBacktestRow"] & {
+            /** @enum {string} */
+            knowledge: "as_of_reply" | "current";
+            /** @description Null before the draft, and 90 days after the run ended (text_cleared). */
+            draft_text: string | null;
+            /** @description What the agent sent, read from the message. */
+            real_reply_text: string | null;
+            /** @description The agent who sent the reply. */
+            agent: null | components["schemas"]["AIBacktestPerson"];
+            /** @description The judge's one sentence; erased with the draft. */
+            reason: string | null;
+            missing_info: string | null;
+            reply_needed: boolean | null;
+            warnings: {
+                kind: string;
+                value: string;
+            }[];
+            sources: components["schemas"]["AISource"][];
+            cost_micro_usd: number | null;
+            /** @description What the customer wrote before the reply, oldest first. */
+            customer_messages: {
+                text: string;
+                /** Format: date-time */
+                created_at: string;
+            }[];
+            /** @description The draft's text and reason were erased 90 days after the run ended; its score stays. */
+            text_cleared: boolean;
+            /** @description Where the row sits among those the filters keep. */
+            position: {
+                index: number;
+                total: number;
+                /** Format: uuid */
+                prev_id: string | null;
+                /** Format: uuid */
+                next_id: string | null;
+            };
         };
         AIDraft: {
             /** Format: uuid */
@@ -19835,6 +20177,273 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    listAIBacktests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The runs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["AIBacktest"][];
+                        /** @description Set while the workspace has a finished import and no backtest: why the first one did not start by itself. drafts_off: reply drafts were off, so nobody agreed to send ticket data yet; own_key: drafts run on the workspace's own key, which bills it, so an admin confirms the estimate first; allowance_short: this month's included AI cannot pay for a backtest. Null otherwise. */
+                        first_run: null | {
+                            /** @enum {string} */
+                            reason: "drafts_off" | "own_key" | "allowance_short";
+                            /** Format: date-time */
+                            import_finished_at: string;
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    startAIBacktest: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AIBacktestInput"];
+            };
+        };
+        responses: {
+            /** @description The run an earlier request with the same Idempotency-Key started; nothing new was started */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIBacktest"];
+                };
+            };
+            /** @description The run, started (or ended at once as not_enough_replies) */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIBacktest"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            /** @description This month's included AI cannot pay for the replays a score needs (`ai_allowance_reached`) */
+            402: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            /** @description A run is live (`backtest_running`), reply drafts have no model (`ai_feature_off`), or the estimate changed (`backtest_estimate_changed`, with `estimate`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"] & {
+                        estimate?: components["schemas"]["AIBacktestEstimate"];
+                    };
+                };
+            };
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    estimateAIBacktest: {
+        parameters: {
+            query?: {
+                sample_size?: number;
+                knowledge?: "as_of_reply" | "current";
+                /** @description Grade on another model: server or provider (with judge_provider_id) and judge_model. Left out, the drafts' model grades. */
+                judge_source?: "server" | "provider";
+                judge_provider_id?: string;
+                judge_model?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The estimate */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIBacktestEstimate"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getAIBacktest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The report */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIBacktest"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteAIBacktest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    stopAIBacktest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    state: "cancelled";
+                };
+            };
+        };
+        responses: {
+            /** @description The run, stopped */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIBacktest"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listAIBacktestRows: {
+        parameters: {
+            query?: {
+                score?: "close" | "partly" | "off";
+                cause?: "needed_image" | "needed_lookup" | "needed_fix_status" | "missing_knowledge" | "other";
+                tag?: string;
+                before?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of rows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIBacktestRowPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getAIBacktestRow: {
+        parameters: {
+            query?: {
+                score?: "close" | "partly" | "off";
+                cause?: "needed_image" | "needed_lookup" | "needed_fix_status" | "missing_knowledge" | "other";
+                tag?: string;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+                conversationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The row */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIBacktestRowDetail"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     listAIDrafts: {

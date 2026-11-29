@@ -34,6 +34,8 @@ export interface ImportPageProps {
   peopleSection?: ReactNode;
   // planLines say what the plan gives the import (ImportPlanLines), above it, for an admin.
   planLines?: ReactNode;
+  // backtest is the AI backtest's line under a finished import's ledger; nothing without it.
+  backtest?: ReactNode;
   timezone: string;
   loadFailed?: boolean;
   // error is the answer of the last action that failed.
@@ -251,7 +253,7 @@ function ReportLedger({ report }: { report: ImportReport }) {
   </figure>;
 }
 
-function Finished({ job, report, onUndo, onNewImport, busy }: ImportPageProps & { job: ImportJob }) {
+function Finished({ job, report, onUndo, onNewImport, busy, backtest }: ImportPageProps & { job: ImportJob }) {
   const status = job.status ?? 'FAILED';
   // An archive the plan refuses is not the customer's to fix: the import is done, and the report names what to check.
   const archiveOnly = status === 'UNVERIFIED' && onlyArchiveRefused(report);
@@ -262,6 +264,7 @@ function Finished({ job, report, onUndo, onNewImport, busy }: ImportPageProps & 
     {note ? <p className="import-status info-note" data-status="OK">{note.before}<a href={reportDownloadPath(job.id)} download>{note.link}</a>{note.after}</p>
       : <p className="import-status" data-status={status}>{m[`explain${status}`]}</p>}
     {report && <ReportLedger report={report} />}
+    {backtest}
     <ImportHelpCenters portals={report?.knowledge_base?.help_centers} />
     {report?.links && <ImportLinksSummary links={report.links} />}
     {report?.search_console !== undefined && <Suspense fallback={null}><ImportSearchConsoleSummary section={report.search_console} /></Suspense>}

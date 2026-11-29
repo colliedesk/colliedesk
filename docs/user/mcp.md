@@ -328,6 +328,11 @@ with `billing` and leave a note with a summary."
 | `colliedesk_ai_slot_set` | Sets an AI feature: its provider and model, on or off, and what it does by itself by default | `ai_settings:update` |
 | `colliedesk_ai_usage_get` | Shows a month of AI usage per feature and provider, and what is left of the included AI | `billing:read` |
 | `colliedesk_ai_automatic_limits_set` | Changes how many automatic AI runs a workspace allows a day and a minute | `ai_settings:update` |
+| `colliedesk_ai_backtest_start` | Estimates, then after the person confirms starts, a backtest of AI drafts on resolved conversations | `ai_settings:update` |
+| `colliedesk_ai_backtest_get` | Reads a backtest's report: how close the drafts came, per tag and cause | `results:read` |
+| `colliedesk_ai_backtest_rows_list` | Lists a backtest's conversations, or shows one draft beside the reply the agent sent | `conversations:read`, `messages:read` |
+| `colliedesk_ai_backtest_cancel` | Stops a running backtest, keeping what it scored | `ai_settings:update` |
+| `colliedesk_ai_backtest_delete` | Deletes a backtest with its drafts' texts. Cannot be undone | `ai_settings:update` |
 | `colliedesk_ai_chat_usage_get` | Shows a month of the help center's AI chat against its limits | `billing:read` |
 | `colliedesk_ai_chat_sessions_list` | Lists end users' chats with the help center's AI | `messages:read` |
 | `colliedesk_ai_chat_session_get` | Reads one AI chat's transcript with the articles each answer cited | `messages:read` |

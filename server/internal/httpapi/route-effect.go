@@ -85,6 +85,7 @@ var routeEffects = map[string]Effect{
 	"DELETE /api/v1/channels/{id}/email/microsoft":     Final,
 	"DELETE /api/v1/ai/providers/{id}":                 Final, // erases its key
 	"DELETE /api/v1/ai/chat/sessions/{id}":             Final,
+	"DELETE /api/v1/ai/backtests/{id}":                 Final, // erases its drafts
 	"DELETE /api/v1/autofix/github/installations/{id}": Final,
 	"DELETE /api/v1/autofix/repos/{id}":                Final,
 	"DELETE /api/v1/autofix/connectors/cursor_api/key": Final, // erases the key
@@ -144,6 +145,7 @@ var routesReachingOutside = map[string]string{
 	// A third party is called, in the request or in a job it queues.
 	"POST /api/v1/ai/chat/preview":                               "AI provider",
 	"POST /api/v1/conversations/{id}/ai-drafts":                  "AI provider",
+	"POST /api/v1/ai/backtests":                                  "AI provider",
 	"POST /api/v1/conversations/{id}/ai-triage":                  "AI provider",
 	"POST /api/v1/kb/gaps/{id}/draft":                            "AI provider",
 	"POST /api/v1/intake/gatherings/{id}/requeue":                "AI provider",

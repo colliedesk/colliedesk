@@ -54,13 +54,13 @@ const aiAllowanceSchema = z.object({
 export const aiUsageSchema = z.object({
   month: z.string(), allowance: aiAllowanceSchema.nullable(),
   rows: z.array(z.object({
-    feature: z.enum(['check', 'triage', 'draft', 'chat', 'intake']), billed_to: z.enum(['server', 'workspace_key']), provider_label: z.string(),
+    feature: z.enum(['check', 'triage', 'draft', 'chat', 'intake', 'backtest']), billed_to: z.enum(['server', 'workspace_key']), provider_label: z.string(),
     calls: z.number().int(), failed: z.number().int(), automatic: z.number().int(), input_tokens: z.number().int(), output_tokens: z.number().int(),
     cost_micro_usd: z.number().int().nullable(), provider_cost: z.number().nullable(),
   })),
 }) satisfies z.ZodType<Generated<'AIUsage'>>;
 const aiEventSchema = z.object({
-  id: z.string().uuid(), kind: z.enum(['provider_added', 'provider_changed', 'provider_key_changed', 'provider_removed', 'slot_changed', 'automatic_limits_changed', 'chat_deleted', 'channel_level_changed', 'source_consent_changed']),
+  id: z.string().uuid(), kind: z.enum(['provider_added', 'provider_changed', 'provider_key_changed', 'provider_removed', 'slot_changed', 'automatic_limits_changed', 'chat_deleted', 'channel_level_changed', 'source_consent_changed', 'backtest_confirmed']),
   actor_agent_id: z.string().uuid().nullable(), actor_name: z.string().nullable(), via_token: z.boolean(),
   provider_id: z.string().uuid().nullable(), provider_label: z.string().nullable(), slot: aiSlotNameSchema.nullable(),
   detail: z.record(z.string(), z.unknown()), created_at: z.string().datetime(),

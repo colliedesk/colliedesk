@@ -4,7 +4,7 @@ import type { TabChange } from '../../ui/tabs';
 import type { AIView } from './settings-anchors';
 import type { Shown } from './settings-nav';
 
-export type AITab = 'features' | 'providers' | 'chat' | 'usage' | 'history';
+export type AITab = 'features' | 'providers' | 'chat' | 'backtest' | 'usage' | 'history';
 // FieldError places a refusal under the field it is about.
 export interface FieldError { field: 'label' | 'base_url' | 'api_key' | 'models' | 'form'; text: string }
 
@@ -38,6 +38,9 @@ export interface AIPageProps {
   usage?: AIUsage;
   usageFailed?: boolean;
   onUsageMonth: (month: string) => void;
+  // backtest draws the Backtest tab's panel, given the page's own next steps (its Features tab, Add provider);
+  // without it the page has no such tab.
+  backtest?: (steps: { openFeatures: () => void; addProvider: () => void }) => ReactNode;
   // onOpenChat opens a chat's transcript (the AI chat tab); initialTab is the tab the page opens on.
   onOpenChat?: (id: string) => void;
   initialTab?: AITab;
