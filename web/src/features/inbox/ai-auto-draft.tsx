@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { formatDate, formatShortDate } from '../../lib/format-date';
-import { aiDraftApi, writing } from './ai-draft-api';
+import { ConflictError } from '../../api/client';
+import { formatDate, formatShortDate, stampTitle } from '../../lib/format-date';
+import { useMinuteNow } from '../../lib/use-now';
+import { useHolds } from '../../lib/permissions-context';
+import { aiDraftApi, heldAutoSend, writing } from './ai-draft-api';
 import type { AIDraft } from './ai-draft-api';
 import type { DraftUse } from './ai-draft-panel';
 import { SettingsWay } from './ai-failure';
@@ -20,7 +23,27 @@ const text = {
   draftFor: (who: string, at: string) => `Draft for ${who}’s message of ${at}`,
   team: 'Written automatically · your team sees it',
   overText: 'Your reply box has text, so nothing was replaced.',
-  neverSends: 'AI never sends. Check it, then send it yourself.',
+  neverSends: 'Check it, then send it yourself.',
+  // AI holds a reply to send by itself (Auto, #281): when it goes, Stop, and what stopped it.
+  sendsAt: (at: string) => `AI sends this at ${at}`,
+  inMinutes: (n: number) => (n < 1 ? 'in less than a minute' : `in ${n} min`),
+  willSend: (at: string) => `AI will send this reply at ${at} unless someone stops it.`,
+  stopToEdit: 'Stop it to edit or send it yourself.',
+  stop: 'Stop',
+  stopLabel: 'Stop AI sending this reply',
+  stopping: 'Stopping…',
+  stoppedBy: (name: string) => `Stopped by ${name}.`,
+  stoppedRest: ' The draft is yours to edit or send.',
+  notSent: 'AI did not send this:',
+  notSentWhy: { switched_off: ' Auto was turned off.', gate_closed: ' an article it cites is no longer ready.', trial_limit: ' the trial’s daily limit is reached.',
+    not_public: ' an article it cites is no longer public.', send_failed: ' the reply could not be sent.',
+    workspace_not_ready: ' the workspace check no longer passes.' } as Record<string, string | undefined>,
+  seeReadiness: 'See readiness',
+  alreadySent: (at: string) => `AI already sent this reply at ${at}.`,
+  alreadySentRest: ' Reply again to correct it.',
+  reply: 'Reply',
+  stopFailed: 'The reply could not be stopped. Try again.',
+  usedNotSent: 'In your reply box. AI will not send it.',
   discard: 'Discard',
   useDraft: 'Use draft',
   insertBelow: 'Insert below',
@@ -89,7 +112,14 @@ export function AutoDraftCard({ conversationId, customerName, timezone, hasText,
   const client = useQueryClient();
   const key = ['ai-drafts', conversationId];
   const list = useQuery({ queryKey: key, queryFn: () => aiDraftApi.list(conversationId),
-    refetchInterval: (query) => (query.state.status !== 'error' && query.state.data?.items.some((item) => item.automatic && writing(item)) ? 10_000 : false) });
+    refetchInterval: (query) => {
+      if (query.state.status === 'error') return false;
+      const items = query.state.data?.items ?? [];
+      // A held reply: ask again 2 s after it is due (it went, or the reason it did not), and every 10 s meanwhile.
+      const held = items.find((item) => item.automatic && heldAutoSend(item));
+      if (held?.auto_send_at) return Math.max(1_000, Math.min(10_000, Date.parse(held.auto_send_at) + 2_000 - Date.now()));
+      return items.some((item) => item.automatic && writing(item)) ? 10_000 : false;
+    } });
   // A new customer message may have queued a new draft, or replaced the one shown.
   useEffect(() => {
     if (latestCustomerMessage) void client.invalidateQueries({ queryKey: ['ai-drafts', conversationId] });
@@ -107,8 +137,13 @@ export function AutoDraftCard({ conversationId, customerName, timezone, hasText,
   const ready = automatic.find((item) => item.status === 'ready' && item.outcome === null && item.text);
   if (!latest) return null;
   const who = customerName || text.customer;
-  const card = (note?: ReactNode) => ready && <ReadyAutoDraft key={ready.id} draft={ready} title={text.draftFor(who, formatShortDate(ready.created_at, timezone))} hasText={hasText}
-    busy={discard.isPending} note={note} onDiscard={() => discard.mutate(ready)} onUse={(how) => onUse(ready.text ?? '', how, ready.id, ready.warnings.map((warning) => warning.value))} />;
+  // What stopped AI sending the ready draft, said once above it.
+  const stoppedNote = ready && ready.auto_send_stopped_at ? <StoppedNote draft={ready} /> : undefined;
+  const card = (note?: ReactNode) => ready && heldAutoSend(ready) ? <HeldAutoDraft key={ready.id} draft={ready} title={text.draftFor(who, formatShortDate(ready.created_at, timezone))}
+    timezone={timezone} note={note} onStopped={() => void client.invalidateQueries({ queryKey: key })}
+    onUse={() => onUse(ready.text ?? '', hasText ? 'below' : 'replace', ready.id, ready.warnings.map((warning) => warning.value))}
+    onDiscard={() => discard.mutate(ready)} /> : ready && <ReadyAutoDraft key={ready.id} draft={ready} title={text.draftFor(who, formatShortDate(ready.created_at, timezone))} hasText={hasText}
+    busy={discard.isPending} note={<>{stoppedNote}{note}</>} onDiscard={() => discard.mutate(ready)} onUse={(how) => onUse(ready.text ?? '', how, ready.id, ready.warnings.map((warning) => warning.value))} />;
   if (latest === ready || hidden.includes(latest.id)) return card() || null;
   // With a draft to use, the notice about the newer message is a line in its card, not a box of its own.
   return ready ? card(notice(latest)) : notice(latest);
@@ -206,3 +241,71 @@ function ReadyAutoDraft({ draft, title, hasText, busy, note, onDiscard, onUse }:
   );
 }
 
+
+// StoppedNote says what stopped AI sending a reply it held: Stop names the person; Auto turned off, a closed gate or the
+// trial's limit say why. A person's reply, a newer customer message and a closed conversation have their own lines.
+function StoppedNote({ draft }: { draft: AIDraft }) {
+  const reason = draft.auto_send_stopped_reason;
+  const readsSettings = useHolds()('ai_settings:read');
+  if (reason === 'stopped') return <p className="ai-auto-draft-said" role="status"><b>{text.stoppedBy(draft.auto_send_stopped_by_name ?? text.customer)}</b>{text.stoppedRest}</p>;
+  const why = reason ? text.notSentWhy[reason] : undefined;
+  return why ? <p className="ai-auto-draft-said" role="status"><b>{text.notSent}</b>{why}
+    {reason === 'workspace_not_ready' && readsSettings && <> <a href="/settings/ai">{text.seeReadiness}</a></>}</p> : null;
+}
+
+// HeldAutoDraft is a reply AI sends by itself when its hold ends: the time it goes (in whole minutes, nothing ticks
+// each second), the reply in full (never folded: it goes out), and Stop. Use draft and Discard stop it first; a Stop
+// that comes after the send says the reply went and offers to reply again.
+function HeldAutoDraft({ draft, title, timezone, note, onStopped, onUse, onDiscard }: { draft: AIDraft; title: string; timezone: string; note?: ReactNode;
+  onStopped: () => void; onUse: () => void; onDiscard: () => void }) {
+  const now = useMinuteNow();
+  const at = draft.auto_send_at ?? draft.created_at;
+  const time = formatShortDate(at, timezone, now);
+  const minutes = Math.max(0, Math.floor((Date.parse(at) - now.getTime()) / 60_000));
+  const [pressed, setPressed] = useState<'stop' | 'use' | 'discard'>();
+  const [failed, setFailed] = useState<'sent' | 'error'>();
+  const [used, setUsed] = useState(false);
+  const stop = async (how: 'stop' | 'use' | 'discard') => {
+    if (pressed) return;
+    setPressed(how);
+    setFailed(undefined);
+    try {
+      await aiDraftApi.stopAutoSend(draft.conversation_id, draft.id, how === 'stop' ? 'stopped' : 'used_or_discarded');
+      if (how === 'use') { setUsed(true); onUse(); }
+      if (how === 'discard') onDiscard();
+      else onStopped();
+    } catch (error) {
+      setFailed(error instanceof ConflictError && error.detail?.code === 'already_sent' ? 'sent' : 'error');
+      if (error instanceof ConflictError) onStopped();
+    } finally {
+      setPressed(undefined);
+    }
+  };
+  const reply = () => window.dispatchEvent(new CustomEvent('colliedesk:insert-reply', { detail: { text: '' } }));
+  if (used) return <div className="ai-auto-draft ai-auto-draft-strip" role="status"><span className="ai-chip" aria-hidden="true">AI</span><span>{text.usedNotSent}</span></div>;
+  if (failed === 'sent') {
+    return <div className="ai-auto-draft ai-auto-draft-strip" role="alert"><span><b>{text.alreadySent(time)}</b>{text.alreadySentRest}</span>
+      <span className="ai-auto-draft-acts"><button type="button" onClick={reply}>{text.reply}</button></span></div>;
+  }
+  const busy = pressed !== undefined;
+  return (
+    <section className="ai-auto-draft ai-auto-draft-hold" aria-label={text.label}>
+      {note}
+      <span className="sr-only" role="status">{text.willSend(time)}</span>
+      <div className="ai-auto-draft-head"><span className="ai-chip" aria-hidden="true">AI</span><b title={stampTitle(at, timezone)}>{text.sendsAt(time)}</b>
+        <span className="muted-copy" role="timer" aria-live="off">{text.inMinutes(minutes)}</span></div>
+      <p className="ai-auto-draft-title">{title}</p>
+      {draft.warnings.length > 0 && <p className="ai-draft-check" role="alert">{draft.warnings.map((warning) => warning.value).join(', ')}</p>}
+      <p className="ai-auto-draft-text" tabIndex={0}>{draft.text}</p>
+      {draft.missing_info && <p className="ai-draft-missing"><strong>{text.missing}</strong> {draft.missing_info}</p>}
+      <AISources sources={draft.sources} />
+      {failed === 'error' && <p className="ai-auto-draft-said" role="alert">{text.stopFailed} <button type="button" className="link-button" onClick={() => void stop('stop')}>{text.tryAgain}</button></p>}
+      <div className="ai-auto-draft-row">
+        <span className="muted-copy">{text.stopToEdit}</span>
+        <button type="button" className="ghost" disabled={busy} onClick={() => void stop('discard')}>{pressed === 'discard' ? text.stopping : text.discard}</button>
+        <button type="button" disabled={busy} onClick={() => void stop('use')}>{pressed === 'use' ? text.stopping : text.useDraft}</button>
+        <button type="button" className="ai-auto-draft-stop" aria-label={text.stopLabel} disabled={busy} onClick={() => void stop('stop')}>{pressed === 'stop' ? text.stopping : text.stop}</button>
+      </div>
+    </section>
+  );
+}

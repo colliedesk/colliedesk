@@ -1,6 +1,7 @@
 package autoanswer
 
 import (
+	"fmt"
 	"os"
 	"regexp"
 	"testing"
@@ -46,5 +47,30 @@ func TestGateThresholdsAreNotASetting(t *testing.T) {
 	}
 	if regexp.MustCompile(`(?m)^\s*(var|func \(.*\) Set)`).Match(source) || regexp.MustCompile(`os\.Getenv|config\.`).Match(source) {
 		t.Fatal("autoanswer.go must keep the gate as constants, read from nothing")
+	}
+}
+
+// Every reply AI sends is checked until each article it cites has 10 replies AI sent since its last reset
+// and the workspace 300 checked (#281 Q25), then about one in ten, always the same answer for the same draft.
+func TestSampledChecksTakeEveryAnswerUntilTheArticleHasTenAndTheWorkspaceThreeHundredChecked(t *testing.T) {
+	for _, c := range []struct{ workspace, article int }{{0, 0}, {299, 100}, {1000, 9}} {
+		for i := 0; i < 50; i++ {
+			if !CheckWanted(fmt.Sprintf("draft-%d", i), c.workspace, c.article) {
+				t.Fatalf("checked %+v: draft %d is not checked", c, i)
+			}
+		}
+	}
+	picked := 0
+	for i := 0; i < 10000; i++ {
+		id := fmt.Sprintf("00000000-0000-4000-8000-%012d", i)
+		if CheckWanted(id, 300, 10) != CheckWanted(id, 300, 10) {
+			t.Fatal("the same draft got two answers")
+		}
+		if CheckWanted(id, 300, 10) {
+			picked++
+		}
+	}
+	if picked < 800 || picked > 1200 {
+		t.Fatalf("picked %d of 10000, want about 1000", picked)
 	}
 }

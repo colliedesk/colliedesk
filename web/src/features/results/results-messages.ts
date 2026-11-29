@@ -89,11 +89,24 @@ export const resultsMessages = {
     needsCurrent: 'Appears when the Colliedesk numbers are ready.',
     notShown: 'Not shown while the Freshdesk numbers are not shown.',
     tooFew: (window: '30d' | '7d') => `Not shown for this window: it needs Freshdesk handle time from at least 5 conversations. ${window === '7d' ? 'Switch to Last 30 days, or wait for more history.' : 'It appears when there is more history.'}`,
+    // Auto-answer live: replies AI sent by itself and how people checked them (the team's page only).
+    auto: {
+      heading: 'AI answers by itself',
+      how: 'Sent by AI: replies AI sent on its own. Checked right: of AI replies a person checked. AI replies are not counted in your team’s first response time.',
+      sent: 'Sent by AI',
+      checked: 'Checked right',
+      right: (n: number) => `${n} right`,
+      wrong: (n: number) => `${n} wrong`,
+      toCheck: (n: number) => `${n} to check`,
+      nothing: 'AI sent nothing in this period',
+      checks: 'checks',
+    },
     // Auto-answer in shadow: what AI would have sent by itself (the team's page only, never a share link).
     shadow: {
       heading: 'Would have sent by itself',
       how: 'Counts automatic drafts AI would have sent on its own once their articles are ready. Precision: drafts a person sent unchanged, of those that got a label. It is an upper bound: a person read the draft first. Coverage: of customer emails on channels where drafts write themselves.',
       line: 'AI sends nothing: it only marks what it would have sent.',
+      lineLive: 'Drafts a person decided: what AI would have sent.',
       precision: 'Precision, at most',
       coverage: 'Coverage',
       right: (n: number) => `${n} right`,
@@ -145,6 +158,8 @@ export const resultsMessages = {
     without_resolve_time: 'Without a resolve time', reopened: 'Reopened', volume: 'Conversations', handle: 'Time logged',
     ai_sent_unchanged: 'AI drafts sent nearly unchanged', ai_sent_edited: 'AI drafts sent after edits', ai_discarded: 'AI drafts discarded',
     ai_shadow_precision: 'AI would have sent: labelled', ai_shadow_right: 'AI would have sent: sent unchanged', ai_shadow_wrong: 'AI would have sent: edited or not used',
+    ai_auto_sent: 'Replies AI sent by itself', ai_auto_checked_right: 'AI replies checked right', ai_auto_checked_wrong: 'AI replies checked wrong',
+    ai_auto_to_check: 'AI replies to check',
     ai_shadow_unlabelled: 'AI would have sent: no label', ai_shadow_would_send: 'AI would have sent by itself', ai_shadow_eligible: 'Automatic drafts for emails that needed a reply',
   } as Record<string, string>,
   admin: {

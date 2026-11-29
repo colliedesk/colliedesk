@@ -43,8 +43,12 @@ type Conversation struct {
 	ID            string
 	CreatedAt     time.Time
 	FirstIncoming time.Time
-	// FirstReply is the first outgoing message at or after FirstIncoming; nil while none.
+	// FirstReply is the team's first outgoing message at or after FirstIncoming (a reply AI sent by itself is
+	// not one: FirstIncoming is then the customer's first message after it); nil while none.
 	FirstReply *time.Time
+	// AIAnswered (live): AI answered by itself and the customer did not write again, so the team owes no
+	// first response: it is in neither the answered nor the waiting count.
+	AIAnswered bool
 	// Changes (live) are the status changes in order; Stats (baseline) the imported ticket stats, nil
 	// when the import did not read them.
 	Changes []StatusChange
@@ -78,6 +82,8 @@ type Input struct {
 	ShadowDrafts    []ShadowDraft
 	ShadowMeasuring bool
 	Timezone        string
+	// AutoAnswerOn says drafts are at auto on an email channel (AI sends by itself).
+	AutoAnswerOn bool
 }
 
 // Draft is an AI draft a person decided on: its outcome and conversation.
@@ -150,6 +156,8 @@ type AIDrafts struct {
 	ConversationsSentUnchanged int `json:"conversations_sent_unchanged"`
 	// Shadow is shadow auto-answer; a share link leaves it out.
 	Shadow *Shadow `json:"shadow,omitempty"`
+	// AutoAnswer is the replies AI sent by itself; a share link leaves it out.
+	AutoAnswer *AutoAnswer `json:"auto_answer,omitempty"`
 }
 
 // Metric names of results_members, after "<window>.".
@@ -171,7 +179,7 @@ const (
 var Metrics = []string{MetricFirstResponse, MetricFirstResponseWaiting, MetricResolution, MetricUnresolved, MetricWithoutResolveTime,
 	MetricReopened, MetricVolume, MetricHandle, MetricAISentUnchanged, MetricAISentEdited, MetricAIDiscarded,
 	MetricAIShadowEligible, MetricAIShadowWouldSend, MetricAIShadowPrecision, MetricAIShadowRight, MetricAIShadowWrong,
-	MetricAIShadowUnlabelled}
+	MetricAIShadowUnlabelled, MetricAIAutoSent, MetricAIAutoToCheck, MetricAIAutoCheckedRight, MetricAIAutoCheckedWrong}
 
 // Compute applies the counting rules of docs/user/results.md to one side, for every window.
 func Compute(in Input) map[string]*Numbers {
@@ -198,6 +206,9 @@ func computeWindow(in Input, window Window) *Numbers {
 		}
 		n.Volume.Count++
 		add(MetricVolume, c.ID)
+		if c.AIAnswered && c.FirstReply == nil {
+			continue
+		}
 		if c.FirstReply == nil {
 			n.FirstResponse.Waiting++
 			add(MetricFirstResponseWaiting, c.ID)
@@ -232,6 +243,7 @@ func computeWindow(in Input, window Window) *Numbers {
 		}
 		n.AI = drafts(in, n, length)
 		n.AI.Shadow = shadow(in, n, window.Days)
+		n.AI.AutoAnswer = autoAnswer(in, n, window.Days)
 	}
 	if n.AvailableOn != nil {
 		return n

@@ -30,7 +30,12 @@ const messageSelect = `SELECT m.id::text,m.conversation_id::text,m.author_agent_
 	m.kind,m.body,m.body_html,m.origin,m.created_at,m.email_meta,m.cc,
 	o.status,o.attempts,o.last_error,o.sent_at,t.id::text,t.label,t.scope,COALESCE(NULLIF(ta.display_name,''),ta.email),m.agent_request_id::text,m.reply_number,
 	m.ai_draft_id::text,ad.outcome,ad.source,dt.id::text,dt.label,COALESCE(NULLIF(da.display_name,''),da.email),m.channel_id::text,m.external_id,m.channel_meta,o.last_error_code,m.other_contact_id::text,m.intake_reply_kind,m.notice_kind,
-	COALESCE(o.final,false)
+	COALESCE(o.final,false),
+	CASE WHEN ad.outcome='auto_sent' THEN jsonb_build_object('draft_id',ad.id,'check',CASE WHEN ad.auto_check_wanted THEN 'needed' ELSE 'not_needed' END,
+		'verdict',ck.verdict,'checked_at',ck.checked_at,
+		'checked_by_name',(SELECT COALESCE(NULLIF(btrim(ca.display_name),''),ca.email) FROM agents ca WHERE ca.workspace_id=ck.workspace_id AND ca.id=ck.checked_by_agent_id),
+		'articles',COALESCE((SELECT jsonb_agg(jsonb_build_object('id',ka.id,'number',ka.number,'title',ka.title) ORDER BY ka.number) FROM ai_draft_sources ds
+			JOIN kb_articles ka ON ka.workspace_id=ds.workspace_id AND ka.id=ds.kb_article_id WHERE ds.workspace_id=ad.workspace_id AND ds.draft_id=ad.id),'[]'::jsonb)) END
 	FROM messages m JOIN conversations c ON c.id=m.conversation_id AND c.workspace_id=m.workspace_id
 	LEFT JOIN agents aa ON aa.workspace_id=m.workspace_id AND aa.id=m.author_agent_id
 	LEFT JOIN contacts ct ON ct.workspace_id=c.workspace_id AND ct.id=c.contact_id
@@ -38,6 +43,7 @@ const messageSelect = `SELECT m.id::text,m.conversation_id::text,m.author_agent_
 	LEFT JOIN sessions t ON t.workspace_id=m.workspace_id AND t.id=m.agent_token_id
 	LEFT JOIN agents ta ON ta.workspace_id=t.workspace_id AND ta.id=t.agent_id
 	LEFT JOIN ai_drafts ad ON ad.workspace_id=m.workspace_id AND ad.id=m.ai_draft_id
+	LEFT JOIN ai_auto_answer_checks ck ON ck.workspace_id=ad.workspace_id AND ck.draft_id=ad.id
 	LEFT JOIN sessions dt ON dt.workspace_id=ad.workspace_id AND dt.id=ad.requested_by_token_id AND ad.source='written'
 	LEFT JOIN agents da ON da.workspace_id=dt.workspace_id AND da.id=dt.agent_id`
 
@@ -54,11 +60,19 @@ func scanMessage(row rowScanner) (domain.Message, error) {
 	var attempts *int32
 	var sentAt *time.Time
 	var final bool
+	var autoAnswer []byte
 	if err := row.Scan(&message.ID, &message.ConversationID, &message.AuthorAgentID, &message.AuthorName, &message.Kind, &message.Body,
 		&message.BodyHTML, &message.Origin, &message.CreatedAt, &meta, &message.CC, &status, &attempts, &lastError, &sentAt,
 		&tokenID, &tokenLabel, &tokenScope, &tokenAgent, &message.AgentRequestID, &message.ReplyNumber, &message.AIDraftID, &message.AIDraftOutcome, &message.AIDraftSource, &drafterID, &drafterLabel, &drafterAgent,
-		&message.ChannelID, &message.ExternalID, &channelMeta, &reasonCode, &message.OtherContactID, &message.IntakeReplyKind, &message.NoticeKind, &final); err != nil {
+		&message.ChannelID, &message.ExternalID, &channelMeta, &reasonCode, &message.OtherContactID, &message.IntakeReplyKind, &message.NoticeKind, &final, &autoAnswer); err != nil {
 		return domain.Message{}, err
+	}
+	if autoAnswer != nil {
+		message.AutoAnswer = &domain.MessageAutoAnswer{}
+		if err := json.Unmarshal(autoAnswer, message.AutoAnswer); err != nil {
+			return domain.Message{}, fmt.Errorf("decode the check of a reply AI sent: %w", err)
+		}
+		message.AutoAnswer.CheckedAt = domain.UTCOptional(message.AutoAnswer.CheckedAt)
 	}
 	message.CreatedAt = domain.UTC(message.CreatedAt)
 	if drafterID != nil && drafterLabel != nil && drafterAgent != nil {
@@ -161,6 +175,9 @@ type Actor struct {
 	AIDraftFileIDs *[]string
 	// NoticeKind marks a reply the channel sends by itself (its received notice): no reply of the team.
 	NoticeKind string
+	// AutoSent marks the reply AI sends by itself from AIDraftID (SendAutoAnswer): its draft is recorded
+	// as auto_sent there, never as sent by a person.
+	AutoSent bool
 	// Mentions are the teammates a note asks, each an agent id or email address; they are resolved to
 	// active members of the workspace in the note's transaction (MentionRefusedError otherwise).
 	Mentions []string

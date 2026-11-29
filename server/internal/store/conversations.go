@@ -29,6 +29,9 @@ type ConversationFilter struct {
 	Awaiting        string
 	HasPendingDraft *bool
 	DeliveryFailed  *bool
+	// AIToCheck keeps the conversations with a reply AI sent by itself that a person is asked to check and
+	// nobody checked yet (true), or none (false).
+	AIToCheck *bool
 	// Source is "imported" or "native".
 	Source   string
 	Channels []string
@@ -394,6 +397,11 @@ func conversationConditions(workspaceID string, filter ConversationFilter, now t
 		draft := `EXISTS(SELECT 1 FROM ai_drafts d WHERE d.workspace_id=c.workspace_id AND d.conversation_id=c.id
 			AND d.source='written' AND d.status='ready' AND d.outcome IS NULL)`
 		q.and(negateUnless(*filter.HasPendingDraft, draft))
+	}
+	if filter.AIToCheck != nil {
+		toCheck := `EXISTS(SELECT 1 FROM ai_drafts d WHERE d.workspace_id=c.workspace_id AND d.conversation_id=c.id AND d.outcome='auto_sent'
+			AND d.auto_check_wanted AND NOT EXISTS(SELECT 1 FROM ai_auto_answer_checks k WHERE k.workspace_id=d.workspace_id AND k.draft_id=d.id))`
+		q.and(negateUnless(*filter.AIToCheck, toCheck))
 	}
 	if filter.DeliveryFailed != nil {
 		failed := `EXISTS(SELECT 1 FROM channel_outbox o JOIN messages m ON m.workspace_id=o.workspace_id AND m.id=o.message_id

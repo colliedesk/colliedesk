@@ -61,6 +61,19 @@ function renderPage(props: Partial<ResultsPageProps> = {}) {
 }
 
 describe('ResultsPage', () => {
+  it('shows what AI sent by itself on the team page only, never on a share page', () => {
+    const live = window({ ai: { sent_unchanged: 0, sent_edited: 0, discarded: 0, conversations_sent_unchanged: 0, auto_answer: { from: '2026-09-23T12:00:00Z', to: '2026-10-23T12:00:00Z',
+      timezone: 'UTC', on: true, questions: 10, sent: 4, checked_right: 4, checked_wrong: 0, to_check: 0, precision: null, days: [] } } });
+    const data = results({ current: { ...results().current!, windows: { '30d': live, '7d': live } } });
+    const { unmount } = render(<ResultsPage results={data} loading={false} failed={false} onRetry={() => {}} window="30d" onWindow={() => {}} timezone="UTC"
+      isAdmin now={now} link={({ children }) => <span>{children}</span>} importLink={null} />);
+    expect(screen.getByRole('heading', { name: 'AI answers by itself' })).toBeVisible();
+    unmount();
+    render(<ResultsPage results={data} loading={false} failed={false} onRetry={() => {}} window="30d" onWindow={() => {}} timezone="UTC"
+      isAdmin now={now} link={({ children }) => <span>{children}</span>} importLink={null} shared={{ workspace: 'Acme' }} />);
+    expect(screen.queryByRole('heading', { name: 'AI answers by itself' })).toBeNull();
+  });
+
   it('shows what AI would have sent on the team page only, never on a share page', () => {
     const { unmount } = render(<ResultsPage results={results()} loading={false} failed={false} onRetry={() => {}} window="30d" onWindow={() => {}} timezone="UTC"
       isAdmin now={now} link={({ children }) => <span>{children}</span>} importLink={null} />);

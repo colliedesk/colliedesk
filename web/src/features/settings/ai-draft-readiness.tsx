@@ -70,6 +70,7 @@ export function DraftReadiness({ timezone = 'UTC' }: { timezone?: string }) {
   } else {
     body = <>
       <ul className="gate-list" aria-labelledby={id}>
+        {!data.sender_check.on && <li className="gate-ws" data-gate="closed"><span>{m.senderOff} <a href={aiMessages.autoLearnMore.href} target="_blank" rel="noreferrer">{m.learnMore}</a></span></li>}
         <WorkspaceRow workspace={data.workspace} timezone={timezone} />
         {shown.map((article) => <ArticleRow key={article.id} article={article} workspaceOpen={data.workspace.gate === 'open'} timezone={timezone} />)}
       </ul>

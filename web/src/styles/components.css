@@ -215,6 +215,12 @@
   .filter-chips .link-button { flex: none; min-height: var(--touch); padding-inline: var(--space-2); }
   .filter-chips li { min-height: 36px; }
 }
+/* A touch tablet's chip × is a fingertip too: 44 px, its box ending at the chip's edge (−6 px, the chip's right padding),
+   so it overlaps no neighbour. Later in the file, it replaces the phone's −14 px. */
+@media (pointer: coarse) {
+  .filter-chips { row-gap: var(--space-5); }
+  .chip-remove { width: var(--touch); height: var(--touch); min-height: var(--touch); margin: -10px -6px -10px -10px; }
+}
 @media (prefers-reduced-motion: reduce) { .chip-remove, .view-open { transition: none; } }
 
 /* Conversation rows. */

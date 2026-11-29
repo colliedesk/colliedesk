@@ -22,7 +22,20 @@ const customerStarted = `
 		ORDER BY m.created_at,m.id LIMIT 1) f ON f.kind='incoming'
 	LEFT JOIN LATERAL (SELECT m.created_at FROM messages m
 		WHERE m.workspace_id=c.workspace_id AND m.conversation_id=c.id AND m.kind='outgoing' AND m.notice_kind IS NULL AND m.created_at>=f.created_at AND m.created_at<=$2
+			AND NOT EXISTS (SELECT 1 FROM ai_drafts ad WHERE ad.workspace_id=m.workspace_id AND ad.id=m.ai_draft_id AND ad.outcome='auto_sent')
 		ORDER BY m.created_at LIMIT 1) r ON true`
+
+// aiAnswered finds, for the conversations customerStarted selected, the last reply AI sent by itself
+// before the team's first reply (or $2), and the customer's first message after it: the team's first
+// response is measured from that message, and a conversation AI answered that the customer did not write
+// to again owes the team nothing (#281 Q12: first response measures the team).
+const aiAnswered = `
+	LEFT JOIN LATERAL (SELECT max(a.created_at) AS at FROM messages a
+		JOIN ai_drafts ad ON ad.workspace_id=a.workspace_id AND ad.id=a.ai_draft_id AND ad.outcome='auto_sent'
+		WHERE a.workspace_id=c.workspace_id AND a.conversation_id=c.id AND a.created_at<=COALESCE(r.created_at,$2)) ai ON true
+	LEFT JOIN LATERAL (SELECT min(i.created_at) AS at FROM messages i
+		WHERE ai.at IS NOT NULL AND i.workspace_id=c.workspace_id AND i.conversation_id=c.id AND i.kind='incoming'
+			AND i.created_at>ai.at AND i.created_at<=COALESCE(r.created_at,$2)) again ON true`
 
 // LoadLive reads the Colliedesk side measured at m: customer-started conversations not created by an
 // import or a problem report and not in Spam, their status history without the stretches in Spam (a
@@ -39,13 +52,16 @@ func LoadLive(ctx context.Context, tx pgx.Tx, workspaceID string, m time.Time) (
 		return in, fmt.Errorf("read the first conversation: %w", err)
 	}
 	in.HistorySince, in.First = in.HistorySince.UTC(), utc(in.First)
-	rows, err := tx.Query(ctx, `SELECT c.id::text,c.created_at,f.created_at,r.created_at FROM conversations c `+customerStarted+`
+	rows, err := tx.Query(ctx, `SELECT c.id::text,c.created_at,
+			CASE WHEN ai.at IS NULL THEN f.created_at ELSE COALESCE(again.at,f.created_at) END,r.created_at,
+			ai.at IS NOT NULL AND again.at IS NULL
+		FROM conversations c `+customerStarted+aiAnswered+`
 		WHERE c.workspace_id=$1 AND c.channel NOT IN ('imported','problem_report') AND c.status<>'spam' AND c.created_at>$3 AND c.created_at<=$2`,
 		workspaceID, m, m.Add(-lookback))
 	if err != nil {
 		return in, fmt.Errorf("read conversations: %w", err)
 	}
-	conversations, err := scanConversations(rows, nil)
+	conversations, err := scanConversations(rows, nil, true)
 	if err != nil {
 		return in, err
 	}
@@ -107,7 +123,12 @@ func loadShadow(ctx context.Context, tx pgx.Tx, workspaceID string, m time.Time,
 	if err := tx.QueryRow(ctx, autoanswer.MeasuringSQL, workspaceID).Scan(&in.ShadowMeasuring); err != nil {
 		return fmt.Errorf("read where drafts write themselves: %w", err)
 	}
-	rows, err := tx.Query(ctx, `SELECT d.conversation_id::text,d.ready_at,d.would_auto_send,COALESCE(`+autoanswer.LabelSQL+`,'')
+	if err := tx.QueryRow(ctx, autoanswer.OnSQL, workspaceID).Scan(&in.AutoAnswerOn); err != nil {
+		return fmt.Errorf("read where AI sends by itself: %w", err)
+	}
+	rows, err := tx.Query(ctx, `SELECT d.conversation_id::text,d.ready_at,d.would_auto_send,COALESCE(`+autoanswer.LabelSQL+`,''),
+			d.outcome='auto_sent',COALESCE(d.auto_check_wanted,false),
+			COALESCE((SELECT k.verdict FROM ai_auto_answer_checks k WHERE k.workspace_id=d.workspace_id AND k.draft_id=d.id),'')
 		FROM ai_drafts d
 		WHERE d.workspace_id=$1 AND d.automatic AND d.source='ai' AND d.status='ready' AND d.would_auto_send IS NOT NULL
 			AND d.outcome IS NOT NULL AND d.reply_needed AND d.auto_send_excluded IS DISTINCT FROM 'not_email'
@@ -118,7 +139,7 @@ func loadShadow(ctx context.Context, tx pgx.Tx, workspaceID string, m time.Time,
 	defer rows.Close()
 	for rows.Next() {
 		var d ShadowDraft
-		if err := rows.Scan(&d.ConversationID, &d.ReadyAt, &d.WouldSend, &d.Label); err != nil {
+		if err := rows.Scan(&d.ConversationID, &d.ReadyAt, &d.WouldSend, &d.Label, &d.AutoSent, &d.CheckWanted, &d.Check); err != nil {
 			return fmt.Errorf("read shadow auto-answer: %w", err)
 		}
 		d.ReadyAt = d.ReadyAt.UTC()
@@ -171,7 +192,7 @@ func LoadBaseline(ctx context.Context, tx pgx.Tx, workspaceID, source string, an
 	return in, err
 }
 
-func scanConversations(rows pgx.Rows, baseline func(*Conversation, []byte, int) error) ([]Conversation, error) {
+func scanConversations(rows pgx.Rows, baseline func(*Conversation, []byte, int) error, live ...bool) ([]Conversation, error) {
 	defer rows.Close()
 	var out []Conversation
 	for rows.Next() {
@@ -181,6 +202,9 @@ func scanConversations(rows pgx.Rows, baseline func(*Conversation, []byte, int) 
 		targets := []any{&c.ID, &c.CreatedAt, &c.FirstIncoming, &c.FirstReply}
 		if baseline != nil {
 			targets = append(targets, &stats, &minutes)
+		}
+		if len(live) > 0 && live[0] {
+			targets = append(targets, &c.AIAnswered)
 		}
 		if err := rows.Scan(targets...); err != nil {
 			return nil, fmt.Errorf("read conversations: %w", err)

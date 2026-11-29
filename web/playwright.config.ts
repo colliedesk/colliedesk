@@ -77,7 +77,7 @@ export default defineConfig({
       COLLIEDESK_E2E_ZALO_URL: `http://127.0.0.1:${ports.zalo}`,
       // Help center article views are written every half second, so Results shows a view at once.
       COLLIEDESK_E2E_VIEW_FLUSH_MS: '500' }, 'e2e'),
-    server(servers.mail, { SMTP_HOST: '127.0.0.1', SMTP_PORT: mailpit.smtpPort, SMTP_STARTTLS: 'false', EMAIL_FROM_POLICY: 'any', AI_ALLOW_PRIVATE_BASE_URLS: '1' }),
+    server(servers.mail, { SMTP_HOST: '127.0.0.1', SMTP_PORT: mailpit.smtpPort, SMTP_STARTTLS: 'false', EMAIL_FROM_POLICY: 'any', AI_ALLOW_PRIVATE_BASE_URLS: '1' }, 'e2e'),
     // The cloud server also imports in the app and sends replies by SMTP, through its own outbox worker,
     // for the golden path. It sends with the mail server's From policy, so a reply leaves both the same way.
     server(servers.cloud, {

@@ -21,6 +21,11 @@ type ShadowDraft struct {
 	WouldSend      bool
 	// Label is autoanswer.LabelRight, LabelWrong or "" (no label yet, or none).
 	Label string
+	// AutoSent: AI sent it by itself (outcome auto_sent); CheckWanted: a person is asked to check it;
+	// Check is that person's check (right, wrong), "" while nobody checked it. The shadow numbers leave
+	// such a draft out: only AutoAnswer counts it.
+	AutoSent, CheckWanted bool
+	Check                 string
 }
 
 // Shadow is one window: the last window-many calendar days in Timezone, today included, as [From, To).
@@ -84,7 +89,7 @@ func shadow(in Input, n *Numbers, days int) *Shadow {
 		}
 	}
 	for _, d := range in.ShadowDrafts {
-		if d.ReadyAt.Before(from) || !d.ReadyAt.Before(to) || d.ReadyAt.After(in.Measured) {
+		if d.AutoSent || d.ReadyAt.Before(from) || !d.ReadyAt.Before(to) || d.ReadyAt.After(in.Measured) {
 			continue
 		}
 		day := &s.Days[index[d.ReadyAt.In(loc).Format(DateLayout)]]

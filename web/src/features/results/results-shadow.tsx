@@ -15,6 +15,8 @@ export interface ResultsShadowProps {
   isAdmin: boolean;
   // turnOn opens Settings → AI & agents (admins only).
   turnOn?: ReactNode;
+  // live: drafts were at Auto in the window, so the line says what the shadow numbers are of.
+  live?: boolean;
 }
 
 // Rounded down: 199 right of 200 is 99%, never 100% with a wrong one in it.
@@ -46,7 +48,7 @@ function ByDay({ shadow }: { shadow: Shadow }) {
 
 // ResultsShadow is "Would have sent by itself", the last part of the AI drafts card: what AI would have sent on its
 // own and how many of those a person sent unchanged. AI sends nothing; the line under the heading says so.
-export function ResultsShadow({ snapshot, window: key, link, isAdmin, turnOn }: ResultsShadowProps) {
+export function ResultsShadow({ snapshot, window: key, link, isAdmin, turnOn, live = false }: ResultsShadowProps) {
   const s = m.ai.shadow;
   const shadow = snapshot?.windows[key].ai?.shadow;
   const month = snapshot?.windows['30d'].ai?.shadow;
@@ -79,5 +81,5 @@ export function ResultsShadow({ snapshot, window: key, link, isAdmin, turnOn }: 
         <p className="results-muted">{open('ai_shadow_eligible', s.of(shadow.would_send, shadow.eligible), 'results-sublink')}</p></div>
     </div><ByDay shadow={shadow} /></>;
   }
-  return <section className="results-shadow" aria-labelledby="results-shadow">{head}<p className="results-muted">{s.line}</p>{body}</section>;
+  return <section className="results-shadow" aria-labelledby="results-shadow">{head}<p className="results-muted">{live ? s.lineLive : s.line}</p>{body}</section>;
 }

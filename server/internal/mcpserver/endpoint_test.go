@@ -14,6 +14,7 @@ import (
 // toolNames is the list a client sees, written out by hand: the SDK lists tools by name.
 var toolNames = []string{
 	"colliedesk_agents_list",
+	"colliedesk_ai_auto_answer_check_set",
 	"colliedesk_ai_auto_answer_readiness_get",
 	"colliedesk_ai_automatic_limits_set",
 	"colliedesk_ai_backtest_cancel",
@@ -26,6 +27,7 @@ var toolNames = []string{
 	"colliedesk_ai_chat_session_get",
 	"colliedesk_ai_chat_sessions_list",
 	"colliedesk_ai_chat_usage_get",
+	"colliedesk_ai_draft_auto_send_stop",
 	"colliedesk_ai_draft_create",
 	"colliedesk_ai_draft_discard",
 	"colliedesk_ai_draft_get",
@@ -569,6 +571,8 @@ var wantAnnotations = map[string]struct {
 	"colliedesk_ai_backtest_cancel":                  {idempotent: true},
 	"colliedesk_ai_backtest_delete":                  {destructive: true},
 	"colliedesk_ai_auto_answer_readiness_get":        {readOnly: true},
+	"colliedesk_ai_draft_auto_send_stop":             {idempotent: true},
+	"colliedesk_ai_auto_answer_check_set":            {idempotent: true},
 	"colliedesk_ai_automatic_limits_set":             {idempotent: true},
 	"colliedesk_ai_chat_usage_get":                   {readOnly: true},
 	"colliedesk_ai_chat_sessions_list":               {readOnly: true},

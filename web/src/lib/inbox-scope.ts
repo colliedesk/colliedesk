@@ -33,7 +33,7 @@ export function narrowedInPlace(query: InboxQuery): boolean {
 
 // Filters counted on the Filter button; status, sort and search have their own controls, and a date range counts once.
 // Source, organization and the date ranges are set only by a link and show as chips.
-const menuKeys: InboxQueryKey[] = ['priority', 'assignee', 'tag', 'sla', 'contact', 'organization', 'awaiting', 'has_pending_draft', 'delivery_failed',
+const menuKeys: InboxQueryKey[] = ['priority', 'assignee', 'tag', 'sla', 'contact', 'organization', 'awaiting', 'has_pending_draft', 'delivery_failed', 'ai_to_check',
   'source', 'channel', 'channel_id', 'created_after', 'updated_after'];
 const has = (query: InboxQuery, key: InboxQueryKey) => query[key] !== undefined && query[key] !== '';
 

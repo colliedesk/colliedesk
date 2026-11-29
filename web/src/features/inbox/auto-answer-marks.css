@@ -13,3 +13,28 @@
 .status-event.shadow-event > span:not(.help-tip) { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
 /* .status-event svg (13 px, first CSS) would shrink the tip's own icon. */
 .status-event .help-tip-button svg { width: 16px; height: 16px; }
+
+/* A reply AI sent by itself: below 60 rem its byline takes the meta row's width, time and menu go under it. */
+@media (max-width: 60rem) {
+  .message-meta:has(.message-auto) { grid-template-columns: auto minmax(0, 1fr); }
+  .message-meta:has(.message-auto) > time { grid-column: 2; }
+}
+.message-auto a { color: inherit; }
+
+/* Its check: words, then Right and Wrong (or what was decided, with Undo). The words never get cut; actions wrap. */
+.message-auto-check-box { display: grid; gap: var(--space-1); margin-top: var(--space-2); min-width: 0; }
+.message-auto-check { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; min-height: var(--control); color: var(--text-2);
+  font-size: var(--fs-small); min-width: 0; }
+.message-auto-check > span:not(.help-tip):not(.message-auto-check-acts) { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.message-auto-check b { color: var(--text-1); font-weight: 600; }
+.message-auto-check svg { width: 12px; height: 12px; flex: none; }
+.message-auto-check .help-tip-button svg { width: 16px; height: 16px; }
+.message-auto-check[data-verdict="wrong"] { display: grid; justify-items: start; }
+.message-auto-check[data-verdict="wrong"] > p { display: flex; gap: var(--space-2); align-items: baseline; margin: 0; color: var(--text-1); font-weight: 500; overflow-wrap: anywhere; }
+.message-auto-check-acts { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.message-auto-next { margin: 0; font-size: var(--fs-small); }
+@media (max-width: 44rem), (pointer: coarse) {
+  .message-auto-check-acts > button:not(.link-button) { flex: 1 1 0; min-height: var(--touch); }
+  .message-auto-check .link-button, .message-auto-next .link-button, .message-auto a { display: inline-flex; align-items: center; min-height: var(--touch); }
+  .message-auto-check-acts { flex: 1 1 100%; }
+}

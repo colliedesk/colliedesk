@@ -19,7 +19,8 @@ const show = () => render(<QueryClientProvider client={new QueryClient({ default
 
 const noImport = { source: 'none' as const, has_import: false, needed: 300, replay: null, gate: 'open' as const, missing: [] };
 const needsCheck = { source: 'none' as const, has_import: true, needed: 300, replay: null, gate: 'closed' as const, missing: ['replay' as const] };
-const readiness = (change: Partial<AutoAnswerReadiness> = {}): AutoAnswerReadiness => ({ measuring: true, articles_max: 200, workspace: noImport, articles: [], ...change });
+const extra = { sender_check: { on: true, reason: null }, auto_send: { level_anywhere: false, sent_today: 0, to_check: 0, locked_reason: null } };
+const readiness = (change: Partial<AutoAnswerReadiness> = {}): AutoAnswerReadiness => ({ ...extra, measuring: true, articles_max: 200, workspace: noImport, articles: [], ...change });
 
 test('without imported history the workspace needs nothing more; each article counts drafts sent as written, resets by people first', async () => {
   serve(readiness({ articles: [
@@ -89,6 +90,15 @@ test('long lists fold, and the empty, loading and failed states say so', async (
   show();
   expect(await screen.findByRole('alert')).toHaveTextContent('Readiness could not be loaded.');
   expect(screen.getByRole('button', { name: 'Try again' })).toBeVisible();
+});
+
+test('a server that cannot check senders says so first, with how to fix it', async () => {
+  serve(readiness({ sender_check: { on: false, reason: 'not_configured' }, articles: [article(1)] }));
+  show();
+  const rows = within(await screen.findByRole('list', { name: 'Would send by itself' })).getAllByRole('listitem');
+  expect(rows[0]).toHaveTextContent('Sender check: off on this server Learn more');
+  expect(rows[0]).toHaveAttribute('data-gate', 'closed');
+  expect(rows[1]).toHaveTextContent('Workspace: no imported history');
 });
 
 test('a team-only article is listed with its count, but says AI never sends from it, even when its count is met', async () => {

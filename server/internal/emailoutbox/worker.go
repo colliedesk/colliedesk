@@ -203,7 +203,7 @@ func (w *Worker) deliver(ctx context.Context, item store.Delivery) channels.Send
 // compose renders the reply from the given identity. Reply-To carries the conversation token on every
 // transport, so the customer's answer threads even when a relay or Gmail rewrites our Message-ID.
 func (w *Worker) compose(item store.Delivery, from mail.Address, copies []string, files []email.File) ([]byte, error) {
-	return email.Compose(email.Outgoing{Files: files,
+	return email.Compose(email.Outgoing{Files: files, AutoReplied: item.AutoReplied,
 		FromName: from.Name, FromAddress: from.Address, ReplyTo: w.replyTo(item),
 		ReplyToName: item.SenderName,
 		ToName:      item.ContactName, ToAddress: item.ContactEmail, Cc: copies, Subject: item.Subject, Body: item.Body,

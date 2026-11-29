@@ -40,3 +40,29 @@ func TestInboundDropsOurOwnSystemMailSoItCannotLoop(t *testing.T) {
 		t.Fatalf("drop reason=%q, want %q", parsed.DropReason, email.DropAutoSubmitted)
 	}
 }
+
+// A reply AI sent by itself says so (RFC 3834 auto-replied), and a Colliedesk workspace receiving it, say
+// another team's support address, drops it: two help desks never answer each other in a loop (#281).
+func TestAutoSentEmailSaysAIWroteItAndIsAutoSubmitted(t *testing.T) {
+	reply := systemMail()
+	reply.Standalone, reply.AutoReplied = false, true
+	reply.FromAddress, reply.ToAddress, reply.Subject = "support@example.com", "help@other-desk.example.org", "Printer jam"
+	composed := parseComposed(t, reply)
+	if got := composed.Header.Get("Auto-Submitted"); got != "auto-replied" {
+		t.Fatalf("Auto-Submitted=%q, want auto-replied", got)
+	}
+	if got := composed.Header.Get("Subject"); got != "Re: Printer jam" {
+		t.Fatalf("a reply AI sent is still a reply: Subject=%q", got)
+	}
+	raw, err := email.Compose(reply)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := email.Parse(raw, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed.DropReason != email.DropAutoSubmitted {
+		t.Fatalf("drop reason=%q, want %q", parsed.DropReason, email.DropAutoSubmitted)
+	}
+}

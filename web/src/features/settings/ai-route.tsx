@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { DraftReadiness } from './ai-draft-readiness';
+import { autoAnswerApi } from '../../api/auto-answer';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ConflictError, InvalidRequestError } from '../../api/client';
 import { aiApi } from '../../api/ai';
@@ -79,6 +80,8 @@ function AISettingsRoute({ tab, view, onView, onOpenChat }: { tab?: 'chat'; view
   // A person whose roles may not read the AI settings sees the AI agents alone and is asked for nothing else.
   const readsAI = can(me.data, 'ai_settings:read');
   const settings = useQuery({ queryKey: ['ai-settings'], queryFn: aiApi.settings, enabled: readsAI });
+  // Auto-answer readiness: what locks Auto on Reply drafts, what its dialog lists, and the list under it (the same query).
+  const readiness = useQuery({ queryKey: ['auto-answer-readiness'], queryFn: autoAnswerApi.readiness, enabled: readsAI });
   const config = useQuery({ queryKey: ['public-config'], queryFn: api.config });
   // The agent tokens are on their own tab, which is offered only where there is something on it.
   const sessions = useQuery({ queryKey: ['sessions'], queryFn: api.sessions });
@@ -89,7 +92,7 @@ function AISettingsRoute({ tab, view, onView, onOpenChat }: { tab?: 'chat'; view
   const workspaceID = me.data?.workspace.id ?? '';
   const [dismissedNow, setDismissed] = useState(false);
   const dismissed = dismissedNow || (workspaceID !== '' && readDismissed(workspaceID));
-  const refresh = () => client.invalidateQueries({ queryKey: ['ai-settings'] });
+  const refresh = () => { void client.invalidateQueries({ queryKey: ['auto-answer-readiness'] }); return client.invalidateQueries({ queryKey: ['ai-settings'] }); };
   const [busySlot, setBusySlot] = useState<AISlotName>();
   const slot = useMutation({
     mutationFn: ({ name, input }: { name: AISlotName; input: AISlotInput }) => aiApi.setSlot(name, input),
@@ -127,7 +130,7 @@ function AISettingsRoute({ tab, view, onView, onOpenChat }: { tab?: 'chat'; view
   useScrollToHashWhenReady(!me.isPending);
   if (!me.data) return <main className="settings-page" aria-busy="true" />;
   const error = failed ? refusal(failed).text : undefined;
-  return <AIPage draftReadiness={<DraftReadiness timezone={me.data.timezone ?? 'UTC'} />} chatChannels={chatChannels} isAdmin={isAdmin} workspaceName={me.data.workspace.name} timezone={me.data.timezone ?? 'UTC'}
+  return <AIPage draftReadiness={<DraftReadiness timezone={me.data.timezone ?? 'UTC'} />} autoSend={{ readiness: readiness.data, loading: readiness.isPending, failed: readiness.isError, retry: () => void readiness.refetch() }} chatChannels={chatChannels} isAdmin={isAdmin} workspaceName={me.data.workspace.name} timezone={me.data.timezone ?? 'UTC'}
     shown={{ general: isAdmin, team: isAdmin, channels: true, savedReplies: true, exportData: isAdmin,
       billing: billingShown, importData: isAdmin, ai: true }}
     builtIn={readsAI} agents={agentTokensShown(me.data, sessions.data?.items) ? <AIAgentsSections /> : undefined} view={view} onView={onView}

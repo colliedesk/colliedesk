@@ -88,6 +88,7 @@ export function FilterChips(props: FilterPartProps) {
     ...(query.awaiting === 'team' || query.awaiting === 'customer' ? [{ key: 'awaiting' as const, text: text.awaitingOptions[query.awaiting] }] : []),
     ...(query.has_pending_draft !== undefined ? [{ key: 'has_pending_draft' as const, text: query.has_pending_draft ? text.hasPendingDraft : text.noPendingDraft }] : []),
     ...(query.delivery_failed !== undefined ? [{ key: 'delivery_failed' as const, text: query.delivery_failed ? text.deliveryFailed : text.noDeliveryFailed }] : []),
+    ...(query.ai_to_check ? [{ key: 'ai_to_check' as const, text: text.aiToCheck }] : []),
     ...listOf(query, 'sla').map((value) => ({ key: 'sla' as const, value, field: text.targets, text: text.targetStates[value as 'overdue' | 'due_soon'] ?? value })),
     ...listOf(query, 'channel').map((value) => ({ key: 'channel' as const, value, field: text.channel, text: channelLabel(value) })),
     ...chipChannels.map((value) => ({ key: 'channel_id' as const, value, field: text.channel, text: channelName(value) })),

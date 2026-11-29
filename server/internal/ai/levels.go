@@ -42,15 +42,17 @@ const (
 
 func levelRank(level string) int { return slices.Index(Levels, level) }
 
-// levelAllowed says whether a feature may run at a level: a draft is never sent by AI, and intake
-// runs by itself only on a channel's scope (its gate is the channel's), never as a workspace default.
+// levelAllowed says whether a feature may run at a level: drafts at auto send the replies their
+// articles earned (an admin confirms it, ConfirmAutoSend; email channels only, checkAutoSend), and
+// intake runs by itself only on a channel's scope (its gate is the channel's), never as a workspace
+// default.
 func levelAllowed(slot, level string, onChannel bool) bool {
 	switch {
 	case levelRank(level) < 0:
 		return false
 	case level != LevelAuto:
 		return true
-	case slot == SlotTriage:
+	case slot == SlotTriage || slot == SlotDraft:
 		return true
 	case slot == SlotIntake:
 		return onChannel
@@ -130,6 +132,8 @@ type ChannelLevelInput struct {
 	Scope   string
 	Level   *string
 	Options json.RawMessage
+	// ConfirmAutoSend is the admin's yes to raising drafts to auto (SlotInput.ConfirmAutoSend).
+	ConfirmAutoSend bool
 }
 
 var (
@@ -138,6 +142,21 @@ var (
 	ErrRaiseNeedsApproval = errors.New("this change lets AI do more by itself; a person approves it")
 	// ErrLevelNotAllowed means the feature cannot run at that level there.
 	ErrLevelNotAllowed = errors.New("the feature cannot run at that level here")
+	// ErrConfirmAutoSend means drafts were raised to auto without confirm_auto_send: AI would then email
+	// customers by itself, so the caller says yes to that in the same call.
+	ErrConfirmAutoSend = errors.New("raising drafts to auto needs confirm_auto_send")
+	// ErrAutoSendEmailOnly means drafts were raised to auto on a channel that is not email: only email
+	// says who wrote, so AI sends by itself only there.
+	ErrAutoSendEmailOnly = errors.New("drafts reach auto only on email channels")
+	// ErrNoSenderCheck means drafts were raised to auto where nothing can prove who sent an email (no
+	// email.trusted_authserv_id on the server, no connected Gmail inbox): AI would never send.
+	ErrNoSenderCheck = errors.New("drafts reach auto only where the server can check senders")
+	// ErrNoArticleReady means drafts were raised to auto while no article has earned its gate: AI would
+	// send nothing, so the raise is refused until readiness shows one.
+	ErrNoArticleReady = errors.New("no article has earned its gate yet")
+	// ErrWorkspaceNotReady means drafts were raised to auto before the workspace passed its check: with its
+	// imported history, a replay of it must draft 300 questions with none wrong first.
+	ErrWorkspaceNotReady = errors.New("the workspace has not passed its check yet")
 )
 
 // IntakeNotSupportedError refuses intake on a scope its type does not declare (email, web forms);
@@ -608,6 +627,9 @@ func CheckChannelLevel(channel ChannelRef, slot string, input ChannelLevelInput)
 	if input.Level != nil && !levelAllowed(slot, *input.Level, true) {
 		return options, ErrLevelNotAllowed
 	}
+	if slot == SlotDraft && input.Level != nil && *input.Level == LevelAuto && channel.Type != "email" {
+		return options, ErrAutoSendEmailOnly
+	}
 	if slot != SlotIntake && len(bytes.TrimSpace(input.Options)) > 0 && string(bytes.TrimSpace(input.Options)) != "null" {
 		return options, invalid("options are intake's only.")
 	}
@@ -679,6 +701,11 @@ func (s *Service) SetChannelLevel(ctx context.Context, workspaceID string, actor
 		if raises && !mayRaise {
 			return ErrRaiseNeedsApproval
 		}
+		if slot == SlotDraft && input.Level != nil && *input.Level == LevelAuto && !(had && current.level == LevelAuto) {
+			if err := s.checkAutoSend(ctx, tx, workspaceID, input.ConfirmAutoSend, now); err != nil {
+				return err
+			}
+		}
 		updatedBy := nullable(actor.AgentID)
 		if input.Level == nil {
 			if !had {
@@ -717,6 +744,10 @@ func (s *Service) SetChannelLevel(ctx context.Context, workspaceID string, actor
 		}
 		optionsChanged := slot == SlotIntake && !bytes.Equal(normalJSON(current.options), normalJSON(encoded))
 		if err := recordChannelLevel(ctx, tx, workspaceID, actor, channel, input.Scope, slot, before, after, optionsChanged, "", now); err != nil {
+			return err
+		}
+		// A reply waiting to be sent by AI where drafts left auto stays a draft for a person.
+		if err := store.StopAutoSendIn(ctx, tx, workspaceID, now); err != nil {
 			return err
 		}
 		result, err = s.channelAI(ctx, tx, workspaceID, channel)
@@ -764,29 +795,31 @@ func recordChannelLevel(ctx context.Context, tx pgx.Tx, workspaceID string, acto
 // hand, as the workspace's level does.
 func lowerChannelLevels(ctx context.Context, tx pgx.Tx, workspaceID string, actor Actor, slot, reason string, now time.Time) error {
 	lowered := LevelSuggest
-	from := LevelAuto
+	from := []string{LevelAuto}
 	if slot == SlotDraft {
-		lowered, from = LevelOff, LevelSuggest
+		// Drafts written by themselves, and replies AI sends, were agreed for another recipient (#281 Q11).
+		lowered, from = LevelOff, []string{LevelSuggest, LevelAuto}
 	}
 	rows, err := tx.Query(ctx, `UPDATE channel_ai_levels l SET level=$4,updated_by=$5,updated_at=$6
-		FROM channels c WHERE l.workspace_id=$1 AND l.slot=$2 AND l.level=$3 AND c.workspace_id=l.workspace_id AND c.id=l.channel_id
-		RETURNING l.channel_id::text,c.name,c.type,l.scope`, workspaceID, slot, from, lowered, nullable(actor.AgentID), now)
+		FROM channels c, (SELECT channel_id,scope,level FROM channel_ai_levels WHERE workspace_id=$1 AND slot=$2 AND level=ANY($3)) b
+		WHERE l.workspace_id=$1 AND l.slot=$2 AND l.channel_id=b.channel_id AND l.scope=b.scope AND c.workspace_id=l.workspace_id AND c.id=l.channel_id
+		RETURNING l.channel_id::text,c.name,c.type,l.scope,b.level`, workspaceID, slot, from, lowered, nullable(actor.AgentID), now)
 	if err != nil {
 		return err
 	}
 	type change struct {
-		channel ChannelRef
-		scope   string
+		channel     ChannelRef
+		scope, from string
 	}
 	changes, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (change, error) {
 		var c change
-		return c, row.Scan(&c.channel.ID, &c.channel.Name, &c.channel.Type, &c.scope)
+		return c, row.Scan(&c.channel.ID, &c.channel.Name, &c.channel.Type, &c.scope, &c.from)
 	})
 	if err != nil {
 		return err
 	}
 	for _, c := range changes {
-		if err := recordChannelLevel(ctx, tx, workspaceID, actor, c.channel, c.scope, slot, from, lowered, false, reason, now); err != nil {
+		if err := recordChannelLevel(ctx, tx, workspaceID, actor, c.channel, c.scope, slot, c.from, lowered, false, reason, now); err != nil {
 			return err
 		}
 	}

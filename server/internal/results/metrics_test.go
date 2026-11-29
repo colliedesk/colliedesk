@@ -90,7 +90,7 @@ func TestLiveNumbersFollowTheCountingRules(t *testing.T) {
 	if want := (&Reopened{Rate: ptr(0.286), Reopened: 2, Resolutions: 7}); !reflect.DeepEqual(month.Reopened, want) {
 		t.Errorf("30d reopened = %+v, want %+v", month.Reopened, want)
 	}
-	if want := (&AIDrafts{SentUnchanged: 2, SentEdited: 1, Discarded: 1, ConversationsSentUnchanged: 1, Shadow: month.AI.Shadow}); !reflect.DeepEqual(month.AI, want) {
+	if want := (&AIDrafts{SentUnchanged: 2, SentEdited: 1, Discarded: 1, ConversationsSentUnchanged: 1, Shadow: month.AI.Shadow, AutoAnswer: month.AI.AutoAnswer}); !reflect.DeepEqual(month.AI, want) {
 		t.Errorf("30d AI = %+v, want %+v", month.AI, want)
 	}
 	if month.Handle != nil || month.AvailableOn != nil {
@@ -129,7 +129,7 @@ func TestLiveNumbersFollowTheCountingRules(t *testing.T) {
 	if want := (&Reopened{Rate: ptr(0.4), Reopened: 2, Resolutions: 5}); !reflect.DeepEqual(week.Reopened, want) {
 		t.Errorf("7d reopened = %+v, want %+v", week.Reopened, want)
 	}
-	if want := (&AIDrafts{SentUnchanged: 2, SentEdited: 1, ConversationsSentUnchanged: 1, Shadow: week.AI.Shadow}); !reflect.DeepEqual(week.AI, want) {
+	if want := (&AIDrafts{SentUnchanged: 2, SentEdited: 1, ConversationsSentUnchanged: 1, Shadow: week.AI.Shadow, AutoAnswer: week.AI.AutoAnswer}); !reflect.DeepEqual(week.AI, want) {
 		t.Errorf("7d AI = %+v, want %+v", week.AI, want)
 	}
 }

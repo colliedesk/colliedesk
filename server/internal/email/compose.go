@@ -34,6 +34,9 @@ type Outgoing struct {
 	// Standalone is mail the system writes by itself (alerts, notices, reports): Subject stays as written,
 	// not "Re: " in front, and the message is marked Auto-Submitted: auto-generated.
 	Standalone bool
+	// AutoReplied is a reply AI sent by itself to the customer (#281): marked Auto-Submitted: auto-replied,
+	// so the customer's auto-responder does not answer it, and two help desks never answer each other.
+	AutoReplied bool
 	// Opening is the first message of a thread a person starts: Subject stays as written, without
 	// "Re: ", and nothing marks it automatic.
 	Opening bool
@@ -77,9 +80,13 @@ func Compose(message Outgoing) ([]byte, error) {
 	header("Subject", foldEncodedWords(mime.QEncoding.Encode("utf-8", subjectFor(message))))
 	header("Date", message.Date.UTC().Format(time.RFC1123Z))
 	header("Message-ID", angle(message.MessageID))
-	if message.Standalone {
+	switch {
+	case message.Standalone:
 		// RFC 3834: mail the system writes says so, and an auto-responder must not answer it.
 		header("Auto-Submitted", "auto-generated")
+	case message.AutoReplied:
+		// RFC 3834: a reply AI sent by itself to the customer's message, which no person wrote.
+		header("Auto-Submitted", "auto-replied")
 	}
 	header("List-Unsubscribe", angle(cleanLine(message.Unsubscribe)))
 	header("In-Reply-To", angle(message.InReplyTo))

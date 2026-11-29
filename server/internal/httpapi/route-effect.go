@@ -92,7 +92,9 @@ var routeEffects = map[string]Effect{
 	"DELETE /api/v1/results/share-link":                Final, // the link stops; a new one has a new address
 
 	// A DELETE that another call reverses: a trash with undelete, an unlink, a switch turned off.
-	"DELETE /api/v1/conversations/{id}/tags/{tagId}":              Changes,
+	"DELETE /api/v1/conversations/{id}/tags/{tagId}": Changes,
+	// Takes a check of a reply AI sent back; PUT sets it again (#281).
+	"DELETE /api/v1/conversations/{id}/ai-drafts/{draftId}/check": Changes,
 	"DELETE /api/v1/conversations/{id}/presence/{clientId}":       Changes,
 	"DELETE /api/v1/conversations/{id}/article-request":           Changes,
 	"DELETE /api/v1/contacts/{id}/merges/{mergeId}":               Changes,

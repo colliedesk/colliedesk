@@ -375,6 +375,7 @@ export function InboxPage({ hosted = false, workspaceId, conversations = [], sel
             timezone={timezone} currentAgentId={currentAgentId} agentNames={agentNames} />} />}
           messageLabel={selected && ((item) => item.kind === 'incoming' && <Part part={messageMovesPart} render={(part) => <part.MessageIntakeLabel conversation={selected} message={item} />} />)}
           shadowDrafts={shadowDrafts}
+          checkNext={selected && query.ai_to_check ? checkNextOf(conversations, selected.id, onSelect, onBack) : undefined}
           messageNote={selected && ((item) => item.kind === 'incoming' && <Part part={messageMovesPart} render={(part) => <part.MessageIntakeWhy conversation={selected} message={item} timezone={timezone} />} />)}
           messageMenu={selected && ((item) => item.kind === 'incoming' ? <Part part={messageMovesPart} render={(part) => <part.MessageMoveMenu conversation={selected} message={item} timeline={timeline} timezone={timezone} />} />
             : item.kind === 'outgoing' && !item.notice_kind && <Part part={articleRequestPart} render={(part) => <part.MakeArticleMenu conversation={selected} message={item} />} />)}
@@ -411,4 +412,10 @@ export function InboxPage({ hosted = false, workspaceId, conversations = [], sel
         onShowOrganizationConversations={onQuery ? (organization) => onQuery({ organization, status: 'all' }) : undefined} />}
     </main>
   );
+}
+
+// In the "AI sent · to check" list, after a check: the next row to open, or the way back once none is left.
+function checkNextOf(rows: Conversation[], openID: string, onSelect?: (id: string) => void, onBack?: () => void) {
+  const rest = rows.filter((row) => row.id !== openID);
+  return { left: rest.length, onNext: () => { if (rest[0]) onSelect?.(rest[0].id); }, onBack };
 }

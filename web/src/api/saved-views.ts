@@ -12,7 +12,7 @@ export const conversationFiltersSchema = z.object({
   status: z.array(statusSchema).optional(), priority: z.array(prioritySchema).optional(), assignee: z.array(z.string()).optional(),
   tag: z.array(z.string().uuid()).optional(), tag_match: z.enum(['any', 'all']).optional(), contact: z.string().uuid().optional(),
   organization: z.string().optional(), awaiting: z.enum(['team', 'customer']).optional(), has_pending_draft: z.boolean().optional(),
-  delivery_failed: z.boolean().optional(), source: z.enum(['imported', 'native']).optional(), channel: z.array(channelSchema).optional(),
+  delivery_failed: z.boolean().optional(), ai_to_check: z.boolean().optional(), source: z.enum(['imported', 'native']).optional(), channel: z.array(channelSchema).optional(),
   channel_id: z.array(z.string().uuid()).optional(), sla: z.array(z.enum(['overdue', 'due_soon'])).optional(),
   created_after: z.string().datetime({ offset: true }).optional(), created_before: z.string().datetime({ offset: true }).optional(),
   updated_after: z.string().datetime({ offset: true }).optional(), updated_before: z.string().datetime({ offset: true }).optional(),

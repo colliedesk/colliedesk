@@ -1113,6 +1113,14 @@ type AIDraft struct {
 	WouldAutoSend     *bool           `json:"would_auto_send"`
 	AutoSendExcluded  *string         `json:"auto_send_excluded"`
 	GateSnapshot      json.RawMessage `json:"gate_snapshot"`
+	// AI sends by itself (#281): when the reply AI would send was due, when, why and by whom it was
+	// stopped, whether a person was asked to check the reply AI sent, and that check (null without one).
+	AutoSendAt               *time.Time      `json:"auto_send_at"`
+	AutoSendStoppedAt        *time.Time      `json:"auto_send_stopped_at"`
+	AutoSendStoppedByAgentID *string         `json:"auto_send_stopped_by_agent_id"`
+	AutoSendStoppedReason    *string         `json:"auto_send_stopped_reason"`
+	AutoCheckWanted          *bool           `json:"auto_check_wanted"`
+	AutoCheck                json.RawMessage `json:"auto_check"`
 	// Files are the files left with a written draft, copied under ai-drafts/<id>/ (Path); empty once it
 	// was sent (the reply's attachments hold the ones sent) or 90 days after it ended.
 	Files []AIDraftFile `json:"files"`

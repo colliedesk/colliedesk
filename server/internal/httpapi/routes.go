@@ -88,6 +88,7 @@ func (a *API) routeSpecs() []routeSpec {
 		a.listKBGaps, a.getKBGap, a.updateKBGap, a.draftKBGapArticle,
 		a.requestKBArticle, a.withdrawKBArticleRequest, a.startKBGapArticle, a.makeKBArticleFromReply,
 		a.getAutoAnswerReadiness,
+		a.stopAIDraftAutoSend, a.setAIDraftCheck, a.removeAIDraftCheck,
 	}
 	result := make([]routeSpec, len(routes))
 	for index := range routes {

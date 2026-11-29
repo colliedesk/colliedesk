@@ -10,6 +10,7 @@ import { slaOf } from '../../lib/sla';
 import { useHolds } from '../../lib/permissions-context';
 import { changeOf, useChannelList } from './filter-part';
 import type { FilterPartProps } from './filter-part';
+import './filter-panel.css';
 
 // The Filter menu, the Sort menu and the chips of the active filters. They load on their own chunk, right
 // after the first screen (inbox-filters.tsx).
@@ -73,7 +74,10 @@ type ListFilter = 'priority' | 'assignee' | 'tag' | 'channel' | 'channel_id' | '
 
 function FilterPanel(props: FilterPartProps & { opened: boolean }) {
   const { query, tags, agents, currentAgentId, opened } = props;
-  const { set } = changeOf(props);
+  const { set, change } = changeOf(props);
+  // A reply AI sent leaves its conversation Pending: the list of replies to check shows every status.
+  const toCheck = (on: boolean) => { const next = { ...query, status: 'all' }; if (on) next.ai_to_check = true; else delete next.ai_to_check; change(next); };
+  const readsDrafts = useHolds()('ai_assist:read');
   // A type with two or more live channels offers each of them; one chosen before stays listed.
   const list = useChannelList(opened || Boolean(query.channel_id));
   const chosenChannels = listOf(query, 'channel_id');
@@ -112,6 +116,7 @@ function FilterPanel(props: FilterPartProps & { opened: boolean }) {
       <fieldset><legend>{text.attention}</legend>
         <label className="check-row"><input type="checkbox" checked={query.awaiting === 'team'} onChange={(event) => set('awaiting', event.currentTarget.checked ? 'team' : undefined)} /><span>{text.awaitingOptions.team}</span></label>
         <label className="check-row"><input type="checkbox" checked={query.delivery_failed === true} onChange={(event) => set('delivery_failed', event.currentTarget.checked || undefined)} /><span>{text.deliveryFailed}</span></label>
+        {(readsDrafts || query.ai_to_check) && <label className="check-row"><input type="checkbox" checked={query.ai_to_check === true} onChange={(event) => toCheck(event.currentTarget.checked)} /><span>{text.aiToCheck}</span></label>}
       </fieldset>
       <fieldset><legend>{text.channel}</legend>{offeredChannels.map((value) => check('channel', value, channelLabel(value)))}</fieldset>
       {channelGroups.map(({ type, items }) => <fieldset key={type}><legend>{text.channelsOf(channelLabel(type))}</legend>

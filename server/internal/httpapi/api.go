@@ -314,6 +314,9 @@ func (s *Server) Operators() *auth.OperatorService { return s.api.config.Operato
 // AI is the service of the workspaces' AI settings and task queue, which the worker of the process shares.
 func (s *Server) AI() *ai.Service { return s.api.ai }
 
+// Store is the API's store, which the AI worker sends the replies AI sends by itself through (#281).
+func (s *Server) Store() *store.Store { return s.api.store }
+
 // GitHubSync is Autofix's GitHub side (the reconcile pass, the repository check), nil while the server's
 // GitHub App is not set up.
 func (s *Server) GitHubSync() *githubsync.Service { return s.api.githubSync }
@@ -432,6 +435,8 @@ func New(pool *pgxpool.Pool, config Config) *Server {
 		aiConfig.Keys = config.Google.Keys
 	}
 	aiConfig.PlanLimits = limits
+	// Drafts reach auto only where something proves who sent an email (#281 Q3).
+	aiConfig.ChecksSenders = config.Email.TrustedAuthServID != ""
 	if config.SwitchedOff[serverconfig.FeatureAIServer] {
 		if aiConfig.Server != nil {
 			aiConfig.ServerOffLabel = aiConfig.Server.Label
@@ -947,6 +952,10 @@ func Routes() []Route {
 		{http.MethodPost, "/api/v1/conversations/{id}/messages/{messageId}/article", auth.PermissionSession},
 		// Shadow auto-answer (#281): which articles AI would answer by itself.
 		{http.MethodGet, "/api/v1/ai/draft/readiness", auth.PermissionSession},
+		// AI sends by itself (#281): Stop a reply on hold, and a person's check of a reply AI sent.
+		{http.MethodPost, "/api/v1/conversations/{id}/ai-drafts/{draftId}/auto-send/stop", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/conversations/{id}/ai-drafts/{draftId}/check", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/conversations/{id}/ai-drafts/{draftId}/check", auth.PermissionSession},
 	}
 }
 

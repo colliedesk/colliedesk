@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/colliedesk/colliedesk/server/internal/aiprovider"
+	"github.com/colliedesk/colliedesk/server/internal/store"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -347,6 +348,12 @@ func (s *Service) SetSlot(ctx context.Context, workspaceID string, actor Actor, 
 		if err := nextLevel(slot, &next, current, found && !renewed, input); err != nil {
 			return err
 		}
+		// Raising drafts to auto: AI then emails customers by itself (#281).
+		if slot == SlotDraft && next.defaultLevel == LevelAuto && !(found && !renewed && current.defaultLevel == LevelAuto) {
+			if err := s.checkAutoSend(ctx, tx, workspaceID, input.ConfirmAutoSend, now); err != nil {
+				return err
+			}
+		}
 		next.monthlyCap = current.monthlyCap
 		if input.MonthlyCapSet {
 			next.monthlyCap = input.MonthlyCap
@@ -381,6 +388,10 @@ func (s *Service) SetSlot(ctx context.Context, workspaceID string, actor Actor, 
 			Scan(&row.slot, &row.usesServer, &row.providerID, &row.model, &row.fallbackModel, &row.effort, &row.enabled, &row.defaultLevel, &row.autoParts, &row.consentedBy, &row.consentedAt, &row.updatedBy, &row.updatedAt,
 				&row.monthlyCap)
 		if err != nil {
+			return err
+		}
+		// A reply waiting to be sent by AI where drafts left auto stays a draft for a person.
+		if err := store.StopAutoSendIn(ctx, tx, workspaceID, now); err != nil {
 			return err
 		}
 		result = s.view(slot, row, true)
@@ -481,7 +492,7 @@ func orderedParts(parts []string) []string {
 // legacyAutomatic is the older "runs by itself" switch a level means: triage applying by itself,
 // drafts written when a customer writes.
 func legacyAutomatic(slot, level string) bool {
-	return (slot == SlotTriage && level == LevelAuto) || (slot == SlotDraft && level == LevelSuggest)
+	return (slot == SlotTriage && level == LevelAuto) || (slot == SlotDraft && (level == LevelSuggest || level == LevelAuto))
 }
 
 // nextLevel decides the default level of a slot being set. kept says the admin's consent stands (the

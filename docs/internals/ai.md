@@ -396,6 +396,42 @@ Shadow auto-answer (#281) measures, without sending, which automatic drafts AI c
    (`draftColumns`), and Results and readiness count only decided drafts, so the mark never sways the
    person deciding. A share link leaves the shadow numbers out (`results.withoutShadow`).
 
+## Sends by itself
+
+Where an admin raised drafts to `auto` (#281), a candidate AI would send is held and then sent.
+
+1. **Raising needs four things** (`checkAutoSend`, in the transaction that raises it, in the order an
+   admin fixes them; readiness `auto_send.locked_reason` says the same): the admin's `confirm_auto_send`
+   (400 `confirm_needed`), something that proves who sent an email (`store.SendersCheckedIn`:
+   `email.trusted_authserv_id`, or a connected Gmail inbox; 409 `sender_check_missing`), a workspace that
+   passed its check (409 `workspace_not_ready`), and an article that earned its gate (409 `gate_closed`). Lowering never asks,
+   and stops every hold (`store.StopAutoSendIn`, reason `switched_off`). Another provider takes drafts at
+   `auto` or `suggest` to `off`, on the workspace and on channels (`lowerChannelLevels`); another model of
+   the same provider changes nothing.
+2. **The hold.** `recordAutoAnswer` sets `auto_send_at` = `ready_at` + 5 minutes (`autoanswer.HoldWindow`,
+   a constant) only for a candidate whose gates are open, where drafts are at `auto`, for mail whose
+   `email_meta.sender_aligned` is true (the trusted stamp vouched for the From domain: DMARC, or DKIM of
+   exactly that domain; a bare SPF pass is not). The trigger `ai_draft_on_customer_message` stops the hold
+   on any other reply (`agent_replied`) and on any new customer message (`customer_wrote`); Stop, Use draft
+   and Discard stop it with the person's name.
+3. **The send.** The AI worker's tick lists due drafts across workspaces (`PrivilegeAutoSendClaim`, ids
+   only) and `store.SendAutoAnswer` sends each in its own workspace's transaction: the reply-number lock
+   first, then `FOR UPDATE` on the draft, then every rule again (level, nobody replied, the customer did not
+   write, open, aligned sender, public sources, the workspace's check (`workspace_not_ready`), the articles'
+   gates (`gate_closed`)). The reply is the draft's text, with no author and no
+   model call; the draft becomes `auto_sent`, the conversation `pending` with cause `auto_answer`. A rule
+   that fails records the reason on the draft, which stays for a person. **Trap:** Stop takes the same row
+   lock, so Stop and the send end in exactly one outcome (`TestStopAndTheSendRaceEndsInExactlyOneOutcome`).
+4. **Never its own proof.** A reply AI sent never counts toward its article's 10. A person checks every
+   reply AI sent until each cited article has 10 replies AI sent since its last reset and the workspace 300
+   checked, then one in ten by the draft id (`autoanswer.CheckWanted`, #281 Q25). A Wrong check starts the
+   article over (`check_wrong`) and stops the holds citing it (`store.StopHeldCitingIn`); taking it back
+   takes that start back. On Results `LabelSQL` reads a reply AI sent by its check.
+5. **Not the team's work.** The reply carries `Auto-Submitted: auto-replied` (RFC 3834), so a help desk on
+   the other side drops it instead of answering. It does not meet the first response target
+   (`messages_sla_reply` skips it) and Results measure the team's first response from the customer's next
+   message (`results.aiAnswered`).
+
 ## Levels per channel
 
 Migration `20261029120000-ai-channel-levels`. A workspace still decides whether a feature may send
@@ -414,8 +450,9 @@ feature does by itself: `off`, `suggest`, `auto`.
    `automatic` is gone from the table; the API still returns it, read from the level, and still takes
    it (`nextLevel`), so an older client keeps what it meant. `TestAIChannelLevelsMigrationKeepsWhatEachWorkspaceRanByItself`
    checks that the same customer message queues the same tasks before and after.
-3. **What never runs by itself.** CHECKs refuse `auto` for drafts (AI never sends) and for intake as
-   a workspace default: intake's gate is a channel's, so a chat channel added later never starts at
+3. **What never runs by itself.** Drafts reach `auto` only where an admin confirmed it, on the
+   workspace or an email channel (#281, "Sends by itself" below; `CheckChannelLevel` refuses another
+   channel type). A CHECK refuses `auto` for intake as a workspace default: intake's gate is a channel's, so a chat channel added later never starts at
    `auto`. Intake rows exist only on a scope its type declares (`Definition.IntakeScopes`, which the
    registry refuses unless the scope collects with a `Gather`); the database does not know the types,
    so `SetChannelLevel` checks and answers 422 `intake_not_supported`.

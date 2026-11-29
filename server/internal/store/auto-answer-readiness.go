@@ -163,20 +163,81 @@ func gateOf(missing []string) string {
 // AutoAnswerReadiness is the workspace's readiness: its gate and its articles' (labels count across
 // the workspace: an article has no channel), and whether automatic drafts are measured anywhere now.
 type AutoAnswerReadiness struct {
-	Measuring   bool `json:"measuring"`
-	ArticlesMax int  `json:"articles_max"`
+	Measuring   bool          `json:"measuring"`
+	ArticlesMax int           `json:"articles_max"`
+	SenderCheck SenderCheck   `json:"sender_check"`
+	AutoSend    AutoSendState `json:"auto_send"`
 	AutoAnswerGates
 }
 
+// SenderCheck says whether the server can prove who sent an email (On); Reason is not_configured when it
+// cannot: no mail passes the aligned check, so AI sends nothing and drafts cannot reach auto.
+type SenderCheck struct {
+	On     bool    `json:"on"`
+	Reason *string `json:"reason"`
+}
+
+// Why drafts cannot be raised to auto now, in the order an admin fixes them (owner decision 29/11/2026):
+// the server cannot check senders, the workspace has not passed its check, no article earned it.
+const (
+	AutoLockedSenderCheck       = "sender_check"
+	AutoLockedWorkspaceNotReady = "workspace_not_ready"
+	AutoLockedGateClosed        = "gate_closed"
+)
+
+// AutoSendState says whether AI sends by itself anywhere (drafts at auto on an email channel), why drafts
+// cannot be raised to auto now (LockedReason, nil when they can), how many replies it sent today in the
+// workspace's timezone, and how many wait for a person's check.
+type AutoSendState struct {
+	LevelAnywhere bool    `json:"level_anywhere"`
+	LockedReason  *string `json:"locked_reason"`
+	SentToday     int     `json:"sent_today"`
+	ToCheck       int     `json:"to_check"`
+}
+
+// AutoLockedReason is the first reason drafts cannot reach auto, "" when nothing locks them.
+func AutoLockedReason(sendersChecked bool, gates AutoAnswerGates) string {
+	switch {
+	case !sendersChecked:
+		return AutoLockedSenderCheck
+	case gates.Workspace.Gate != GateOpen:
+		return AutoLockedWorkspaceNotReady
+	case !gates.AnyOpen():
+		return AutoLockedGateClosed
+	}
+	return ""
+}
+
 // AutoAnswerReadinessOf reads the workspace's readiness at now.
-func (s *Store) AutoAnswerReadinessOf(ctx context.Context, workspaceID string, now time.Time) (AutoAnswerReadiness, error) {
+func (s *Store) AutoAnswerReadinessOf(ctx context.Context, workspaceID string, now time.Time, serverChecksSenders bool) (AutoAnswerReadiness, error) {
 	return scoped(ctx, s, workspaceID, func(tx pgx.Tx) (AutoAnswerReadiness, error) {
 		readiness := AutoAnswerReadiness{ArticlesMax: MaxAutoAnswerArticles}
 		if err := tx.QueryRow(ctx, autoanswer.MeasuringSQL, workspaceID).Scan(&readiness.Measuring); err != nil {
 			return readiness, fmt.Errorf("read where drafts write themselves: %w", err)
 		}
+		checked, err := SendersCheckedIn(ctx, tx, workspaceID, serverChecksSenders)
+		if err != nil {
+			return readiness, err
+		}
+		readiness.SenderCheck.On = checked
+		if !checked {
+			reason := "not_configured"
+			readiness.SenderCheck.Reason = &reason
+		}
+		if err := tx.QueryRow(ctx, autoanswer.OnSQL, workspaceID).Scan(&readiness.AutoSend.LevelAnywhere); err != nil {
+			return readiness, fmt.Errorf("read where AI sends by itself: %w", err)
+		}
+		if err := tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE d.decided_at>=(date_trunc('day',$2::timestamptz AT TIME ZONE w.timezone) AT TIME ZONE w.timezone)),
+				count(*) FILTER (WHERE d.auto_check_wanted AND NOT EXISTS (SELECT 1 FROM ai_auto_answer_checks k WHERE k.workspace_id=d.workspace_id AND k.draft_id=d.id))
+			FROM ai_drafts d JOIN workspaces w ON w.id=d.workspace_id WHERE d.workspace_id=$1 AND d.outcome='auto_sent'`, workspaceID, now).
+			Scan(&readiness.AutoSend.SentToday, &readiness.AutoSend.ToCheck); err != nil {
+			return readiness, fmt.Errorf("read the replies AI sent: %w", err)
+		}
 		gates, err := AutoAnswerGatesOf(ctx, tx, workspaceID, nil, now)
 		readiness.AutoAnswerGates = gates
+		if locked := AutoLockedReason(checked, gates); locked != "" {
+			readiness.AutoSend.LockedReason = &locked
+		}
 		return readiness, err
 	})
 }

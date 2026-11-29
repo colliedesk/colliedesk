@@ -243,16 +243,20 @@ func TestIntakeLevelOnlyOnDeclaredScopes(t *testing.T) {
 }
 
 // Drafts are never sent by AI and intake runs by itself only where a channel's scope says so.
-func TestDraftsNeverReachAutoAndIntakeNotAsAWorkspaceDefault(t *testing.T) {
+func TestDraftsReachAutoOnlyConfirmedOnEmailAndIntakeNotAsAWorkspaceDefault(t *testing.T) {
 	d := newLevelDesk(t)
-	if response := d.setLevel(t, d.adminA, d.formA, "draft", map[string]any{"scope": "", "level": "auto"}); response.Code != http.StatusUnprocessableEntity || !strings.Contains(response.Body, "ai_level_not_allowed") {
-		t.Fatalf("draft auto on a channel: %+v", response)
+	// A web form never sends by itself: drafts reach auto only on an email channel (#281).
+	if response := d.setLevel(t, d.adminA, d.formA, "draft", map[string]any{"scope": "", "level": "auto", "confirm_auto_send": true}); response.Code != http.StatusUnprocessableEntity || !strings.Contains(response.Body, "ai_level_not_allowed") {
+		t.Fatalf("draft auto on a web form: %+v", response)
 	}
-	for _, slot := range []string{"draft", "intake"} {
-		response := request(t, d.api, http.MethodPut, "/api/v1/ai/slots/"+slot, map[string]any{"source": "provider", "provider_id": d.providerA, "enabled": true, "default_level": "auto"}, d.adminA, nil)
-		if response.Code != http.StatusUnprocessableEntity || !strings.Contains(response.Body.String(), "ai_level_not_allowed") {
-			t.Fatalf("%s default auto: %d %s", slot, response.Code, response.Body.String())
-		}
+	// Drafts at auto email customers: without the yes in the same call nothing changes.
+	response := request(t, d.api, http.MethodPut, "/api/v1/ai/slots/draft", map[string]any{"source": "provider", "provider_id": d.providerA, "enabled": true, "default_level": "auto"}, d.adminA, nil)
+	if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "confirm_needed") {
+		t.Fatalf("draft default auto without confirm_auto_send: %d %s", response.Code, response.Body.String())
+	}
+	response = request(t, d.api, http.MethodPut, "/api/v1/ai/slots/intake", map[string]any{"source": "provider", "provider_id": d.providerA, "enabled": true, "default_level": "auto"}, d.adminA, nil)
+	if response.Code != http.StatusUnprocessableEntity || !strings.Contains(response.Body.String(), "ai_level_not_allowed") {
+		t.Fatalf("intake default auto: %d %s", response.Code, response.Body.String())
 	}
 	if got := queryString(t, d.pool, `SELECT count(*)::text FROM ai_slots WHERE default_level='auto'`); got != "0" {
 		t.Fatalf("auto slots: %s", got)

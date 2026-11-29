@@ -19,7 +19,7 @@ export const flowMessages = {
   lead: {
     email: 'Customers keep writing to your address. Each email becomes a conversation here.',
     import: 'Bring your tickets, contacts and saved replies over. Your Freshdesk account is not changed.',
-    ai_drafts: 'A draft waits in each new conversation. You read it, change it if needed, and send it. AI never sends on its own.',
+    ai_drafts: 'A draft waits in each new conversation. You read it, change it if needed, and send it. AI sends on its own only if an admin turns that on.',
     reply_targets: 'Today puts the conversation closest to its deadline first, so your team answers in the right order. Time counts only in business hours.',
     agent: 'Your AI app reads the inbox, drafts replies and tags conversations as you. It signs in with your Colliedesk account: no key to copy.',
     invite: 'Send a teammate a one-time sign-in link. They join with the role you choose.',
