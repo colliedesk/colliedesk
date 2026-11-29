@@ -46,11 +46,15 @@ for (const viewport of [{ width: 1024, height: 768 }, { width: 768, height: 1024
       // The status and consent lines come with the sign-in chunk; measure once both have their links.
       await expect(page.locator('.signin-status a').first()).toBeVisible();
       await expect(page.locator('.signin-consent a').first()).toBeVisible();
-      const sizes = await page.locator('.signin-status a, .signin-consent a').evaluateAll((links) => links.map((link) => {
-        const box = link.getBoundingClientRect();
-        return { name: link.textContent, width: Math.round(box.width), height: Math.round(box.height) };
-      }));
-      expect(sizes.length).toBeGreaterThanOrEqual(4);
+      // Read again until both lines are there: the form beside them can render once more as its script settles.
+      let sizes: { name: string | null; width: number; height: number }[] = [];
+      await expect.poll(async () => {
+        sizes = await page.locator('.signin-status a, .signin-consent a').evaluateAll((links) => links.map((link) => {
+          const box = link.getBoundingClientRect();
+          return { name: link.textContent, width: Math.round(box.width), height: Math.round(box.height) };
+        }));
+        return sizes.length;
+      }).toBeGreaterThanOrEqual(4);
       for (const size of sizes) {
         expect(size.width, `${size.name} width`).toBeGreaterThanOrEqual(44);
         expect(size.height, `${size.name} height`).toBeGreaterThanOrEqual(44);
