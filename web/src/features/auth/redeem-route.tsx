@@ -74,7 +74,8 @@ export function RedeemRoute({ token, buy, trial = false, signedOut = false, next
   const redeem = useMutation({ mutationFn: () => api.redeem(token, navigator.userAgent, next), onSuccess: (result) => goAfterSignIn(result) });
   // An invite link shows its workspace, inviter and roles before it is used; any other token (pairing,
   // unknown) answers 401 and keeps the link page. The preview never uses the link up.
-  const preview = useQuery({ queryKey: ['invite-preview', token], queryFn: () => api.previewInvite(token), enabled: token !== '', retry: false, staleTime: Infinity });
+  // The route's loader asked already (app.tsx): a refused preview (a pairing link) is not asked again on mount.
+  const preview = useQuery({ queryKey: ['invite-preview', token], queryFn: () => api.previewInvite(token), enabled: token !== '', retry: false, retryOnMount: false, staleTime: Infinity });
   const exchange = useCallback(async (sessionToken: string) => {
     // A token means the sign-in for another email is done: a later remount (a workspace chosen) keeps it.
     setAnotherEmail(false);
