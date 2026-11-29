@@ -1,4 +1,4 @@
-import { Fragment, useRef, useState } from 'react';
+import { Fragment, useRef } from 'react';
 import type { KeyboardEvent } from 'react';
 import type { Conversation, ConversationViewer } from '../../api/schemas';
 import { dayGroup, formatDate, formatListTime, formatShortDate, zoneSuffix } from '../../lib/format-date';
@@ -46,10 +46,9 @@ interface ConversationListProps {
   viewers?: ReadonlyMap<string, ConversationViewer[]>;
   // grouped splits the rows under Today and Earlier; only the latest-activity order keeps the groups contiguous.
   grouped?: boolean;
-  // Sends the agent a test message on the default email channel; only where the workspace has one.
-  onTestMessage?: () => Promise<unknown>;
-  // The first setup step the person may do, as the one primary button of a brand-new workspace.
-  nextStep?: { label: string; href: string };
+  // brandNew: the workspace has no conversation yet (InboxPage decides it); the list says so in one line, and the
+  // centre pane offers the next step.
+  brandNew?: boolean;
 }
 
 // Where the inbox sends an admin to finish something in Settings.
@@ -64,23 +63,10 @@ function dotOf(item: Conversation, late: boolean): { tone: string; words: string
 }
 
 export function ConversationList({ items, channelLabel, selectedId, timezone, onSelect, page, hasNextPage, onPage, filtered = false, nothingOpen = false, emptyText, loading = false, refreshing = false,
-  failed = false, onRetry, onClearFilters, checkedIds, onToggle, draftIds, viewers, grouped = true, onTestMessage, nextStep }: ConversationListProps) {
-  const [testing, setTesting] = useState(false);
-  const [testFailed, setTestFailed] = useState<string>();
-  const testInFlight = useRef(false);
-  const sendTest = () => {
-    if (testInFlight.current) return;
-    testInFlight.current = true;
-    setTesting(true);
-    setTestFailed(undefined);
-    onTestMessage?.().catch((error: unknown) => setTestFailed(error instanceof Error && !error.message.startsWith('API ') ? error.message : messages.testMessageFailed))
-      .finally(() => { testInFlight.current = false; setTesting(false); });
-  };
-  // An empty list is only "new workspace" when it loaded; a failed request must never look empty.
+  failed = false, onRetry, onClearFilters, checkedIds, onToggle, draftIds, viewers, grouped = true, brandNew = false }: ConversationListProps) {
   // Minutes, so how late a row is grows while the list stays open; the day groups follow at midnight too.
   const now = useMinuteNow();
   const settled = !loading && !failed;
-  const brandNew = items.length === 0 && !filtered && !nothingOpen && settled && page === 1;
   const selecting = items.some((item) => checkedIds?.has(item.id));
   const scroll = useRef<HTMLDivElement>(null);
   const onArrows = useListKeys(scroll, items.map((item) => item.id), selectedId, onSelect);
@@ -99,13 +85,7 @@ export function ConversationList({ items, channelLabel, selectedId, timezone, on
   return (
     <div className="conversation-scroll" aria-busy={refreshing} ref={scroll} onKeyDown={onListKey} data-selecting={selecting || undefined}>
       {loading && items.length === 0 && <LoadingStatus onRetry={onRetry} shape={<ListSkeleton grouped={grouped} />} />}
-      {brandNew && <section className="get-started" aria-label={messages.getStarted}>
-        <h2>{messages.noConversationsYet}</h2>
-        <p className="muted-copy">{messages.getStartedExplanation}</p>
-        {nextStep && <p><a className="button primary-action" href={nextStep.href}>{nextStep.label}</a></p>}
-        {onTestMessage && <p><button type="button" className="button" disabled={testing} onClick={sendTest}>{messages.sendTestMessage}</button>{' '}
-          <span className="muted-copy">{messages.sendTestMessageHint}</span>{testFailed && <span role="alert" className="error-copy"> {testFailed}</span>}</p>}
-      </section>}
+      {brandNew && items.length === 0 && settled && <div className="empty-copy"><p>{messages.noConversationsYet}</p></div>}
       {failed === 'results_refreshed' && <div className="empty-copy"><p className="heading-with-tip"><span role="alert" className="error-copy">{messages.resultsRefreshed}</span>
         <Part part={helpTipPart} render={(tip) => <tip.HelpTip label={messages.resultsRefreshedAbout} text={messages.resultsRefreshedWhy} />} /></p>
         <div className="button-row"><a href="/results" className="button">{messages.openResults}</a>

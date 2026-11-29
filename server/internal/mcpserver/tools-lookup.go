@@ -40,8 +40,16 @@ type whoamiOut struct {
 	Permissions        []string     `json:"permissions"`
 	PermissionsMeaning string       `json:"permissions_meaning"`
 	WorkspaceLocked    bool         `json:"workspace_locked"`
+	Plan               *whoamiPlan  `json:"plan"`
 	KBEditor           *string      `json:"kb_editor"`
 	ToolsYouCanUse     []string     `json:"tools_you_can_use"`
+}
+
+// whoamiPlan is the trial state the web app shows a person (the trial bar, the import's 30 days).
+type whoamiPlan struct {
+	Plan          string `json:"plan"`
+	TrialEndsAt   string `json:"trial_ends_at"`
+	TrialExtended bool   `json:"trial_extended"`
 }
 
 func whoami(c *call, _ map[string]any) (any, error) {
@@ -52,6 +60,9 @@ func whoami(c *call, _ map[string]any) (any, error) {
 	out := whoamiOut{WorkspaceLocked: me.Plan != nil && me.Plan.Locked, Permissions: me.Permissions, KBEditor: me.KBEditor}
 	if out.Permissions == nil {
 		out.Permissions = []string{}
+	}
+	if plan := me.Plan; plan != nil {
+		out.Plan = &whoamiPlan{Plan: plan.Plan, TrialEndsAt: plan.TrialEndsAt, TrialExtended: plan.TrialExtended}
 	}
 	out.Workspace.Name, out.Workspace.Slug, out.Workspace.Timezone = me.Workspace.Name, me.Workspace.Slug, me.Workspace.Timezone
 	name := agentName(me.Agent)

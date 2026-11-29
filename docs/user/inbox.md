@@ -70,13 +70,18 @@ waits above the box folded to one line with **Show draft** and **Use draft** (wh
 While setup is unfinished, [Quick start](setup-guide.md) waits beside the workspace name at the top of the
 sidebar; nothing floats over the list. Its amber dot says a step of **Set up** is left (**Receive customer email**,
 **Import from Freshdesk**, **Answer your first email**), and a press opens the steps. A new workspace has no
-conversations yet; the list then explains that, with one button for the first step you may take: **Connect
-your support email**, then **Import from Freshdesk** (the same steps Quick start lists; a person whose roles
-cannot take them sees the text only). A workspace
+conversations yet: the list says **No conversations yet** in one line, and the centre pane, **Next step**, offers
+the first step you may take as its one main button, the one Quick start highlights. For a team that came from a
+helpdesk that is **Import from Freshdesk**, with the 30 days a first import adds to a trial and
+[Move at your own pace](import-freshdesk.md#move-at-your-own-pace); for others it is **Connect your support
+email**, with **Coming from Freshdesk? Import your history** under it. A step already begun says how it stands
+(**Waiting for the first email**, **Importing**) and its button opens it. A person whose roles cannot connect email
+or import is told whom to ask, by name on Colliedesk Cloud. A workspace
 with an email channel also offers **Send yourself a test message**: it opens a conversation from your
 own address that you can answer, and the reply comes to your mailbox (see
-[Send yourself a test message](email-channel.md#send-yourself-a-test-message)). If the list
-cannot be loaded, it says so with **Try again** instead.
+[Send yourself a test message](email-channel.md#send-yourself-a-test-message)). The pane shows only on the first
+page of the unfiltered list once it has loaded: if the list cannot be loaded, it says so with **Try again**
+instead.
 
 **Before your mailbox forwards here.** Until customer mail has arrived through a support mailbox, one
 line under the **Inbox** title names it. It covers every switched-on email channel with an address of

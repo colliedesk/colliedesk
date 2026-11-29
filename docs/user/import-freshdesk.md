@@ -340,6 +340,23 @@ If the server restarted without `MAILBOX_TOKEN_KEYS` (see
 says **Enter the API key again**; enter it and select **Continue import**. The import goes on where it
 stopped.
 
+## Move at your own pace
+
+You do not have to switch in one day. Under the import, on **Settings > Data** and on the setup flow's import step
+(and in the empty inbox), **Move at your own pace** lists the way most teams move:
+
+1. Keep answering in Freshdesk while you try Colliedesk. The import changes nothing in Freshdesk.
+2. Import again to bring over new replies. A new import of the same account never copies a ticket twice: replies
+   written in Freshdesk since the last run come over. Run it once more just before you switch.
+3. Forward your support email here to switch ([Email channel](email-channel.md)).
+
+Above the import, a line says what your plan gives the move, on Colliedesk Cloud and for an admin who sees
+**Plan and billing**: during a trial no import has extended yet, **Your first import extends your trial to 30
+days.**; while Founding has places, **On Founding, we do the move for you.** with **See Founding**. On a paid
+Founding plan, **Request the move** opens the same form as **Plan and billing**, with the address of your last
+import filled in; once sent, the line says **Move requested** and the day, in your timezone. Team 25's line is
+**Plan it**. A self-hosted server shows no such line.
+
 ## Run the import
 
 1. Put the key in an environment variable:

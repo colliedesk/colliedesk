@@ -450,3 +450,28 @@ test('the request count stays its own line while the import is paused for Freshd
   expect(screen.getByText('75 requests to Freshdesk so far.')).toBeVisible();
   expect(screen.getByText('You can close this page; the import keeps running.')).toBeVisible();
 });
+
+// Settings → Data and the setup flow's import step (#267): what the plan gives the import, the import, then the path
+// off Freshdesk at the team's own pace, in the same order whatever state the job is in.
+test.each([
+  ['no import yet', undefined],
+  ['a preview read', job()],
+  ['an import running', job({ state: 'running', phase: 'full' })],
+  ['an import finished', job({ state: 'finished', phase: 'full', has_report: true })],
+  ['an import that failed', job({ state: 'failed', phase: 'full', error_code: 'unavailable', error_message: 'Freshdesk did not answer' })],
+] as const)('with %s, the plan lines lead, the import follows, and the path off Freshdesk comes after', (_state, current) => {
+  page({ job: current, planLines: <p className="plan-line">Plan line</p> });
+  const move = screen.getByRole('region', { name: 'Move at your own pace' });
+  expect(within(move).getAllByRole('listitem')).toHaveLength(3);
+  const card = document.querySelector('.settings-card[aria-labelledby="import-current-heading"]')!;
+  const plan = screen.getByText('Plan line');
+  expect(plan.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(card.compareDocumentPosition(move) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  cleanup();
+});
+
+test('someone who cannot import sees neither the plan lines nor the path off Freshdesk', () => {
+  page({ isAdmin: false, planLines: <p>Plan line</p> });
+  expect(screen.queryByText('Plan line')).not.toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: 'Move at your own pace' })).not.toBeInTheDocument();
+});

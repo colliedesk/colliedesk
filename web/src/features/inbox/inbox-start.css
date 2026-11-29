@@ -1,0 +1,41 @@
+/* The start pane of a brand-new workspace (inbox-start.tsx): an empty state inside the centre pane, a readable
+   measure centred across it and kept at its top, so the content never moves between steps. */
+.inbox-start { align-self: start; justify-self: center; width: min(100%, 34rem); min-width: 0; display: grid; gap: var(--space-6);
+  padding: var(--space-10) var(--space-6); }
+.conversation-center:has(> .inbox-start) { overflow-y: auto; }
+.inbox-start-next { display: grid; gap: var(--space-2); min-width: 0; }
+.inbox-start-label { color: var(--text-3); font-size: var(--fs-label); font-weight: 500; }
+/* Sans, never serif: an empty-state heading. Long words wrap, never an ellipsis. */
+.inbox-start h2 { color: var(--text-1); font: 600 18px/26px var(--font-sans); letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.inbox-start-lead { color: var(--text-2); font-size: var(--fs-ui); }
+.inbox-start-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin-top: var(--space-2); }
+.inbox-start a.button { min-height: var(--control); display: inline-flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-3);
+  border: 1px solid var(--line-control); border-radius: var(--radius); background: var(--surface-1); box-shadow: var(--shadow-1);
+  color: var(--text-1); font-weight: 500; text-decoration: none; }
+.inbox-start a.button.primary-action { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.inbox-start a.button.primary-action:hover { border-color: var(--accent-hover); background: var(--accent-hover); }
+.inbox-start-time { color: var(--text-3); font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
+.inbox-start-other { display: grid; gap: var(--space-1); font-size: var(--fs-ui); }
+/* The gradual path under the import link: one helper line and an inline Learn more. */
+.inbox-start-hint { color: var(--text-3); font-size: var(--fs-small); line-height: 18px; }
+.inbox-start-hint a { color: var(--text-2); }
+/* The test-message foot: a hairline, a secondary button, its hint. The error keeps the danger colour. */
+.inbox-start-foot { display: grid; gap: var(--space-1); padding-top: var(--space-5); border-top: 1px solid var(--line); }
+.inbox-start-foot p:not(.error-copy) { color: var(--text-3); font-size: var(--fs-small); }
+.inbox-start-foot .button-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.inbox-start .error-copy { font-size: var(--fs-small); }
+/* Ask {names}: long names wrap whole, never an ellipsis (a name cut in half is another person). */
+.inbox-start-ask > span { min-width: 0; overflow-wrap: anywhere; }
+
+@media (pointer: coarse), (max-width: 44rem) {
+  .inbox-start a.button { min-height: var(--touch); }
+  /* A link on its own line is a 44px target; the inline Learn more keeps its line (padding and an equal negative margin). */
+  .inbox-start-other > a, .inbox-start-other > p:not(.inbox-start-hint) > a { display: inline-flex; align-items: center; min-height: var(--touch); }
+  .inbox-start-hint a { padding-block: 15px; margin-block: -15px; }
+}
+/* A phone: list and thread take turns, so a new workspace stacks the pane under the list. */
+@media (max-width: 44rem) {
+  .inbox-shell[data-view="list"][data-start] > .conversation-center { display: grid; border-top: 1px solid var(--line); }
+  .inbox-start { width: 100%; padding: var(--space-6) var(--space-4) var(--space-10); }
+  .inbox-start-actions .primary-action { flex: 1 1 100%; justify-content: center; }
+}

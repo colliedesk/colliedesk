@@ -66,7 +66,8 @@ not disconnect it in Colliedesk; **Disconnect** in Settings does.
 The agent does what the token's [permissions](roles-and-permissions.md) allow, at once; nothing waits
 for a person to approve it, and it never does more than the person who made the token can do right
 now. The **Needs** column below names the permissions each tool needs. `colliedesk_whoami` answers
-your name and roles, how the token was made and its permissions.
+your name and roles, how the token was made and its permissions. On Colliedesk Cloud it also gives
+your plan, when the trial ends, and whether an import already extended the trial to 30 days.
 
 A new workspace has no conversations until your customers' mail reaches it. When you connect an AI
 app first, ask it how to start: the server tells the model to read the [setup steps](setup-guide.md)

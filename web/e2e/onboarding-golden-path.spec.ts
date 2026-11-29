@@ -1,5 +1,4 @@
 import { expect, test } from '@playwright/test';
-import { openQuickStart } from './support/browser';
 import { servers, uniqueSuffix } from './support/cli';
 import { FakeFreshdesk, fixture, requesterEmail, ticketSubject } from './support/fake-freshdesk';
 import { IdentityProvider } from './support/identity-provider';
@@ -26,8 +25,19 @@ test('golden path: a new team signs up on the cloud, imports Freshdesk in the ap
     expect((await signUp(page, provider, adminEmail, `Golden Desk ${suffix}`)).status()).toBe(201);
     await page.goto(baseURL);
     await expect(page.getByRole('region', { name: 'Plan notices' })).toContainText(/Trial ends [A-Z][a-z]{2} \d{1,2}/);
-    await (await openQuickStart(page)).getByRole('link', { name: /Import from Freshdesk/ }).click();
+    // The centre pane of the empty inbox leads to the import, the goal of the sign-up (#267): one primary button, the
+    // 30 days a first import adds to the trial, and the path off Freshdesk at the team's own pace.
+    const start = page.getByRole('region', { name: 'Get started' });
+    await expect(start.getByRole('heading', { level: 2, name: 'Bring your Freshdesk history over' })).toBeVisible();
+    await expect(start.locator('.primary-action')).toHaveCount(1);
+    await expect(start.getByText('Your first import extends your trial to 30 days.')).toBeVisible();
+    await expect(start.getByRole('region', { name: 'Move at your own pace' }).getByRole('listitem')).toHaveText([
+      'Keep answering in Freshdesk while you try Colliedesk', 'Import again to bring over new replies', 'Forward your support email here to switch']);
+    await start.getByRole('link', { name: 'Import from Freshdesk' }).click();
     await expect(page).toHaveURL(`${baseURL}/setup/import`);
+    // The import step says the same: the 30 days above the import, the path off Freshdesk under it.
+    await expect(page.getByText('Your first import extends your trial to 30 days.')).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Move at your own pace' })).toBeVisible();
 
     // Import in the app, in the background, until the reconcile report is ready and OK.
     await page.getByLabel('Freshdesk address').fill('acme.freshdesk.com');
@@ -36,6 +46,9 @@ test('golden path: a new team signs up on the cloud, imports Freshdesk in the ap
     await expect(page.getByRole('heading', { name: 'Found in acme.freshdesk.com' })).toBeVisible({ timeout: 60_000 });
     await page.getByRole('button', { name: 'Start import' }).click();
     await expect(page.getByRole('heading', { name: 'Import complete' })).toBeVisible({ timeout: 180_000 });
+    // The first import extended the trial: the page stops promising it, without a reload.
+    await expect(page.getByText('Your first import extends your trial to 30 days.')).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Move at your own pace' })).toBeVisible();
     await expect(page.getByRole('row', { name: /^Tickets/ }).getByRole('cell')).toHaveText([String(fixture.tickets), String(fixture.tickets), '—']);
     const imports = await (await page.request.get(`${baseURL}/api/v1/imports`)).json() as { items: Array<{ kind: string; status: string | null }> };
     expect(imports.items.filter((job) => job.kind === 'import').map((job) => job.status)).toEqual(['OK']);

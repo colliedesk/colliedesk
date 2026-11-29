@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { Conversation, ConversationViewer, EmailChannelSettings, Message, SavedReply, SavedView, SettableStatus, SpamResult, TeamMember, Tag, TimeEntry } from '../../api/schemas';
+import type { Conversation, ConversationViewer, EmailChannelSettings, Message, SavedReply, SavedView, SettableStatus, SetupProgress, SetupStepKey, SpamResult, TeamMember, Tag, TimeEntry } from '../../api/schemas';
+import type { Permissions } from '../../lib/can';
 import { answerGoesToMailbox, MailSwitchLine } from './mail-switch';
 import type { BulkConversationChanges, UpdateConversationRequest } from '../../api/client';
 import { BulkActionBar } from './bulk-action-bar';
@@ -25,7 +26,8 @@ import { useResolveToast } from './resolve-toast';
 import { askableTeammates } from './mention-match';
 import { messageMovesPart } from './message-moves-part';
 import { articleRequestPart } from './article-request-part';
-import { Part } from '../../ui/lazy-part';
+import { Part, PartUnavailable } from '../../ui/lazy-part';
+import { inboxStartPart } from './inbox-start-part';
 import { messages } from '../../messages';
 import { XIcon } from '../../ui/icons';
 
@@ -151,8 +153,9 @@ interface InboxPageProps {
   // Raised each time Search in the sidebar asks for the search box; the box then takes the focus.
   searchSignal?: number;
   onTestMessage?: () => Promise<unknown>;
-  // The setup step a brand-new workspace's empty list offers as its button.
-  nextStep?: { label: string; href: string };
+  // What the centre pane of a brand-new workspace needs to offer the next step (inbox-start.tsx). Until the setup
+  // progress and the session are read the pane stays as it is, so nothing that could change shows first.
+  start?: { setup?: SetupProgress; me?: Permissions; step?: SetupStepKey; admins?: readonly string[] };
   // The default email channel's settings: until customer mail arrives through its mailbox, a line under the
   // title says new mail still reaches the old help desk.
   defaultMailbox?: EmailChannelSettings;
@@ -177,7 +180,7 @@ function bulkSaid(count: number, changes: BulkConversationChanges, rows: Convers
   return told === undefined ? `${messages.bulkUpdated(count)}.${messages.bulkMayHaveTold}` : messages.customersTold(count, changes.status, told);
 }
 
-export function InboxPage({ hosted = false, workspaceId, conversations = [], selected, threadOpen = false, onBack, timeline = [], timeEntries = [], agents = [], tags = [], timezone = 'UTC', attachmentLimits, savedReplies, customerName, agentName, onManageSavedReplies, savedRepliesState, onSelect, query = {}, onQuery, viewsMenu, channels, savedViews, onMessage, onUpdate, onSetStatus, onSpam, noticesFailed = false, onAddTag, onRemoveTag, onCreateTag, statusCounts, dueSort, page = 1, hasNextPage = false, pageSize = 50, onPage, onRetryDelivery, outboundNotice, sendsFrom, channelLabel, rowChannelLabel = channelLabel, helpCenterLabel, outboundLink = '/settings/channels/type/email?tab=replies', noReplies, deliveryNotice, filtered, nothingOpen, loading, refreshing, timelineLoading, conversationFailed, onRetryConversation, onRetryTimeline, failed, onRetry, canManage, canManageChannels = false, currentAgentId, onBulkUpdate, replyDrafts = [], earlierDrafts = [], earlierDraftsNext, onLoadOlderDrafts, draftConversationIds, viewers, openViewers, onReplyDraft, onReplyEdited, onSendDraft, onDiscardDraft, onRestoreDraft, contactMatches, searchSignal = 0, onTestMessage, nextStep, defaultMailbox, replyMailbox, aiDrafts, aiTriage = false, onTriageApplied, onFindSent, autofix = false, otherList }: InboxPageProps) {
+export function InboxPage({ hosted = false, workspaceId, conversations = [], selected, threadOpen = false, onBack, timeline = [], timeEntries = [], agents = [], tags = [], timezone = 'UTC', attachmentLimits, savedReplies, customerName, agentName, onManageSavedReplies, savedRepliesState, onSelect, query = {}, onQuery, viewsMenu, channels, savedViews, onMessage, onUpdate, onSetStatus, onSpam, noticesFailed = false, onAddTag, onRemoveTag, onCreateTag, statusCounts, dueSort, page = 1, hasNextPage = false, pageSize = 50, onPage, onRetryDelivery, outboundNotice, sendsFrom, channelLabel, rowChannelLabel = channelLabel, helpCenterLabel, outboundLink = '/settings/channels/type/email?tab=replies', noReplies, deliveryNotice, filtered, nothingOpen, loading, refreshing, timelineLoading, conversationFailed, onRetryConversation, onRetryTimeline, failed, onRetry, canManage, canManageChannels = false, currentAgentId, onBulkUpdate, replyDrafts = [], earlierDrafts = [], earlierDraftsNext, onLoadOlderDrafts, draftConversationIds, viewers, openViewers, onReplyDraft, onReplyEdited, onSendDraft, onDiscardDraft, onRestoreDraft, contactMatches, searchSignal = 0, onTestMessage, start, defaultMailbox, replyMailbox, aiDrafts, aiTriage = false, onTriageApplied, onFindSent, autofix = false, otherList }: InboxPageProps) {
   // Below the three-pane width the details panel opens as a drawer instead of a column.
   // Where this browser keeps the unsent text: known once the workspace and agent load, which may be after
   // the conversation on a reload. The composer is remounted when it arrives, so it reads the kept draft.
@@ -316,10 +319,18 @@ export function InboxPage({ hosted = false, workspaceId, conversations = [], sel
   const placeName = place.view || place.channel ? place.title || undefined : undefined;
   const emptyListText = page === 1 && (place.view || !narrowedInPlace(query)) && (place.view || place.channel || (query.status ?? defaultStatus) !== defaultStatus)
     ? messages.noConversationsIn(query.status ?? defaultStatus, placeName) : undefined;
+  // A workspace with no conversation yet, its list loaded: the list says so and the centre pane offers the next step.
+  // A failed or loading list, a filter, a caught-up Open view or a later page is never taken for one.
+  const brandNew = !otherList && conversations.length === 0 && !filtered && !nothingOpen && !loading && !failed && page === 1;
+  // The pane's chunk loads as soon as the list is empty with nothing open; until it is there (and the setup is read) the pane keeps
+  // "Nothing to open here.", so the next step replaces it in one move.
+  const startChunk = inboxStartPart.use(brandNew && !selected && !threadOpen);
+  const startWith = start?.setup && start.me ? { ...start, setup: start.setup, me: start.me } : undefined;
+  const starting = brandNew && startWith !== undefined && !selected && !threadOpen && !conversationFailed && startChunk.status !== 'loading';
   const emptyText = selected || threadOpen || conversationFailed ? undefined
     : otherList ? messages.selectConversation : loading || failed ? undefined : messages.nothingToOpen;
   return (
-    <main className="inbox-shell" data-view={threadOpen ? 'thread' : 'list'} data-details-open={detailsOpen}>
+    <main className="inbox-shell" data-view={threadOpen ? 'thread' : 'list'} data-details-open={detailsOpen} data-start={starting || undefined}>
       {otherList ? <section className="list-pane panel" ref={listPane} tabIndex={-1} aria-label={otherList.label}>
         <h1 className="sr-only">{otherList.label}</h1>{otherList.content}</section>
       : <section className="list-pane panel" ref={listPane} tabIndex={-1} aria-label={messages.conversationList}
@@ -348,13 +359,14 @@ export function InboxPage({ hosted = false, workspaceId, conversations = [], sel
           page={page} hasNextPage={hasNextPage} onPage={onPage} filtered={filtered} nothingOpen={nothingOpen} loading={loading} refreshing={refreshing}
           failed={failed} onRetry={onRetry} onClearFilters={narrowedInPlace(query) ? clearFilters : undefined} emptyText={emptyListText}
           checkedIds={checked} onToggle={toggle} draftIds={draftConversationIds} viewers={viewers}
-          grouped={query.sort === 'updated_desc'} onTestMessage={onTestMessage} nextStep={nextStep} />
+          grouped={query.sort === 'updated_desc'} brandNew={brandNew} />
         {spamToast && <div role="status" aria-label={messages.spam} className="spam-toast"><span>{spamToast.text}</span>
           {spamToast.undo && <button type="button" className="link-action" disabled={bulkBusy} onClick={() => void applySpam(spamToast.undo ?? [], false)}>{messages.undo}</button>}
           <button type="button" className="icon-button" aria-label={messages.dismiss} onClick={() => setSpamToast(undefined)}><XIcon /></button></div>}
       </section>}
       <div className="conversation-center panel">
-        <TimelinePanel currentAgentId={currentAgentId} noticesFailed={noticesFailed} canManageChannels={canManageChannels} conversation={selected} channelLabel={selected && channelLabel?.(selected)} helpCenterLabel={helpCenterLabel} items={timeline} onBack={threadOpen ? onBack : undefined}
+        {starting && startWith ? (startChunk.status === 'ready' ? <startChunk.module.InboxStart {...startWith} onTestMessage={onTestMessage} /> : <PartUnavailable />)
+        : <TimelinePanel currentAgentId={currentAgentId} noticesFailed={noticesFailed} canManageChannels={canManageChannels} conversation={selected} channelLabel={selected && channelLabel?.(selected)} helpCenterLabel={helpCenterLabel} items={timeline} onBack={threadOpen ? onBack : undefined}
           afterFirstCustomerMessage={aiTriage && selected ? <AITriageSlot placement="timeline" conversationId={selected.id} tags={tags} agents={agents} onApplied={() => onTriageApplied?.()}
             currentAgentId={currentAgentId} timezone={timezone} canManage={canManage} /> : undefined} timeEntries={timeEntries} loading={timelineLoading} loadFailed={conversationFailed} onRetryLoad={onRetryConversation} onRetryTimeline={onRetryTimeline} emptyText={emptyText} timezone={timezone} onRetryDelivery={onRetryDelivery} agentNames={agentNames}
           before={selected && <Part part={messageMovesPart} render={(part) => <part.MessageMovesLog key={selected.id} conversation={selected} timeline={timeline}
@@ -365,7 +377,7 @@ export function InboxPage({ hosted = false, workspaceId, conversations = [], sel
             : item.kind === 'outgoing' && !item.notice_kind && <Part part={articleRequestPart} render={(part) => <part.MakeArticleMenu conversation={selected} message={item} />} />)}
           headerActions={selected && <Part part={articleRequestPart} render={(part) => <part.RequestArticleButton key={selected.id} conversation={selected} timeline={timeline} />} />}
           viewers={openViewers} onSetStatus={setStatus}
-          onSpam={selected && onSpam ? (spam) => applySpam([selected.id], spam) : undefined} detailsOpen={detailsOpen} suggestionWaiting={aiTriage && triageWaiting} detailsToggleRef={detailsToggle} onToggleDetails={() => (detailsOpen ? closeDetails() : setDetailsOpen(true))} autofix={autofix} />
+          onSpam={selected && onSpam ? (spam) => applySpam([selected.id], spam) : undefined} detailsOpen={detailsOpen} suggestionWaiting={aiTriage && triageWaiting} detailsToggleRef={detailsToggle} onToggleDetails={() => (detailsOpen ? closeDetails() : setDetailsOpen(true))} autofix={autofix} />}
         {resolveToast}
         {selected && <>
           {outboundNotice && <p role="status" className="composer-notice"><span className="composer-notice-text" title={outboundNotice}>{outboundNotice}</span>

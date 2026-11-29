@@ -101,28 +101,24 @@ test('a settled list is not marked busy', () => {
   expect(document.querySelector('.conversation-scroll')).toHaveAttribute('aria-busy', 'false');
 });
 
-test('a brand-new workspace explains itself and no longer lists setup steps as buttons', () => {
-  render(<ConversationList items={[]} timezone="UTC" page={1} hasNextPage={false} />);
-  const start = screen.getByRole('region', { name: 'Get started' });
-  expect(within(start).getByRole('heading', { name: 'No conversations yet' })).toBeInTheDocument();
-  expect(within(start).queryByRole('link')).not.toBeInTheDocument();
+// The next step, its button and the test message moved to the centre pane (inbox-start.test.tsx, #267): the list of a
+// brand-new workspace says it has nothing in one line and offers nothing of its own.
+test('a brand-new workspace\'s list says it has no conversations yet, in one line, with nothing to click', () => {
+  render(<ConversationList items={[]} timezone="UTC" page={1} hasNextPage={false} brandNew />);
+  expect(screen.getByText('No conversations yet')).toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: 'Get started' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button')).not.toBeInTheDocument();
 });
 
-test('a brand-new workspace with a next step offers it as the one primary button', () => {
-  render(<ConversationList items={[]} timezone="UTC" page={1} hasNextPage={false} nextStep={{ label: 'Connect your support email', href: '/setup/email' }} />);
-  const start = screen.getByRole('region', { name: 'Get started' });
-  const next = within(start).getByRole('link', { name: 'Connect your support email' });
-  expect(next).toHaveAttribute('href', '/setup/email');
-  expect(next).toHaveClass('primary-action');
-  expect(within(start).getAllByRole('link')).toHaveLength(1);
-});
-
-test('a next step never shows on a list that has conversations or is filtered', () => {
-  const step = { label: 'Connect your support email', href: '/setup/email' };
-  const { rerender } = render(<ConversationList items={[row('2026-10-15T09:05:00Z')]} timezone="UTC" page={1} hasNextPage={false} nextStep={step} />);
-  expect(screen.queryByRole('link', { name: step.label })).not.toBeInTheDocument();
-  rerender(<ConversationList items={[]} timezone="UTC" page={1} hasNextPage={false} filtered nextStep={step} />);
-  expect(screen.queryByRole('link', { name: step.label })).not.toBeInTheDocument();
+test('"No conversations yet" never shows on a list that is loading, failed, or not brand new', () => {
+  const { rerender } = render(<ConversationList items={[]} timezone="UTC" page={1} hasNextPage={false} brandNew loading />);
+  expect(screen.queryByText('No conversations yet')).not.toBeInTheDocument();
+  rerender(<ConversationList items={[]} timezone="UTC" page={1} hasNextPage={false} brandNew failed />);
+  expect(screen.queryByText('No conversations yet')).not.toBeInTheDocument();
+  rerender(<ConversationList items={[]} timezone="UTC" page={1} hasNextPage={false} filtered />);
+  expect(screen.queryByText('No conversations yet')).not.toBeInTheDocument();
+  expect(screen.getByText(/no conversations/i)).toBeInTheDocument();
 });
 
 test('a row marks who else has the conversation open, and says in words who is writing a reply', () => {
@@ -308,33 +304,6 @@ test('j and k are text while typing, and nothing with a modifier key held', () =
   }
   fireEvent.keyDown(document.body, { key: 'j', isComposing: true });
   expect(onSelect).not.toHaveBeenCalled();
-});
-
-test('a brand-new workspace with an email channel offers a test message it can send without leaving the app', async () => {
-  vi.useRealTimers();
-  let finish: () => void = () => undefined;
-  const send = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
-  render(<ConversationList items={[]} timezone="UTC" page={1} hasNextPage={false} onTestMessage={send} />);
-  const button = within(screen.getByRole('region', { name: 'Get started' })).getByRole('button', { name: 'Send yourself a test message' });
-  fireEvent.click(button);
-  fireEvent.click(button);
-  expect(send).toHaveBeenCalledTimes(1);
-  expect(button).toBeDisabled();
-  await act(async () => finish());
-  expect(button).toBeEnabled();
-});
-
-test('a test message that fails says why under the button', async () => {
-  vi.useRealTimers();
-  const send = vi.fn().mockRejectedValue(new Error('A workspace can send itself 5 test messages an hour. Try again later.'));
-  render(<ConversationList items={[]} timezone="UTC" page={1} hasNextPage={false} onTestMessage={send} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Send yourself a test message' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('5 test messages an hour');
-});
-
-test('without an email channel the get-started guide offers no test message', () => {
-  render(<ConversationList items={[]} timezone="UTC" page={1} hasNextPage={false} />);
-  expect(screen.queryByRole('button', { name: 'Send yourself a test message' })).not.toBeInTheDocument();
 });
 
 test('a conversation numbered in a series of its own shows its code first; one of the default series shows none', () => {

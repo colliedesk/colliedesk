@@ -146,8 +146,10 @@ Quick start refreshes when the inbox changes; it does not poll on its own.
 
 ## Brand-new inbox
 
-An empty inbox says so and, once a mailbox exists, offers **Send yourself a test message**: it puts a first
-conversation in the inbox so you can answer it. Quick start's amber dot points at what to set up first.
+An empty inbox says so in the list and, in the centre pane, offers the step Quick start highlights as its one
+main button: each opens its own step of the setup flow (`/setup/import`, `/setup/email`), never the top of Settings.
+Once a mailbox exists it also offers **Send yourself a test message**: it puts a first conversation in the inbox
+so you can answer it. Quick start's amber dot points at what to set up first. See [Inbox](inbox.md).
 
 The web app reports two [usage events](telemetry.md) about the setup guide: `onboarding_step_started` and
 `onboarding_step_completed`, each with the step name only.

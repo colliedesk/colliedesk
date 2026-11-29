@@ -1,0 +1,35 @@
+/* The path off Freshdesk (MoveSteps) and the plan lines beside an import: the inbox's start pane, Settings → Data and
+   the setup flow's import step. Loaded with those, never with the first screen. */
+
+/* A plan line: neutral words with a quiet icon. Never a chip, never an orange fill, never amber (design.md). */
+.plan-line { display: flex; align-items: flex-start; gap: var(--space-2); min-width: 0; color: var(--text-2); font-size: var(--fs-small); line-height: 18px; }
+.plan-line > svg { flex: none; width: 14px; height: 14px; margin-top: 2px; color: var(--text-3); }
+.plan-line > span { min-width: 0; overflow-wrap: anywhere; }
+/* A line without its own icon continues the line above: its words under the words above. */
+.plan-line-more { padding-left: calc(14px + var(--space-2)); }
+/* Request the move and Plan it open a dialog, so they are buttons, but they read like the line's other links. */
+.plan-line .link-action { color: inherit; font-size: inherit; line-height: inherit; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
+.plan-line .link-action:hover:not(:disabled) { color: inherit; text-decoration-color: currentColor; }
+.import-plan { display: grid; gap: var(--space-2); }
+.import-plan:empty { display: none; }
+
+/* Move steps: a card on a ring. The numbers are marks; nothing is filled at rest. */
+.move-steps { display: grid; gap: var(--space-3); min-width: 0; padding: var(--space-4); border-radius: var(--radius-lg); background: var(--surface-1); box-shadow: var(--shadow-1); }
+.move-steps h3 { color: var(--text-1); font-size: var(--fs-ui); font-weight: 600; line-height: 20px; }
+/* The head: the title with its tip, and Learn more at the right end of the same row (it wraps under on a narrow card). */
+.move-steps-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-1) var(--space-3); font-size: var(--fs-small); }
+.move-steps ol { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; counter-reset: move; }
+.move-steps li { counter-increment: move; display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: start; gap: var(--space-3); color: var(--text-1); font-size: var(--fs-ui); line-height: 20px; }
+.move-steps li::before { content: counter(move); display: grid; place-items: center; width: 20px; height: 20px; border: 1px solid var(--line-control);
+  border-radius: var(--radius-full); color: var(--text-2); font-size: 11px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+.move-steps-foot:empty { display: none; }
+.move-steps-foot { display: grid; justify-items: start; gap: var(--space-2); padding-top: var(--space-1); font-size: var(--fs-small); }
+/* On the import screens the card keeps the Connect card's measure and sits a little lower. */
+.import-page .move-steps { max-width: 34rem; margin-top: var(--space-2); }
+
+@media (pointer: coarse), (max-width: 44rem) {
+  /* A plan line's link (See Founding, Request the move, Plan it) is a 44 × 44 target that keeps its 18px line. */
+  .plan-line a, .plan-line .link-action { display: inline-flex; align-items: center; justify-content: center; min-width: var(--touch);
+    min-height: var(--touch); margin-block: calc((18px - var(--touch)) / 2); padding-block: 0; vertical-align: middle; }
+  .move-steps-head > a { display: inline-flex; align-items: center; min-height: var(--touch); }
+}
