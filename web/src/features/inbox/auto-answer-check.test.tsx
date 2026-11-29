@@ -15,7 +15,8 @@ const base = { reply_number: null, conversation_id: conversation, author_agent_i
 type AutoAnswer = NonNullable<Message['auto_answer']>;
 const sent = (auto: Partial<AutoAnswer> = {}, articles = [{ id: '00000000-0000-4000-8000-000000000001', number: 4, title: long }]): Message => ({
   ...base, id: '33333333-3333-4333-8333-333333333333', body: 'Open tray two.', created_at: '2026-11-29T10:05:00Z', ai_draft_id: draftID, ai_draft_outcome: 'auto_sent',
-  auto_answer: { draft_id: draftID, check: 'needed', verdict: null, checked_by_name: null, checked_at: null, articles, ...auto } });
+  auto_answer: { draft_id: draftID, check: 'needed', verdict: null, checked_by_name: null, checked_at: null, articles, feedback: null, feedback_at: null,
+    feedback_changed_from: null, feedback_unassigned: false, resolution: null, resolved_at: null, ...auto } });
 
 afterEach(() => vi.unstubAllGlobals());
 

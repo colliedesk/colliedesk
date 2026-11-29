@@ -265,6 +265,7 @@ var toolDocs = map[string]string{
 	"colliedesk_ai_source_consent_remove":            "Stops AI intake sending a kind of extra data",
 	"colliedesk_ai_draft_auto_send_stop":             "Stops a reply AI is about to send by itself; the draft stays for a person",
 	"colliedesk_ai_auto_answer_check_set":            "Marks a reply AI sent by itself right or wrong, or clears the check; a wrong one starts its articles over",
+	"colliedesk_ai_auto_answer_feedback_list":        "Lists what customers answered under replies AI sent by itself, with the conversation and the articles cited",
 	"colliedesk_ai_auto_answer_readiness_get":        "Shows whether the workspace passed its check and which articles earned AI answering by itself",
 	"colliedesk_ai_usage_get":                        "Shows a month of AI usage per feature and provider, and what is left of the included AI",
 	"colliedesk_ai_chat_usage_get":                   "Shows a month of the help center's AI chat against its limits",

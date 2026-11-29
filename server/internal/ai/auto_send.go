@@ -30,6 +30,9 @@ func (s *Service) checkAutoSend(ctx context.Context, tx pgx.Tx, workspaceID stri
 	if !checked {
 		return ErrNoSenderCheck
 	}
+	if !s.config.FeedbackLinks {
+		return ErrNoFeedbackLink
+	}
 	gates, err := store.AutoAnswerGatesOf(ctx, tx, workspaceID, nil, now)
 	if err != nil {
 		return err

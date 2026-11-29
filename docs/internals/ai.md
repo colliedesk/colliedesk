@@ -432,6 +432,37 @@ Where an admin raised drafts to `auto` (#281), a candidate AI would send is held
    (`messages_sla_reply` skips it) and Results measure the team's first response from the customer's next
    message (`results.aiAnswered`).
 
+## Feedback and confirmed resolutions
+
+Every reply AI sent carries two links to one page, `/f/<token>` on the app's own address (#281).
+
+1. **The token** is the first 18 bytes of HMAC-SHA256(server secret `auto_answer_feedback`,
+   `workspace:draft`), 24 characters of base64url, so the plain-text email stays short. The outbox derives
+   it when it writes the email; the database keeps only its SHA-256 (`ai_auto_answer_feedback`). The page
+   finds the row by that hash (`PrivilegeAutoAnswerFeedback`, ids only), then checks the token against the
+   secret again: replacing the secret ends every old link. Unknown, expired (7 days) and rotated links show
+   one 404 page that names no workspace, in the reader's `Accept-Language`. The access log drops the token
+   (`loggedPath`).
+2. **GET records nothing** (mail clients open links to scan them); the buttons POST, then 303 to
+   `?done=1`. "This helped" confirms a resolution (`ai_auto_answer_resolutions`, kind `helped`) and is no
+   label: the customer cannot judge the team's policy. "It didn't" is final: the conversation goes open and
+   unassigned (cause `customer_feedback`), the resolution is taken back, the articles it cited start over
+   (`didnt`, owner decision 29/11/2026: one "didn't help" sends an article back to suggest) and the holds
+   citing them stop. On Results `LabelSQL` reads the reply as wrong.
+3. **Seven quiet days.** The AI worker's tick (`ResolveQuietAutoAnswers`, `PrivilegeAutoAnswerQuietClaim`)
+   resolves a conversation still pending 7 days after AI's reply with no message since and no "It didn't"
+   (cause `auto_answer_silent`, resolution `silent` unless it was `helped`). Reopen is the way back.
+4. **A way to a person, always.** The email's lines say AI wrote the reply, and either give the two links
+   or, when there is no link (no token), say to reply for a person. A server without a public address
+   cannot make the links, so drafts never reach `auto` there (`feedback_link`): `netguard.LinkableOrigin`
+   refuses an APP_ORIGIN left at its default `http://localhost:8080`, a `.localhost` name and a private or
+   reserved address. A server the operator runs on a network of its own (`ai.allow_private_base_urls`) may
+   link to a private address there, never to this machine (localhost, loopback, 0.0.0.0): no customer opens
+   it. Only an `-tags e2e` build links to its own 127.0.0.1 (`netguard/e2e_origin.go`), so the journeys
+   can open the links. The outbox writes no link to an address it refuses.
+5. **The meter.** A confirmed resolution is what billing reads later (#262): nothing is charged.
+   Results show `cost_per_resolution_micro_usd` from the usage of the drafts AI sent.
+
 ## Levels per channel
 
 Migration `20261029120000-ai-channel-levels`. A workspace still decides whether a feature may send

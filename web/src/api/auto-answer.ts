@@ -10,7 +10,7 @@ const autoAnswerReadinessSchema = z.object({
   sender_check: z.object({ on: z.boolean(), reason: z.enum(['not_configured']).nullable().catch(null) }),
   // locked_reason: why drafts cannot go to Auto now, the first an admin fixes (null when they can).
   auto_send: z.object({ level_anywhere: z.boolean(), sent_today: z.number().int(), to_check: z.number().int(),
-    locked_reason: z.enum(['sender_check', 'workspace_not_ready', 'gate_closed']).nullable().catch(null) }),
+    locked_reason: z.enum(['sender_check', 'feedback_link', 'workspace_not_ready', 'gate_closed']).nullable().catch(null) }),
   measuring: z.boolean(), articles_max: z.number().int(),
   workspace: autoAnswerWorkspaceGateSchema, articles: z.array(autoAnswerArticleGateSchema),
 }) satisfies z.ZodType<JsonResponse<'getAutoAnswerReadiness', 200>>;

@@ -101,6 +101,13 @@ test('a server that cannot check senders says so first, with how to fix it', asy
   expect(rows[1]).toHaveTextContent('Workspace: no imported history');
 });
 
+test('a server without a public address says the customer’s link needs the server’s public address', async () => {
+  serve(readiness({ auto_send: { ...extra.auto_send, locked_reason: 'feedback_link' } }));
+  show();
+  const rows = within(await screen.findByRole('list', { name: 'Would send by itself' })).getAllByRole('listitem');
+  expect(rows[0]).toHaveTextContent('“It didn’t help” link: needs this server’s public address Learn more');
+});
+
 test('a team-only article is listed with its count, but says AI never sends from it, even when its count is met', async () => {
   serve(readiness({ articles: [article(1, { title: 'Staff refunds', sent_as_written: 12, gate: 'open', missing: [], public: false })] }));
   show();

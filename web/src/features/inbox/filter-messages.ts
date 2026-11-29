@@ -47,7 +47,7 @@ export const filterMessages = {
     ai_sent_unchanged: 'AI drafts sent nearly unchanged', ai_sent_edited: 'AI drafts sent after edits', ai_discarded: 'AI drafts discarded',
     ai_shadow_precision: 'AI would have sent: labelled', ai_shadow_right: 'AI would have sent: sent unchanged', ai_shadow_wrong: 'AI would have sent: edited or not used',
     ai_auto_sent: 'Replies AI sent by itself', ai_auto_checked_right: 'AI replies checked right', ai_auto_checked_wrong: 'AI replies checked wrong',
-    ai_auto_to_check: 'AI replies to check',
+    ai_auto_to_check: 'AI replies to check', ai_auto_confirmed: 'Questions AI resolved by itself', ai_auto_didnt: 'AI replies the customer said did not help',
     ai_shadow_unlabelled: 'AI would have sent: no label', ai_shadow_would_send: 'AI would have sent by itself', ai_shadow_eligible: 'Automatic drafts for emails that needed a reply',
   } as Record<string, string>,
   backToResults: 'Back to Reports',

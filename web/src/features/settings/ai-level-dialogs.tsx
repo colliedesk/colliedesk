@@ -67,6 +67,7 @@ function sendRefusal(error: unknown) {
   if (code === 'gate_closed') return m.autoSend.gateClosed;
   if (code === 'workspace_not_ready') return m.autoSend.workspaceNotReady;
   if (code === 'sender_check_missing') return m.autoLockedSender;
+  if (code === 'feedback_link') return m.autoLockedFeedback;
   return error instanceof InvalidRequestError ? error.message : m.actionFailed;
 }
 

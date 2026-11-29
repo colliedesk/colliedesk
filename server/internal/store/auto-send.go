@@ -102,6 +102,11 @@ func (s *Store) SendAutoAnswer(ctx context.Context, workspaceID, draftID string,
 }
 
 func (s *Store) sendAutoAnswer(ctx context.Context, workspaceID, draftID string, now time.Time) (*domain.Message, string, error) {
+	// The customer's feedback link is derived from this secret; read first, in its own transaction.
+	secret, err := s.ServerSecret(ctx, feedbackSecretName)
+	if err != nil {
+		return nil, "", err
+	}
 	tx, err := s.db.BeginWorkspace(ctx, workspaceID)
 	if err != nil {
 		return nil, "", fmt.Errorf("begin auto-send: %w", err)
@@ -181,6 +186,9 @@ func (s *Store) sendAutoAnswer(ctx context.Context, workspaceID, draftID string,
 	if _, err := tx.Exec(ctx, `UPDATE ai_drafts SET outcome='auto_sent',sent_message_id=$3,decided_at=$4,auto_check_wanted=$5 WHERE workspace_id=$1 AND id=$2`,
 		workspaceID, draftID, sent.ID, now, autoanswer.CheckWanted(draftID, checked, fewest)); err != nil {
 		return nil, "", fmt.Errorf("record the reply AI sent: %w", err)
+	}
+	if err := insertAutoAnswerFeedback(ctx, tx, secret, workspaceID, draftID, now); err != nil {
+		return nil, "", err
 	}
 	// The answer went out: the conversation waits on the customer, whose next message opens it again.
 	if err := setStatusCause(ctx, tx, statusChange{Cause: CauseAutoAnswer, Quiet: true}); err != nil {

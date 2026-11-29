@@ -153,7 +153,7 @@ export const conversationSchema = z.object({
   // An older server sends none.
   sla: slaSchema.nullable().optional(),
   // Who set the status last when it was not a person on the team; an older server sends none.
-  last_status_change: z.object({ to: statusSchema, at: z.string().datetime(), by: z.enum(['agent', 'token', 'customer', 'command', 'auto_close', 'import', 'auto_answer']), name: z.string().optional() }).nullable().optional()
+  last_status_change: z.object({ to: statusSchema, at: z.string().datetime(), by: z.enum(['agent', 'token', 'customer', 'command', 'auto_close', 'import', 'auto_answer', 'auto_answer_silent', 'customer_feedback']), name: z.string().optional() }).nullable().optional()
     // One a newer server tells of in a way this app does not know is left out, not a failed conversation.
     .catch(null),
   // The statuses that, set now, would tell the customer in its chat (only on the conversation itself).
@@ -223,6 +223,9 @@ export const messageSchema = z.object({
     draft_id: z.string().uuid(), check: z.enum(['needed', 'not_needed']), verdict: z.enum(['right', 'wrong']).nullable(),
     checked_by_name: z.string().nullable(), checked_at: z.string().datetime().nullable(),
     articles: z.array(z.object({ id: z.string().uuid(), number: z.number().int(), title: z.string() })),
+    // The customer's one-tap answer and how the answer was confirmed (helped, or 7 quiet days).
+    feedback: z.enum(['helped', 'didnt']).nullable(), feedback_at: z.string().datetime().nullable(), feedback_changed_from: z.enum(['helped']).nullable(),
+    feedback_unassigned: z.boolean(), resolution: z.enum(['helped', 'silent']).nullable(), resolved_at: z.string().datetime().nullable(),
   }).nullable().optional(),
 }) satisfies z.ZodType<Generated<'Message'>>;
 export const mentionSchema = z.object({

@@ -178,9 +178,11 @@ type SenderCheck struct {
 }
 
 // Why drafts cannot be raised to auto now, in the order an admin fixes them (owner decision 29/11/2026):
-// the server cannot check senders, the workspace has not passed its check, no article earned it.
+// the server cannot check senders, the server has no public address for the customer's "It didn't"
+// link, the workspace has not passed its check, no article earned it.
 const (
 	AutoLockedSenderCheck       = "sender_check"
+	AutoLockedFeedbackLink      = "feedback_link"
 	AutoLockedWorkspaceNotReady = "workspace_not_ready"
 	AutoLockedGateClosed        = "gate_closed"
 )
@@ -196,10 +198,12 @@ type AutoSendState struct {
 }
 
 // AutoLockedReason is the first reason drafts cannot reach auto, "" when nothing locks them.
-func AutoLockedReason(sendersChecked bool, gates AutoAnswerGates) string {
+func AutoLockedReason(sendersChecked, feedbackLinks bool, gates AutoAnswerGates) string {
 	switch {
 	case !sendersChecked:
 		return AutoLockedSenderCheck
+	case !feedbackLinks:
+		return AutoLockedFeedbackLink
 	case gates.Workspace.Gate != GateOpen:
 		return AutoLockedWorkspaceNotReady
 	case !gates.AnyOpen():
@@ -209,7 +213,7 @@ func AutoLockedReason(sendersChecked bool, gates AutoAnswerGates) string {
 }
 
 // AutoAnswerReadinessOf reads the workspace's readiness at now.
-func (s *Store) AutoAnswerReadinessOf(ctx context.Context, workspaceID string, now time.Time, serverChecksSenders bool) (AutoAnswerReadiness, error) {
+func (s *Store) AutoAnswerReadinessOf(ctx context.Context, workspaceID string, now time.Time, serverChecksSenders, feedbackLinks bool) (AutoAnswerReadiness, error) {
 	return scoped(ctx, s, workspaceID, func(tx pgx.Tx) (AutoAnswerReadiness, error) {
 		readiness := AutoAnswerReadiness{ArticlesMax: MaxAutoAnswerArticles}
 		if err := tx.QueryRow(ctx, autoanswer.MeasuringSQL, workspaceID).Scan(&readiness.Measuring); err != nil {
@@ -235,7 +239,7 @@ func (s *Store) AutoAnswerReadinessOf(ctx context.Context, workspaceID string, n
 		}
 		gates, err := AutoAnswerGatesOf(ctx, tx, workspaceID, nil, now)
 		readiness.AutoAnswerGates = gates
-		if locked := AutoLockedReason(checked, gates); locked != "" {
+		if locked := AutoLockedReason(checked, feedbackLinks, gates); locked != "" {
 			readiness.AutoSend.LockedReason = &locked
 		}
 		return readiness, err

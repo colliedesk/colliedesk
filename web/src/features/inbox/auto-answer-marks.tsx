@@ -6,8 +6,9 @@ import type { Message } from '../../api/schemas';
 import { formatDate, stampTitle, zoneSuffix } from '../../lib/format-date';
 import { useHolds } from '../../lib/permissions-context';
 import { HelpTip } from '../../ui/help-tip';
-import { CheckIcon, SparklesIcon, XIcon } from '../../ui/icons';
+import { CheckCircleIcon, CheckIcon, CircleDotIcon, RotateCcwIcon, SparklesIcon, XIcon } from '../../ui/icons';
 import type { AIDraft } from './ai-draft-api';
+import type { AutoAnswerLine } from './timeline-panel';
 import { autoAnswerMessages } from './auto-answer-messages';
 import './auto-answer-marks.css';
 
@@ -131,4 +132,25 @@ export function AutoCheckLine({ message, timezone, next }: { message: Message; t
       ? <button type="button" className="link-button" onClick={next.onNext}>{c.next(next.left)}</button>
       : <>{c.allChecked}{next.onBack && <> <button type="button" className="link-button" onClick={next.onBack}>{c.backToList}</button></>}</>}</p>}
   </div>;
+}
+
+const e = autoAnswerMessages.events;
+
+// AutoAnswerEvent is one line a reply AI sent leaves at its time: the Pending it set, what the customer answered, and the
+// quiet resolve 7 days later. Reopen in the header (or the reply box) is the way back from each.
+export function AutoAnswerEvent({ line, timezone }: { line: AutoAnswerLine; timezone: string }) {
+  const auto = line.message.auto_answer;
+  if (!auto) return null;
+  let icon = <CircleDotIcon />;
+  let words = e.pending;
+  let title: string | undefined;
+  if (line.kind === 'feedback' && auto.feedback === 'helped') { icon = <SparklesIcon />; words = e.helped; }
+  if (line.kind === 'feedback' && auto.feedback === 'didnt') {
+    icon = <RotateCcwIcon />;
+    words = `${e.didnt}${auto.feedback_unassigned ? e.unassigned : ''}`;
+    if (auto.feedback_changed_from === 'helped') title = e.changed;
+  }
+  if (line.kind === 'silent') { icon = <CheckCircleIcon />; words = e.silent; }
+  return <p className="status-event auto-answer-event">{icon}<span title={title}>{words}</span>
+    <time dateTime={line.at} title={stampTitle(line.at, timezone)}>{formatDate(line.at, timezone)}{zoneSuffix(line.at, timezone)}</time></p>;
 }

@@ -32,26 +32,27 @@ var postWithoutKey = map[string]string{
 	"POST /api/v1/imports/{id}/undo":                                     "Queues the undo of one import: while it is queued or running a repeat is refused (409 import_running).",
 	"POST /api/v1/conversations/{id}/ai-drafts/{draftId}/discard":        "Discards one draft: a repeat finds it discarded.",
 	"POST /api/v1/conversations/{id}/ai-drafts/{draftId}/auto-send/stop": "Stops the one hold of a draft AI was about to send: a repeat finds it stopped and returns it unchanged.",
-	"POST /api/v1/conversations/{id}/ai-triage/{suggestionId}/accept":    "Applies one suggestion: a part already applied is not applied again.",
-	"POST /api/v1/conversations/{id}/ai-triage/{suggestionId}/dismiss":   "Dismisses one suggestion: a repeat finds it dismissed.",
-	"POST /api/v1/conversations/{id}/ai-triage/{suggestionId}/undo":      "Takes back what AI applied: undoing again changes nothing.",
-	"POST /api/v1/agent-requests/{id}/approve":                           "Decides one operator request (a decided one is refused, 409); a workspace call stores nothing (410).",
-	"POST /api/v1/agent-requests/{id}/reject":                            "Decides one operator request (a decided one is refused, 409); a workspace call stores nothing (410).",
-	"POST /api/v1/kb/collections/{id}/restore":                           "Brings one collection out of the trash: a repeat finds it restored.",
-	"POST /api/v1/kb/articles/{id}/restore":                              "Brings one article out of the trash: a repeat finds it restored.",
-	"POST /api/v1/kb/articles/{id}/ai-exclusion":                         "Sets one flag on an article: excluding an excluded article changes nothing.",
-	"POST /api/v1/kb/articles/{id}/versions/{version}/restore":           "Carries the updated_at it read: the version it adds changes updated_at, so a repeat is refused (409 changed_elsewhere).",
-	"POST /api/v1/kb/media/{id}/restore":                                 "Brings one item out of the trash: a repeat finds it restored.",
-	"POST /api/v1/kb/media/{id}/replace":                                 "Replaces the item where articles show it: after the first, no article shows it, so a repeat changes no text.",
-	"POST /api/v1/kb/media-replacements/{id}/undo":                       "Undoes one replacement: undoing twice changes nothing more.",
-	"POST /api/v1/kb/media/trash":                                        "Moves the named items to the trash: a repeat finds them there.",
-	"POST /api/v1/kb/media/trash-unused":                                 "Moves the unused items to the trash: a repeat finds none left unused outside it.",
-	"POST /api/v1/kb/media/restore":                                      "Brings the named items out of the trash: a repeat finds them restored.",
-	"POST /api/v1/kb/media/purge":                                        "Deletes the named items in the trash: a repeat answers not_found for each.",
-	"POST /api/v1/kb/media-uploads/{id}/complete":                        "Acts on one upload by its id: a repeated complete answers the same item.",
-	"POST /api/v1/channels/{id}/held/replay":                             "Opens the held messages it names: an opened message is no longer held, so a repeat passes it by.",
-	"POST /api/v1/channels/{id}/held/discard":                            "Discards the held messages it names: a repeat finds them gone.",
-	"POST /api/v1/conversations/{id}/article-request":                    "One request per conversation: a repeat with the same words changes nothing (200), other words move it.",
+	"POST /f/{token}": "The customer's one answer under a reply AI sent: a draft keeps one row, the same answer again changes nothing, and \"It didn't\" is final.",
+	"POST /api/v1/conversations/{id}/ai-triage/{suggestionId}/accept":  "Applies one suggestion: a part already applied is not applied again.",
+	"POST /api/v1/conversations/{id}/ai-triage/{suggestionId}/dismiss": "Dismisses one suggestion: a repeat finds it dismissed.",
+	"POST /api/v1/conversations/{id}/ai-triage/{suggestionId}/undo":    "Takes back what AI applied: undoing again changes nothing.",
+	"POST /api/v1/agent-requests/{id}/approve":                         "Decides one operator request (a decided one is refused, 409); a workspace call stores nothing (410).",
+	"POST /api/v1/agent-requests/{id}/reject":                          "Decides one operator request (a decided one is refused, 409); a workspace call stores nothing (410).",
+	"POST /api/v1/kb/collections/{id}/restore":                         "Brings one collection out of the trash: a repeat finds it restored.",
+	"POST /api/v1/kb/articles/{id}/restore":                            "Brings one article out of the trash: a repeat finds it restored.",
+	"POST /api/v1/kb/articles/{id}/ai-exclusion":                       "Sets one flag on an article: excluding an excluded article changes nothing.",
+	"POST /api/v1/kb/articles/{id}/versions/{version}/restore":         "Carries the updated_at it read: the version it adds changes updated_at, so a repeat is refused (409 changed_elsewhere).",
+	"POST /api/v1/kb/media/{id}/restore":                               "Brings one item out of the trash: a repeat finds it restored.",
+	"POST /api/v1/kb/media/{id}/replace":                               "Replaces the item where articles show it: after the first, no article shows it, so a repeat changes no text.",
+	"POST /api/v1/kb/media-replacements/{id}/undo":                     "Undoes one replacement: undoing twice changes nothing more.",
+	"POST /api/v1/kb/media/trash":                                      "Moves the named items to the trash: a repeat finds them there.",
+	"POST /api/v1/kb/media/trash-unused":                               "Moves the unused items to the trash: a repeat finds none left unused outside it.",
+	"POST /api/v1/kb/media/restore":                                    "Brings the named items out of the trash: a repeat finds them restored.",
+	"POST /api/v1/kb/media/purge":                                      "Deletes the named items in the trash: a repeat answers not_found for each.",
+	"POST /api/v1/kb/media-uploads/{id}/complete":                      "Acts on one upload by its id: a repeated complete answers the same item.",
+	"POST /api/v1/channels/{id}/held/replay":                           "Opens the held messages it names: an opened message is no longer held, so a repeat passes it by.",
+	"POST /api/v1/channels/{id}/held/discard":                          "Discards the held messages it names: a repeat finds them gone.",
+	"POST /api/v1/conversations/{id}/article-request":                  "One request per conversation: a repeat with the same words changes nothing (200), other words move it.",
 	// One value per channel or workspace, replaced: repeats leave one.
 	"POST /api/v1/channels/{id}/email/secret":   "Replaces the channel's inbound secret: repeats leave one secret, the last.",
 	"POST /api/v1/channels/email/secret":        "Replaces the default channel's inbound secret: repeats leave one secret, the last.",
@@ -98,8 +99,8 @@ var postWithoutKey = map[string]string{
 // maxPostWithoutKey is the ceiling of postWithoutKey; lower it when a route leaves the list.
 // One DNS status check added for the workspace's single help center domain; eight Autofix routes, each
 // with its reason above; the help center analytics test, which stores nothing; a conversation's one
-// request for an article; stopping a reply AI was about to send (#281).
-const maxPostWithoutKey = 70
+// request for an article; stopping a reply AI was about to send and the customer's answer under one (#281).
+const maxPostWithoutKey = 71
 
 func takesIdempotencyKey(path *openapi3.PathItem, operation *openapi3.Operation) bool {
 	for _, parameters := range []openapi3.Parameters{path.Parameters, operation.Parameters} {

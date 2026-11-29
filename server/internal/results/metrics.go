@@ -179,7 +179,8 @@ const (
 var Metrics = []string{MetricFirstResponse, MetricFirstResponseWaiting, MetricResolution, MetricUnresolved, MetricWithoutResolveTime,
 	MetricReopened, MetricVolume, MetricHandle, MetricAISentUnchanged, MetricAISentEdited, MetricAIDiscarded,
 	MetricAIShadowEligible, MetricAIShadowWouldSend, MetricAIShadowPrecision, MetricAIShadowRight, MetricAIShadowWrong,
-	MetricAIShadowUnlabelled, MetricAIAutoSent, MetricAIAutoToCheck, MetricAIAutoCheckedRight, MetricAIAutoCheckedWrong}
+	MetricAIShadowUnlabelled, MetricAIAutoSent, MetricAIAutoToCheck, MetricAIAutoCheckedRight, MetricAIAutoCheckedWrong,
+	MetricAIAutoConfirmed, MetricAIAutoDidnt}
 
 // Compute applies the counting rules of docs/user/results.md to one side, for every window.
 func Compute(in Input) map[string]*Numbers {

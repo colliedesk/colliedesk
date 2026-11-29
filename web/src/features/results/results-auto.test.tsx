@@ -9,7 +9,7 @@ type Auto = NonNullable<NonNullable<ResultsSnapshot['windows']['30d']['ai']>['au
 const id = '11111111-1111-4111-8111-111111111111';
 const range = { from: '2026-10-29T23:00:00Z', to: '2026-11-28T23:00:00Z' };
 const auto = (change: Partial<Auto> = {}): Auto => ({ ...range, timezone: 'Europe/Berlin', on: true, questions: 60, sent: 31, checked_right: 18, checked_wrong: 0, to_check: 13,
-  precision: 1, days: [], ...change });
+  precision: 1, confirmed: 24, helped: 18, silent: 6, didnt: 3, coverage: 0.62, cost_per_resolution_micro_usd: 40_000, days: [], ...change });
 const shadow = { ...range, timezone: 'Europe/Berlin', measuring: true, eligible: 10, would_send: 4, right: 3, wrong: 0, unlabelled: 1, precision: null, coverage: 0.4, days: [] };
 const snapshot = (a?: Auto): ResultsSnapshot => {
   const window = { created: range, resolved_created: range, available_on: null, first_response: { median_seconds: null, p90_seconds: null, answered: 0, waiting: 0 }, resolution: null,
@@ -29,6 +29,23 @@ describe('ResultsAuto', () => {
     expect(screen.getByRole('link', { name: '100%' })).toHaveAttribute('href', href('ai_auto_checked_right'));
     expect(screen.getByRole('link', { name: '0 wrong' })).toHaveAttribute('href', href('ai_auto_checked_wrong'));
     expect(screen.getByRole('link', { name: '13 to check' })).toHaveAttribute('href', href('ai_auto_to_check'));
+  });
+
+  it('says how many questions AI resolved, who said it did not help, and what a resolution cost, charged nothing yet', () => {
+    render(<ResultsAuto snapshot={snapshot(auto())} window="30d" link={link} />);
+    expect(screen.getByRole('link', { name: '62%' })).toHaveAttribute('href', href('ai_auto_confirmed'));
+    expect(screen.getByRole('link', { name: '24 of 60 questions' })).toHaveAttribute('href', href('ai_auto_confirmed'));
+    expect(screen.getByRole('link', { name: '3 said it didn’t help' })).toHaveAttribute('href', href('ai_auto_didnt'));
+    expect(screen.getByText('18 helped · 6 quiet for 7 days')).toBeVisible();
+    expect(screen.getByText('$0.04')).toHaveClass('results-number-plain');
+    expect(screen.getByText('No charge yet')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'About AI answers by itself' })).toHaveAccessibleDescription(/wrote nothing for 7 days and your team did not reply/);
+  });
+
+  it('shows no cost before the first resolution', () => {
+    render(<ResultsAuto snapshot={snapshot(auto({ confirmed: 0, helped: 0, silent: 0, coverage: 0, cost_per_resolution_micro_usd: null }))} window="30d" link={link} />);
+    expect(screen.queryByText(/^\$/)).toBeNull();
+    expect(screen.getByText('No charge yet')).toBeVisible();
   });
 
   it('says AI sent nothing, and what the check share waits for below 5 checks', () => {

@@ -166,3 +166,7 @@
   .results-number, .results-sublink { display: inline-flex; align-items: center; min-height: var(--touch); min-width: var(--touch); }
 }
 @media (max-width: 44rem), (pointer: coarse) { .results-days-detail > summary { min-height: var(--touch); min-width: var(--touch); padding-inline-end: var(--space-2); } }
+/* Auto-answer live: four cells in a row on a wide screen, two by two below 75 rem, one column on a phone. */
+.results-ai-grid.results-auto-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 75rem) { .results-ai-grid.results-auto-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 44rem) { .results-ai-grid.results-auto-grid { grid-template-columns: minmax(0, 1fr); } }

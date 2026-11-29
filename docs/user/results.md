@@ -100,8 +100,11 @@ It assumes each of those conversations would have taken as long as it did in Fre
 
 Shown once drafts were at Auto in the window: **Sent by AI** (replies AI sent on its own) and **Checked
 right** (of the AI replies a person checked, rounded down; it appears from 5 checks), with the counts
-right, wrong and still to check. Each number opens its conversations. AI replies are not in your team's
-first response time. A share link leaves it out.
+right, wrong and still to check, **Resolved by AI** (the share of customer questions AI resolved: the
+customer said it helped, or wrote nothing for 7 days and your team did not reply; with how many said it
+did not help) and **Cost per resolution** (the AI spend on the replies AI sent, per confirmed resolution;
+no charge yet). Each count opens its conversations. AI replies are not in your team's first response
+time. A share link leaves it out.
 
 ### Would have sent by itself
 

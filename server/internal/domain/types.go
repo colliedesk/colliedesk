@@ -613,6 +613,15 @@ type MessageAutoAnswer struct {
 	CheckedByName *string                    `json:"checked_by_name"`
 	CheckedAt     *time.Time                 `json:"checked_at"`
 	Articles      []MessageAutoAnswerArticle `json:"articles"`
+	// Feedback is the customer's answer (helped or didnt), nil until they pressed one; FeedbackChangedFrom is
+	// helped when they first said it helped, then that it did not; FeedbackUnassigned says "It didn't" took
+	// the conversation from its assignee. Resolution is how AI's answer was confirmed (helped, silent).
+	Feedback            *string    `json:"feedback"`
+	FeedbackAt          *time.Time `json:"feedback_at"`
+	FeedbackChangedFrom *string    `json:"feedback_changed_from"`
+	FeedbackUnassigned  bool       `json:"feedback_unassigned"`
+	Resolution          *string    `json:"resolution"`
+	ResolvedAt          *time.Time `json:"resolved_at"`
 }
 
 // MessageAutoAnswerArticle is an article a reply AI sent cited, by its title.

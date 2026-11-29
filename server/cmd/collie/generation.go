@@ -198,7 +198,8 @@ func newGeneration(p *process, loaded serverconfig.Loaded, config builtConfig, l
 		worker := emailoutbox.New(channelStore, sender,
 			emailoutbox.Options{Wake: wake, FromPolicy: emailConfig.FromPolicy, MailFromDomain: emailConfig.MailFromDomain,
 				ReceivesPlatformReplies: emailConfig.ReceivesPlatformReplies(), Storage: storage, Google: &googleConfig, Microsoft: &microsoftConfig,
-				SwitchedOff: map[string]bool{domain.MailboxGoogle: off[serverconfig.FeatureGmail], domain.MailboxMicrosoft: off[serverconfig.FeatureMicrosoft]}})
+				SwitchedOff: map[string]bool{domain.MailboxGoogle: off[serverconfig.FeatureGmail], domain.MailboxMicrosoft: off[serverconfig.FeatureMicrosoft]}, AppOrigin: origin,
+				PrivateNetwork: config.AllowPrivateBaseURLs})
 		g.Go(func(ctx context.Context) { worker.Run(ctx, 5*time.Second) })
 		// A quiet Microsoft 365 mailbox would lose its grant after 90 days unused; this refreshes it weekly
 		// and shows a revoked one before a customer waits for a reply. It runs while Microsoft 365 is switched

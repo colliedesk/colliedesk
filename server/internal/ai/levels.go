@@ -157,6 +157,9 @@ var (
 	// ErrWorkspaceNotReady means drafts were raised to auto before the workspace passed its check: with its
 	// imported history, a replay of it must draft 300 questions with none wrong first.
 	ErrWorkspaceNotReady = errors.New("the workspace has not passed its check yet")
+	// ErrNoFeedbackLink means drafts were raised to auto on a server with no public address: the links under
+	// a reply AI sent, where the customer says it did not help, would lead nowhere.
+	ErrNoFeedbackLink = errors.New("the server has no public address for the customer's feedback link")
 )
 
 // IntakeNotSupportedError refuses intake on a scope its type does not declare (email, web forms);

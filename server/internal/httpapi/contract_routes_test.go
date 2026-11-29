@@ -4,6 +4,7 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/autofix"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
@@ -54,6 +55,12 @@ func contractRequest(t *testing.T, method string, item contractCase, token, secr
 			req.Header.Del("Authorization")
 			req.AddCookie(cookie)
 		}
+		return req
+	}
+	if strings.HasPrefix(item.path, "/f/") && method == http.MethodPost {
+		// The customer's feedback page posts a form (#281).
+		req := httptest.NewRequest(method, item.path, strings.NewReader("v=didnt"))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		return req
 	}
 	if item.path == recipientPath {
@@ -438,6 +445,10 @@ func successfulContractCases(f contractFixture) map[string]contractCase {
 		"PUT /api/v1/conversations/{id}/ai-drafts/{draftId}/check": {path: "/api/v1/conversations/" + f.conversationID + "/ai-drafts/" + f.aiDraftID + "/check",
 			body: map[string]any{"verdict": "right"}, token: admin, status: 409},
 		"DELETE /api/v1/conversations/{id}/ai-drafts/{draftId}/check": {path: "/api/v1/conversations/" + f.conversationID + "/ai-drafts/" + f.aiDraftID + "/check", token: admin, status: 409},
+		"GET /api/v1/ai/auto-answer/feedback":                         {path: "/api/v1/ai/auto-answer/feedback?verdict=didnt&limit=10", token: admin, status: 200},
+		// An unknown link answers the page that says it no longer works.
+		"GET /f/{token}":                                              {path: "/f/unknown-feedback-token", status: 404},
+		"POST /f/{token}":                                             {path: "/f/unknown-feedback-token", status: 404},
 		"GET /api/v1/ai/chat/sessions":                                {path: "/api/v1/ai/chat/sessions?status=handed_off", token: admin, status: 200},
 		"GET /api/v1/ai/chat/sessions/{id}":                           {path: "/api/v1/ai/chat/sessions/" + f.aiChatID, token: admin, status: 200},
 		"DELETE /api/v1/ai/chat/sessions/{id}":                        {path: "/api/v1/ai/chat/sessions/" + f.aiChatID, token: admin, status: 204},

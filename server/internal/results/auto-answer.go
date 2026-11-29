@@ -21,8 +21,18 @@ type AutoAnswer struct {
 	CheckedWrong int `json:"checked_wrong"`
 	ToCheck      int `json:"to_check"`
 	// Precision is CheckedRight of the checked, nil below MinSample checks.
-	Precision *float64        `json:"precision"`
-	Days      []AutoAnswerDay `json:"days"`
+	Precision *float64 `json:"precision"`
+	// Confirmed are the replies AI sent that resolved the question: the customer said it helped (Helped) or
+	// stayed quiet 7 days (Silent); Didnt asked for a person. Coverage is Confirmed of Questions.
+	Confirmed int      `json:"confirmed"`
+	Helped    int      `json:"helped"`
+	Silent    int      `json:"silent"`
+	Didnt     int      `json:"didnt"`
+	Coverage  *float64 `json:"coverage"`
+	// CostPerResolution is what writing the replies AI sent cost, per confirmed resolution, in micro-dollars;
+	// nil without one. Nothing is charged per resolution yet (#262).
+	CostPerResolution *int64          `json:"cost_per_resolution_micro_usd"`
+	Days              []AutoAnswerDay `json:"days"`
 }
 
 // AutoAnswerDay is one calendar day of a window.
@@ -30,6 +40,7 @@ type AutoAnswerDay struct {
 	Date         string `json:"date"`
 	Questions    int    `json:"questions"`
 	Sent         int    `json:"sent"`
+	Confirmed    int    `json:"confirmed"`
 	CheckedRight int    `json:"checked_right"`
 	CheckedWrong int    `json:"checked_wrong"`
 }
@@ -40,6 +51,8 @@ const (
 	MetricAIAutoToCheck      = "ai_auto_to_check"
 	MetricAIAutoCheckedRight = "ai_auto_checked_right"
 	MetricAIAutoCheckedWrong = "ai_auto_checked_wrong"
+	MetricAIAutoConfirmed    = "ai_auto_confirmed"
+	MetricAIAutoDidnt        = "ai_auto_didnt"
 )
 
 func autoAnswer(in Input, n *Numbers, days int) *AutoAnswer {
@@ -51,6 +64,7 @@ func autoAnswer(in Input, n *Numbers, days int) *AutoAnswer {
 		index[day.Format(DateLayout)] = len(a.Days)
 		a.Days = append(a.Days, AutoAnswerDay{Date: day.Format(DateLayout)})
 	}
+	var cost int64
 	seen := map[string]bool{}
 	member := func(metric, id string) {
 		if key := metric + " " + id; !seen[key] {
@@ -71,6 +85,21 @@ func autoAnswer(in Input, n *Numbers, days int) *AutoAnswer {
 		a.Sent++
 		day.Sent++
 		member(MetricAIAutoSent, d.ConversationID)
+		cost += d.CostMicroUSD
+		switch {
+		case d.Didnt:
+			a.Didnt++
+			member(MetricAIAutoDidnt, d.ConversationID)
+		case d.Resolution != "":
+			a.Confirmed++
+			day.Confirmed++
+			member(MetricAIAutoConfirmed, d.ConversationID)
+			if d.Resolution == "helped" {
+				a.Helped++
+			} else {
+				a.Silent++
+			}
+		}
 		switch d.Check {
 		case "right":
 			a.CheckedRight++
@@ -89,6 +118,13 @@ func autoAnswer(in Input, n *Numbers, days int) *AutoAnswer {
 	}
 	if checked := a.CheckedRight + a.CheckedWrong; checked >= MinSample {
 		a.Precision = shareOf(a.CheckedRight, checked)
+	}
+	if a.Questions > 0 {
+		a.Coverage = shareOf(a.Confirmed, a.Questions)
+	}
+	if a.Confirmed > 0 {
+		per := cost / int64(a.Confirmed)
+		a.CostPerResolution = &per
 	}
 	return a
 }

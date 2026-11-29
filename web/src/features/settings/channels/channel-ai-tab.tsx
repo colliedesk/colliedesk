@@ -23,8 +23,8 @@ import { useInstantSave } from '../settings-edits';
 // the AI settings', not the channel's: raising one asks the same as on Settings → Built-in AI.
 
 // The option and the line under the select for the first reason Auto is locked (the order an admin fixes them).
-const lockOption = { sender_check: m.aiAutoSenderOff, workspace_not_ready: m.aiAutoNeedsCheck, gate_closed: m.aiAutoNoArticle };
-const lockWhy = { sender_check: m.aiAutoSenderOffWhy, workspace_not_ready: m.aiAutoNeedsCheckWhy, gate_closed: m.aiAutoNoArticleWhy };
+const lockOption = { sender_check: m.aiAutoSenderOff, feedback_link: m.aiAutoNoFeedback, workspace_not_ready: m.aiAutoNeedsCheck, gate_closed: m.aiAutoNoArticle };
+const lockWhy = { sender_check: m.aiAutoSenderOffWhy, feedback_link: m.aiAutoNoFeedbackWhy, workspace_not_ready: m.aiAutoNeedsCheckWhy, gate_closed: m.aiAutoNoArticleWhy };
 
 // The features this tab sets; intake shows only on a chat type's intake scopes, with its settings.
 const allFeatures: AISlotName[] = ['triage', 'draft', 'intake'];
