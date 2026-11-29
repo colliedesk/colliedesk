@@ -4,7 +4,7 @@ import { api, cloudPublishableKey, onSessionEnded } from './api';
 import type { Config, Me, Status } from './api';
 import { CommandLine } from './copy';
 import { groupOrder } from './fields';
-import { HistoryIcon, HomeIcon, ListIcon, UsersIcon } from './icons';
+import { GaugeIcon, HistoryIcon, HomeIcon, ListIcon, UsersIcon } from './icons';
 import { ConsoleLogo } from './logo';
 import { RequestsIcon, SettingsIcon } from '../ui/icons';
 import { m } from './messages';
@@ -21,6 +21,7 @@ const Requests = lazy(() => import('./requests').then((module) => ({ default: mo
 const History = lazy(() => import('./history').then((module) => ({ default: module.History })));
 const Audit = lazy(() => import('./audit').then((module) => ({ default: module.Audit })));
 const Operators = lazy(() => import('./operators').then((module) => ({ default: module.Operators })));
+const Trials = lazy(() => import('./trials').then((module) => ({ default: module.Trials })));
 // Loaded only while a trial change runs (D12).
 const TrialStrip = lazy(() => import('./trial'));
 
@@ -78,6 +79,7 @@ export function App() {
   else if (path === '/history') page = <History data={shared} />;
   else if (path === '/audit') page = <Audit />;
   else if (path === '/operators') page = <Operators data={shared} />;
+  else if (path === '/trials') page = <Trials data={shared} />;
   else page = <Overview data={shared} />;
   return <Shell data={data} ended={false} path={path} reload={load}><Suspense fallback={<div className="ops-page-inner" aria-busy="true"><div className="skeleton" /></div>}>{page}</Suspense></Shell>;
 }
@@ -169,6 +171,7 @@ function Shell({ data, ended, path, reload, children }: { data: { me: Me; status
           </ul></div>
           <div><p className="settings-group-label">{m.navControl}</p><ul>
             <NavLink to="/requests" path={path} icon={<RequestsIcon />} count={waiting}>{m.requests}</NavLink>
+            <NavLink to="/trials" path={path} icon={<GaugeIcon />}>{m.trials}</NavLink>
             <NavLink to="/history" path={path} icon={<HistoryIcon />}>{m.history}</NavLink>
             <NavLink to="/audit" path={path} icon={<ListIcon />}>{m.audit}</NavLink>
             <NavLink to="/operators" path={path} icon={<UsersIcon />}>{m.operators}</NavLink>

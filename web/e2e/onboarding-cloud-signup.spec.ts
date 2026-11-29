@@ -49,10 +49,12 @@ test('cloud signup: a verified identity starts a trial, the same email cannot st
   await expect(appNavigationWith(page, name)).toHaveCount(1);
   await expect(page.getByRole('region', { name: 'Plan notices' })).toContainText(/Trial ends [A-Z][a-z]{2} \d{1,2}/);
   await expect(page.getByRole('button', { name: 'Choose a plan' })).toBeVisible();
-  // The goal given at sign-up picks the first step of Quick start.
-  const firstStep = (await openQuickStart(page)).getByRole('listitem').first();
-  await expect(firstStep).toContainText('Import from Freshdesk');
-  await expect(firstStep).toContainText('Recommended');
+  // The goal given at sign-up marks its step in Quick start; the plan keeps its order, email first (#242). No help desk
+  // was named yet, so the import is not named after one.
+  const steps = (await openQuickStart(page)).getByRole('listitem');
+  await expect(steps.first()).toContainText('Receive customer email');
+  await expect(steps.filter({ hasText: 'Recommended' })).toHaveCount(1);
+  await expect(steps.filter({ hasText: 'Recommended' })).toContainText('Import your history');
   // An unknown answer is refused before anything is created.
   const refused = await page.request.post(`${baseURL}/api/v1/auth/cloud/signup`, {
     headers: { Origin: baseURL, Authorization: `Bearer ${provider.token({ email: `other-${email}` })}`, 'X-Forwarded-For': newClientAddress() },
@@ -128,15 +130,16 @@ test('cloud signup: a verified identity starts a trial, the same email cannot st
   await visitor.getByRole('radio', { name: 'Move off Freshdesk or another helpdesk' }).check();
   await visitor.getByRole('combobox', { name: 'What is your role?' }).selectOption({ label: 'Support lead or manager' });
   await visitor.getByRole('combobox', { name: 'Where did you hear about Colliedesk?' }).selectOption({ label: 'An email from us' });
-  // Every page the browser opens from here is a step of the setup flow: the inbox never shows in between.
+  // Every page the browser opens from here is a screen of the setup flow, About your team first (#242): the inbox
+  // never shows in between.
   const opened: string[] = [];
   visitor.on('framenavigated', (frame) => { if (frame === visitor.mainFrame()) opened.push(new URL(frame.url()).pathname); });
   await visitor.getByRole('button', { name: 'Start free trial' }).click();
-  await expect(visitor.getByRole('heading', { level: 1, name: 'Import from Freshdesk' })).toBeVisible();
-  await expect(visitor).toHaveURL(/\/setup\/import$/);
+  await expect(visitor.getByRole('heading', { level: 1, name: 'How many people answer support?' })).toBeVisible();
+  await expect(visitor).toHaveURL(/\/setup\/about\/agents$/);
   await visitor.waitForLoadState('networkidle');
-  await expect(visitor.getByRole('heading', { level: 1, name: 'Import from Freshdesk' })).toBeVisible();
-  await expect(visitor).toHaveURL(/\/setup\/import$/);
+  await expect(visitor.getByRole('heading', { level: 1, name: 'How many people answer support?' })).toBeVisible();
+  await expect(visitor).toHaveURL(/\/setup\/about\/agents$/);
   expect(opened.filter((path) => !path.startsWith('/setup'))).toEqual([]);
   expect(identityCalls).toEqual(['/api/v1/auth/cloud/exchange', '/api/v1/auth/cloud/signup']);
   await visitor.goto(`${baseURL}/settings/general`);

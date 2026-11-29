@@ -170,6 +170,13 @@ const (
 	// emails to their admins. Only workspace ids leave the transaction; each workspace's access is read, its
 	// admins found, their reminders claimed and settled in its own scope.
 	PrivilegeTrialReminder Privilege = "trial-reminder"
+	// PrivilegeLifecycleEmail lists the cloud sign-ups in the trial email sequence (#242) and their setup steps,
+	// for the sequence's passes and the operator console's Trials screen: workspace ids, names, slugs, times,
+	// the emails' keys, status, the drafts' text and the name and address of a draft's recipient leave the transaction; each workspace's facts are read and
+	// its emails claimed and settled in its own scope. It also reads, in the one workspace the operator named
+	// for replies (lifecycle.reply_workspace), the sender address and time of incoming mail, to pause the
+	// workspace whose recipient replied; nothing of the message leaves.
+	PrivilegeLifecycleEmail Privilege = "lifecycle-email"
 	// PrivilegeAutofixClaim leases the Autofix fixes in progress of every workspace whose next check is
 	// due (a Cursor run to start or to read), for the Autofix worker. Only workspace ids, fix ids and
 	// connectors leave the transaction; each fix is then read, sent and moved in its own workspace.

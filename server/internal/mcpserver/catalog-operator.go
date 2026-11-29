@@ -70,7 +70,7 @@ func operatorTokenCreateSpec() Spec {
 
 // operatorSpecs are the tools of OperatorPath.
 func operatorSpecs() []Spec {
-	return []Spec{operatorWhoamiSpec(), operatorSignOutSpec(), operatorTokenCreateSpec(),
+	return append([]Spec{operatorWhoamiSpec(), operatorSignOutSpec(), operatorTokenCreateSpec(),
 		operatorRead("colliedesk_operator_status", "Show the server's status", "Show the server's release, the configuration version each process runs, what needs attention and how many requests wait.", "/api/v1/operator/status", nil),
 		operatorRead("colliedesk_operator_config_get", "Read the server's settings", "Read every setting: its value (a secret only says whether it is set), default, where it came from and what changing it asks for.", "/api/v1/operator/config", nil),
 		operatorCheckSpec(), operatorConfigChangeSpec(),
@@ -83,7 +83,7 @@ func operatorSpecs() []Spec {
 		operatorRequestGetSpec(), operatorRequestCancelSpec(),
 		operatorRead("colliedesk_operator_team", "List operators and sessions", "List the operators and their sessions and tokens (never a token or a link).", "/api/v1/operator/operators", nil),
 		operatorInviteSpec(), operatorRevokeSpec(), operatorSessionRevokeSpec(),
-	}
+	}, operatorTrialsSpecs()...)
 }
 
 // operatorRead is a read-only tool that answers one GET as it is; query names the arguments it passes on.

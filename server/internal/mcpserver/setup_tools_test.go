@@ -1,6 +1,7 @@
 package mcpserver_test
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -20,10 +21,10 @@ func TestSetupProgressToolNamesEveryStepAndOffersTheReplyTargetsPresets(t *testi
 		keys = append(keys, at(t, step, "key").(string))
 		names = append(names, at(t, step, "name").(string))
 	}
-	if want := []string{"email", "import", "ai_drafts", "reply_targets", "agent", "invite", "first_reply"}; !slices.Equal(keys, want) {
+	if want := []string{"email", "import", "ai_drafts", "reply_targets", "agent", "invite", "saved_replies", "tags", "first_reply"}; !slices.Equal(keys, want) {
 		t.Fatalf("keys = %v, want %v", keys, want)
 	}
-	if want := []string{"Receive customer email", "Import from Freshdesk", "Turn on AI drafts", "Set reply targets", "Connect your AI agent", "Invite your team", "Answer your first email"}; !slices.Equal(names, want) {
+	if want := []string{"Receive customer email", "Import your history", "Turn on AI drafts", "Set reply targets", "Connect your AI agent", "Invite your team", "Add a saved reply", "Add reason tags", "Answer your first email"}; !slices.Equal(names, want) {
 		t.Fatalf("names = %v, want %v", names, want)
 	}
 	// The agent asking holds a token: the workspace has an AI agent connected.
@@ -62,4 +63,51 @@ func TestSetupProgressToolSaysHowToTurnOnDraftsAndWhichHoursToKeep(t *testing.T)
 		return
 	}
 	t.Fatal("colliedesk_setup_progress_get is not in the catalog")
+}
+
+// An AI agent records the About your team answers, reads the plan they shape, dismisses a step and brings it
+// back, and turns the trial emails off, in one call each (#242).
+func TestSetupPlanToolsAnswerDismissAndTrialEmails(t *testing.T) {
+	e := newEnv(t)
+	w := e.newWorkspace("Plan Tool Desk", "admin@plan-tool.example.com")
+	other := e.newWorkspace("Other Plan Desk", "admin@other-plan.example.com")
+	admin := e.connect(w.adminTier, "")
+	answers := e.ok(admin, "colliedesk_onboarding_answers_set", map[string]any{"agent_count": 5, "current_tool": "freshdesk", "renewal_month": "2026-12"})
+	if answers["agent_count"] != float64(5) || answers["current_tool"] != "freshdesk" || answers["answered_at"] == nil {
+		t.Fatalf("answers = %v", answers)
+	}
+	plan := e.ok(admin, "colliedesk_setup_progress_get", nil)
+	if summary, _ := plan["summary"].(string); !strings.HasPrefix(summary, "5 agents, moving from Freshdesk, renewal in December") {
+		t.Fatalf("summary = %v", plan["summary"])
+	}
+	if got := fmt.Sprint(plan["plan"]); got != "[email import invite saved_replies tags first_reply]" {
+		t.Fatalf("plan = %s", got)
+	}
+	dismissed := e.ok(admin, "colliedesk_setup_step_dismiss", map[string]any{"step": "tags", "dismissed": true})
+	if status := stepStatus(t, dismissed, "tags"); status != "dismissed" {
+		t.Fatalf("tags after dismiss = %s", status)
+	}
+	if status := stepStatus(t, e.ok(e.connect(other.adminTier, ""), "colliedesk_setup_progress_get", nil), "tags"); status != "not_started" {
+		t.Fatalf("another workspace's tags = %s", status)
+	}
+	restored := e.ok(admin, "colliedesk_setup_step_dismiss", map[string]any{"step": "tags", "dismissed": false})
+	if status := stepStatus(t, restored, "tags"); status != "not_started" {
+		t.Fatalf("tags after bring back = %s", status)
+	}
+	if out := e.ok(admin, "colliedesk_trial_emails_set", map[string]any{"subscribed": false}); out["subscribed"] != false {
+		t.Fatalf("trial emails = %v", out)
+	}
+	// A read token may not change the team's answers.
+	e.refused(e.connect(w.read, ""), "colliedesk_onboarding_answers_set", map[string]any{"agent_count": 2})
+}
+
+func stepStatus(t *testing.T, progress map[string]any, key string) string {
+	t.Helper()
+	for _, step := range progress["steps"].([]any) {
+		if step.(map[string]any)["key"] == key {
+			return step.(map[string]any)["status"].(string)
+		}
+	}
+	t.Fatalf("no step %s", key)
+	return ""
 }

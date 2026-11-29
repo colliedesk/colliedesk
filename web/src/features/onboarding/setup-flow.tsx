@@ -7,7 +7,7 @@ import { messages } from '../../messages';
 import { useDismissibleTooltips } from '../shell/app-shell';
 import { FlowProgress, SetupFlowFrame } from './setup-flow-frame';
 import { flowMessages as m } from './setup-flow-messages';
-import { firstOpenStep, nextPath, ownPartIsDone, previousPath, stepPath } from './setup-flow-path';
+import { nextPath, ownPartIsDone, previousPath } from './setup-flow-path';
 import { StepBody } from './setup-flow-steps';
 import { FlowActions } from './setup-flow-actions';
 import type { FlowMoves } from './setup-flow-actions';
@@ -16,6 +16,12 @@ import { ReplyTargetsStep } from './setup-reply-targets-step';
 import { SetupSummary } from './setup-flow-summary';
 import { setupMessages } from './setup-messages';
 import { mayTake, visibleSteps } from './setup-steps';
+import { stepTitle } from './plan-words';
+import { PlanLoading, SetupPlan } from './setup-plan';
+import { AboutTeam } from './about-team';
+import { questions } from './setup-plan-messages';
+import type { Question } from './setup-plan-messages';
+import { planMessages } from './setup-plan-messages';
 import './setup-flow.css';
 
 // While the flow is open the server's progress is read again this often: what others finish (the first email,
@@ -23,34 +29,39 @@ import './setup-flow.css';
 const pollMs = 5000;
 
 export interface SetupFlowRouteProps {
-  // step is the address's step: a step key, done for the summary, or nothing for /setup.
+  // step is the address's step: a step key, done for the summary, or nothing for /setup (the plan). about is the
+  // question of /setup/about/<question>, edit true when it was opened from the plan's Edit answers.
   step?: string;
+  about?: string;
+  edit?: boolean;
   navigate: (href: string, replace?: boolean) => void;
 }
 
 // SetupFlowRoute is the setup, one step per screen, each done in place: Continue once the person's own part is
 // done, "I'll do this later" to move on anyway, Back, and a summary at the end. The steps and their order are the
 // server's (the sign-up goal's first); a person gets only the steps their roles may take.
-export function SetupFlowRoute({ step, navigate }: SetupFlowRouteProps) {
+export function SetupFlowRoute({ step, about, edit = false, navigate }: SetupFlowRouteProps) {
   useDismissibleTooltips();
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
   const setup = useQuery({ queryKey: ['setup'], queryFn: api.setupProgress, refetchInterval: pollMs });
   // The same steps as the inbox's setup guide: each one the person's roles may take. admin is managing channels,
   // which the email setup and the first reply's link to it need.
   const admin = can(me.data, 'channels:update');
-  const steps = me.data && setup.data ? visibleSteps(setup.data, me.data) : undefined;
+  // The flow goes through the plan's steps and the offers, each one the person's roles may take, but those dismissed.
+  // A dismissed step still opens from its own address (its name on the plan links there); Next and Back pass it over.
+  const steps = me.data && setup.data ? visibleSteps(setup.data, me.data).filter((item) => item.status !== 'dismissed' || item.key === step) : undefined;
   const index = steps && step ? steps.findIndex((item) => item.key === step) : -1;
-  const known = step === 'done' || index >= 0;
-  // /setup opens the first step still to do; a step this person cannot take, or none, starts over.
+  // About your team is the workspace's to answer (workspace:update): without it the address opens the plan.
+  const question = can(me.data, 'workspace:update') ? questions.find((item) => item === about) : undefined;
+  const known = step === undefined || step === 'done' || index >= 0 || (step === 'about' && question !== undefined);
+  // A step this person cannot take, a dismissed one, an unknown question or none opens the plan.
   useEffect(() => {
-    if (!steps) return;
-    if (step === undefined) navigate(stepPath(firstOpenStep(steps)), true);
-    else if (!known) navigate('/setup', true);
-  }, [steps, step, known, navigate]);
+    if (steps && !known) navigate('/setup', true);
+  }, [steps, known, navigate]);
   // Each screen starts at its title, so a screen reader says where the person is.
   const heading = useRef<HTMLHeadingElement>(null);
   const loaded = Boolean(steps);
-  useEffect(() => { heading.current?.focus(); }, [step, loaded]);
+  useEffect(() => { heading.current?.focus(); }, [step, about, loaded]);
   const missingID = useId();
 
   // A check that fails after the steps loaded keeps them on screen, with what the person typed or was shown
@@ -59,30 +70,37 @@ export function SetupFlowRoute({ step, navigate }: SetupFlowRouteProps) {
     <p role="alert" className="error-copy">{m.loadFailed}{' '}
       <button type="button" className="link-action" onClick={() => { void me.refetch(); void setup.refetch(); }}>{messages.tryAgain}</button></p>
   </SetupFlowFrame>;
-  if (!steps || !known || !me.data) return <SetupFlowFrame me={me.data} busy />;
-  if (step === 'done') return <SetupFlowFrame me={me.data}><SetupSummary steps={steps} heading={heading} /></SetupFlowFrame>;
+  if (!steps || !known || !me.data || !setup.data) return <SetupFlowFrame me={me.data} busy>{step === undefined && <PlanLoading />}</SetupFlowFrame>;
+  if (step === undefined) return <SetupFlowFrame me={me.data}><SetupPlan progress={setup.data} me={me.data} heading={heading} /></SetupFlowFrame>;
+  if (question) return <SetupFlowFrame me={me.data}><AboutTeam key={question} question={question as Question} progress={setup.data} timezone={me.data.timezone} edit={edit}
+    navigate={navigate} heading={heading} /></SetupFlowFrame>;
+  if (step === 'done') return <SetupFlowFrame me={me.data}><SetupSummary steps={steps}
+    dismissed={visibleSteps(setup.data, me.data).filter((item) => item.status === 'dismissed')} progress={setup.data} heading={heading} canChange={can(me.data, 'workspace:update')} /></SetupFlowFrame>;
 
   const current = steps[index];
   const stepKey: SetupStepKey = current.key;
   const ready = ownPartIsDone(current);
-  const missing = ready ? undefined : (m.missing[stepKey] as Record<string, string>)[current.state];
+  const answers = setup.data.answers;
+  // The import of a help desk Colliedesk moves for the team (not Freshdesk) is a request, sent on its screen.
+  const moved = stepKey === 'import' && (answers.current_tool === 'helpscout' || answers.current_tool === 'zendesk' || answers.current_tool === 'other') ? answers.current_tool : undefined;
+  const missing = ready ? undefined : moved ? planMessages.importMissing : (m.missing[stepKey] as Record<string, string>)[current.state];
   const next = nextPath(steps, index);
   const back = previousPath(steps, index);
   const following = steps[index + 1];
-  const moves: FlowMoves = { back, later: next, next: () => navigate(next), nextLabel: following ? m.next(setupMessages.title[following.key]) : m.finish };
+  const moves: FlowMoves = { back, later: next, next: () => navigate(next), nextLabel: following ? m.next(stepTitle(following, answers)) : m.finish };
   const importState = steps.find((item) => item.key === 'import')?.state;
   return <SetupFlowFrame me={me.data}>
     <FlowProgress steps={steps} current={index} />
     <div className="setup-flow-title">
       {setup.data?.recommended === stepKey && <span className="setup-flow-recommended">{setupMessages.recommended}</span>}
-      <h1 ref={heading} tabIndex={-1}>{m.heading[stepKey] ?? setupMessages.title[stepKey]}</h1>
-      <p className="setup-flow-lead">{m.lead[stepKey]}</p>
+      <h1 ref={heading} tabIndex={-1}>{m.heading[stepKey] ?? stepTitle(current, answers)}</h1>
+      <p className="setup-flow-lead">{(moved && planMessages.importLead[moved]) ?? m.lead[stepKey]}</p>
     </div>
     {/* AI drafts and reply targets have a main button of their own (Turn on AI drafts, Use Same day). */}
     {stepKey === 'ai_drafts' ? <AIDraftsStep state={current.state} workspace={me.data.workspace.name} moves={moves} />
       : stepKey === 'reply_targets' && setup.data ? <ReplyTargetsStep state={current.state} setup={setup.data} zone={me.data.workspace.timezone} importState={importState} moves={moves} />
       : <>
-        <div className="setup-flow-body"><StepBody step={stepKey} me={me.data} ready={ready} admin={admin} canInvite={mayTake(me.data, 'invite')} canRevoke={can(me.data, 'team:revoke')} timezone={me.data.timezone} navigate={navigate} /></div>
+        <div className="setup-flow-body"><StepBody step={stepKey} moved={moved} progress={setup.data} me={me.data} ready={ready} admin={admin} canInvite={mayTake(me.data, 'invite')} canRevoke={can(me.data, 'team:revoke')} timezone={me.data.timezone} navigate={navigate} /></div>
         {/* The moves between steps. The main button names the step it opens: the email setup inside has a Continue
             of its own, for its own parts. */}
         <FlowActions back={back} later={next} missing={missing ? { id: missingID, text: missing } : undefined}

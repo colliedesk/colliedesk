@@ -1476,6 +1476,185 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '423': {$ref: '#/components/responses/OperatorLocked'}
+  /api/v1/operator/trials:
+    get:
+      operationId: listOperatorTrials
+      security: [{operatorCookie: []}, {bearerAuth: []}]
+      x-permission: operator
+      description: >-
+        The workspaces of cloud sign-ups whose trial runs or ended less than 8 days ago (the trial email
+        sequence, docs/self-host/operator-console.md), newest sign-up first: the plan, when the trial ends,
+        whether it was an internal sign-up, when it was activated (support address connected and a live
+        customer conversation answered), until when its trial emails are paused, and each trial email with
+        its key and status. `limit` is 1 to 200 (default 50). Names, never an address.
+      parameters:
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
+      responses:
+        '200':
+          description: The trials
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/OperatorTrialWorkspace'}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/v1/operator/trials/activation:
+    get:
+      operationId: getOperatorTrialActivation
+      security: [{operatorCookie: []}, {bearerAuth: []}]
+      x-permission: operator
+      description: >-
+        Activation of cloud sign-ups by the week they signed up (weeks start on Monday, UTC): how many
+        signed up, how many were activated within 7 days, that share, and the median hours from sign-up to
+        activation of those activated at all. Activation is the first reply of the team that left Colliedesk
+        on a conversation a customer started by writing in through a channel (the support address works and
+        a real customer was answered); imported conversations and test messages do not count. Internal
+        sign-ups (`internal_signup.emails` and `.networks`) are left out. `from` and `to` are dates
+        (YYYY-MM-DD, UTC); the default is the last 12 weeks, at most 104 weeks.
+      parameters:
+        - {name: from, in: query, required: false, schema: {type: string, format: date}}
+        - {name: to, in: query, required: false, schema: {type: string, format: date}}
+      responses:
+        '200':
+          description: One row per sign-up week, oldest first
+          content: {application/json: {schema: {$ref: '#/components/schemas/TrialActivationReport'}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/v1/operator/trials/{workspace_id}/pause:
+    parameters:
+      - {name: workspace_id, in: path, required: true, schema: {type: string, format: uuid}}
+    put:
+      operationId: pauseOperatorTrialEmails
+      security: [{operatorCookie: []}, {bearerAuth: []}]
+      x-permission: operator
+      description: >-
+        Pauses the automatic trial emails of one workspace for `hours` (1 to 720, default 48), for example
+        while Chinh answers its team by hand. A pause already running is replaced. Drafts wait; nothing is
+        sent while paused. An operator token's call is a request (202). 404 for a workspace that is not a
+        cloud sign-up.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                hours: {type: integer, minimum: 1, maximum: 720, default: 48}
+      responses:
+        '200':
+          description: The pause
+          content: {application/json: {schema: {$ref: '#/components/schemas/TrialEmailPause'}}}
+        '202': {$ref: '#/components/responses/OperatorRequestAccepted'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    delete:
+      operationId: resumeOperatorTrialEmails
+      security: [{operatorCookie: []}, {bearerAuth: []}]
+      x-permission: operator
+      description: >-
+        Ends the pause of one workspace's trial emails: the next pass sends what is due again (an email
+        whose window passed during the pause is skipped, never sent late). Safe to repeat. An operator
+        token's call is a request (202). 404 for a workspace that is not a cloud sign-up.
+      responses:
+        '200':
+          description: No pause any more
+          content: {application/json: {schema: {$ref: '#/components/schemas/TrialEmailPause'}}}
+        '202': {$ref: '#/components/responses/OperatorRequestAccepted'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/operator/lifecycle-emails:
+    get:
+      operationId: listOperatorLifecycleEmails
+      security: [{operatorCookie: []}, {bearerAuth: []}]
+      x-permission: operator
+      description: >-
+        The trial emails, newest first, with the workspace's name. `status` narrows them: `drafted` lists the
+        E3 drafts waiting for an operator (with subject and body), which are never sent by themselves;
+        `sent`, `rejected` (the mail relay refused the address for good) and `discarded`. `workspace_id`
+        narrows them to one workspace. `limit` is 1 to 200 (default 50).
+      parameters:
+        - {name: status, in: query, required: false, schema: {$ref: '#/components/schemas/LifecycleEmailStatus'}}
+        - {name: workspace_id, in: query, required: false, schema: {type: string, format: uuid}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
+      responses:
+        '200':
+          description: The emails
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/LifecycleEmail'}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/v1/operator/lifecycle-emails/{workspace_id}/{key}/send:
+    parameters:
+      - {name: workspace_id, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: key, in: path, required: true, schema: {$ref: '#/components/schemas/LifecycleEmailKey'}}
+    post:
+      operationId: sendOperatorLifecycleEmail
+      security: [{operatorCookie: []}, {bearerAuth: []}]
+      x-permission: operator
+      description: >-
+        Sends one drafted trial email (E3) to the workspace's recipient, from the trial emails' sender, with
+        the subject and body given here (the operator's edit) or else as drafted. It then counts as that
+        day's trial email. 409 `not_drafted` when the email is not a draft any more (sent or discarded); a
+        repeat after a send answers 409. 409 `not_sendable` when the workspace gets no more trial emails
+        (it paid, or its recipient turned them off); it stays a draft to discard. 503 `mail_unavailable`
+        when the trial emails cannot send (no `lifecycle.from`, or no SMTP). 502 `mail_failed` when the
+        relay did not take it for a reason that may pass; it stays a draft. A relay that refuses the
+        address for good answers 200 with status `rejected`. An operator token's call is a request (202).
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                subject: {type: string, minLength: 1, maxLength: 200}
+                body: {type: string, minLength: 1, maxLength: 20000}
+      responses:
+        '200':
+          description: The email as sent
+          content: {application/json: {schema: {$ref: '#/components/schemas/LifecycleEmail'}}}
+        '202': {$ref: '#/components/responses/OperatorRequestAccepted'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '502': {description: '`mail_failed`: the relay refused the mail; it stays a draft.', content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+        '503': {description: '`mail_unavailable`: trial emails cannot be sent from this server.', content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/operator/lifecycle-emails/{workspace_id}/{key}/discard:
+    parameters:
+      - {name: workspace_id, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: key, in: path, required: true, schema: {$ref: '#/components/schemas/LifecycleEmailKey'}}
+    post:
+      operationId: discardOperatorLifecycleEmail
+      security: [{operatorCookie: []}, {bearerAuth: []}]
+      x-permission: operator
+      description: >-
+        Drops one drafted trial email (E3) without sending it; it is kept as `discarded`, so it is never
+        drafted again for the workspace. 409 `not_drafted` when it is not a draft. An operator token's call
+        is a request (202).
+      responses:
+        '200':
+          description: The email, discarded
+          content: {application/json: {schema: {$ref: '#/components/schemas/LifecycleEmail'}}}
+        '202': {$ref: '#/components/responses/OperatorRequestAccepted'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
   /api/v1/conversations:
     get:
       operationId: listConversations
@@ -4417,14 +4596,16 @@ paths:
       operationId: createMigrationRequest
       x-permission: billing:manage
       description: >
-        Ask Colliedesk to move the workspace's Freshdesk data (Founding: done for you; Team 25: done with you
-        on a call). Hosted cloud only, where billing is configured. The server emails the request to the
-        Colliedesk support address, with the workspace, its plan, the Freshdesk address, the times and the
-        admin's email as Reply-To, and stores it with its time: `migration_requested_at` of
-        `GET /api/v1/billing` then holds the latest one. The workspace is taken from the session. It needs
-        `billing:manage`. `freshdesk_address` is a
-        `<name>.freshdesk.com` host name, with or without `https://` and a trailing path; the answer carries
-        the host name as stored. 422 `validation_failed` names `fields.freshdesk_address` or `fields.times`.
+        Ask Colliedesk to move the workspace's data from its help desk (Move my data for me; Founding: done
+        for you; Team 25: done with you on a call). `tool` is freshdesk (the default), helpscout, zendesk or
+        other with `tool_name`. The server emails the request to the Colliedesk support address, with the
+        workspace, its plan, the tool, the Freshdesk address, the times, the team's About your team answers and
+        the admin's email as Reply-To, and stores it with its time: `migration_requested_at` of
+        `GET /api/v1/billing` and `migration_request` of `GET /api/v1/workspace/setup` then show the latest one.
+        The workspace is taken from the session. It needs `billing:manage`. `freshdesk_address` (tool
+        freshdesk only) is a `<name>.freshdesk.com` host name, with or without `https://` and a trailing path;
+        the answer carries the host name as stored. 422 `validation_failed` names `fields.freshdesk_address`,
+        `fields.tool_name` or `fields.times`.
         A workspace may ask 5 times an hour (429 `rate_limited`). 503 `mail_unavailable` when this server
         cannot send mail; nothing is stored then. 502 `mail_failed` when the mail relay refuses it; nothing is
         stored then either. A repeat with the same Idempotency-Key answers the first request's answer and sends
@@ -4437,10 +4618,11 @@ paths:
           application/json:
             schema:
               type: object
-              required: [freshdesk_address]
               additionalProperties: false
               properties:
-                freshdesk_address: {type: string, minLength: 1, maxLength: 253, description: 'For example yourcompany.freshdesk.com'}
+                tool: {$ref: '#/components/schemas/MigrationTool'}
+                tool_name: {type: string, minLength: 1, maxLength: 60, description: 'The help desk the data is in, for tool other (required then).'}
+                freshdesk_address: {type: string, minLength: 1, maxLength: 253, description: 'For example yourcompany.freshdesk.com; required for tool freshdesk, ignored for the others.'}
                 times: {type: string, maxLength: 500, description: 'Times that suit the admin for a call, with a time zone; free text. Optional.'}
       responses:
         '200':
@@ -4453,7 +4635,7 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
-        '422': {description: '`validation_failed`, with `fields.freshdesk_address` or `fields.times`; or `idempotency_key_reused`.', content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+        '422': {description: '`validation_failed`, with `fields.freshdesk_address`, `fields.tool_name` or `fields.times`; or `idempotency_key_reused`.', content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
         '429':
           description: '`rate_limited`: the workspace asked 5 times in the last hour.'
           headers:
@@ -5480,10 +5662,12 @@ paths:
       operationId: getSetupProgress
       x-permission: conversations:read
       description: >-
-        Where the workspace stands on getting started: receive customer email, import from Freshdesk,
-        turn on AI drafts, set reply targets, invite the team, answer the first email. The steps come in
-        the order the sign-up goal suggests; first_reply is always last. It also lists the reply targets
-        presets, with the one the imported history suggests. Computed on every call.
+        Where the workspace stands on getting started: the setup plan built from the About your team answers
+        (receive customer email, import from the help desk the team named, invite the teammates, add saved
+        replies, set up reason tags, answer the first email), with a one-line summary of the answers, each
+        step's status, the latest Move my data for me request, and the offers (AI drafts, reply targets, an AI
+        agent). The steps come in the order the sign-up goal suggests; first_reply is always last. It also
+        lists the reply targets presets, with the one the imported history suggests. Computed on every call.
       responses:
         '200':
           description: The setup steps and whether all are done
@@ -5516,6 +5700,100 @@ paths:
                 required: [hidden]
                 properties:
                   hidden: {type: boolean}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /api/v1/workspace/onboarding:
+    patch:
+      operationId: setOnboardingAnswers
+      x-permission: workspace:update
+      description: >-
+        Records what the team said about itself on the About your team screens, which shape the setup plan
+        (`GET /api/v1/workspace/setup`): how many agents, the help desk they use now, tickets a month, the
+        month their current plan renews and what hurts most. Only the fields sent change; `null` clears an
+        answer; an empty object records that the questions were skipped. Every answer is optional. A
+        self-hosted workspace keeps its answers the same way. 422 `validation_failed` names each field with
+        how to fix it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                agent_count: {type: [integer, 'null'], minimum: 1, maximum: 1000}
+                current_tool: {$ref: '#/components/schemas/OnboardingCurrentToolOrNull'}
+                tickets_per_month: {$ref: '#/components/schemas/OnboardingTicketsPerMonthOrNull'}
+                renewal_month: {type: [string, 'null'], pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$', description: 'YYYY-MM'}
+                pain: {$ref: '#/components/schemas/OnboardingPainOrNull'}
+      responses:
+        '200':
+          description: The answers as stored
+          content: {application/json: {schema: {$ref: '#/components/schemas/OnboardingAnswers'}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {description: '`validation_failed`, with `fields` naming each answer that is not one of its values.', content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/workspace/setup/steps/{step}/dismissal:
+    parameters:
+      - {name: step, in: path, required: true, schema: {$ref: '#/components/schemas/SetupStepKey'}}
+    put:
+      operationId: dismissSetupStep
+      x-permission: workspace:update
+      description: >-
+        Dismisses one setup step for the whole workspace: its status becomes `dismissed` while it is not
+        done, and the plan counts as complete without it. Safe to repeat. Bring it back with DELETE. 404 for
+        a step that does not exist. Answers the setup progress.
+      responses:
+        '200':
+          description: The setup progress
+          content: {application/json: {schema: {$ref: '#/components/schemas/SetupProgress'}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    delete:
+      operationId: restoreSetupStep
+      x-permission: workspace:update
+      description: >-
+        Brings a dismissed setup step back into the plan with its real status. Safe to repeat. 404 for a step
+        that does not exist. Answers the setup progress.
+      responses:
+        '200':
+          description: The setup progress
+          content: {application/json: {schema: {$ref: '#/components/schemas/SetupProgress'}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/agents/me/trial-emails:
+    put:
+      operationId: setTrialEmails
+      x-permission: profile:update
+      description: >-
+        Turns the emails from Chinh about the trial (the trial email sequence of a cloud sign-up) on or off
+        for the caller. Off stops every one of them except the notice two days before the trial ends. A
+        locked workspace can still change it, so the unsubscribe link of an email after the trial works. The
+        choice is in `trial_emails` of `GET /api/v1/auth/me`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [subscribed]
+              properties:
+                subscribed: {type: boolean}
+      responses:
+        '200':
+          description: The caller's choice
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [subscribed]
+                properties:
+                  subscribed: {type: boolean}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
@@ -11407,7 +11685,7 @@ components:
             switched them off (operator console → Features, `features.<name>`). The web app shows only
             those. A route of a feature switched off answers 409 `feature_off`; what the feature holds
             (connections, fixes, subscriptions, queued replies) stays and is used again once it is on.
-          required: [gmail, microsoft, autofix, ai_server, hosted_mail, cloud_sign_in, billing, signup]
+          required: [gmail, microsoft, autofix, ai_server, hosted_mail, cloud_sign_in, billing, signup, trial_emails]
           properties:
             gmail: {$ref: '#/components/schemas/PublicFeature'}
             microsoft: {$ref: '#/components/schemas/PublicFeature'}
@@ -11417,6 +11695,7 @@ components:
             cloud_sign_in: {$ref: '#/components/schemas/PublicFeature'}
             billing: {$ref: '#/components/schemas/PublicFeature'}
             signup: {$ref: '#/components/schemas/PublicFeature'}
+            trial_emails: {$ref: '#/components/schemas/PublicFeature', description: 'The emails from Chinh about the trial (hosted cloud); the web app offers their switch in Preferences only while on.'}
         workspace_hosts:
           type: boolean
           description: >-
@@ -13587,9 +13866,11 @@ components:
         status: {type: string, enum: [applied, duplicate, stale, ignored]}
     MigrationRequest:
       type: object
-      required: [freshdesk_address, times, requested_at]
+      required: [tool, tool_name, freshdesk_address, times, requested_at]
       properties:
-        freshdesk_address: {type: string, description: 'The Freshdesk host name as stored, for example yourcompany.freshdesk.com'}
+        tool: {$ref: '#/components/schemas/MigrationTool'}
+        tool_name: {type: [string, 'null'], description: 'The help desk named for tool other; null otherwise.'}
+        freshdesk_address: {type: [string, 'null'], description: 'The Freshdesk host name as stored, for example yourcompany.freshdesk.com; null for another tool.'}
         times: {type: string, description: 'The times the admin gave; empty when none'}
         requested_at: {type: string, format: date-time}
     Billing:
@@ -13947,18 +14228,140 @@ components:
         slug: {type: string}
         name: {type: string}
         timezone: {type: string, default: UTC}
+    OnboardingCurrentToolOrNull:
+      type: [string, 'null']
+      enum: [freshdesk, helpscout, zendesk, email_only, other, null]
+    OnboardingTicketsPerMonthOrNull:
+      type: [string, 'null']
+      enum: [under_100, '100_500', '500_2000', over_2000, null]
+    OnboardingPainOrNull:
+      type: [string, 'null']
+      enum: [cost, slow_replies, too_complex, missing_features, switching_effort, other, null]
+    OnboardingAnswers:
+      type: object
+      description: What the team said on the About your team screens; null is a question not answered.
+      required: [agent_count, current_tool, tickets_per_month, renewal_month, pain, answered_at]
+      properties:
+        agent_count: {type: [integer, 'null'], minimum: 1, maximum: 1000}
+        current_tool: {$ref: '#/components/schemas/OnboardingCurrentToolOrNull'}
+        tickets_per_month: {$ref: '#/components/schemas/OnboardingTicketsPerMonthOrNull'}
+        renewal_month: {type: [string, 'null'], description: 'YYYY-MM'}
+        pain: {$ref: '#/components/schemas/OnboardingPainOrNull'}
+        answered_at: {type: [string, 'null'], format: date-time, description: 'When the team last answered or skipped the questions; null when it never did.'}
+    SetupStepKey:
+      type: string
+      enum: [email, import, ai_drafts, reply_targets, agent, invite, saved_replies, tags, first_reply]
+    SetupStepStatus:
+      type: string
+      enum: [not_started, running, done, needs_attention, dismissed]
+    SetupMigrationRequest:
+      type: object
+      required: [tool, tool_name, requested_at]
+      properties:
+        tool: {$ref: '#/components/schemas/MigrationTool'}
+        tool_name: {type: [string, 'null'], description: 'The help desk named for tool other.'}
+        requested_at: {type: string, format: date-time}
+    MigrationTool:
+      type: string
+      enum: [freshdesk, helpscout, zendesk, other]
+    LifecycleEmailKey:
+      type: string
+      description: >-
+        E0 to E9 are the trial email sequence; P1, P3 and P7 the setup plan reminders on days 1, 3 and 7;
+        paid_d14 the one email 14 days after the first payment.
+      enum: [E0, E1, E2, E3, E4, E5, E6, E7, E8, E9, P1, P3, P7, paid_d14]
+    LifecycleEmailStatus:
+      type: string
+      description: drafted waits for an operator (E3 only); sent went out; rejected was refused for good by the relay; discarded was a draft an operator dropped.
+      enum: [drafted, sent, rejected, discarded]
+    LifecycleEmail:
+      type: object
+      required: [workspace_id, workspace_name, workspace_slug, key, status, to_name, to_email, subject, body, created_at, sent_at]
+      properties:
+        workspace_id: {type: string, format: uuid}
+        workspace_name: {type: string}
+        to_name: {type: [string, 'null'], description: 'The person it goes or went to, for a draft and a sent draft only; null when they gave no name.'}
+        to_email: {type: [string, 'null'], description: 'Their address, for a draft and a sent draft only, so the operator who sends it sees who gets it.'}
+        workspace_slug: {type: string}
+        key: {$ref: '#/components/schemas/LifecycleEmailKey'}
+        status: {$ref: '#/components/schemas/LifecycleEmailStatus'}
+        subject: {type: [string, 'null'], description: 'Kept for a draft and for a sent draft only.'}
+        body: {type: [string, 'null'], description: 'Plain text; kept for a draft and for a sent draft only.'}
+        created_at: {type: string, format: date-time}
+        sent_at: {type: [string, 'null'], format: date-time}
+    OperatorTrialWorkspace:
+      type: object
+      required: [workspace_id, name, slug, signed_up_at, plan, trial_ends_at, internal, activated_at, paused_until, emails]
+      properties:
+        workspace_id: {type: string, format: uuid}
+        name: {type: string}
+        slug: {type: string}
+        signed_up_at: {type: string, format: date-time}
+        plan: {type: string}
+        trial_ends_at: {type: [string, 'null'], format: date-time}
+        internal: {type: boolean, description: 'An internal sign-up (a team address or network), left out of every count.'}
+        activated_at: {type: [string, 'null'], format: date-time}
+        paused_until: {type: [string, 'null'], format: date-time}
+        emails:
+          type: array
+          items:
+            type: object
+            required: [key, status, at]
+            properties:
+              key: {$ref: '#/components/schemas/LifecycleEmailKey'}
+              status: {$ref: '#/components/schemas/LifecycleEmailStatus'}
+              at: {type: string, format: date-time, description: 'When it was sent, or drafted.'}
+    TrialEmailPause:
+      type: object
+      required: [workspace_id, paused_until]
+      properties:
+        workspace_id: {type: string, format: uuid}
+        paused_until: {type: [string, 'null'], format: date-time}
+    TrialActivationReport:
+      type: object
+      required: [from, to, weeks]
+      properties:
+        from: {type: string, format: date}
+        to: {type: string, format: date}
+        weeks:
+          type: array
+          items:
+            type: object
+            required: [week_start, signups, activated_within_7_days, share_within_7_days, median_hours_to_activation]
+            properties:
+              week_start: {type: string, format: date}
+              signups: {type: integer}
+              activated_within_7_days: {type: integer}
+              share_within_7_days: {type: [number, 'null'], description: 'activated_within_7_days / signups; null with no sign-ups.'}
+              median_hours_to_activation: {type: [number, 'null'], description: 'Of the sign-ups activated so far; null when none was.'}
     SetupProgress:
       type: object
-      required: [steps, complete, recommended, reply_target_presets, reply_target_hours, reply_target_suggestion]
+      required: [steps, plan, summary, answers, migration_request, complete, recommended, reply_target_presets, reply_target_hours, reply_target_suggestion]
       properties:
         steps:
           type: array
           items: {$ref: '#/components/schemas/SetupStep'}
+        plan:
+          type: array
+          description: >-
+            The setup plan, in order: the core steps the team's answers call for. email, then import (left out
+            when the team answers email only), invite (left out for a team of one), saved_replies, tags and
+            first_reply. ai_drafts, reply_targets and agent are offers outside the plan.
+          items: {$ref: '#/components/schemas/SetupStepKey'}
+        summary:
+          type: [string, 'null']
+          description: 'The answers said back in one line, for example "5 agents, moving from Freshdesk, renewal in December"; null with no answer.'
+        answers: {$ref: '#/components/schemas/OnboardingAnswers'}
+        migration_request:
+          description: The latest request to Colliedesk to move the team's data (Move my data for me); null when none was sent.
+          oneOf:
+            - {type: 'null'}
+            - {$ref: '#/components/schemas/SetupMigrationRequest'}
         complete:
           type: boolean
           description: >-
-            True when the four core steps are done: email working, import done, invite joined and
-            first_reply sent. ai_drafts, reply_targets and agent are offers: they never hold setup back.
+            True when every step of plan is done or dismissed. ai_drafts, reply_targets and agent are offers:
+            they never hold setup back.
         recommended:
           description: The step the sign-up goal puts first while it is not done; null for a goal without one.
           type: [string, 'null']
@@ -13980,10 +14383,26 @@ components:
             - {$ref: '#/components/schemas/ReplyTargetSuggestion'}
     SetupStep:
       type: object
-      required: [key, name, state, detail]
+      required: [key, name, state, status, progress, detail]
       properties:
-        key: {type: string, enum: [email, import, ai_drafts, reply_targets, agent, invite, first_reply]}
-        name: {type: string, description: 'The step as the setup guide names it, for example "Turn on AI drafts".'}
+        key: {$ref: '#/components/schemas/SetupStepKey'}
+        name: {type: string, description: 'The step as the setup guide names it, for example "Turn on AI drafts" or "Import from Help Scout".'}
+        status:
+          description: >-
+            Where the step stands, for every step alike: not_started, running (begun: an import or a data move
+            requested, an invite sent, an address waiting for its first email, fewer tags than three), done,
+            needs_attention (an email channel that is off or broken; detail says why) or dismissed (the team set
+            it aside while it was not done).
+          allOf: [{$ref: '#/components/schemas/SetupStepStatus'}]
+        progress:
+          description: 'How far a counted step is: invite (teammates joined of those the team said it has) and tags (of 3); null for the others.'
+          oneOf:
+            - {type: 'null'}
+            - type: object
+              required: [done, total]
+              properties:
+                done: {type: integer}
+                total: {type: integer}
         state:
           type: string
           description: >-
@@ -13992,8 +14411,9 @@ components:
             no import done and no published help center article to draft from) or unavailable (off, with no
             built-in AI on this server and no provider of the workspace's own); reply_targets none or on;
             agent none or connected (a live agent token, or an AI app connected with OAuth); invite alone,
-            invited or joined; first_reply none or sent.
-          enum: [none, waiting, working, needs_attention, running, done, 'on', nothing_to_read, unavailable, connected, alone, invited, joined, sent]
+            invited or joined; saved_replies none or added (a shared saved reply exists); tags none or added
+            (a tag exists); first_reply none or sent.
+          enum: [none, waiting, working, needs_attention, running, done, 'on', nothing_to_read, unavailable, connected, alone, invited, joined, sent, added]
         detail:
           description: A reason code for needs_attention; null otherwise.
           type: [string, 'null']
@@ -14149,9 +14569,10 @@ components:
           description: When the browser first saw `ttclid` or `fbclid`. Missing, in the future or older than 7 days, the sign-up time stands in.
     Me:
       type: object
-      required: [agent, workspace, timezone, token, permissions, plan, onboarding_goal, ai_features, setup_guide_hidden, kb_list_columns, kb_editor]
+      required: [agent, workspace, timezone, token, permissions, plan, onboarding_goal, ai_features, setup_guide_hidden, trial_emails, kb_list_columns, kb_editor]
       properties:
         setup_guide_hidden: {type: boolean, description: True when this agent hid the setup guide in the inbox.}
+        trial_emails: {type: boolean, description: 'False when this agent turned off the emails from Chinh about the trial (PUT /api/v1/agents/me/trial-emails).'}
         kb_list_columns: {$ref: '#/components/schemas/KBListColumns'}
         kb_editor:
           type: [string, 'null']
@@ -17735,7 +18156,7 @@ components:
       type: object
       required: [name, label, switch_key, requested, enabled, missing]
       properties:
-        name: {type: string, enum: [gmail, microsoft, autofix, ai_server, hosted_mail, cloud_sign_in, billing, signup]}
+        name: {type: string, enum: [gmail, microsoft, autofix, ai_server, hosted_mail, cloud_sign_in, billing, signup, trial_emails]}
         label: {type: string}
         switch_key: {type: string}
         requested: {type: string, enum: ['on', 'off', unset]}

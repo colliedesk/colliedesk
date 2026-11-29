@@ -1,0 +1,12 @@
+Subject: Want me to move your Freshdesk data for you?
+
+Hi Ada,
+
+Most teams stall at the import, not because it is hard but because nobody owns it.
+
+If you'd like, I'll do it for you: send me a read-only Freshdesk API key and I'll import your tickets, contacts and help center into Copy Desk. You check the result before anything goes live; nothing changes in Freshdesk.
+
+Or do it yourself in a few clicks: https://app.colliedesk.example/setup/import?utm_source=lifecycle&utm_content=E1
+
+Chinh
+

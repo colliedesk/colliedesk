@@ -23,6 +23,7 @@ export const m = {
   navControl: 'Control',
   overview: 'Overview',
   requests: 'Requests',
+  trials: 'Trials',
   history: 'History',
   audit: 'Audit log',
   operators: 'Operators & sessions',

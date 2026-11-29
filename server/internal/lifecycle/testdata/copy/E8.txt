@@ -1,0 +1,13 @@
+Subject: Copy Desk is paused
+
+Hi Ada,
+
+Your trial ended today, so Copy Desk is paused. Nothing is deleted.
+
+If you were still in the middle of testing, reply "more time" and I'll give you another 7 days.
+
+To continue: https://app.colliedesk.example/settings/billing?utm_source=lifecycle&utm_content=E8
+To take your data with you: https://colliedesk.com/docs/export?utm_source=lifecycle&utm_content=E8
+
+Chinh
+

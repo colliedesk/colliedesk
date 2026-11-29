@@ -1,0 +1,14 @@
+Subject: The 5-minute step most trials skip
+
+Hi Ada,
+
+Colliedesk only becomes useful when real customer emails arrive in it. That means one forwarding rule from your support address to your Colliedesk address:
+
+the Colliedesk address in Settings, Channels, Email
+
+Step-by-step for Google Workspace and Microsoft 365: https://colliedesk.com/docs/email-channel?utm_source=lifecycle&utm_content=E2
+
+If your mail is set up in an unusual way, reply with what you use and I'll tell you the exact setting.
+
+Chinh
+

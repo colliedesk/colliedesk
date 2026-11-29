@@ -84,13 +84,16 @@ test('golden path: a new team signs up on the cloud, imports Freshdesk in the ap
     const imports = await (await page.request.get(`${baseURL}/api/v1/imports`)).json() as { items: Array<{ kind: string; status: string | null }> };
     expect(imports.items.filter((job) => job.kind === 'import').map((job) => job.status)).toEqual(['OK']);
 
-    // AI drafts and reply targets come after the import in the setup flow (#514). The sign-up goal (leave a
-    // helpdesk) put the import first; the email step waits for later. Drafts turn on with the server's built-in AI
-    // (the same call as Settings → Built-in AI, so the consent is recorded), triage stays off, and the suggested
-    // preset is applied: the imported history is older than 30 days, so Same day is suggested.
+    // The plan's steps follow the import (#242): the invites, a saved reply, reason tags and the first answer, each
+    // of which can wait; then the offers, AI drafts and reply targets (#514). Drafts turn on with the server's
+    // built-in AI (the same call as Settings → Built-in AI, so the consent is recorded), triage stays off, and the
+    // suggested preset is applied: the imported history is older than 30 days, so Same day is suggested.
     const flow = page.getByRole('navigation', { name: 'Setup flow' });
-    await flow.getByRole('button', { name: 'Next: Receive customer email' }).click();
-    await flow.getByRole('link', { name: "I'll do this later" }).click();
+    await flow.getByRole('button', { name: 'Next: Invite your team' }).click();
+    for (const step of ['invite', 'saved_replies', 'tags', 'first_reply']) {
+      await expect(page).toHaveURL(`${baseURL}/setup/${step}`);
+      await flow.getByRole('link', { name: "I'll do this later" }).click();
+    }
     await expect(page).toHaveURL(`${baseURL}/setup/ai_drafts`);
     await expect(page.getByRole('heading', { level: 1, name: 'Let AI draft your replies' })).toBeVisible();
     await flow.getByRole('button', { name: 'Turn on AI drafts' }).click();

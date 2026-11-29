@@ -112,7 +112,7 @@ function AppLayout() {
   const onSignIn = [path, shown].some((at) => at === '/sign-in' || at === '/r' || at === '/oauth/authorize' || at === '/trial-offer');
   // The setup flow fills the screen with one step at a time: no rail, its own header names the workspace. Only
   // its own addresses do: a deeper one is not found, and the router matches it to a step page all the same.
-  const inSetup = /^\/setup(\/[^/]+)?\/?$/.test(path);
+  const inSetup = /^\/setup(\/about)?(\/[^/]+)?\/?$/.test(path);
   // An address that matches no page is no rail destination either.
   const notFound = useRouterState({ select: (state) => state.matches.at(-1)?.routeId === rootRouteId });
   const me = useQuery({ queryKey: ['me'], queryFn: api.me, enabled: !onSignIn });
@@ -605,10 +605,10 @@ const channelRoute = createRoute({
   component: function Channel() { return <ChannelsSettings path={channelRoute.useParams()._splat ?? ''} search={channelRoute.useSearch()} />; },
 });
 // The setup flow is its own chunk (setup-flow-part.ts); one component reads the step in the address.
-function SetupFlow({ step }: { step?: string }) {
+function SetupFlow({ step, about, edit }: { step?: string; about?: string; edit?: boolean }) {
   const navigate = useNavigate();
   const go = useCallback((href: string, replace?: boolean) => void navigate({ href, replace }), [navigate]);
-  return <Part part={setupFlowPart} failed={<main className="settings-page"><PartUnavailable /></main>} render={({ SetupFlowRoute }) => <SetupFlowRoute step={step} navigate={go} />} />;
+  return <Part part={setupFlowPart} failed={<main className="settings-page"><PartUnavailable /></main>} render={({ SetupFlowRoute }) => <SetupFlowRoute step={step} about={about} edit={edit} navigate={go} />} />;
 }
 // The loader asks for what a step reads with its chunk, so a hover, a click, a typed address or the sign-up asks for everything at once.
 function setupLoader(navigation: PageNavigation, queryClient: QueryClient | undefined, step?: string) {
@@ -619,6 +619,12 @@ const setupRoute = createRoute({ getParentRoute: () => rootRoute, path: '/setup'
 const setupStepRoute = createRoute({
   getParentRoute: () => rootRoute, path: '/setup/$step', loader: ({ context: { queryClient }, params, ...navigation }) => setupLoader(navigation, queryClient, params.step),
   component: function SetupStep() { return <SetupFlow step={setupStepRoute.useParams().step} />; },
+});
+// About your team (#242): one question a screen before the plan; edit=1 when opened from the plan's Edit answers.
+const setupAboutRoute = createRoute({
+  getParentRoute: () => rootRoute, path: '/setup/about/$question', validateSearch: (search: Record<string, unknown>): { edit?: boolean } => (search.edit === undefined ? {} : { edit: true }),
+  loader: ({ context: { queryClient }, ...navigation }) => setupLoader(navigation, queryClient),
+  component: function SetupAbout() { return <SetupFlow step="about" about={setupAboutRoute.useParams().question} edit={setupAboutRoute.useSearch().edit} />; },
 });
 const resultsRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -779,7 +785,7 @@ const trialOfferRoute = createRoute({
   },
 });
 
-export const routeTree = rootRoute.addChildren([oauthAuthorizeRoute, trialOfferRoute, inboxRoute, conversationRoute, mentionsRoute, mentionRoute, contactRoute, knowledgeRoute, mediaRoute, unusedMediaRoute, mediaTrashRoute, newArticleRoute, articleRoute, languagesRoute, templatesRoute, reviewsRoute, kbReviewRoute, searchesRoute, gapsRoute, translationRoute, helpCenterSettingsRoute, helpCenterSettingsByIdRoute, settingsRoute, accountRoute, generalRoute, membersRoute, fieldsRoute, savedRepliesRoute, tagsRoute, dataRoute, requestsRoute, reviewRoute, billingRoute, ...movedRoutes, newRoleRoute, roleRoute, targetsRoute, aiRoute, autofixSettingsRoute, channelRoute, resultsRoute, backtestRoute, backtestRunRoute, backtestRowRoute, fixesRoute, resultsShareRoute, signInRoute, setupRoute, setupStepRoute]);
+export const routeTree = rootRoute.addChildren([oauthAuthorizeRoute, trialOfferRoute, inboxRoute, conversationRoute, mentionsRoute, mentionRoute, contactRoute, knowledgeRoute, mediaRoute, unusedMediaRoute, mediaTrashRoute, newArticleRoute, articleRoute, languagesRoute, templatesRoute, reviewsRoute, kbReviewRoute, searchesRoute, gapsRoute, translationRoute, helpCenterSettingsRoute, helpCenterSettingsByIdRoute, settingsRoute, accountRoute, generalRoute, membersRoute, fieldsRoute, savedRepliesRoute, tagsRoute, dataRoute, requestsRoute, reviewRoute, billingRoute, ...movedRoutes, newRoleRoute, roleRoute, targetsRoute, aiRoute, autofixSettingsRoute, channelRoute, resultsRoute, backtestRoute, backtestRunRoute, backtestRowRoute, fixesRoute, resultsShareRoute, signInRoute, setupRoute, setupStepRoute, setupAboutRoute]);
 // Every router Link loads its page ahead when the pointer or the focus reaches it (plain links: lib/in-app-links.ts).
 export const router = createRouter({ routeTree, context: {}, defaultPreload: 'intent' });
 

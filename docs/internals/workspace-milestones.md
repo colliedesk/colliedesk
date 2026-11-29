@@ -21,6 +21,7 @@ happens, by one rule in one place. A later change to the raw rows does not move 
 | `first_customer_message` | A channel stores an incoming message (`store` channel ingest) | the message's `created_at` | imported history (`origin` set); messages without a channel (problem reports); mail refused by the sender check (`authentication` = `fail`); Gmail's forwarding confirmation (`forwarding-noreply@google.com`); mail from one of the workspace's own agents, which is how the test message (`POST /api/v1/channels/email/test-message`) arrives; a message that arrives in a conversation already marked spam (see Traps for the backfill) |
 | `import_finished` | A full import run finishes with status `OK`. The in-app job writes it in the transaction that ends the job as finished (`importjobs` worker, `results.RecordImportFinished`); the command line, Freshdesk and Help Scout, writes it right after the run and returns the error if that fails | the run's finish time | `FAILED`, `UNVERIFIED`, recent-tickets slices, dry runs |
 | `first_reply` | A reply is stored and its delivery is queued (`store.createMessage`), or a failed delivery is retried and queued (`store.retryDelivery`) | when the reply was queued to leave: the outbox row's creation, which a retry sets again | notes; imported replies; the channel's own notices (`notice_kind`); messages with neither an author nor an agent token; replies in a conversation whose contact is one of the workspace's agents (the answer to a test message); a reply with no delivery row, or only a failed one (channel off, removed or not connected, customer without an address), until a retry queues it |
+| `activated` (#242) | The same reply as `first_reply`, when it is the first one on a conversation where a live customer message (the `first_customer_message` rule) arrived: the support address works and a real customer was answered. Written by `milestones.RecordReply` in the reply's transaction | as `first_reply` | everything `first_reply` leaves out; a reply on an imported conversation or a conversation started in Colliedesk, where no customer wrote in through a channel. Not `first_reply` itself: that one counts a reply on an imported conversation |
 | `teammate_invited` | An invite is created for someone who is not a member yet (`auth.CreateInvite`) | the invite's `created_at` | an invite to an existing member (it changes their roles) |
 | `trial_ended` | The retention pass sees a trial that ended at least an hour ago and proves nothing paid or complimentary was in force before the end (`retention.recordEndedTrials`) | `trial_ends_at` | a workspace where that cannot be proven |
 | `paid` | An applied Polar event makes a subscription `active` (`store.ApplySubscription`: webhook and reconcile) | the subscription's `modified_at` | `trialing`, `past_due` |
@@ -131,13 +132,14 @@ undo it.
 The migration writes the log for existing workspaces with `source = 'backfill'`, using the server's
 rules where the stored rows allow it; the differences are listed in Traps (spam, import time, billing).
 `paid` and `cancelled` carry an empty `detail`. The down migration drops the view, the table and the
-trigger function.
+trigger function. `activated` was backfilled the same way by its own migration (20261130100500); its down
+migration is the one place that lifts the append-only trigger, to remove the kind it added.
 
 ## The view is a contract
 
 `workspace_milestones` has these columns, by name, all `timestamptz` and nullable: `workspace_id`,
 `signed_up_at`, `first_customer_message_at`, `import_finished_at`, `first_reply_at`,
-`teammate_invited_at`, `trial_ended_at`, `paid_at`, `cancelled_at`. Another program reads them; do not
-rename or drop one. The view runs with the reader's rights (`security_invoker`), so a workspace's
+`teammate_invited_at`, `trial_ended_at`, `paid_at`, `cancelled_at`, `activated_at` (added last, by
+20261130100500). Another program reads them; do not rename or drop one; a new column goes at the end. The view runs with the reader's rights (`security_invoker`), so a workspace's
 transaction sees its own row only. `TestWorkspaceMilestonesViewHasItsFixedColumnsAndOneRowPerWorkspace`
 pins the columns.

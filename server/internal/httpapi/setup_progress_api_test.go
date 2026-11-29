@@ -86,8 +86,8 @@ func TestSetupProgressFollowsTheWorkspaceThroughEveryStep(t *testing.T) {
 	if fresh.Complete {
 		t.Fatal("a fresh workspace must not be complete")
 	}
-	if got := fresh.keys(); len(got) != 7 || got[0] != "email" || got[6] != "first_reply" {
-		t.Fatalf("default order = %v, want email, import, ai_drafts, reply_targets, agent, invite, first_reply", got)
+	if got := fresh.keys(); len(got) != 9 || got[0] != "email" || got[8] != "first_reply" {
+		t.Fatalf("default order = %v, want email, import, ai_drafts, reply_targets, agent, invite, saved_replies, tags, first_reply", got)
 	}
 
 	secret := connectEmail(t, api, admin, "support@setup.example.com")
@@ -118,15 +118,30 @@ func TestSetupProgressFollowsTheWorkspaceThroughEveryStep(t *testing.T) {
 	if _, err := pool.Exec(t.Context(), `UPDATE channel_outbox SET status='sent',sent_at=now(),attempts=1 WHERE message_id=$1`, reply); err != nil {
 		t.Fatal(err)
 	}
-	// AI drafts, reply targets and an AI agent are offers: the four core steps alone complete the setup, so the
-	// guide of a workspace that finished them before these steps existed stays hidden while they stay done.
+	// AI drafts, reply targets and an AI agent are offers that never hold the setup back.
 	answered := readSetup(t, api, admin)
 	wantSetup(t, answered, "working", "done", "joined", "sent")
 	if got := []string{answered.state(t, "ai_drafts"), answered.state(t, "reply_targets"), answered.state(t, "agent")}; got[0] != "none" || got[1] != "none" || got[2] != "none" {
 		t.Fatalf("ai_drafts, reply_targets, agent = %v, want none, none, none", got)
 	}
+	// A team that never answered About your team and finished the four steps of the old setup stays
+	// complete, so its guide stays hidden; one that answered follows the plan (#242: a saved reply and three
+	// reason tags too).
 	if !answered.Complete {
-		t.Fatalf("the four core steps are done, setup = %+v", answered)
+		t.Fatalf("the four steps of the old setup are done and the team never answered, setup = %+v", answered)
+	}
+	if response := request(t, api, http.MethodPatch, "/api/v1/workspace/onboarding", map[string]any{}, admin, nil); response.Code != http.StatusOK {
+		t.Fatalf("skip the questions: %d", response.Code)
+	}
+	if answered = readSetup(t, api, admin); answered.Complete {
+		t.Fatalf("no saved reply and no tag yet on the plan, setup = %+v", answered)
+	}
+	create(t, api, admin, "/api/v1/saved-replies", map[string]any{"title": "Refunds", "body": "Refunds take 5 days."})
+	for _, name := range []string{"billing", "bug", "how-to"} {
+		create(t, api, admin, "/api/v1/tags", map[string]any{"name": name})
+	}
+	if answered = readSetup(t, api, admin); !answered.Complete {
+		t.Fatalf("the plan's steps are done, setup = %+v", answered)
 	}
 	if response := request(t, api, http.MethodPut, "/api/v1/ai/slots/draft", map[string]any{"source": "server", "enabled": true, "default_level": "suggest"}, admin, nil); response.Code != http.StatusOK {
 		t.Fatalf("PUT draft status=%d body=%s", response.Code, response.Body.String())
@@ -152,7 +167,7 @@ func TestSetupProgressIsOrderedByTheSignUpGoal(t *testing.T) {
 			t.Fatal(err)
 		}
 		view := readSetup(t, api, admin)
-		if got := view.keys(); got[0] != first || got[len(got)-1] != "first_reply" || len(got) != 7 {
+		if got := view.keys(); got[0] != first || got[len(got)-1] != "first_reply" || len(got) != 9 {
 			t.Fatalf("goal %s: order = %v, want %s first and first_reply last", goal, got, first)
 		}
 		if goal == "other" {

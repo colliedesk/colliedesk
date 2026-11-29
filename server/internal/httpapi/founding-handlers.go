@@ -120,3 +120,16 @@ func (a *API) getFounding(response http.ResponseWriter, request *http.Request) {
 	response.Header().Set("Access-Control-Allow-Origin", marketingOrigin)
 	writeJSON(response, http.StatusOK, view)
 }
+
+// FoundingLeft is how many Founding places are left and whether that is known (the count GET
+// /api/v1/founding gives), for the trial emails: 0 once Founding closed or billing is switched off.
+func (a *API) FoundingLeft() (int, bool) {
+	taken, known, closed := a.founding.get()
+	if closed || a.switchedOff(serverconfig.FeatureBilling) {
+		return 0, true
+	}
+	if !known {
+		return 0, false
+	}
+	return max(domain.FoundingSlots-taken, 0), true
+}

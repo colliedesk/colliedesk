@@ -18,6 +18,9 @@ test('in-app freshdesk import: an admin reads the account, imports it in the bac
   await fake.start();
   try {
     await redeemLink(page, workspace.url);
+    // The team said it moves from Freshdesk (About your team, #242): the import step is named after it.
+    expect((await page.request.patch(`${baseURL}/api/v1/workspace/onboarding`, { headers: { Origin: baseURL }, data: { current_tool: 'freshdesk' } })).status()).toBe(200);
+    await page.reload();
     // Quick start leads an admin to the import, on its step of the setup flow.
     await (await openQuickStart(page)).getByRole('link', { name: /Import from Freshdesk/ }).click();
     await expect(page).toHaveURL(`${baseURL}/setup/import`);

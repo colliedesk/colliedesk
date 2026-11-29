@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"net/mail"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -32,6 +33,7 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/intake"
 	"github.com/colliedesk/colliedesk/server/internal/kbreviewmail"
 	"github.com/colliedesk/colliedesk/server/internal/kbviews"
+	"github.com/colliedesk/colliedesk/server/internal/lifecycle"
 	"github.com/colliedesk/colliedesk/server/internal/mcpserver"
 	"github.com/colliedesk/colliedesk/server/internal/mentionmail"
 	"github.com/colliedesk/colliedesk/server/internal/metaconversions"
@@ -305,11 +307,37 @@ func newGeneration(p *process, loaded serverconfig.Loaded, config builtConfig, l
 			}})
 	}
 	g.Go(resultsWorker.Run)
+	// The trial email sequence of cloud sign-ups (#242) runs on the hosted cloud with a sender
+	// (lifecycle.from) and its switch on; the setup step funnel events need billing only. A self-hosted server
+	// runs neither. The sequence reads the Founding places the API counts.
+	trialEmailsOn := billingOn && emailConfig.SMTP.Configured() && emailConfig.MailFromDomain != "" && config.LifecycleFrom != "" &&
+		!off[serverconfig.FeatureTrialEmails]
+	var foundingCounter interface{ FoundingLeft() (int, bool) }
+	if config.LifecycleSinceInvalid {
+		logger.Error("lifecycle.since is not an RFC3339 time; the trial emails start from the upgrade that added them")
+	}
+	if config.LifecycleFrom != "" {
+		if _, err := mail.ParseAddress(config.LifecycleFrom); err != nil {
+			logger.Error("lifecycle.from is not an address with a name, like Chinh <chinh@colliedesk.com>; no trial email is sent", "error", err)
+		}
+	}
+	lifecycleConfig := lifecycle.Config{DB: db, Origin: origin, HelpCenterDomain: helpCenterDomain, ReplyWorkspace: config.LifecycleReplyWorkspace,
+		Since: config.LifecycleSince,
+		Founding: func() (int, bool) {
+			if foundingCounter == nil {
+				return 0, false
+			}
+			return foundingCounter.FoundingLeft()
+		}}
+	if trialEmailsOn {
+		lifecycleConfig.Mailer, lifecycleConfig.From, lifecycleConfig.ReplyTo = email.SMTPSender{Config: emailConfig.SMTP}, config.LifecycleFrom, config.LifecycleReplyTo
+	}
 	// On the hosted cloud the admins hear when a trial is about to end (three days before, and on the day),
-	// from the platform address; answers go to the support address.
+	// from the platform address; answers go to the support address. A cloud sign-up in the trial email
+	// sequence hears it from E7 and E8 instead.
 	if billingOn && emailConfig.SMTP.Configured() && emailConfig.MailFromDomain != "" {
 		reminders := trialreminder.New(trialreminder.Config{DB: db, Mailer: email.SMTPSender{Config: emailConfig.SMTP}, From: "noreply@" + emailConfig.MailFromDomain,
-			ReplyTo: trialReminderReplyTo, Origin: origin, HelpCenterDomain: helpCenterDomain})
+			ReplyTo: trialReminderReplyTo, Origin: origin, HelpCenterDomain: helpCenterDomain, SkipCloudSignups: trialEmailsOn, Since: config.LifecycleSince})
 		g.Go(func(ctx context.Context) { reminders.Run(ctx, trialReminderEvery) })
 	}
 	if billingOn {
@@ -332,13 +360,20 @@ func newGeneration(p *process, loaded serverconfig.Loaded, config builtConfig, l
 		aiConfig.ServerOff, aiConfig.ServerOffLabel = true, config.AIServerOffLabel
 	}
 	funnel := telemetry.NewFunnel(telemetryConfig, nil)
+	if billingOn {
+		lifecycleConfig.Funnel = funnel
+	}
+	lifecycleService := lifecycle.New(lifecycleConfig)
+	if trialEmailsOn || billingOn {
+		g.Go(func(ctx context.Context) { lifecycleService.Run(ctx, trialReminderEvery) })
+	}
 	apiConfig := httpapi.Config{Cursor: p.cursor, AI: aiConfig, ImportKeys: p.importKeys, Origin: origin, HelpCenterDomain: helpCenterDomain, Version: version, CloudAuth: cloudAuth,
 		Email: emailConfig, Google: googleConfig, Microsoft: microsoftConfig, GitHub: githubConfig, Attachments: storage, MailImageCacheBytes: config.MailImageCacheBytes,
 		KBVideoMaxBytes: config.KBVideoMaxBytes, RequestPool: p.requestPool, Billing: billing, TrustedProxies: trustedProxies, SignupHashKey: signupKey,
 		SignupDisabled: signupWarning != "", InternalSignups: internalSignups, Funnel: funnel, MetaConversions: metaConfig,
 		ProblemReportWorkspace: config.ProblemReportWorkspace, SwitchedOff: off, Carry: p.carry, OperatorOrigin: p.operatorOrigin, Operators: p.operators,
 		ServerConfig: p.configStore, CheckConfig: func(snap serverconfig.Snapshot) error { _, err := checkSnapshot(snap); return err }, Environ: os.Getenv,
-		ExtraChannelTypes: e2eChannelTypes, Zalo: e2eZalo}
+		ExtraChannelTypes: e2eChannelTypes, Zalo: e2eZalo, Lifecycle: lifecycleService}
 	// Only a set consumer goes in, so a nil pointer never sits inside the interface.
 	var pageViews pageview.Fanout
 	if p.views != nil {
@@ -363,6 +398,7 @@ func newGeneration(p *process, loaded serverconfig.Loaded, config builtConfig, l
 	apiConfig.LookupCNAME, apiConfig.LookupTXT = lookupCNAME, lookupTXT
 	apiConfig.HelpCenterAddressTransport = helpCenterAddressTransport
 	api := httpapi.New(p.pool, apiConfig)
+	foundingCounter = api
 	g.api = api
 	g.Go(func(ctx context.Context) { recheckHelpCenterDomainsDaily(ctx, api) })
 	// AI tasks run in this process with the API's service, so a queued task wakes the worker at once.

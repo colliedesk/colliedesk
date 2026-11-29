@@ -18,6 +18,9 @@ export type Guard = Schemas['OperatorConfigGuard'];
 export type Trial = Schemas['OperatorTrial'];
 export type Product = Schemas['OperatorProduct'];
 export type Feature = Schemas['OperatorFeature'];
+export type TrialWorkspace = Schemas['OperatorTrialWorkspace'];
+export type LifecycleEmail = Schemas['LifecycleEmail'];
+export type ActivationReport = Schemas['TrialActivationReport'];
 
 // cloudPublishableKey is the identity provider's key when the server offers cloud sign-in on this console
 // (<meta name="colliedesk-operator-clerk">, filled by the server only then); "" otherwise.
@@ -88,6 +91,15 @@ export const api = {
   revokeSession: (id: string, reauthCode: string) => call<void>('DELETE', `/api/v1/operator/sessions/${id}`, undefined, { 'X-Colliedesk-Reauth': reauthCode }),
   createToken: (label: string, permissions: string[], reauthCode: string) =>
     call<{ token: string; session: OperatorSession }>('POST', '/api/v1/operator/tokens', { label, permissions, reauth_code: reauthCode }),
+  // Trials (#242): the cohort report, the workspaces in a trial, the E3 drafts to review, and a pause of their emails.
+  trials: () => call<{ items: TrialWorkspace[] }>('GET', '/api/v1/operator/trials?limit=200'),
+  activation: (from: string) => call<ActivationReport>('GET', `/api/v1/operator/trials/activation?from=${from}`),
+  lifecycleEmails: (status: LifecycleEmail['status']) => call<{ items: LifecycleEmail[] }>('GET', `/api/v1/operator/lifecycle-emails?status=${status}`),
+  sendLifecycleEmail: (email: LifecycleEmail, body: { subject: string; body: string }) =>
+    call<LifecycleEmail>('POST', `/api/v1/operator/lifecycle-emails/${email.workspace_id}/${email.key}/send`, body),
+  discardLifecycleEmail: (email: LifecycleEmail) => call<LifecycleEmail>('POST', `/api/v1/operator/lifecycle-emails/${email.workspace_id}/${email.key}/discard`),
+  pauseTrial: (id: string) => call<Schemas['TrialEmailPause']>('PUT', `/api/v1/operator/trials/${id}/pause`, { hours: 48 }),
+  resumeTrial: (id: string) => call<Schemas['TrialEmailPause']>('DELETE', `/api/v1/operator/trials/${id}/pause`),
   logout: () => call<void>('POST', '/api/v1/operator/auth/logout'),
   redeem: (token: string) => call<SignInStep>('POST', '/api/v1/operator/auth/redeem', { token }, {}, false),
   confirmCode: (ticket: string, code: string) => call<SignInStep>('POST', '/api/v1/operator/auth/totp', { ticket, code }, {}, false),

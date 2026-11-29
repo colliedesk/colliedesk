@@ -68,6 +68,8 @@ interface SettingsPageProps {
   teamSection?: ReactNode;
   // The mention email setting under Preferences, which the route wires to the server.
   mentionEmail?: ReactNode;
+  // trialEmails is the choice of the emails about the trial, on a workspace that gets them.
+  trialEmails?: ReactNode;
   // rolesSection lists the workspace's roles, under the team that holds them.
   rolesSection?: ReactNode;
   // savedRepliesSection is for every agent, not only admins.
@@ -112,7 +114,7 @@ export function SettingsPage(props: SettingsPageProps) {
 // Account: the profile, this browser's preferences, the devices signed in and the AI apps connected with OAuth.
 // The agent tokens and the sessions they opened are in AI & agents.
 function AccountSections({ sessions = [], timezone, displayName = '', email, displayNameSave, onSetDisplayName, timezoneOverride = null, workspaceTimezone = 'UTC',
-  personalTimezoneSave, onSetAgentTimezone, setupGuideHidden = false, onSetSetupGuideHidden, onRevokeSession, mentionEmail, mcpAddress = `${window.location.origin}/mcp` }: SettingsPageProps) {
+  personalTimezoneSave, onSetAgentTimezone, setupGuideHidden = false, onSetSetupGuideHidden, onRevokeSession, mentionEmail, trialEmails, mcpAddress = `${window.location.origin}/mcp` }: SettingsPageProps) {
   const choose = useInstantSave();
   return <>
     <section className="settings-card" aria-labelledby="profile-heading">
@@ -123,7 +125,7 @@ function AccountSections({ sessions = [], timezone, displayName = '', email, dis
           save={personalTimezoneSave} onChange={(value) => void choose(onSetAgentTimezone ?? (() => undefined), value || null, timezoneOverride)} />
       </div>
     </section>
-    <PreferencesSection setupGuideHidden={setupGuideHidden} onSetSetupGuideHidden={onSetSetupGuideHidden} mentionEmail={mentionEmail} />
+    <PreferencesSection setupGuideHidden={setupGuideHidden} onSetSetupGuideHidden={onSetSetupGuideHidden} mentionEmail={mentionEmail} trialEmails={trialEmails} />
     <SessionsSection sessions={sessions} timezone={timezone} onRevokeSession={onRevokeSession} />
     <ConnectedAppsSection sessions={sessions} timezone={timezone} mcpAddress={mcpAddress} onDisconnect={onRevokeSession} />
   </>;

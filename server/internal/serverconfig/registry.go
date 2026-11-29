@@ -97,6 +97,14 @@ var keys = []Key{
 	{Name: "retention.delete", Env: "RETENTION_DELETE", Group: GroupBilling, Import: "retention", Guards: []Guard{GuardReauth, GuardPreview, GuardTypeToConfirm}},
 	{Name: "retention.max_deletions_per_day", Env: "RETENTION_MAX_DELETIONS_PER_DAY", Default: "5", Group: GroupBilling, Import: "retention", Guards: []Guard{GuardReauth}},
 
+	// The trial emails of cloud sign-ups (#242): the sender, where answers go, and the workspace whose inbox
+	// receives them (a reply there pauses the emails for 48 hours).
+	{Name: "lifecycle.from", Group: GroupSignups, Guards: []Guard{GuardReauth}},
+	{Name: "lifecycle.reply_to", Group: GroupSignups},
+	{Name: "lifecycle.reply_workspace", Group: GroupSignups},
+	// The first sign-up time (RFC3339) in the trial emails and the setup step events; unset is when the
+	// upgrade that added them ran.
+	{Name: "lifecycle.since", Group: GroupSignups},
 	{Name: "internal_signup.emails", Env: "INTERNAL_SIGNUP_EMAILS", Hot: true, Group: GroupSignups, Import: "internal-signup"},
 	{Name: "internal_signup.networks", Env: "INTERNAL_SIGNUP_NETWORKS", Hot: true, Group: GroupSignups, Import: "internal-signup"},
 
@@ -131,6 +139,7 @@ var keys = []Key{
 	{Name: "features.cloud_sign_in", Group: GroupFeatures, Guards: []Guard{GuardReauth, GuardTypeToConfirm, GuardTrial}},
 	{Name: "features.billing", Group: GroupFeatures, Guards: []Guard{GuardReauth, GuardPreview, GuardTypeToConfirm}},
 	{Name: "features.signup", Group: GroupFeatures, Guards: []Guard{GuardReauth}},
+	{Name: "features.trial_emails", Group: GroupFeatures, Guards: []Guard{GuardReauth}},
 }
 
 // InstallerTrustedProxies is what the installer saves for trusted_proxies, as its compose file passed it

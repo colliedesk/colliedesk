@@ -70,18 +70,17 @@ simply signed in. The Team 25 card links to `/sign-in?intent=trial&plan=team25`:
 usual, and [Plan and billing](billing.md) then shows Team 25 first. No other `plan` value does anything.
 
 The same page asks three short questions, each with a fixed list of answers: what you want
-Colliedesk to do for you first, your role, and where you heard of Colliedesk. Your first goal decides
-which step [Quick start](setup-guide.md) (the setup guide) lists and recommends first (for example **Import from Freshdesk** when you are moving
-off a helpdesk), and the answers help us send you emails that fit. On the trial page the web form needs
-an answer to each. A visitor who came to buy (`/sign-in?buy=founding`) or for a plan
-(`plan=team25`) is asked for the workspace name only: the three questions sit under "Tell us about your
-team (optional)", closed, and any answer given is kept.
+Colliedesk to do for you first, your role, and where you heard of Colliedesk. Every question can be left
+out: the workspace name is the only answer the form needs. Your first goal decides which step
+[Quick start](setup-guide.md) (the setup guide) recommends (for example the import when you are moving off a
+helpdesk), and the answers help us send you emails that fit. A visitor who came to buy (`/sign-in?buy=founding`)
+or for a plan (`plan=team25`) finds the three questions under "Tell us about your team (optional)", closed, and
+any answer given is kept.
 
 Once you enter the emailed code, the page has one title, **Create your workspace**, whichever link you came
 from: the words about the code and the sign-in are gone, since that step is done. Role and source sit one under
-the other. If you send the form with a question unanswered, the page names the ones still to answer, marks
-each, and moves to the first; **Use another account** goes back to the email step. **Start free trial** opens
-the [setup flow](setup-guide.md) at its first step.
+the other. **Use another account** goes back to the email step. **Start free trial** opens
+[About your team](setup-guide.md#about-your-team), five short questions that shape your setup plan.
 
 The Founding link (`/sign-in?buy=founding`) is titled **Join Founding**. Under the title it repeats the offer,
 "$99 every 3 months · up to 10 agents · 30-day money-back guarantee", and says what happens: you enter

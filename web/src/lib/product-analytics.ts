@@ -112,7 +112,7 @@ export interface EventProperties {
   settings_section_opened: { section: SettingsSection };
   workspace_export_requested: undefined;
   problem_reported: undefined;
-  // step is the setup guide row only: email, import, ai_drafts, reply_targets, invite or first_reply.
+  // step is the setup guide row only: email, import, ai_drafts, reply_targets, agent, invite, saved_replies, tags or first_reply.
   onboarding_step_started: { step: SetupStepKey };
   onboarding_step_completed: { step: SetupStepKey };
   survey_opened: { survey: SurveyId };

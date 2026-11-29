@@ -14,7 +14,7 @@ const me = {
   timezone: 'UTC',
   token: null, permissions: permissionsOf('agent'),
   plan: null,
-  ai_features: { triage: false, draft: false }, onboarding_goal: null, setup_guide_hidden: false,
+  ai_features: { triage: false, draft: false }, onboarding_goal: null, setup_guide_hidden: false, trial_emails: true,
   kb_list_columns: { columns: ['status' as const, 'author' as const, 'updated' as const], default: true },
   kb_editor: null,
 };

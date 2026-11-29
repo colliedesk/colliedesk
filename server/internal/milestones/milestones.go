@@ -8,6 +8,7 @@ package milestones
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -26,6 +27,9 @@ const (
 	// Paid and Cancelled are recorded every time billing changes that way; every other kind once.
 	Paid      Kind = "paid"
 	Cancelled Kind = "cancelled"
+	// Activated is the team's first reply that left Colliedesk on a conversation a customer started by
+	// writing in through a channel (#242): the support address works and a real customer was answered.
+	Activated Kind = "activated"
 )
 
 // notRecordedYet is true for a kind that may repeat, and for a first-time kind the workspace has not
@@ -88,15 +92,27 @@ func RecordCustomerMessage(ctx context.Context, tx pgx.Tx, workspaceID, messageI
 	return nil
 }
 
+// liveConversation is true for the conversation of message m when a live customer message (liveCustomerMessage,
+// as message i) arrived in it.
+var liveConversation = `EXISTS (SELECT 1 FROM messages i WHERE i.workspace_id=m.workspace_id AND i.conversation_id=m.conversation_id AND ` +
+	strings.ReplaceAll(liveCustomerMessage, "m.", "i.") + `)`
+
 // RecordReply records the workspace's first reply when messageID, stored in tx with its outbox row, is one
-// (teamReply), at the time the reply was queued to leave (queuedAt: for a retry, the retry's time). Call it
-// after the delivery is queued or has failed.
+// (teamReply), at the time the reply was queued to leave (queuedAt: for a retry, the retry's time), and its
+// activation when it is also the first such reply on a conversation a customer wrote in (liveConversation).
+// Call it after the delivery is queued or has failed.
 func RecordReply(ctx context.Context, tx pgx.Tx, workspaceID, messageID string) error {
-	if _, err := tx.Exec(ctx, `INSERT INTO workspace_events(workspace_id,kind,at,source,detail)
+	for _, kind := range []Kind{FirstReply, Activated} {
+		where := teamReply
+		if kind == Activated {
+			where += ` AND ` + liveConversation
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO workspace_events(workspace_id,kind,at,source,detail)
 		SELECT m.workspace_id,$2::text,`+queuedAt+`,'app',jsonb_build_object('message_id',m.id,'conversation_id',m.conversation_id)
-		FROM messages m WHERE m.workspace_id=$1::uuid AND m.id=$3::uuid AND `+teamReply+` AND `+notRecordedYet+onConflict,
-		workspaceID, string(FirstReply), messageID); err != nil {
-		return fmt.Errorf("record milestone %s: %w", FirstReply, err)
+		FROM messages m WHERE m.workspace_id=$1::uuid AND m.id=$3::uuid AND `+where+` AND `+notRecordedYet+onConflict,
+			workspaceID, string(kind), messageID); err != nil {
+			return fmt.Errorf("record milestone %s: %w", kind, err)
+		}
 	}
 	return nil
 }

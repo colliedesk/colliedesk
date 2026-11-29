@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { noAnswers, setupProgress } from '../../test-setup-progress';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { SetupProgress } from '../../api/schemas';
 import { permissionsOf } from '../../test-roles';
@@ -13,8 +14,7 @@ vi.stubGlobal('fetch', fetchMock);
 afterEach(() => fetchMock.mockClear());
 
 const setup = (states: Record<string, string> = {}): SetupProgress => {
-  const all = { email: 'none', import: 'none', ai_drafts: 'none', reply_targets: 'none', invite: 'alone', first_reply: 'none', ...states };
-  return { steps: Object.entries(all).map(([key, state]) => ({ key, name: key, state, detail: null })), complete: false, recommended: null } as unknown as SetupProgress;
+  return setupProgress(states);
 };
 const admin = { permissions: permissionsOf('admin') };
 const agent = { permissions: permissionsOf('agent') };
@@ -180,4 +180,26 @@ test('with email connected already, the import step offers no other way in', () 
   const pane = show({ step: 'import', setup: setup({ email: 'working' }) });
   expect(within(pane).getByRole('link', { name: 'Import from Freshdesk' })).toBeInTheDocument();
   expect(within(pane).queryByRole('link', { name: 'Or connect your support email first' })).not.toBeInTheDocument();
+});
+
+// A team that named another help desk on About your team (#242) is offered its import by the server's name for it,
+// never the Freshdesk words, the path off Freshdesk or the Freshdesk import.
+test('a team moving from Help Scout is offered its import by name, without the Freshdesk words or path', () => {
+  const progress = setupProgress({}, { answers: { ...noAnswers, current_tool: 'helpscout' } });
+  progress.steps = progress.steps.map((item) => (item.key === 'import' ? { ...item, name: 'Import from Help Scout' } : item));
+  const pane = show({ step: 'import', setup: progress, cloud: { billing: billing() } });
+  expect(within(pane).getByRole('heading', { level: 2, name: 'Import from Help Scout' })).toBeInTheDocument();
+  expect(within(pane).getByText('We move your Help Scout inbox for you.')).toBeInTheDocument();
+  expect(within(pane).getByRole('link', { name: 'Import from Help Scout' })).toHaveAttribute('href', '/setup/import');
+  expect(pane).not.toHaveTextContent(/Freshdesk/);
+  expect(within(pane).queryByRole('region', { name: 'Move at your own pace' })).not.toBeInTheDocument();
+});
+
+test('beside the email step, a team moving from Zendesk is offered the move by its name', () => {
+  const progress = setupProgress({}, { answers: { ...noAnswers, current_tool: 'zendesk' } });
+  progress.steps = progress.steps.map((item) => (item.key === 'import' ? { ...item, name: 'Move your Zendesk data' } : item));
+  const pane = show({ step: 'email', setup: progress });
+  expect(within(pane).getByRole('link', { name: 'Move your Zendesk data' })).toHaveAttribute('href', '/setup/import');
+  expect(within(pane).queryByText(/Coming from Freshdesk/)).not.toBeInTheDocument();
+  expect(within(pane).queryByText(/Keep Freshdesk/)).not.toBeInTheDocument();
 });

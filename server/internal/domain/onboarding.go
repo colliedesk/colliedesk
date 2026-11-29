@@ -1,6 +1,9 @@
 package domain
 
-import "slices"
+import (
+	"slices"
+	"time"
+)
 
 // The answers a cloud sign-up may give; the lists match contracts/openapi.yaml and the CHECK
 // constraints of workspace_onboarding.
@@ -39,4 +42,44 @@ func (o Onboarding) Properties() map[string]any {
 
 func validAnswer(value *string, allowed []string) bool {
 	return value == nil || slices.Contains(allowed, *value)
+}
+
+// The About your team answers (#242); the lists match contracts/openapi.yaml and the CHECK
+// constraints of workspace_onboarding.
+var (
+	OnboardingCurrentTools    = []string{"freshdesk", "helpscout", "zendesk", "email_only", "other"}
+	OnboardingTicketsPerMonth = []string{"under_100", "100_500", "500_2000", "over_2000"}
+	OnboardingPains           = []string{"cost", "slow_replies", "too_complex", "missing_features", "switching_effort", "other"}
+)
+
+// Onboarding answer limits.
+const (
+	MinOnboardingAgents = 1
+	MaxOnboardingAgents = 1000
+)
+
+// OnboardingAnswers are what a team said on the About your team screens. A nil field was not
+// answered; RenewalMonth is "YYYY-MM". AnsweredAt is when the team last answered or skipped them.
+type OnboardingAnswers struct {
+	AgentCount      *int       `json:"agent_count"`
+	CurrentTool     *string    `json:"current_tool"`
+	TicketsPerMonth *string    `json:"tickets_per_month"`
+	RenewalMonth    *string    `json:"renewal_month"`
+	Pain            *string    `json:"pain"`
+	AnsweredAt      *time.Time `json:"answered_at"`
+}
+
+// Properties returns the given answers by name, for the setup step funnel events; nil values are left out.
+func (o OnboardingAnswers) Properties() map[string]any {
+	properties := map[string]any{}
+	if o.AgentCount != nil {
+		properties["agent_count"] = *o.AgentCount
+	}
+	for name, value := range map[string]*string{"current_tool": o.CurrentTool, "tickets_per_month": o.TicketsPerMonth,
+		"renewal_month": o.RenewalMonth, "pain": o.Pain} {
+		if value != nil {
+			properties[name] = *value
+		}
+	}
+	return properties
 }

@@ -33,6 +33,7 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/helpcenter"
 	"github.com/colliedesk/colliedesk/server/internal/importjobs"
 	"github.com/colliedesk/colliedesk/server/internal/intake"
+	"github.com/colliedesk/colliedesk/server/internal/lifecycle"
 	"github.com/colliedesk/colliedesk/server/internal/mailimage"
 	"github.com/colliedesk/colliedesk/server/internal/metaconversions"
 	"github.com/colliedesk/colliedesk/server/internal/microsoft"
@@ -148,6 +149,9 @@ type Config struct {
 	// Funnel receives the cloud's trial, activation (email channel, reply, teammate) and payment
 	// events; nil records nothing.
 	Funnel FunnelRecorder
+	// Lifecycle is the trial email sequence of cloud sign-ups (#242): the operator console's Trials screen
+	// reads it and sends its drafts through it. Nil reads only, and sends nothing.
+	Lifecycle *lifecycle.Service
 	// MetaConversions reports trials and first payments of sign-ups from Meta ads to Meta's Conversions API
 	// (queued here, sent by metaconversions.Worker). Zero on a self-hosted server: it reports nothing.
 	MetaConversions metaconversions.Config
@@ -317,6 +321,9 @@ func (s *Server) AI() *ai.Service { return s.api.ai }
 
 // Store is the API's store, which the AI worker sends the replies AI sends by itself through (#281).
 func (s *Server) Store() *store.Store { return s.api.store }
+
+// FoundingLeft is how many Founding places are left and whether that is known, for the trial emails.
+func (s *Server) FoundingLeft() (int, bool) { return s.api.FoundingLeft() }
 
 // GitHubSync is Autofix's GitHub side (the reconcile pass, the repository check), nil while the server's
 // GitHub App is not set up.
@@ -572,6 +579,13 @@ func Routes() []Route {
 		{http.MethodPost, "/api/v1/operator/operators", auth.PermissionOperator},
 		{http.MethodDelete, "/api/v1/operator/operators/{id}", auth.PermissionOperator},
 		{http.MethodDelete, "/api/v1/operator/sessions/{id}", auth.PermissionOperator},
+		{http.MethodGet, "/api/v1/operator/trials", auth.PermissionOperator},
+		{http.MethodGet, "/api/v1/operator/trials/activation", auth.PermissionOperator},
+		{http.MethodPut, "/api/v1/operator/trials/{workspace_id}/pause", auth.PermissionOperator},
+		{http.MethodDelete, "/api/v1/operator/trials/{workspace_id}/pause", auth.PermissionOperator},
+		{http.MethodGet, "/api/v1/operator/lifecycle-emails", auth.PermissionOperator},
+		{http.MethodPost, "/api/v1/operator/lifecycle-emails/{workspace_id}/{key}/send", auth.PermissionOperator},
+		{http.MethodPost, "/api/v1/operator/lifecycle-emails/{workspace_id}/{key}/discard", auth.PermissionOperator},
 		{http.MethodPost, "/api/v1/auth/logout", auth.PermissionSession},
 		{http.MethodGet, "/api/v1/auth/me", auth.PermissionSession},
 		{http.MethodGet, "/api/v1/auth/sessions", auth.PermissionSession},
@@ -797,6 +811,10 @@ func Routes() []Route {
 		{http.MethodPatch, "/api/v1/agents/me/results-email", auth.PermissionSession},
 		{http.MethodGet, "/api/v1/workspace/setup", auth.PermissionSession},
 		{http.MethodPut, "/api/v1/agents/me/setup-guide", auth.PermissionSession},
+		{http.MethodPatch, "/api/v1/workspace/onboarding", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/workspace/setup/steps/{step}/dismissal", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/workspace/setup/steps/{step}/dismissal", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/agents/me/trial-emails", auth.PermissionSession},
 		{http.MethodPut, "/api/v1/agents/me/kb-list-columns", auth.PermissionSession},
 		{http.MethodPut, "/api/v1/agents/me/kb-editor", auth.PermissionSession},
 		{http.MethodGet, "/api/v1/channels", auth.PermissionSession},

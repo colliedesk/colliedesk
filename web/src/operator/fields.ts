@@ -84,12 +84,17 @@ export const fields: Record<string, FieldInfo> = {
   'features.cloud_sign_in': { label: 'Cloud sign-in', kind: 'feature', help: 'The console still opens with a one-time link.' },
   'features.billing': { label: 'Billing', kind: 'feature', help: 'Off bills and locks nobody; subscriptions stay.' },
   'features.signup': { label: 'Cloud sign-up', kind: 'feature', help: 'Needs cloud sign-in and billing on.' },
+  'features.trial_emails': { label: 'Trial emails', kind: 'feature', help: 'Needs billing, outbound mail and a sender.' },
+  'lifecycle.from': { label: 'Trial emails sender', kind: 'text', placeholder: 'Chinh <chinh@colliedesk.com>', help: 'A person\'s address with a name.' },
+  'lifecycle.reply_to': { label: 'Answers go to', kind: 'text', help: 'Empty: the sender.' },
+  'lifecycle.since': { label: 'Trial emails start from', kind: 'text', placeholder: '2026-12-01T00:00:00Z', help: 'Sign-ups from this time get the emails. Empty: since the upgrade.' },
+  'lifecycle.reply_workspace': { label: 'Workspace that receives answers', kind: 'text', help: 'Its slug. A reply there pauses that trial\'s emails for 48 hours.' },
 };
 
 export const sections: Record<string, Section[]> = {
   features: [
     { title: 'Features', lead: 'Off hides a feature from every workspace; nothing it holds is removed.',
-      keys: ['features.gmail', 'features.microsoft', 'features.autofix', 'features.ai_server', 'features.hosted_mail', 'features.cloud_sign_in', 'features.billing', 'features.signup'] },
+      keys: ['features.gmail', 'features.microsoft', 'features.autofix', 'features.ai_server', 'features.hosted_mail', 'features.cloud_sign_in', 'features.billing', 'features.signup', 'features.trial_emails'] },
   ],
   ai: [
     { title: 'Server provider', lead: "Workspaces that bring no key of their own use this one.", keys: ['ai.server.provider', 'ai.server.label', 'ai.server.base_url', 'ai.server.api_key', 'ai.server.models'], test: 'ai' },
@@ -111,6 +116,7 @@ export const sections: Record<string, Section[]> = {
   ],
   signups: [
     { title: 'Your own team', lead: 'Their sign-ups are left out of trial counts.', keys: ['internal_signup.emails', 'internal_signup.networks'] },
+    { title: 'Trial emails', lead: 'Who the emails of a cloud sign-up\'s trial come from.', keys: ['lifecycle.from', 'lifecycle.reply_to', 'lifecycle.reply_workspace', 'lifecycle.since'] },
   ],
   security: [
     { title: 'Network', lead: 'Changing these is tried for 10 minutes before it stays.', keys: ['trusted_proxies', 'help_center.domain', 'ai.allow_private_base_urls'] },

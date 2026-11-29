@@ -71,6 +71,10 @@ var routeEffects = map[string]Effect{
 	"POST /api/v1/kb/articles/{id}/votes/reset":                  Final, // the earlier votes stay readable, never count again
 	"POST /api/v1/kb/articles/{id}/conflicts/clear":              Final, // no undo: the cleared replies stay readable, and a new contradiction flags the article again
 
+	// A drafted trial email goes to the customer, or is dropped and never drafted again (#242).
+	"POST /api/v1/operator/lifecycle-emails/{workspace_id}/{key}/send":    Final,
+	"POST /api/v1/operator/lifecycle-emails/{workspace_id}/{key}/discard": Final,
+
 	// A DELETE that cannot be undone: gone for good, or a revocation.
 	"DELETE /api/v1/auth/sessions/{id}":                Final,
 	"DELETE /api/v1/auth/invites/{id}":                 Final,
@@ -119,6 +123,10 @@ var routeEffects = map[string]Effect{
 	"DELETE /api/v1/autofix/fixes/{id}/pull-request":              Changes,
 	"DELETE /api/v1/autofix/connectors/{kind}":                    Changes,
 	"DELETE /api/v1/roles/{id}":                                   Changes,
+
+	// Brings a dismissed setup step back, and resumes a workspace's paused trial emails (#242).
+	"DELETE /api/v1/workspace/setup/steps/{step}/dismissal": Changes,
+	"DELETE /api/v1/operator/trials/{workspace_id}/pause":   Changes,
 }
 
 // RouteReachesOutside says the route may reach people or systems outside the workspace (the MCP
@@ -143,6 +151,9 @@ var routesReachingOutside = map[string]string{
 	"POST /api/v1/channels/{id}/held/replay":                     "replaying may send the received notice",
 	"POST /api/v1/billing/migration-request":                     "emails Colliedesk support",
 	"POST " + problemReportPath:                                  "files the report with Colliedesk support",
+
+	// A drafted trial email an operator sends (#242).
+	"POST /api/v1/operator/lifecycle-emails/{workspace_id}/{key}/send": "emails the trial email to the workspace's team",
 
 	// A third party is called, in the request or in a job it queues.
 	"POST /api/v1/ai/chat/preview":                               "AI provider",

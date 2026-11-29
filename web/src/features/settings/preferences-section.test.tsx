@@ -26,3 +26,10 @@ test('a theme chosen in another tab moves the choice shown here and the page', (
   expect(screen.getByRole('radio', { name: 'Dark' })).toBeChecked();
   expect(document.documentElement.dataset.theme).toBe('dark');
 });
+
+test('the plan stays a link away beside the setup guide, and a workspace with trial emails offers to stop them', () => {
+  render(<SettingsPage page="account" sessions={[]} invites={[]} timezone="UTC" onSetSetupGuideHidden={() => undefined} setupGuideHidden
+    trialEmails={<div className="field" id="trial-emails"><label><input type="checkbox" defaultChecked />Emails from Chinh about your trial</label></div>} />);
+  expect(screen.getByRole('link', { name: 'Open your setup plan' })).toHaveAttribute('href', '/setup');
+  expect(screen.getByRole('checkbox', { name: 'Emails from Chinh about your trial' })).toBeChecked();
+});

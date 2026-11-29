@@ -7,6 +7,8 @@ import { createQueryClient } from '../../query-client';
 import { presenceViewPart } from '../inbox/presence-part';
 import { autofixPart } from '../autofix/autofix-part';
 import { builtInRoles, permissionsOf, rolesOf } from '../../test-roles';
+import { noAnswers, setupProgress } from '../../test-setup-progress';
+import type { SetupProgress } from '../../api/schemas';
 
 // The setup flow through the app's own routes: the server is the only stand-in (fetch).
 const fetchMock = vi.fn();
@@ -22,13 +24,11 @@ beforeAll(async () => {
     import('../inbox/presence-view'), import('../autofix/autofix-chunk'), import('./setup-checklist')]);
 });
 
-type Key = 'email' | 'import' | 'agent' | 'invite' | 'first_reply';
-type Progress = { steps: { key: Key; name: string; state: string; detail: null }[]; complete: boolean; recommended: Key | null;
-  reply_target_presets: unknown[]; reply_target_hours: { kept: boolean; day_minutes: number; hours: unknown[] }; reply_target_suggestion: { preset: string; basis: string; median_first_reply_minutes: null } };
-function progress(states: Partial<Record<Key, string>> = {}, recommended: Key | null = null, keys: Key[] = ['email', 'import', 'invite', 'first_reply']): Progress {
-  const state: Record<Key, string> = { email: 'none', import: 'none', agent: 'none', invite: 'alone', first_reply: 'none', ...states };
-  return { steps: keys.map((key) => ({ key, name: key, state: state[key], detail: null })), complete: false, recommended,
-    reply_target_presets: [], reply_target_hours: { kept: false, day_minutes: 540, hours: [] }, reply_target_suggestion: { preset: 'same_day', basis: 'no_history', median_first_reply_minutes: null } };
+type Key = 'email' | 'import' | 'agent' | 'invite' | 'saved_replies' | 'tags' | 'first_reply';
+type Progress = SetupProgress;
+// The server's progress for these steps: those that are not offers make the plan, in this order.
+function progress(states: Partial<Record<Key, string>> = {}, recommended: 'email' | 'import' | 'invite' | 'agent' | null = null, keys: Key[] = ['email', 'import', 'invite', 'first_reply'], extra: Partial<SetupProgress> = {}): Progress {
+  return setupProgress(states, { keys, plan: keys.filter((key) => key !== 'agent'), recommended, answers: { ...noAnswers, current_tool: 'freshdesk' }, ...extra });
 }
 
 const json = (status: number, body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status }));
@@ -148,30 +148,46 @@ test('on the last step the main button reads Finish setup, and both it and "I\'l
   await waitFor(() => expect(router.state.location.pathname).toBe('/setup/done'));
 });
 
-test('/setup opens the first step whose own part is not done, or the summary when none is left', async () => {
+test('/setup is the plan: the steps in order, Start on the first one whose own part is not done, and the inbox', async () => {
   serve({ setup: progress({ email: 'waiting' }) });
   const router = open('/setup');
-  await title('Import from Freshdesk');
+  await title('Your setup plan');
+  expect(router.state.location.pathname).toBe('/setup');
+  await screen.findByRole('list', { name: 'Plan steps' });
+  expect(screen.getByRole('link', { name: 'Start: Import from Freshdesk' })).toHaveAttribute('href', '/setup/import');
+  expect(within(screen.getByRole('list', { name: 'Plan steps' })).getAllByRole('listitem').map((row) => row.getAttribute('data-step'))).toEqual(['email', 'import', 'invite', 'first_reply']);
+  expect(screen.getByRole('link', { name: 'Open the inbox' })).toHaveAttribute('href', '/');
+});
+
+test('a dismissed step still opens from its address, and Next passes over the others dismissed', async () => {
+  serve({ setup: progress({ import: 'dismissed', invite: 'dismissed' }) });
+  const router = open('/setup/import');
+  expect(await title('Import from Freshdesk')).toBeInTheDocument();
   expect(router.state.location.pathname).toBe('/setup/import');
+  expect(flow().getByRole('link', { name: 'I\'ll do this later' })).toHaveAttribute('href', '/setup/first_reply');
 });
 
-test('/setup with every own part done opens the summary', async () => {
-  serve({ setup: progress({ email: 'waiting', import: 'running', invite: 'invited', first_reply: 'sent' }) });
-  const router = open('/setup');
-  await waitFor(() => expect(router.state.location.pathname).toBe('/setup/done'));
+test('About your team opens the plan for a person who may not change the workspace', async () => {
+  serve({ role: 'agent', setup: progress() });
+  const router = open('/setup/about/agents');
+  await screen.findByRole('list', { name: 'Plan steps' });
+  expect(router.state.location.pathname).toBe('/setup');
 });
 
-test('an unknown step goes back to the start of the flow', async () => {
+test('an unknown step opens the plan', async () => {
   serve({ setup: progress() });
   const router = open('/setup/nothing-here');
-  await waitFor(() => expect(router.state.location.pathname).toBe('/setup/email'));
+  await title('Your setup plan');
+  expect(router.state.location.pathname).toBe('/setup');
 });
 
 test('an agent who is not an admin sees only the steps they can take; an admin step opens theirs instead', async () => {
   serve({ role: 'agent', setup: progress() });
   const router = open('/setup/email');
+  expect(within(await screen.findByRole('list', { name: 'Plan steps' })).getAllByRole('listitem').map((row) => row.getAttribute('data-step'))).toEqual(['first_reply']);
+  expect(router.state.location.pathname).toBe('/setup');
+  fireEvent.click(screen.getByRole('link', { name: 'Start: Answer your first email' }));
   await title('Answer your first email');
-  expect(router.state.location.pathname).toBe('/setup/first_reply');
   expect(screen.getByRole('progressbar', { name: 'Setup progress' })).toHaveTextContent('Step 1 of 1');
 });
 
@@ -188,9 +204,9 @@ test('a person who may invite but not manage channels gets the invite step, with
 test('a person who manages channels but may not invite never gets the invite step, and the invites are not asked for', async () => {
   serve({ role: 'admin', permissions: permissionsOf('admin').filter((name) => name !== 'team:invite'), setup: progress() });
   const router = open('/setup/invite');
-  await title('Receive customer email');
-  expect(router.state.location.pathname).toBe('/setup/email');
-  expect(screen.getByRole('progressbar', { name: 'Setup progress' })).toHaveTextContent('Step 1 of 3');
+  await screen.findByRole('list', { name: 'Plan steps' });
+  expect(router.state.location.pathname).toBe('/setup');
+  expect(screen.queryByRole('link', { name: /Invite your team/ })).not.toBeInTheDocument();
   const asked = fetchMock.mock.calls.map(([url]) => String(url).split('?')[0]);
   expect(asked).not.toContain('/api/v1/auth/invites');
   expect(asked).not.toContain('/api/v1/roles');
@@ -199,9 +215,9 @@ test('a person who manages channels but may not invite never gets the invite ste
 test('a person who may invite but not read the team never gets the invite step, and the invites and roles are not asked for', async () => {
   serve({ role: 'admin', permissions: permissionsOf('admin').filter((name) => name !== 'team:read'), setup: progress() });
   const router = open('/setup/invite');
-  await title('Receive customer email');
-  expect(router.state.location.pathname).toBe('/setup/email');
-  expect(screen.getByRole('progressbar', { name: 'Setup progress' })).toHaveTextContent('Step 1 of 3');
+  await screen.findByRole('list', { name: 'Plan steps' });
+  expect(router.state.location.pathname).toBe('/setup');
+  expect(screen.queryByRole('link', { name: /Invite your team/ })).not.toBeInTheDocument();
   const asked = fetchMock.mock.calls.map(([url]) => String(url).split('?')[0]);
   expect(asked).not.toContain('/api/v1/auth/invites');
   expect(asked).not.toContain('/api/v1/roles');
@@ -358,9 +374,10 @@ test('with an AI agent connected the step says so, where to disconnect it, and C
   expect(screen.getByRole('status')).toHaveTextContent('An AI agent is connected to this workspace.');
   expect(screen.getByRole('link', { name: 'Connected AI apps' })).toHaveAttribute('href', '/settings/account');
   expect(screen.getByRole('link', { name: 'agent tokens' })).toHaveAttribute('href', '/settings/ai?tab=external#agent-tokens-heading');
-  expect(continueButton()).toHaveAccessibleName('Next: Receive customer email');
+  // Not recommended any more, the offer comes after the plan's steps: the last step of the flow.
+  expect(continueButton()).toHaveAccessibleName('Finish setup');
   fireEvent.click(continueButton());
-  await waitFor(() => expect(router.state.location.pathname).toBe('/setup/email'));
+  await waitFor(() => expect(router.state.location.pathname).toBe('/setup/done'));
 });
 
 test('a server of its own at app.colliedesk.com is still not Colliedesk Cloud: no Add to Claude', async () => {

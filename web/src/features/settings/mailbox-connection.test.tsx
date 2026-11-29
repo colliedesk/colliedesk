@@ -29,7 +29,7 @@ const selfHosted: PublicConfig = {
   ai: { server_provider: false },
   autofix: { available: false, missing_settings: [], off_reason: null },
   features: { gmail: { enabled: true }, microsoft: { enabled: true }, autofix: { enabled: false }, ai_server: { enabled: false }, hosted_mail: { enabled: false },
-    cloud_sign_in: { enabled: false }, billing: { enabled: false }, signup: { enabled: false } },
+    cloud_sign_in: { enabled: false }, billing: { enabled: false }, signup: { enabled: false }, trial_emails: { enabled: false } },
 };
 const cloud: PublicConfig = { ...selfHosted, cloud_sign_in: { enabled: true, publishable_key: 'pk_test' }, billing: { enabled: true, switched_off: false }, signup: { enabled: true } };
 

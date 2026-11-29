@@ -21,6 +21,8 @@ type Agent struct {
 	TimezoneOverride *string   `json:"timezone_override"`
 	// SetupGuideHidden is read with the session; GET /auth/me returns it beside the agent.
 	SetupGuideHidden bool `json:"-"`
+	// TrialEmailsOff is read with the session; GET /auth/me returns its opposite as trial_emails (#242).
+	TrialEmailsOff bool `json:"-"`
 	// KBListColumns is the agent's stored choice of knowledge base list columns, nil before they chose;
 	// GET /auth/me returns what they see (EffectiveKBListColumns).
 	KBListColumns []string `json:"-"`

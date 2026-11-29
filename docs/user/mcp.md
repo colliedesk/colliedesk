@@ -379,8 +379,11 @@ with `billing` and leave a note with a summary."
 | `colliedesk_results_share_link_create` | Creates a share link of the results page; the old link stops working | `results:share` |
 | `colliedesk_results_share_link_revoke` | Turns off the results page's share link. Cannot be undone | `results:share` |
 | `colliedesk_results_email_set` | Turns your weekly results email on or off (admins only) | `profile:update` |
-| `colliedesk_setup_progress_get` | Shows the six getting-started steps by name (email, import, AI drafts, reply targets, invite, first reply), where each stands, and the reply targets presets | `conversations:read` |
+| `colliedesk_setup_progress_get` | Shows the [setup plan](setup-guide.md) built from the About your team answers: each step by name and status, the answers said back, a Move my data for me request, and the reply targets presets | `conversations:read` |
 | `colliedesk_setup_guide_set` | Hides the [setup guide](setup-guide.md) from your inbox, or shows it again | `profile:update` |
+| `colliedesk_onboarding_answers_set` | Records the About your team answers (agents, help desk, tickets a month, renewal month, what hurts most) that shape the setup plan | `workspace:update` |
+| `colliedesk_setup_step_dismiss` | Dismisses a setup plan step for the whole team, or brings it back | `workspace:update` |
+| `colliedesk_trial_emails_set` | Turns the emails from Chinh about your trial on or off | `profile:update` |
 | `colliedesk_channels_list` | Lists the channels with their state and the channel types the server runs | `channels:read` |
 | `colliedesk_channels_get` | Shows one channel and its configuration | `channels:read` |
 | `colliedesk_channels_events` | Shows the history of the channels | `channels:read` |
@@ -463,6 +466,12 @@ approves it in the console with their authenticator code.
 | `colliedesk_operator_invite` | Asks an operator to invite another operator | operator |
 | `colliedesk_operator_revoke` | Asks an operator to revoke an operator | operator |
 | `colliedesk_operator_session_revoke` | Asks an operator to end a session or token | operator |
+| `colliedesk_operator_trials_list` | Lists the trials in the trial emails, with their activation, pause and emails | operator |
+| `colliedesk_operator_trials_activation_get` | Shows activation of cloud sign-ups by sign-up week | operator |
+| `colliedesk_operator_lifecycle_emails_list` | Lists the trial emails, and the E3 drafts waiting for an operator | operator |
+| `colliedesk_operator_lifecycle_email_send` | Asks to send a drafted trial email | operator |
+| `colliedesk_operator_lifecycle_email_discard` | Asks to discard a drafted trial email | operator |
+| `colliedesk_operator_trial_pause` | Asks to pause or resume a trial's emails | operator |
 <!-- /generated -->
 
 ## What the agent sees

@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { setupProgress as setupFixture } from './../../test-setup-progress';
 import { beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { OutboundRefusedError } from '../../api/outbound-error';
 import { ReplyConflictError } from '../../api/client';
@@ -19,7 +20,7 @@ const api = vi.hoisted(() => ({
   savedReplies: vi.fn(async (): Promise<{ items: unknown[] }> => ({ items: [] })), contact: vi.fn(),
   channelCounts: vi.fn(async () => ({ types: [{ type: 'email', count: 1 }] })),
   emailChannelOf: vi.fn(),
-  setupProgress: vi.fn(async (): Promise<unknown> => ({ steps: [], complete: true, recommended: null })), setSetupGuideHidden: vi.fn(async (hidden: boolean) => ({ hidden })),
+  setupProgress: vi.fn(async (): Promise<unknown> => ({ steps: [], plan: [], summary: null, answers: null, migration_request: null, complete: true, recommended: null })), setSetupGuideHidden: vi.fn(async (hidden: boolean) => ({ hidden })),
   emailChannel: vi.fn(async () => ({ channel: null, inbound_url: 'https://desk.example.com/api/v1/channels/email/inbound', smtp: { configured: false, host: '', port: 587, starttls: true, authenticated: false }, from_policy: 'verified', sending_from: null })),
 }));
 
@@ -564,10 +565,7 @@ test('a brand-new workspace still shows "Get started"', async () => {
   expect(await screen.findByRole('region', { name: /get started/i })).toBeInTheDocument();
 });
 
-const setupSteps = (states: Record<string, string> = {}) => {
-  const all = { email: 'none', import: 'none', ai_drafts: 'none', reply_targets: 'none', invite: 'alone', first_reply: 'none', ...states } as Record<string, string>;
-  return { steps: Object.entries(all).map(([key, state]) => ({ key, name: key, state, detail: null })), complete: false, recommended: null };
-};
+const setupSteps = (states: Record<string, string> = {}) => setupFixture(states);
 
 test('an empty inbox offers an admin the first undone setup step, the one Quick start highlights', async () => {
   quietApis();

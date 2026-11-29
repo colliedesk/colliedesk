@@ -1,6 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider, createMemoryHistory, createRouter } from '@tanstack/react-router';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { setupProgress } from './test-setup-progress';
 import { afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { routeTree } from './app';
 import { createQueryClient } from './query-client';
@@ -21,13 +22,13 @@ vi.mock('@clerk/clerk-react', () => ({
   useClerk: () => ({ signOut: vi.fn() }),
 }));
 vi.mock('./lib/leave-to', () => ({ leaveTo: vi.fn() }));
-// Each time the setup flow's /setup page is put on screen (not drawn again): it must be once per arrival.
+// Each time the setup flow's first page after sign-up (About your team) is put on screen (not drawn again): once per arrival.
 const setupMounts = vi.hoisted(() => ({ bare: 0 }));
 vi.mock('./features/onboarding/setup-flow', async (original) => {
   const actual = await original<typeof import('./features/onboarding/setup-flow')>();
   const { createElement, useEffect } = await import('react');
   return { ...actual, SetupFlowRoute: (props: Parameters<typeof actual.SetupFlowRoute>[0]) => {
-    useEffect(() => { if (props.step === undefined) setupMounts.bare += 1; }, [props.step]);
+    useEffect(() => { if (props.step === 'about') setupMounts.bare += 1; }, [props.step]);
     return createElement(actual.SetupFlowRoute, props);
   } };
 });
@@ -80,8 +81,7 @@ function serve(options: { signedIn: boolean; config: ReturnType<typeof config>; 
       return Promise.resolve(json(201, { agent, workspace: me.workspace, ...continueURL }));
     }
     if (path === '/api/v1/auth/redeem') { signedIn = true; return Promise.resolve(json(200, { agent: me.agent, workspace: me.workspace })); }
-    if (path === '/api/v1/workspace/setup') return Promise.resolve(json(200, { steps: [{ key: 'email', name: 'Receive customer email', state: 'none', detail: null }, { key: 'first_reply', name: 'Answer your first email', state: 'none', detail: null }],
-      complete: false, recommended: null, reply_target_presets: [], reply_target_hours: { kept: false, day_minutes: 540, hours: [] }, reply_target_suggestion: { preset: 'same_day', basis: 'no_history', median_first_reply_minutes: null } }));
+    if (path === '/api/v1/workspace/setup') return Promise.resolve(json(200, setupProgress({}, { keys: ['email', 'first_reply'], plan: ['email', 'first_reply'] })));
     if (path === '/api/v1/channels') return Promise.resolve(json(200, { items: [], types: [] }));
     if (path === '/api/v1/auth/me') return Promise.resolve(signedIn ? json(200, { ...me, agent, permissions }) : json(401, { error: { code: 'unauthorized', message: 'Sign in.' } }));
     if (path === '/api/v1/config') return Promise.resolve(json(200, options.config));
@@ -201,15 +201,15 @@ test('a server without workspace hosts keeps the browser where it is', async () 
   expect(leaveTo).not.toHaveBeenCalled();
 });
 
-test('a new team that signs up without a plan lands on the setup flow, at its first step', async () => {
+test('a new team that signs up without a plan lands on About your team, its first question', async () => {
   clerk.signedIn = true;
   serve({ signedIn: false, config: config(false), exchange: json(403, { error: { code: 'forbidden', message: 'no' } }) });
   const router = open('/sign-in?intent=trial');
   fireEvent.change(await screen.findByLabelText(/workspace name/i), { target: { value: 'Beta Desk' } });
   answerSignupQuestions();
   fireEvent.click(screen.getByRole('button', { name: 'Start free trial' }));
-  expect(await screen.findByRole('heading', { level: 1, name: 'Receive customer email' })).toBeInTheDocument();
-  expect(router.state.location.pathname).toBe('/setup/email');
+  expect(await screen.findByRole('heading', { level: 1, name: 'How many people answer support?' })).toBeInTheDocument();
+  expect(router.state.location.pathname).toBe('/setup/about/agents');
   expect(leaveTo).not.toHaveBeenCalled();
 });
 
@@ -232,14 +232,14 @@ test('a new team that signs up lands on the setup flow and stays there, though i
   router.subscribe('onResolved', ({ toLocation }) => { seen.push(toLocation.pathname); });
   answerSignupQuestions();
   fireEvent.click(screen.getByRole('button', { name: 'Start free trial' }));
-  const first = await screen.findByRole('heading', { level: 1, name: 'Receive customer email' });
+  const first = await screen.findByRole('heading', { level: 1, name: 'How many people answer support?' });
   await new Promise((resolve) => { setTimeout(resolve, 200); });
-  expect(router.state.location.pathname).toBe('/setup/email');
+  expect(router.state.location.pathname).toBe('/setup/about/agents');
   expect(calls('/api/v1/auth/cloud/exchange')).toHaveLength(1);
   // Every page opened after Start free trial is the setup flow: the inbox never shows in between.
   expect(seen.filter((at) => !at.startsWith('/setup'))).toEqual([]);
   // The setup flow opens once, in its own frame: never first in the sign-in page's frame and then again.
-  expect(first).toBe(screen.getByRole('heading', { level: 1, name: 'Receive customer email' }));
+  expect(first).toBe(screen.getByRole('heading', { level: 1, name: 'How many people answer support?' }));
   expect(setupMounts.bare).toBe(1);
 });
 
@@ -252,7 +252,7 @@ test('on a server with workspace hosts, a new team that signs up without a plan 
   fireEvent.click(screen.getByRole('button', { name: 'Start free trial' }));
   await waitFor(() => expect(leaveTo).toHaveBeenCalledWith(handoffURL));
   const [, init] = calls('/api/v1/auth/cloud/signup')[0];
-  expect(JSON.parse(String((init as RequestInit).body))).toMatchObject({ next: '/setup' });
+  expect(JSON.parse(String((init as RequestInit).body))).toMatchObject({ next: '/setup/about/agents' });
 });
 
 test('on a server with workspace hosts, a new team that signs up with a plan opens the setup flow with that plan on its own host', async () => {
@@ -263,7 +263,7 @@ test('on a server with workspace hosts, a new team that signs up with a plan ope
   fireEvent.click(screen.getByRole('button', { name: 'Start free trial' }));
   await waitFor(() => expect(leaveTo).toHaveBeenCalledWith(handoffURL));
   const [, init] = calls('/api/v1/auth/cloud/signup')[0];
-  expect(JSON.parse(String((init as RequestInit).body))).toMatchObject({ next: '/setup?plan=team25' });
+  expect(JSON.parse(String((init as RequestInit).body))).toMatchObject({ next: '/setup/about/agents?plan=team25' });
 });
 
 test("a new team that signs up from an AI app's consent page goes back to that page, not to the setup flow", async () => {
@@ -326,15 +326,14 @@ test('a sign-up without an ad link sends no attribution', async () => {
   expect(await submitSignup('Start free trial')).not.toHaveProperty('attribution');
 });
 
-test('a plain trial sign-up still asks the three questions and refuses to go on without them', async () => {
+test('a plain trial sign-up shows the three questions and goes on without them (#242: every question can be skipped)', async () => {
   clerk.signedIn = true;
   serve({ signedIn: false, config: config(false), exchange: notAnAgent() });
   open('/sign-in?intent=trial');
   fireEvent.change(await screen.findByLabelText(/workspace name/i), { target: { value: 'Acme Support' } });
   expect(screen.queryByText(/\(optional\)/i)).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Start free trial' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('Answer each question to continue.');
-  expect(calls('/api/v1/auth/cloud/signup')).toHaveLength(0);
+  await waitFor(() => expect(calls('/api/v1/auth/cloud/signup')).toHaveLength(1));
 });
 
 test('while the hand-off signs in, the page holds the sign-in card and names the wait for screen readers', async () => {

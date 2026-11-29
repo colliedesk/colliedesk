@@ -13,7 +13,7 @@ export const flowMessages = {
   flowNav: 'Setup flow',
   loadFailed: 'The setup could not be loaded.',
   // The step's short name beside the progress: "Step 3 of 6 · AI drafts".
-  short: { email: 'Email', import: 'Import', ai_drafts: 'AI drafts', reply_targets: 'Reply targets', agent: 'AI agent', invite: 'Team', first_reply: 'First reply' } satisfies Record<SetupStepKey, string>,
+  short: { email: 'Email', import: 'Import', ai_drafts: 'AI drafts', reply_targets: 'Reply targets', agent: 'AI agent', invite: 'Team', saved_replies: 'Saved replies', tags: 'Tags', first_reply: 'First reply' } satisfies Record<SetupStepKey, string>,
   // A step whose screen title says more than its name in the guide.
   heading: { ai_drafts: 'Let AI draft your replies', reply_targets: 'Choose when a reply is due' } as Partial<Record<SetupStepKey, string>>,
   lead: {
@@ -23,6 +23,8 @@ export const flowMessages = {
     reply_targets: 'Today puts the conversation closest to its deadline first, so your team answers in the right order. Time counts only in business hours.',
     agent: 'Your AI app reads the inbox, drafts replies and tags conversations as you. It signs in with your Colliedesk account: no key to copy.',
     invite: 'Send a teammate a one-time sign-in link. They join with the role you choose.',
+    saved_replies: 'Write an answer once, use it in any reply.',
+    tags: 'Tag why customers write in. Add three or more.',
     first_reply: 'Answer a customer from the inbox. The reply goes out by email.',
   } satisfies Record<SetupStepKey, string>,
   // What is missing before Continue, by the state the server reports; a state without words has none. AI drafts
@@ -34,6 +36,8 @@ export const flowMessages = {
     reply_targets: {},
     agent: { none: 'Connect an AI app above to continue.' },
     invite: { alone: 'Create an invite above to continue.' },
+    saved_replies: { none: 'Save one reply above to continue.' },
+    tags: { none: 'Add three tags above to continue.', added: 'Add three tags above to continue.' },
     first_reply: { none: 'Send your first reply to continue.' },
   } satisfies Record<SetupStepKey, Record<string, string>>,
   noMailbox: 'Conversations arrive by email or import.',

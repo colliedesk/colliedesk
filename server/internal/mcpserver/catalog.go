@@ -77,7 +77,7 @@ func Catalog() []Spec {
 		aiDraftCreateSpec(), aiDraftGetSpec(), aiDraftsListSpec(), aiDraftDiscardSpec(),
 		aiTriageGetSpec(), aiTriageCreateSpec(), aiTriageAcceptSpec(), aiTriageDismissSpec(), aiTriageUndoSpec(),
 		resultsGetSpec(), resultsShareLinkGetSpec(), resultsShareLinkCreateSpec(), resultsShareLinkRevokeSpec(), resultsEmailSetSpec(),
-		setupProgressGetSpec(), setupGuideSetSpec(),
+		setupProgressGetSpec(), setupGuideSetSpec(), onboardingAnswersSetSpec(), setupStepDismissSpec(), trialEmailsSetSpec(),
 		channelsListSpec(), channelsGetSpec(), channelsEventsSpec(), channelsCreateSpec(), channelsUpdateSpec(), channelsCheckSpec(), channelsHeldReplaySpec(),
 		channelsCredentialsSetSpec(), channelsDeleteSpec(), channelsHeldDiscardSpec(),
 		autofixStatusSpec(), fixesListSpec(), fixGetSpec(), conversationFixesListSpec(),

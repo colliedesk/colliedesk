@@ -43,7 +43,7 @@ func TestWorkspaceEventsRefuseUpdateDeleteAndTruncate(t *testing.T) {
 	}
 	// A kind outside the list and a source other than app or backfill are refused.
 	for _, sql := range []string{
-		`INSERT INTO workspace_events(workspace_id, kind, at, source) VALUES (md5('ws-acme')::uuid, 'activated', now(), 'app')`,
+		`INSERT INTO workspace_events(workspace_id, kind, at, source) VALUES (md5('ws-acme')::uuid, 'onboarded', now(), 'app')`,
 		`INSERT INTO workspace_events(workspace_id, kind, at, source) VALUES (md5('ws-acme')::uuid, 'paid', now(), 'script')`,
 	} {
 		if _, err := pool.Exec(ctx, sql); err == nil {
@@ -71,7 +71,8 @@ func TestWorkspaceMilestonesViewHasItsFixedColumnsAndOneRowPerWorkspace(t *testi
 	}
 	wantColumns := "workspace_id uuid,signed_up_at timestamp with time zone,first_customer_message_at timestamp with time zone," +
 		"import_finished_at timestamp with time zone,first_reply_at timestamp with time zone,teammate_invited_at timestamp with time zone," +
-		"trial_ended_at timestamp with time zone,paid_at timestamp with time zone,cancelled_at timestamp with time zone"
+		"trial_ended_at timestamp with time zone,paid_at timestamp with time zone,cancelled_at timestamp with time zone," +
+		"activated_at timestamp with time zone"
 	if strings.Join(columns, ",") != wantColumns {
 		t.Fatalf("view columns = %s\nwant %s", strings.Join(columns, ","), wantColumns)
 	}
