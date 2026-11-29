@@ -35,3 +35,15 @@ test('a conversation never asked for a rating shows its messages at once', () =>
   expect(document.querySelector('.rating-mark')).toBeNull();
 });
 
+
+test('a rated help chat conversation also keeps its bubbles under the skeleton until its lines can be drawn', async () => {
+  const { presenceViewPart } = await import('./presence-part');
+  presenceViewPart.preload();
+  await import('./presence-view');
+  await presenceViewPart.ready();
+  const line: Message = { ...message, channel_meta: { live: true } };
+  const { container } = render(<TimelinePanel conversation={{ ...conversation(rated), channel: 'help_chat' }} items={[line]} timezone="UTC" />);
+  expect(container.querySelector('.timeline-meta .rating-mark')).toHaveTextContent('Rated Bad');
+  expect(screen.queryByText('I was charged twice.')).not.toBeInTheDocument();
+  expect(container.querySelector('.chat-group')).toBeNull();
+});

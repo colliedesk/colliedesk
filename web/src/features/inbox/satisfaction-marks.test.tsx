@@ -107,3 +107,37 @@ test('a link that ended without an answer says so', () => {
   render(<TimelinePanel conversation={conversation(ended)} items={[question, reply, request(ended)]} timezone="UTC" />);
   expect(screen.getByText('No rating · the link ended Nov 21')).toBeInTheDocument();
 });
+
+// A help chat conversation lays its chat lines out as bubbles (ChatTimeline, #124); the rating request is an email card
+// among them, and its lines stand where they happened, as on an email conversation.
+test('a help chat conversation keeps its rating request card, the link line under it and the rated line among the bubbles', () => {
+  const chatLine = (id: string, kind: 'incoming' | 'outgoing', body: string, at: string): Message => ({ ...base, id, kind, body, created_at: at,
+    ...(kind === 'incoming' ? { channel_meta: { live: true } } : { author_name: 'Linh Nguyễn', delivery: { status: 'sent', attempts: 1, last_error: null, sent_at: at, via: 'chat', via_reason: null } }) });
+  const asked = chatLine('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'incoming', 'Where is my refund?', '2026-11-20T08:00:00Z');
+  const answered = chatLine('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'outgoing', 'Refunded today.', '2026-11-20T08:00:30Z');
+  const thanks = chatLine('cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'incoming', 'Got it, thanks', '2026-11-29T09:00:00Z');
+  const chat = { ...conversation(survey), channel: 'help_chat' } as Conversation;
+
+  const { unmount } = render(<TimelinePanel conversation={chat} items={[asked, answered, request(survey)]} timezone="UTC" />);
+  expect(document.querySelectorAll('.chat-group')).toHaveLength(2);
+  const card = document.getElementById(`message-${survey.message_id}`) as HTMLElement;
+  expect(within(card).getByText('Rating request · not a reply')).toBeInTheDocument();
+  expect(screen.getByText('No rating yet · the link works until Dec 20, 2099')).toBeInTheDocument();
+  unmount();
+
+  const rated: Satisfaction = { ...survey, state: 'rated', rating: 'good', comment: 'Fast.', rated_at: '2026-11-21T18:02:00Z' };
+  render(<TimelinePanel conversation={{ ...chat, satisfaction: rated }} items={[asked, answered, request(survey), thanks]} timezone="UTC" />);
+  expect(screen.getByRole('link', { name: /rated Good/ })).toHaveTextContent('Rated Good');
+  const order = Array.from(document.querySelectorAll('.satisfaction-event, article, .chat-line')).map((node) => node.textContent ?? '');
+  const at = (words: string) => order.findIndex((text) => text.includes(words));
+  expect(at('Rating request')).toBeLessThan(at('rated Good'));
+  expect(at('rated Good')).toBeLessThan(at('Got it, thanks'));
+});
+
+test('a help chat conversation waiting to ask says so after its last bubble', () => {
+  const line: Message = { ...base, id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', kind: 'incoming', body: 'Bye', created_at: '2026-11-20T08:00:00Z', channel_meta: { live: true } };
+  const waiting: Satisfaction = { ...survey, state: 'scheduled', sent_at: null, expires_at: null, message_id: null, created_at: '2026-11-20T09:00:00Z' };
+  render(<TimelinePanel conversation={{ ...conversation(waiting), channel: 'help_chat' }} items={[line]} timezone="UTC" />);
+  expect(document.querySelector('.chat-group')).not.toBeNull();
+  expect(screen.getByText(/^Rating request goes to Ada Lovelace-Montgomery at /)).toBeInTheDocument();
+});

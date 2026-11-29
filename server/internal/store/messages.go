@@ -496,7 +496,7 @@ func (s *Store) createMessage(ctx context.Context, tx pgx.Tx, workspaceID, conve
 			return domain.Message{}, err
 		}
 	} else if kind == "outgoing" {
-		if err := s.enqueueReply(ctx, tx, workspaceID, conversationID, messageID, cc); err != nil {
+		if err := s.enqueueReplyOn(ctx, tx, workspaceID, conversationID, messageID, cc, actor.NoticeKind != SatisfactionNotice); err != nil {
 			return domain.Message{}, err
 		}
 	}

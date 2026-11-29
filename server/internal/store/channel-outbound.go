@@ -337,11 +337,21 @@ func reachable(recipient channels.Recipient, kind string) bool {
 // email), or cannot reach the customer queues a failed delivery that says why; a person retries it once
 // that is fixed. Only a conversation whose replies no type carries queues nothing.
 func (s *Store) enqueueReply(ctx context.Context, tx pgx.Tx, workspaceID, conversationID, messageID string, cc []string) error {
+	return s.enqueueReplyOn(ctx, tx, workspaceID, conversationID, messageID, cc, true)
+}
+
+// enqueueReplyOn is enqueueReply; own false leaves out the fallback type's own try, so the carrier (email)
+// takes it: a rating request is emailed even while the customer is in the live chat (#120 Q7).
+func (s *Store) enqueueReplyOn(ctx context.Context, tx pgx.Tx, workspaceID, conversationID, messageID string, cc []string, own bool) error {
 	// A fallback type delivers itself while it can reach the customer now; otherwise the reply goes on
 	// below, by the carrier, as every reply of a type that sends nothing does.
-	fallback, err := s.enqueueOwn(ctx, tx, workspaceID, conversationID, messageID, cc)
-	if err != nil || fallback.done {
-		return err
+	var fallback ownFallback
+	if own {
+		var err error
+		fallback, err = s.enqueueOwn(ctx, tx, workspaceID, conversationID, messageID, cc)
+		if err != nil || fallback.done {
+			return err
+		}
 	}
 	route, err := s.replyRoute(ctx, tx, workspaceID, conversationID)
 	if err != nil {
