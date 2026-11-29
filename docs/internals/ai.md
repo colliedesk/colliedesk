@@ -417,7 +417,8 @@ feature does by itself: `off`, `suggest`, `auto`.
 
 ## Backtests
 
-Migrations `20261129100000-ai-backtests` and `20261129101000-ai-backtest-sorting`,
+Migrations `20261129100000-ai-backtests`, `20261129101000-ai-backtest-sorting` and
+`20261129102000-ai-backtest-groups`,
 `server/internal/ai/backtest*.go`, issue #99.
 
 1. **One call at a time per run, as a chain.** Starting a run writes its rows and queues the first
@@ -491,6 +492,22 @@ Migrations `20261129100000-ai-backtests` and `20261129101000-ai-backtest-sorting
    stopped run is "stopped while sorting".
 15. **By ticket type.** The report's `by_type` scores the replays per `origin->>'type'` (the sorting's
    label source), so a workspace with few tags still has groups.
+16. **A comparison is a group of runs, one model each.** `group_id` joins them, `group_position` orders
+   them; the first runs (and sorts), the others are `waiting`: live (a start is refused) but holding no
+   task, so the one-live-run index (queued or running) still holds. Each run keeps one draft model, so the
+   auto-answer gate (#281) reads it as before. Every run copies the first's rows (same conversation, reply,
+   replay_at) and the judge is the same; `sorting_run_id` points at the run whose sorting it shows. A run
+   that ends by itself moves the next waiting one to queued in the same transaction (`startWaitingAfter`);
+   a stop cancels the waiting ones; deleting the live one starts the next; the sweep fails `interrupted` a
+   waiting run with nothing live before it. The email is claimed for the whole group once none of it is
+   live, and sent for its first run that ended by itself, listing every model. Starting holds the
+   workspace's advisory lock, so two starts at once leave one group. Each run's `estimate_micro_usd` is its
+   share (its drafts, their grades, the sorting for the first), so `over_estimate` stays per run.
+17. **A run again is a new group with `sample_of_run_id`.** It copies the earlier run's rows still there,
+   its judge, and shows its sorting (no new sort); knowledge defaults to `current`. `before` counts the
+   earlier run's scored rows only on the conversations scored in both, so both sides share one
+   denominator; deleting the earlier run sets `sample_of_run_id` NULL and drops `before`. A `sample_of`
+   of another workspace is the same 404 as one that never existed.
 
 ## Prompt injection: what is stopped and what is accepted
 

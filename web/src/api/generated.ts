@@ -3428,7 +3428,7 @@ export interface paths {
         /** @description The workspace's AI backtests, newest first (at most 20), each with its state, counts and totals. A backtest writes reply drafts again for resolved conversations as of the moment their first agent reply was sent, and a second model grades each against that reply (docs/user/ai-backtest.md). `first_run` says why no backtest started by itself after the first import, while there is none. */
         get: operations["listAIBacktests"];
         put?: never;
-        /** @description Starts a backtest once a person saw its estimate (`GET /api/v1/ai/backtests/estimate` with the same input) and confirmed it: `confirm` true and `estimate_micro_usd` as the estimate said (null when it had none). Confirming is the consent to send the sample to the providers the estimate names (the drafts' and the judge's, which also reads the agent's real reply); it is kept in the AI settings history. One run at a time: 409 `backtest_running` names it. 409 `backtest_estimate_changed` carries the new estimate when the sample or the prices changed since; 409 `ai_feature_off` while reply drafts have no model; 402 `ai_allowance_reached` says what is left and what 20 replays need. Fewer than 20 conversations to replay ends the run at once as `not_enough_replies`, with its counts. */
+        /** @description Starts a backtest once a person saw its estimate (`GET /api/v1/ai/backtests/estimate` with the same input) and confirmed it: `confirm` true and `estimate_micro_usd` as the estimate said (null when it had none). Confirming is the consent to send the sample to the providers the estimate names (the drafts' and the judge's, which also reads the agent's real reply); it is kept in the AI settings history. One run at a time: 409 `backtest_running` names it. 409 `backtest_estimate_changed` carries the new estimate when the sample or the prices changed since; 409 `ai_feature_off` while reply drafts have no model; 402 `ai_allowance_reached` says what is left and what 20 replays need. Fewer than 20 conversations to replay sorts the inbox and ends `not_enough_replies`, with its counts. `drafts` (2 or 3 models) compares them on one sample, one run each, one after another, under one confirm; `sample_of` runs again on an ended run's conversations (404 when it is no run of this workspace). */
         post: operations["startAIBacktest"];
         delete?: never;
         options?: never;
@@ -7583,6 +7583,19 @@ export interface components {
                 provider_id?: string;
                 model: string;
             };
+            /** @description The models to draft with (the reply drafts feature's by default); two or three compare them: one run each, on one sample, graded by one judge, one after another. */
+            drafts?: {
+                /** @enum {string} */
+                source: "server" | "provider";
+                /** Format: uuid */
+                provider_id?: string;
+                model: string;
+            }[];
+            /**
+             * Format: uuid
+             * @description Run again on the conversations of this ended backtest, with its judge; sample_size and judge are left out.
+             */
+            sample_of?: string;
             /** @description Required true: the person confirmed the estimate. */
             confirm?: boolean;
             /** @description Required: the estimate the person confirmed (null when it had none). */
@@ -7619,7 +7632,7 @@ export interface components {
             /** @description false below min_replies: a run replays none, sorts the inbox and ends not_enough_replies. */
             enough_replies: boolean;
             min_replies: number;
-            /** @description The sorting pass: the latest sort_size conversations of the inbox (not spam, with a customer message), one call each on the draft model. */
+            /** @description The sorting pass: the latest sort_size conversations of the inbox (not spam, with a customer message), one call each on the first draft model; null for a run again, which shows the earlier run's. */
             sorting: null | {
                 sort_size: number;
                 /** @description The conversations it could sort. */
@@ -7635,7 +7648,20 @@ export interface components {
                 left_micro_usd: number;
                 replays: number;
             };
-            /** @description A draft and a grade per conversation replayed, and a call per conversation sorted. */
+            /** @description Each draft model's drafts (sample_size each) and their cost; the first is draft. */
+            per_model: components["schemas"]["AIBacktestEstimateModel"][];
+            /** @description The earlier run a run again replays; kept of its sample_size conversations are left. */
+            sample_of: null | {
+                /** Format: uuid */
+                id: string;
+                /** Format: date-time */
+                created_at: string;
+                sample_size: number;
+                kept: number;
+                /** @enum {string} */
+                knowledge: "as_of_reply" | "current";
+            };
+            /** @description A draft and a grade per conversation replayed (per model), and a call per conversation sorted. */
             calls: number;
             /** @description What it would cost on the server's provider, in millionths of a US dollar; null when every call goes to a workspace's own provider, which bills it. */
             estimate_micro_usd: number | null;
@@ -7655,7 +7681,7 @@ export interface components {
                 left_micro_usd: number;
                 limit_micro_usd: number;
             };
-            /** @description About how long the run takes. */
+            /** @description About how long the run takes (the models of a comparison run one after another). */
             minutes: number;
             draft: components["schemas"]["AIBacktestEstimateModel"];
             judge: components["schemas"]["AIBacktestEstimateModel"];
@@ -7703,8 +7729,11 @@ export interface components {
         AIBacktest: {
             /** Format: uuid */
             id: string;
-            /** @enum {string} */
-            state: "queued" | "running" | "finished" | "failed" | "cancelled" | "not_enough_replies";
+            /**
+             * @description waiting: a model of a comparison that runs once the one before it ended.
+             * @enum {string}
+             */
+            state: "queued" | "running" | "waiting" | "finished" | "failed" | "cancelled" | "not_enough_replies";
             /** @description Why it stopped: not_enough_replies, ai_allowance_reached, over_estimate (it spent 1.2 times its estimate), provider_gone, workspace_locked, interrupted, cancelled (a person stopped it), a provider error code. */
             error_code: string | null;
             /**
@@ -7752,7 +7781,7 @@ export interface components {
                 type: string | null;
                 replayed: number;
             })[];
-            /** @description What came in: the run's sorting pass. Only in the report of one run; null in the list and for a run without one. */
+            /** @description What came in: the run's sorting pass, or the one it shows (from_run). Only in the report of one run; null in the list and for a run without one. */
             sorting: null | components["schemas"]["AIBacktestSorting"];
             /** @description Only in the report of one run; empty in the list. The scored rows that were not close, per cause. */
             by_cause: {
@@ -7760,6 +7789,63 @@ export interface components {
                 cause: "needed_image" | "needed_lookup" | "needed_fix_status" | "missing_knowledge" | "other";
                 count: number;
             }[];
+            /**
+             * Format: uuid
+             * @description The runs compared on one sample; a run alone is its own group.
+             */
+            group_id: string;
+            /** @description The order the models of a comparison run in. */
+            group_position: number;
+            /**
+             * Format: uuid
+             * @description The earlier run a run again replayed; null once it was deleted.
+             */
+            sample_of_run_id: string | null;
+            /** @description Every run of the comparison, in the order they run (a run alone lists itself). Only in the report of one run; empty in the list. Cost and time a draft count the draft call alone, never its grade. */
+            group: {
+                /** Format: uuid */
+                run_id: string;
+                draft: components["schemas"]["AIBacktestModel"];
+                /** @enum {string} */
+                state: "queued" | "running" | "waiting" | "finished" | "failed" | "cancelled" | "not_enough_replies";
+                /** @description Why that model's run stopped or failed, as the run's own error_code. */
+                error_code: string | null;
+                scored: number;
+                sample_size: number;
+                totals: components["schemas"]["AIBacktestTally"];
+                by_tag: components["schemas"]["AIBacktestTagTally"][];
+                /** @description Null when the draft model is not priced. */
+                cost_per_draft_micro_usd: number | null;
+                /** @description What the draft model's provider itself said a draft cost, in its own unit (OpenRouter: credits), never dollars; null when it said nothing. */
+                provider_cost_per_draft: number | null;
+                seconds_per_draft: number | null;
+                /** @enum {string} */
+                knowledge: "as_of_reply" | "current";
+                /**
+                 * Format: date-time
+                 * @description Null for a model that never started (waiting, or cancelled before it did).
+                 */
+                started_at: string | null;
+                /** Format: date-time */
+                finished_at: string | null;
+            }[];
+            /** @description The earlier run a run again replayed, both counted on the conversations scored in both runs (while this run replays, those it scored so far); null for a run without one, or once it was deleted. Only in the report of one run. */
+            before: null | {
+                /** Format: uuid */
+                run_id: string;
+                /** Format: date-time */
+                created_at: string;
+                /** @enum {string} */
+                knowledge: "as_of_reply" | "current";
+                kb_left_out: number;
+                /** @description Conversations scored in both runs: what before and after are counted on. */
+                compared: number;
+                totals: components["schemas"]["AIBacktestTally"];
+                by_tag: components["schemas"]["AIBacktestTagTally"][];
+                /** @description This run's scores on the same conversations. */
+                after_totals: components["schemas"]["AIBacktestTally"];
+                after_by_tag: components["schemas"]["AIBacktestTagTally"][];
+            };
         };
         AIBacktestSorting: {
             /**
@@ -20365,6 +20451,7 @@ export interface operations {
                 };
             };
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             /** @description A run is live (`backtest_running`), reply drafts have no model (`ai_feature_off`), or the estimate changed (`backtest_estimate_changed`, with `estimate`) */
             409: {
                 headers: {
@@ -20388,6 +20475,10 @@ export interface operations {
                 judge_source?: "server" | "provider";
                 judge_provider_id?: string;
                 judge_model?: string;
+                /** @description A model to draft with, as source:provider_id:model (server::model for the server's provider); 1 to 3 of them compare models on one sample. Left out, the reply drafts feature's model. */
+                draft?: string[];
+                /** @description Run again on the conversations of this ended backtest, with its judge (knowledge current by default). */
+                sample_of?: string;
             };
             header?: never;
             path?: never;
@@ -20407,6 +20498,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
         };
     };

@@ -26,7 +26,7 @@ function run(overrides: Partial<Backtest> = {}): Backtest {
     replies: { with_reply: 388, resolved: 400 }, kb_left_out: 0, draft: model, judge: model, grader_version: 'grade-1', estimate_micro_usd: 710_000,
     cost_micro_usd: 700_000, provider_cost: null, seconds_per_draft: 4, requested_by: { id: id(9), name: 'Mai' }, stopped_by: null,
     created_at: '2026-11-29T02:12:00Z', started_at: '2026-11-29T02:12:00Z', finished_at: '2026-11-29T02:38:00Z',
-    totals: { close: 82, partly: 72, off: 46 }, by_tag: [], by_cause: [], by_type: [], sorting: null, ...overrides,
+    totals: { close: 82, partly: 72, off: 46 }, by_tag: [], by_cause: [], by_type: [], sorting: null, group_id: id(1), group_position: 1, sample_of_run_id: null, group: [], before: null,  ...overrides,
   });
 }
 function estimate(overrides: Partial<BacktestEstimate> = {}): BacktestEstimate {
@@ -34,7 +34,7 @@ function estimate(overrides: Partial<BacktestEstimate> = {}): BacktestEstimate {
   return estimateSchema.parse({
     knowledge: 'as_of_reply', requested_size: 200, sample_size: 200, available: 230, resolved: 240, capped_to: null, enough_replies: true, min_replies: 20,
     allowance_short: null, calls: 400, estimate_micro_usd: 710_000, recipients: [{ role: 'draft_and_judge', ...own, calls: 400 }], allowance: null, minutes: 25,
-    draft: own, judge: own, sorting: null, ...overrides,
+    draft: own, judge: own, sorting: null, per_model: [], sample_of: null, ...overrides,
   });
 }
 const admin = ['ai_settings:update', 'conversations:read', 'messages:read', 'results:read'];
@@ -109,7 +109,7 @@ describe('the report', () => {
   it('two runs of one minute read apart in the picker by their seconds, the model in full', async () => {
     show(<BacktestReportRoute search={{}} onSearch={() => {}} />, { runs: [
       run({ id: id(1), created_at: '2026-11-29T02:12:40Z', draft: { ...model, model: longModel } }),
-      run({ id: id(2), created_at: '2026-11-29T02:12:05Z', draft: { ...model, model: longModel } }),
+      run({ id: id(2), group_id: id(2), created_at: '2026-11-29T02:12:05Z', draft: { ...model, model: longModel } }),
     ] });
     const picker = await screen.findByRole('combobox', { name: 'Run' });
     const options = within(picker).getAllByRole('option').map((option) => option.textContent);
@@ -217,6 +217,16 @@ describe('the entries', () => {
     vi.spyOn(backtestsApi, 'get').mockResolvedValue(full);
     expect(await screen.findAllByText('Automated mail: 10 of 31 (32%)')).toHaveLength(2);
     expect(screen.getAllByText('Too few agent replies to replay')).toHaveLength(2);
+  });
+
+  it('after a comparison the Results card shows a model that finished with scores, never a cancelled one’s 0%', async () => {
+    const group = (n: number, over: Partial<Backtest>) => run({ id: id(n), group_id: id(1), group_position: n, ...over });
+    show(<BacktestResultsCard isAdmin timezone="UTC" />, { runs: [
+      group(1, { state: 'cancelled', error_code: 'cancelled', started_at: null, counts: { ...counts, drafted: 0, scored: 0, pending: 200 }, totals: { close: 0, partly: 0, off: 0 } }),
+      group(2, { totals: { close: 88, partly: 70, off: 42 } }),
+    ] });
+    expect(await screen.findByText('44%')).toBeInTheDocument();
+    expect(screen.queryByText('0%')).not.toBeInTheDocument();
   });
 
   it('the Settings tab names a block and its step instead of an enabled Run', async () => {

@@ -24,7 +24,8 @@ const backtestRunColumns = `r.id::text,r.state,r.error_code,r.trigger,r.knowledg
 	(SELECT sum(u.cost_micro_usd) FROM ai_usage u JOIN ai_tasks t ON t.workspace_id=u.workspace_id AND t.id=u.task_id
 		WHERE u.workspace_id=r.workspace_id AND t.backtest_run_id=r.id),
 	r.sort_size,(SELECT count(*) FROM ai_backtest_sorted s WHERE s.workspace_id=r.workspace_id AND s.run_id=r.id AND s.state='sorted'),
-	(SELECT count(*) FROM ai_backtest_sorted s WHERE s.workspace_id=r.workspace_id AND s.run_id=r.id AND s.state='queued')
+	(SELECT count(*) FROM ai_backtest_sorted s WHERE s.workspace_id=r.workspace_id AND s.run_id=r.id AND s.state='queued'),
+	r.group_id::text,r.group_position,r.sample_of_run_id::text,r.sorting_run_id::text
 	FROM ai_backtest_runs r LEFT JOIN agents a ON a.workspace_id=r.workspace_id AND a.id=r.requested_by_agent_id
 		LEFT JOIN agents x ON x.workspace_id=r.workspace_id AND x.id=r.cancelled_by_agent_id
 		CROSS JOIN LATERAL (SELECT count(*) FILTER (WHERE b.state IN ('drafted','scored')) AS drafted, count(*) FILTER (WHERE b.state='scored') AS scored,
@@ -45,7 +46,8 @@ func scanBacktestRun(row pgx.Row) (BacktestRun, error) {
 		&run.Judge.Source, &judgeProvider, &run.Judge.ProviderLabel, &run.Judge.Model, &run.GraderVersion, &run.EstimateMicroUSD, &cost, &agent, &agentName,
 		&stopper, &stopperName, &run.CreatedAt, &run.StartedAt, &run.FinishedAt,
 		&run.Counts.Drafted, &run.Counts.Scored, &run.Counts.Failed, &run.Counts.Pending, &rows, &run.Totals.Close, &run.Totals.Partly, &run.Totals.Off,
-		&draftMS, &run.ProviderCost, &running, &run.sortSize, &run.Counts.Sorted, &run.Counts.SortPending)
+		&draftMS, &run.ProviderCost, &running, &run.sortSize, &run.Counts.Sorted, &run.Counts.SortPending,
+		&run.GroupID, &run.GroupPosition, &run.SampleOfRunID, &run.sortingRunID)
 	if err != nil {
 		return run, err
 	}
@@ -79,7 +81,7 @@ func scanBacktestRun(row pgx.Row) (BacktestRun, error) {
 		seconds := math.Round(*draftMS/100) / 10
 		run.SecondsPerDraft = &seconds
 	}
-	run.ByTag, run.ByType, run.ByCause = []BacktestTag{}, []BacktestTypeTally{}, []BacktestCause{}
+	run.ByTag, run.ByType, run.ByCause, run.Group = []BacktestTag{}, []BacktestTypeTally{}, []BacktestCause{}, []BacktestGroupEntry{}
 	return run, nil
 }
 
@@ -87,7 +89,7 @@ func scanBacktestRun(row pgx.Row) (BacktestRun, error) {
 func (s *Service) BacktestRuns(ctx context.Context, workspaceID string) ([]BacktestRun, error) {
 	var runs []BacktestRun
 	err := s.db.InWorkspace(ctx, workspaceID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+backtestRunColumns+` WHERE r.workspace_id=$1 ORDER BY r.created_at DESC, r.id DESC LIMIT 20`, workspaceID)
+		rows, err := tx.Query(ctx, `SELECT `+backtestRunColumns+` WHERE r.workspace_id=$1 ORDER BY r.created_at DESC, r.group_id, r.group_position LIMIT 20`, workspaceID)
 		if err != nil {
 			return err
 		}
@@ -116,7 +118,13 @@ func (s *Service) BacktestRunByID(ctx context.Context, workspaceID, id string) (
 		if err != nil {
 			return err
 		}
-		if run.ByTag, err = backtestByTag(ctx, tx, workspaceID, id); err != nil {
+		if run.ByTag, err = backtestByTag(ctx, tx, workspaceID, id, ""); err != nil {
+			return err
+		}
+		if err := backtestGroup(ctx, tx, workspaceID, &run); err != nil {
+			return err
+		}
+		if err := backtestBefore(ctx, tx, workspaceID, &run); err != nil {
 			return err
 		}
 		if run.ByType, err = backtestByType(ctx, tx, workspaceID, id); err != nil {
@@ -144,14 +152,17 @@ func (s *Service) BacktestRunByID(ctx context.Context, workspaceID, id string) (
 }
 
 // backtestByTag is a run's scores per tag of its conversations (a conversation with two tags counts in
-// both; a nil tag_id is those without a tag), the most replayed first.
-func backtestByTag(ctx context.Context, tx pgx.Tx, workspaceID, runID string) ([]BacktestTag, error) {
+// both; a nil tag_id is those without a tag), the most replayed first; with within, only on the
+// conversations run within scored too.
+func backtestByTag(ctx context.Context, tx pgx.Tx, workspaceID, runID, within string) ([]BacktestTag, error) {
 	rows, err := tx.Query(ctx, `SELECT t.id::text, COALESCE(t.name,''), count(*), count(*) FILTER (WHERE b.score='close'),
 			count(*) FILTER (WHERE b.score='partly'), count(*) FILTER (WHERE b.score='off')
 		FROM ai_backtest_rows b LEFT JOIN conversation_tags ct ON ct.workspace_id=b.workspace_id AND ct.conversation_id=b.conversation_id
 			LEFT JOIN tags t ON t.workspace_id=ct.workspace_id AND t.id=ct.tag_id
 		WHERE b.workspace_id=$1 AND b.run_id=$2 AND b.state='scored'
-		GROUP BY t.id, t.name ORDER BY count(*) DESC, t.id IS NULL, t.name`, workspaceID, runID)
+			AND ($3='' OR EXISTS (SELECT 1 FROM ai_backtest_rows w WHERE w.workspace_id=b.workspace_id AND w.run_id::text=$3
+				AND w.conversation_id=b.conversation_id AND w.state='scored'))
+		GROUP BY t.id, t.name ORDER BY count(*) DESC, t.id IS NULL, t.name`, workspaceID, runID, within)
 	if err != nil {
 		return nil, err
 	}
@@ -464,6 +475,12 @@ func (s *Service) CancelBacktest(ctx context.Context, workspaceID, id string, ac
 		switch state {
 		case TaskCancelled:
 			return nil
+		case BacktestWaiting:
+			// A model still waiting: it and those after it are cancelled; the one running goes on.
+			_, err := tx.Exec(ctx, `UPDATE ai_backtest_runs w SET state='cancelled',error_code=$3,finished_at=$4,cancelled_by_agent_id=$5 FROM ai_backtest_runs r
+				WHERE r.workspace_id=$1 AND r.id=$2 AND w.workspace_id=r.workspace_id AND w.group_id=r.group_id AND w.state='waiting'
+					AND w.group_position>=r.group_position`, workspaceID, id, CodeCancelledByPerson, s.now().UTC(), nullableAgent(actor))
+			return err
 		case TaskQueued, TaskRunning:
 			var by *string
 			if actor.AgentID != "" {
@@ -494,8 +511,10 @@ func (s *Service) DeleteBacktest(ctx context.Context, workspaceID, id string, ac
 		if err != nil {
 			return err
 		}
+		// Deleting one model's run keeps the others: the model running deleted starts the next one waiting
+		// (each has its own copy of the sample); a model waiting deleted is only taken out of the line.
 		if state == TaskQueued || state == TaskRunning {
-			if err := s.endBacktest(ctx, tx, workspaceID, id, TaskCancelled, CodeCancelledByPerson, nullableAgent(actor)); err != nil {
+			if err := s.endBacktestRun(ctx, tx, workspaceID, id, TaskCancelled, CodeCancelledByPerson, nullableAgent(actor), true); err != nil {
 				return err
 			}
 		}
@@ -524,4 +543,77 @@ func BacktestPositionCursor(value string) (int, error) {
 		return 0, invalid("before is the next_before of the page read.")
 	}
 	return n, nil
+}
+
+// backtestGroup lists the runs of run's comparison, in the order they run (a run alone lists itself):
+// each model's numbers, its cost and time a draft (the draft call alone, never its grade); on a key the
+// workspace pays for, what its provider said a draft cost, in the provider's own unit.
+func backtestGroup(ctx context.Context, tx pgx.Tx, workspaceID string, run *BacktestRun) error {
+	rows, err := tx.Query(ctx, `SELECT r.id::text, r.draft_source, r.draft_provider_id::text, r.draft_provider_label, r.draft_model, r.state, r.error_code,
+			r.sample_size, r.knowledge, r.started_at, r.finished_at,
+			count(b.position) FILTER (WHERE b.state='scored'), count(b.position) FILTER (WHERE b.score='close'),
+			count(b.position) FILTER (WHERE b.score='partly'), count(b.position) FILTER (WHERE b.score='off'),
+			ceil(avg(b.draft_cost_micro_usd))::bigint, avg(b.draft_provider_cost)::float8, avg(b.draft_latency_ms)::float8
+		FROM ai_backtest_runs r LEFT JOIN ai_backtest_rows b ON b.workspace_id=r.workspace_id AND b.run_id=r.id
+		WHERE r.workspace_id=$1 AND r.group_id=$2 GROUP BY r.id ORDER BY r.group_position`, workspaceID, run.GroupID)
+	if err != nil {
+		return err
+	}
+	group, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (BacktestGroupEntry, error) {
+		var entry BacktestGroupEntry
+		var latency *float64
+		err := row.Scan(&entry.RunID, &entry.Draft.Source, &entry.Draft.ProviderID, &entry.Draft.ProviderLabel, &entry.Draft.Model, &entry.State,
+			&entry.ErrorCode, &entry.SampleSize, &entry.Knowledge, &entry.StartedAt, &entry.FinishedAt, &entry.Scored, &entry.Totals.Close,
+			&entry.Totals.Partly, &entry.Totals.Off, &entry.CostPerDraftMicroUSD, &entry.ProviderCostPerDraft, &latency)
+		if latency != nil {
+			seconds := math.Round(*latency/100) / 10
+			entry.SecondsPerDraft = &seconds
+		}
+		entry.StartedAt, entry.FinishedAt = utcPointer(entry.StartedAt), utcPointer(entry.FinishedAt)
+		return entry, err
+	})
+	if err != nil {
+		return err
+	}
+	for i := range group {
+		if group[i].ByTag, err = backtestByTag(ctx, tx, workspaceID, group[i].RunID, ""); err != nil {
+			return err
+		}
+	}
+	run.Group = group
+	return nil
+}
+
+// backtestBefore is the earlier run a run again replayed, both runs counted on the conversations scored
+// in both (an import undone takes a conversation from both; while the run replays, only those it scored so
+// far); nil when there is none or it was deleted.
+func backtestBefore(ctx context.Context, tx pgx.Tx, workspaceID string, run *BacktestRun) error {
+	if run.SampleOfRunID == nil {
+		return nil
+	}
+	before := BacktestBefore{RunID: *run.SampleOfRunID}
+	err := tx.QueryRow(ctx, `SELECT r.created_at, r.knowledge, r.kb_edited_after, count(b.position),
+			count(b.position) FILTER (WHERE b.score='close'), count(b.position) FILTER (WHERE b.score='partly'), count(b.position) FILTER (WHERE b.score='off'),
+			count(b.position) FILTER (WHERE w.score='close'), count(b.position) FILTER (WHERE w.score='partly'), count(b.position) FILTER (WHERE w.score='off')
+		FROM ai_backtest_runs r LEFT JOIN (ai_backtest_rows b JOIN ai_backtest_rows w ON w.workspace_id=b.workspace_id AND w.run_id=$3
+				AND w.conversation_id=b.conversation_id AND w.state='scored')
+			ON b.workspace_id=r.workspace_id AND b.run_id=r.id AND b.state='scored'
+		WHERE r.workspace_id=$1 AND r.id=$2 GROUP BY r.id`, workspaceID, before.RunID, run.ID).
+		Scan(&before.CreatedAt, &before.Knowledge, &before.KBLeftOut, &before.Compared, &before.Totals.Close, &before.Totals.Partly, &before.Totals.Off,
+			&before.AfterTotals.Close, &before.AfterTotals.Partly, &before.AfterTotals.Off)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	before.CreatedAt = before.CreatedAt.UTC()
+	if before.ByTag, err = backtestByTag(ctx, tx, workspaceID, before.RunID, run.ID); err != nil {
+		return err
+	}
+	if before.AfterByTag, err = backtestByTag(ctx, tx, workspaceID, run.ID, before.RunID); err != nil {
+		return err
+	}
+	run.Before = &before
+	return nil
 }

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { BacktestCounts } from '../../api/backtests';
-import { backtestEntryMessages as e, replayed, stopSentence, usd } from './backtest-entry-messages';
+import { backtestEntryMessages as e, replayed, stopSentence, usd, usdFine } from './backtest-entry-messages';
 import type { StoppedRun } from './backtest-entry-messages';
 // The table the Go email's test reads too (TestTheEmailSaysTheSameCountsAsTheReport): one set of sentences for both.
 import table from '../../../../server/internal/ai/testdata/backtest-stop-sentences.json';
@@ -88,4 +88,11 @@ test('a cost above 0 never reads as $0.000', () => {
   expect(usd(500)).toBe('$0.001');
   expect(usd(0)).toBe('$0.00');
   expect(usd(81_300)).toBe('$0.08');
+});
+
+test('a cost a draft above 0 never reads as $0.0000', () => {
+  expect(usdFine(1_700)).toBe('$0.0017');
+  expect(usdFine(31)).toBe('<$0.0001');
+  expect(usdFine(50)).toBe('$0.0001');
+  expect(usdFine(0)).toBe('$0.00');
 });

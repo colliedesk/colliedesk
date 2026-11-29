@@ -19,7 +19,7 @@ function run(overrides: Partial<Backtest> = {}): Backtest {
     totals: { close: 93, partly: 81, off: 52 },
     by_tag: [{ tag_id: null, name: '', replayed: 40, close: 10, partly: 20, off: 10 }, { tag_id: id(20), name: longTag, replayed: 60, close: 30, partly: 20, off: 10 },
       { tag_id: id(21), name: 'login', replayed: 3, close: 3, partly: 0, off: 0 }],
-    by_cause: [{ cause: 'needed_lookup', count: 40 }, { cause: 'missing_knowledge', count: 70 }], by_type: [], sorting: null,
+    by_cause: [{ cause: 'needed_lookup', count: 40 }, { cause: 'missing_knowledge', count: 70 }], by_type: [], sorting: null, group_id: id(1), group_position: 1, sample_of_run_id: null, group: [], before: null,
     ...overrides,
   });
 }
@@ -29,7 +29,7 @@ function report(overrides: Partial<BacktestReportProps> = {}) {
     run: run(), runs: [run()], loading: false, failed: false, onRetry: () => {}, timezone: 'UTC',
     access: { isAdmin: true, readsRows: true, readsText: true, writesArticles: true }, filter: {}, onFilter: vi.fn(), rowsLoading: false, page: 1, onPage: () => {},
     links: { filter: (_filter, children, className) => link(children, className), sorted: (_filter, children, className) => link(children, className),
-      conversation: (_id, children, className) => link(children, className), row: (_id, children, className) => link(children, className), run: () => {},
+      conversation: (_id, children, className) => link(children, className), row: (_id, children, className) => link(children, className), run: () => {}, runLink: (_r: string, children: ReactNode) => link(children),
       writeArticle: <a href="#">Write an article</a>, addProvider: <a href="#">Add your own provider</a> },
     onRun: () => {}, onStop: () => {}, onDelete: () => {}, ...overrides,
   };

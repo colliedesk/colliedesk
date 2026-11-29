@@ -18,6 +18,8 @@ export const stopReason = (code: string): string => ({
 
 // A cost above 0 never reads $0.000: under half a tenth of a cent it is "<$0.001".
 export const usd = (micro: number) => (micro > 0 && micro < 500 ? '<$0.001' : micro > 0 && micro < 10_000 ? `$${(micro / 1e6).toFixed(3)}` : `$${(micro / 1e6).toFixed(2)}`);
+// usdFine shows a cost a draft to the hundredth of a cent, so two models that differ never read the same.
+export const usdFine = (micro: number) => (micro > 0 && micro < 50 ? '<$0.0001' : micro > 0 && micro < 10_000 ? `$${(micro / 1e6).toFixed(4)}` : usd(micro));
 
 // replayed is how far a run got: a draft was tried (written, or failed). What its numbers count is what was scored.
 export const replayed = (counts: BacktestCounts) => counts.drafted + counts.failed;
@@ -63,6 +65,7 @@ export function stopSentence(run: StoppedRun): StopSentence | undefined {
 
 export const backtestEntryMessages = {
   usd,
+  usdFine,
   title: 'AI backtest',
   docs: 'https://colliedesk.com/docs/ai-backtest',
   open: 'Open',
@@ -134,6 +137,6 @@ export const backtestEntryMessages = {
   runMenu: (when: string) => `Actions for the run of ${when}`,
   runState: {
     queued: 'Waiting to start', running: (done: number, n: number) => `Replaying ${done} of ${n}`, finished: (close: number) => `Close ${close}%`,
-    cancelled: 'Stopped', cancelledBefore: 'Cancelled', failed: 'Failed', not_enough_replies: 'Too few replies',
+    waiting: 'Waiting', cancelled: 'Stopped', cancelledBefore: 'Cancelled', failed: 'Failed', not_enough_replies: 'Too few replies',
   },
 };

@@ -11,7 +11,9 @@ import { replayed, stopSentence } from './backtest-entry-messages';
 import { backtestMessages as m } from './backtest-messages';
 import { modelName, shares } from './backtest-format';
 import type { Tally } from './backtest-format';
-import { isLive } from './backtest-data';
+import { groupLive, isLive } from './backtest-data';
+import { BeforeAndAfter, ModelSwitch, ModelsCompared, WaitingCard } from './backtest-compare';
+import type { CompareLinks } from './backtest-compare';
 import { CameIn, SortedList, SortingProgress, SortingTypes, sortingLive } from './backtest-sorting';
 import type { SortingLinks } from './backtest-sorting';
 
@@ -19,7 +21,7 @@ import type { SortingLinks } from './backtest-sorting';
 // Presentational: backtest-route.tsx reads and acts.
 
 // The links a number, tag, cause or row opens, made by the route (they carry the run and its filters).
-export interface BacktestLinks extends SortingLinks {
+export interface BacktestLinks extends SortingLinks, CompareLinks {
   filter: (filter: BacktestFilter, children: ReactNode, className?: string) => ReactNode;
   row: (conversationId: string, children: ReactNode, className?: string) => ReactNode;
   run: (runId: string) => void;
@@ -52,6 +54,8 @@ export interface BacktestReportProps {
   onPage: (page: number) => void;
   links: BacktestLinks;
   onRun: () => void;
+  // onRunAgain opens the dialog on the shown run's conversations.
+  onRunAgain?: () => void;
   onStop: () => void;
   // stopping: a Stop is on its way (Stop is off meanwhile); stopFailed: it was refused or did not arrive.
   stopping?: boolean;
@@ -309,18 +313,30 @@ function Rows(props: BacktestReportProps & { run: Backtest }) {
   </section>;
 }
 
-// pickerOptions labels one option per run, with its time; two that read the same to the minute get their seconds.
-function pickerOptions(runs: Backtest[], timezone: string) {
-  const label = (run: Backtest, seconds: boolean) => m.runOption(formatDateTime(run.created_at, timezone, { seconds }), run.counts.sampled, run.draft.model);
-  const plain = runs.map((run) => label(run, false));
-  return runs.map((run, index) => ({ id: run.id, label: plain.filter((text) => text === plain[index]).length > 1 ? label(run, true) : plain[index] }));
+// groups gathers runs by comparison, each in the order its models run.
+function groups(runs: Backtest[]): Backtest[][] {
+  const byGroup = new Map<string, Backtest[]>();
+  for (const item of runs) byGroup.set(item.group_id, [...(byGroup.get(item.group_id) ?? []), item]);
+  return [...byGroup.values()].map((group) => group.sort((a, b) => a.group_position - b.group_position));
 }
+
+// pickerOptions labels one option per comparison, with its time; two that read the same to the minute get their seconds.
+function pickerOptions(runs: Backtest[], timezone: string) {
+  const label = (group: Backtest[], seconds: boolean) => m.runOption(formatDateTime(group[0].created_at, timezone, { seconds }), group[0].counts.sampled,
+    group.length > 1 ? m.modelsCount(group.length) : group[0].draft.model);
+  const all = groups(runs);
+  const plain = all.map((group) => label(group, false));
+  return all.map((group, index) => ({ id: group[0].id, label: plain.filter((text) => text === plain[index]).length > 1 ? label(group, true) : plain[index] }));
+}
+
+// waiting counts the models of the run's comparison still waiting.
+const waiting = (run: Backtest) => run.group.filter((entry) => entry.state === 'waiting').length;
 
 export function BacktestReport(props: BacktestReportProps) {
   const { run, runs, access } = props;
   const isAdmin = access.isAdmin;
-  // Stop goes away with the run it stopped: the focus it held moves to the next step, Run backtest.
-  const runLive = isLive(run);
+  // Stop goes away with the run it stopped: the focus it held moves to the next step, Run again.
+  const runLive = groupLive(run);
   const wasLive = useRef(runLive);
   useEffect(() => {
     if (wasLive.current && !runLive && (document.activeElement === null || document.activeElement === document.body)) document.getElementById('bt-run-again')?.focus();
@@ -334,13 +350,17 @@ export function BacktestReport(props: BacktestReportProps) {
       {!props.gone && !props.failed && <p className="results-muted">{run ? <span>{m.ranBy(formatDate(run.created_at, props.timezone), run.trigger === 'import' ? null : run.requested_by?.name ?? null)} · </span>
         : props.meta ? <span>{props.meta} · </span> : null}<span>{m.timesIn(props.timezone)}</span></p>}
     </div>
-    {run && isAdmin && !props.gone && (runLive ? <div className="bt-actions"><button type="button" onClick={props.onStop} disabled={props.stopping}>{m.stop}</button>
-      {props.stopFailed && <p role="alert" className="error-copy bt-stop-note">{m.stopFailed}</p>}</div>
+    {run && isAdmin && !props.gone && (runLive ? <div className="bt-actions"><button type="button" onClick={props.onStop} disabled={props.stopping} aria-describedby={waiting(run) > 0 ? 'bt-stop-also' : undefined}>{m.stop}</button>
+      {props.stopFailed && <p role="alert" className="error-copy bt-stop-note">{m.stopFailed}</p>}
+      {waiting(run) > 0 && <p id="bt-stop-also" className="results-muted bt-stop-note" data-quiet="consequence">{m.stopAlso(waiting(run))}</p>}</div>
       : <div className="bt-actions">
-        {runs.length >= 2 && <><label className="sr-only" htmlFor="bt-run-pick">{m.runPick}</label>
-          <select id="bt-run-pick" value={run.id} onChange={(event) => props.links.run(event.target.value)}>
+        {groups(runs).length >= 2 && <><label className="sr-only" htmlFor="bt-run-pick">{m.runPick}</label>
+          <select id="bt-run-pick" value={groups(runs).find((group) => group.some((item) => item.group_id === run.group_id))?.[0].id ?? run.id}
+            onChange={(event) => props.links.run(event.target.value)}>
             {pickerOptions(runs, props.timezone).map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}</select></>}
-        <button id="bt-run-again" type="button" onClick={props.onRun}>{m.runBacktest}</button>
+        {/* A run that replayed nothing has no conversations to run again on: the next step is a new backtest. */}
+        {replayed(run.counts) > 0 && props.onRunAgain ? <button id="bt-run-again" type="button" onClick={props.onRunAgain}>{m.runAgain}</button>
+          : <button id="bt-run-again" type="button" onClick={props.onRun}>{m.runBacktest}</button>}
         <RowMenu label={m.more} items={[{ key: 'new', label: m.newBacktest, onSelect: props.onRun }, { key: 'delete', label: m.delete, danger: true, onSelect: props.onDelete }]} />
       </div>)}
   </header>;
@@ -359,7 +379,14 @@ export function BacktestReport(props: BacktestReportProps) {
   if (!run) return <main className="settings-page bt-page">{header}{props.empty}</main>;
   const adminNote = !isAdmin && <p className="results-muted">{m.adminRuns}</p>;
   const s = run.sorting;
-  const cameIn = s && <CameIn sorting={s} links={props.links} readsRows={access.readsRows} />;
+  const cameIn = s && <CameIn sorting={s} links={props.links} readsRows={access.readsRows} fromDay={s.from_run ? formatDay(s.from_run.created_at, props.timezone) : undefined} />;
+  if (run.state === 'waiting') {
+    return <main className="settings-page bt-page">{header}
+      <ModelSwitch run={run} links={props.links} />
+      <WaitingCard run={run} />
+      <ModelsCompared run={run} readsRows={access.readsRows} tagLink={(tag, children) => props.links.filter({ tag }, children)} />
+      {adminNote}</main>;
+  }
   const sortedList = s && <SortedList sorting={s} readsRows={access.readsRows} filter={props.sortedFilter ?? {}} onFilter={props.onSortedFilter ?? (() => {})}
     page={props.sorted} loading={props.sortedLoading ?? false} failed={props.sortedFailed ?? false} onRetry={props.onSortedRetry ?? (() => {})}
     pageNumber={props.sortedPage ?? 1} onPage={props.onSortedPage ?? (() => {})} links={props.links} />;
@@ -376,9 +403,15 @@ export function BacktestReport(props: BacktestReportProps) {
   const replays = run.counts.sampled > 0 && !(s?.state === 'failed' && run.counts.scored === 0);
   return <main className="settings-page bt-page">
     {header}
-    {runLive && (sortingLive(s) ? <SortingProgress run={run} /> : <Progress run={run} />)}
+    <ModelSwitch run={run} links={props.links} />
+    {isLive(run) && (sortingLive(s) ? <SortingProgress run={run} /> : <Progress run={run} />)}
     <Notices run={run} isAdmin={isAdmin} addProvider={props.links.addProvider} />
-    {replays && (run.counts.scored > 0 || !runLive) && <>
+    {/* A comparison or a run again sorted once: the sorting shown is an earlier run's. */}
+    {s?.from_run && <div className="results-notices"><div className="results-notice"><p data-quiet="state">{run.sample_of_run_id !== null
+      ? <><strong>{m.sortingFrom(formatDay(s.from_run.created_at, props.timezone))}</strong>{m.sortingFromTail}</> : m.sortedOnceGroup}</p></div></div>}
+    <BeforeAndAfter run={run} timezone={props.timezone} links={props.links} />
+    <ModelsCompared run={run} readsRows={access.readsRows} tagLink={(tag, children) => props.links.filter({ tag }, children)} />
+    {replays && (run.counts.scored > 0 || !isLive(run)) && <>
       <Totals run={run} links={props.links} readsRows={access.readsRows} />
       <ByTag run={run} links={props.links} readsRows={access.readsRows} />
       <ByType run={run} />

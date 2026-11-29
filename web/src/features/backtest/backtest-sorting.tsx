@@ -46,7 +46,8 @@ export function SortingProgress({ run }: { run: Backtest }) {
   </section>;
 }
 
-export function CameIn({ sorting: s, links, readsRows }: { sorting: BacktestSorting; links: SortingLinks; readsRows: boolean }) {
+// fromDay: the day of the earlier run whose sorting this one shows (a comparison or a run again sorts once).
+export function CameIn({ sorting: s, links, readsRows, fromDay }: { sorting: BacktestSorting; links: SortingLinks; readsRows: boolean; fromDay?: string }) {
   // The denominator is what was sorted, never what was to be.
   const automatedPct = percent(s.automated, s.sorted);
   const others = s.sorted - s.automated;
@@ -54,7 +55,8 @@ export function CameIn({ sorting: s, links, readsRows }: { sorting: BacktestSort
   const share = sharesOf(s.needs, backtestNeeds);
   return <section className="results-card bt-card" aria-labelledby="bt-came-in">
     <header><div className="heading-with-tip"><h2 id="bt-came-in">{m.cameIn}</h2><HelpTip label={m.cameIn} text={m.cameInTip} link={{ href: m.cameInDocs, label: m.learnMore }} /></div>
-      {sortingLive(s) ? <span className="bt-so-far">{m.sortedSoFar(s.sorted + s.failed, s.sort_size)}</span>
+      {fromDay ? <span className="results-muted">{m.fromRun(fromDay)}</span>
+        : sortingLive(s) ? <span className="bt-so-far">{m.sortedSoFar(s.sorted + s.failed, s.sort_size)}</span>
         : s.state === 'failed' ? <span className="bt-so-far">{m.sortedOf(s.sorted, s.sort_size)}</span>
           : <span className="results-muted">{m.sortedLatest(s.sorted)}</span>}
     </header>

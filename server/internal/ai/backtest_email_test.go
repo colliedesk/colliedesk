@@ -145,3 +145,40 @@ func webTest(t *testing.T) string {
 	}
 	return string(source)
 }
+
+// usdFine writes a cost a draft as the report's comparison does (F1 of the smoke): never $0.00.
+func TestACostADraftReadsAsTheReportWritesIt(t *testing.T) {
+	source, err := os.ReadFile(webMessages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(source), "micro > 0 && micro < 50 ? '<$0.0001' : micro > 0 && micro < 10_000 ? `$${(micro / 1e6).toFixed(4)}` : usd(micro)") {
+		t.Fatal("the report's usdFine changed: write usdFine the same way")
+	}
+	for micro, want := range map[int64]string{3300: "$0.0033", 600: "$0.0006", 10_000: "$0.01", 0: "$0.00", 31: "<$0.0001", 49: "<$0.0001", 50: "$0.0001"} {
+		if got := usdFine(micro); got != want {
+			t.Fatalf("usdFine(%d) = %q, want %q", micro, got, want)
+		}
+	}
+}
+
+// B2, B5: a model of a comparison says how it ended, never "0% close" for nothing scored.
+func TestAComparisonsEmailLineSaysHowEachModelEnded(t *testing.T) {
+	started := time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
+	cost, small := int64(2500), int64(400)
+	for _, c := range []struct {
+		entry BacktestGroupEntry
+		want  string
+	}{
+		{BacktestGroupEntry{State: BacktestFinished, StartedAt: &started, Scored: 4, Totals: BacktestTally{Close: 3, Off: 1}, CostPerDraftMicroUSD: &cost}, "75% close · $0.0025 a draft"},
+		{BacktestGroupEntry{State: BacktestFinished, StartedAt: &started, Scored: 0, SampleSize: 4}, "nothing scored"},
+		{BacktestGroupEntry{State: TaskCancelled}, "cancelled before it started"},
+		{BacktestGroupEntry{State: BacktestFinished, StartedAt: &started, Scored: 2, Totals: BacktestTally{Close: 2}, CostPerDraftMicroUSD: &small},
+			"100% close · $0.0004 a draft"},
+		{BacktestGroupEntry{State: TaskCancelled, StartedAt: &started, Scored: 1, SampleSize: 4}, "stopped, 1 of 4 scored"},
+	} {
+		if got := groupEntryLine(c.entry); got != c.want {
+			t.Fatalf("%+v: %q, want %q", c.entry, got, c.want)
+		}
+	}
+}

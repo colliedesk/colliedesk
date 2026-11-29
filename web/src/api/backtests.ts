@@ -30,8 +30,10 @@ const sortingSchema = z.object({
 }) satisfies z.ZodType<Generated<'AIBacktestSorting'>>;
 const countsSchema = z.object({ sampled: count, drafted: count, scored: count, failed: count, pending: count, removed: count, sorted: count, sort_size: count, sort_pending: count }) satisfies z.ZodType<Generated<'AIBacktestCounts'>>;
 
+// waiting: a model of a comparison that runs once the one before it ended.
+const runState = z.enum(['queued', 'running', 'waiting', 'finished', 'failed', 'cancelled', 'not_enough_replies']);
 export const backtestSchema = z.object({
-  id, state: z.enum(['queued', 'running', 'finished', 'failed', 'cancelled', 'not_enough_replies']), error_code: z.string().nullable(),
+  id, state: runState, error_code: z.string().nullable(),
   trigger: z.enum(['import', 'manual']), knowledge, requested_size: count, counts: countsSchema,
   replies: z.object({ with_reply: count, resolved: count }), kb_left_out: count,
   draft: modelSchema, judge: modelSchema, grader_version: z.string(),
@@ -40,6 +42,16 @@ export const backtestSchema = z.object({
   created_at: date, started_at: date.nullable(), finished_at: date.nullable(),
   totals: tallySchema, by_tag: z.array(tagTallySchema), by_cause: z.array(z.object({ cause, count })),
   by_type: z.array(tallySchema.extend({ type: z.string().nullable(), replayed: count })), sorting: sortingSchema.nullable(),
+  // A comparison: the runs of one sample, one model each, in the order they run (a run alone is its own group).
+  group_id: id, group_position: count, sample_of_run_id: id.nullable(),
+  group: z.array(z.object({
+    run_id: id, draft: modelSchema, state: runState, error_code: z.string().nullable(), scored: count, sample_size: count, totals: tallySchema, by_tag: z.array(tagTallySchema),
+    cost_per_draft_micro_usd: count.nullable(), provider_cost_per_draft: z.number().nullable(), seconds_per_draft: z.number().nullable(), knowledge,
+    started_at: date.nullable(), finished_at: date.nullable(),
+  })),
+  // A run again against the run it replayed, both counted on the conversations scored in both.
+  before: z.object({ run_id: id, created_at: date, knowledge, kb_left_out: count, compared: count, totals: tallySchema, by_tag: z.array(tagTallySchema),
+    after_totals: tallySchema, after_by_tag: z.array(tagTallySchema) }).nullable(),
 }) satisfies z.ZodType<Generated<'AIBacktest'>>;
 const listSchema = z.object({
   items: z.array(backtestSchema),
@@ -58,6 +70,8 @@ export const estimateSchema = z.object({
   allowance: z.object({ left_micro_usd: count, limit_micro_usd: count }).nullable(),
   minutes: count, draft: estimateModelSchema, judge: estimateModelSchema,
   sorting: z.object({ sort_size: count, considered: count, capped_to: count.nullable(), calls: count, micro_usd: count.nullable() }).nullable(),
+  per_model: z.array(estimateModelSchema),
+  sample_of: z.object({ id, created_at: date, sample_size: count, kept: count, knowledge }).nullable(),
 }) satisfies z.ZodType<Generated<'AIBacktestEstimate'>>;
 
 const rowSchema = z.object({
@@ -100,7 +114,10 @@ export type BacktestScore = z.infer<typeof score>;
 export type BacktestCause = z.infer<typeof cause>;
 export type BacktestKnowledge = z.infer<typeof knowledge>;
 export interface BacktestFilter { score?: BacktestScore; cause?: BacktestCause; tag?: string }
-export interface BacktestInput { sample_size?: number; knowledge?: BacktestKnowledge }
+export type BacktestGroupEntry = Backtest['group'][number];
+export interface BacktestModelInput { source: 'server' | 'provider'; provider_id?: string; model: string }
+// drafts: two or three models compare on one sample; sample_of: run again on an ended run's conversations.
+export interface BacktestInput { sample_size?: number; knowledge?: BacktestKnowledge; drafts?: BacktestModelInput[]; sample_of?: string }
 
 const query = (values: Record<string, string | number | undefined>) => {
   const params = new URLSearchParams();
@@ -112,7 +129,12 @@ const query = (values: Record<string, string | number | undefined>) => {
 export const backtestsApi = {
   list: () => request('/api/v1/ai/backtests', listSchema),
   get: (runId: string) => request(`/api/v1/ai/backtests/${encodeURIComponent(runId)}`, backtestSchema),
-  estimate: (input: BacktestInput) => request('/api/v1/ai/backtests/estimate' + query({ sample_size: input.sample_size, knowledge: input.knowledge }), estimateSchema),
+  estimate: (input: BacktestInput) => {
+    const params = new URLSearchParams(query({ sample_size: input.sample_size, knowledge: input.knowledge, sample_of: input.sample_of }).slice(1));
+    for (const draft of input.drafts ?? []) params.append('draft', `${draft.source}:${draft.provider_id ?? ''}:${draft.model}`);
+    const text = params.toString();
+    return request('/api/v1/ai/backtests/estimate' + (text ? `?${text}` : ''), estimateSchema);
+  },
   // The person saw the estimate and confirmed it; the server refuses (409 backtest_estimate_changed) when it changed since.
   start: (input: BacktestInput & { estimate_micro_usd: number | null }, key: string) => request('/api/v1/ai/backtests', backtestSchema,
     { method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify({ ...input, confirm: true }) }),

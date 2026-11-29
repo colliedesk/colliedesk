@@ -10,7 +10,7 @@ import { can } from '../../lib/can';
 import { formatDate, formatDateTime } from '../../lib/format-date';
 import { Dialog } from '../../ui/dialog';
 import { BacktestDialog } from './backtest-dialog';
-import { errorCode, retryAnswered, isLive, isNotFound, noRun, useBacktestOffer, useBacktestRuns } from './backtest-data';
+import { errorCode, retryAnswered, groupLive, isLive, isNotFound, noRun, useBacktestOffer, useBacktestRuns } from './backtest-data';
 import type { NoRun } from './backtest-data';
 import { backtestMessages as m } from './backtest-messages';
 import { BacktestReport, StateCard } from './backtest-report';
@@ -27,7 +27,8 @@ export { BacktestDialog };
 // The address holds the rows' filters and page, and the sorted conversations' (sorted, need, match, spage).
 export type BacktestSearch = BacktestFilter & BacktestSortedFilter & { page?: number; spage?: number };
 
-const poll = (run: Backtest | undefined) => (isLive(run) ? 3_000 : false);
+// A run reads again while it, or another model of its comparison, is live.
+const poll = (run: Backtest | undefined) => (groupLive(run) ? 3_000 : false);
 
 // The links of a step in Settings → AI, from the report (a page of its own).
 const settingsLink = (label: string, primary: boolean) => <Link to="/settings/ai/$" params={{ _splat: '' }} className={primary ? 'button primary-action' : 'button'}>{label}</Link>;
@@ -47,6 +48,7 @@ export function DeleteBacktestDialog({ run, timezone, onClose, onDeleted }: { ru
     footer={<><button type="button" onClick={onClose} autoFocus>{m.cancel}</button><button type="submit" className="ai-danger-solid" disabled={remove.isPending}>{m.deleteButton}</button></>}>
     {remove.isError && <p role="alert" className="error-copy">{remove.error.message}</p>}
     <p className="consequence" data-quiet="consequence">{m.deleteConsequence(run.counts.drafted + run.counts.failed, run.counts.sorted > 0)}</p>
+    {run.group.length > 1 && <p className="results-muted" data-quiet="consequence">{m.deleteOthersStay(run.group.length - 1)}</p>}
     <p>{m.deleteKeeps}</p>
   </Dialog>;
 }
@@ -144,12 +146,14 @@ export function BacktestReportRoute({ runId, search, onSearch }: { runId?: strin
     refetchInterval: () => poll(run.data),
   });
   const offer = useBacktestOffer(access.isAdmin && runs.data !== undefined && runs.data.items.length === 0);
-  const [dialog, setDialog] = useState<'run' | 'delete'>();
+  const [dialog, setDialog] = useState<'run' | 'again' | 'delete'>();
   const stop = useMutation({
-    mutationFn: () => backtestsApi.stop(chosen ?? ''),
+    // The comparison's live model is the one stopped (the models waiting after it go with it).
+    mutationFn: () => backtestsApi.stop(run.data?.group.find((entry) => entry.state === 'running' || entry.state === 'queued')?.run_id ?? chosen ?? ''),
     onSuccess: (stopped) => {
       client.setQueryData(['backtest', stopped.id], stopped);
       void client.invalidateQueries({ queryKey: ['backtests'] });
+      void client.invalidateQueries({ queryKey: ['backtest', chosen] });
       // What it sorted and replayed until the stop shows at once.
       void client.invalidateQueries({ queryKey: ['backtest-rows', chosen] });
       void client.invalidateQueries({ queryKey: ['backtest-sorted', chosen] });
@@ -170,6 +174,7 @@ export function BacktestReportRoute({ runId, search, onSearch }: { runId?: strin
     row: (conversationId, children, className) => <Link to="/results/backtest/$runId/$conversationId" params={{ runId: chosen ?? '', conversationId }}
       search={filter} className={className}>{children}</Link>,
     run: (next) => void navigate({ to: '/results/backtest/$runId', params: { runId: next } }),
+    runLink: (next, children) => <Link to="/results/backtest/$runId" params={{ runId: next }}>{children}</Link>,
     writeArticle: <Link to="/knowledge/new" className="results-sublink">{m.writeArticle}</Link>,
     addProvider: settingsLink(m.addOwnProvider, false),
   };
@@ -215,8 +220,9 @@ export function BacktestReportRoute({ runId, search, onSearch }: { runId?: strin
       sorted={sorted.data} sortedLoading={sorted.isPending} sortedFailed={sorted.isError} onSortedRetry={() => void sorted.refetch()}
       sortedPage={shownSortedPage} onSortedPage={onSortedPage} rows={rows.data} rowsLoading={rows.isPending} rowsFailed={rows.isError} onRowsRetry={() => void rows.refetch()}
       page={shownPage} onPage={onPage} links={links}
-      onRun={() => setDialog('run')} onStop={() => stop.mutate()} stopping={stop.isPending} stopFailed={stop.isError} onDelete={() => setDialog('delete')} empty={empty} />
-    {dialog === 'run' && <BacktestDialog onClose={() => setDialog(undefined)} onStarted={onStarted}
+      onRun={() => setDialog('run')} onRunAgain={() => setDialog('again')} onStop={() => stop.mutate()} stopping={stop.isPending} stopFailed={stop.isError} onDelete={() => setDialog('delete')} empty={empty} />
+    {(dialog === 'run' || (dialog === 'again' && run.data)) && <BacktestDialog onClose={() => setDialog(undefined)} onStarted={onStarted}
+      sampleOf={dialog === 'again' ? run.data : undefined} timezone={timezone}
       openRun={(children) => <Link to="/results/backtest" onClick={() => setDialog(undefined)}>{children}</Link>}
       addProvider={<Link to="/settings/ai/$" params={{ _splat: '' }}>{m.addOwnProvider}</Link>} pickDrafts={<Link to="/settings/ai/$" params={{ _splat: '' }}>{m.pickDrafts}</Link>} />}
     {dialog === 'delete' && run.data && <DeleteBacktestDialog run={run.data} timezone={timezone} onClose={() => setDialog(undefined)}

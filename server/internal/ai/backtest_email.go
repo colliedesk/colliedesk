@@ -226,6 +226,30 @@ func plural(n int, one, many string) string {
 	return fmt.Sprintf("%d %s", n, many)
 }
 
+// groupEntryLine is one model of a comparison in its email: its close share and cost a draft, or how it
+// ended, from the same counts as the report's card.
+func groupEntryLine(entry BacktestGroupEntry) string {
+	switch {
+	case entry.State == BacktestFinished && entry.Scored == 0:
+		return "nothing scored"
+	case entry.State == BacktestFinished:
+		line := fmt.Sprintf("%d%% close", shares(entry.Totals)[0])
+		if entry.CostPerDraftMicroUSD != nil {
+			line += " · " + usdFine(*entry.CostPerDraftMicroUSD) + " a draft"
+		} else if entry.ProviderCostPerDraft != nil {
+			line += fmt.Sprintf(" · %.4g a draft in your provider's unit", *entry.ProviderCostPerDraft)
+		}
+		return line
+	case entry.State == TaskCancelled && entry.StartedAt == nil:
+		return "cancelled before it started"
+	case entry.StartedAt == nil:
+		return "did not start (" + backtestStopReason(entry.ErrorCode) + ")"
+	case entry.State == TaskFailed:
+		return fmt.Sprintf("stopped, %d of %d scored: %s", entry.Scored, entry.SampleSize, backtestStopReason(entry.ErrorCode))
+	}
+	return fmt.Sprintf("stopped, %d of %d scored", entry.Scored, entry.SampleSize)
+}
+
 // BacktestEmailText is the email that a backtest ended: its numbers, from the same counts and words as
 // the report, and a link to it. Times are in the recipient's zone, named.
 func BacktestEmailText(workspace string, run BacktestRun, origin string, zone *time.Location) (string, string) {
@@ -255,22 +279,27 @@ func BacktestEmailText(workspace string, run BacktestRun, origin string, zone *t
 		}
 		fmt.Fprintf(&b, "Run %s (%s), %s.\n\n", started.In(zone).Format("Jan 2, 2006, 15:04"), zone.String(), knowledge)
 	}
-	switch run.State {
-	case BacktestFinished:
-		if run.Counts.Scored == 0 {
-			// Every draft or grade failed: no share to give, and no number that counts nothing.
-			subject = "AI backtest: no draft scored"
-			fmt.Fprintf(&b, "Your AI backtest for %s ended, but no draft could be scored", workspace)
-			if run.Counts.Failed > 0 {
-				fmt.Fprintf(&b, ": %s could not be", plural(run.Counts.Failed, "conversation", "conversations"))
-			}
-			b.WriteString(".\n\n")
-			break
+	switch {
+	case len(run.Group) > 1:
+		subject = fmt.Sprintf("AI backtest ready: %d models compared", len(run.Group))
+		fmt.Fprintf(&b, "Your AI backtest for %s compared %d models on the same conversations.\n\n", workspace, len(run.Group))
+		for _, entry := range run.Group {
+			fmt.Fprintf(&b, "%s: %s\n", entry.Draft.Model, groupEntryLine(entry))
 		}
+		b.WriteString("\n")
+	case run.State == BacktestFinished && run.Counts.Scored == 0:
+		// Every draft or grade failed: no share to give, and no number that counts nothing.
+		subject = "AI backtest: no draft scored"
+		fmt.Fprintf(&b, "Your AI backtest for %s ended, but no draft could be scored", workspace)
+		if run.Counts.Failed > 0 {
+			fmt.Fprintf(&b, ": %s could not be", plural(run.Counts.Failed, "conversation", "conversations"))
+		}
+		b.WriteString(".\n\n")
+	case run.State == BacktestFinished:
 		subject = fmt.Sprintf("AI backtest ready: drafts close on %d%% of tickets", shares(run.Totals)[0])
 		fmt.Fprintf(&b, "Your AI backtest for %s is ready.\n\n", workspace)
 		numbers()
-	case BacktestNotEnoughReplies:
+	case run.State == BacktestNotEnoughReplies:
 		subject = "AI backtest: too few replies, your inbox was sorted"
 		fmt.Fprintf(&b, "%d of %d resolved conversations have an agent reply; a backtest needs %d.", run.Replies.WithReply, run.Replies.Resolved,
 			BacktestMinReplies)

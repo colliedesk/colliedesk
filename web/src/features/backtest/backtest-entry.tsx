@@ -19,8 +19,15 @@ import './backtest-entry.css';
 // of Settings → AI. Each says where the newest run is, or why none ran, with its one next step. The report, its
 // dialog and its words load with their own chunk (backtest-part.ts).
 
-// shownRun is the run an entry tells of: the newest.
-const shownRun = (items: Backtest[]) => items[0];
+// shownRun is the run an entry tells of: the newest comparison's model that runs now, or, once none runs, its first
+// model with scores (one cancelled or stopped at 0 has no number), or its first.
+function shownRun(items: Backtest[]): Backtest | undefined {
+  const newest = items[0];
+  if (!newest) return undefined;
+  const group = items.filter((item) => item.group_id === newest.group_id).sort((a, b) => a.group_position - b.group_position);
+  if (group.some(isLive)) return group.find((item) => item.state === 'running' || item.state === 'queued') ?? group[0];
+  return group.find((item) => item.counts.scored > 0) ?? group[0];
+}
 
 // SettingsSteps are the next steps drawn inside Settings → AI itself: a link to that page would leave it where it
 // is, so the page switches to its own tab or opens Add provider.

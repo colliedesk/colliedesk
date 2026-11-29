@@ -23,11 +23,11 @@ finished card of a [Freshdesk import](import-freshdesk.md).
   takes. Pressing **Run backtest** there is the consent to send that sample, and it is recorded in the
   AI settings history. The admin who ran it gets an email when it is ready.
 
-One backtest runs at a time in a workspace. It runs in the background, after the AI work your team
+One backtest (or one comparison of models) runs at a time in a workspace. It runs in the background, after the AI work your team
 is waiting for, so a run of 200 conversations takes about half a minute each: you can leave the page.
 **Stop** ends it; what it scored stays in the report, which says how far it got and how many it
 scored ("Stopped at 42 of 200. 38 scored, 2 could not be."), or, stopped while it sorted, how many it
-sorted. **Delete** removes it.
+sorted. **Delete** removes it. **Run again on these conversations** replays the same ones.
 
 ## What a draft may read
 
@@ -116,10 +116,37 @@ says how many it found, and sorts your inbox instead: its report shows what came
 types matched your team's. A conversation removed by an [import undo](import-freshdesk.md) leaves the
 report, and the report says how many were removed.
 
+## Compare models
+
+In the dialog, **Compare with another model** adds a model (up to three): each drafts the same
+conversations, as of the same replies, and the same model scores every draft, so only the drafting model
+differs. The models run one after another under one confirm: the dialog shows each model's cost, the
+scoring, the sorting (done once) and the total, and every provider that receives the conversations. The
+report's **Models compared** card shows, per model, the share of close drafts, the cost a draft and the
+time a draft (the draft call alone, never its score; on your own key, what the provider said a draft cost,
+in its own unit such as OpenRouter's credits, when it says), with the highest and the cheapest named in
+words (none when every model ties), and the close share per tag; **Showing** switches the whole report to
+one model. One email tells you when every model is done. **Stop** stops the model running and cancels
+those still waiting; deleting one model's run keeps the others: deleting the model running starts the
+next one. The comparison's sorting (what came in) is the first model's, so deleting that run deletes it
+too.
+
+## Run again on these conversations
+
+After you edit your knowledge base, **Run again on these conversations** replays the same conversations
+as an earlier run, with the same scoring model and, by default, **Knowledge as it is now** (as it was then
+would leave out the very articles you just edited). The sorting is not done again: the report shows the
+earlier run's. The **Before and after** card compares the two runs on the conversations scored in both.
+While the run replays it says **So far** and how many it compared; a run you stopped says it is part of
+the run; before anything was scored in both it shows "—". When the earlier run used the articles as they
+were, the report says how many it left out: part of the difference comes from them. You can also pick
+another model to draft with, so a change can come from the model too. A backtest that replayed nothing
+(too few replies) cannot be run again: its report offers **Run backtest** instead.
+
 ## Cost
 
-A backtest makes two calls per conversation it replays, a draft and a score, and one per conversation it
-sorts, each metered like any AI call (see [AI usage](ai.md)). On the built-in AI it counts against this
+A backtest makes two calls per conversation it replays (per model, when it compares models), a draft and
+a score, and one per conversation it sorts, each metered like any AI call (see [AI usage](ai.md)). On the built-in AI it counts against this
 month's included AI: what is left pays first for the 20 replays a score needs (or all of a smaller
 sample), the sorting cut to leave room for them; then more replays; then the rest of the sorting. With
 fewer than 20 replies to replay, it pays for the sorting alone. When it cannot pay for those 20 (or, with
@@ -138,7 +165,8 @@ they are, and its calls stay in the AI usage. Every run, with its rows, is part 
 ## For developers and AI agents
 
 `colliedesk_ai_backtest_start` (first with `confirm` false for the estimate, then with `confirm` true
-once the person agreed), `colliedesk_ai_backtest_get` (without an id: the newest report, the runs, and
+once the person agreed; `drafts` compares models, `sample_of` runs again on an earlier run's
+conversations), `colliedesk_ai_backtest_get` (without an id: the newest report, the runs, and
 `first_run`, why none started by itself; its `sorting` is what came in), `colliedesk_ai_backtest_rows_list`
 (`part` `sorted` for the sorted conversations), `colliedesk_ai_backtest_cancel`
 and `colliedesk_ai_backtest_delete`; see [MCP](mcp.md). The API is `/api/v1/ai/backtests` in the

@@ -22,7 +22,8 @@ const (
 // "Backtest report budget"): the run's report (GET /api/v1/ai/backtests/{id}: its counts, totals, scores
 // per tag and type, causes and sorting), the first page of its rows (GET …/rows) and of its sorted
 // conversations (GET …/sorted), on the largest run a workspace can have, 1,000 scored and sorted
-// conversations across 30 tags and 30 types, beside a second workspace with a run as large.
+// conversations across 30 tags and 30 types, compared with two more models (the report's group reads all
+// three), beside a second workspace with a run as large.
 func TestBacktestReportLatencyBudget(t *testing.T) {
 	fake := &aiprovider.Fake{}
 	api, service, pool, _ := testAPIWithConfig(t, func(config *httpapi.Config) { config.AI = fakeAIConfig(fake) })
@@ -54,7 +55,8 @@ func TestBacktestReportLatencyBudget(t *testing.T) {
 		}
 		elapsed := time.Since(started)
 		if run.Counts.Scored != 1000 || len(run.ByTag) != 30 || len(run.ByCause) == 0 || page.Total != 1000 || len(page.Items) != 25 || run.Sorting == nil ||
-			run.Sorting.Sorted != 1000 || run.Sorting.Types == nil || len(run.Sorting.Types.ByType) != 30 || len(sorted.Items) != 50 || len(run.ByType) != 30 {
+			run.Sorting.Sorted != 1000 || run.Sorting.Types == nil || len(run.Sorting.Types.ByType) != 30 || len(sorted.Items) != 50 || len(run.ByType) != 30 ||
+			len(run.Group) != 3 || len(run.Group[2].ByTag) != 30 {
 			t.Fatalf("the fixture must hold the whole run: scored=%d tags=%d rows=%d/%d", run.Counts.Scored, len(run.ByTag), len(page.Items), page.Total)
 		}
 		return elapsed
@@ -126,6 +128,20 @@ func seedBacktestReport(t *testing.T, pool *pgxpool.Pool, workspace string, rows
 			'Type '||(1+b.position%30),'Type '||(1+b.position%29),'The customer asks how to clear a jam.',now() FROM ai_backtest_rows b, u
 		WHERE b.workspace_id=$1 AND b.run_id=$2`, workspace, run, rows); err != nil {
 		t.Fatalf("seed backtest sorting: %v", err)
+	}
+	// Two more models compared on the same conversations: the report's group reads all three.
+	if _, err := pool.Exec(ctx, `WITH r AS (SELECT * FROM ai_backtest_runs WHERE id=$2),
+		n AS (INSERT INTO ai_backtest_runs(workspace_id,group_id,group_position,sorting_run_id,state,trigger,knowledge,requested_size,sample_size,considered,
+				eligible,draft_source,draft_provider_label,draft_model,draft_effort,judge_source,judge_provider_label,judge_model,grader_version,created_at,
+				started_at,finished_at)
+			SELECT r.workspace_id,r.group_id,p,r.id,'finished','manual',r.knowledge,r.requested_size,r.sample_size,r.considered,r.eligible,'server',
+				'Colliedesk AI','model-'||p,'low','server','Colliedesk AI',r.judge_model,'grade-1',now(),now(),now() FROM r, generate_series(2,3) p RETURNING id)
+		INSERT INTO ai_backtest_rows(workspace_id,run_id,conversation_id,position,reply_message_id,replay_at,state,draft_text,reply_needed,has_missing_info,
+			source_count,score,cause,reason,similarity,draft_latency_ms,draft_cost_micro_usd,drafted_at,scored_at)
+		SELECT b.workspace_id,n.id,b.conversation_id,b.position,b.reply_message_id,b.replay_at,b.state,b.draft_text,b.reply_needed,b.has_missing_info,
+			b.source_count,b.score,b.cause,b.reason,b.similarity,b.draft_latency_ms,1500,b.drafted_at,b.scored_at FROM ai_backtest_rows b, n
+		WHERE b.workspace_id=$1 AND b.run_id=$2`, workspace, run); err != nil {
+		t.Fatalf("seed backtest comparison: %v", err)
 	}
 	return run
 }

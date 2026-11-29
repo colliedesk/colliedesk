@@ -56,7 +56,6 @@ uptime and self-hosted installs.
 
 ## Then: AI included
 
-- A backtest before you pay: how drafts would have answered your own past tickets ([#99](https://github.com/colliedesk/colliedesk/issues/99)).
 - Auto-answer only for topics where drafts proved accurate, with a human in the loop.
 - Usage metering; bring your own AI key.
 

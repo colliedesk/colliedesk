@@ -3,6 +3,7 @@ package ai
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -113,18 +114,24 @@ func (s *Service) runBacktestSort(ctx context.Context, run *Run) error {
 	})
 }
 
-// backtestSorting reads a run's sorting pass into run.Sorting. It stays nil for a run without one (a run
-// started before the sorting pass existed).
+// backtestSorting reads a run's sorting pass into run.Sorting: its own, or the one of the run it shows
+// (the first of its comparison, or the earlier run it replays again; FromRun names it). It stays nil for
+// a run without one.
 func backtestSorting(ctx context.Context, tx pgx.Tx, workspaceID string, run *BacktestRun) error {
-	if run.sortSize == nil {
-		return nil
-	}
 	var size, spam *int
 	var typeCount, queued, labelled, matched, rows int
 	var finished *time.Time
+	var created time.Time
 	sorting := BacktestSorting{}
 	from := run.ID
-	if err := tx.QueryRow(ctx, `SELECT r.sort_size, r.sort_marked_spam, cardinality(r.sort_types), r.finished_at,
+	if run.sortSize == nil {
+		if run.sortingRunID == nil {
+			return nil
+		}
+		from = *run.sortingRunID
+		sorting.FromRun = &BacktestRunRef{ID: from}
+	}
+	if err := tx.QueryRow(ctx, `SELECT r.sort_size, r.sort_marked_spam, cardinality(r.sort_types), r.created_at, r.finished_at,
 			count(b.position) FILTER (WHERE b.state='queued'), count(b.position) FILTER (WHERE b.state='sorted'), count(b.position) FILTER (WHERE b.state='failed'),
 			count(b.position) FILTER (WHERE b.automated), count(b.position) FILTER (WHERE b.need='code_change'), count(b.position) FILTER (WHERE b.need='lookup'),
 			count(b.position) FILTER (WHERE b.need='knowledge'), count(b.position) FILTER (WHERE b.need='operation'),
@@ -132,12 +139,15 @@ func backtestSorting(ctx context.Context, tx pgx.Tx, workspaceID string, run *Ba
 			count(b.position) FILTER (WHERE b.automated=false AND b.type_expected IS NOT NULL AND b.type_guess=b.type_expected),
 			count(b.position), sum(b.cost_micro_usd)::bigint
 		FROM ai_backtest_runs r LEFT JOIN ai_backtest_sorted b ON b.workspace_id=r.workspace_id AND b.run_id=r.id
-		WHERE r.workspace_id=$1 AND r.id=$2 GROUP BY r.id`, workspaceID, from).Scan(&size, &spam, &typeCount, &finished, &queued, &sorting.Sorted, &sorting.Failed,
+		WHERE r.workspace_id=$1 AND r.id=$2 GROUP BY r.id`, workspaceID, from).Scan(&size, &spam, &typeCount, &created, &finished, &queued, &sorting.Sorted, &sorting.Failed,
 		&sorting.Automated, &sorting.Needs.CodeChange, &sorting.Needs.Lookup, &sorting.Needs.Knowledge, &sorting.Needs.Operation, &labelled, &matched, &rows, &sorting.CostMicroUSD); err != nil {
 		return err
 	}
 	if size == nil {
 		return nil
+	}
+	if sorting.FromRun != nil {
+		sorting.FromRun.CreatedAt = created.UTC()
 	}
 	sorting.SortSize, sorting.MarkedSpam = *size, derefInt(spam)
 	sorting.Removed = max(sorting.SortSize-rows, 0)
@@ -242,7 +252,13 @@ func (s *Service) BacktestSorted(ctx context.Context, workspaceID, runID string,
 		filter.Limit = 50
 	}
 	err := s.db.InWorkspace(ctx, workspaceID, func(tx pgx.Tx) error {
-		if err := backtestRunExists(ctx, tx, workspaceID, runID); err != nil {
+		// A run that shows another's sorting (the first of its comparison, or the run it replays again) lists it.
+		err := tx.QueryRow(ctx, `SELECT COALESCE(CASE WHEN sort_size IS NOT NULL THEN id END, sorting_run_id, id)::text FROM ai_backtest_runs
+			WHERE workspace_id=$1 AND id=$2`, workspaceID, runID).Scan(&runID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrBacktestNotFound
+		}
+		if err != nil {
 			return err
 		}
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM ai_backtest_sorted b WHERE `+backtestSortedWhere, workspaceID, runID, filter.Automated, filter.Need, filter.Match).
