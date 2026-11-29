@@ -8,7 +8,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 const article = (n: number, change: Partial<AutoAnswerReadiness['articles'][number]> = {}) => ({
   id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, number: n, title: `Article ${n}`, sent_as_written: 4, needed: 10, since: null,
-  since_reason: null, public: true, gate: 'closed' as const, missing: ['sent_as_written' as const], ...change });
+  since_reason: null, from_gap: false, public: true, gate: 'closed' as const, missing: ['sent_as_written' as const], ...change });
 
 function serve(body: AutoAnswerReadiness | null) {
   vi.stubGlobal('fetch', vi.fn(async () => (body ? new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
@@ -106,6 +106,13 @@ test('a server without a public address says the customer’s link needs the ser
   show();
   const rows = within(await screen.findByRole('list', { name: 'Would send by itself' })).getAllByRole('listitem');
   expect(rows[0]).toHaveTextContent('“It didn’t help” link: needs this server’s public address Learn more');
+});
+
+test('an article written from a knowledge gap drafts at once and says so while it earns its 10', async () => {
+  serve(readiness({ articles: [article(7, { title: 'Printer warranty', sent_as_written: 0, from_gap: true })] }));
+  show();
+  const list = await screen.findByRole('list', { name: 'Would send by itself' });
+  expect(within(list).getAllByRole('listitem')[1]).toHaveTextContent('Printer warranty0 of 10 sent as written · new from a knowledge gap; drafts already use it');
 });
 
 test('a team-only article is listed with its count, but says AI never sends from it, even when its count is met', async () => {

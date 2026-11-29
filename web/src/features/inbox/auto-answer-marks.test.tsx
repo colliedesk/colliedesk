@@ -15,7 +15,7 @@ const sent: Message = { ...base, id: '33333333-3333-4333-8333-333333333333', kin
 const later: Message = { ...base, id: '55555555-5555-4555-8555-555555555555', kind: 'incoming', body: 'Still jammed.', author_name: null, created_at: '2026-11-21T09:00:00Z', ai_draft_id: null };
 
 const article = (title: string, gate: 'open' | 'closed') => ({ id: crypto.randomUUID(), number: 1, title, sent_as_written: gate === 'open' ? 10 : 3, needed: 10,
-  since: null, since_reason: null, public: true, gate, missing: gate === 'open' ? [] : ['sent_as_written' as const] });
+  since: null, since_reason: null, from_gap: false, public: true, gate, missing: gate === 'open' ? [] : ['sent_as_written' as const] });
 const gate = { source: 'none' as const, has_import: false, needed: 300, replay: null, gate: 'open' as const, missing: [] };
 
 function draft(change: Partial<AIDraft>): AIDraft {

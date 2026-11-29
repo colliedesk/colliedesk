@@ -19,7 +19,7 @@ const (
 // KBGapStatuses are the states of a gap; KBGapKinds the kinds of its signals.
 var (
 	KBGapStatuses = []string{"open", "fixed", "dismissed"}
-	KBGapKinds    = []string{"search_no_result", "vote_no", "chat_handoff", "chat_unanswered", "recurring_topic", "requested"}
+	KBGapKinds    = []string{"search_no_result", "vote_no", "chat_handoff", "chat_unanswered", "recurring_topic", "requested", "draft_missing_info", "auto_answer_handoff"}
 )
 
 // ErrKBGapNotFound means the gap is not one of the workspace's.

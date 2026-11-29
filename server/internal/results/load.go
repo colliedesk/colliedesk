@@ -114,8 +114,9 @@ func LoadLive(ctx context.Context, tx pgx.Tx, workspaceID string, m time.Time) (
 
 // loadShadow reads the workspace's timezone, whether drafts write themselves now, and the automatic
 // drafts shadow auto-answer counts, written in the 31 days before m: measured (rows from before #281 are
-// not), for a customer's email that needed a reply, and decided or ended. A draft still waiting is in no
-// number and no list, so opening one never tells the person deciding what AI would have done.
+// not), for a customer's email that needed a reply. A draft still waiting (Undecided) counts only as a
+// question of the first 7 days: it is in no shadow or live number and no list, so opening one never tells
+// the person deciding what AI would have done.
 func loadShadow(ctx context.Context, tx pgx.Tx, workspaceID string, m time.Time, in *Input) error {
 	if err := tx.QueryRow(ctx, `SELECT timezone FROM workspaces WHERE id=$1`, workspaceID).Scan(&in.Timezone); err != nil {
 		return fmt.Errorf("read the timezone: %w", err)
@@ -126,8 +127,23 @@ func loadShadow(ctx context.Context, tx pgx.Tx, workspaceID string, m time.Time,
 	if err := tx.QueryRow(ctx, autoanswer.OnSQL, workspaceID).Scan(&in.AutoAnswerOn); err != nil {
 		return fmt.Errorf("read where AI sends by itself: %w", err)
 	}
-	rows, err := tx.Query(ctx, `SELECT d.conversation_id::text,d.ready_at,d.would_auto_send,COALESCE(`+autoanswer.LabelSQL+`,''),
-			d.outcome='auto_sent',COALESCE(d.auto_check_wanted,false),
+	// The start is the newest import that finished and was not undone (an undo is a job of its own), else
+	// the workspace's creation.
+	const imports = `FROM import_jobs j WHERE j.workspace_id=$1 AND j.kind='import' AND j.state='finished' AND j.finished_at<=$2
+		AND NOT EXISTS (SELECT 1 FROM import_jobs u WHERE u.workspace_id=j.workspace_id AND u.undo_of=j.id AND u.state='finished' AND u.finished_at<=$2)`
+	var imported bool
+	if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT max(j.finished_at) `+imports+`),created_at),EXISTS (SELECT 1 `+imports+`)
+		FROM workspaces WHERE id=$1`, workspaceID, m).Scan(&in.StartedAt, &imported); err != nil {
+		return fmt.Errorf("read when the workspace started: %w", err)
+	}
+	in.StartedAt, in.StartedFrom = in.StartedAt.UTC(), "workspace"
+	if imported {
+		in.StartedFrom = "import"
+	}
+	rows, err := tx.Query(ctx, `SELECT d.conversation_id::text,d.ready_at,
+			COALESCE((SELECT q.created_at FROM messages q WHERE q.workspace_id=d.workspace_id AND q.id=d.answers_message_id),d.ready_at),
+			d.outcome IS NULL,d.would_auto_send,COALESCE(`+autoanswer.LabelSQL+`,''),
+			COALESCE(d.outcome='auto_sent',false),COALESCE(d.auto_check_wanted,false),
 			COALESCE((SELECT k.verdict FROM ai_auto_answer_checks k WHERE k.workspace_id=d.workspace_id AND k.draft_id=d.id),''),
 			COALESCE((SELECT r.kind FROM ai_auto_answer_resolutions r WHERE r.workspace_id=d.workspace_id AND r.draft_id=d.id),''),
 			EXISTS (SELECT 1 FROM ai_auto_answer_feedback f WHERE f.workspace_id=d.workspace_id AND f.draft_id=d.id AND f.verdict='didnt'),
@@ -135,7 +151,7 @@ func loadShadow(ctx context.Context, tx pgx.Tx, workspaceID string, m time.Time,
 				WHERE u.workspace_id=d.workspace_id AND u.task_id=d.task_id),0) ELSE 0 END
 		FROM ai_drafts d
 		WHERE d.workspace_id=$1 AND d.automatic AND d.source='ai' AND d.status='ready' AND d.would_auto_send IS NOT NULL
-			AND d.outcome IS NOT NULL AND d.reply_needed AND d.auto_send_excluded IS DISTINCT FROM 'not_email'
+			AND d.reply_needed AND d.auto_send_excluded IS DISTINCT FROM 'not_email'
 			AND d.ready_at>$2 AND d.ready_at<=$3`, workspaceID, m.Add(-31*Day), m)
 	if err != nil {
 		return fmt.Errorf("read shadow auto-answer: %w", err)
@@ -143,10 +159,10 @@ func loadShadow(ctx context.Context, tx pgx.Tx, workspaceID string, m time.Time,
 	defer rows.Close()
 	for rows.Next() {
 		var d ShadowDraft
-		if err := rows.Scan(&d.ConversationID, &d.ReadyAt, &d.WouldSend, &d.Label, &d.AutoSent, &d.CheckWanted, &d.Check, &d.Resolution, &d.Didnt, &d.CostMicroUSD); err != nil {
+		if err := rows.Scan(&d.ConversationID, &d.ReadyAt, &d.ArrivedAt, &d.Undecided, &d.WouldSend, &d.Label, &d.AutoSent, &d.CheckWanted, &d.Check, &d.Resolution, &d.Didnt, &d.CostMicroUSD); err != nil {
 			return fmt.Errorf("read shadow auto-answer: %w", err)
 		}
-		d.ReadyAt = d.ReadyAt.UTC()
+		d.ReadyAt, d.ArrivedAt = d.ReadyAt.UTC(), d.ArrivedAt.UTC()
 		in.ShadowDrafts = append(in.ShadowDrafts, d)
 	}
 	return rows.Err()

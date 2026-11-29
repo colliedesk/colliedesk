@@ -29,7 +29,8 @@
 .kb-reviewer-list { display: grid; gap: var(--space-1); margin: 0; border: 0; padding: 0; }
 /* Knowledge → Gaps: the filters, a gap's kind labels and what its readers asked. */
 .kb-gap-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-3); }
-.kb-gap-title { justify-self: start; color: var(--text-1); font-size: var(--fs-ui); font-weight: 600; line-height: 20px; text-align: start; }
+.kb-gap-title { justify-self: start; color: var(--text-1); font-size: var(--fs-ui); font-weight: 600; line-height: 20px; text-align: start;
+  white-space: normal; overflow-wrap: anywhere; max-width: 100%; min-width: 0; }
 .kb-gap-kinds { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
 .kb-gap-kinds > li { border-radius: var(--radius-sm); background: var(--surface-2); padding: 0 var(--space-2); color: var(--text-2); font-size: var(--fs-label); line-height: 18px; }
 .kb-gap-signals { display: grid; gap: var(--space-2); margin-top: var(--space-2); }
@@ -37,3 +38,5 @@
 .kb-gap-signal-list > li { display: grid; grid-template-columns: 12rem minmax(0, 1fr) auto; gap: var(--space-2); align-items: baseline; }
 .kb-gap-signal-list .kb-gap-text { color: var(--text-1); }
 @media (max-width: 640px) { .kb-gap-signal-list > li { grid-template-columns: minmax(0, 1fr); gap: 0; } }
+/* The conversations that asked for a gap: fingertip links on a phone and a touch tablet. */
+@media (max-width: 44rem), (pointer: coarse) { .kb-gap-conversations a { display: inline-flex; align-items: center; min-height: var(--touch); } }

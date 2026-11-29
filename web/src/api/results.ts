@@ -27,6 +27,12 @@ const resultsWindowSchema = z.object({
     auto_answer: z.object({
       from: date, to: date, timezone: z.string(), on: z.boolean(), questions: count, sent: count, checked_right: count, checked_wrong: count, to_check: count,
       precision: z.number().nullable(), confirmed: count, helped: count, silent: count, didnt: count, coverage: z.number().nullable(), cost_per_resolution_micro_usd: count.nullable(),
+      since_start: z.object({
+        started_at: date, from: z.enum(['workspace', 'import']), timezone: z.string(), day: count, of: count, target: z.number(), questions: count, confirmed: count,
+        awaiting: count, needed_person: count, coverage: z.number().nullable(),
+        days: z.array(z.object({ day: count, date: z.string().date(), questions: count, confirmed: count, awaiting: count, needed_person: count,
+          coverage: z.number().nullable(), final: z.boolean(), final_on: z.string().date() })),
+      }).nullable(),
       days: z.array(z.object({ date: z.string().date(), questions: count, sent: count, checked_right: count, checked_wrong: count, confirmed: count })),
     }).optional(),
   }).nullable(),

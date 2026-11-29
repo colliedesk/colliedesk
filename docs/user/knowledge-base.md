@@ -1004,6 +1004,14 @@ conversations; open it to see each one, linked. A gap gathers:
   conversations in 30 days, and it uses no AI.
 - **Requested from a conversation**: someone on your team asked for an article from a conversation
   ([Request an article](inbox.md#request-an-article)), with its note when they wrote one.
+- **AI could not answer**: an automatic AI draft found information missing and a person answered the
+  customer in their own words. The gap's words are what AI found missing; the signal keeps the first
+  140 characters of the person's reply, so the article can say the same.
+- **Customer said AI did not help**: a customer pressed "No, I need a person" under a reply AI sent by
+  itself ([AI sends by itself](ai.md#ai-sends-by-itself)); the signal names the article AI cited.
+
+An article written from one of these two gives the next customer a draft from it at once, but AI sends
+from it by itself only once 10 drafts from it were sent as written, like any article.
 
 A signal shows within a minute. Words that differ only in case or accents join the same gap, and so
 do close wordings ("how to export invoices" and "export invoices"). The gap's title is its most

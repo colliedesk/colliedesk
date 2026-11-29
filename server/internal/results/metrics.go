@@ -84,6 +84,10 @@ type Input struct {
 	Timezone        string
 	// AutoAnswerOn says drafts are at auto on an email channel (AI sends by itself).
 	AutoAnswerOn bool
+	// StartedAt is when the workspace started: its newest finished import that was not undone, else its
+	// creation (StartedFrom import or workspace), for the first 7 days of auto-answer.
+	StartedAt   time.Time
+	StartedFrom string
 }
 
 // Draft is an AI draft a person decided on: its outcome and conversation.

@@ -46,6 +46,7 @@ function ArticleRow({ article, workspaceOpen, timezone }: { article: AutoAnswerA
   else if (article.since_reason === 'didnt') state = <>{m.articleOf(article.sent_as_written, article.needed)}{m.sinceDidnt(since)}</>;
   else if (article.since_reason === 'check_wrong') state = <>{m.articleOf(article.sent_as_written, article.needed)}{m.sinceWrong(since)}</>;
   else if (article.since_reason === 'edited') state = <>{m.articleOf(article.sent_as_written, article.needed)}{m.sinceEdited(since)}</>;
+  else if (article.from_gap) state = <>{m.articleOf(article.sent_as_written, article.needed)}{m.fromGap}</>;
   else state = m.articleOf(article.sent_as_written, article.needed);
   return <li data-gate={gate}><a href={href}>{article.title}</a><span className="gate-state"><span>{state}</span>
     {!open && resetByPeople(article) && <a href={href} aria-label={m.reviewArticleOf(article.title)}>{m.reviewArticle}</a>}</span></li>;

@@ -22,6 +22,7 @@ export const aiMessages = {
     senderOff: 'Sender check: off on this server',
     feedbackOff: '“It didn’t help” link: needs this server’s public address',
     learnMore: 'Learn more',
+    fromGap: ' · new from a knowledge gap; drafts already use it',
     reviewArticle: 'Review article',
     reviewArticleOf: (title: string) => `Review article: ${title}`,
     showAll: (n: number) => `Show all ${n}`,

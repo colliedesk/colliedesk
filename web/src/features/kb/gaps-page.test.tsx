@@ -143,7 +143,7 @@ test('dismissing a gap sends its status and can be undone', async () => {
 test('a workspace with no open gap says where gaps come from', async () => {
   serve({ 'GET /api/v1/auth/me': () => json(200, me), 'GET /api/v1/kb/gaps': () => json(200, { items: [] }) });
   open();
-  expect(await screen.findByText('No open gaps. A help center search with no result, a "No" vote or a help chat handed to a person shows here within a minute.')).toBeInTheDocument();
+  expect(await screen.findByText('No open gaps. A help center search with no result, a "No" vote, a help chat handed to a person, or an AI draft that found information missing shows here within a minute.')).toBeInTheDocument();
 });
 
 const passwordID = '00000000-0000-4000-8000-000000000103';
@@ -199,4 +199,29 @@ test('a role that may not read conversations sees how many asked, never which on
   fireEvent.click(await screen.findByRole('button', { name: 'Reset a password' }));
   expect(await screen.findByText('Asked from 2 conversations')).toBeInTheDocument();
   expect(screen.queryByRole('list', { name: 'Conversations that asked for it' })).not.toBeInTheDocument();
+});
+
+const missingID = '00000000-0000-4000-8000-000000000103';
+const missingTitle = 'Which warranty applies to a printer bought from a reseller outside the country, and how long it lasts when it was refurbished';
+const missing = { ...gap(missingID, missingTitle, 1, ['draft_missing_info', 'auto_answer_handoff']), conversation_count: 1 };
+
+test('AI could not answer: the gap says what was missing and what the person answered, wraps a long title, and says when AI sends from its article', async () => {
+  serve({
+    'GET /api/v1/auth/me': () => json(200, me),
+    'GET /api/v1/kb/gaps': () => json(200, { items: [missing] }),
+    [`GET /api/v1/kb/gaps/${missingID}`]: () => json(200, { ...missing, signal_count: 2, conversations: [{ conversation_id: '00000000-0000-4000-8000-000000000201', display_ref: '#41', subject: 'Warranty?' }],
+      signals: [
+        { kind: 'draft_missing_info', text: 'Which warranty applies', note: 'Sam: Reseller printers have the maker’s 12-month warranty.', created_at: '2026-11-21T09:00:00Z' },
+        { kind: 'auto_answer_handoff', text: 'Warranty for my printer', note: 'Printer warranty', created_at: '2026-11-20T09:00:00Z' },
+      ] }),
+  });
+  open();
+  const title = await screen.findByRole('button', { name: missingTitle });
+  expect(title).toHaveClass('kb-gap-title');
+  fireEvent.click(title);
+  expect(await screen.findByText('AI could not answer', { selector: '.kb-gap-kind' })).toBeVisible();
+  expect(screen.getByText('Sam: Reseller printers have the maker’s 12-month warranty.')).toBeVisible();
+  expect(screen.getByText('Customer said AI did not help', { selector: '.kb-gap-kind' })).toBeVisible();
+  expect(screen.getByText('AI cited: Printer warranty')).toBeVisible();
+  expect(screen.getByText('AI sends from it after 10 drafts are sent as written.')).toBeVisible();
 });

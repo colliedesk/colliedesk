@@ -7,7 +7,7 @@ import { kbArticleSchema } from './kb-api';
 
 // Knowledge gaps: what readers asked for and did not find, grouped by their words.
 
-const kinds = ['search_no_result', 'vote_no', 'chat_handoff', 'chat_unanswered', 'recurring_topic', 'requested'] as const;
+const kinds = ['search_no_result', 'vote_no', 'chat_handoff', 'chat_unanswered', 'recurring_topic', 'requested', 'draft_missing_info', 'auto_answer_handoff'] as const;
 export const gapKinds = kinds;
 const kindSchema = z.enum(kinds) satisfies z.ZodType<Generated<'KBGapSignalKind'>>;
 const personSchema = z.object({ agent_id: z.string().uuid().nullable(), name: z.string() }) satisfies z.ZodType<Generated<'SavedReplyPerson'>>;

@@ -445,6 +445,9 @@ func (s *Store) createMessage(ctx context.Context, tx pgx.Tx, workspaceID, conve
 		if err := recordAIDraftSend(ctx, tx, workspaceID, conversationID, actor, messageID, draft, body); err != nil {
 			return domain.Message{}, err
 		}
+		if err := queueMissingInfoGaps(ctx, tx, workspaceID, conversationID, actor); err != nil {
+			return domain.Message{}, err
+		}
 		if actor.NoticeKind == "" && actor.Via == nil {
 			if err := s.recordKBArticleUses(ctx, tx, workspaceID, conversationID, messageID, body, actor.AIDraftID); err != nil {
 				return domain.Message{}, err

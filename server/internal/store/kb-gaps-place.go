@@ -55,8 +55,15 @@ func placeKBGapSignal(ctx context.Context, tx pgx.Tx, workspaceID string, signal
 			return err
 		}
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO kb_gap_signals(workspace_id, gap_id, kind, source_id, text, asker_key, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)`, workspaceID, gap, signal.kind, signal.sourceID, text, signal.asker[:], signal.at); err != nil {
+	// A note goes with the text, masked as it is (#281: the reply that answered, the article AI cited).
+	var note any
+	if signal.note != "" {
+		if masked := cutRunes(strings.Join(strings.Fields(textmask.Mask(signal.note)), " "), 300); masked != "" {
+			note = masked
+		}
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO kb_gap_signals(workspace_id, gap_id, kind, source_id, text, note, asker_key, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, workspaceID, gap, signal.kind, signal.sourceID, text, note, signal.asker[:], signal.at); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `SELECT kb_gap_recount($1, $2)`, workspaceID, gap); err != nil {

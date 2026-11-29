@@ -42,7 +42,7 @@ export function GapSignals({ gap, timeZone, change, draft, start }: GapSignalsPr
           <li key={at}>
             <span className="kb-gap-kind">{g.kinds[signal.kind]}</span>
             <span className="kb-gap-text">{signal.text}</span>
-            {signal.note && <span className="kb-gap-note muted-copy">{signal.note}</span>}
+            {signal.note && <span className="kb-gap-note muted-copy">{signal.kind === 'auto_answer_handoff' ? g.aiCited(signal.note) : signal.note}</span>}
             <time className="muted-copy" dateTime={signal.created_at}>{formatDate(signal.created_at, timeZone)}</time>
           </li>
         ))}</ul>
@@ -64,6 +64,8 @@ export function GapSignals({ gap, timeZone, change, draft, start }: GapSignalsPr
         </>}
         {gap.status !== 'open' && change && <button type="button" disabled={change.busy} onClick={change.reopen}>{g.reopen}</button>}
       </div>}
+      {gap.status === 'open' && (draft || start) && gap.kinds.some((kind) => kind === 'draft_missing_info' || kind === 'auto_answer_handoff')
+        && <p className="muted-copy">{g.sendsAfter}</p>}
       {picking && change && <ArticleLinkPicker canManage={change.canManage}
         onPick={(article) => { setPicking(false); change.fix(article); }}
         onClose={() => setPicking(false)} />}

@@ -103,7 +103,10 @@ right** (of the AI replies a person checked, rounded down; it appears from 5 che
 right, wrong and still to check, **Resolved by AI** (the share of customer questions AI resolved: the
 customer said it helped, or wrote nothing for 7 days and your team did not reply; with how many said it
 did not help) and **Cost per resolution** (the AI spend on the replies AI sent, per confirmed resolution;
-no charge yet). Each count opens its conversations. AI replies are not in your team's first response
+no charge yet). Each count opens its conversations. For the first 7 days after you started (or after
+your import finished) it opens with **Day N of 7**: one row a day, by the day each question came in the
+workspace's timezone, with resolved, awaiting the customer and needed a person, and the 80% target
+marked; a day's numbers are final 7 days after it. Shown until day 30. AI replies are not in your team's first response
 time. A share link leaves it out.
 
 ### Would have sent by itself
