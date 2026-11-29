@@ -516,9 +516,6 @@ waits for you in the inbox:
 - **Reply** in the reply box as always. While you write, the visitor sees that you are typing. Each reply
   says where it went: **In chat · not seen yet**, **Seen in chat**, **Sent by email**, or **Not delivered · no email**.
 
-AI agents use `colliedesk_live_chats` to wait for visitors and `colliedesk_reply_send` to answer; the
-route is `GET /api/v1/live-chats?wait=`.
-
 ## Spam
 
 Junk that reached the support address (adverts, phishing) does not belong in the queue. **Spam** sits
@@ -633,6 +630,8 @@ The routes are in `contracts/openapi.yaml`; the MCP tools are in [MCP](mcp.md).
 - Find by code: `?ref=` on `GET /api/v1/conversations`, or `ref` of `colliedesk_inbox_search`, finds a
   conversation by its code, with the same matching as the inbox.
 - Saved views: AI agents use them through the `colliedesk_saved_view_*` tools.
+- Live chats: AI agents wait for visitors with `colliedesk_live_chats` and answer with `colliedesk_reply_send`;
+  the route is `GET /api/v1/live-chats?wait=`.
 - Who else is on a conversation: the `viewing` field of `GET /api/v1/inbox/activity` gives the same list.
   `PUT /api/v1/conversations/{id}/presence` reports presence on one conversation.
 - Change many conversations: `PATCH /api/v1/conversations` with `{"ids": [...], "changes": {...}}` makes

@@ -4,6 +4,7 @@ import (
 	"sort"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
 )
@@ -111,7 +112,10 @@ func phraseWords(words, wanted []string, match string) int {
 	}
 	got := strings.Join(words[:len(wanted)], " ")
 	joined := strings.Join(wanted, " ")
-	if got != joined && (len([]rune(joined)) < 5 || damerau(got, joined) > 1) {
+	// One typo changes the length by one rune at most: a longer or shorter text is no match, and the
+	// distance is only measured between texts of a phrase's size.
+	gotRunes, joinedRunes := utf8.RuneCountInString(got), utf8.RuneCountInString(joined)
+	if got != joined && (joinedRunes < 5 || gotRunes > joinedRunes+1 || gotRunes < joinedRunes-1 || damerau(got, joined) > 1) {
 		return 0
 	}
 	return len(wanted)
@@ -176,9 +180,16 @@ func commandWords(text string) []word {
 	return words
 }
 
-// damerau is the optimal string alignment distance of two strings, in runes.
+// damerauMostRunes bounds what damerau measures: a command phrase is a few words.
+const damerauMostRunes = 256
+
+// damerau is the optimal string alignment distance of two strings, in runes. Past damerauMostRunes
+// it answers the longer length, never less than the distance, without allocating for it.
 func damerau(a, b string) int {
 	x, y := []rune(a), []rune(b)
+	if len(x) > damerauMostRunes || len(y) > damerauMostRunes {
+		return max(len(x), len(y))
+	}
 	d := make([][]int, len(x)+1)
 	for i := range d {
 		d[i] = make([]int, len(y)+1)
