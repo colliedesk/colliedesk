@@ -33,8 +33,7 @@ func replySendSpec() Spec {
 		Output: `{"type":"object","required":["conversation_id","message"],"properties":{"conversation_id":{"type":"string"},"message":{"type":"object",` +
 			`"required":["id","kind","created_at"],"properties":{"id":{"type":"string"},"kind":{"type":"string"},"created_at":{"type":"string"},"author":{"type":"string"},` +
 			`"attachments":` + attachmentsSchema + `,"delivery":{"type":"string","description":"queued, sent or failed; absent when the reply is not emailed (no email channel)."},` +
-			`"delivery_via":{"type":"string","enum":["chat","email"],"description":"On a help chat conversation: chat went into the visitor's open chat (sent once the chat shows it), email left by email."},` +
-			`"delivery_via_reason":{"type":"string","description":"Why a help chat reply went by email: not_live, visitor_left, files, cc or not_seen."},` +
+			`"delivery_via":{"type":"string","enum":["chat","email"],"description":"Help chat: into the open chat, or by email."},"delivery_via_reason":{"type":"string"},` +
 			`"cc":{"type":"array","items":{"type":"string"}},` +
 			`"written_by_agent_token":{"type":"object","required":["label","acts_as"],"properties":{"label":{"type":"string"},"acts_as":{"type":"string","description":"The team member the token acts as."}}}}},` +
 			`"warning":{"type":"string","description":"A team member had a reply to this customer open and not sent yet."}}}`,

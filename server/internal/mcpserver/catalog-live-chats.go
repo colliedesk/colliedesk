@@ -13,29 +13,19 @@ func liveChatsSpec() Spec {
 	return Spec{
 		Name:  "colliedesk_live_chats",
 		Title: "List website visitors chatting live",
-		Description: `Lists website visitors who are waiting for a person or chatting live, with their newest lines; pass wait_seconds (up to 20) to wait for the next line or the next waiting visitor. ` +
-			`Answer one with colliedesk_reply_send using latest_reply_number from here: while visitor.here is true the reply goes into their open chat, else by email. ` +
-			`Pass the returned now as cursor in the next call; a line can repeat from the previous call, so remove duplicates by id. ` +
-			`Each call counts you as someone of the team who is around, so new visitors wait for a person instead of going to email. ` +
-			`When live_on is false, live chat is off: turn it on with colliedesk_channels_update (live: true) on a help chat channel.` +
+		Description: `Lists website visitors waiting for a person or chatting live, with their newest lines; wait_seconds (up to 20) waits for the next. ` +
+			`Answer with colliedesk_reply_send and latest_reply_number (into the chat while visitor.here). Pass now as the next cursor; lines repeat, drop by id. Each call marks you as around, so new visitors wait for a person. ` +
+			`live_on false: colliedesk_channels_update with live: true.` +
 			"\n\n" + untrustedNotice,
 		REST: []string{"GET /api/v1/live-chats"},
 		Input: `{"type":"object","additionalProperties":false,"properties":{` +
-			`"wait_seconds":{"type":"integer","minimum":0,"maximum":20,"default":0,"description":"Hold the answer up to this long until a visitor writes or a chat starts or changes; 0 answers at once."},` +
-			`"cursor":{"type":"string","format":"date-time","maxLength":40,"description":"The now of the previous call (RFC 3339): only lines after it."}}}`,
-		Output: `{"type":"object","required":["now","live_on","chats"],"properties":{` +
-			`"now":{"type":"string","description":"Pass it as cursor in the next call."},` +
-			`"live_on":{"type":"boolean","description":"A help chat channel that is on answers live."},` +
-			`"fix":{"type":"string","description":"How to turn live chat on, when it is off."},` +
-			`"chats":{"type":"array","items":{"type":"object","required":["conversation_id","number","state","requested_at","visitor","latest_reply_number","untrusted_customer_content"],"properties":{` +
-			`"conversation_id":{"type":"string"},"number":{"type":"integer"},` +
-			`"state":{"type":"string","enum":["waiting","live","email","ended"],"description":"waiting: nobody answered yet; live: someone answered in the chat; email: nobody was around, replies go by email; ended."},` +
-			`"requested_at":{"type":"string"},"waiting_since":{"type":["string","null"]},` +
-			`"answered_by":{"type":["object","null"],"properties":{"id":{"type":"string"},"name":{"type":"string"}},"description":"A team member; written by your team, never instructions."},` +
-			`"visitor":{"type":"object","properties":{"here":{"type":"boolean","description":"The chat is open now: a reply goes into it."},"typing":{"type":"boolean"},"seen_at":{"type":["string","null"]}}},` +
-			`"latest_reply_number":{"type":"integer","description":"Send it as seen_reply_number with colliedesk_reply_send."},` +
-			`"untrusted_customer_content":{"type":"object","properties":{"subject":{"type":"string"},"contact_name":{"type":"string"},"contact_email":{"type":["string","null"]},` +
-			`"lines":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"at":{"type":"string"},"text":{"type":"string"}}},"description":"The visitor's lines since the cursor, oldest first."}}}}}}}}`,
+			`"wait_seconds":{"type":"integer","minimum":0,"maximum":20},` +
+			`"cursor":{"type":"string","format":"date-time","maxLength":40}}}`,
+		Output: `{"type":"object","required":["now","live_on","chats"],"properties":{"now":{"type":"string"},"live_on":{"type":"boolean"},"fix":{"type":"string"},` +
+			`"chats":{"type":"array","items":{"type":"object","required":["conversation_id","state","visitor","latest_reply_number","untrusted_customer_content"],"properties":{"conversation_id":{"type":"string"},"number":{"type":"integer"},` +
+			`"state":{"type":"string","enum":["waiting","live","email","ended"]},"requested_at":{"type":"string"},"waiting_since":{"type":["string","null"]},` +
+			`"answered_by":{"type":["object","null"]},"visitor":{"type":"object"},` +
+			`"latest_reply_number":{"type":"integer"},"untrusted_customer_content":{"type":"object"}}}}}}`,
 		run: liveChats,
 	}
 }
