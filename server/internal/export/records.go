@@ -1107,6 +1107,12 @@ type AIDraft struct {
 	// RestoredAt and RestoredByAgentID say when and by whom an earlier written draft was brought back.
 	RestoredAt        *time.Time `json:"restored_at"`
 	RestoredByAgentID *string    `json:"restored_by_agent_id"`
+	// Shadow auto-answer (#281): whether an automatic draft was a send candidate, whether AI would have
+	// sent it, the first rule it failed, and the gate it was measured against; null before #281.
+	AutoSendCandidate *bool           `json:"auto_send_candidate"`
+	WouldAutoSend     *bool           `json:"would_auto_send"`
+	AutoSendExcluded  *string         `json:"auto_send_excluded"`
+	GateSnapshot      json.RawMessage `json:"gate_snapshot"`
 	// Files are the files left with a written draft, copied under ai-drafts/<id>/ (Path); empty once it
 	// was sent (the reply's attachments hold the ones sent) or 90 days after it ended.
 	Files []AIDraftFile `json:"files"`

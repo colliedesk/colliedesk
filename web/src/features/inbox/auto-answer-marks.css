@@ -1,0 +1,15 @@
+/* The auto-answer lines of the timeline (auto-answer-marks.tsx): a lazy part, so none of this is in the first CSS. */
+
+/* Under the head of a reply sent from an automatic draft: a quiet measurement, the same look whether AI would or
+   would not have sent it. The words take the line, so the icon and the tip stay beside them on a phone. */
+.message-shadow-mark { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin: calc(-1 * var(--space-1)) 0 var(--space-2);
+  color: var(--text-3); font-size: var(--fs-label); }
+.message-shadow-mark > svg { width: 12px; height: 12px; flex: none; }
+.message-shadow-mark > span:not(.help-tip) { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+
+/* The line where a person discarded an automatic draft: it wraps (a long name is never cut), the time ends it. */
+.status-event.shadow-event { flex-wrap: wrap; }
+.status-event.shadow-event > svg { width: 12px; height: 12px; }
+.status-event.shadow-event > span:not(.help-tip) { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+/* .status-event svg (13 px, first CSS) would shrink the tip's own icon. */
+.status-event .help-tip-button svg { width: 16px; height: 16px; }

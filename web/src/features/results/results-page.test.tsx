@@ -61,6 +61,16 @@ function renderPage(props: Partial<ResultsPageProps> = {}) {
 }
 
 describe('ResultsPage', () => {
+  it('shows what AI would have sent on the team page only, never on a share page', () => {
+    const { unmount } = render(<ResultsPage results={results()} loading={false} failed={false} onRetry={() => {}} window="30d" onWindow={() => {}} timezone="UTC"
+      isAdmin now={now} link={({ children }) => <span>{children}</span>} importLink={null} />);
+    expect(screen.getByRole('heading', { name: 'Would have sent by itself' })).toBeVisible();
+    unmount();
+    render(<ResultsPage results={results()} loading={false} failed={false} onRetry={() => {}} window="30d" onWindow={() => {}} timezone="UTC"
+      isAdmin now={now} link={({ children }) => <span>{children}</span>} importLink={null} shared={{ workspace: 'Acme' }} />);
+    expect(screen.queryByRole('heading', { name: 'Would have sent by itself' })).toBeNull();
+  });
+
   it('shows the help center section on the team page and never on a share page', () => {
     const help = <section aria-label="Help center" />;
     const { unmount } = render(<ResultsPage results={results()} loading={false} failed={false} onRetry={() => {}} window="30d" onWindow={() => {}} timezone="UTC"

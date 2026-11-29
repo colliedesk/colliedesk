@@ -43,6 +43,8 @@ export interface AIPageProps {
   backtest?: (steps: { openFeatures: () => void; addProvider: () => void }) => ReactNode;
   // onOpenChat opens a chat's transcript (the AI chat tab); initialTab is the tab the page opens on.
   onOpenChat?: (id: string) => void;
+  // draftReadiness is the Reply drafts sheet's readiness list (auto-answer); it loads when the sheet opens.
+  draftReadiness?: ReactNode;
   initialTab?: AITab;
   // onSetChatCap sets the AI chat feature's own monthly spend limit (null removes it).
   onSetChatCap?: (cap: number | null) => Promise<unknown>;

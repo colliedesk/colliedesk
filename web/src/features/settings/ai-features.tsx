@@ -79,7 +79,7 @@ export function Features(props: AIPageProps & SheetActions & { settings: AISetti
     </ul>
     <p className="ai-rows-foot">{m.rowsFoot}</p>
     {opened && <FeatureSheet slot={opened} settings={settings} isAdmin={isAdmin} busy={props.busySlot === opened.slot} onClose={() => setOpen(undefined)}
-      onSetSlot={setInSheet} onOpenAutomatic={props.onOpenAutomatic} onConfirmAuto={props.onConfirmAuto} onSetAuto={props.onSetAuto} onSourceConsent={props.onSourceConsent} />}
+      onSetSlot={setInSheet} onOpenAutomatic={props.onOpenAutomatic} onConfirmAuto={props.onConfirmAuto} onSetAuto={props.onSetAuto} onSourceConsent={props.onSourceConsent} draftReadiness={props.draftReadiness} />}
     {consenting && <IntakeConsent slot={consenting} settings={settings} onClose={() => setAsking(undefined)} onAgree={() => agree(consenting)} />}
   </div>;
 }

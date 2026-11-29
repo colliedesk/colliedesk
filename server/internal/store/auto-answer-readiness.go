@@ -1,0 +1,193 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/colliedesk/colliedesk/server/internal/autoanswer"
+	"github.com/colliedesk/colliedesk/server/internal/domain"
+	"github.com/jackc/pgx/v5"
+)
+
+// Shadow auto-answer readiness (#281, docs/user/ai.md "Would send by itself"; owner decision 29/11/2026):
+// whether the workspace passed its check, and what each knowledge base article earned. The numbers live in
+// package autoanswer. One function, AutoAnswerGatesOf, both decides the gate when a draft is written (in
+// that draft's transaction) and answers GET /api/v1/ai/draft/readiness, so the two never disagree.
+
+// MaxAutoAnswerArticles is the most articles readiness lists, most sent as written first.
+const MaxAutoAnswerArticles = 200
+
+// Where the workspace's part of the gate comes from: a replay of its imported history, or none needed.
+const (
+	WorkspaceGateReplay = "replay"
+	WorkspaceGateNone   = "none"
+)
+
+// AutoAnswerWorkspaceGate is the workspace's part of the gate. A workspace with enough imported history
+// (HasImport) earns it from a replay of that history; one without needs none (Source none, open).
+type AutoAnswerWorkspaceGate struct {
+	Source    string `json:"source"`
+	HasImport bool   `json:"has_import"`
+	// Needed is how many questions the replay must draft with none wrong.
+	Needed int `json:"needed"`
+	// Replay is the run that decides it; nil while there is none.
+	Replay  *AutoAnswerReplayProof `json:"replay"`
+	Gate    string                 `json:"gate"`
+	Missing []string               `json:"missing"`
+}
+
+// AutoAnswerReplayProof is the replay a workspace's gate reads: its run, the model it ran, and its four
+// numbers: drafted = handed + sendable + wrong.
+type AutoAnswerReplayProof struct {
+	RunID      string    `json:"run_id"`
+	Model      string    `json:"model"`
+	FinishedAt time.Time `json:"finished_at"`
+	Drafted    int       `json:"drafted"`
+	Sendable   int       `json:"sendable"`
+	Handed     int       `json:"handed"`
+	Wrong      int       `json:"wrong"`
+}
+
+// AutoAnswerArticle is one article's part of the gate: the drafts citing it a person sent as written since
+// its last reset (Since, why in SinceReason; nil when it never started over).
+type AutoAnswerArticle struct {
+	ID            string     `json:"id"`
+	Number        int64      `json:"number"`
+	Title         string     `json:"title"`
+	SentAsWritten int        `json:"sent_as_written"`
+	Needed        int        `json:"needed"`
+	Since         *time.Time `json:"since"`
+	SinceReason   *string    `json:"since_reason"`
+	Gate          string     `json:"gate"`
+	Missing       []string   `json:"missing"`
+	// Public says AI may send from the article: the AI chat may tell customers it (PublicSourcesSQL). A
+	// team-only article never reaches a customer without a person, whatever it earned.
+	Public bool `json:"public"`
+}
+
+// AutoAnswerGates are the workspace's gate and the gates of articles.
+type AutoAnswerGates struct {
+	Workspace AutoAnswerWorkspaceGate `json:"workspace"`
+	Articles  []AutoAnswerArticle     `json:"articles"`
+}
+
+// Open says whether AI would send a candidate citing every one of articleIDs: the workspace's gate and
+// each article's are open. No article is never open.
+func (g AutoAnswerGates) Open(articleIDs []string) bool {
+	if g.Workspace.Gate != GateOpen || len(articleIDs) == 0 {
+		return false
+	}
+	open := map[string]bool{}
+	for _, a := range g.Articles {
+		open[a.ID] = a.Gate == GateOpen
+	}
+	for _, id := range articleIDs {
+		if !open[id] {
+			return false
+		}
+	}
+	return true
+}
+
+// importedConversationsSQL counts, for workspace $1, the imported conversations a replay can learn from:
+// resolved or closed, with a reply after the customer wrote (as the replay picks its sample).
+const importedConversationsSQL = `SELECT count(*) FROM conversations c WHERE c.workspace_id=$1 AND c.channel='imported'
+	AND c.status IN ('resolved','closed')
+	AND EXISTS (SELECT 1 FROM messages i WHERE i.workspace_id=c.workspace_id AND i.conversation_id=c.id AND i.kind='incoming'
+		AND EXISTS (SELECT 1 FROM messages o WHERE o.workspace_id=c.workspace_id AND o.conversation_id=c.id AND o.kind='outgoing'
+			AND o.created_at>i.created_at))`
+
+// workspaceGateOf reads the workspace's part of the gate at now.
+func workspaceGateOf(ctx context.Context, tx pgx.Tx, workspaceID string) (AutoAnswerWorkspaceGate, error) {
+	w := AutoAnswerWorkspaceGate{Source: WorkspaceGateNone, Needed: autoanswer.WorkspaceReplayDraftedNeeded, Missing: []string{}}
+	var imported int
+	if err := tx.QueryRow(ctx, importedConversationsSQL, workspaceID).Scan(&imported); err != nil {
+		return w, fmt.Errorf("count the imported history: %w", err)
+	}
+	w.HasImport = imported >= autoanswer.ImportedConversationsForReplay
+	if w.HasImport {
+		// The replay that proves it comes with the replay of past conversations (#281 PR5).
+		w.Source = WorkspaceGateReplay
+		w.Missing = append(w.Missing, "replay")
+	}
+	w.Gate = gateOf(w.Missing)
+	return w, nil
+}
+
+// AutoAnswerGatesOf reads the gate at now in the workspace's transaction. articleIDs names the articles to
+// read; nil reads every article a draft AI wrote cited. A deleted article is not listed (so a candidate
+// citing it is never open).
+func AutoAnswerGatesOf(ctx context.Context, tx pgx.Tx, workspaceID string, articleIDs []string, now time.Time) (AutoAnswerGates, error) {
+	gates := AutoAnswerGates{Articles: []AutoAnswerArticle{}}
+	w, err := workspaceGateOf(ctx, tx, workspaceID)
+	if err != nil {
+		return gates, err
+	}
+	gates.Workspace = w
+	wanted := `SELECT DISTINCT s.kb_article_id AS article_id FROM ai_draft_sources s JOIN ai_drafts d ON d.workspace_id=s.workspace_id AND d.id=s.draft_id
+		WHERE s.workspace_id=$1 AND d.source='ai' AND $3::uuid[] IS NULL
+		UNION SELECT unnest($3::uuid[])`
+	rows, err := tx.Query(ctx, `WITH g AS (`+autoanswer.ArticleGateSQL(wanted)+`)
+		SELECT k.id::text,k.number,k.title,g.count,g.at,g.reason,
+			NOT k.ai_excluded AND EXISTS (SELECT 1 FROM kb_help_chat_articles a WHERE a.workspace_id=k.workspace_id AND a.id=k.id)
+		FROM g JOIN kb_articles k ON k.workspace_id=$1 AND k.id=g.article_id AND k.deleted_at IS NULL
+		ORDER BY 4 DESC,k.number LIMIT $4`, workspaceID, now, nilIfEmpty(articleIDs), MaxAutoAnswerArticles)
+	if err != nil {
+		return gates, fmt.Errorf("read auto-answer articles: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		a := AutoAnswerArticle{Needed: autoanswer.ArticleSentAsWrittenNeeded, Missing: []string{}}
+		if err := rows.Scan(&a.ID, &a.Number, &a.Title, &a.SentAsWritten, &a.Since, &a.SinceReason, &a.Public); err != nil {
+			return gates, fmt.Errorf("read auto-answer articles: %w", err)
+		}
+		a.Since = domain.UTCOptional(a.Since)
+		if a.SentAsWritten < a.Needed {
+			a.Missing = append(a.Missing, "sent_as_written")
+		}
+		a.Gate = gateOf(a.Missing)
+		gates.Articles = append(gates.Articles, a)
+	}
+	return gates, rows.Err()
+}
+
+func gateOf(missing []string) string {
+	if len(missing) == 0 {
+		return GateOpen
+	}
+	return GateClosed
+}
+
+// AutoAnswerReadiness is the workspace's readiness: its gate and its articles' (labels count across
+// the workspace: an article has no channel), and whether automatic drafts are measured anywhere now.
+type AutoAnswerReadiness struct {
+	Measuring   bool `json:"measuring"`
+	ArticlesMax int  `json:"articles_max"`
+	AutoAnswerGates
+}
+
+// AutoAnswerReadinessOf reads the workspace's readiness at now.
+func (s *Store) AutoAnswerReadinessOf(ctx context.Context, workspaceID string, now time.Time) (AutoAnswerReadiness, error) {
+	return scoped(ctx, s, workspaceID, func(tx pgx.Tx) (AutoAnswerReadiness, error) {
+		readiness := AutoAnswerReadiness{ArticlesMax: MaxAutoAnswerArticles}
+		if err := tx.QueryRow(ctx, autoanswer.MeasuringSQL, workspaceID).Scan(&readiness.Measuring); err != nil {
+			return readiness, fmt.Errorf("read where drafts write themselves: %w", err)
+		}
+		gates, err := AutoAnswerGatesOf(ctx, tx, workspaceID, nil, now)
+		readiness.AutoAnswerGates = gates
+		return readiness, err
+	})
+}
+
+// AutoAnswerSnapshot is what a draft keeps of the gate at the moment it was written (gate_snapshot).
+type AutoAnswerSnapshot struct {
+	At time.Time `json:"at"`
+	AutoAnswerGates
+}
+
+// EncodeAutoAnswerSnapshot writes the gates of a draft's cited articles as gate_snapshot.
+func EncodeAutoAnswerSnapshot(gates AutoAnswerGates, now time.Time) ([]byte, error) {
+	return json.Marshal(AutoAnswerSnapshot{At: domain.UTC(now), AutoAnswerGates: gates})
+}

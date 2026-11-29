@@ -483,6 +483,10 @@ const (
 type IncomingEmail struct {
 	From           string `json:"from"`
 	Authentication string `json:"authentication"`
+	// SenderAligned is true when the receiving server's trusted stamp vouches for the From domain itself
+	// (DMARC passed for it, or a DKIM signature of exactly that domain). AI sends by itself only to such
+	// mail (#281 Q3); mail stored before it was kept has none, and is never answered by AI.
+	SenderAligned bool `json:"sender_aligned,omitempty"`
 	// CC are the other addresses on the Cc line, without our own; mail stored before they were kept has none.
 	CC []string `json:"cc,omitempty"`
 	// Via is how the message arrived: ViaPlatform, ViaWorkspace, ViaGmail or ViaWebForm. Mail stored before this field

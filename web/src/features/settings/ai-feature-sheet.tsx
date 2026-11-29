@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { AISettings, AISlot, AISlotInput, AISlotName } from '../../api/ai';
 import { Sheet } from '../../ui/sheet';
 import { Tooltip } from '../../ui/tooltip';
@@ -13,11 +14,13 @@ export interface SheetActions {
   onConfirmAuto: (slot: AISlot) => void;
   onSetAuto: (slot: AISlotName, input: AISlotInput) => void;
   onSourceConsent?: (source: string, on: boolean) => Promise<unknown>;
+  // draftReadiness is shown in the Reply drafts sheet, under its level: which articles AI would send from by itself.
+  draftReadiness?: ReactNode;
 }
 
 // FeatureSheet holds everything a feature has beyond its switch: where it runs (provider and model), what it
 // does by itself and how often, its default for channels, and the channels that differ.
-export function FeatureSheet({ slot, settings, isAdmin, busy, onClose, onSetSlot, onOpenAutomatic, onConfirmAuto, onSetAuto, onSourceConsent }: SheetActions
+export function FeatureSheet({ slot, settings, isAdmin, busy, onClose, onSetSlot, onOpenAutomatic, onConfirmAuto, onSetAuto, onSourceConsent, draftReadiness }: SheetActions
   & { slot: AISlot; settings: AISettings; isAdmin: boolean; busy: boolean; onClose: () => void }) {
   const name = slotLabel(slot.slot);
   const { chosen, choices, choice, models, serverModels, serverOff } = slotChoices(slot, settings);
@@ -60,6 +63,7 @@ export function FeatureSheet({ slot, settings, isAdmin, busy, onClose, onSetSlot
       </div>
       {slot.slot === 'draft' && <AutoDraft slot={slot} settings={settings} isAdmin={isAdmin} locked={locked} hasProvider={choices.length > 0}
         onTurnOn={() => onConfirmAuto(slot)} onOff={() => onSetAuto('draft', { ...slotInput(slot), default_level: 'off' })} onRaise={onOpenAutomatic} />}
+      {slot.slot === 'draft' && draftReadiness}
       {slot.slot === 'triage' && <AutoTriage slot={slot} settings={settings} isAdmin={isAdmin} locked={locked} hasProvider={choices.length > 0}
         onTurnOn={() => onConfirmAuto(slot)} onSet={(input) => onSetAuto('triage', { ...slotInput(slot), ...input })} />}
       {slot.slot === 'intake' && <IntakeDefault slot={slot} locked={locked} hasProvider={choices.length > 0}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/colliedesk/colliedesk/server/internal/autoanswer"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -89,7 +90,41 @@ func LoadLive(ctx context.Context, tx pgx.Tx, workspaceID string, m time.Time) (
 		d.DecidedAt = d.DecidedAt.UTC()
 		in.Drafts = append(in.Drafts, d)
 	}
-	return in, drafts.Err()
+	if err := drafts.Err(); err != nil {
+		return in, err
+	}
+	return in, loadShadow(ctx, tx, workspaceID, m, &in)
+}
+
+// loadShadow reads the workspace's timezone, whether drafts write themselves now, and the automatic
+// drafts shadow auto-answer counts, written in the 31 days before m: measured (rows from before #281 are
+// not), for a customer's email that needed a reply, and decided or ended. A draft still waiting is in no
+// number and no list, so opening one never tells the person deciding what AI would have done.
+func loadShadow(ctx context.Context, tx pgx.Tx, workspaceID string, m time.Time, in *Input) error {
+	if err := tx.QueryRow(ctx, `SELECT timezone FROM workspaces WHERE id=$1`, workspaceID).Scan(&in.Timezone); err != nil {
+		return fmt.Errorf("read the timezone: %w", err)
+	}
+	if err := tx.QueryRow(ctx, autoanswer.MeasuringSQL, workspaceID).Scan(&in.ShadowMeasuring); err != nil {
+		return fmt.Errorf("read where drafts write themselves: %w", err)
+	}
+	rows, err := tx.Query(ctx, `SELECT d.conversation_id::text,d.ready_at,d.would_auto_send,COALESCE(`+autoanswer.LabelSQL+`,'')
+		FROM ai_drafts d
+		WHERE d.workspace_id=$1 AND d.automatic AND d.source='ai' AND d.status='ready' AND d.would_auto_send IS NOT NULL
+			AND d.outcome IS NOT NULL AND d.reply_needed AND d.auto_send_excluded IS DISTINCT FROM 'not_email'
+			AND d.ready_at>$2 AND d.ready_at<=$3`, workspaceID, m.Add(-31*Day), m)
+	if err != nil {
+		return fmt.Errorf("read shadow auto-answer: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var d ShadowDraft
+		if err := rows.Scan(&d.ConversationID, &d.ReadyAt, &d.WouldSend, &d.Label); err != nil {
+			return fmt.Errorf("read shadow auto-answer: %w", err)
+		}
+		d.ReadyAt = d.ReadyAt.UTC()
+		in.ShadowDrafts = append(in.ShadowDrafts, d)
+	}
+	return rows.Err()
 }
 
 // LoadBaseline reads the imported side of source measured at the anchor: its customer-started

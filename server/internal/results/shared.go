@@ -32,7 +32,7 @@ func SharedFrom(page Page, workspaceName string) Shared {
 	shared := Shared{WorkspaceName: workspaceName, HoursSaved: map[string]*HoursSaved{}}
 	if page.Current != nil {
 		shared.ComputedAt = &page.Current.ComputedAt
-		shared.Current = &SharedSide{MeasuredAt: page.Current.MeasuredAt, Windows: page.Current.Windows}
+		shared.Current = &SharedSide{MeasuredAt: page.Current.MeasuredAt, Windows: withoutShadow(page.Current.Windows)}
 	}
 	if page.Baseline != nil && page.BaselineState == "ready" && page.Baseline.ImportStatus != "FAILED" {
 		from := "freshdesk"
@@ -52,4 +52,19 @@ func SharedFrom(page Page, workspaceName string) Shared {
 		}
 	}
 	return shared
+}
+
+// withoutShadow copies windows without shadow auto-answer, which only the team's page shows (#281 Q16).
+func withoutShadow(windows map[string]*Numbers) map[string]*Numbers {
+	out := make(map[string]*Numbers, len(windows))
+	for key, numbers := range windows {
+		if numbers != nil && numbers.AI != nil && numbers.AI.Shadow != nil {
+			copied, ai := *numbers, *numbers.AI
+			ai.Shadow = nil
+			copied.AI = &ai
+			numbers = &copied
+		}
+		out[key] = numbers
+	}
+	return out
 }

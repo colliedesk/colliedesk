@@ -1,0 +1,162 @@
+// Package autoanswer holds the rules of shadow auto-answer (#281, docs/internals/ai.md "Would have
+// sent by itself"): what makes an automatic draft a send candidate, how a person's decision labels it,
+// and what a knowledge base article must earn before AI would send a reply that cites it. Nothing here
+// sends: AI only marks what it would have sent.
+//
+// Results (shadow precision) reads labels with LabelSQL; the gate counts drafts sent as written with
+// ArticleGateSQL (owner decision 29/11/2026, docs/internals/ai.md "Would have sent by itself").
+package autoanswer
+
+import "strings"
+
+// The gate (owner decision 29/11/2026: how auto-answer earns trust). A workspace with history to replay
+// earns its part from a replay of it (#99): the newest valid run drafted at least
+// WorkspaceReplayDraftedNeeded questions with none wrong. A workspace without that history (fewer than
+// ImportedConversationsForReplay imported conversations a person answered) needs no replay: its articles
+// earn it one by one. An article earns its part with ArticleSentAsWrittenNeeded drafts that cite it and that
+// a person sent nearly as written, since its last reset (a published edit, a person's Wrong on a reply AI
+// sent, a customer's "It didn't"). 300 and 10 are the first values: a change names the daily numbers that
+// made it. They are constants, never a setting (#281 "Why").
+const (
+	WorkspaceReplayDraftedNeeded   = 300
+	ImportedConversationsForReplay = 300
+	ArticleSentAsWrittenNeeded     = 10
+)
+
+// Why an automatic draft would not have been sent: the first rule it failed, in this order. A draft
+// that is a candidate fails only the gate (ExcludedWorkspaceNotReady, ExcludedArticleNotReady).
+const (
+	ExcludedNoReplyNeeded     = "no_reply_needed"
+	ExcludedNotEmail          = "not_email"
+	ExcludedMissingInfo       = "missing_info"
+	ExcludedWarnings          = "warnings"
+	ExcludedNoArticle         = "no_article"
+	ExcludedNotPublic         = "not_public"
+	ExcludedNotOpen           = "not_open"
+	ExcludedSenderUnverified  = "sender_unverified"
+	ExcludedWorkspaceNotReady = "workspace_not_ready"
+	ExcludedArticleNotReady   = "article_not_ready"
+)
+
+// Labels a person's decision gives a candidate.
+const (
+	LabelRight = "right"
+	LabelWrong = "wrong"
+)
+
+// PublicSourcesSQL is true when everything the draft d cites may reach a customer without a person
+// (owner rule 2026-11-05, docs/internals/ai-retrieval.md: what reaches a customer is published, in a
+// shown language): only knowledge base articles, each one the AI chat may tell customers (published,
+// allowed for the help chat), and a cited translation published in a language the help center shows.
+// A solved conversation or a team-only article keeps the reply for a person.
+const PublicSourcesSQL = `NOT EXISTS (SELECT 1 FROM jsonb_array_elements(d.sources) s
+	WHERE s->>'kind' IS DISTINCT FROM 'kb_article'
+	OR NOT EXISTS (SELECT 1 FROM kb_help_chat_articles a JOIN kb_articles k
+		ON k.workspace_id=a.workspace_id AND k.id=a.id AND NOT k.ai_excluded
+		WHERE a.workspace_id=d.workspace_id AND a.id::text=s->>'id')
+	OR (COALESCE(s->>'locale','')<>'' AND NOT EXISTS (SELECT 1 FROM kb_help_chat_translations t
+		JOIN help_center_languages l ON l.workspace_id=t.workspace_id AND l.locale=t.locale AND l.visible
+		WHERE t.workspace_id=d.workspace_id AND t.article_id::text=s->>'id' AND t.locale=s->>'locale')))`
+
+// LabelSQL is the label of the candidate draft d: right when a person sent it nearly unchanged; wrong
+// when it was sent edited, when any other reply went out between its ready_at and its end (an agent
+// wrote their own words, whatever happened to the draft afterwards), or when a person pressed Discard;
+// NULL otherwise: silence, a discard by resolving or closing, a newer draft (superseded) or expiry say
+// nothing about whether it was right.
+const LabelSQL = `CASE
+	WHEN d.outcome='sent_unchanged' THEN 'right'
+	WHEN d.outcome='sent_edited' THEN 'wrong'
+	WHEN EXISTS (SELECT 1 FROM messages m WHERE m.workspace_id=d.workspace_id
+		AND m.conversation_id=d.conversation_id AND m.kind='outgoing' AND m.notice_kind IS NULL
+		AND m.detached_at IS NULL AND m.created_at>=d.ready_at
+		AND (d.decided_at IS NULL OR m.created_at<=d.decided_at) AND m.ai_draft_id IS DISTINCT FROM d.id) THEN 'wrong'
+	WHEN d.outcome='discarded' AND d.decided_by_agent_id IS NOT NULL THEN 'wrong'
+END`
+
+// MeasuringSQL is true while drafts write themselves for workspace $1, on the workspace or on a
+// channel, so new automatic drafts are measured.
+const MeasuringSQL = `SELECT ai_level($1,NULL,'','draft') IN ('suggest','auto')
+	OR EXISTS (SELECT 1 FROM channels ch WHERE ch.workspace_id=$1 AND ai_level($1,ch.id,'','draft') IN ('suggest','auto'))`
+
+// Why an article's count started over: a published edit, a person's Wrong on a reply AI sent that cited
+// it, a customer's "It didn't".
+const (
+	ResetEdited     = "edited"
+	ResetCheckWrong = "check_wrong"
+	ResetDidnt      = "didnt"
+)
+
+// articleResets returns the queries of every moment an article's count starts over, for the articles of the
+// CTE "wanted" (article_id) of workspace $1: article_id, at, reason. A published edit: the article's first
+// published version is no edit, a translation's first published version is (text nobody proved yet), and a
+// version of kind draft holds unpublished changes nobody reads yet.
+func articleResets() []string {
+	return []string{
+		`SELECT article_id,created_at AS at,'` + ResetEdited + `' AS reason FROM (
+		SELECT v.article_id,v.locale,v.created_at,v.status,v.title,v.body_md,
+			lag(v.status) OVER w AS prev_status,lag(v.title) OVER w AS prev_title,lag(v.body_md) OVER w AS prev_body
+		FROM (SELECT article_id,''::text AS locale,version,created_at,status,title,body_md FROM kb_article_versions
+				WHERE workspace_id=$1 AND kind<>'draft' AND article_id IN (SELECT article_id FROM wanted)
+			UNION ALL SELECT article_id,locale,version,created_at,status,title,body_md FROM kb_article_translation_versions
+				WHERE workspace_id=$1 AND kind<>'draft' AND article_id IN (SELECT article_id FROM wanted)) v
+		WINDOW w AS (PARTITION BY v.article_id,v.locale ORDER BY v.version)) e
+	WHERE status='published' AND (prev_status IS NULL AND locale<>''
+		OR prev_status IS NOT NULL AND (prev_status<>'published' OR prev_title<>title OR prev_body<>body_md))`,
+	}
+}
+
+// ArticleGateSQL counts, per article of wanted (a query of article_id in workspace $1), the drafts AI wrote
+// (source ai, asked for or automatic) that cite it and that a person sent nearly as written after its last
+// reset: article_id, sent_as_written, since (the last reset, NULL without one), since_reason. A draft AI
+// sent by itself never counts (#232), nor does one sent edited or discarded (it resets nothing either).
+// $2 is now.
+func ArticleGateSQL(wanted string) string {
+	return `WITH wanted AS (` + wanted + `),
+		resets AS (` + strings.Join(articleResets(), "\n\t\tUNION ALL ") + `),
+		last AS (SELECT DISTINCT ON (article_id) article_id,at,reason FROM resets WHERE at<=$2 ORDER BY article_id,at DESC,reason)
+	SELECT x.article_id,
+		(SELECT count(DISTINCT d.id) FROM ai_draft_sources s JOIN ai_drafts d ON d.workspace_id=s.workspace_id AND d.id=s.draft_id
+			WHERE s.workspace_id=$1 AND s.kb_article_id=x.article_id AND d.source='ai' AND d.outcome='sent_unchanged'
+				AND d.decided_at<=$2 AND (l.at IS NULL OR d.decided_at>l.at)),
+		l.at,l.reason
+	FROM wanted x LEFT JOIN last l ON l.article_id=x.article_id`
+}
+
+// Facts are what decides whether a draft is a send candidate, live or replayed.
+type Facts struct {
+	ReplyNeeded bool
+	// Email: the message came by email (live only; a replay is of an email conversation or not at all).
+	Email       bool
+	MissingInfo bool
+	Warnings    int
+	Articles    int
+	// Public: every source is an article a customer may read (PublicSourcesSQL).
+	Public bool
+	// Open and SenderOK are the conversation's state and the sender check now (live only).
+	Open, SenderOK bool
+}
+
+// Excluded is the first rule a draft fails, "" for a send candidate. Live drafts (ai.recordAutoAnswer)
+// and replayed ones are judged by this one function. A replay has no conversation state or sender to
+// check: it passes Email, Open and SenderOK.
+func Excluded(f Facts) string {
+	switch {
+	case !f.ReplyNeeded:
+		return ExcludedNoReplyNeeded
+	case !f.Email:
+		return ExcludedNotEmail
+	case f.MissingInfo:
+		return ExcludedMissingInfo
+	case f.Warnings > 0:
+		return ExcludedWarnings
+	case f.Articles == 0:
+		return ExcludedNoArticle
+	case !f.Public:
+		return ExcludedNotPublic
+	case !f.Open:
+		return ExcludedNotOpen
+	case !f.SenderOK:
+		return ExcludedSenderUnverified
+	}
+	return ""
+}

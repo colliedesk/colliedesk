@@ -345,6 +345,7 @@ with `billing` and leave a note with a summary."
 | `colliedesk_channel_ai_intake_readiness_get` | Shows, per action, whether intake's AI may act on its own on a chat scope, and what keeps it a suggestion | `channels:read` |
 | `colliedesk_channel_ai_intake_evaluations_list` | Lists the offline evaluations recorded for a chat channel's intake | `channels:read` |
 | `colliedesk_channel_ai_intake_evaluation_record` | Records an offline evaluation of a chat scope's intake, which can open a gate | `ai_settings:update` |
+| `colliedesk_ai_auto_answer_readiness_get` | Shows whether the workspace passed its check and which articles earned AI answering by itself | `ai_settings:read` |
 | `colliedesk_conversation_chat_get` | Reads what was said in the chat places a conversation came from, and which messages are its own | `messages:read` |
 | `colliedesk_channel_threads_list` | Lists a chat channel's one-to-one chats and groups | `messages:read` |
 | `colliedesk_channel_thread_items` | Reads everything said in one chat place | `messages:read` |

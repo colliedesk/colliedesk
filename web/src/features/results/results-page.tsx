@@ -6,6 +6,7 @@ import { resultsMessages as m } from './results-messages';
 import { ago, day, range } from './results-dates';
 import type { Change } from './results-format';
 import { resultsRows } from './results-rows';
+import { ResultsShadow } from './results-shadow';
 import type { NumberLink, Side } from './results-rows';
 
 export type { NumberLink };
@@ -33,6 +34,8 @@ export interface ResultsPageProps {
   helpCenter?: ReactNode;
   // backtest is the AI backtest's card after the AI drafts (the team's page only, never a share link's).
   backtest?: ReactNode;
+  // turnOnDrafts opens Settings → AI & agents, for an admin with no automatic drafts yet.
+  turnOnDrafts?: ReactNode;
 }
 
 function ChangeCell({ change }: { change?: Change }) {
@@ -45,7 +48,7 @@ function ChangeCell({ change }: { change?: Change }) {
 }
 
 export function ResultsPage(props: ResultsPageProps) {
-  const { results, loading, failed, onRetry, window: key, onWindow, timezone, isAdmin, now, link, importLink, admin, shared, helpCenter, backtest } = props;
+  const { results, loading, failed, onRetry, window: key, onWindow, timezone, isAdmin, now, link, importLink, admin, shared, helpCenter, backtest, turnOnDrafts } = props;
   const header = <header className="results-header">
     <div className="results-title">
       <h1>{shared ? m.share.title(shared.workspace) : m.heading}</h1>
@@ -159,6 +162,7 @@ export function ResultsPage(props: ResultsPageProps) {
         <div><p className="results-cell-title">{m.ai.discarded}</p>{aiWindow && number('ai_discarded', String(aiWindow.discarded))}</div>
         <div className="results-saved"><p className="results-cell-title">{m.ai.hoursSaved}</p>{savedCell}</div>
       </div>
+      {!shared && <ResultsShadow snapshot={current} window={key} link={link} isAdmin={isAdmin} turnOn={turnOnDrafts} />}
     </section>
     {!shared && backtest}
     {!shared && helpCenter}

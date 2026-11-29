@@ -1518,7 +1518,7 @@ const writtenDraft = (conversationId: string, outcome: 'discarded' | null) => ({
   status: 'ready', source: 'written', cc: null, written_by: { token_label: 'Claude', agent_name: 'Alice' }, files: [], error_code: null, prompt: '',
   text: 'Your refund is on its way.', missing_info: null, sources: [], warnings: [], model: null, outcome, similarity: null, sent_message_id: null,
   requested_by_agent_id: null, automatic: false, answers_message_id: null, reply_needed: null, created_at: '2026-10-14T00:00:00Z', ready_at: '2026-10-14T00:00:00Z',
-  decided_at: outcome ? '2026-10-14T01:00:00Z' : null, decided_by_name: null, restored_at: null });
+  decided_at: outcome ? '2026-10-14T01:00:00Z' : null, decided_by_name: null, restored_at: null, auto_send_candidate: null, would_auto_send: null, auto_send_excluded: null, gate_snapshot: null });
 
 // The notice that a reply came while the draft was reviewed is about that conversation; another one opened next
 // must not say someone replied to it.

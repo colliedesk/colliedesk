@@ -15,7 +15,15 @@ const resultsWindowSchema = z.object({
   reopened: z.object({ rate: z.number().nullable(), reopened: count, resolutions: count }).nullable(),
   volume: z.object({ count, from: date, days: z.number(), per_week: z.number().nullable() }),
   handle: z.object({ median_minutes: count.nullable(), conversations: count }).nullable(),
-  ai: z.object({ sent_unchanged: count, sent_edited: count, discarded: count, conversations_sent_unchanged: count }).nullable(),
+  ai: z.object({
+    sent_unchanged: count, sent_edited: count, discarded: count, conversations_sent_unchanged: count,
+    // Auto-answer in shadow: only on the team's page (a share link leaves it out).
+    shadow: z.object({
+      from: date, to: date, timezone: z.string(), measuring: z.boolean(), eligible: count, would_send: count, right: count, wrong: count, unlabelled: count,
+      precision: z.number().nullable(), coverage: z.number().nullable(),
+      days: z.array(z.object({ date: z.string().date(), eligible: count, would_send: count, right: count, wrong: count })),
+    }).optional(),
+  }).nullable(),
 });
 const snapshotSchema = z.object({
   id: z.string().uuid(), computed_at: date, measured_at: date, history_since: date.optional(), source: z.string().optional(),
