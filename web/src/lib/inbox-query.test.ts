@@ -87,3 +87,20 @@ test('a view saves the Targets filter and the Due first sort, and opens on them 
   const read = conversationFiltersSchema.parse(JSON.parse(JSON.stringify(filters)));
   expect(queryOf(read)).toMatchObject({ sla: 'overdue,due_soon', sort: 'due' });
 });
+
+test('a rating filter and a number of one team member are read from a link; an unknown rating is dropped', () => {
+  const result = '11111111-1111-4111-8111-111111111111:30d.satisfaction_bad.22222222-2222-4222-8222-222222222222';
+  expect(inboxQueryFromSearch({ status: 'all', result })).toEqual({ status: 'all', result });
+  expect(inboxQueryFromSearch({ result: '11111111-1111-4111-8111-111111111111:30d.satisfaction_bad.unassigned' }).result).toBe('11111111-1111-4111-8111-111111111111:30d.satisfaction_bad.unassigned');
+  expect(inboxQueryFromSearch({ result: '11111111-1111-4111-8111-111111111111:30d.satisfaction_bad.someone' }).result).toBeUndefined();
+  const query = inboxQueryFromSearch({ satisfaction: 'bad,meh,none', rated_after: '2026-11-22T00:00:00Z' });
+  expect(query).toEqual({ satisfaction: 'bad,none', rated_after: '2026-11-22T00:00:00Z' });
+  expect(apiQuery(query, 1)).toContain('satisfaction=bad%2Cnone');
+});
+
+test('a saved view keeps the rating filter and the rated range', () => {
+  const query = { status: 'all', satisfaction: 'bad,unrated', rated_after: '2026-11-22T00:00:00Z', rated_before: '2026-11-29T00:00:00Z' };
+  const filters = filtersOf(query);
+  expect(filters).toEqual({ satisfaction: ['bad', 'unrated'], rated_after: '2026-11-22T00:00:00Z', rated_before: '2026-11-29T00:00:00Z' });
+  expect(queryOf(filters)).toEqual(query);
+});

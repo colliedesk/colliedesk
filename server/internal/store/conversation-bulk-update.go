@@ -45,18 +45,23 @@ type BulkUpdateResult struct {
 func (s *Store) BulkUpdateConversationsTelling(ctx context.Context, workspaceID string, ids []string, update BulkConversationUpdate) (BulkUpdateResult, error) {
 	return scoped(ctx, s, workspaceID, func(tx pgx.Tx) (BulkUpdateResult, error) {
 		var result BulkUpdateResult
+		var asked []surveyAsked
 		if update.Status != nil && !update.Quiet && len(ids) <= MaxBulkConversations {
-			previews, err := s.statusNoticePreview(ctx, tx, workspaceID, ids, *update.Status)
+			previews, surveys, err := s.statusNoticePreviewAsking(ctx, tx, workspaceID, ids, *update.Status)
 			if err != nil {
 				return result, err
 			}
 			for _, preview := range previews {
 				result.Told += preview.Told
 			}
+			asked = surveys
 		}
 		updated, err := bulkUpdateConversations(ctx, tx, workspaceID, ids, update)
 		result.Updated = updated
-		return result, err
+		if err != nil {
+			return result, err
+		}
+		return result, s.scheduleSurveys(ctx, tx, workspaceID, asked)
 	})
 }
 

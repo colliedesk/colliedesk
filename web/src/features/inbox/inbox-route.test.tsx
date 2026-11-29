@@ -10,6 +10,7 @@ import { readRecent } from '../shell/recent-items';
 import { testRouter } from './test-router';
 import { permissionsOf, rolesOf } from '../../test-roles';
 import { presenceViewPart } from './presence-part';
+import { articleRequestPart } from './article-request-part';
 
 const api = vi.hoisted(() => ({
   announcePresence: vi.fn(async (_id: string, _body: unknown): Promise<{ viewers: unknown[]; heartbeat_seconds: number }> => ({ viewers: [], heartbeat_seconds: 5 })), leavePresence: vi.fn(async () => undefined),
@@ -840,6 +841,28 @@ test('the first row shown with nothing picked is read for its notices too, so it
   const resolve = await screen.findByRole('button', { name: 'Resolve and tell the customer on Hảo Đạt OA' });
   expect(resolve).not.toHaveAttribute('aria-disabled');
   expect(api.conversation).toHaveBeenCalledWith(alpha.id);
+});
+
+test('the inbox asks for the Request article chunk at once, so the header’s buttons are all there when a conversation opens', async () => {
+  quietApis();
+  const preload = vi.spyOn(articleRequestPart, 'preload');
+  renderRoute();
+  await waitFor(() => expect(preload).toHaveBeenCalled());
+  preload.mockRestore();
+});
+
+test('a listed email conversation that would ask for a rating is read, and its header names the rating request, not a chat', async () => {
+  quietApis();
+  api.conversations.mockReset();
+  api.conversation.mockReset();
+  const alpha = conversation('11111111-1111-4111-8111-111111111111', 'Alpha conversation');
+  const email = { id: '13131313-1313-4313-8313-131313131313', type: 'email', name: 'Email', enabled: true, deleted: false, replies_via: null };
+  api.conversations.mockResolvedValue({ items: [{ ...alpha, channel_ref: email, may_tell_customer: true }], page: 1, page_size: 50 });
+  api.conversation.mockResolvedValue({ ...alpha, channel_ref: email, may_tell_customer: true, status_notices: ['resolved', 'closed'], rating_on: ['resolved', 'closed'] });
+  renderRoute();
+  fireEvent.click(await screen.findByRole('button', { name: /alpha conversation/i }));
+  expect(await screen.findByRole('button', { name: 'Resolve and ask the customer for a rating by email' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /on Email$/ })).not.toBeInTheDocument();
 });
 
 test('an email conversation in the list is not read again to open it', async () => {

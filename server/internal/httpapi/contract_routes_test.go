@@ -57,9 +57,13 @@ func contractRequest(t *testing.T, method string, item contractCase, token, secr
 		}
 		return req
 	}
-	if strings.HasPrefix(item.path, "/f/") && method == http.MethodPost {
-		// The customer's feedback page posts a form (#281).
-		req := httptest.NewRequest(method, item.path, strings.NewReader("v=didnt"))
+	if (strings.HasPrefix(item.path, "/f/") || strings.HasPrefix(item.path, "/r/")) && method == http.MethodPost {
+		// The customer's feedback (#281) and rating (#120) pages post a form.
+		form := "v=didnt"
+		if strings.HasPrefix(item.path, "/r/") {
+			form = "v=bad"
+		}
+		req := httptest.NewRequest(method, item.path, strings.NewReader(form))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		return req
 	}
@@ -476,6 +480,9 @@ func successfulContractCases(f contractFixture) map[string]contractCase {
 		"GET /api/v1/ai/backtests/{id}/rows/{conversationId}":         {path: "/api/v1/ai/backtests/" + f.backtestID + "/rows/" + f.conversationID, token: admin, status: 200},
 		"GET /api/v1/ai/backtests/{id}/sorted":                        {path: "/api/v1/ai/backtests/" + f.backtestID + "/sorted?match=matched", token: admin, status: 200},
 		"GET /api/v1/ai/backtests/{id}/auto-answer":                   {path: "/api/v1/ai/backtests/" + f.backtestID + "/auto-answer", token: admin, status: 200},
+		"PATCH /api/v1/workspace/satisfaction":                        {path: "/api/v1/workspace/satisfaction", body: map[string]any{"enabled": true}, token: admin, status: 200},
+		"GET /r/{token}":                                              {path: "/r/unknown-rating-token", status: 404},
+		"POST /r/{token}":                                             {path: "/r/unknown-rating-token", status: 404},
 		"POST /api/v1/conversations/{id}/ai-drafts":                   {path: "/api/v1/conversations/" + f.conversationID + "/ai-drafts", body: map[string]any{"prompt": "Another contract draft"}, token: admin, status: 202},
 		"GET /api/v1/conversations/{id}/ai-drafts":                    {path: "/api/v1/conversations/" + f.conversationID + "/ai-drafts", token: admin, status: 200},
 		"GET /api/v1/conversations/{id}/ai-drafts/{draftId}":          {path: "/api/v1/conversations/" + f.conversationID + "/ai-drafts/" + f.aiDraftID, token: admin, status: 200},

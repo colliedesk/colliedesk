@@ -84,7 +84,7 @@ function FullMessage({ item, timezone, onRetryDelivery, approvedBy, label, menu,
   const cited = item.auto_answer?.articles ?? [];
   return (
     // The anchor a Mentions row or a mention email opens the conversation at.
-    <article className={`message message-${item.kind}`} id={`message-${item.id}`}>
+    <article className={`message message-${item.kind}`} id={`message-${item.id}`} tabIndex={item.notice_kind === 'satisfaction_survey' ? -1 : undefined}>
       <header className="message-meta">
         <Avatar name={bySelf ? 'AI' : item.author_name ?? item.email?.from ?? (item.notice_kind ? noticeAuthor || messages.channelNoticeAuthor : kindLabel(item))} />
         <div className="message-byline">
@@ -132,7 +132,7 @@ function FullMessage({ item, timezone, onRetryDelivery, approvedBy, label, menu,
 
 // A notice the channel sent by itself (its received notice) is no reply of the team, and says so.
 function kindLabel({ kind, notice_kind }: Pick<Message, 'kind' | 'notice_kind'>) {
-  if (notice_kind) return messages.channelNotice;
+  if (notice_kind) return notice_kind === 'satisfaction_survey' ? messages.ratingRequest : messages.channelNotice;
   if (kind === 'note') return messages.noteMode;
   return kind === 'incoming' ? messages.incoming : messages.replyMode;
 }

@@ -33,6 +33,7 @@ var postWithoutKey = map[string]string{
 	"POST /api/v1/conversations/{id}/ai-drafts/{draftId}/discard":        "Discards one draft: a repeat finds it discarded.",
 	"POST /api/v1/conversations/{id}/ai-drafts/{draftId}/auto-send/stop": "Stops the one hold of a draft AI was about to send: a repeat finds it stopped and returns it unchanged.",
 	"POST /f/{token}": "The customer's one answer under a reply AI sent: a draft keeps one row, the same answer again changes nothing, and \"It didn't\" is final.",
+	"POST /r/{token}": "The customer's rating of one request (#120): the request keeps one rating and comment, and the same form again sets the same values.",
 	"POST /api/v1/conversations/{id}/ai-triage/{suggestionId}/accept":  "Applies one suggestion: a part already applied is not applied again.",
 	"POST /api/v1/conversations/{id}/ai-triage/{suggestionId}/dismiss": "Dismisses one suggestion: a repeat finds it dismissed.",
 	"POST /api/v1/conversations/{id}/ai-triage/{suggestionId}/undo":    "Takes back what AI applied: undoing again changes nothing.",
@@ -99,8 +100,9 @@ var postWithoutKey = map[string]string{
 // maxPostWithoutKey is the ceiling of postWithoutKey; lower it when a route leaves the list.
 // One DNS status check added for the workspace's single help center domain; eight Autofix routes, each
 // with its reason above; the help center analytics test, which stores nothing; a conversation's one
-// request for an article; stopping a reply AI was about to send and the customer's answer under one (#281).
-const maxPostWithoutKey = 71
+// request for an article; stopping a reply AI was about to send and the customer's answer under one (#281);
+// the customer's rating page, a browser form that sends no header, like /f/ (#120).
+const maxPostWithoutKey = 72
 
 func takesIdempotencyKey(path *openapi3.PathItem, operation *openapi3.Operation) bool {
 	for _, parameters := range []openapi3.Parameters{path.Parameters, operation.Parameters} {

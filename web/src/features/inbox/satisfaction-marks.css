@@ -1,0 +1,26 @@
+/* The rating lines of the timeline (satisfaction-marks.tsx): a lazy part, so none of this is in the first CSS. */
+
+/* A line wraps (a long name is never cut); the time ends it. */
+.status-event.satisfaction-event { flex-wrap: wrap; }
+.status-event.satisfaction-event > span:not(.help-tip) { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.status-event.satisfaction-event[data-rating] { color: var(--text-1); }
+.status-event.satisfaction-event[data-rating] > span { font-weight: 500; }
+.status-event.satisfaction-event[data-rating="good"] > svg { color: var(--ok); }
+.status-event.satisfaction-event .changed { color: var(--text-3); font-weight: 400; }
+/* .status-event svg (13 px, first CSS) would shrink the tip's own icon. */
+.status-event.satisfaction-event .help-tip-button svg { width: 16px; height: 16px; }
+
+/* The customer's comment: their words, under the rated line at the text's start, four lines until Show more. */
+.satisfaction-rated { display: grid; gap: var(--space-1); }
+.satisfaction-comment-box { display: grid; justify-items: start; gap: var(--space-1); margin: 0 var(--space-2) 0 calc(var(--space-2) + 13px + var(--space-2)); }
+.satisfaction-comment { margin: 0; border-left: 2px solid var(--line-strong); padding: 0 0 0 var(--space-3); color: var(--text-1);
+  font-size: var(--fs-ui); line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.satisfaction-comment[data-clamped] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; }
+.satisfaction-comment-box .link-button { font-size: var(--fs-small); }
+
+/* Under the rating request: how long its links work. */
+.message-survey-after { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); margin: var(--space-2) 0 0; color: var(--text-3); font-size: var(--fs-small); }
+.message-survey-after > span:not(.help-tip) { min-width: 0; overflow-wrap: anywhere; }
+
+@media (max-width: 44rem) { .satisfaction-comment-box { margin-left: var(--space-2); } }
+@media (max-width: 44rem), (pointer: coarse) { .satisfaction-comment-box .link-button { display: inline-flex; align-items: center; min-height: var(--touch); } }

@@ -65,6 +65,13 @@ func withoutShadow(windows map[string]*Numbers) map[string]*Numbers {
 			copied.AI = &ai
 			numbers = &copied
 		}
+		// Nor the names of the team behind the ratings (#120 Q6): only the totals.
+		if numbers != nil && numbers.Satisfaction != nil {
+			copied, ratings := *numbers, *numbers.Satisfaction
+			ratings.ByAgent = []SatisfactionAgent{}
+			copied.Satisfaction = &ratings
+			numbers = &copied
+		}
 		out[key] = numbers
 	}
 	return out

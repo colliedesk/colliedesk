@@ -10,7 +10,7 @@ import { CheckIcon, ChevronDownIcon, ChevronRightIcon, UserIcon } from '../../ui
 import { ActionMenu } from './action-menu';
 import { AITriageSlot } from './ai-triage-slot';
 import { StatusLabel } from './conversation-labels';
-import { mayTell, noticesOf } from './status-tell';
+import { chatNoticesOf, mayTell, noticesOf, ratingOf } from './status-tell';
 import { AutofixDetails } from '../autofix/autofix-slot';
 import { useHolds } from '../../lib/permissions-context';
 
@@ -106,7 +106,10 @@ function StatusPick({ conversation, status = conversation?.status ?? 'open', onU
   const channel = conversation?.channel_ref?.name ?? messages.theChannel;
   const others = statusOrder.filter((value) => value !== status);
   const notices = conversation ? noticesOf(conversation) : [];
-  const told = others.filter((value) => notices?.includes(value));
+  // Resolved and Closed may ask for a rating by email besides what the chat tells.
+  const chatNotices = conversation ? chatNoticesOf(conversation) : [];
+  const rates = conversation ? ratingOf(conversation).length > 0 : false;
+  const told = others.filter((value) => chatNotices?.includes(value));
   const quiet = others.filter((value) => !told.includes(value));
   return <div className="property-row status-pick-row"><span id={`${id}-label`}>{messages.status}</span>
     {/* A conversation in Spam keeps its status until Not spam (the header) takes it out. */}
@@ -118,7 +121,8 @@ function StatusPick({ conversation, status = conversation?.status ?? 'open', onU
         {asks && <>
           <label className="field-inline status-pick-tell"><input type="checkbox" checked={tell} onChange={(event) => setTell(event.target.checked)} /><span>{messages.tellCustomer}</span></label>
           <small className="status-pick-which">{!tell ? messages.tellUnticked : notices === undefined ? messages.tellUnknown(channel)
-            : told.length === 0 ? messages.tellNone(channel) : messages.tellWhich(channel, told.map((value) => messages.statusChange[value]), quiet.map((value) => messages.statusChange[value]))}</small>
+            : rates && told.length === 0 ? messages.ratingsAsked(false)
+            : told.length === 0 ? messages.tellNone(channel) : `${messages.tellWhich(channel, told.map((value) => messages.statusChange[value]), quiet.map((value) => messages.statusChange[value]))}${rates ? ` ${messages.ratingsAsked(true)}` : ''}`}</small>
         </>}
         {(['open', 'pending', 'resolved', 'closed'] as const).filter((value) => value !== status)
           .map((value) => <button type="button" key={value} onClick={() => apply(value)}><StatusLabel status={value} /></button>)}

@@ -88,6 +88,8 @@ type Input struct {
 	// creation (StartedFrom import or workspace), for the first 7 days of auto-answer.
 	StartedAt   time.Time
 	StartedFrom string
+	// Surveys (live) are the rating requests sent in the last 30 days (#120).
+	Surveys []Survey
 }
 
 // Draft is an AI draft a person decided on: its outcome and conversation.
@@ -116,7 +118,9 @@ type Numbers struct {
 	Volume          Volume        `json:"volume"`
 	Handle          *Handle       `json:"handle"`
 	AI              *AIDrafts     `json:"ai"`
-	members         map[string][]string
+	// Satisfaction is the customers' ratings (live only; a share link leaves out its by_agent).
+	Satisfaction *Satisfaction `json:"satisfaction"`
+	members      map[string][]string
 }
 
 type FirstResponse struct {
@@ -184,7 +188,7 @@ var Metrics = []string{MetricFirstResponse, MetricFirstResponseWaiting, MetricRe
 	MetricReopened, MetricVolume, MetricHandle, MetricAISentUnchanged, MetricAISentEdited, MetricAIDiscarded,
 	MetricAIShadowEligible, MetricAIShadowWouldSend, MetricAIShadowPrecision, MetricAIShadowRight, MetricAIShadowWrong,
 	MetricAIShadowUnlabelled, MetricAIAutoSent, MetricAIAutoToCheck, MetricAIAutoCheckedRight, MetricAIAutoCheckedWrong,
-	MetricAIAutoConfirmed, MetricAIAutoDidnt}
+	MetricAIAutoConfirmed, MetricAIAutoDidnt, MetricSatisfactionAsked, MetricSatisfactionRated, MetricSatisfactionGood, MetricSatisfactionBad}
 
 // Compute applies the counting rules of docs/user/results.md to one side, for every window.
 func Compute(in Input) map[string]*Numbers {
@@ -249,6 +253,7 @@ func computeWindow(in Input, window Window) *Numbers {
 		n.AI = drafts(in, n, length)
 		n.AI.Shadow = shadow(in, n, window.Days)
 		n.AI.AutoAnswer = autoAnswer(in, n, window.Days)
+		n.Satisfaction = satisfactionWindow(in, n, length)
 	}
 	if n.AvailableOn != nil {
 		return n

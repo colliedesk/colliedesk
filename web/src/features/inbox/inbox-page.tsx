@@ -62,6 +62,8 @@ interface InboxPageProps {
   onMessage?: (kind: 'outgoing' | 'note', body: string, files?: File[], cc?: string[], seen?: number, aiDraft?: string, key?: string, mentions?: string[]) => void | Promise<unknown>;
   // Another list in the list column instead of the conversations (Mentions), with its name.
   otherList?: { label: string; content: ReactNode };
+  // The workspace asks customers for a rating after a resolve (Settings → General).
+  ratings?: boolean;
   // onFindSent says whether the send under key stored its message in the conversation.
   onFindSent?: (conversationId: string, key: string) => Promise<boolean>;
   // Reply drafts are on in the workspace; undefined until that is known (nothing is shown then).
@@ -177,13 +179,13 @@ function ShownCount({ count, page, pageSize, more }: { count: number; page: numb
 
 // What a bulk change says once done: a status that may have told customers in a chat says so, with the
 // server's count when it gives one.
-function bulkSaid(count: number, changes: BulkConversationChanges, rows: Conversation[], result: unknown) {
+function bulkSaid(count: number, changes: BulkConversationChanges, rows: Conversation[], result: unknown, ratings: boolean) {
   if (!changes.status || changes.notify === false || !mayTellCustomers(rows)) return messages.bulkUpdated(count);
   const told = result && typeof result === 'object' && 'told' in result && typeof result.told === 'number' ? result.told : undefined;
-  return told === undefined ? `${messages.bulkUpdated(count)}.${messages.bulkMayHaveTold}` : messages.customersTold(count, changes.status, told);
+  return told === undefined ? `${messages.bulkUpdated(count)}.${messages.bulkMayHaveTold}` : messages.customersTold(count, changes.status, told, ratings);
 }
 
-export function InboxPage({ hosted = false, workspaceId, conversations = [], selected, threadOpen = false, onBack, timeline = [], timeEntries = [], agents = [], tags = [], timezone = 'UTC', attachmentLimits, savedReplies, customerName, agentName, onManageSavedReplies, savedRepliesState, onSelect, query = {}, onQuery, viewsMenu, channels, savedViews, onMessage, onUpdate, onSetStatus, onSpam, noticesFailed = false, onAddTag, onRemoveTag, onCreateTag, statusCounts, dueSort, page = 1, hasNextPage = false, pageSize = 50, onPage, onRetryDelivery, outboundNotice, sendsFrom, channelLabel, rowChannelLabel = channelLabel, helpCenterLabel, outboundLink = '/settings/channels/type/email?tab=replies', noReplies, deliveryNotice, filtered, nothingOpen, loading, refreshing, timelineLoading, conversationFailed, onRetryConversation, onRetryTimeline, failed, onRetry, canManage, canManageChannels = false, currentAgentId, onBulkUpdate, replyDrafts = [], earlierDrafts = [], shadowDrafts, earlierDraftsNext, onLoadOlderDrafts, draftConversationIds, viewers, openViewers, onReplyDraft, onReplyEdited, onSendDraft, onDiscardDraft, onRestoreDraft, contactMatches, searchSignal = 0, onTestMessage, start, defaultMailbox, replyMailbox, aiDrafts, aiTriage = false, onTriageApplied, onFindSent, autofix = false, otherList }: InboxPageProps) {
+export function InboxPage({ hosted = false, workspaceId, conversations = [], selected, threadOpen = false, onBack, timeline = [], timeEntries = [], agents = [], tags = [], timezone = 'UTC', attachmentLimits, savedReplies, customerName, agentName, onManageSavedReplies, savedRepliesState, onSelect, query = {}, onQuery, viewsMenu, channels, savedViews, onMessage, onUpdate, onSetStatus, onSpam, noticesFailed = false, onAddTag, onRemoveTag, onCreateTag, statusCounts, dueSort, page = 1, hasNextPage = false, pageSize = 50, onPage, onRetryDelivery, outboundNotice, sendsFrom, channelLabel, rowChannelLabel = channelLabel, helpCenterLabel, outboundLink = '/settings/channels/type/email?tab=replies', noReplies, deliveryNotice, filtered, nothingOpen, loading, refreshing, timelineLoading, conversationFailed, onRetryConversation, onRetryTimeline, failed, onRetry, canManage, canManageChannels = false, currentAgentId, onBulkUpdate, replyDrafts = [], earlierDrafts = [], shadowDrafts, earlierDraftsNext, onLoadOlderDrafts, draftConversationIds, viewers, openViewers, onReplyDraft, onReplyEdited, onSendDraft, onDiscardDraft, onRestoreDraft, contactMatches, searchSignal = 0, onTestMessage, start, defaultMailbox, replyMailbox, aiDrafts, aiTriage = false, onTriageApplied, onFindSent, autofix = false, otherList, ratings = false }: InboxPageProps) {
   // Below the three-pane width the details panel opens as a drawer instead of a column.
   // Where this browser keeps the unsent text: known once the workspace and agent load, which may be after
   // the conversation on a reload. The composer is remounted when it arrives, so it reads the kept draft.
@@ -240,7 +242,7 @@ export function InboxPage({ hosted = false, workspaceId, conversations = [], sel
   const selection = checkedIds.length > 0 && <div className="select-all" data-active>
     <label><input type="checkbox" ref={selectAll} checked={allChecked} onChange={(event) => toggleAll(event.target.checked)} />
       <span className="sr-only">{messages.selectAllOnPage}</span></label>
-    <BulkActionBar selected={conversations.filter((item) => checked.has(item.id))} total={conversations.length} agents={agents} tags={tags} currentAgentId={currentAgentId}
+    <BulkActionBar ratings={ratings} selected={conversations.filter((item) => checked.has(item.id))} total={conversations.length} agents={agents} tags={tags} currentAgentId={currentAgentId}
       busy={bulkBusy} onApply={(changes) => void applyBulk(changes)} onSpam={onSpam && ((spam) => void applySpam(checkedIds, spam))} onClear={endSelection} />
   </div>;
   const applyBulk = async (changes: BulkConversationChanges) => {
@@ -252,7 +254,7 @@ export function InboxPage({ hosted = false, workspaceId, conversations = [], sel
     try {
       const result = await onBulkUpdate(ids, changes);
       setChecked(new Set());
-      setBulkNotice(bulkSaid(ids.length, changes, conversations.filter((item) => checked.has(item.id)), result));
+      setBulkNotice(bulkSaid(ids.length, changes, conversations.filter((item) => checked.has(item.id)), result, ratings));
       setRefocus((count) => count + 1);
     } catch {
       setBulkFailed(true);
@@ -279,7 +281,7 @@ export function InboxPage({ hosted = false, workspaceId, conversations = [], sel
       setBulkBusy(false);
     }
   };
-  const { setStatus, toast: resolveToast } = useResolveToast(selected, onSetStatus);
+  const { setStatus, toast: resolveToast } = useResolveToast(selected, onSetStatus, timezone);
   const copied = useMemo(() => suggestedCc(timeline, { hosted }), [timeline, hosted]);
   // A refusal under a long timeline (a phone) is brought on screen with the reply drafts below it, whose
   // buttons are the next step, not left below the screen.

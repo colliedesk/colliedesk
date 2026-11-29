@@ -312,3 +312,20 @@ test('a "not saved" message is the description of its control', async () => {
   await screen.findByText('Tags not saved. Try again.');
   expect(screen.getByText('None', { selector: '.tags-pick summary *' }).closest('summary')).toHaveAccessibleDescription('Tags not saved. Try again.');
 });
+
+test('on an email conversation that asks for a rating, Status says Resolved and Closed ask for one, and unticked asks nothing', () => {
+  const onUpdate = vi.fn();
+  const email = { ...conversation(null), status: 'open', may_tell_customer: true, status_notices: ['resolved', 'closed'], rating_on: ['resolved', 'closed'], chat_notices: [] } as Conversation;
+  render(<DetailsPanel conversation={email} agents={[]} tags={[]} onUpdate={onUpdate} />);
+  const menu = within(screen.getByRole('group', { name: 'Status' }));
+  expect(menu.getByText('Resolved and Closed ask for a rating by email.')).toBeInTheDocument();
+  fireEvent.click(menu.getByRole('checkbox', { name: 'Tell the customer' }));
+  fireEvent.click(menu.getByRole('button', { name: 'Resolved' }));
+  expect(onUpdate).toHaveBeenLastCalledWith(email.id, { status: 'resolved', notify: false });
+});
+
+test('a chat that tells and an email that asks say both', () => {
+  const both = { ...conversation(null), status: 'open', channel_ref: zaloRef, status_notices: ['resolved', 'closed'], rating_on: ['resolved', 'closed'], chat_notices: ['resolved'] } as Conversation;
+  render(<DetailsPanel conversation={both} agents={[]} tags={[]} onUpdate={vi.fn()} />);
+  expect(within(screen.getByRole('group', { name: 'Status' })).getByText('Hảo Đạt OA tells Resolved; Pending and Closed stay quiet. Resolved and Closed also ask for a rating by email.')).toBeInTheDocument();
+});

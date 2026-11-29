@@ -25,7 +25,8 @@ var (
 		`"updated_after":{"type":"string","format":"date-time"},"updated_before":{"type":"string","format":"date-time"},` +
 		`"sort":{"type":"string","enum":["updated_desc","updated_asc","created_desc","created_asc","priority","waiting_longest","due"]},` +
 		`"search":{"type":"string","minLength":1,"maxLength":200},` +
-		`"sla":{"type":"array","maxItems":2,"items":{"type":"string","enum":["overdue","due_soon"]},"description":"overdue: a running response target is past. due_soon: one is near."}}}`
+		`"sla":{"type":"array","maxItems":2,"items":{"type":"string","enum":["overdue","due_soon"]}},` +
+		`"satisfaction":{"type":"array"},"rated_after":{"type":"string"},"rated_before":{"type":"string"}}}`
 
 	// kbViewFiltersSchema is the KBArticleFilters object of the REST contract: the query of GET
 	// /api/v1/kb/articles with tag and author as lists.

@@ -47,6 +47,9 @@ type Delivery struct {
 	WorkspaceName    string
 	// FeedbackURL is the page the email's two feedback links open (set by the outbox, never stored).
 	FeedbackURL string
+	// SurveyID is the rating request the message is (#120), whose two links the email carries; SurveyURL
+	// is the page they open (set by the outbox, never stored).
+	SurveyID, SurveyURL string
 	// CC is the list stored with the reply; a retry sends to the same addresses.
 	CC    []string
 	Files []DeliveryFile
@@ -98,7 +101,8 @@ func loadDelivery(ctx context.Context, tx pgx.Tx, item *Delivery) error {
 	err := tx.QueryRow(ctx, `SELECT COALESCE(ch.sender_name,''),COALESCE(ch.support_address,''),COALESCE(ch.verified,false),w.email_paused_at IS NOT NULL,
 			ct.name,ct.email,c.subject,m.body,COALESCE(CASE WHEN starts_with(m.external_id,'email:') THEN substr(m.external_id,7) END,''),COALESCE(`+replyTokenOf+`,''),c.id::text,m.created_at,m.cc,
 			EXISTS(SELECT 1 FROM ai_drafts ad WHERE ad.workspace_id=m.workspace_id AND ad.id=m.ai_draft_id AND ad.outcome='auto_sent'),COALESCE(m.ai_draft_id::text,''),
-			COALESCE((SELECT h.locale FROM help_centers h WHERE h.workspace_id=m.workspace_id AND h.primary_help_center),'en'),w.name
+			COALESCE((SELECT h.locale FROM help_centers h WHERE h.workspace_id=m.workspace_id AND h.primary_help_center),'en'),w.name,
+			COALESCE((SELECT v.id::text FROM satisfaction_surveys v WHERE v.workspace_id=m.workspace_id AND v.message_id=m.id),'')
 		FROM messages m JOIN conversations c ON c.workspace_id=m.workspace_id AND c.id=m.conversation_id
 		JOIN contacts ct ON ct.workspace_id=c.workspace_id AND ct.id=c.contact_id
 		JOIN workspaces w ON w.id=m.workspace_id
@@ -106,7 +110,7 @@ func loadDelivery(ctx context.Context, tx pgx.Tx, item *Delivery) error {
 			FROM email_channels e`+emailDomainJoin+`) ch ON ch.workspace_id=m.workspace_id AND ch.channel_id::text=$3
 		WHERE m.workspace_id=$1 AND m.id=$2`, item.WorkspaceID, item.MessageID, item.ChannelID).
 		Scan(&item.SenderName, &item.SupportAddress, &item.DomainVerified, &item.EmailPaused, &item.ContactName, &item.ContactEmail, &item.Subject, &item.Body,
-			&item.EmailMessageID, &item.ReplyToken, &conversationID, &createdAt, &item.CC, &item.AutoReplied, &item.AutoDraftID, &item.AutoAnswerLocale, &item.WorkspaceName)
+			&item.EmailMessageID, &item.ReplyToken, &conversationID, &createdAt, &item.CC, &item.AutoReplied, &item.AutoDraftID, &item.AutoAnswerLocale, &item.WorkspaceName, &item.SurveyID)
 	if err != nil {
 		return fmt.Errorf("load delivery %s: %w", item.OutboxID, err)
 	}

@@ -340,3 +340,14 @@ test('the server’s word on each row decides Tell customers: an email row a cha
   pick(/alpha request/i);
   expect(within(bar()).getByRole('checkbox', { name: 'Tell customers' })).toBeChecked();
 });
+
+test('where the workspace asks for ratings, an email row offers Tell customers, its tip and its count name the rating request', async () => {
+  const asking = { ...alpha, may_tell_customer: true };
+  const onBulkUpdate = vi.fn().mockResolvedValue({ updated: 1, told: 1 });
+  render(<InboxPage conversations={[asking]} agents={[colleague]} tags={[billing]} currentAgentId={me} onBulkUpdate={onBulkUpdate} ratings />);
+  pick(/alpha request/i);
+  const tell = within(bar()).getByRole('checkbox', { name: 'Tell customers' });
+  expect(tell.closest('label')).toHaveAttribute('data-tip', 'Customers are told in their chat, or asked for a rating by email an hour later');
+  fireEvent.click(within(bar()).getByRole('button', { name: 'Resolve and tell customers' }));
+  expect(await screen.findByText('1 conversation resolved; 1 customer will be told or asked for a rating.')).toBeInTheDocument();
+});

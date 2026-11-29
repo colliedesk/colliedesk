@@ -56,13 +56,29 @@ var conversationStatuses = []string{"open", "pending", "resolved", "closed"}
 // its live chat channel has words for, other than its status (as StatusNoticeWouldSend says per status).
 func (s *Store) attachStatusNotices(ctx context.Context, tx pgx.Tx, workspaceID string, item *domain.Conversation) error {
 	channel, ok, err := s.chatChannel(ctx, tx, workspaceID, item.ID)
-	if err != nil || !ok {
+	if err != nil {
+		return err
+	}
+	// A resolve that would ask the customer for a rating by email tells them too (#120).
+	asked, err := s.surveysAsked(ctx, tx, workspaceID, []string{item.ID}, "resolved")
+	if err != nil {
 		return err
 	}
 	for _, status := range conversationStatuses {
-		if _, text := statusNotice(channel.Settings, status); text != "" && status != item.Status {
+		chat := ok && status != item.Status
+		if chat {
+			_, text := statusNotice(channel.Settings, status)
+			chat = text != ""
+		}
+		if chat {
+			item.ChatNotices = append(item.ChatNotices, status)
+		}
+		if chat || (len(asked) > 0 && (status == "resolved" || status == "closed")) {
 			item.StatusNotices = append(item.StatusNotices, status)
 		}
+	}
+	if len(asked) > 0 {
+		item.MayTellCustomer, item.RatingOn = true, []string{"resolved", "closed"}
 	}
 	return nil
 }

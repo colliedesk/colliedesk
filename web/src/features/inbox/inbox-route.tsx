@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
+import { articleRequestPart } from './article-request-part';
 import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { useCreateAction, useCreateMutation } from '../../api/use-create';
@@ -124,6 +125,9 @@ export function InboxRoute({ list }: { list?: 'mentions' } = {}) {
   // Opening a customer or a new conversation then waits for no download; a failure shows where it is used.
   // Once the inbox is idle, so opening a customer or a new conversation waits for no download.
   useEffect(() => { (window.requestIdleCallback ?? ((load: () => void) => setTimeout(load, 1000)))(contactPart.preload); }, []);
+  // The header's Request article comes from its own chunk: asked for with the inbox, it is there when a conversation
+  // opens, so the header's buttons do not move when it arrives.
+  useEffect(() => articleRequestPart.preload(), []);
   // Always refetch when the inbox opens: mail may have arrived while the agent was in Settings.
   const conversations = useQuery({ queryKey: ['conversations', query], queryFn: ({ signal }) => api.conversations(filters.search ? query : `${query}&counts=true`, signal), refetchOnMount: 'always',
     // A new search or filter keeps the old rows on screen until its response arrives.
@@ -190,7 +194,8 @@ export function InboxRoute({ list }: { list?: 'mentions' } = {}) {
   // row of the list, whose composer would send a reply to the wrong customer.
   const detail = opened.data?.id === shownID ? opened.data : undefined;
   // The row is the newer while a change refetches the list; it borrows the detail's notices while their status agrees.
-  const withNotices = listed && detail?.status_notices && detail.status === listed.status ? { ...listed, status_notices: detail.status_notices } : listed;
+  // Only the detail has them (status_notices, and rating_on and chat_notices that say which are a rating's or the chat's).
+  const withNotices = listed && detail?.status_notices && detail.status === listed.status ? { ...detail, ...listed } : listed;
   const fresh = withNotices ?? detail;
   // Whatever moves the conversation on screen out of the list (a reply puts it behind the waiting ones, off
   // the page; Resolve, an assignee or a tag takes it out of a filter; a teammate's change arrives), its row is
@@ -340,7 +345,7 @@ export function InboxRoute({ list }: { list?: 'mentions' } = {}) {
   // same; after a status change they wait for the refetch, since they depend on the status.
   const keepOpened = (changed: Conversation) => {
     client.setQueryData<Conversation>(['conversations', 'one', changed.id], (now) =>
-      changed.status_notices === undefined && now?.status === changed.status && now.status_notices ? { ...changed, status_notices: now.status_notices } : changed);
+      changed.status_notices === undefined && now?.status === changed.status && now.status_notices ? { ...now, ...changed } : changed);
     return refresh();
   };
   const agentId = me.data?.agent?.id;
@@ -423,7 +428,7 @@ export function InboxRoute({ list }: { list?: 'mentions' } = {}) {
     onMessage={(kind, body, files, cc, seen, aiDraft, key, mentions) => sent.mutateAsync({ conversationId: selected!.id, kind, body, files, cc, seen, aiDraft, key, mentions })}
     otherList={mentionsMode ? { label: mentionMessages.mentions, content: <MentionsPane timezone={me.data?.timezone ?? 'UTC'} selectedConversation={activeID} /> } : undefined}
     onFindSent={(conversationId, key) => api.sentUnderKey(conversationId, key)} aiDrafts={reads('ai_assist:read') ? me.data?.ai_features?.draft : undefined}
-    autofix={autofixPreviewOn() && config?.autofix?.available} aiTriage={me.data?.ai_features?.triage} onTriageApplied={() => void refresh()}
+    autofix={autofixPreviewOn() && config?.autofix?.available} aiTriage={me.data?.ai_features?.triage} ratings={me.data?.satisfaction?.enabled} onTriageApplied={() => void refresh()}
     savedReplies={savedReplies.data?.items} customerName={selected?.contact_name} agentName={agentSignatureName(me.data?.agent)}
     savedRepliesState={savedReplies.isPending ? 'loading' : savedReplies.isError ? 'failed' : 'ready'}
     // A new tab, so the draft and the files in this reply box stay where they are.

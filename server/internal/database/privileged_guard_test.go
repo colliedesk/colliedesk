@@ -80,6 +80,8 @@ var privilegedCallSites = []string{
 	"internal/store/mailbox-inbox.go: PrivilegeMailboxInboxRead",
 	"internal/store/mentions.go: PrivilegeMentionEmailClaim",
 	"internal/store/results-sharing.go: PrivilegeResultsShareToken",
+	"internal/store/satisfaction.go: PrivilegeSatisfactionClaim",
+	"internal/store/satisfaction.go: PrivilegeSatisfactionLink",
 	"internal/store/saved-reply-history.go: PrivilegeSavedReplyPurge",
 	"internal/store/server-secrets.go: PrivilegeServerSecret",
 	"internal/store/sla-alerts.go: PrivilegeSLAClaim",

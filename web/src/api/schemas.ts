@@ -146,6 +146,12 @@ export const slaSchema = z.object({
 }) satisfies z.ZodType<Generated<'ConversationSLA'>>;
 export type SLA = z.infer<typeof slaSchema>;
 export type SLAClock = z.infer<typeof slaClockSchema>;
+// A rating request (docs/user/satisfaction.md) and the customer's last answer, read as the contract types it: the
+// first bundle carries no schema of its fields (the lines that show it load on their own), and a state or reason a
+// newer server adds draws no line.
+export const satisfactionSchema = z.any() as z.ZodType<Generated<'Satisfaction'> | null | undefined>;
+const settableList = z.array(statusSchema.exclude(['spam'])).optional();
+export type Satisfaction = Generated<'Satisfaction'>;
 export const conversationSchema = z.object({
   id: z.string().uuid(), contact_id: z.string().uuid(), contact_name: z.string(),
   // An older server sends none.
@@ -161,9 +167,15 @@ export const conversationSchema = z.object({
     // One a newer server tells of in a way this app does not know is left out, not a failed conversation.
     .catch(null),
   // The statuses that, set now, would tell the customer in its chat (only on the conversation itself).
-  status_notices: z.array(statusSchema.exclude(['spam'])).optional(),
+  status_notices: settableList,
   // Whether a status the team sets now may tell its customer (any status); on every conversation, lists too.
   may_tell_customer: z.boolean().optional(),
+  // The statuses that, set now, would ask the customer for a rating by email (only on the conversation itself), and
+  // of status_notices the ones its chat would tell.
+  rating_on: settableList,
+  chat_notices: settableList,
+  // The newest rating request and its answer; null when none was asked. An older server sends none.
+  satisfaction: satisfactionSchema,
   channel_ref: z.object({ id: z.string(), type: z.string(), name: z.string(), enabled: z.boolean(), deleted: z.boolean(),
     // A server from before chat channels sends no type: its replies always left by email.
     replies_via: z.object({ id: z.string(), type: z.string().catch('email'), name: z.string(), enabled: z.boolean(),
@@ -225,6 +237,8 @@ export const messageSchema = z.object({
   notice_kind: z.string().nullable().optional(),
   // What the channel knows beyond the envelope (a help chat hand-off's AI chat, a live chat line); read where it is shown.
   channel_meta: z.custom<Generated<'Message'>['channel_meta']>().optional(),
+  // On a rating request (notice_kind satisfaction_survey): the request and the customer's answer.
+  satisfaction: satisfactionSchema,
   // The teammates a note asks; an older server sends none.
   mentions: z.array(noteMentionSchema).optional(),
   // A reply AI sent by itself: the articles it cited and its check. An older server sends nothing.
@@ -401,6 +415,8 @@ export const meSchema = z.object({
   ai_features: z.object({ triage: z.boolean(), draft: z.boolean() }).catch({ triage: false, draft: false }),
   // An older server stores no columns: the list shows the default ones.
   kb_list_columns: z.object({ columns: z.array(kbListColumnSchema), default: z.boolean() }).catch({ columns: ['status', 'author', 'updated'], default: true }),
+  // Whether the workspace asks customers for a rating after a resolve; an older server asks none.
+  satisfaction: z.any() as z.ZodType<Generated<'SatisfactionSettings'> | undefined>,
   plan: z.object({ plan: planSchema, trial_ends_at: z.string().datetime(), locked: z.boolean(), trial_extended: z.boolean(), agents_over: z.number().int(), seat_paused: z.boolean(), internal: z.boolean(), admins: z.array(z.string()).optional() }).nullable(),
 }) satisfies z.ZodType<Generated<'Me'>>;
 export const sessionListSchema = z.object({ items: z.array(sessionSchema) }) satisfies z.ZodType<JsonResponse<'listSessions', 200>>;

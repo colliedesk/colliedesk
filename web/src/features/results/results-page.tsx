@@ -8,6 +8,8 @@ import type { Change } from './results-format';
 import { resultsRows } from './results-rows';
 import { ResultsShadow } from './results-shadow';
 import { autoAnswerOf, ResultsAuto } from './results-auto';
+import { ResultsSatisfaction } from './results-satisfaction';
+import type { ResultsSatisfactionProps } from './results-satisfaction';
 import type { NumberLink, Side } from './results-rows';
 
 export type { NumberLink };
@@ -37,6 +39,9 @@ export interface ResultsPageProps {
   backtest?: ReactNode;
   // turnOnDrafts opens Settings → AI & agents, for an admin with no automatic drafts yet.
   turnOnDrafts?: ReactNode;
+  // The workspace's rating settings and the way to them (the team's page only).
+  ratings?: ResultsSatisfactionProps['settings'];
+  ratingsLink?: ResultsSatisfactionProps['settingsLink'];
 }
 
 function ChangeCell({ change }: { change?: Change }) {
@@ -49,7 +54,7 @@ function ChangeCell({ change }: { change?: Change }) {
 }
 
 export function ResultsPage(props: ResultsPageProps) {
-  const { results, loading, failed, onRetry, window: key, onWindow, timezone, isAdmin, now, link, importLink, admin, shared, helpCenter, backtest, turnOnDrafts } = props;
+  const { results, loading, failed, onRetry, window: key, onWindow, timezone, isAdmin, now, link, importLink, admin, shared, helpCenter, backtest, turnOnDrafts, ratings, ratingsLink } = props;
   const header = <header className="results-header">
     <div className="results-title">
       <h1>{shared ? m.share.title(shared.workspace) : m.heading}</h1>
@@ -154,6 +159,7 @@ export function ResultsPage(props: ResultsPageProps) {
           {current ? <ChangeCell change={row.change} /> : <p className="results-change-none">{m.waitingForNumbers}</p>}</div>}
       </section>)}
     </section>
+    <ResultsSatisfaction snapshot={current} window={key} timezone={timezone} link={link} settings={ratings} settingsLink={ratingsLink} shared={Boolean(shared)} />
     <section className="results-card results-ai" aria-labelledby="results-ai">
       <header><div className="heading-with-tip"><h2 id="results-ai">{m.ai.heading}</h2><HelpTip label={m.ai.heading} text={m.ai.how} /></div>{a && <p className="results-muted">{m.decided(range(a.created.from, a.created.to, timezone, true))}</p>}</header>
       <div className="results-ai-grid">

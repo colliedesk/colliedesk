@@ -33,6 +33,9 @@ type Store struct {
 	// appHost and helpCenterDomain name the help center hosts a reply's links are read on; see
 	// WithHelpCenterHosts.
 	appHost, helpCenterDomain string
+	// surveyLinks says this server has an address a customer can open, so it asks for ratings; see
+	// WithSurveyLinks.
+	surveyLinks bool
 }
 
 func New(pool *pgxpool.Pool) *Store {

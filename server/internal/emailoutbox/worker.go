@@ -187,8 +187,32 @@ func autoAnswerFooter(item store.Delivery) string {
 		words.DidntLink + "\n" + item.FeedbackURL + "?v=didnt\n" + words.ReplyAnyway
 }
 
+// withSurvey writes the page of a rating request into the delivery (#120): the email carries its two links,
+// never the database. A server whose address a customer cannot open no longer sends one.
+func (w *Worker) withSurvey(ctx context.Context, item *store.Delivery) error {
+	if item.SurveyID == "" {
+		return nil
+	}
+	if !netguard.LinkableOrigin(w.options.AppOrigin, w.options.PrivateNetwork) {
+		return errNoSurveyLinks
+	}
+	token, err := w.store.SatisfactionToken(ctx, item.WorkspaceID, item.SurveyID)
+	if err != nil {
+		return err
+	}
+	item.SurveyURL = strings.TrimRight(w.options.AppOrigin, "/") + "/r/" + token
+	return nil
+}
+
+var errNoSurveyLinks = errors.New("This server has no public address, so the rating request cannot carry its links: whoever runs it sets APP_ORIGIN.")
+
 func (w *Worker) deliver(ctx context.Context, item store.Delivery) channels.SendResult {
 	w.withFeedback(ctx, &item)
+	if err := w.withSurvey(ctx, &item); errors.Is(err, errNoSurveyLinks) {
+		return channels.Failed(err.Error())
+	} else if err != nil {
+		return channels.Retry(truncate(err.Error()))
+	}
 	if item.SupportAddress == "" {
 		return channels.Failed("The email channel is not connected.")
 	}
@@ -244,6 +268,9 @@ func (w *Worker) compose(item store.Delivery, from mail.Address, copies []string
 	body := item.Body
 	if item.AutoReplied {
 		body += autoAnswerFooter(item)
+	}
+	if item.SurveyURL != "" {
+		body = store.SatisfactionEmailText(item.AutoAnswerLocale, item.Subject, item.SurveyURL)
 	}
 	return email.Compose(email.Outgoing{Files: files, AutoReplied: item.AutoReplied,
 		FromName: from.Name, FromAddress: from.Address, ReplyTo: w.replyTo(item),

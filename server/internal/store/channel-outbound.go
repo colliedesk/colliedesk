@@ -201,6 +201,18 @@ func (s *Store) attachChannelRefs(ctx context.Context, tx pgx.Tx, workspaceID st
 	// The mailbox of an import is read only for an unpinned import: the workspace's mailboxes are read
 	// once, at the first one, and every address is looked up in them.
 	var mailboxes map[string]*channels.Channel
+	// Resolving a conversation may also ask its customer for a rating by email (#120): the same rule as
+	// surveysAsked, with the reply route read here.
+	open := make([]string, 0, len(items))
+	for _, item := range items {
+		if item.Status == "open" || item.Status == "pending" {
+			open = append(open, item.ID)
+		}
+	}
+	candidates, err := s.surveyCandidates(ctx, tx, workspaceID, open)
+	if err != nil {
+		return err
+	}
 	for i := range items {
 		if items[i].ChatChannelID != nil {
 			items[i].MayTellCustomer = mayTell(byID[*items[i].ChatChannelID], items[i].Status)
@@ -240,6 +252,9 @@ func (s *Store) attachChannelRefs(ctx context.Context, tx pgx.Tx, workspaceID st
 		})
 		if err != nil {
 			return err
+		}
+		if candidates[items[i].ID] && emailRoute(route.Channel) != nil {
+			items[i].MayTellCustomer = true
 		}
 		switch {
 		case choice.own != nil:

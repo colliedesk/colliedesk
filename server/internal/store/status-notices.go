@@ -129,8 +129,34 @@ func (s *Store) StatusNoticePreview(ctx context.Context, workspaceID string, ids
 }
 
 // statusNoticePreview finds the chats of the conversations whose status would change in one query,
-// whatever the number of ids, and reads each channel once.
+// whatever the number of ids, and reads each channel once. A resolve that would ask customers for a
+// rating by email (#120) adds one preview for it.
 func (s *Store) statusNoticePreview(ctx context.Context, tx pgx.Tx, workspaceID string, ids []string, status string) ([]domain.StatusNoticePreview, error) {
+	previews, _, err := s.statusNoticePreviewAsking(ctx, tx, workspaceID, ids, status)
+	return previews, err
+}
+
+// statusNoticePreviewAsking is statusNoticePreview with the customers the change would ask for a rating.
+func (s *Store) statusNoticePreviewAsking(ctx context.Context, tx pgx.Tx, workspaceID string, ids []string, status string) ([]domain.StatusNoticePreview, []surveyAsked, error) {
+	previews, err := s.chatNoticePreview(ctx, tx, workspaceID, ids, status)
+	if err != nil {
+		return nil, nil, err
+	}
+	asked, err := s.surveysAsked(ctx, tx, workspaceID, ids, status)
+	if err != nil {
+		return nil, nil, err
+	}
+	preview, err := s.surveyPreview(ctx, tx, workspaceID, asked)
+	if err != nil {
+		return nil, nil, err
+	}
+	if preview != nil {
+		previews = append(previews, *preview)
+	}
+	return previews, asked, nil
+}
+
+func (s *Store) chatNoticePreview(ctx context.Context, tx pgx.Tx, workspaceID string, ids []string, status string) ([]domain.StatusNoticePreview, error) {
 	rows, err := tx.Query(ctx, `SELECT DISTINCT ON (l.conversation_id) i.channel_id::text,c.display_ref,c.subject
 		FROM conversation_thread_items l JOIN channel_thread_items i ON i.workspace_id=l.workspace_id AND i.id=l.item_id
 		JOIN conversations c ON c.workspace_id=l.workspace_id AND c.id=l.conversation_id

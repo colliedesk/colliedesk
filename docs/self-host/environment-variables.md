@@ -11,7 +11,7 @@ console. With the installer, add a variable to `.env` next to `compose.yaml`, th
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `APP_ORIGIN` | `http://localhost:8080` | Public address of the server, with scheme. Sign-in links and email use it. |
+| `APP_ORIGIN` | `http://localhost:8080` | Public address of the server, with scheme. Sign-in links and email use it, and so do the links of [customer ratings](../user/satisfaction.md): with an address customers cannot open (`localhost`, a private one without `ai.allow_private_base_urls`) no rating request is sent, and Settings says why. |
 | `DATABASE_URL` | set by the installer | PostgreSQL connection that owns the data and runs migrations. See [backups and database](database.md). |
 | `DATABASE_REQUEST_URL` | set by the installer | PostgreSQL connection that serves requests. See [backups and database](database.md#database-requirements-and-hardening). |
 | `OPERATOR_ORIGIN` | empty | The operator console's own address, such as `https://ops.example.com` (https; http only for localhost). Empty serves the console at `APP_ORIGIN/operator/`. See [operator console](operator-console.md#its-own-address). |
@@ -188,7 +188,7 @@ A provider a workspace adds can only reach public `https` addresses, so a worksp
 server call into your network. To let workspaces use a model server on your network (an Ollama next to
 Colliedesk), set `ai.allow_private_base_urls=true`; a provider without a key is then accepted too. It also lets AI send
 replies by itself when `APP_ORIGIN` is a private address on that network (the customers' "It didn't" link
-leads there), never `localhost` or `127.0.0.1`; otherwise that needs an `APP_ORIGIN` customers can open. Never set it on a server whose workspaces you do
+leads there) and send rating requests whose links lead there, never `localhost` or `127.0.0.1`; otherwise that needs an `APP_ORIGIN` customers can open. Never set it on a server whose workspaces you do
 not trust.
 
 ## Problem reports

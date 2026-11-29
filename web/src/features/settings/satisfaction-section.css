@@ -1,0 +1,5 @@
+/* Settings → General · Customer satisfaction (satisfaction-section.tsx), in the Settings chunk. */
+.satisfaction-state { margin: var(--space-2) 0 0; color: var(--text-3); font-size: var(--fs-small); }
+.satisfaction-section .warning-note { margin-top: var(--space-2); display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); align-items: baseline; }
+.satisfaction-section .warning-note a { color: var(--text-1); }
+@media (max-width: 44rem), (pointer: coarse) { .satisfaction-section .warning-note a { display: inline-flex; align-items: center; min-height: var(--touch); } }

@@ -22,19 +22,28 @@ type ConversationUpdate struct {
 }
 
 // UpdateConversation changes a conversation; a status the team sets is told to its customer in its chat
-// when the channel has words for it, unless the change is quiet.
+// when the channel has words for it, unless the change is quiet. A resolve may also ask the customer for a
+// rating by email an hour later (scheduleSurveys).
 func (s *Store) UpdateConversation(ctx context.Context, workspaceID, id string, update ConversationUpdate) (domain.Conversation, error) {
 	return scoped(ctx, s, workspaceID, func(tx pgx.Tx) (domain.Conversation, error) {
 		var before map[string]string
+		var asked []surveyAsked
 		if update.Status != nil && !update.Quiet {
 			var err error
 			if before, err = statusesBefore(ctx, tx, workspaceID, []string{id}); err != nil {
+				return domain.Conversation{}, err
+			}
+			// Who the resolve asks for a rating is read before it, while the conversation is still open or pending.
+			if asked, err = s.surveysAsked(ctx, tx, workspaceID, []string{id}, *update.Status); err != nil {
 				return domain.Conversation{}, err
 			}
 		}
 		item, err := updateConversation(ctx, tx, workspaceID, id, update)
 		if err == nil && before != nil {
 			if err := s.sendStatusNotices(ctx, tx, workspaceID, before, *update.Status); err != nil {
+				return domain.Conversation{}, err
+			}
+			if err := s.scheduleSurveys(ctx, tx, workspaceID, asked); err != nil {
 				return domain.Conversation{}, err
 			}
 			item, err = getConversation(ctx, tx, workspaceID, id)

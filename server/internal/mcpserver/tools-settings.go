@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/colliedesk/colliedesk/server/internal/domain"
 )
 
 type restMember struct {
@@ -110,7 +112,8 @@ func workspaceSettingsGet(c *call, _ map[string]any) (any, error) {
 		yours, isDefault = *me.Agent.TimezoneOverride, false
 	}
 	return map[string]any{"workspace": map[string]any{"name": me.Workspace.Name, "slug": me.Workspace.Slug, "timezone": me.Workspace.Timezone},
-		"your_timezone": yours, "your_timezone_is_the_workspace_default": isDefault, "your_kb_list_columns": me.KBListColumns}, nil
+		"your_timezone": yours, "your_timezone_is_the_workspace_default": isDefault, "your_kb_list_columns": me.KBListColumns,
+		"ratings": me.Satisfaction}, nil
 }
 
 func workspaceSettingsUpdate(c *call, arguments map[string]any) (any, error) {
@@ -119,10 +122,26 @@ func workspaceSettingsUpdate(c *call, arguments map[string]any) (any, error) {
 		Slug     string `json:"slug"`
 		Timezone string `json:"timezone"`
 	}
-	if err := c.send(http.MethodPatch, "/api/v1/workspace/timezone", map[string]any{"timezone": arguments["timezone"]}, &workspace); err != nil {
-		return nil, err
+	_, timezone := arguments["timezone"]
+	ratings, rated := arguments["ratings"]
+	if !timezone && !rated {
+		return nil, &toolError{"Nothing to change. Give timezone (an IANA name such as Europe/Berlin), ratings (true or false), or both."}
 	}
-	return map[string]any{"workspace": workspace}, nil
+	out := map[string]any{}
+	if timezone {
+		if err := c.send(http.MethodPatch, "/api/v1/workspace/timezone", map[string]any{"timezone": arguments["timezone"]}, &workspace); err != nil {
+			return nil, err
+		}
+		out["workspace"] = workspace
+	}
+	if rated {
+		var settings domain.SatisfactionSettings
+		if err := c.send(http.MethodPatch, "/api/v1/workspace/satisfaction", map[string]any{"enabled": ratings}, &settings); err != nil {
+			return nil, err
+		}
+		out["ratings"] = settings
+	}
+	return out, nil
 }
 
 func workspaceRename(c *call, arguments map[string]any) (any, error) {

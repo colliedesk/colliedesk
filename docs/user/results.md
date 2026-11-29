@@ -154,6 +154,18 @@ language and day: never the reader's address, browser or the page they came from
 count when they point to your help center at its Colliedesk address, its custom domain, or an old
 Freshdesk article address of an imported article.
 
+## Customer satisfaction
+
+The [ratings](satisfaction.md) your customers gave, for the requests **sent** in the window: how many
+were sent (**asked**), how many the customer answered, and the last answer to each (a customer who
+changed their mind counts once, with their last rating). **Rated good** is good of the answered ones
+and needs 5 answers; **Answered** is the answered share of the requests sent. Requests still waiting
+for their hour, cancelled ones and ones whose email failed are not counted. Colliedesk's numbers only: there is no "before".
+
+The table below has the same numbers per team member, the one assigned when the conversation was
+resolved, most requests first and **Unassigned** last; a member deactivated since keeps their name.
+Every number opens its conversations. Every role sees this block; a share link shows the totals only.
+
 ## Open the conversations behind a number
 
 Click a number (or a count under it, such as "8 waiting for a first reply"). The inbox opens with

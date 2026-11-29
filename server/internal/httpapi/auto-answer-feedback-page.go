@@ -21,11 +21,9 @@ import (
 
 const feedbackPagePath = "/f/{token}"
 
-var feedbackPage = template.Must(template.New("feedback").Parse(`<!doctype html>
-<html lang="{{.Lang}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex"><title>{{.Title}}{{if .Team}} · {{.Team}}{{end}}</title>
-<style>
-:root { color-scheme: light dark; --bg: #f7f7f5; --card: #ffffff; --text: #1d1d1b; --muted: #5d5d58; --line: #d9d9d4;
+// customerPageStyle is the look of the customer's pages the server renders (/f/ and /r/): the system font, light
+// and dark, no brand, the scrollbars styled.
+const customerPageStyle = `:root { color-scheme: light dark; --bg: #f7f7f5; --card: #ffffff; --text: #1d1d1b; --muted: #5d5d58; --line: #d9d9d4;
   --thumb: rgba(29,29,27,.22); --thumb-hover: rgba(29,29,27,.4); }
 @media (prefers-color-scheme: dark) { :root { --bg: #161615; --card: #1f1f1d; --text: #f1f1ee; --muted: #b0b0aa; --line: #3a3a37;
   --thumb: rgba(241,241,238,.2); --thumb-hover: rgba(241,241,238,.38); } }
@@ -46,7 +44,13 @@ p { margin: 0; }
 .helpful-form button:hover { border-color: var(--muted); }
 .helpful-form button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 @media (max-width: 30rem) { .helpful-form button { flex: 1 1 100%; } }
-</style></head>
+`
+
+var feedbackPage = template.Must(template.New("feedback").Parse(`<!doctype html>
+<html lang="{{.Lang}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex"><title>{{.Title}}{{if .Team}} · {{.Team}}{{end}}</title>
+<style>
+{{.Style}}</style></head>
 <body><main class="wrap">{{if .Team}}<p class="team">{{.Team}}</p>{{end}}<section class="notice">
 <h1 id="feedback-title">{{.Title}}</h1><p{{if .Status}} role="status"{{end}}>{{.Body}}</p>
 {{if .Buttons}}<form class="helpful-form" method="post" aria-labelledby="feedback-title">{{range .Buttons}}<button type="submit" name="v" value="{{.Value}}"{{if .First}} autofocus{{end}}>{{.Label}}</button>{{end}}</form>{{end}}
@@ -58,6 +62,7 @@ type feedbackButton struct {
 }
 
 type feedbackView struct {
+	Style                   template.CSS
 	Lang, Team, Title, Body string
 	Status                  bool
 	Buttons                 []feedbackButton
@@ -91,22 +96,17 @@ func (a *API) postAutoAnswerFeedback(response http.ResponseWriter, request *http
 }
 
 func (a *API) writeFeedbackPage(response http.ResponseWriter, request *http.Request, f store.AutoAnswerFeedback, err error, asked string, done bool) {
-	header := response.Header()
-	header.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
-	header.Set("Referrer-Policy", "no-referrer")
-	header.Set("Cache-Control", "no-store")
-	header.Set("X-Robots-Tag", "noindex")
-	header.Set("Content-Type", "text/html; charset=utf-8")
+	setCustomerPageHeaders(response.Header())
 	status := http.StatusOK
 	lang := autoanswer.KeyFor(f.Locale)
 	words := autoanswer.TextFor(lang)
-	view := feedbackView{Lang: lang, Team: f.WorkspaceName}
+	view := feedbackView{Style: customerPageStyle, Lang: lang, Team: f.WorkspaceName}
 	switch {
 	case errors.Is(err, store.ErrFeedbackLinkGone):
 		// Unknown, expired or rotated: one page, in the reader's language, naming no workspace.
 		status, lang = http.StatusNotFound, autoanswer.FromAcceptLanguage(request.Header.Get("Accept-Language"))
 		words = autoanswer.TextFor(lang)
-		view = feedbackView{Lang: lang, Title: words.ExpiredTitle, Body: words.ExpiredBody}
+		view = feedbackView{Style: customerPageStyle, Lang: lang, Title: words.ExpiredTitle, Body: words.ExpiredBody}
 	case err != nil:
 		writeInternalError(response, err)
 		return
@@ -136,6 +136,16 @@ func (a *API) writeFeedbackPage(response http.ResponseWriter, request *http.Requ
 	}
 	response.WriteHeader(status)
 	_, _ = response.Write(page.Bytes())
+}
+
+// setCustomerPageHeaders keeps a customer's page (/f/, /r/) to itself: no script, no other origin, no
+// referrer, never cached or indexed.
+func setCustomerPageHeaders(header http.Header) {
+	header.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+	header.Set("Referrer-Policy", "no-referrer")
+	header.Set("Cache-Control", "no-store")
+	header.Set("X-Robots-Tag", "noindex")
+	header.Set("Content-Type", "text/html; charset=utf-8")
 }
 
 // listAutoAnswerFeedback answers GET /api/v1/ai/auto-answer/feedback: what customers answered under replies

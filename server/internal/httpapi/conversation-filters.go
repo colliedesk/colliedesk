@@ -17,7 +17,8 @@ import (
 // conversationFilterKeys are the query parameters of GET /conversations that narrow or order the list;
 // a saved view holds exactly these (ConversationFilters in the contract).
 var conversationFilterKeys = []string{"status", "priority", "assignee", "tag", "tag_match", "contact", "organization", "awaiting",
-	"has_pending_draft", "delivery_failed", "ai_to_check", "source", "channel", "created_after", "created_before", "updated_after", "updated_before", "sort", "search", "sla"}
+	"has_pending_draft", "delivery_failed", "ai_to_check", "source", "channel", "created_after", "created_before", "updated_after", "updated_before", "sort", "search", "sla",
+	"satisfaction", "rated_after", "rated_before"}
 
 var (
 	// The statuses a list filters by: spam is the Spam view. settableStatuses are the ones a status change sets.
@@ -70,6 +71,7 @@ func conversationFilterFromQuery(query url.Values, channels []string) (store.Con
 	filter.Priorities = list("priority", conversationPriorities)
 	filter.Channels = list("channel", channels)
 	filter.SLA = list("sla", []string{"overdue", "due_soon"})
+	filter.Satisfaction = list("satisfaction", []string{"good", "bad", "unrated", "asked", "none"})
 	if err == nil && query.Get("assignee") != "" {
 		filter.Assignees, err = commaList("assignee", strings.ToLower(query.Get("assignee")), func(value string) bool {
 			return value == "me" || value == "unassigned" || value == "anyone" || contactIDPattern.MatchString(value)
@@ -138,7 +140,8 @@ func conversationFilterFromQuery(query url.Values, channels []string) (store.Con
 		}
 	}
 	for key, target := range map[string]**time.Time{"created_after": &filter.CreatedAfter, "created_before": &filter.CreatedBefore,
-		"updated_after": &filter.UpdatedAfter, "updated_before": &filter.UpdatedBefore} {
+		"updated_after": &filter.UpdatedAfter, "updated_before": &filter.UpdatedBefore,
+		"rated_after": &filter.RatedAfter, "rated_before": &filter.RatedBefore} {
 		value := query.Get(key)
 		if value == "" {
 			continue
@@ -161,6 +164,11 @@ func resultFilterFromQuery(query url.Values, filter *store.ConversationFilter) e
 	}
 	snapshot, metric, ok := strings.Cut(value, ":")
 	window, name, named := strings.Cut(metric, ".")
+	// A number of one team member names them after the metric (satisfaction_bad.<agent id>, or .unassigned).
+	name, member, perMember := strings.Cut(name, ".")
+	if perMember && (!slices.Contains(results.MemberMetrics, name) || (member != results.Unassigned && !contactIDPattern.MatchString(member))) {
+		named = false
+	}
 	if !ok || !named || !contactIDPattern.MatchString(snapshot) || !slices.ContainsFunc(results.Windows, func(w results.Window) bool { return w.Key == window }) ||
 		!slices.Contains(results.Metrics, name) {
 		return filterError("result must name a number of the results page: <snapshot id>:<window>.<metric>, as GET /results gives them.")
