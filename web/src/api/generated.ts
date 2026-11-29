@@ -967,6 +967,117 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/operator/trials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The workspaces of cloud sign-ups whose trial runs or ended less than 8 days ago (the trial email sequence, docs/self-host/operator-console.md), newest sign-up first: the plan, when the trial ends, whether it was an internal sign-up, when it was activated (support address connected and a live customer conversation answered), until when its trial emails are paused, and each trial email with its key and status. `limit` is 1 to 200 (default 50). Names, never an address. */
+        get: operations["listOperatorTrials"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/trials/activation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Activation of cloud sign-ups by the week they signed up (weeks start on Monday, UTC): how many signed up, how many were activated within 7 days, that share, and the median hours from sign-up to activation of those activated at all. Activation is the first reply of the team that left Colliedesk on a conversation a customer started by writing in through a channel (the support address works and a real customer was answered); imported conversations and test messages do not count. Internal sign-ups (`internal_signup.emails` and `.networks`) are left out. `from` and `to` are dates (YYYY-MM-DD, UTC); the default is the last 12 weeks, at most 104 weeks. */
+        get: operations["getOperatorTrialActivation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/trials/{workspace_id}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Pauses the automatic trial emails of one workspace for `hours` (1 to 720, default 48), for example while Chinh answers its team by hand. A pause already running is replaced. Drafts wait; nothing is sent while paused. An operator token's call is a request (202). 404 for a workspace that is not a cloud sign-up. */
+        put: operations["pauseOperatorTrialEmails"];
+        post?: never;
+        /** @description Ends the pause of one workspace's trial emails: the next pass sends what is due again (an email whose window passed during the pause is skipped, never sent late). Safe to repeat. An operator token's call is a request (202). 404 for a workspace that is not a cloud sign-up. */
+        delete: operations["resumeOperatorTrialEmails"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/lifecycle-emails": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The trial emails, newest first, with the workspace's name. `status` narrows them: `drafted` lists the E3 drafts waiting for an operator (with subject and body), which are never sent by themselves; `sent`, `rejected` (the mail relay refused the address for good) and `discarded`. `workspace_id` narrows them to one workspace. `limit` is 1 to 200 (default 50). */
+        get: operations["listOperatorLifecycleEmails"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/lifecycle-emails/{workspace_id}/{key}/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                key: components["schemas"]["LifecycleEmailKey"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Sends one drafted trial email (E3) to the workspace's recipient, from the trial emails' sender, with the subject and body given here (the operator's edit) or else as drafted. It then counts as that day's trial email. 409 `not_drafted` when the email is not a draft any more (sent or discarded); a repeat after a send answers 409. 409 `not_sendable` when the workspace gets no more trial emails (it paid, or its recipient turned them off); it stays a draft to discard. 503 `mail_unavailable` when the trial emails cannot send (no `lifecycle.from`, or no SMTP). 502 `mail_failed` when the relay did not take it for a reason that may pass; it stays a draft. A relay that refuses the address for good answers 200 with status `rejected`. A repeat with the same Idempotency-Key answers the first answer and sends nothing. An operator token's call is a request (202). */
+        post: operations["sendOperatorLifecycleEmail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/lifecycle-emails/{workspace_id}/{key}/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                key: components["schemas"]["LifecycleEmailKey"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Drops one drafted trial email (E3) without sending it; it is kept as `discarded`, so it is never drafted again for the workspace. 409 `not_drafted` when it is not a draft. An operator token's call is a request (202). */
+        post: operations["discardOperatorLifecycleEmail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/conversations": {
         parameters: {
             query?: never;
@@ -2614,7 +2725,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Ask Colliedesk to move the workspace's Freshdesk data (Founding: done for you; Team 25: done with you on a call). Hosted cloud only, where billing is configured. The server emails the request to the Colliedesk support address, with the workspace, its plan, the Freshdesk address, the times and the admin's email as Reply-To, and stores it with its time: `migration_requested_at` of `GET /api/v1/billing` then holds the latest one. The workspace is taken from the session. It needs `billing:manage`. `freshdesk_address` is a `<name>.freshdesk.com` host name, with or without `https://` and a trailing path; the answer carries the host name as stored. 422 `validation_failed` names `fields.freshdesk_address` or `fields.times`. A workspace may ask 5 times an hour (429 `rate_limited`). 503 `mail_unavailable` when this server cannot send mail; nothing is stored then. 502 `mail_failed` when the mail relay refuses it; nothing is stored then either. A repeat with the same Idempotency-Key answers the first request's answer and sends nothing. */
+        /** @description Ask Colliedesk to move the workspace's data from its help desk (Move my data for me; Founding: done for you; Team 25: done with you on a call). `tool` is freshdesk (the default), helpscout, zendesk or other with `tool_name`. The server emails the request to the Colliedesk support address, with the workspace, its plan, the tool, the Freshdesk address, the times, the team's About your team answers and the admin's email as Reply-To, and stores it with its time: `migration_requested_at` of `GET /api/v1/billing` and `migration_request` of `GET /api/v1/workspace/setup` then show the latest one. The workspace is taken from the session. It needs `billing:manage`. `freshdesk_address` (tool freshdesk only) is a `<name>.freshdesk.com` host name, with or without `https://` and a trailing path; the answer carries the host name as stored. 422 `validation_failed` names `fields.freshdesk_address`, `fields.tool_name` or `fields.times`. A workspace may ask 5 times an hour (429 `rate_limited`). 503 `mail_unavailable` when this server cannot send mail; nothing is stored then. 502 `mail_failed` when the mail relay refuses it; nothing is stored then either. A repeat with the same Idempotency-Key answers the first request's answer and sends nothing. */
         post: operations["createMigrationRequest"];
         delete?: never;
         options?: never;
@@ -3252,7 +3363,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Where the workspace stands on getting started: receive customer email, import from Freshdesk, turn on AI drafts, set reply targets, invite the team, answer the first email. The steps come in the order the sign-up goal suggests; first_reply is always last. It also lists the reply targets presets, with the one the imported history suggests. Computed on every call. */
+        /** @description Where the workspace stands on getting started: the setup plan built from the About your team answers (receive customer email, import from the help desk the team named, invite the teammates, add saved replies, set up reason tags, answer the first email), with a one-line summary of the answers, each step's status, the latest Move my data for me request, and the offers (AI drafts, reply targets, an AI agent). The steps come in the order the sign-up goal suggests; first_reply is always last. It also lists the reply targets presets, with the one the imported history suggests. Computed on every call. */
         get: operations["getSetupProgress"];
         put?: never;
         post?: never;
@@ -3272,6 +3383,60 @@ export interface paths {
         get?: never;
         /** @description Hides the setup guide from the inbox of the caller, or shows it again. It is a choice of the person; other agents keep their own. */
         put: operations["setSetupGuideHidden"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspace/onboarding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** @description Records what the team said about itself on the About your team screens, which shape the setup plan (`GET /api/v1/workspace/setup`): how many agents, the help desk they use now, tickets a month, the month their current plan renews and what hurts most. Only the fields sent change; `null` clears an answer; an empty object records that the questions were skipped. Every answer is optional. A self-hosted workspace keeps its answers the same way. 422 `validation_failed` names each field with how to fix it. */
+        patch: operations["setOnboardingAnswers"];
+        trace?: never;
+    };
+    "/api/v1/workspace/setup/steps/{step}/dismissal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                step: components["schemas"]["SetupStepKey"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Dismisses one setup step for the whole workspace: its status becomes `dismissed` while it is not done, and the plan counts as complete without it. Safe to repeat. Bring it back with DELETE. 404 for a step that does not exist. Answers the setup progress. */
+        put: operations["dismissSetupStep"];
+        post?: never;
+        /** @description Brings a dismissed setup step back into the plan with its real status. Safe to repeat. 404 for a step that does not exist. Answers the setup progress. */
+        delete: operations["restoreSetupStep"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/me/trial-emails": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Turns the emails from Chinh about the trial (the trial email sequence of a cloud sign-up) on or off for the caller. Off stops every one of them except the notice two days before the trial ends. A locked workspace can still change it, so the unsubscribe link of an email after the trial works. The choice is in `trial_emails` of `GET /api/v1/auth/me`. */
+        put: operations["setTrialEmails"];
         post?: never;
         delete?: never;
         options?: never;
@@ -6329,6 +6494,8 @@ export interface components {
                 cloud_sign_in: components["schemas"]["PublicFeature"];
                 billing: components["schemas"]["PublicFeature"];
                 signup: components["schemas"]["PublicFeature"];
+                /** @description The emails from Chinh about the trial (hosted cloud); the web app offers their switch in Preferences only while on. */
+                trial_emails: components["schemas"]["PublicFeature"];
             };
             /** @description True when each workspace's desk runs on its own host `<slug>.<HELP_CENTER_DOMAIN>`: a browser signed in on `app_origin` continues there (`continue_url` of a sign-in). */
             workspace_hosts: boolean;
@@ -8777,8 +8944,11 @@ export interface components {
             status: "applied" | "duplicate" | "stale" | "ignored";
         };
         MigrationRequest: {
-            /** @description The Freshdesk host name as stored, for example yourcompany.freshdesk.com */
-            freshdesk_address: string;
+            tool: components["schemas"]["MigrationTool"];
+            /** @description The help desk named for tool other; null otherwise. */
+            tool_name: string | null;
+            /** @description The Freshdesk host name as stored, for example yourcompany.freshdesk.com; null for another tool. */
+            freshdesk_address: string | null;
             /** @description The times the admin gave; empty when none */
             times: string;
             /** Format: date-time */
@@ -9119,9 +9289,127 @@ export interface components {
             /** @default UTC */
             timezone: string;
         };
+        /** @enum {string|null} */
+        OnboardingCurrentToolOrNull: "freshdesk" | "helpscout" | "zendesk" | "email_only" | "other" | null;
+        /** @enum {string|null} */
+        OnboardingTicketsPerMonthOrNull: "under_100" | "100_500" | "500_2000" | "over_2000" | null;
+        /** @enum {string|null} */
+        OnboardingPainOrNull: "cost" | "slow_replies" | "too_complex" | "missing_features" | "switching_effort" | "other" | null;
+        /** @description What the team said on the About your team screens; null is a question not answered. */
+        OnboardingAnswers: {
+            agent_count: number | null;
+            current_tool: components["schemas"]["OnboardingCurrentToolOrNull"];
+            tickets_per_month: components["schemas"]["OnboardingTicketsPerMonthOrNull"];
+            /** @description YYYY-MM */
+            renewal_month: string | null;
+            pain: components["schemas"]["OnboardingPainOrNull"];
+            /**
+             * Format: date-time
+             * @description When the team last answered or skipped the questions; null when it never did.
+             */
+            answered_at: string | null;
+        };
+        /** @enum {string} */
+        SetupStepKey: "email" | "import" | "ai_drafts" | "reply_targets" | "agent" | "invite" | "saved_replies" | "tags" | "first_reply";
+        /** @enum {string} */
+        SetupStepStatus: "not_started" | "running" | "done" | "needs_attention" | "dismissed";
+        SetupMigrationRequest: {
+            tool: components["schemas"]["MigrationTool"];
+            /** @description The help desk named for tool other. */
+            tool_name: string | null;
+            /** Format: date-time */
+            requested_at: string;
+        };
+        /** @enum {string} */
+        MigrationTool: "freshdesk" | "helpscout" | "zendesk" | "other";
+        /**
+         * @description E0 to E9 are the trial email sequence; P1, P3 and P7 the setup plan reminders on days 1, 3 and 7; paid_d14 the one email 14 days after the first payment.
+         * @enum {string}
+         */
+        LifecycleEmailKey: "E0" | "E1" | "E2" | "E3" | "E4" | "E5" | "E6" | "E7" | "E8" | "E9" | "P1" | "P3" | "P7" | "paid_d14";
+        /**
+         * @description drafted waits for an operator (E3 only); sent went out; rejected was refused for good by the relay; discarded was a draft an operator dropped.
+         * @enum {string}
+         */
+        LifecycleEmailStatus: "drafted" | "sent" | "rejected" | "discarded";
+        LifecycleEmail: {
+            /** Format: uuid */
+            workspace_id: string;
+            workspace_name: string;
+            /** @description The person it goes or went to, for a draft and a sent draft only; null when they gave no name. */
+            to_name: string | null;
+            /** @description Their address, for a draft and a sent draft only, so the operator who sends it sees who gets it. */
+            to_email: string | null;
+            workspace_slug: string;
+            key: components["schemas"]["LifecycleEmailKey"];
+            status: components["schemas"]["LifecycleEmailStatus"];
+            /** @description Kept for a draft and for a sent draft only. */
+            subject: string | null;
+            /** @description Plain text; kept for a draft and for a sent draft only. */
+            body: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            sent_at: string | null;
+        };
+        OperatorTrialWorkspace: {
+            /** Format: uuid */
+            workspace_id: string;
+            name: string;
+            slug: string;
+            /** Format: date-time */
+            signed_up_at: string;
+            plan: string;
+            /** Format: date-time */
+            trial_ends_at: string | null;
+            /** @description An internal sign-up (a team address or network), left out of every count. */
+            internal: boolean;
+            /** Format: date-time */
+            activated_at: string | null;
+            /** Format: date-time */
+            paused_until: string | null;
+            emails: {
+                key: components["schemas"]["LifecycleEmailKey"];
+                status: components["schemas"]["LifecycleEmailStatus"];
+                /**
+                 * Format: date-time
+                 * @description When it was sent, or drafted.
+                 */
+                at: string;
+            }[];
+        };
+        TrialEmailPause: {
+            /** Format: uuid */
+            workspace_id: string;
+            /** Format: date-time */
+            paused_until: string | null;
+        };
+        TrialActivationReport: {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            weeks: {
+                /** Format: date */
+                week_start: string;
+                signups: number;
+                activated_within_7_days: number;
+                /** @description activated_within_7_days / signups; null with no sign-ups. */
+                share_within_7_days: number | null;
+                /** @description Of the sign-ups activated so far; null when none was. */
+                median_hours_to_activation: number | null;
+            }[];
+        };
         SetupProgress: {
             steps: components["schemas"]["SetupStep"][];
-            /** @description True when the four core steps are done: email working, import done, invite joined and first_reply sent. ai_drafts, reply_targets and agent are offers: they never hold setup back. */
+            /** @description The setup plan, in order: the core steps the team's answers call for. email, then import (left out when the team answers email only), invite (left out for a team of one), saved_replies, tags and first_reply. ai_drafts, reply_targets and agent are offers outside the plan. */
+            plan: components["schemas"]["SetupStepKey"][];
+            /** @description The answers said back in one line, for example "5 agents, moving from Freshdesk, renewal in December"; null with no answer. */
+            summary: string | null;
+            answers: components["schemas"]["OnboardingAnswers"];
+            /** @description The latest request to Colliedesk to move the team's data (Move my data for me); null when none was sent. */
+            migration_request: null | components["schemas"]["SetupMigrationRequest"];
+            /** @description True when every step of plan is done or dismissed. ai_drafts, reply_targets and agent are offers: they never hold setup back. */
             complete: boolean;
             /**
              * @description The step the sign-up goal puts first while it is not done; null for a goal without one.
@@ -9135,15 +9423,21 @@ export interface components {
             reply_target_suggestion: null | components["schemas"]["ReplyTargetSuggestion"];
         };
         SetupStep: {
-            /** @enum {string} */
-            key: "email" | "import" | "ai_drafts" | "reply_targets" | "agent" | "invite" | "first_reply";
-            /** @description The step as the setup guide names it, for example "Turn on AI drafts". */
+            key: components["schemas"]["SetupStepKey"];
+            /** @description The step as the setup guide names it, for example "Turn on AI drafts" or "Import from Help Scout". */
             name: string;
+            /** @description Where the step stands, for every step alike: not_started, running (begun: an import or a data move requested, an invite sent, an address waiting for its first email, fewer tags than three), done, needs_attention (an email channel that is off or broken; detail says why) or dismissed (the team set it aside while it was not done). */
+            status: components["schemas"]["SetupStepStatus"];
+            /** @description How far a counted step is: invite (teammates joined of those the team said it has) and tags (of 3); null for the others. */
+            progress: null | {
+                done: number;
+                total: number;
+            };
             /**
-             * @description email none, waiting, working or needs_attention; import none, running or done; ai_drafts none, on (reply drafts on, writing a draft for each new customer message), nothing_to_read (off, with no import done and no published help center article to draft from) or unavailable (off, with no built-in AI on this server and no provider of the workspace's own); reply_targets none or on; agent none or connected (a live agent token, or an AI app connected with OAuth); invite alone, invited or joined; first_reply none or sent.
+             * @description email none, waiting, working or needs_attention; import none, running or done; ai_drafts none, on (reply drafts on, writing a draft for each new customer message), nothing_to_read (off, with no import done and no published help center article to draft from) or unavailable (off, with no built-in AI on this server and no provider of the workspace's own); reply_targets none or on; agent none or connected (a live agent token, or an AI app connected with OAuth); invite alone, invited or joined; saved_replies none or added (a shared saved reply exists); tags none or added (a tag exists); first_reply none or sent.
              * @enum {string}
              */
-            state: "none" | "waiting" | "working" | "needs_attention" | "running" | "done" | "on" | "nothing_to_read" | "unavailable" | "connected" | "alone" | "invited" | "joined" | "sent";
+            state: "none" | "waiting" | "working" | "needs_attention" | "running" | "done" | "on" | "nothing_to_read" | "unavailable" | "connected" | "alone" | "invited" | "joined" | "sent" | "added";
             /** @description A reason code for needs_attention; null otherwise. */
             detail: string | null;
         };
@@ -9264,6 +9558,8 @@ export interface components {
         Me: {
             /** @description True when this agent hid the setup guide in the inbox. */
             setup_guide_hidden: boolean;
+            /** @description False when this agent turned off the emails from Chinh about the trial (PUT /api/v1/agents/me/trial-emails). */
+            trial_emails: boolean;
             kb_list_columns: components["schemas"]["KBListColumns"];
             /**
              * @description The article editor this agent chose; null until they choose, and the web app then opens the visual one.
@@ -12497,7 +12793,7 @@ export interface components {
         };
         OperatorFeature: {
             /** @enum {string} */
-            name: "gmail" | "microsoft" | "autofix" | "ai_server" | "hosted_mail" | "cloud_sign_in" | "billing" | "signup";
+            name: "gmail" | "microsoft" | "autofix" | "ai_server" | "hosted_mail" | "cloud_sign_in" | "billing" | "signup" | "trial_emails";
             label: string;
             switch_key: string;
             /** @enum {string} */
@@ -15672,6 +15968,251 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             423: components["responses"]["OperatorLocked"];
+        };
+    };
+    listOperatorTrials: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The trials */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["OperatorTrialWorkspace"][];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    getOperatorTrialActivation: {
+        parameters: {
+            query?: {
+                from?: string;
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One row per sign-up week, oldest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrialActivationReport"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    pauseOperatorTrialEmails: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @default 48 */
+                    hours?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description The pause */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrialEmailPause"];
+                };
+            };
+            202: components["responses"]["OperatorRequestAccepted"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    resumeOperatorTrialEmails: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No pause any more */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrialEmailPause"];
+                };
+            };
+            202: components["responses"]["OperatorRequestAccepted"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listOperatorLifecycleEmails: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["LifecycleEmailStatus"];
+                workspace_id?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The emails */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["LifecycleEmail"][];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    sendOperatorLifecycleEmail: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                workspace_id: string;
+                key: components["schemas"]["LifecycleEmailKey"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    subject?: string;
+                    body?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The email as sent */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LifecycleEmail"];
+                };
+            };
+            202: components["responses"]["OperatorRequestAccepted"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            /** @description `idempotency_key_reused`: the key was used for another email. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `mail_failed`: the relay refused the mail; it stays a draft. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `mail_unavailable`: trial emails cannot be sent from this server. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    discardOperatorLifecycleEmail: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                workspace_id: string;
+                key: components["schemas"]["LifecycleEmailKey"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The email, discarded */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LifecycleEmail"];
+                };
+            };
+            202: components["responses"]["OperatorRequestAccepted"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            /** @description `idempotency_key_reused`: the key was used for another email. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     listConversations: {
@@ -19208,8 +19749,11 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /** @description For example yourcompany.freshdesk.com */
-                    freshdesk_address: string;
+                    tool?: components["schemas"]["MigrationTool"];
+                    /** @description The help desk the data is in, for tool other (required then). */
+                    tool_name?: string;
+                    /** @description For example yourcompany.freshdesk.com; required for tool freshdesk, ignored for the others. */
+                    freshdesk_address?: string;
                     /** @description Times that suit the admin for a call, with a time zone; free text. Optional. */
                     times?: string;
                 };
@@ -19230,7 +19774,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
-            /** @description `validation_failed`, with `fields.freshdesk_address` or `fields.times`; or `idempotency_key_reused`. */
+            /** @description `validation_failed`, with `fields.freshdesk_address`, `fields.tool_name` or `fields.times`; or `idempotency_key_reused`. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -20595,6 +21139,130 @@ export interface operations {
                 content: {
                     "application/json": {
                         hidden: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    setOnboardingAnswers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    agent_count?: number | null;
+                    current_tool?: components["schemas"]["OnboardingCurrentToolOrNull"];
+                    tickets_per_month?: components["schemas"]["OnboardingTicketsPerMonthOrNull"];
+                    /** @description YYYY-MM */
+                    renewal_month?: string | null;
+                    pain?: components["schemas"]["OnboardingPainOrNull"];
+                };
+            };
+        };
+        responses: {
+            /** @description The answers as stored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingAnswers"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `validation_failed`, with `fields` naming each answer that is not one of its values. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    dismissSetupStep: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                step: components["schemas"]["SetupStepKey"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The setup progress */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupProgress"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    restoreSetupStep: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                step: components["schemas"]["SetupStepKey"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The setup progress */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupProgress"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    setTrialEmails: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    subscribed: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description The caller's choice */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        subscribed: boolean;
                     };
                 };
             };

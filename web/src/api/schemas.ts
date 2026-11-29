@@ -23,9 +23,10 @@ export const renamedWorkspaceSchema = workspaceSchema.extend({ continue_url: z.s
 export const workspaceChoiceSchema = z.object({ slug: z.string(), name: z.string(), host: z.string().nullable(), roles: z.array(z.string()) }) satisfies z.ZodType<Generated<'WorkspaceChoice'>>;
 export const cloudWorkspaceChoicesSchema = z.object({ email: z.string(), workspaces: z.array(workspaceChoiceSchema).min(2) }) satisfies z.ZodType<Generated<'CloudWorkspaceChoices'>>;
 export const cloudWorkspacesSchema = z.object({ workspaces: z.array(workspaceChoiceSchema) }) satisfies z.ZodType<Generated<'CloudWorkspaces'>>;
-export const serverFeatures = ['gmail', 'microsoft', 'autofix', 'ai_server', 'hosted_mail', 'cloud_sign_in', 'billing', 'signup'] as const;
+export const serverFeatures = ['gmail', 'microsoft', 'autofix', 'ai_server', 'hosted_mail', 'cloud_sign_in', 'billing', 'signup', 'trial_emails'] as const;
 export type ServerFeature = (typeof serverFeatures)[number];
-const featureSchema = z.object({ enabled: z.boolean() });
+// A feature a newer server adds is missing from an older one's answer: it reads as off.
+const featureSchema = z.object({ enabled: z.boolean() }).catch({ enabled: false });
 // Why a feature is not offered, never which setting; a server from before the switches reads as not set up.
 const featureOffReason = z.enum(['not_set_up', 'switched_off']).nullable().default(null);
 export const publicConfigSchema = z.object({
@@ -74,7 +75,10 @@ export type TrialOffer = z.infer<typeof trialOfferSchema>;
 export const trialOfferAcceptedSchema = z.object({
   offer: trialOfferSchema, previous_trial_ends_at: z.string().datetime(), trial_ends_at: z.string().datetime(), extended: z.boolean(),
 }) satisfies z.ZodType<Generated<'TrialOfferAccepted'>>;
-export const migrationRequestSchema = z.object({ freshdesk_address: z.string(), times: z.string(), requested_at: z.string().datetime() }) satisfies z.ZodType<Generated<'MigrationRequest'>>;
+export const migrationToolSchema = z.enum(['freshdesk', 'helpscout', 'zendesk', 'other']) satisfies z.ZodType<Generated<'MigrationTool'>>;
+export type MigrationTool = z.infer<typeof migrationToolSchema>;
+// An older server answers a Freshdesk request without the tool.
+export const migrationRequestSchema = z.object({ tool: migrationToolSchema.catch('freshdesk'), tool_name: z.string().nullable().catch(null), freshdesk_address: z.string().nullable(), times: z.string(), requested_at: z.string().datetime() }) satisfies z.ZodType<Generated<'MigrationRequest'>>;
 export const foundingSlotsSchema = z.object({ slots: z.number().int(), taken: z.number().int().nullable(), open: z.boolean() }) satisfies z.ZodType<Generated<'FoundingSlots'>>;
 export const billingLinkSchema = z.object({ url: z.string().url() }) satisfies z.ZodType<JsonResponse<'createBillingPortal', 200>>;
 export const roleRefSchema = z.object({ id: z.string().uuid(), name: z.string(), system: z.enum(['admin', 'agent']).nullable() }) satisfies z.ZodType<Generated<'RoleRef'>>;
@@ -334,19 +338,31 @@ export const invitePreviewSchema = z.object({
 export type InvitePreview = z.infer<typeof invitePreviewSchema>;
 export const redeemedSchema = z.object({ token: z.string().optional(), agent: agentSchema, workspace: workspaceSchema, continue_url: z.string().url().optional() }) satisfies z.ZodType<Generated<'Redeemed'>>;
 export const onboardingGoalSchema = z.enum(['leave_helpdesk', 'shared_inbox', 'lower_cost', 'ai_agents', 'other']) satisfies z.ZodType<Generated<'OnboardingGoal'>>;
-const setupStepKeys = ['email', 'import', 'ai_drafts', 'reply_targets', 'agent', 'invite', 'first_reply'] as const;
+const setupStepKeys = ['email', 'import', 'ai_drafts', 'reply_targets', 'agent', 'invite', 'saved_replies', 'tags', 'first_reply'] as const;
 export type SetupStepKey = (typeof setupStepKeys)[number];
 const presetTargetSchema = z.object({ first_response_minutes: z.number().int().nullable().optional(), resolution_minutes: z.number().int().nullable().optional() });
 const replyTargetPresetKeySchema = z.enum(['within_the_hour', 'same_day', 'next_business_day']);
-// A step a newer server adds is left out, and a state it adds reads as not done, so a tab still running an
+// A step a newer server adds is left out, and a state or status it adds reads as not done, so a tab still running an
 // earlier web app keeps its setup guide through a deploy.
-const setupStepSchema = z.object({ key: z.enum(setupStepKeys), name: z.string(), state: z.string(), detail: z.string().nullable() });
+const setupStepSchema = z.object({ key: z.enum(setupStepKeys), name: z.string(), state: z.string(), detail: z.string().nullable(),
+  status: z.enum(['not_started', 'running', 'done', 'needs_attention', 'dismissed']).catch('not_started'), progress: z.object({ done: z.number(), total: z.number() }).nullable().catch(null) });
+export type SetupStep = z.infer<typeof setupStepSchema>;
+export const onboardingAnswersSchema = z.object({
+  agent_count: z.number().int().nullable(), current_tool: z.enum(['freshdesk', 'helpscout', 'zendesk', 'email_only', 'other']).nullable(),
+  tickets_per_month: z.enum(['under_100', '100_500', '500_2000', 'over_2000']).nullable(), renewal_month: z.string().nullable(),
+  pain: z.enum(['cost', 'slow_replies', 'too_complex', 'missing_features', 'switching_effort', 'other']).nullable(), answered_at: z.string().nullable(),
+}) satisfies z.ZodType<Generated<'OnboardingAnswers'>>;
+export type OnboardingAnswers = z.infer<typeof onboardingAnswersSchema>;
 type SetupProgressRead = Omit<Generated<'SetupProgress'>, 'steps'> & { steps: (Omit<Generated<'SetupStep'>, 'state'> & { state: string })[] };
 export const setupProgressSchema = z.object({
   steps: z.array(z.unknown()).transform((items) => items.flatMap((item) => {
     const parsed = setupStepSchema.safeParse(item);
     return parsed.success ? [parsed.data] : [];
   })),
+  // The plan's steps in order (#242), the answers said back, the answers, and the latest Move my data for me.
+  plan: z.array(z.unknown()).transform((items) => items.flatMap((item) => (setupStepKeys.includes(item as SetupStepKey) ? [item as SetupStepKey] : []))),
+  summary: z.string().nullable(), answers: onboardingAnswersSchema,
+  migration_request: z.object({ tool: migrationToolSchema, tool_name: z.string().nullable(), requested_at: z.string() }).nullable(),
   complete: z.boolean(),
   recommended: z.enum(['email', 'import', 'invite', 'agent']).nullable().catch(null),
   reply_target_presets: z.array(z.object({ key: replyTargetPresetKeySchema, name: z.string(),
@@ -372,6 +388,8 @@ export const meSchema = z.object({
   onboarding_goal: onboardingGoalSchema.nullable().catch(null),
   // An older server has no setup guide to hide.
   setup_guide_hidden: z.boolean().catch(false),
+  // Whether this person gets the emails from Chinh about the trial (#242).
+  trial_emails: z.boolean().catch(true),
   // Null until the member chooses; the article editor then opens in visual mode.
   kb_editor: kbEditorSchema.nullable().catch(null),
   // An older server offers no AI feature.

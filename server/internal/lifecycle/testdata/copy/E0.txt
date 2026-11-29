@@ -1,0 +1,15 @@
+Subject: Your Colliedesk workspace is ready
+
+Hi Ada,
+
+I'm Chinh, I build Colliedesk. Your workspace Copy Desk is live and the trial runs until December 15.
+
+The one step that makes it real: connect your support address, so new customer emails land here.
+https://app.colliedesk.example/setup/email?utm_source=lifecycle&utm_content=E0
+
+It takes about 5 minutes. If you use Freshdesk, you can bring your tickets and help center across first: https://app.colliedesk.example/setup/import?utm_source=lifecycle&utm_content=E0
+
+One question, if you have a second: what made you look for another help desk this week? Just hit reply. I read every answer myself.
+
+Chinh
+

@@ -1,0 +1,123 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import type { FormEvent } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { api, InvalidRequestError } from '../../api/client';
+import type { MigrationTool, SetupProgress } from '../../api/schemas';
+import { useCreateAction } from '../../api/use-create';
+import { formatMonthDay } from '../../lib/format-date';
+import { CheckCircleIcon, CircleAlertIcon, HandIcon } from '../../ui/icons';
+import { Field } from '../../ui/dialog';
+import { HelpTip } from '../../ui/help-tip';
+import { billingMessages as b } from '../settings/billing-messages';
+import { moveMessages as m, planMessages as p } from './setup-plan-messages';
+import '../settings/purchase.css';
+
+type Failure = 'mail_unavailable' | 'rate_limited' | 'other';
+const tools: MigrationTool[] = ['freshdesk', 'helpscout', 'zendesk', 'other'];
+
+const fieldMessage = (error: unknown, field: string): string | undefined => {
+  const fields = error instanceof InvalidRequestError ? (error.detail?.fields as Record<string, unknown> | undefined) : undefined;
+  return typeof fields?.[field] === 'string' ? fields[field] : undefined;
+};
+// 429 rate_limited comes back as a refusal with its code; 503 (this server cannot send mail) as a bare failure.
+const failureOf = (error: unknown): Failure => (error instanceof InvalidRequestError && error.detail?.code === 'rate_limited' ? 'rate_limited'
+  : error instanceof Error && error.message === 'API 503' ? 'mail_unavailable' : 'other');
+
+// The tool the form starts on: the help desk the team named, Freshdesk when it named none (or only an inbox).
+const toolFrom = (answer: SetupProgress['answers']['current_tool']): MigrationTool =>
+  answer === 'helpscout' || answer === 'zendesk' || answer === 'other' ? answer : 'freshdesk';
+
+interface MoveMyDataProps {
+  progress: Pick<SetupProgress, 'answers' | 'migration_request'>;
+  // canRequest: the person holds billing:manage, which the request needs.
+  canRequest: boolean;
+  timezone: string;
+  // open starts with the form open (the import step of a help desk Colliedesk moves for the team).
+  open?: boolean;
+}
+
+// MoveMyData asks Colliedesk to move the team's data (POST /api/v1/billing/migration-request), from a card on the
+// plan or the import step: the help desk (from the answers), its address or name, times that suit. The request is
+// an email to support, not undone here; once sent the card says when, and the plan's import step does too.
+export function MoveMyData({ progress, canRequest, timezone, open: startOpen = false }: MoveMyDataProps) {
+  const client = useQueryClient();
+  const [open, setOpen] = useState(startOpen);
+  const [tool, setTool] = useState<MigrationTool>(() => toolFrom(progress.answers.current_tool));
+  const [address, setAddress] = useState('');
+  const [name, setName] = useState('');
+  const [times, setTimes] = useState('');
+  const [errors, setErrors] = useState<{ address?: string; name?: string; times?: string }>({});
+  const [failure, setFailure] = useState<Failure>();
+  const [sentTimes, setSentTimes] = useState<string>();
+  const send = useCreateAction((input: Parameters<typeof api.requestMigration>[0], key: string) => api.requestMigration(input, key));
+  const formID = useId();
+  const opener = useRef<HTMLButtonElement>(null);
+  const firstField = useRef<HTMLSelectElement>(null);
+  const addressField = useRef<HTMLInputElement>(null);
+  const nameField = useRef<HTMLInputElement>(null);
+  const sentNote = useRef<HTMLDivElement>(null);
+  const [focusOn, setFocusOn] = useState<'form' | 'opener' | 'sent'>();
+  useEffect(() => {
+    if (focusOn === 'form') firstField.current?.focus();
+    else if (focusOn === 'opener') opener.current?.focus();
+    else if (focusOn === 'sent') sentNote.current?.focus();
+    setFocusOn(undefined);
+  }, [focusOn]);
+  const sending = send.pending;
+  const request = progress.migration_request;
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (sending) return;
+    setFailure(undefined);
+    if (tool === 'freshdesk' && address.trim() === '') { setErrors({ address: b.freshdeskAddressMissing }); addressField.current?.focus(); return; }
+    if (tool === 'other' && name.trim() === '') { setErrors({ name: m.toolNameMissing }); nameField.current?.focus(); return; }
+    setErrors({});
+    const input = { tool, times: times.trim(), ...(tool === 'freshdesk' ? { freshdesk_address: address.trim() } : {}), ...(tool === 'other' ? { tool_name: name.trim() } : {}) };
+    send.run(input).then(() => {
+      setSentTimes(times.trim());
+      setOpen(false);
+      setFocusOn('sent');
+      return client.invalidateQueries({ queryKey: ['setup'] });
+    }, (error: unknown) => {
+      const refused = { address: fieldMessage(error, 'freshdesk_address'), name: fieldMessage(error, 'tool_name'), times: fieldMessage(error, 'times') };
+      if (refused.address || refused.name || refused.times) setErrors(refused);
+      else setFailure(failureOf(error));
+    });
+  };
+
+  const heading = <div className="heading-with-tip"><h2>{m.title}</h2><HelpTip label={m.tipLabel} text={m.tip} /></div>;
+  if (request) {
+    const details = [m.tools[request.tool === 'other' && request.tool_name ? 'other' : request.tool], sentTimes].filter(Boolean).join(' · ');
+    return <section className="move-data-card" aria-label={m.title}>{heading}
+      <div className="sent-note" role="status" tabIndex={-1} ref={sentNote}><CheckCircleIcon /><div>
+        <p>{p.requested(formatMonthDay(request.requested_at, timezone))}</p>
+        <p className="move-data-lead" data-quiet="value">{request.tool === 'other' && request.tool_name ? [request.tool_name, sentTimes].filter(Boolean).join(' · ') : details}</p>
+      </div></div>
+    </section>;
+  }
+  return <section className="move-data-card" aria-label={m.title}>{heading}
+    <p className="move-data-lead">{m.lead}</p>
+    {!canRequest ? <p className="muted-copy">{m.noPermission}</p> : open ? <form id={formID} aria-label={m.title} onSubmit={submit} noValidate>
+      <div className="field"><label className="field-label" htmlFor={`${formID}-tool`}>{m.helpDesk}</label>
+        <select id={`${formID}-tool`} ref={firstField} value={tool} disabled={sending} onChange={(event) => { setTool(event.target.value as MigrationTool); setErrors({}); }}>
+          {tools.map((item) => <option key={item} value={item}>{m.tools[item]}</option>)}
+        </select></div>
+      {tool === 'freshdesk' && <Field id={`${formID}-address`} label={b.freshdeskAddress} error={errors.address}>
+        {(props) => <input {...props} ref={addressField} value={address} placeholder={b.freshdeskPlaceholder} readOnly={sending} autoComplete="off" onChange={(event) => setAddress(event.target.value)} />}</Field>}
+      {tool === 'other' && <Field id={`${formID}-name`} label={m.toolName} error={errors.name}>
+        {(props) => <input {...props} ref={nameField} value={name} maxLength={60} readOnly={sending} onChange={(event) => setName(event.target.value)} />}</Field>}
+      <Field id={`${formID}-times`} label={b.migrationTimes} error={errors.times}>
+        {(props) => <input {...props} value={times} placeholder={b.migrationTimesPlaceholder} readOnly={sending} onChange={(event) => setTimes(event.target.value)} />}</Field>
+      <p className="move-data-lead" data-quiet="consequence">{m.consequence}</p>
+      {failure && <p role="alert" className="form-alert"><CircleAlertIcon /><span>
+        {failure === 'rate_limited' ? m.rateLimited : <>{failure === 'mail_unavailable' ? m.mailUnavailableBefore : `${b.migrationFailed} `}<a href={`mailto:${b.supportEmail}`}>{b.supportEmail}</a>{m.mailUnavailableAfter}</>}
+      </span></p>}
+      <div className="button-row">
+        <button type="submit" className="primary-action" aria-busy={sending || undefined} disabled={sending}>
+          {sending ? <><span className="spinner" aria-hidden="true" />{b.migrationSending}</> : failure === 'other' ? b.migrationRetry : b.migrationSend}</button>
+        {!startOpen && <button type="button" className="link-button" disabled={sending} onClick={() => { setOpen(false); setFailure(undefined); setFocusOn('opener'); }}>{m.cancel}</button>}
+      </div>
+    </form> : <div className="button-row"><button type="button" ref={opener} aria-expanded={false} onClick={() => { setOpen(true); setFocusOn('form'); }}><HandIcon />{m.open}</button></div>}
+  </section>;
+}

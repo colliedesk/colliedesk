@@ -403,3 +403,46 @@ func TestWithoutAMailerARunFailsLoudly(t *testing.T) {
 		t.Fatalf("error = %v, want ErrNoMailer", err)
 	}
 }
+
+// A cloud sign-up in the trial email sequence hears of its trial's end from E7 and E8 (#242): with
+// SkipCloudSignups the reminders leave it out and keep every other trial.
+func TestTrialRemindersSkipCloudSignupsInTheSequence(t *testing.T) {
+	e := newEnv(t)
+	e.service = trialreminder.New(trialreminder.Config{DB: e.db, Mailer: e.mailer, From: "noreply@mail.colliedesk.example",
+		Origin: "https://app.colliedesk.example", SkipCloudSignups: true, Now: func() time.Time { return e.now }})
+	cloud := e.workspace(t, "Cloud Desk", "UTC", trialEnd, "ann@cloud.example")
+	e.workspace(t, "Offer Desk", "UTC", trialEnd, "bob@offer.example")
+	e.exec(t, `INSERT INTO workspace_onboarding(workspace_id,cloud_signup) VALUES($1,true)`, cloud.ID)
+	if sent := e.run(t, "2026-11-10T02:00:00Z"); sent != 1 {
+		t.Fatalf("sent %d, want 1", sent)
+	}
+	if got := strings.Join(e.mailer.to(), ","); got != "bob@offer.example" {
+		t.Fatalf("recipients = %s, want only the trial outside the sequence", got)
+	}
+}
+
+// A cloud sign-up from before the trial email sequence started (its cutoff) is not in the sequence: it keeps
+// the trial-ending reminders (adr #242).
+func TestTrialRemindersKeepCloudSignupsBeforeTheSequenceStarted(t *testing.T) {
+	e := newEnv(t)
+	e.service = trialreminder.New(trialreminder.Config{DB: e.db, Mailer: e.mailer, From: "noreply@mail.colliedesk.example",
+		Origin: "https://app.colliedesk.example", SkipCloudSignups: true, Now: func() time.Time { return e.now }})
+	old := e.workspace(t, "Old Cloud Desk", "UTC", trialEnd, "ann@oldcloud.example")
+	e.exec(t, `INSERT INTO workspace_onboarding(workspace_id,cloud_signup) VALUES($1,true)`, old.ID)
+	e.exec(t, `UPDATE workspaces SET created_at=$2 WHERE id=$1`, old.ID, at("2026-10-01T00:00:00Z"))
+	e.exec(t, `UPDATE lifecycle_start SET since=$1`, at("2026-10-20T00:00:00Z"))
+	if sent := e.run(t, "2026-11-10T02:00:00Z"); sent != 1 {
+		t.Fatalf("a cloud sign-up from before the sequence got %d reminders, want 1", sent)
+	}
+	// With lifecycle.since earlier it is in the sequence, which tells it instead.
+	earlier := at("2026-09-01T00:00:00Z")
+	in := trialreminder.New(trialreminder.Config{DB: e.db, Mailer: e.mailer, From: "noreply@mail.colliedesk.example",
+		Origin: "https://app.colliedesk.example", SkipCloudSignups: true, Since: &earlier, Now: func() time.Time { return at("2026-11-12T02:00:00Z") }})
+	before := len(e.mailer.to())
+	if _, err := in.RunOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(e.mailer.to()) - before; got != 0 {
+		t.Fatalf("a cloud sign-up in the sequence got %d reminders, want 0", got)
+	}
+}

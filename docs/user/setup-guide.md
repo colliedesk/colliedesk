@@ -1,53 +1,107 @@
 # Setup guide
 
-**Quick start**, the ring icon beside your workspace name at the top of the sidebar, shows what is left before
-your team can receive and answer customer email, and what else is worth trying. It is on every page while a step
-is left. Its name says how many ("Quick start, 4 steps left"), and an amber dot on it says a **Set up** step is
-among them. Each step is read again every time, so a step that comes undone (an import that is undone, or the
-only teammate deactivated) brings it back.
+A new team gets a **setup plan**: the steps it takes to receive and answer customer email, built from what the
+team said about itself. The plan is at `/setup`; **Quick start**, the ring icon beside your workspace name at the
+top of the sidebar, carries the same steps on every page.
+
+## About your team
+
+Right after a new team signs up on Colliedesk Cloud, `/setup/about/agents` asks five questions, one a screen
+("Question 2 of 5"):
+
+| Question | Answers |
+|---|---|
+| How many people answer support? | A number from 1 to 1000; **1**, **2–3**, **4–6**, **7–10** and **11+** fill in the first number of their range, which you can change |
+| What do you use for support today? | Freshdesk, Help Scout, Zendesk, Only an email inbox, Something else |
+| How many tickets do you get a month? | Under 100, 100–500, 500–2,000, Over 2,000 |
+| When does your current plan renew? | A month; the year is the next time that month comes round |
+| What hurts most today? | The price, Slow replies, Too complex to use, Missing features, The work of switching, Something else |
+
+Every question can be skipped. **Continue** saves the answer, **Skip** clears one you gave before, **Back**
+returns to the question before, and **Skip all questions** goes straight to the plan. **Edit answers** on the
+plan opens the questions again with your answers filled in. A self-hosted workspace has the same questions at
+`/setup/about/agents`; nothing opens them on its own there.
+
+## Your setup plan
+
+`/setup` is the plan: the first screen after About your team, and where **Open your setup plan** in Quick start
+and in Settings → Account → Preferences leads. It shows:
+
+- Your answers said back in one line, for example "5 agents, moving from Freshdesk, renewal in December.", with
+  **Edit answers**. With no answer yet it says "Tell us about your team to tailor this plan." with **Answer 5
+  questions**; the steps are there anyway.
+- How far the plan is ("2 of 6 done · 1 dismissed") and a bar with one segment per step.
+- The steps in order, each with where it stands: to do, running (a dashed ring: an import running or a move
+  asked for, an invite sent, an address waiting for its first email), **Done**, **Needs attention** or
+  **Dismissed**. The step to do next has **Start**; the others show the minutes they take. Each name opens the
+  step's screen of the [setup flow](#setup-flow).
+- **Move my data for me** while your history is still to move (below).
+- **Try more**: **Turn on AI drafts**, **Set reply targets** and **Connect your AI agent**, which never hold the
+  plan back.
+- **Open the inbox**. Once every step is done or dismissed, the plan says "Your plan is complete." and
+  **Open the inbox** is the main button.
+
+The steps follow your answers:
+
+| Step | In the plan | Done when | Opens |
+|---|---|---|---|
+| **Receive customer email** | Always | The email channel works: a customer message arrived. While nothing has arrived yet, the step reads "Waiting for the first email". | `/setup/email` |
+| **Import from Freshdesk** (**Import from Help Scout**, **Move your Zendesk data**, **Move your data**; **Import your history** before you named a help desk) | Unless you answer "Only an email inbox" | An import finished and was not undone. While one runs it reads "Importing"; once you asked us to move your data, "Requested on Dec 2. We will email you." | `/setup/import` |
+| **Invite your team** (**Invite your teammate**, **Invite your 4 teammates**) | Unless you answer 1 person | As many teammates joined as you said you have besides you ("1 of 4 joined"); without an answer, one. | `/setup/invite` |
+| **Add a saved reply** | Always | The team has a shared saved reply, an imported one too. | `/setup/saved_replies` |
+| **Add reason tags** | Always | The workspace has three tags, imported ones too. | `/setup/tags` |
+| **Answer your first email** | Always | A reply was delivered to a customer. A note does not count, and neither does a reply marked "Delivery failed". The reply to your own test message counts. | `/setup/first_reply` |
+| **Turn on AI drafts** | Try more | Reply drafts are on (Default for channels: Suggest). Without built-in AI on the server and no provider of your own it is left out. | `/setup/ai_drafts` |
+| **Set reply targets** | Try more | Response targets are on. | `/setup/reply_targets` |
+| **Connect your AI agent** | Try more | An AI app is connected with OAuth, or an agent token is live. | `/setup/agent` |
+
+**Dismiss** in a step's menu (**⋯**) sets it aside for the whole team: it reads **Dismissed**, counts as done, and
+the flow passes over it. **Bring back** in the same menu returns it with its real state. A done step has no menu.
+
+### Move my data for me
+
+On Colliedesk Cloud the plan offers **Move my data for me** while the import is still to do. It opens a form on
+the page: the help desk (your answer, else Freshdesk), its address for Freshdesk or its name for another one,
+and times that suit you. **Send to Colliedesk** emails the request to Colliedesk support with your answers;
+we email you within one working day. The plan then says when you asked, and so does the import step. For Help
+Scout, Zendesk or another help desk, the import step is this form, already open (on a server of your own, Help
+Scout's step links to the CLI importer instead). It needs `billing:manage`; anyone else reads "Ask an admin to
+request the move." See [Plan and billing](billing.md).
+
+## Quick start
+
+Quick start is on every page while a plan step is left. Its name says how many ("Quick start, 4 steps left"),
+and an amber dot on it says a plan step is among them. Each step is read again every time, so a step that comes
+undone (an import that is undone, or the only teammate deactivated) brings it back.
 
 Press it to open the checklist under it; press it again, press **Esc** or click elsewhere to close it.
 Nothing floats over the conversation list: the checklist opens only when you ask.
 
-- The head: **Get *your workspace* ready**, how many steps are done (for example "2 of 7"), and a bar with one
-  segment per step, the done ones in green.
-- **Set up**: **Receive customer email**, **Import from Freshdesk** and **Answer your first email**.
-- **Try more**: **Turn on AI drafts**, **Set reply targets**, **Connect your AI agent** and **Invite your team**.
-- A done step is ticked and struck through. The next step to do is highlighted. A step still to do shows the
-  minutes it takes.
+- The head: **Get *your workspace* ready**, how many steps are done (for example "2 of 9"), a bar with one
+  segment per step, the done ones in green, and **Open your setup plan**.
+- **Set up**: the plan's steps, in its order. **Try more**: the three offers.
+- A done step is ticked and struck through; a dismissed one reads **Dismissed**. The next step to do is
+  highlighted. A step still to do shows the minutes it takes and a **⋯** menu with **Dismiss** (**Bring back** for
+  a dismissed one).
 - **Skip these** beside **Try more** leaves those steps out of the list and the count; **Show these** brings them
   back. Your browser keeps this choice.
-- Once every step is done or skipped, the icon goes. In the folded sidebar it sits under the logo; on a phone,
-  in the top row beside the logo.
+- Once the plan is complete, the icon goes. In the folded sidebar it sits under the logo; on a phone, in the top
+  row beside the logo.
 
-Each step opens its screen of the [setup flow](#setup-flow).
-
-| Step | Done when | Opens | More |
-|---|---|---|---|
-| **Receive customer email** | The email channel works: a customer message arrived. While nothing has arrived yet, the step reads "Waiting for the first email". | `/setup/email` | [Email channel](email-channel.md) |
-| **Import from Freshdesk** | An import finished and was not undone. While one runs, the step reads "Importing". | `/setup/import` | [Import from Freshdesk](import-freshdesk.md) |
-| **Turn on AI drafts** | Reply drafts are on and write a draft for each new customer message (Default for channels: Suggest). Without built-in AI on the server and no provider of your own, the step reads "Nothing to do: no built-in AI on this server" and is not counted. | `/setup/ai_drafts` | [Built-in AI](ai.md) |
-| **Set reply targets** | Response targets are on. | `/setup/reply_targets` | [Response targets](response-targets.md) |
-| **Connect your AI agent** | An AI app is connected with OAuth, or an agent token is live (not revoked, not expired). An app that started to connect but never finished does not count. | `/setup/agent` | [AI agents (MCP)](mcp.md) |
-| **Invite your team** | A teammate joined. An invite that was sent but not used yet reads "Invite sent". | `/setup/invite` | [Invites](invites.md) |
-| **Answer your first email** | A reply was delivered to a customer. A note does not count, and neither does a reply marked "Delivery failed". The reply to your own test message counts. | `/setup/first_reply` | The inbox |
-
-The step that fits your sign-up goal comes first in its group and is marked as the recommended one.
-The row you should do next is highlighted. A team that signed up to let AI agents draft or send replies
-starts with **Connect your AI agent**: it is first, recommended and highlighted until an AI agent is
-connected, and then the next step to do is highlighted.
+The step that fits your sign-up goal is marked as the recommended one. A team that signed up to let AI agents
+draft or send replies starts with **Connect your AI agent**: it is first, recommended and highlighted until an AI
+agent is connected.
 
 ## Setup flow
 
-The setup flow shows one step per screen, full screen, and you do the step on that screen. A new team
-that signs up on Colliedesk Cloud (without choosing a plan first) starts here. Open it any time at
-`/setup`: it goes to the first step whose part is not done yet.
+The setup flow shows one step per screen, full screen, and you do the step on that screen. **Start** on the plan
+opens the next step; each step's name on the plan opens it too, a dismissed one as well.
 
 Each screen shows:
 
 - At the top: your workspace name and the address you are signed in with, and **Exit setup** (the
   cross on the right), which opens the inbox.
-- Where you are ("Step 3 of 7 · AI drafts") and the step's title. The step your sign-up goal recommends is marked
+- Where you are ("Step 3 of 9 · Team") and the step's title. The step your sign-up goal recommends is marked
   **Recommended**.
 - The step itself, the same form as in Settings:
   - **Receive customer email**: your support address and how its mail reaches Colliedesk. After you
@@ -109,6 +163,13 @@ Each screen shows:
     agents), where you disconnect or revoke yours. A token you create here counts at once; otherwise the
     step reads the connection again every 5 seconds, so it follows what you allow in the other tab.
   - **Invite your team**: create an invite. Its one-time link stays on screen until you leave the step.
+  - **Add a saved reply**: three examples (**Thanks, we're on it**, **Ask for details**, **How refunds work**) fill
+    the title and text, which you can change; **Save reply** saves it for the whole team at once. The team's
+    saved replies are listed, imported ones marked **Imported**, with a link to Settings → Saved replies.
+  - **Add reason tags**: five suggested tags (`billing`, `bug`, `how-to`, `account`, `feature request`) made with
+    one press each, and a box for any other. A second press on a tag made here takes it back; a tag you had before
+    is marked and left alone. The step counts toward three ("2 of 3 tags") and lists your tags, with a link to
+    Settings → Tags.
   - **Answer your first email**: **Send yourself a test message** opens a conversation from your own
     address. Answer it, and the reply is emailed to you. **Open the inbox** is there too: conversations
     come in with your email or your import, and you answer one from the inbox.
@@ -122,16 +183,16 @@ and able to receive ("Waiting for the first email"), an import read or running, 
 invite sent, a reply sent. Until then, a line under the step says what is missing. What others do next (the first customer
 email, a teammate joining) does not hold you back. The screen checks again every 5 seconds.
 
-**I'll do this later** goes to the next step without waiting. After the last step, a summary lists every
-step with where it stands (Done, its waiting state, or To do). Each step that is not done links back
-to its screen. **Open the inbox** ends the flow.
+**I'll do this later** goes to the next step without waiting; a dismissed step is passed over. After the last
+step, a summary lists every step with where it stands (Done, its waiting state, or To do), and each dismissed
+one with **Bring back**. Each step that is not done links back to its screen. **Open the inbox** ends the flow.
 
 On a phone the flow is the same single column, and every button is large enough to tap. On the AI drafts
 and reply targets steps the buttons stay pinned at the bottom of the screen, and the presets stack.
 
 ## Who sees it
 
-- **Admins** see all seven steps.
+- **Admins** see every step of the plan and the three offers.
 - **Everyone else** sees only the steps their roles can take, in Quick start and in the setup flow:
   email and the import need `channels:update`, AI drafts `ai_settings:update` and `ai_settings:read`
   (to read the AI settings), reply targets `workspace:update`, inviting `team:invite` and `team:read` (to list the invites and the roles), as in
@@ -141,6 +202,11 @@ and reply targets steps the buttons stay pinned at the bottom of the screen, and
   create tokens (`team:create_tokens`) or revoke them (`team:revoke`), or who holds a token already.
 - To hide Quick start for you only, open **Settings → Account → Preferences** and turn off **Show the setup guide**; turn
   it on to bring it back (with **Try more**, if this browser skipped it). Other team members keep their own choice.
+  **Open your setup plan**, under it, opens the plan whether the guide shows or not.
+- On Colliedesk Cloud, the person who signed up gets a few emails from Chinh during the trial. **Emails from Chinh
+  about your trial** in the same Preferences turns them off (all but the notice two days before the trial ends),
+  and on again; the link at the end of those emails opens it. After the trial ended it is on the locked screen
+  too.
 
 Quick start refreshes when the inbox changes; it does not poll on its own.
 
@@ -156,11 +222,15 @@ The web app reports two [usage events](telemetry.md) about the setup guide: `onb
 
 ## For developers and AI agents
 
-- `GET /api/v1/workspace/setup` returns the steps with their names and states (`email`: `none`,
+- `GET /api/v1/workspace/setup` returns the setup plan: `plan` (the plan's step keys in order), `summary` (the
+  answers said back, or `null`), `answers`, `migration_request` (the latest Move my data for me, or `null`), and
+  every step with its `status` (`not_started`, `running`, `done`, `needs_attention`, `dismissed`), its `progress`
+  (`{done, total}` for the invite and the tags) and its names and states (`email`: `none`,
   `waiting`, `working`, `needs_attention`; `import`: `none`, `running`, `done`; `ai_drafts`: `none`,
   `on`, `nothing_to_read`, `unavailable`; `reply_targets`: `none`, `on`; `agent`: `none`, `connected`;
-  `invite`: `alone`, `invited`, `joined`; `first_reply`: `none`, `sent`), `complete` (the four core steps
-  only: AI drafts, reply targets and an AI agent never hold it back), the `recommended` step (`agent` for
+  `invite`: `alone`, `invited`, `joined`; `saved_replies` and `tags`: `none`, `added`; `first_reply`: `none`,
+  `sent`), `complete` (every step of the plan done or dismissed: AI drafts, reply targets and an AI agent never
+  hold it back), the `recommended` step (`agent` for
   the AI agents sign-up goal), the reply targets presets (`reply_target_presets`, in business minutes), the hours they apply
   with (`reply_target_hours`: `kept` when they are the workspace's own, `day_minutes`, `hours`) and the
   one that fits (`reply_target_suggestion`). The suggestion is `null` when reply targets are on or the
@@ -171,6 +241,13 @@ The web app reports two [usage events](telemetry.md) about the setup guide: `onb
   drafts, else source `provider` with the `provider_id` of one of the workspace's providers; a slot that
   already has a source keeps it) and `colliedesk_response_targets_set` with a preset's targets, enabled,
   `warn_before_minutes` 30 and the hours of `reply_target_hours`.
+- `PATCH /api/v1/workspace/onboarding` records the About your team answers (`agent_count`, `current_tool`,
+  `tickets_per_month`, `renewal_month` as `YYYY-MM`, `pain`); `null` clears one and `{}` records that the
+  questions were skipped. It needs `workspace:update`. The MCP tool is `colliedesk_onboarding_answers_set`.
+- `PUT` and `DELETE /api/v1/workspace/setup/steps/{step}/dismissal` dismiss a step and bring it back; both answer
+  the setup progress and need `workspace:update`. The MCP tool is `colliedesk_setup_step_dismiss`.
+- `PUT /api/v1/agents/me/trial-emails` with `{"subscribed": false}` turns the trial emails off for the caller
+  (`trial_emails` in `GET /api/v1/auth/me`). The MCP tool is `colliedesk_trial_emails_set`.
 - `PUT /api/v1/agents/me/setup-guide` with `{"hidden": true}` or `{"hidden": false}` hides or shows
   the guide for the caller. The MCP tool is `colliedesk_setup_guide_set`. `GET /api/v1/auth/me`
   returns `setup_guide_hidden`.

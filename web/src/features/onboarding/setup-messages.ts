@@ -17,12 +17,14 @@ export const setupMessages = {
     reply_targets: 'Set reply targets',
     agent: 'Connect your AI agent',
     invite: 'Invite your team',
+    saved_replies: 'Add a saved reply',
+    tags: 'Add reason tags',
     first_reply: 'Answer your first email',
   } satisfies Record<SetupStepKey, string>,
   // The empty inbox's button for the step it offers.
   emptyInboxAction: { email: 'Connect your support email' } as Partial<Record<SetupStepKey, string>>,
   // Minutes it takes, shown while a step is still to do.
-  time: { email: '5 min', import: '10 min', ai_drafts: '1 min', reply_targets: '1 min', agent: '3 min', invite: '1 min', first_reply: '2 min' } satisfies Record<SetupStepKey, string>,
+  time: { email: '5 min', import: '10 min', ai_drafts: '1 min', reply_targets: '1 min', agent: '3 min', invite: '1 min', saved_replies: '3 min', tags: '1 min', first_reply: '2 min' } satisfies Record<SetupStepKey, string>,
   // The words under a step's title, by the state the server reports. Unknown states say nothing.
   state: {
     email: { none: 'Connect the address your customers write to', waiting: 'Waiting for the first email', working: 'Done', needs_attention: 'Needs attention' },
@@ -31,6 +33,8 @@ export const setupMessages = {
     reply_targets: { none: 'Today puts the closest deadline first', on: 'Done' },
     agent: { none: 'Let Claude, ChatGPT or Cursor work the queue', connected: 'Done' },
     invite: { alone: 'Just you so far', invited: 'Invite sent', joined: 'Done' },
+    saved_replies: { none: 'Answer common questions in one click', added: 'Done' },
+    tags: { none: 'See why customers write in', added: 'Fewer than 3 tags so far' },
     first_reply: { none: 'Not yet', sent: 'Done' },
   } satisfies Record<SetupStepKey, Record<string, string>>,
 };

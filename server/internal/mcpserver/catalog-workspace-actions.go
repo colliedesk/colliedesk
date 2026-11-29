@@ -72,14 +72,17 @@ func workspaceExportSpec() Spec {
 func billingActionSpec() Spec {
 	return Spec{
 		Name:  "colliedesk_billing_action",
-		Title: "Start a checkout, open billing or request a Freshdesk migration",
+		Title: "Start a checkout, open billing or ask Colliedesk to move your data",
 		Description: `On the hosted cloud: start a plan checkout (action checkout, with a plan) or open the billing portal (action portal); either answers a payment page address ` +
-			`for the person you work for to open and pay. You never pay. Or request a Freshdesk data migration (action migration_request, with freshdesk_address and optionally times): ` +
-			`it emails Colliedesk support with the workspace and your person's address, and Plan and billing then shows when it was sent (migration_requested_at of colliedesk_billing_get).`,
+			`for the person you work for to open and pay. You never pay. Or ask Colliedesk to move the team's data (Move my data for me: action migration_request, with tool freshdesk and freshdesk_address, helpscout, zendesk, ` +
+			`or other with tool_name, and optionally times): it emails Colliedesk support with the workspace, the team's About your team answers and your person's address, ` +
+			`and the setup plan then shows it (migration_request of colliedesk_setup_progress_get, the import step running).`,
 		REST: []string{"POST /api/v1/billing/checkout", "POST /api/v1/billing/portal", "POST /api/v1/billing/migration-request"},
 		Input: `{"type":"object","additionalProperties":false,"required":["action"],"properties":{"action":{"type":"string","enum":["checkout","portal","migration_request"]},` +
 			`"plan":{"type":"string","enum":["solo_monthly","solo_yearly","small_monthly","small_yearly","team_monthly","team_yearly","team25_monthly","team25_yearly","founding"],"description":"For checkout: the plan to buy."},` +
-			`"freshdesk_address":{"type":"string","maxLength":253,"description":"For migration_request: the Freshdesk address, like yourcompany.freshdesk.com."},` +
+			`"tool":{"type":"string","enum":["freshdesk","helpscout","zendesk","other"],"default":"freshdesk","description":"For migration_request: the help desk the data is in."},` +
+			`"tool_name":{"type":"string","minLength":1,"maxLength":60,"description":"For migration_request with tool other: the help desk's name."},` +
+			`"freshdesk_address":{"type":"string","maxLength":253,"description":"For migration_request with tool freshdesk: the Freshdesk address, like yourcompany.freshdesk.com."},` +
 			`"times":{"type":"string","maxLength":500,"description":"For migration_request: times that suit your person for a call, with a time zone. Optional."}}}`,
 		Output: `{"type":"object","required":["next"],"properties":{"url":{"type":"string","description":"The payment page, for checkout and portal."},"next":{"type":"string"}}}`,
 		run:    billingAction,

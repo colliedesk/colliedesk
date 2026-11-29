@@ -244,6 +244,12 @@ var routeAccess = map[string]TokenAccess{
 	"POST /api/v1/help-center/theme/check":       need(auth.PermHelpCenterRead),
 	"POST /api/v1/help-center/theme/preview":     need(auth.PermHelpCenterRead),
 
+	// The setup plan and its answers (#242): a team-wide change; the trial emails are each person's own.
+	"PATCH /api/v1/workspace/onboarding":                    need(auth.PermWorkspaceUpdate),
+	"PUT /api/v1/workspace/setup/steps/{step}/dismissal":    need(auth.PermWorkspaceUpdate),
+	"DELETE /api/v1/workspace/setup/steps/{step}/dismissal": need(auth.PermWorkspaceUpdate),
+	"PUT /api/v1/agents/me/trial-emails":                    need(auth.PermProfileUpdate),
+
 	// Saying a conversation is open changes nothing anyone wrote; a row lives minutes at most.
 	"PUT /api/v1/conversations/{id}/presence":               need(auth.PermConversationsRead),
 	"DELETE /api/v1/conversations/{id}/presence/{clientId}": need(auth.PermConversationsRead),
@@ -275,6 +281,15 @@ var routeAccess = map[string]TokenAccess{
 	"POST /api/v1/operator/operators":                    alwaysAsk(auth.PermOperatorManage),
 	"DELETE /api/v1/operator/operators/{id}":             alwaysAsk(auth.PermOperatorManage),
 	"DELETE /api/v1/operator/sessions/{id}":              alwaysAsk(auth.PermOperatorManage),
+
+	// The trial emails of cloud sign-ups (#242): reading is granted; a send, a discard or a pause is asked.
+	"GET /api/v1/operator/trials":                                         grant(auth.PermOperatorRead),
+	"GET /api/v1/operator/trials/activation":                              grant(auth.PermOperatorRead),
+	"PUT /api/v1/operator/trials/{workspace_id}/pause":                    alwaysAsk(auth.PermOperatorManage),
+	"DELETE /api/v1/operator/trials/{workspace_id}/pause":                 alwaysAsk(auth.PermOperatorManage),
+	"GET /api/v1/operator/lifecycle-emails":                               grant(auth.PermOperatorRead),
+	"POST /api/v1/operator/lifecycle-emails/{workspace_id}/{key}/send":    alwaysAsk(auth.PermOperatorManage),
+	"POST /api/v1/operator/lifecycle-emails/{workspace_id}/{key}/discard": alwaysAsk(auth.PermOperatorManage),
 
 	"POST /api/v1/agent-requests/{id}/approve": personOnly("only the operator console's requests remain, and an operator decides them in a browser; a workspace call answers 410"),
 	"GET " + mailimage.ProxyPath:               personOnlyNeeding(auth.PermMessagesRead, "a signed address for the screen: an agent token reads the original HTML and fetches its own images"),

@@ -1,10 +1,6 @@
-import type { SetupProgress, SetupStepKey, TokenPermission } from '../../api/schemas';
+import type { SetupProgress, SetupStep, SetupStepKey, TokenPermission } from '../../api/schemas';
 import { can } from '../../lib/can';
 import type { Permissions } from '../../lib/can';
-
-// The state each step ends in. Kept apart from the checklist so Quick start can count, without loading it, what is
-// left to do.
-export const doneStates: Record<SetupStepKey, string> = { email: 'working', import: 'done', ai_drafts: 'on', reply_targets: 'on', agent: 'connected', invite: 'joined', first_reply: 'sent' };
 
 // The permissions a step's own screen needs, as in Settings: managing channels sets up email and the import,
 // the AI drafts step reads the AI settings (ai_settings:read) and turns drafts on (ai_settings:update), saving reply
@@ -18,39 +14,48 @@ const stepPermissions: Partial<Record<SetupStepKey, TokenPermission[]>> = {
 // mayTake is true when the person holds every permission the step's screen needs.
 export const mayTake = (me: Permissions, key: SetupStepKey) => (stepPermissions[key] ?? []).every((needed) => can(me, needed));
 
-// Quick start's Set up group: what the team needs to receive and answer customer email. Every other step (the
-// invites, the two offers and an AI agent) is in Try more, which the person may skip.
-export const setUpKeys: ReadonlySet<SetupStepKey> = new Set(['email', 'import', 'first_reply']);
+// The offers: Try more in Quick start and on the plan. Every other step is in the plan only when the team's answers
+// call for it (the server's plan, in its order: no import for email only, no invites for a team of one).
+export const offerKeys: ReadonlySet<SetupStepKey> = new Set(['ai_drafts', 'reply_targets', 'agent']);
 
-// visibleSteps are the steps this person can take, by the permissions of their roles.
+type Step = Pick<SetupStep, 'key' | 'state' | 'status'>;
+export const stepIsDone = (step: Step) => step.status === 'done';
+// A dismissed step counts as finished: the plan is complete without it, and it can be brought back.
+export const stepIsSettled = (step: Step) => step.status === 'done' || step.status === 'dismissed';
+
+// visibleSteps are the plan's steps in its order, then the offers, each one this person's roles let them take.
+// A team that signed up to let AI agents work starts with connecting one (the step the server recommends).
 export function visibleSteps(progress: SetupProgress, me: Permissions) {
-  return progress.steps.filter((step) => mayTake(me, step.key));
+  const plan = progress.plan.flatMap((key) => progress.steps.filter((step) => step.key === key));
+  const offers = progress.steps.filter((step) => offerKeys.has(step.key));
+  const first = progress.recommended === 'agent' ? offers.filter((step) => step.key === 'agent') : [];
+  return [...first, ...plan, ...offers.filter((step) => !first.includes(step))].filter((step) => mayTake(me, step.key));
 }
-
-export const stepIsDone = (step: { key: SetupStepKey; state: string }) => doneStates[step.key] === step.state;
 
 // nothingToDo is a step this workspace cannot take here: AI drafts on a server without built-in AI and with no
 // provider of the workspace's own. It is neither done nor to do, and is left out of the count.
-export const nothingToDo = (step: { key: SetupStepKey; state: string }) => step.key === 'ai_drafts' && step.state === 'unavailable';
+export const nothingToDo = (step: Pick<SetupStep, 'key' | 'state'>) => step.key === 'ai_drafts' && step.state === 'unavailable';
 
-// highlightedStep is the step to do next, the one Quick start highlights and the empty inbox offers: the first of Set up,
-// then of Try more (left out once skipped), that is neither done nor without anything to do here. A team that signed
-// up to let AI agents work starts with connecting one (the server recommends it while it is not done), before email.
+// highlightedStep is the step to do next, the one Quick start highlights and the empty inbox offers: the first of the
+// plan, then of Try more (left out once skipped), that is neither done, dismissed nor without anything to do here; the
+// step the sign-up goal recommends comes first while it is open (the import for a team leaving a helpdesk, connecting
+// an AI agent for a team that signed up to let AI agents work); a team inviting its people still starts with email.
 export function highlightedStep(progress: SetupProgress | undefined, me: Permissions, skipped: boolean): SetupStepKey | undefined {
   if (!progress) return undefined;
   const steps = visibleSteps(progress, me);
-  const setUp = steps.filter((step) => setUpKeys.has(step.key));
-  const shown = skipped ? setUp : [...setUp, ...steps.filter((step) => !setUpKeys.has(step.key))];
-  if (!skipped && progress.recommended === 'agent' && steps.some((step) => step.key === 'agent')) return 'agent';
-  return shown.find((step) => !stepIsDone(step) && !nothingToDo(step))?.key;
+  const shown = skipped ? steps.filter((step) => !offerKeys.has(step.key)) : steps;
+  const open = shown.filter((step) => !stepIsSettled(step) && !nothingToDo(step));
+  return (open.find((step) => step.key === progress.recommended && step.key !== 'invite') ?? open[0])?.key;
 }
 
 // quickStartCount counts what Quick start shows: every step this person takes, but one with nothing to do here and,
-// once skipped, the Try more steps. setUpLeft is true while a Set up step is still to do (the icon's amber dot).
+// once skipped, the offers; a dismissed step counts as done. setUpLeft is true while a plan step is still to do (the
+// icon's amber dot). left is 0 once the plan is complete: Quick start is gone then.
 export function quickStartCount(progress: SetupProgress, me: Permissions, skipped: boolean) {
-  const counted = visibleSteps(progress, me).filter((step) => !nothingToDo(step) && (!skipped || setUpKeys.has(step.key)));
-  const done = counted.filter(stepIsDone).length;
-  return { done, total: counted.length, left: counted.length - done, setUpLeft: counted.some((step) => setUpKeys.has(step.key) && !stepIsDone(step)) };
+  const counted = visibleSteps(progress, me).filter((step) => !nothingToDo(step) && (!skipped || !offerKeys.has(step.key)));
+  const done = counted.filter(stepIsSettled).length;
+  return { done, total: counted.length, left: progress.complete ? 0 : counted.length - done,
+    setUpLeft: counted.some((step) => !offerKeys.has(step.key) && !stepIsSettled(step)) };
 }
 
 // The browser keeps a person's Skip these, per person, so a teammate on the same computer keeps their own.

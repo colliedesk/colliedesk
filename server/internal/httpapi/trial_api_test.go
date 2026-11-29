@@ -108,6 +108,7 @@ func TestLockedAllowlistIsExactlyTheOpenRoutes(t *testing.T) {
 		"POST /api/v1/export/link",
 		"POST /api/v1/support/problem-reports",
 		"POST /api/v1/trial-offer/accept",
+		"PUT /api/v1/agents/me/trial-emails",
 	}
 	got := httpapi.LockedAllowlist()
 	sort.Strings(got)

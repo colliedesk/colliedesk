@@ -1,0 +1,152 @@
+import { expect, test } from '@playwright/test';
+import { openQuickStart } from './support/browser';
+import { servers, uniqueSuffix } from './support/cli';
+import { FakeFreshdesk, ticketSubject } from './support/fake-freshdesk';
+import { IdentityProvider } from './support/identity-provider';
+import { signUp } from './support/signup';
+
+// The personal setup plan (#242, docs/user/setup-guide.md): a team that signed up answers About your team, one
+// question a screen, and the plan that follows is built from its words: "2 agents, moving from Freshdesk", the import
+// named after Freshdesk, an invite for the one teammate. Each step is done on its own screen and the plan says where
+// it stands; once every step is done the plan says it is complete and Quick start is gone. The stand-ins are the
+// identity provider, the Freshdesk API v2 and Mailpit as the SMTP relay.
+const baseURL = servers.cloud;
+const apiKey = 'fd-e2e-setup-plan-key-never-shown';
+const provider = new IdentityProvider();
+
+test('setup plan: sign-up answers shape the plan, import, invite, a saved reply and tags, the first answer, and the plan is complete', { tag: '@onboarding' }, async ({ page, browser }) => {
+  test.setTimeout(240_000);
+  const suffix = uniqueSuffix();
+  const adminEmail = `plan-${suffix}@acme.example`;
+  const fake = new FakeFreshdesk({ apiKey, agentEmail: adminEmail, fixed: true });
+  await fake.start();
+  try {
+    expect((await signUp(page, provider, adminEmail, `Plan Desk ${suffix}`)).status()).toBe(201);
+    const headers = { Origin: baseURL };
+
+    // About your team: a quick pick fills the number, every answer is saved as the person goes, one is skipped.
+    await page.goto(`${baseURL}/setup/about/agents`);
+    await expect(page.getByRole('heading', { level: 1, name: 'How many people answer support?' })).toBeFocused();
+    await expect(page.getByRole('navigation', { name: 'Main' })).toHaveCount(0);
+    await expect(page.getByRole('progressbar', { name: 'About your team' })).toHaveText('Question 1 of 5');
+    const next = page.getByRole('button', { name: 'Continue' });
+    await expect(next).toBeDisabled();
+    await page.getByText('2–3', { exact: true }).click();
+    await expect(page.getByLabel('Number of people')).toHaveValue('2');
+    await next.click();
+    await expect(page).toHaveURL(`${baseURL}/setup/about/tool`);
+    await page.getByRole('radio', { name: 'Freshdesk' }).check();
+    await next.click();
+    await expect(page).toHaveURL(`${baseURL}/setup/about/tickets`);
+    await page.getByRole('button', { name: 'Skip', exact: true }).click();
+    await expect(page).toHaveURL(`${baseURL}/setup/about/renewal`);
+    await page.getByLabel('Month').selectOption({ label: 'December' });
+    await expect(page.getByText(/^Renews in December \d{4}$/)).toBeVisible();
+    await next.click();
+    await page.getByRole('radio', { name: 'The price' }).check();
+    await page.getByRole('button', { name: 'See your plan' }).click();
+
+    // The plan says the answers back, in order: email, the import from Freshdesk, one teammate, then the rest.
+    await expect(page).toHaveURL(`${baseURL}/setup`);
+    await expect(page.getByRole('heading', { level: 1, name: 'Your setup plan' })).toBeVisible();
+    await expect(page.getByText(/^2 agents, moving from Freshdesk, renewal in December( \d{4})?\.$/)).toBeVisible();
+    const steps = page.getByRole('list', { name: 'Plan steps' }).getByRole('listitem');
+    await expect(steps.locator('.plan-step-text > a')).toHaveText(['Receive customer email', 'Import from Freshdesk',
+      'Invite your teammate', 'Add a saved reply', 'Add reason tags', 'Answer your first email']);
+    await expect(page.getByText('0 of 6 done')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Start: Receive customer email' })).toBeVisible();
+    const answers = await (await page.request.get(`${baseURL}/api/v1/workspace/setup`)).json() as { answers: Record<string, unknown>; plan: string[] };
+    expect(answers.answers).toMatchObject({ agent_count: 2, current_tool: 'freshdesk', tickets_per_month: null, pain: 'cost' });
+    expect(answers.plan).toEqual(['email', 'import', 'invite', 'saved_replies', 'tags', 'first_reply']);
+
+    // A saved reply from an example, saved on its screen.
+    await page.getByRole('link', { name: 'Add a saved reply' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Add a saved reply' })).toBeVisible();
+    await page.getByRole('button', { name: 'Ask for details' }).click();
+    await page.getByRole('button', { name: 'Save reply' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Saved. Your team can use it in any reply.' })).toBeVisible();
+    const flow = page.getByRole('navigation', { name: 'Setup flow' });
+    await expect(flow.getByRole('button', { name: 'Next: Add reason tags' })).toBeEnabled();
+    await flow.getByRole('button', { name: 'Next: Add reason tags' }).click();
+
+    // Three reason tags, one press each; a second press takes one back, a third makes it again.
+    await expect(page.getByRole('heading', { level: 1, name: 'Add reason tags' })).toBeVisible();
+    const suggested = page.getByRole('group', { name: 'Suggested tags' });
+    for (const name of ['#bug', '#how-to', '#account']) {
+      await suggested.getByRole('button', { name }).click();
+      await expect(suggested.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'true');
+    }
+    await suggested.getByRole('button', { name: '#account' }).click();
+    await expect(suggested.getByRole('button', { name: '#account' })).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.getByText('2 of 3 tags')).toBeVisible();
+    await suggested.getByRole('button', { name: '#account' }).click();
+    await expect(page.getByText('3 tags. You can add more any time.')).toBeVisible();
+    await expect(flow.getByRole('button', { name: 'Next: Answer your first email' })).toBeEnabled();
+
+    // Back on the plan: two done, Start moves to the email.
+    await page.goto(`${baseURL}/setup`);
+    await expect(page.getByText('2 of 6 done')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Add reason tags' })).toHaveAccessibleDescription('Done');
+
+    // The import, on its step: read the account, import it, reconcile OK.
+    await page.getByRole('link', { name: 'Import from Freshdesk' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Import from Freshdesk' })).toBeVisible();
+    await page.getByLabel('Freshdesk address').fill('acme.freshdesk.com');
+    await page.getByLabel('API key of a Freshdesk admin', { exact: true }).fill(apiKey);
+    await page.getByRole('button', { name: 'Read account' }).click();
+    await expect(page.getByRole('heading', { name: 'Found in acme.freshdesk.com' })).toBeVisible({ timeout: 60_000 });
+    await page.getByRole('button', { name: 'Start import' }).click();
+    await expect(page.getByRole('heading', { name: 'Import complete' })).toBeVisible({ timeout: 180_000 });
+
+    // The invite: the one teammate the team named joins, and the step counts them.
+    await flow.getByRole('button', { name: 'Next: Invite your teammate' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Invite your teammate' })).toBeVisible();
+    await page.getByLabel('Invite email').fill(`kim-${suffix}@acme.example`);
+    await page.getByRole('button', { name: 'Create invite' }).click();
+    const inviteURL = await page.getByRole('textbox', { name: 'One-time invite link' }).inputValue();
+    const teammateContext = await browser.newContext();
+    const teammate = await teammateContext.newPage();
+    await teammate.goto(inviteURL);
+    await teammate.getByRole('button', { name: `Join Plan Desk ${suffix}` }).click();
+    await expect(teammate).toHaveURL(`${baseURL}/`);
+    await teammateContext.close();
+
+    // The support address receives a customer email: the email step is done.
+    const support = `support-${suffix}@acme.example`;
+    expect((await page.request.put(`${baseURL}/api/v1/channels/email`, { headers, data: { support_address: support } })).status()).toBe(200);
+    const rotated = await page.request.post(`${baseURL}/api/v1/channels/email/secret`, { headers });
+    const { inbound_secret: secret } = await rotated.json() as { inbound_secret: string };
+    const inbound = await page.request.post(`${baseURL}/api/v1/channels/email/inbound`, {
+      headers: { 'Content-Type': 'message/rfc822', 'X-Colliedesk-Inbound-Secret': secret },
+      data: Buffer.from([`From: Erin <erin-${suffix}@customer.example>`, `To: ${support}`, `Subject: Plan question ${suffix}`, `Message-ID: <plan-${suffix}@customer.example>`, '', 'Hello.', ''].join('\r\n')),
+    });
+    expect(inbound.status()).toBe(200);
+    await page.goto(`${baseURL}/setup`);
+    await expect(page.getByText('5 of 6 done')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Invite your teammate' })).toHaveAccessibleDescription('Done');
+    await expect(page.getByRole('link', { name: 'Receive customer email' })).toHaveAccessibleDescription('Done');
+    await expect(page.getByRole('link', { name: 'Import from Freshdesk' })).toHaveAccessibleDescription('Done');
+    // Quick start follows the same plan.
+    await page.getByRole('link', { name: 'Open the inbox' }).click();
+    await expect((await openQuickStart(page)).getByRole('link', { name: 'Open your setup plan' })).toHaveAttribute('href', '/setup');
+    await page.keyboard.press('Escape');
+
+    // The first answer: an imported customer gets the reply by SMTP.
+    await page.getByRole('button', { name: new RegExp(ticketSubject(296)) }).click();
+    await page.getByLabel('Message body').last().fill(`Thanks for your patience, this is Plan Desk (${suffix}).`);
+    await page.getByRole('button', { name: 'Send reply' }).click();
+    await expect(page.getByText('Sent', { exact: true })).toBeVisible({ timeout: 30_000 });
+
+    // Every step is done: the plan says so, the inbox is its main button, and Quick start is gone.
+    await page.goto(`${baseURL}/setup`);
+    await expect(page.getByRole('status').filter({ hasText: 'Your plan is complete.' })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('link', { name: 'Open the inbox' })).toHaveClass(/primary-action/);
+    const setup = await (await page.request.get(`${baseURL}/api/v1/workspace/setup`)).json() as { complete: boolean };
+    expect(setup.complete).toBe(true);
+    await page.getByRole('link', { name: 'Open the inbox' }).click();
+    await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: /^Quick start/ })).toHaveCount(0);
+  } finally {
+    await fake.stop();
+  }
+});

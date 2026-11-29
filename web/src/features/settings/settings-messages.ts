@@ -63,6 +63,7 @@ export const settingsMessages = {
   workspaceNameWhy: 'Customers see it as the help center title while the help center has no title of its own. Replies use each email channel\'s sender name, not this name.',
   preferencesDescription: 'Theme and notifications are saved in this browser only.',
   showSetupGuide: 'Show the setup guide',
+  openSetupPlan: 'Open your setup plan',
   thisDevice: 'This device',
   inviteRole: 'Roles',
   copyInboundURL: 'Copy inbound URL',

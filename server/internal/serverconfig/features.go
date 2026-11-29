@@ -30,6 +30,7 @@ const (
 	FeatureCloudSignIn = "cloud_sign_in"
 	FeatureBilling     = "billing"
 	FeatureSignup      = "signup"
+	FeatureTrialEmails = "trial_emails"
 )
 
 // minSignupKey is the shortest sign-up hash key serve accepts (cmd/collie minSignupKeyBytes).
@@ -83,6 +84,10 @@ var features = []Feature{
 	}},
 	{Name: FeatureBilling, Label: "Billing (Polar)", missing: func(snap Snapshot) []string {
 		return unsetOf(snap, "polar.access_token")
+	}},
+	// The trial email sequence (#242) runs where trials do: billing, a sender and outbound mail.
+	{Name: FeatureTrialEmails, Label: "Trial emails", missing: func(snap Snapshot) []string {
+		return unsetOf(snap, "lifecycle.from", "polar.access_token", "smtp.host", "mail_from.domain")
 	}},
 }
 

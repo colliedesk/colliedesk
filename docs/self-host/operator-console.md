@@ -115,6 +115,10 @@ commands and what a provider or relay itself answered stay as they are.
 - **Audit log**: who changed the server and its operators, filtered by setting, person or date, and
   exported as CSV.
 - **Operators and sessions**: invite and revoke operators, see and end sessions, create tokens (shown once).
+- **Trials** (hosted cloud): activation of cloud sign-ups by the week they signed up (sign-ups, activated
+  within 7 days, that share, median hours to activation; internal sign-ups left out), each trial in the
+  [trial emails](#trial-emails) with the emails it got, its pause, and the E3 drafts to read, edit, **Send** or
+  **Discard**.
 
 The billing page also lists the **Polar products** the server sells. A product is added and put on or
 taken off sale (one per plan and period is on sale), never removed or changed, so an old subscription
@@ -183,6 +187,8 @@ versioned and restored like any other.
     a trial change. The operator console still opens with a one-time link (`collie operator pair`) and with
     its own cloud sign-in, so switching it off never locks you out.
   - Cloud sign-up: nobody can start a trial; it is also off while cloud sign-in or billing is.
+  - Trial emails: the sequence below sends nothing more; drafts wait in **Trials**, and the trial-ending
+    reminders from the platform address go to cloud sign-ups again.
 - A switch applies in seconds, like the settings it rides with; while an import runs in the app it waits for
   the import to end.
 
@@ -191,6 +197,40 @@ versioned and restored like any other.
 The help center's own address (`help_center.domain`), outgoing mail (SMTP and the reply domain) and Resend
 have no switch: switching them off would break public links or every email reply at once. Their settings
 are the switch.
+
+## Trial emails
+
+On the hosted cloud, a cloud sign-up gets a short sequence of plain-text emails from a person over its
+trial and a week after it (the decisions: [lifecycle emails](../internals/lifecycle-emails.md)). It runs
+when billing, outgoing mail and these settings are set, and the **Trial emails** switch is on:
+
+| Setting | What it is |
+|---|---|
+| `lifecycle.from` | The sender, a person's address with a name: `Chinh <chinh@colliedesk.com>` |
+| `lifecycle.reply_to` | Where answers go; empty is the sender |
+| `lifecycle.reply_workspace` | The slug of the Colliedesk workspace whose inbox receives the answers. An email there from a trial's recipient pauses that trial's emails for 48 hours |
+| `lifecycle.since` | The first sign-up time (RFC3339, for example `2026-12-01T00:00:00Z`) that gets the emails and the setup step funnel events. Unset, it is the moment the upgrade that added them ran, so an upgrade never writes in the middle of an older trial. Set it earlier to take older trials in |
+
+- Each email goes at most once per workspace and at most one a day, to the person who signed up, only while
+  its condition holds and within three days of when it is due (never late). A paid workspace gets none,
+  except one email two weeks after its first payment. A person who turns them off (**Settings → Account →
+  Preferences**, or the unsubscribe link) gets only the notice two days before the trial ends.
+- E3 (findings from a check of the imported help center) is only ever drafted: an operator sends or
+  discards it in **Trials** (`POST /api/v1/operator/lifecycle-emails/{workspace}/E3/send` or `/discard`).
+  A workspace that paid or whose recipient turned the emails off gets no draft, and a draft made before
+  cannot be sent then (`409 not_sendable`): discard it.
+- Dates in the emails are in the workspace's timezone; the days themselves count 24 hours from sign-up.
+- **Pause** stops one workspace's emails (48 hours by default), **Resume** ends it.
+- A self-hosted server sets none of this and sends no trial email.
+
+To check the sequence on a test server, run one pass as if it were another time:
+
+```sh
+docker compose exec server /app/collie lifecycle run --now 2026-12-05T09:00:00Z
+```
+
+It sends what is due then, as the server's own pass would (the Founding count is not known to the
+command, so E6 waits for the server and E7 names no number of places).
 
 ## Trial changes
 

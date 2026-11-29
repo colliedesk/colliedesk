@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { setupProgress } from '../../test-setup-progress';
 import { afterEach, expect, test, vi } from 'vitest';
 import { permissionsOf } from '../../test-roles';
 import { ImportPlanLines } from './import-plan-lines';
@@ -15,7 +16,7 @@ afterEach(() => fetchMock.mockClear());
 
 const billing = (extra: Record<string, unknown> = {}) => ({ plan: 'trial', trial_ends_at: '2026-12-13T00:00:00Z', locked: false, status: 'none', current_period_end: null,
   cancel_at_period_end: false, active_subscriptions: 0, complimentary: false, complimentary_until: null, checkout_plans: [], migration_requested_at: null, ...extra });
-const importStep = (state: string) => ({ steps: [{ key: 'import', name: 'import', state, detail: null }], complete: false, recommended: null });
+const importStep = (state: string) => setupProgress({ import: state }, { keys: ['import'], plan: ['import'] });
 
 function show(options: { billing?: unknown; founding?: unknown; extended?: boolean; role?: 'admin' | 'agent'; cloud?: boolean; imported?: boolean; setupLoading?: boolean; timezone?: string } = {}, props: Parameters<typeof ImportPlanLines>[0] = {}) {
   const { cloud = true, role = 'admin' } = options;

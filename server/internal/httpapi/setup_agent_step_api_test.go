@@ -94,7 +94,7 @@ func TestSetupAgentStepIsFirstForTheAIAgentsGoalAndNeverHoldsSetupBack(t *testin
 			t.Fatal(err)
 		}
 	}
-	usual := []string{"email", "import", "ai_drafts", "reply_targets", "agent", "invite", "first_reply"}
+	usual := []string{"email", "import", "ai_drafts", "reply_targets", "agent", "invite", "saved_replies", "tags", "first_reply"}
 	if got := readSetup(t, api, admin).keys(); !slices.Equal(got, usual) {
 		t.Fatalf("no goal: order = %v, want %v", got, usual)
 	}
@@ -105,13 +105,13 @@ func TestSetupAgentStepIsFirstForTheAIAgentsGoalAndNeverHoldsSetupBack(t *testin
 		}
 	}
 	setGoal("leave_helpdesk")
-	if got, want := readSetup(t, api, admin).keys(), []string{"import", "email", "ai_drafts", "reply_targets", "agent", "invite", "first_reply"}; !slices.Equal(got, want) {
+	if got, want := readSetup(t, api, admin).keys(), []string{"import", "email", "ai_drafts", "reply_targets", "agent", "invite", "saved_replies", "tags", "first_reply"}; !slices.Equal(got, want) {
 		t.Fatalf("goal leave_helpdesk: order = %v, want %v", got, want)
 	}
 
 	setGoal("ai_agents")
 	view := readSetup(t, api, admin)
-	if got, want := view.keys(), []string{"agent", "email", "import", "ai_drafts", "reply_targets", "invite", "first_reply"}; !slices.Equal(got, want) {
+	if got, want := view.keys(), []string{"agent", "email", "import", "ai_drafts", "reply_targets", "invite", "saved_replies", "tags", "first_reply"}; !slices.Equal(got, want) {
 		t.Fatalf("goal ai_agents: order = %v, want %v", got, want)
 	}
 	if view.Recommended == nil || *view.Recommended != "agent" {

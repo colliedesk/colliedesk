@@ -17,21 +17,16 @@ test('submits the trimmed name and the three answers', async () => {
   await waitFor(() => expect(onCreate).toHaveBeenCalledWith('Acme Support', { goal: 'leave_helpdesk', role: 'founder', source: 'x' }));
 });
 
-test('the form is not sent until each of the three questions has an answer', async () => {
+// Every question can be skipped (#242): the workspace name is the one answer asked for, and what was answered goes along.
+test('the form is sent with only the name, or with the answers given, never asking for the rest', async () => {
   const onCreate = vi.fn().mockResolvedValue(undefined);
   render(<CloudSignup onCreate={onCreate} onSignIn={vi.fn()} onUseAnotherAccount={vi.fn()} />);
   fireEvent.change(screen.getByLabelText(/workspace name/i), { target: { value: 'Acme Support' } });
-  const submit = screen.getByRole('button', { name: 'Start free trial' });
-  fireEvent.click(submit);
-  expect(screen.getByRole('alert')).toHaveTextContent('Answer each question to continue.');
-  fireEvent.click(within(screen.getByRole('group', { name: 'What do you want Colliedesk to do for you first?' })).getByRole('radio', { name: 'Let AI agents draft or send replies' }));
   chooseSignupAnswer('What is your role?', 'Developer or IT');
-  fireEvent.click(submit);
-  expect(screen.getByRole('alert')).toHaveTextContent('Answer each question to continue.');
-  expect(onCreate).not.toHaveBeenCalled();
-  chooseSignupAnswer('Where did you hear about Colliedesk?', 'A friend or colleague');
-  fireEvent.click(submit);
-  await waitFor(() => expect(onCreate).toHaveBeenCalledWith('Acme Support', { goal: 'ai_agents', role: 'developer', source: 'referral' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Start free trial' }));
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  await waitFor(() => expect(onCreate).toHaveBeenCalledWith('Acme Support', { role: 'developer' }));
+  expect(screen.getByRole('combobox', { name: 'Where did you hear about Colliedesk?' })).not.toBeRequired();
 });
 
 test('each question offers exactly its listed answers', () => {
@@ -140,7 +135,7 @@ test('a visitor who came for a plan keeps the trial wording and gets the same op
   await waitFor(() => expect(onCreate).toHaveBeenCalledWith('Acme Support', {}));
 });
 
-test('a trial sign-up without an intent keeps the questions required and outside any optional section', () => {
+test('a trial sign-up without an intent keeps the questions on the page, outside any optional section', () => {
   render(<CloudSignup onCreate={vi.fn()} onSignIn={vi.fn()} onUseAnotherAccount={vi.fn()} />);
   expect(screen.queryByText(/\(optional\)/i)).not.toBeInTheDocument();
   expect(screen.getByRole('group', { name: 'What do you want Colliedesk to do for you first?' }).closest('details')).toBeNull();
@@ -152,35 +147,6 @@ test('the sign-up page explains itself in one short line, trial or payment', () 
   unmount();
   render(<CloudSignup onCreate={vi.fn()} onSignIn={vi.fn()} onUseAnotherAccount={vi.fn()} buying />);
   expect(screen.getByText('No workspace uses this email. Name the workspace, then pay.')).toBeInTheDocument();
-});
-
-// Unanswered questions are named, marked and reached at once (#267): the alert says which, each missing control is
-// invalid and points at the alert, the focus goes to the first, and the words stay put while the person answers.
-test('the questions left unanswered are named, marked and focused, and each mark clears once answered', () => {
-  const onCreate = vi.fn();
-  render(<CloudSignup onCreate={onCreate} onSignIn={vi.fn()} onUseAnotherAccount={vi.fn()} />);
-  fireEvent.change(screen.getByLabelText(/workspace name/i), { target: { value: 'Acme Support' } });
-  chooseSignupAnswer('What is your role?', 'Founder or owner');
-  fireEvent.click(screen.getByRole('button', { name: 'Start free trial' }));
-  const alert = screen.getByRole('alert');
-  const said = 'Answer each question to continue. Still to answer: what you want first, where you heard about Colliedesk.';
-  expect(alert).toHaveTextContent(said);
-  const goal = within(screen.getByRole('group', { name: 'What do you want Colliedesk to do for you first?' })).getAllByRole('radio');
-  const source = screen.getByRole('combobox', { name: 'Where did you hear about Colliedesk?' });
-  const role = screen.getByRole('combobox', { name: 'What is your role?' });
-  expect(goal[0]).toHaveFocus();
-  for (const control of [...goal, source]) {
-    expect(control).toHaveAttribute('aria-invalid', 'true');
-    expect(control).toHaveAttribute('aria-describedby', alert.id);
-  }
-  expect(role).not.toHaveAttribute('aria-invalid');
-  chooseSignupAnswer('Where did you hear about Colliedesk?', 'GitHub');
-  expect(source).not.toHaveAttribute('aria-invalid');
-  expect(goal[0]).toHaveAttribute('aria-invalid', 'true');
-  expect(screen.getByRole('alert')).toHaveTextContent(said);
-  fireEvent.click(goal[1]);
-  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  expect(onCreate).not.toHaveBeenCalled();
 });
 
 test('after a used trial the form keeps only the refusal, a main Sign in, and another account', async () => {

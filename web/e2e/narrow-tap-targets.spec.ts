@@ -189,7 +189,7 @@ for (const viewport of [{ width: 1024, height: 768 }, { width: 768, height: 1024
       await expect(page.getByRole('heading', { level: 1, name: 'Connect your AI agent' })).toBeVisible();
       await expectTapSized(page.locator('.setup-flow-main'), 'setup flow links, AI agent step', 'a');
       await page.goto(`${servers.main}/setup/import`);
-      await expect(page.getByRole('heading', { level: 1, name: 'Import from Freshdesk' })).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1, name: 'Import your history' })).toBeVisible();
       await expect(page.getByRole('region', { name: 'Move at your own pace' })).toBeVisible();
       await expectTapSized(page.locator('.setup-flow-main'), 'setup flow links, import step', 'a');
       const sideways = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

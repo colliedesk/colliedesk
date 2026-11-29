@@ -64,10 +64,12 @@ describe('the setup steps of a newer server', () => {
   // A tab still running the previous web app reads the setup of a server that has a step, a state or a
   // recommendation it does not know: the guide still loads.
   const setup = {
-    steps: [{ key: 'email', name: 'Receive customer email', state: 'working', detail: null },
-      { key: 'calendar', name: 'Connect your calendar', state: 'none', detail: null },
-      { key: 'import', name: 'Import from Freshdesk', state: 'paused', detail: null },
-      { key: 'first_reply', name: 'Answer your first email', state: 'none', detail: null }],
+    steps: [{ key: 'email', name: 'Receive customer email', state: 'working', detail: null, status: 'done', progress: null },
+      { key: 'calendar', name: 'Connect your calendar', state: 'none', detail: null, status: 'not_started', progress: null },
+      { key: 'import', name: 'Import from Freshdesk', state: 'paused', detail: null, status: 'paused', progress: null },
+      { key: 'first_reply', name: 'Answer your first email', state: 'none', detail: null, status: 'not_started', progress: null }],
+    plan: ['email', 'calendar', 'import', 'first_reply'], summary: null, migration_request: null,
+    answers: { agent_count: null, current_tool: null, tickets_per_month: null, renewal_month: null, pain: null, answered_at: null },
     complete: false, recommended: 'calendar',
     reply_target_presets: [], reply_target_hours: { kept: false, day_minutes: 540, hours: [] }, reply_target_suggestion: null,
   };
@@ -75,6 +77,8 @@ describe('the setup steps of a newer server', () => {
     const parsed = setupProgressSchema.parse(setup);
     expect(parsed.steps.map((step) => step.key)).toEqual(['email', 'import', 'first_reply']);
     expect(parsed.steps[1].state).toBe('paused');
+    expect(parsed.steps[1].status).toBe('not_started');
+    expect(parsed.plan).toEqual(['email', 'import', 'first_reply']);
     expect(parsed.recommended).toBeNull();
   });
 });

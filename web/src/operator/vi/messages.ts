@@ -24,6 +24,7 @@ export const m: Translation<typeof en> = {
   navControl: 'Quản lý',
   overview: 'Tổng quan',
   requests: 'Yêu cầu',
+  trials: 'Dùng thử',
   history: 'Lịch sử',
   audit: 'Nhật ký thao tác',
   operators: 'Người vận hành & phiên',

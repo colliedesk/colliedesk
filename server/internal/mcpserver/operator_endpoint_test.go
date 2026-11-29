@@ -24,6 +24,9 @@ var operatorToolNames = []string{
 	"colliedesk_operator_config_history",
 	"colliedesk_operator_config_restore",
 	"colliedesk_operator_invite",
+	"colliedesk_operator_lifecycle_email_discard",
+	"colliedesk_operator_lifecycle_email_send",
+	"colliedesk_operator_lifecycle_emails_list",
 	"colliedesk_operator_product_add",
 	"colliedesk_operator_product_on_sale",
 	"colliedesk_operator_products",
@@ -37,7 +40,10 @@ var operatorToolNames = []string{
 	"colliedesk_operator_team",
 	"colliedesk_operator_token_create",
 	"colliedesk_operator_trial_confirm",
+	"colliedesk_operator_trial_pause",
 	"colliedesk_operator_trial_revert",
+	"colliedesk_operator_trials_activation_get",
+	"colliedesk_operator_trials_list",
 	"colliedesk_operator_whoami",
 }
 
@@ -113,5 +119,31 @@ func TestOperatorToolsAreServedOnlyOnTheOperatorEndpoint(t *testing.T) {
 	asked := e.ok(session, "colliedesk_operator_token_create", map[string]any{"label": "another client", "note": "for a second AI host"})
 	if at(t, asked, "agent_request", "status") != "pending" || at(t, asked, "agent_request", "kind") != "operator" {
 		t.Fatalf("token_create = %v", asked)
+	}
+}
+
+// Sending or discarding a trial email that is not a draft is refused at once, with how to find the drafts,
+// instead of becoming a request an operator can only reject (smoke #242 S3e).
+func TestOperatorDraftToolsRefuseAnEmailThatIsNoDraft(t *testing.T) {
+	e := newEnv(t)
+	operator := operatorToken(t, e)
+	client := mcp.NewClient(&mcp.Implementation{Name: "colliedesk-test", Version: "0"}, nil)
+	transport := &mcp.StreamableClientTransport{Endpoint: e.server.URL + mcpserver.OperatorPath, HTTPClient: &http.Client{Transport: bearer{operator}}, DisableStandaloneSSE: true, MaxRetries: -1}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	session, err := client.Connect(ctx, transport, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	for _, tool := range []string{"colliedesk_operator_lifecycle_email_send", "colliedesk_operator_lifecycle_email_discard"} {
+		message := e.fails(session, tool, map[string]any{"workspace_id": "00000000-0000-4000-8000-000000000000", "key": "E3"})
+		if !strings.Contains(message, "colliedesk_operator_lifecycle_emails_list") {
+			t.Errorf("%s: %q, want how to find the drafts", tool, message)
+		}
+	}
+	requests := e.ok(session, "colliedesk_operator_requests", nil)
+	if items, _ := requests["items"].([]any); len(items) != 0 {
+		t.Fatalf("refused calls left requests: %v", items)
 	}
 }

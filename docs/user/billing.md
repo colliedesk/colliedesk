@@ -236,6 +236,18 @@ that suit you for a call, with a time zone.
 - Asking needs `billing:manage` (the Admin role has it).
 - If this server cannot send email, nothing is sent and Colliedesk says so.
 
+### From the setup plan: Help Scout, Zendesk or another help desk
+
+During the trial, **Move my data for me** on [your setup plan](setup-guide.md) sends the same request for any
+help desk: Freshdesk (with its address), Help Scout, Zendesk, or another one you name (up to 60 characters).
+The help desk is filled in from what you answered on **About your team**.
+
+- The email to support also carries your About your team answers (how many agents, the help desk you use,
+  tickets a month, when your plan renews and what hurts most) and your current plan, so we can answer in
+  one reply. Whether the move is done for you depends on your plan; we tell you in that reply.
+- Until an import finishes, the plan's import step shows **Requested on** the date and runs; it is done once
+  an import finished.
+
 ## What the page shows once you pay
 
 **Plan and billing** lists one row for each thing you come to read:
@@ -297,8 +309,10 @@ pages carries the trial's end date; **Plan and billing** does not repeat it.
 
 - An AI agent whose token holds `billing:manage` can accept a trial offer link for you with the MCP
   tool `colliedesk_trial_offer_accept`.
-- With `billing:manage`, an agent can also ask Colliedesk to move your Freshdesk data
-  (`colliedesk_billing_action`).
+- With `billing:manage`, an agent can also ask Colliedesk to move your data (`colliedesk_billing_action`,
+  `action` `migration_request`, `tool` `freshdesk`, `helpscout`, `zendesk` or `other` with `tool_name`);
+  `migration_request` of `colliedesk_setup_progress_get` then shows it. The API is
+  `POST /api/v1/billing/migration-request` with `tool` and `tool_name` (Freshdesk stays the default).
 - A trial reply refused because the customer's mail does not count carries an API reason:
   `mail_not_via_hosted_address` when the mail was posted to the inbound URL instead of the
   forwarding address, and `sender_authentication_failed` when it failed SPF, DKIM or DMARC.

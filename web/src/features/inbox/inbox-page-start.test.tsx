@@ -4,6 +4,7 @@ import { beforeAll, expect, test, vi } from 'vitest';
 import type { ComponentProps } from 'react';
 import type { Conversation, SetupProgress } from '../../api/schemas';
 import { permissionsOf } from '../../test-roles';
+import { setupProgress } from '../../test-setup-progress';
 import { InboxPage } from './inbox-page';
 import { inboxStartPart } from './inbox-start-part';
 
@@ -16,8 +17,7 @@ beforeAll(async () => {
   await import('./inbox-start');
 });
 
-const setup = { steps: [{ key: 'email', name: 'email', state: 'none', detail: null }, { key: 'import', name: 'import', state: 'none', detail: null }],
-  complete: false, recommended: null } as unknown as SetupProgress;
+const setup: SetupProgress = setupProgress({}, { keys: ['email', 'import'], plan: ['email', 'import'] });
 const me = { permissions: permissionsOf('admin') };
 const row = { id: '11111111-1111-4111-8111-111111111111', subject: 'Order 142', contact_name: 'Ana', status: 'open', priority: 'normal', tags: [], updated_at: '2026-11-29T08:00:00Z' } as unknown as Conversation;
 

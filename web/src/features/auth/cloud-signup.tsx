@@ -13,23 +13,19 @@ interface CloudSignupProps {
   onUseAnotherAccount: () => void;
   // buying is true when the visitor came to buy a plan: payment follows, not a free trial.
   buying?: boolean;
-  // optionalQuestions is true for a visitor who came with a plan in mind (to buy it, or to try it): the
-  // workspace name is then the only answer asked for, and the three questions wait, collapsed, to be answered or not.
+  // optionalQuestions is true for a visitor who came with a plan in mind (to buy it, or to try it): the three
+  // questions then wait, collapsed. Every question may be left out either way (#242): the name is the one answer asked for.
   optionalQuestions?: boolean;
 }
 
 const nameLength = { min: 2, max: 60 };
 const questions = ['goal', 'role', 'source'] as const;
 type Question = typeof questions[number];
-type Problem = keyof typeof signupMessages.signupErrors | 'unanswered';
+type Problem = keyof typeof signupMessages.signupErrors;
 // The answers offered are the words of each listed value; a value missing from the copy fails to compile.
 const answerLabels: { [Q in Question]: Record<SignupAnswers[Q], string> } = {
   goal: signupMessages.signupQuestions.goal.options, role: signupMessages.signupQuestions.role.options, source: signupMessages.signupQuestions.source.options,
 };
-
-function complete(answers: Partial<SignupAnswers>): answers is SignupAnswers {
-  return questions.every((question) => answers[question] !== undefined);
-}
 
 // CloudSignup is shown when the identity provider vouched for an email that has no workspace yet.
 export function CloudSignup({ onCreate, onSignIn, onUseAnotherAccount, buying = false, optionalQuestions = false }: CloudSignupProps) {
@@ -43,11 +39,6 @@ export function CloudSignup({ onCreate, onSignIn, onUseAnotherAccount, buying = 
   const alert = useRef<HTMLParagraphElement>(null);
   useEffect(() => { if (refusals > 0) alert.current?.focus(); }, [refusals]);
   const alertID = useId();
-  const fields = useRef<Partial<Record<Question, HTMLInputElement | HTMLSelectElement | null>>>({});
-  // The questions unanswered when the form was sent: the alert names them, and its words (read out at once) do not
-  // change with every answer. Each control stays marked until it is answered.
-  const [named, setNamed] = useState<Question[]>([]);
-  const missing = problem === 'unanswered' ? questions.filter((question) => answers[question] === undefined) : [];
   // The value is a key of answerLabels[question], so it is a listed answer of that question.
   const answer = (question: Question) => (value: string) =>
     setAnswers((current) => ({ ...current, [question]: value || undefined }) as Partial<SignupAnswers>);
@@ -58,13 +49,6 @@ export function CloudSignup({ onCreate, onSignIn, onUseAnotherAccount, buying = 
     if (usedTrial) return;
     const trimmed = name.trim();
     if (trimmed.length < nameLength.min || trimmed.length > nameLength.max) { setProblem('invalid'); return; }
-    if (!optionalQuestions && !complete(answers)) {
-      const unanswered = questions.filter((question) => answers[question] === undefined);
-      setProblem('unanswered');
-      setNamed(unanswered);
-      fields.current[unanswered[0]]?.focus();
-      return;
-    }
     setPending(true);
     setProblem(undefined);
     onCreate(trimmed, answers).catch((error: unknown) => {
@@ -72,10 +56,7 @@ export function CloudSignup({ onCreate, onSignIn, onUseAnotherAccount, buying = 
       setRefusals((count) => count + 1);
     }).finally(() => setPending(false));
   };
-  const field = (question: Question) => ({
-    question, value: answers[question], onChange: answer(question), invalid: missing.includes(question) ? alertID : undefined,
-    fieldRef: (element: HTMLInputElement | HTMLSelectElement | null) => { fields.current[question] = element; },
-  });
+  const field = (question: Question) => ({ question, value: answers[question], onChange: answer(question) });
   const questionFields = <div className="signup-questions">
     <QuestionField {...field('goal')} />
     <div className="signup-pickers">
@@ -83,8 +64,7 @@ export function CloudSignup({ onCreate, onSignIn, onUseAnotherAccount, buying = 
       <PickerField {...field('source')} />
     </div>
   </div>;
-  const message = problem === 'unanswered' ? (missing.length > 0 ? signupMessages.signupAnswerEach(named.map((question) => signupMessages.signupStillToAnswer[question])) : undefined)
-    : problem && signupMessages.signupErrors[problem];
+  const message = problem && signupMessages.signupErrors[problem];
   return (
     <form className="cloud-signup" onSubmit={submit} noValidate>
       {/* The page around the form carries its title (RedeemPage, signingUp). After a used trial nothing here can be
@@ -107,19 +87,15 @@ interface QuestionFieldProps {
   question: Question;
   value?: string;
   onChange: (value: string) => void;
-  // invalid is the id of the alert that says this question is still to answer.
-  invalid?: string;
-  fieldRef: (element: HTMLInputElement | HTMLSelectElement | null) => void;
 }
 
 // QuestionField is the goal: a radio group, so every answer is visible and arrow keys move between them.
-function QuestionField({ question, value, onChange, invalid, fieldRef }: QuestionFieldProps) {
+function QuestionField({ question, value, onChange }: QuestionFieldProps) {
   return (
     <fieldset className="signup-question">
       <legend>{signupMessages.signupQuestions[question].legend}</legend>
-      {Object.entries(answerLabels[question]).map(([option, label], index) => (
-        <label key={option} className="check-row"><input type="radio" name={`signup-${question}`} required checked={value === option}
-          aria-invalid={invalid ? true : undefined} aria-describedby={invalid} ref={index === 0 ? fieldRef : undefined}
+      {Object.entries(answerLabels[question]).map(([option, label]) => (
+        <label key={option} className="check-row"><input type="radio" name={`signup-${question}`} checked={value === option}
           onChange={() => onChange(option)} /><span>{label}</span></label>))}
     </fieldset>
   );
@@ -127,10 +103,10 @@ function QuestionField({ question, value, onChange, invalid, fieldRef }: Questio
 
 // PickerField is a short question as a drop-down, so the form and its button fit a laptop screen. It
 // starts on an empty prompt: nobody is counted as an answer they did not pick.
-function PickerField({ question, value, onChange, invalid, fieldRef }: QuestionFieldProps) {
+function PickerField({ question, value, onChange }: QuestionFieldProps) {
   return (
     <label className="field"><span>{signupMessages.signupQuestions[question].legend}</span>
-      <select required value={value ?? ''} aria-invalid={invalid ? true : undefined} aria-describedby={invalid} ref={fieldRef}
+      <select value={value ?? ''}
         onChange={(event) => onChange(event.target.value)}>
         <option value="">{signupMessages.signupChooseOne}</option>
         {Object.entries(answerLabels[question]).map(([option, label]) => <option key={option} value={option}>{label}</option>)}

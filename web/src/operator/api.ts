@@ -18,6 +18,9 @@ export type Guard = Schemas['OperatorConfigGuard'];
 export type Trial = Schemas['OperatorTrial'];
 export type Product = Schemas['OperatorProduct'];
 export type Feature = Schemas['OperatorFeature'];
+export type TrialWorkspace = Schemas['OperatorTrialWorkspace'];
+export type LifecycleEmail = Schemas['LifecycleEmail'];
+export type ActivationReport = Schemas['TrialActivationReport'];
 
 // cloudPublishableKey is the identity provider's key when the server offers cloud sign-in on this console
 // (<meta name="colliedesk-operator-clerk">, filled by the server only then); "" otherwise.
@@ -50,7 +53,7 @@ export async function call<T>(method: string, path: string, body?: unknown, head
     init.body = JSON.stringify(body);
     (init.headers as Record<string, string>)['Content-Type'] = 'application/json';
   }
-  if (method === 'POST') (init.headers as Record<string, string>)['Idempotency-Key'] = idempotencyKey();
+  if (method === 'POST' && !headers['Idempotency-Key']) (init.headers as Record<string, string>)['Idempotency-Key'] = idempotencyKey();
   const response = await fetch(path, init);
   const text = await response.text();
   const parsed = text ? JSON.parse(text) as Record<string, unknown> : {};
@@ -88,6 +91,17 @@ export const api = {
   revokeSession: (id: string, reauthCode: string) => call<void>('DELETE', `/api/v1/operator/sessions/${id}`, undefined, { 'X-Colliedesk-Reauth': reauthCode }),
   createToken: (label: string, permissions: string[], reauthCode: string) =>
     call<{ token: string; session: OperatorSession }>('POST', '/api/v1/operator/tokens', { label, permissions, reauth_code: reauthCode }),
+  // Trials (#242): the cohort report, the workspaces in a trial, the E3 drafts to review, and a pause of their emails.
+  trials: () => call<{ items: TrialWorkspace[] }>('GET', '/api/v1/operator/trials?limit=200'),
+  activation: (from: string) => call<ActivationReport>('GET', `/api/v1/operator/trials/activation?from=${from}`),
+  lifecycleEmails: (status: LifecycleEmail['status']) => call<{ items: LifecycleEmail[] }>('GET', `/api/v1/operator/lifecycle-emails?status=${status}`),
+  // key is the review's own: a second press of the same review is answered without sending again.
+  sendLifecycleEmail: (email: LifecycleEmail, body: { subject: string; body: string }, key: string) =>
+    call<LifecycleEmail>('POST', `/api/v1/operator/lifecycle-emails/${email.workspace_id}/${email.key}/send`, body, { 'Idempotency-Key': key }),
+  discardLifecycleEmail: (email: LifecycleEmail, key: string) =>
+    call<LifecycleEmail>('POST', `/api/v1/operator/lifecycle-emails/${email.workspace_id}/${email.key}/discard`, undefined, { 'Idempotency-Key': key }),
+  pauseTrial: (id: string) => call<Schemas['TrialEmailPause']>('PUT', `/api/v1/operator/trials/${id}/pause`, { hours: 48 }),
+  resumeTrial: (id: string) => call<Schemas['TrialEmailPause']>('DELETE', `/api/v1/operator/trials/${id}/pause`),
   logout: () => call<void>('POST', '/api/v1/operator/auth/logout'),
   redeem: (token: string) => call<SignInStep>('POST', '/api/v1/operator/auth/redeem', { token }, {}, false),
   confirmCode: (ticket: string, code: string) => call<SignInStep>('POST', '/api/v1/operator/auth/totp', { ticket, code }, {}, false),

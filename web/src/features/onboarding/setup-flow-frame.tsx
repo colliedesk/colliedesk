@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { Me, SetupStepKey } from '../../api/schemas';
+import type { Me, SetupStep } from '../../api/schemas';
 import { messages } from '../../messages';
 import { XIcon } from '../../ui/icons';
 import { LogoMark } from '../../ui/logo';
@@ -19,14 +19,19 @@ export function SetupFlowFrame({ me, busy = false, children }: { me?: Me; busy?:
   </div>;
 }
 
+// FlowSegments are the short segments of a progress row: the current one long, the done ones filled.
+export function FlowSegments({ count, current, done }: { count: number; current: number; done: (index: number) => boolean }) {
+  return <span className="setup-flow-segments">
+    {Array.from({ length: count }, (_, index) => <span key={index} data-state={done(index) ? 'done' : 'todo'} data-current={index === current || undefined} />)}
+  </span>;
+}
+
 // FlowProgress is one segment per step, filled once the person's own part of it is done, and where they are.
-export function FlowProgress({ steps, current }: { steps: { key: SetupStepKey; state: string }[]; current: number }) {
+export function FlowProgress({ steps, current }: { steps: Pick<SetupStep, 'key' | 'state' | 'status'>[]; current: number }) {
   const where = `${m.stepOf(current + 1, steps.length)} · ${m.short[steps[current].key]}`;
   return <div className="setup-flow-progress" role="progressbar" aria-label={m.progressLabel} aria-valuemin={1} aria-valuemax={steps.length}
     aria-valuenow={current + 1} aria-valuetext={where}>
-    <span className="setup-flow-segments">
-      {steps.map((step, index) => <span key={step.key} data-state={ownPartIsDone(step) ? 'done' : 'todo'} data-current={index === current || undefined} />)}
-    </span>
+    <FlowSegments count={steps.length} current={current} done={(index) => ownPartIsDone(steps[index])} />
     <span>{where}</span>
   </div>;
 }

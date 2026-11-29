@@ -67,6 +67,11 @@ export const fields: Record<string, FieldWords> = {
   'features.cloud_sign_in': { label: 'Đăng nhập cloud', help: 'Bảng điều khiển vẫn mở bằng liên kết dùng một lần.' },
   'features.billing': { label: 'Thanh toán', help: 'Tắt thì không tính tiền hay khoá ai; gói đăng ký vẫn giữ.' },
   'features.signup': { label: 'Đăng ký cloud', help: 'Cần bật đăng nhập cloud và thanh toán.' },
+  'features.trial_emails': { label: 'Email dùng thử', help: 'Cần thanh toán, thư đi và người gửi.' },
+  'lifecycle.from': { label: 'Người gửi email dùng thử', placeholder: 'Chinh <chinh@colliedesk.com>', help: 'Địa chỉ của một người, kèm tên.' },
+  'lifecycle.reply_to': { label: 'Thư trả lời gửi tới', help: 'Để trống: người gửi.' },
+  'lifecycle.since': { label: 'Email dùng thử bắt đầu từ', placeholder: '2026-12-01T00:00:00Z', help: 'Đăng ký từ thời điểm này nhận email. Để trống: từ lúc nâng cấp.' },
+  'lifecycle.reply_workspace': { label: 'Workspace nhận thư trả lời', help: 'Slug của nó. Một thư trả lời ở đó tạm dừng email của lượt dùng thử đó 48 giờ.' },
 };
 
 export const sections: Record<string, SectionWords[]> = {
@@ -89,7 +94,10 @@ export const sections: Record<string, SectionWords[]> = {
     { title: 'Polar', lead: 'Thanh toán biến máy chủ thành cloud hosted: dùng thử, khoá và gói.' },
     { title: 'Lưu giữ dữ liệu', lead: 'Điều gì xảy ra với workspace đã ngừng trả tiền từ một năm trước.' },
   ],
-  signups: [{ title: 'Nhóm của bạn', lead: 'Đăng ký của họ không được tính vào số lượt dùng thử.' }],
+  signups: [
+    { title: 'Nhóm của bạn', lead: 'Đăng ký của họ không được tính vào số lượt dùng thử.' },
+    { title: 'Email dùng thử', lead: 'Email trong lượt dùng thử của một đăng ký cloud được gửi từ ai.' },
+  ],
   security: [
     { title: 'Mạng', lead: 'Thay đổi ở đây được chạy thử 10 phút rồi mới giữ.' },
     { title: 'Đăng nhập cloud', lead: 'Ai được đăng nhập vào cloud hosted.' },

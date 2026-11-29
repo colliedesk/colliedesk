@@ -9,6 +9,7 @@ import { useBillingShown } from '../billing/billing-shown';
 import { saveState } from './save-feedback';
 import { SettingsPage } from './settings-page';
 import { MentionEmailSetting } from './mention-email-setting';
+import { TrialEmailsSetting } from './trial-emails-setting';
 import { readSkipped, storeSkipped } from '../onboarding/setup-steps';
 import { confirmDiscardUnsavedSettings } from './unsaved-probe';
 import { useMCPAddress } from './use-mcp-address';
@@ -44,11 +45,14 @@ export function AccountRoute() {
     if (!undo && me.data) skippedBefore.current = readSkipped(me.data.agent.id);
     return setupGuide.mutateAsync({ hidden, undo });
   };
+  // The trial emails choice shows only where the server sends them (the operator's Trial emails switch).
+  const trialEmails = useQuery({ queryKey: ['public-config'], queryFn: api.config }).data?.features?.trial_emails?.enabled === true;
   const billingShown = useBillingShown(can(me.data, 'billing:read'));
   const loading = me.isPending || sessions.isPending;
   // A link to a section (a pasted address, an old anchor) arrives before the sections do.
   useScrollToHashWhenReady(!loading);
-  return <SettingsPage page="account" loading={loading} mentionEmail={can(me.data, 'messages:read') ? <MentionEmailSetting /> : undefined} sessions={sessions.data?.items ?? []} timezone={me.data?.timezone ?? 'UTC'} showBilling={billingShown}
+  return <SettingsPage page="account" loading={loading} mentionEmail={can(me.data, 'messages:read') ? <MentionEmailSetting /> : undefined}
+    trialEmails={me.data && trialEmails ? <TrialEmailsSetting on={me.data.trial_emails} /> : undefined} sessions={sessions.data?.items ?? []} timezone={me.data?.timezone ?? 'UTC'} showBilling={billingShown}
     personalTimezoneSave={saveState(agentTimezone)} email={me.data?.agent.email} displayName={me.data?.agent.display_name} displayNameSave={saveState(agentDisplayName)}
     onSetDisplayName={(name) => agentDisplayName.mutateAsync(name)}
     setupGuideHidden={me.data?.setup_guide_hidden} onSetSetupGuideHidden={chooseSetupGuide}

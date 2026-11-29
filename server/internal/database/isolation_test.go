@@ -278,7 +278,7 @@ var tablesWithoutRowSecurity = []string{"channel_types", "schema_migrations"}
 
 // serverWideTables belong to the server, not to a workspace: only a privileged transaction reads them.
 var serverWideTables = []string{
-	"autofix_webhook_deliveries", "cloud_signups", "instance", "operator_audit", "operator_idempotency",
+	"autofix_webhook_deliveries", "cloud_signups", "instance", "lifecycle_start", "operator_audit", "operator_idempotency",
 	"operator_links", "operator_requests", "operator_sessions", "operators", "polar_products",
 	"retention_deletions", "server_config_state", "server_config_values", "server_config_versions",
 	"server_processes", "server_secrets",

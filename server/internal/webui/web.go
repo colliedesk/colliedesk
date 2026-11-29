@@ -165,7 +165,7 @@ func OperatorHandler(base string, signIn ConsoleSignIn) http.Handler {
 // console's host never looks like it serves the workspace app.
 func consolePage(path string) bool {
 	switch path {
-	case "", "/", "/sign-in", "/requests", "/history", "/audit", "/operators":
+	case "", "/", "/sign-in", "/requests", "/history", "/audit", "/operators", "/trials":
 		return true
 	}
 	return strings.HasPrefix(path, "/config/") || strings.HasPrefix(path, "/requests/") || strings.HasPrefix(path, "/history/")

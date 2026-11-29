@@ -24,6 +24,8 @@ interface LockedScreenProps {
   // preferredPlan is the plan the visitor came for on the website; its card comes first.
   preferredPlan?: PlanIntent;
   exportAction?: ReactNode;
+  // trialEmails is the choice of the emails about the trial: an email after the trial ended links here to stop them.
+  trialEmails?: ReactNode;
   onCheckout: (plan: CheckoutPlan) => void;
   onRetryCheckout?: () => void;
   // onManage opens the billing portal; offered when a subscription exists, so a failed card is fixed in place.
@@ -41,7 +43,7 @@ function heading(billing?: Billing) {
 // LockedScreen replaces the whole workspace once the trial or subscription ended. It says the data is kept
 // and gives an admin three ways on: choose a plan, export everything first, or ask for more time. Anyone
 // else is told which admins to ask.
-export function LockedScreen({ isAdmin, billing, adminNames = [], placesLeft, checkoutFailed = false, starting, signOutFailed = false, preferredPlan, exportAction, onCheckout, onRetryCheckout, onManage, onSignOut }: LockedScreenProps) {
+export function LockedScreen({ isAdmin, billing, adminNames = [], placesLeft, checkoutFailed = false, starting, signOutFailed = false, preferredPlan, exportAction, trialEmails, onCheckout, onRetryCheckout, onManage, onSignOut }: LockedScreenProps) {
   // A 402 can swap the inbox for this page; focus would stay on a removed node, so the heading takes it.
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => title.current?.focus(), []);
@@ -62,6 +64,7 @@ export function LockedScreen({ isAdmin, billing, adminNames = [], placesLeft, ch
           <section className="locked-paths" aria-label={billingMessages.lockedPaths}>
             {exportAction && <div className="locked-export">{exportAction}<p>{messages.exportDescription}</p></div>}
             <p>{billingMessages.needMoreTime} <a className="touch-link" href={`mailto:${billingMessages.supportEmail}`}>{billingMessages.supportEmail}</a></p>
+            {trialEmails}
             <p>{billingMessages.lockedRetention}</p>
           </section>
         </> : <div className="button-row"><button type="button" onClick={onSignOut}>{messages.signOut}</button></div>}

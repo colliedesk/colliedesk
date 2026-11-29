@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import type { Billing, CheckoutPlan } from '../../api/schemas';
+import type { z } from 'zod';
+import type { Billing, CheckoutPlan, migrationRequestSchema } from '../../api/schemas';
 import { messages } from '../../messages';
 import './purchase.css';
 import './settings-v2.css';
@@ -45,7 +46,7 @@ interface BillingPageProps {
   onRetryCheckout?: () => void;
   onCheckAgain?: () => void;
   onManage: () => void;
-  onRequestMigration: (input: { freshdesk_address: string; times: string }) => Promise<{ freshdesk_address: string; times: string; requested_at: string }>;
+  onRequestMigration: (input: { freshdesk_address: string; times: string }) => Promise<z.infer<typeof migrationRequestSchema>>;
   // switchedOff: the operator switched billing off; the plan and the portal stay, nothing is offered.
   switchedOff?: boolean;
 }

@@ -130,6 +130,8 @@ func billingAction(c *call, arguments map[string]any) (any, error) {
 	args, err := decodeArguments[struct {
 		Action           string `json:"action"`
 		Plan             string `json:"plan"`
+		Tool             string `json:"tool"`
+		ToolName         string `json:"tool_name"`
 		FreshdeskAddress string `json:"freshdesk_address"`
 		Times            string `json:"times"`
 	}](arguments)
@@ -145,13 +147,27 @@ func billingAction(c *call, arguments map[string]any) (any, error) {
 		out["next"] = forThePerson(c, "it opens the billing portal, where they change the plan, the card or download invoices.")
 		return out, nil
 	case "migration_request":
-		if strings.TrimSpace(args.FreshdeskAddress) == "" {
-			return nil, &toolError{"A migration request needs freshdesk_address, like yourcompany.freshdesk.com."}
+		tool := args.Tool
+		if tool == "" {
+			tool = "freshdesk"
 		}
-		if _, err := passOn(c, http.MethodPost, "/api/v1/billing/migration-request", map[string]any{"freshdesk_address": args.FreshdeskAddress, "times": args.Times}); err != nil {
+		body := map[string]any{"tool": tool, "times": args.Times}
+		switch tool {
+		case "freshdesk":
+			if strings.TrimSpace(args.FreshdeskAddress) == "" {
+				return nil, &toolError{"A Freshdesk migration request needs freshdesk_address, like yourcompany.freshdesk.com; for another help desk set tool."}
+			}
+			body["freshdesk_address"] = args.FreshdeskAddress
+		case "other":
+			if strings.TrimSpace(args.ToolName) == "" {
+				return nil, &toolError{"With tool other, name the help desk in tool_name."}
+			}
+			body["tool_name"] = args.ToolName
+		}
+		if _, err := passOn(c, http.MethodPost, "/api/v1/billing/migration-request", body); err != nil {
 			return nil, err
 		}
-		return map[string]any{"next": "Colliedesk support has the migration request and will write to " + personName(c) + "; colliedesk_billing_get shows when it was sent."}, nil
+		return map[string]any{"next": "Colliedesk support has the request and will write to " + personName(c) + "; colliedesk_setup_progress_get shows it as migration_request, with the import step running."}, nil
 	}
 	if args.Plan == "" {
 		return nil, &toolError{"A checkout needs a plan: solo_monthly, solo_yearly, small_monthly, small_yearly, team_monthly, team_yearly, team25_monthly, team25_yearly or founding."}
