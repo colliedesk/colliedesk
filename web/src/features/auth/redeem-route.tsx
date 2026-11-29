@@ -71,6 +71,8 @@ export function RedeemRoute({ token, buy, trial = false, signedOut = false, next
   const [anotherEmail, setAnotherEmail] = useState(false);
   const [cloudPending, setCloudPending] = useState(false);
   const [cloudFailed, setCloudFailed] = useState(false);
+  // True while the cloud sign-in shows the form that names a new workspace (its code is already entered).
+  const [signingUp, setSigningUp] = useState(false);
   const redeem = useMutation({ mutationFn: () => api.redeem(token, navigator.userAgent, next), onSuccess: (result) => goAfterSignIn(result) });
   // An invite link shows its workspace, inviter and roles before it is used; any other token (pairing,
   // unknown) answers 401 and keeps the link page. The preview never uses the link up.
@@ -118,12 +120,12 @@ export function RedeemRoute({ token, buy, trial = false, signedOut = false, next
       planLimited={redeem.error instanceof PlanLimitError} onJoin={() => redeem.mutate()} />;
   }
   return <RedeemPage token={token} cloudEnabled={cloudEnabled} hostedCloud={hostedCloud} signupEnabled={cloudEnabled && config.data?.signup.enabled === true} workspaces={workspaces}
-    buying={buying} trial={trial} signedOut={signedOut && cloudEnabled} pending={redeem.isPending || cloudPending} failed={redeem.isError || cloudFailed} planLimited={redeem.error instanceof PlanLimitError}
+    buying={buying} trial={trial} signingUp={signingUp} signedOut={signedOut && cloudEnabled} pending={redeem.isPending || cloudPending} failed={redeem.isError || cloudFailed} planLimited={redeem.error instanceof PlanLimitError}
     onRedeem={() => redeem.mutate()} onSelectWorkspace={(slug) => { setOpening(slug); setWorkspaceSlug(slug); }}
     signedInEmail={chooserEmail} openingWorkspace={opening}
     onUseAnotherEmail={() => { setWorkspaces([]); setChooserEmail(undefined); setWorkspaceSlug(undefined); setAnotherEmail(true); setRound((count) => count + 1); }}
     cloudSignIn={cloudEnabled && <Suspense fallback={<SignInLoading />}>
       <CloudSignIn key={`${workspaceSlug ?? 'default'}-${round}`} publishableKey={cloudConfig.publishable_key ?? ''} onSessionToken={exchange}
-        onSignUp={config.data?.signup.enabled && !findWorkspaceAt ? signUp : undefined} findWorkspaceAt={findWorkspaceAt} buying={buying !== undefined} optionalQuestions={buying !== undefined || planIntent !== undefined} endSession={signedOut || anotherEmail} />
+        onSignUp={config.data?.signup.enabled && !findWorkspaceAt ? signUp : undefined} findWorkspaceAt={findWorkspaceAt} buying={buying !== undefined} optionalQuestions={buying !== undefined || planIntent !== undefined} endSession={signedOut || anotherEmail} onSignupShown={setSigningUp} />
     </Suspense>} />;
 }

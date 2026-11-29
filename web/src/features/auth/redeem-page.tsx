@@ -1,7 +1,9 @@
+import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import type { WorkspaceChoice } from '../../api/schemas';
 import { messages } from '../../messages';
 import { signInMessages } from './sign-in-messages';
+import { signupMessages } from './signup-messages';
 import { lazyPart, Part, PartUnavailable } from '../../ui/lazy-part';
 import { LogoMark, LogoWordmark } from '../../ui/logo';
 import './auth.css';
@@ -35,16 +37,24 @@ interface RedeemPageProps {
   trial?: boolean;
   // hostedCloud is true on Colliedesk Cloud (cloud sign-in with billing), whose status page the page links.
   hostedCloud?: boolean;
+  // signingUp is true while the cloud sign-in shows the form that names a new workspace: the email and its code
+  // are done, so the page drops the email step's words and keeps one title.
+  signingUp?: boolean;
 }
 
 export function RedeemPage({
   token, pending, failed, planLimited = false, onRedeem, cloudEnabled = false, signupEnabled = false, cloudSignIn, workspaces = [], onSelectWorkspace,
-  signedInEmail, onUseAnotherEmail, openingWorkspace, buying, signedOut = false, trial = false, hostedCloud = false,
+  signedInEmail, onUseAnotherEmail, openingWorkspace, buying, signedOut = false, trial = false, hostedCloud = false, signingUp = false,
 }: RedeemPageProps) {
   const choosing = !token && cloudEnabled && workspaces.length > 0;
   const buyer = !token && cloudEnabled && buying !== undefined;
   // A new team can only start a trial where sign-up is on; a buy link wins, since the buyer pays at once.
   const newTeam = !token && cloudEnabled && signupEnabled && trial && !buyer;
+  const naming = !token && cloudEnabled && signingUp && !choosing;
+  // The step changes under the person once the code is entered: the focus goes to its title, so a screen reader
+  // says where they are instead of nothing (it would otherwise fall to the page's body).
+  const namingTitle = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { if (naming) namingTitle.current?.focus(); }, [naming]);
   return (
     <main className="redeem-page signin-split">
       <div className="signin-brand">
@@ -65,6 +75,11 @@ export function RedeemPage({
           <h1>{messages.chooseWorkspace}</h1>
           {signedInEmail && <p>{`${messages.signedInWith(signedInEmail)}. `}
             <button type="button" className="link-action" onClick={onUseAnotherEmail} disabled={pending}>{messages.useAnotherEmail}</button></p>}
+        </> : naming ? <>
+          {/* The email is verified and has no workspace: the one title is the step the person is on. */}
+          <h1 ref={namingTitle} tabIndex={-1}>{signupMessages.signupHeading}</h1>
+          {buyer && buying === 'founding' && <p className="signin-offer">{messages.buyingFoundingOffer}</p>}
+          <p className="muted-copy">{messages.workspaceExplained}</p>
         </> : <>
           {/* Without a link in hand, cloud sign-in is an emailed code, so the page is titled as a sign-in. */}
           <h1>{buyer ? signInMessages.buyingTitle(buying) : newTeam ? messages.cloudTrialTitle : !token && cloudEnabled ? messages.cloudSignInTitle : messages.openSecureLink}</h1>
@@ -80,10 +95,13 @@ export function RedeemPage({
             {/* The sign-in that opens the chosen workspace runs out of sight under the list. */}
             {openingWorkspace && <div hidden>{cloudSignIn}</div>}
           </> : cloudSignIn}
-          {newTeam && workspaces.length === 0 && <p className="muted-copy">{messages.cloudTrialWorkspace}</p>}
-          {(newTeam || buyer) && workspaces.length === 0 && <p className="muted-copy">{messages.cloudTrialSignInInstead}</p>}
-          {!buyer && !newTeam && signupEnabled && workspaces.length === 0 && <p className="muted-copy">{messages.cloudNewHere}</p>}
-          {!buyer && !newTeam && <p className="muted-copy">{messages.oneTimeLinkInstead}</p>}
+          {/* The words of the email step, said only until the identity provider has vouched for the email. */}
+          {!naming && <>
+            {newTeam && workspaces.length === 0 && <p className="muted-copy">{messages.cloudTrialWorkspace}</p>}
+            {(newTeam || buyer) && workspaces.length === 0 && <p className="muted-copy">{messages.cloudTrialSignInInstead}</p>}
+            {!buyer && !newTeam && signupEnabled && workspaces.length === 0 && <p className="muted-copy">{messages.cloudNewHere}</p>}
+            {!buyer && !newTeam && <p className="muted-copy">{messages.oneTimeLinkInstead}</p>}
+          </>}
           {/* Where a visitor can start a workspace, the page says what they agree to. */}
           {signupEnabled && <p className="muted-copy signin-consent">{messages.consentBefore}
             <a href={messages.termsURL} target="_blank" rel="noreferrer">{messages.consentTerms}</a>{messages.consentAnd}

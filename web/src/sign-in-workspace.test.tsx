@@ -21,10 +21,20 @@ vi.mock('@clerk/clerk-react', () => ({
   useClerk: () => ({ signOut: vi.fn() }),
 }));
 vi.mock('./lib/leave-to', () => ({ leaveTo: vi.fn() }));
+// Each time the setup flow's /setup page is put on screen (not drawn again): it must be once per arrival.
+const setupMounts = vi.hoisted(() => ({ bare: 0 }));
+vi.mock('./features/onboarding/setup-flow', async (original) => {
+  const actual = await original<typeof import('./features/onboarding/setup-flow')>();
+  const { createElement, useEffect } = await import('react');
+  return { ...actual, SetupFlowRoute: (props: Parameters<typeof actual.SetupFlowRoute>[0]) => {
+    useEffect(() => { if (props.step === undefined) setupMounts.bare += 1; }, [props.step]);
+    return createElement(actual.SetupFlowRoute, props);
+  } };
+});
 
 const fetchMock = vi.fn();
 vi.stubGlobal('fetch', fetchMock);
-afterEach(() => { fetchMock.mockReset(); vi.mocked(leaveTo).mockReset(); clerk.signedIn = false; window.sessionStorage.clear(); });
+afterEach(() => { setupMounts.bare = 0; fetchMock.mockReset(); vi.mocked(leaveTo).mockReset(); clerk.signedIn = false; window.sessionStorage.clear(); });
 
 beforeAll(async () => {
   presenceViewPart.preload();
@@ -203,6 +213,36 @@ test('a new team that signs up without a plan lands on the setup flow, at its fi
   expect(leaveTo).not.toHaveBeenCalled();
 });
 
+// The server refuses the exchange until the sign-up made the email an agent; from then on the same Clerk session
+// signs in. The page must not exchange again after the sign-up, or the setup flow loses to the inbox (#267).
+test('a new team that signs up lands on the setup flow and stays there, though its identity now signs in', async () => {
+  clerk.signedIn = true;
+  serve({ signedIn: false, config: config(false) });
+  let agentNow = false;
+  const served = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+    const path = url.split('?')[0];
+    if (path === '/api/v1/auth/cloud/exchange' && !agentNow) return Promise.resolve(json(403, { error: { code: 'forbidden', message: 'no' } }));
+    if (path === '/api/v1/auth/cloud/signup') agentNow = true;
+    return served(url, init);
+  });
+  const router = open('/sign-in?intent=trial');
+  fireEvent.change(await screen.findByLabelText(/workspace name/i), { target: { value: 'Beta Desk' } });
+  const seen: string[] = [];
+  router.subscribe('onResolved', ({ toLocation }) => { seen.push(toLocation.pathname); });
+  answerSignupQuestions();
+  fireEvent.click(screen.getByRole('button', { name: 'Start free trial' }));
+  const first = await screen.findByRole('heading', { level: 1, name: 'Receive customer email' });
+  await new Promise((resolve) => { setTimeout(resolve, 200); });
+  expect(router.state.location.pathname).toBe('/setup/email');
+  expect(calls('/api/v1/auth/cloud/exchange')).toHaveLength(1);
+  // Every page opened after Start free trial is the setup flow: the inbox never shows in between.
+  expect(seen.filter((at) => !at.startsWith('/setup'))).toEqual([]);
+  // The setup flow opens once, in its own frame: never first in the sign-in page's frame and then again.
+  expect(first).toBe(screen.getByRole('heading', { level: 1, name: 'Receive customer email' }));
+  expect(setupMounts.bare).toBe(1);
+});
+
 test('on a server with workspace hosts, a new team that signs up without a plan continues to the setup flow on its own host', async () => {
   clerk.signedIn = true;
   serve({ signedIn: false, config: config(true), exchange: json(403, { error: { code: 'forbidden', message: 'no' } }) });
@@ -306,4 +346,26 @@ test('while the hand-off signs in, the page holds the sign-in card and names the
   expect(status).toHaveTextContent('Loading sign in…');
   expect(status).toHaveClass('sr-only');
   expect(status.closest('.redeem-panel')).not.toBeNull();
+});
+
+// The page after the code, through the real sign-in page and form (#267): whichever way the person came in, one
+// title names the step, the email step's words are gone, and another account brings the email step back.
+test.each([
+  ['the trial link', '/sign-in?intent=trial', 'Start your free trial'],
+  ['a plain sign-in', '/sign-in', 'Sign in to Colliedesk'],
+  ['a Founding buy link', '/sign-in?buy=founding', 'Join Founding'],
+])('after the code, %s names the workspace under one title', async (_way, path, emailTitle) => {
+  clerk.signedIn = true;
+  serve({ signedIn: false, config: config(false), exchange: notAnAgent() });
+  open(path);
+  expect(await screen.findByLabelText(/workspace name/i)).toBeInTheDocument();
+  const title = await screen.findByRole('heading', { level: 1, name: 'Create your workspace' });
+  expect(screen.getAllByRole('heading').map((heading) => heading.textContent)).toEqual(['Create your workspace']);
+  await waitFor(() => expect(title).toHaveFocus());
+  expect(document.body.textContent).not.toMatch(/one-time code|same form signs you in|one-time link/i);
+  if (path.includes('founding')) expect(screen.getByText(/\$99 every 3 months/)).toBeInTheDocument();
+  clerk.signedIn = false;
+  fireEvent.click(screen.getByRole('button', { name: 'Use another account' }));
+  expect(await screen.findByRole('heading', { level: 1, name: emailTitle })).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Create your workspace' })).not.toBeInTheDocument();
 });

@@ -1,4 +1,6 @@
 import { ClerkProvider } from '@clerk/clerk-react';
+import { useEffect } from 'react';
+import type { ReactNode } from 'react';
 import { NotAnAgentError } from '../../api/cloud-signup';
 import type { SignupAnswers } from '../../api/cloud-signup';
 import { messages } from '../../messages';
@@ -23,6 +25,19 @@ interface CloudSignInProps {
   findWorkspaceAt?: string;
   // endSession is true right after the Colliedesk session ended (ClerkSession).
   endSession?: boolean;
+  // onSignupShown is told true when the form that names a new workspace shows and false when it goes, so the page
+  // around it stops describing the email step. Pass a stable function (a state setter).
+  onSignupShown?: (shown: boolean) => void;
+}
+
+// SignupShown tells onShown while its sign-up form is on the page: an effect, so nothing is set during a render.
+function SignupShown({ onShown, children }: { onShown?: (shown: boolean) => void; children: ReactNode }) {
+  useEffect(() => {
+    if (!onShown) return undefined;
+    onShown(true);
+    return () => onShown(false);
+  }, [onShown]);
+  return children;
 }
 
 const copy = {
@@ -32,15 +47,15 @@ const copy = {
 
 const isNotAnAgent = (error: unknown) => error instanceof NotAnAgentError;
 
-export function CloudSignIn({ publishableKey, onSessionToken, onSignUp, buying, optionalQuestions, findWorkspaceAt, endSession }: CloudSignInProps) {
+export function CloudSignIn({ publishableKey, onSessionToken, onSignUp, buying, optionalQuestions, findWorkspaceAt, endSession, onSignupShown }: CloudSignInProps) {
   // A verified email of no workspace: sign up where the server offers it, else say so.
   const noWorkspace = ({ leave, getToken, signOutFailed }: RefusedIdentity) => {
     if (onSignUp) {
       const create = async (name: string, answers: Partial<SignupAnswers>) => { await onSignUp(await getToken(), name, answers); };
-      return <>
+      return <SignupShown onShown={onSignupShown}>
         <CloudSignup buying={buying} optionalQuestions={optionalQuestions} onCreate={create} onSignIn={leave} onUseAnotherAccount={leave} />
         {signOutFailed && <p role="alert" className="error-copy">{messages.signOutFailed}</p>}
-      </>;
+      </SignupShown>;
     }
     return <div className="cloud-signup">
       <p role="alert" className="error-copy">{findWorkspaceAt ? signupMessages.notAnAgentHere : signupMessages.noWorkspaceForEmail}</p>
