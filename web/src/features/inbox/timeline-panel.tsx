@@ -158,6 +158,14 @@ export function TimelinePanel({ conversation, channelLabel, helpCenterLabel, ite
   const [opened, setOpened] = useState<string | null>(null);
   const openMedia = useCallback((attachmentId: string) => { mediaViewerPart.preload(); setOpened(attachmentId); }, []);
   const closeMedia = useCallback(() => setOpened(null), []);
+  const aroundBefore = (index: number) => <>{index === eventAt && event}{discards(index)}</>;
+  const aroundAfter = (index: number) => (index === firstCustomer ? afterFirstCustomerMessage : null);
+  const card = (item: Message, index: number) => <Fragment key={item.id}>{aroundBefore(index)}<MessageItem item={item} timezone={timezone} currentAgentId={currentAgentId} onRetryDelivery={onRetryDelivery} channelName={conversation?.channel_ref?.name}
+    approvedBy={item.author_agent_id ? agentNames?.get(item.author_agent_id) : undefined} label={messageLabel?.(item)} menu={messageMenu?.(item)} note={noteOf(item)} onOpenMedia={openMedia}
+    after={item.ai_draft_outcome === 'auto_sent' && item.auto_answer ? <AutoAnswerSlot height="var(--control)" render={(marks) => <marks.AutoCheckLine message={item} timezone={timezone} next={checkNext} />} /> : undefined} />
+    {aroundAfter(index)}</Fragment>;
+  // A help chat conversation lays out its chat lines as bubbles (#124), from the presence chunk; until it is there, as cards.
+  const chatView = presenceViewPart.use(conversation?.channel === 'help_chat');
   const scroller = useRef<HTMLDivElement>(null);
   useNewestInView(scroller, conversation?.id, items, currentAgentId);
   const back = onBack && <button type="button" className="thread-back" onClick={onBack}><ChevronLeftIcon /><span className="thread-back-label">{messages.backToInbox}</span></button>;
@@ -187,6 +195,7 @@ export function TimelinePanel({ conversation, channelLabel, helpCenterLabel, ite
             {conversation.channel === 'help_chat' && <Part part={presenceViewPart} render={(view) => <view.HelpChatLine conversationId={conversation.id} />} />}
             <a className="timeline-contact" href={`/contacts/${conversation.contact_id}`} aria-label={messages.openContact(conversation.contact_name)}>
               {conversation.contact_name}</a></div>}
+          {conversation?.channel === 'help_chat' && <Part part={presenceViewPart} render={(view) => <view.LiveChatLine conversationId={conversation.id} timezone={timezone} />} />}
           {conversation && viewers.length > 0 && <Part part={presenceViewPart} render={(view) => <view.ConversationViewers viewers={viewers} timezone={timezone} />} />}
         </div>
         {conversation && (headerActions || onSetStatus || onSpam || onToggleDetails) && <div className="timeline-actions">
@@ -210,10 +219,8 @@ export function TimelinePanel({ conversation, channelLabel, helpCenterLabel, ite
           {conversation && !readsMessages && <p className="empty-copy">{messages.messagesClosed}</p>}
           {loading && items.length === 0 && <LoadingStatus key={conversation?.id} onRetry={onRetryTimeline} shape={<TimelineSkeleton />} />}
           {before}
-          {items.map((item, index) => <Fragment key={item.id}>{index === eventAt && event}{discards(index)}<MessageItem item={item} timezone={timezone} currentAgentId={currentAgentId} onRetryDelivery={onRetryDelivery} channelName={conversation?.channel_ref?.name}
-            approvedBy={item.author_agent_id ? agentNames?.get(item.author_agent_id) : undefined} label={messageLabel?.(item)} menu={messageMenu?.(item)} note={noteOf(item)} onOpenMedia={openMedia}
-            after={item.ai_draft_outcome === 'auto_sent' && item.auto_answer ? <AutoAnswerSlot height="var(--control)" render={(marks) => <marks.AutoCheckLine message={item} timezone={timezone} next={checkNext} />} /> : undefined} />
-            {index === firstCustomer && afterFirstCustomerMessage}</Fragment>)}
+          {chatView.status === 'ready' && conversation ? <chatView.module.ChatTimeline items={items} conversationId={conversation.id} contactName={conversation.contact_name} timezone={timezone} card={card} before={aroundBefore} after={aroundAfter} menu={messageMenu} onRetryDelivery={onRetryDelivery} />
+            : items.map(card)}
           {eventAt === items.length && event}
           {discards(items.length)}
           {timeEntries.length > 0 && <TimeEntriesSection items={timeEntries} timezone={timezone} />}

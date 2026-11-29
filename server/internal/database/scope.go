@@ -200,6 +200,31 @@ func (d *DB) Listen(ctx context.Context, channel string, notify chan<- struct{})
 	}
 }
 
+// ListenPayload calls deliver with each notification's payload on channel, on its own pooled
+// connection, until ctx ends or the connection fails. It reads no table, so it needs no workspace
+// scope. Once the LISTEN is in place it calls deliver("") first: whatever was notified before it (a
+// reconnect) was missed, so a listener wakes everyone it serves. A payload is seen by every listener
+// of the database: it carries ids only, never a customer's words, and is never empty. deliver runs on
+// the listening goroutine and must not block.
+func (d *DB) ListenPayload(ctx context.Context, channel string, deliver func(payload string)) error {
+	conn, err := d.pool.Acquire(ctx)
+	if err != nil {
+		return fmt.Errorf("listen: %w", err)
+	}
+	defer conn.Release()
+	if _, err := conn.Exec(ctx, "LISTEN "+pgx.Identifier{channel}.Sanitize()); err != nil {
+		return fmt.Errorf("listen %s: %w", channel, err)
+	}
+	deliver("")
+	for {
+		notification, err := conn.Conn().WaitForNotification(ctx)
+		if err != nil {
+			return err
+		}
+		deliver(notification.Payload)
+	}
+}
+
 // Ping checks that the request login connects and answers, as every workspace request needs.
 func (d *DB) Ping(ctx context.Context) error {
 	return d.request.Ping(ctx)

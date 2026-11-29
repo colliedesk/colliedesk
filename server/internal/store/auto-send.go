@@ -125,7 +125,7 @@ func (s *Store) sendAutoAnswer(ctx context.Context, workspaceID, draftID string,
 	}
 	var (
 		text, level, status, auth, from, contactEmail string
-		aligned, replied, wrote, public               bool
+		aligned, replied, wrote, public, live         bool
 		articles                                      []string
 	)
 	err = tx.QueryRow(ctx, `SELECT d.text,COALESCE(ai_level(d.workspace_id,c.channel_id,c.channel_scope,'draft'),'off'),c.status,
@@ -136,14 +136,15 @@ func (s *Store) sendAutoAnswer(ctx context.Context, workspaceID, draftID string,
 			EXISTS (SELECT 1 FROM messages o WHERE o.workspace_id=d.workspace_id AND o.conversation_id=d.conversation_id AND o.kind='incoming'
 				AND o.detached_at IS NULL AND o.id IS DISTINCT FROM d.answers_message_id AND o.created_at>=COALESCE(m.created_at,d.created_at)),
 			ARRAY(SELECT s.kb_article_id::text FROM ai_draft_sources s WHERE s.workspace_id=d.workspace_id AND s.draft_id=d.id ORDER BY 1),
-			`+autoanswer.PublicSourcesSQL+`
+			`+autoanswer.PublicSourcesSQL+`,
+			`+LiveChatGoingSQL("d.workspace_id", "d.conversation_id")+`
 		FROM ai_drafts d JOIN conversations c ON c.workspace_id=d.workspace_id AND c.id=d.conversation_id
 		LEFT JOIN contacts ct ON ct.workspace_id=c.workspace_id AND ct.id=c.contact_id
 		LEFT JOIN messages m ON m.workspace_id=d.workspace_id AND m.id=d.answers_message_id
 		WHERE d.workspace_id=$1 AND d.id=$2 AND d.status='ready' AND d.outcome IS NULL AND d.text IS NOT NULL
 			AND d.auto_send_at IS NOT NULL AND d.auto_send_at<=$3 AND d.auto_send_stopped_at IS NULL
 		FOR UPDATE OF d`, workspaceID, draftID, now).
-		Scan(&text, &level, &status, &auth, &from, &contactEmail, &aligned, &replied, &wrote, &articles, &public)
+		Scan(&text, &level, &status, &auth, &from, &contactEmail, &aligned, &replied, &wrote, &articles, &public, &live)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, "", errNotDue
 	}
@@ -153,7 +154,8 @@ func (s *Store) sendAutoAnswer(ctx context.Context, workspaceID, draftID string,
 	switch {
 	case level != "auto":
 		return nil, autoanswer.StoppedSwitchedOff, nil
-	case replied:
+	case replied, live:
+		// A person of the team answers the customer live in the chat: the AI never talks over them.
 		return nil, autoanswer.StoppedAgentReplied, nil
 	case wrote:
 		return nil, autoanswer.StoppedCustomer, nil

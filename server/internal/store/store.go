@@ -95,3 +95,6 @@ func (s *Store) now() time.Time {
 	}
 	return time.Now().UTC()
 }
+
+// Now is the store's clock, for an adapter that runs in the store's transaction.
+func (s *Store) Now() time.Time { return s.now() }

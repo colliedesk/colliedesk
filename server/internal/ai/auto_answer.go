@@ -80,6 +80,7 @@ func recordAutoAnswer(ctx context.Context, tx pgx.Tx, workspaceID, draftID strin
 	if excluded == "" {
 		if err := tx.QueryRow(ctx, `SELECT COALESCE(ai_level(d.workspace_id,c.channel_id,c.channel_scope,'draft'),'off')='auto'
 				AND COALESCE((m.email_meta->>'sender_aligned')::boolean,false)
+				AND NOT `+store.LiveChatGoingSQL("d.workspace_id", "d.conversation_id")+`
 				AND NOT EXISTS (SELECT 1 FROM messages o WHERE o.workspace_id=d.workspace_id AND o.conversation_id=d.conversation_id
 					AND o.kind IN ('incoming','outgoing') AND o.notice_kind IS NULL AND o.detached_at IS NULL
 					AND o.id IS DISTINCT FROM d.answers_message_id AND o.created_at>=COALESCE(m.created_at,d.created_at))

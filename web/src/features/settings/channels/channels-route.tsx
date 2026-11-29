@@ -427,7 +427,9 @@ function ChannelPage({ id, tab, search, navigate, isAdmin, timezone }: PageProps
         : m.pausedOffLead(formatDate(channel.processing_paused_at, timezone), channel.paused_count, isAdmin)}</span></p>}
       {resumed && !channel.processing_paused_at && <p className="notice notice-plain" role="status" tabIndex={-1} ref={resumedNote}><span>{m.resumed}</span></p>}
       {processing.isError && <p role="alert" className="error-copy">{processing.error instanceof InvalidRequestError ? processing.error.message : m.pauseFailed}</p>}
-      {channel.status.state === 'needs_attention' && <p className="notice" role="status"><span>{m.reason(channel.status.reason_code, channel.status.message)}</span></p>}
+      {channel.status.state === 'needs_attention' && <p className="notice" role="status"><span>{m.reason(channel.status.reason_code, channel.status.message)}</span>
+        {/* Live chat goes on by email once the visitor leaves: without an email channel that can send, the way out is to add one. */}
+        {channel.status.reason_code === 'live_no_email' && isAdmin && <span className="notice-actions"><a href={`${base}/new/email`}>{m.setUpEmail}</a></span>}</p>}
       {channel.status.state === 'waiting' && <p className="notice notice-plain" role="status"><span>{ui?.waitingHelp ?? m.waitingHelp}</span></p>}
       {ui && <ChannelIdentity channel={channel} label={ui.label} defaultHelp={ui.defaultHelp} defaultBadge={ui.defaultBadge} isAdmin={isAdmin} />}
       {isAdmin && <ChannelHelpCenterField channel={channel} />}

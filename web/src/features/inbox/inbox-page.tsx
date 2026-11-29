@@ -27,6 +27,7 @@ import { askableTeammates } from './mention-match';
 import { messageMovesPart } from './message-moves-part';
 import { articleRequestPart } from './article-request-part';
 import { Part, PartUnavailable } from '../../ui/lazy-part';
+import { presenceViewPart } from './presence-part';
 import { inboxStartPart } from './inbox-start-part';
 import { messages } from '../../messages';
 import { XIcon } from '../../ui/icons';
@@ -387,14 +388,15 @@ export function InboxPage({ hosted = false, workspaceId, conversations = [], sel
           {outboundNotice && <p role="status" className="composer-notice"><span className="composer-notice-text" title={outboundNotice}>{outboundNotice}</span>
             {canManageChannels && <> <a className="link-action" href={outboundLink}>{messages.openSettings}</a></>}</p>}
           {sendsFrom && <p className="composer-from">{sendsFrom}</p>}
-          {answerGoesToMailbox(replyMailbox) && <p className="composer-from">{messages.answerGoesToMailbox}</p>}
+          {/* A visitor in the live chat answers in the chat, not by email: the line waits until they leave (#124). */}
+          {answerGoesToMailbox(replyMailbox) && <Part part={presenceViewPart} render={(view) => <view.UnlessInLiveChat conversationId={selected.id}><p className="composer-from">{messages.answerGoesToMailbox}</p></view.UnlessInLiveChat>} />}
           {deliveryNotice && <p role="alert" className="composer-notice" ref={deliveryRef}>{deliveryNotice}</p>}
           {replyDrafts.map((draft) => <ReplyDraftCard key={draft.id} draft={draft} customer={customerName}
             onSend={(edit) => onSendDraft?.(draft, edit) ?? Promise.resolve()} onDiscard={() => onDiscardDraft?.(draft) ?? Promise.resolve()} />)}
           {/* Its own key: the composer's falls back to the conversation id, and twins make React duplicate a node. */}
           <EarlierDrafts key={`earlier:${selected.id}`} drafts={earlierDrafts} timezone={timezone} onRestore={onRestoreDraft} nextBefore={earlierDraftsNext} onLoadOlder={onLoadOlderDrafts} />
           {/* One composer per conversation: its draft and refusal belong to the customer it was written for. */}
-          <ReplyComposer key={draftKey ?? selected.id} noReplies={noReplies} draftKey={draftKey} onSubmit={onMessage} attachmentLimits={attachmentLimits} suggestedCc={copied}
+          <ReplyComposer key={draftKey ?? selected.id} noReplies={noReplies} draftKey={draftKey} liveChatFor={selected.channel === 'help_chat' ? selected.id : undefined} onSubmit={onMessage} attachmentLimits={attachmentLimits} suggestedCc={copied}
             latestReplyNumber={!timelineLoading ? latestReply : undefined} timezone={timezone}
             latestCustomerMessage={latestCustomerMessage}
             savedReplies={savedReplies} customerName={customerName} agentName={agentName} onManageSavedReplies={onManageSavedReplies} savedRepliesState={savedRepliesState}

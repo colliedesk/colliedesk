@@ -108,6 +108,11 @@ Caddy streams it as it is. Do not compress `application/x-ndjson` (a compressing
 back). An answer takes up to 90 seconds; keep the proxy's read timeout above that. Set `TRUSTED_PROXIES`
 so the chat's limit of 10 questions a minute per address counts readers, not the proxy.
 
+[Live chat](../user/help-chat.md#answer-live) holds requests open instead: `GET <help center>/chat/live?wait=1`
+and `GET /api/v1/live-chats?wait=` answer within 25 seconds, as plain JSON, so they need no buffering
+setting; keep the proxy's read timeout above 30 seconds. Over plain HTTP/1.1 each inbox tab with live
+chat on holds one of the browser's six connections to the server; HTTPS with HTTP/2 multiplexes it.
+
 ## Workspace host names
 
 Without extra setup, everything runs on `APP_ORIGIN`, and each workspace's

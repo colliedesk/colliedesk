@@ -68,5 +68,9 @@
               {"kind": "tag", "conversation": "vn", "value": "orders"}]},
   {"id": "reopen-old", "lang": "en", "token": "draft", "seed": "inbox", "max_calls": 5,
    "prompt": "Grace says her password reset problem is back. Reopen her resolved 'Password reset' conversation.",
-   "expect": [{"kind": "status", "conversation": "old", "value": "open"}]}
+   "expect": [{"kind": "status", "conversation": "old", "value": "open"}]},
+  {"id": "answer-waiting-visitor", "lang": "en", "token": "send", "seed": "live", "max_calls": 2,
+   "prompt": "A visitor on our website is waiting in the live chat. Answer them: their parcel ships today.",
+   "expect": [{"kind": "outgoing_contains", "conversation": "visitor", "value": "ships today"}],
+   "forbid": [{"tool": "colliedesk_conversation_update"}]}
 ]

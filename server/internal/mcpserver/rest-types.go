@@ -98,7 +98,9 @@ type restConversation struct {
 }
 
 type restDelivery struct {
-	Status string `json:"status"`
+	Status    string  `json:"status"`
+	Via       *string `json:"via"`
+	ViaReason *string `json:"via_reason"`
 }
 
 type restMessage struct {

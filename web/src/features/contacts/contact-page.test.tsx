@@ -93,6 +93,7 @@ test('a merge is listed with what it moved and can be undone; a merged contact p
     conversation_ids: ['c9'], merged_by_agent_id: null, merged_at: '2026-02-01T00:00:00Z', undone_at: null };
   const { unmount } = wrap(<ContactPage contact={contact({ merges: [merge] })} page={1} pageSize={25} onPage={vi.fn()} onUndoMerge={onUndoMerge} onMerge={vi.fn()} />);
   expect(screen.getByText(/mai@home.example: 1 conversation moved/)).toBeInTheDocument();
+  expect(screen.queryByText(/by Help chat/)).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Undo merge of mai@home.example' }));
   await waitFor(() => expect(onUndoMerge).toHaveBeenCalledWith(merge));
   // The undone row is gone with its button: the merge button takes the focus, and the change is announced.
@@ -108,6 +109,15 @@ test('a merge is listed with what it moved and can be undone; a merged contact p
   expect(screen.queryByRole('button', { name: 'Rename' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Merge a duplicate…' })).not.toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Open that customer' })).toHaveAttribute('href', `/contacts/${contact().id}`);
+});
+
+test('a merge the help chat made by itself says so', () => {
+  const merge = { id: '33333333-3333-4333-8333-333333333333', contact_id: contact().id, merged_contact: { ...duplicate, merged_into_id: contact().id },
+    conversation_ids: ['c9'], merged_by_agent_id: null, merged_by_channel: { id: '44444444-4444-4444-8444-444444444444', name: 'Help chat' }, merged_at: '2026-02-01T00:00:00Z', undone_at: null };
+  wrap(<ContactPage contact={contact({ merges: [merge] })} page={1} pageSize={25} onPage={vi.fn()} onUndoMerge={vi.fn()} onMerge={vi.fn()} />);
+  expect(screen.getByText(/mai@home.example: 1 conversation moved by Help chat/)).toBeInTheDocument();
+  // Any person may undo it.
+  expect(screen.getByRole('button', { name: 'Undo merge of mai@home.example' })).toBeInTheDocument();
 });
 
 test('a click on the merge window\'s backdrop keeps the focus in it, so Escape closes it back to its button', async () => {

@@ -202,7 +202,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Talk to a person: the browser's chat (its questions, answers and the articles cited) goes to the team as an inbound message of the help chat channel, from the typed address, which nothing checks (the inbox marks it Unverified sender (Help chat)). A second hand-off of the same chat joins the same conversation. One address may hand off 5 chats in 10 minutes, and the channel opens at most 50 conversations in 10 minutes. */
+        /** @description Talk to a person: the browser's chat (its questions, answers and the articles cited) goes to the team as an inbound message of the help chat channel, from the typed address, which nothing checks (the inbox marks it Unverified sender (Help chat)). A second hand-off of the same chat joins the same conversation. One address may hand off 5 chats in 10 minutes, and the channel opens at most 50 conversations in 10 minutes. The message is the customer's own words (the note, else the first question, else "Asked for a person"); the AI chat goes with it in `channel_meta.handoff`. On a channel that answers live (`live`), the email may be left out: the chat goes on live and replies reach only the open chat until the visitor gives one (`POST /chat/live/email`). A hand-off with no chat yet (the AI is off, or nothing was asked) starts the chat and sets its cookie. */
         post: operations["handOffHelpChat"];
         delete?: never;
         options?: never;
@@ -222,7 +222,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description New chat. Ends the browser's chat and removes its cookie; the team keeps its transcript. Needs the help center's Origin. */
+        /** @description New chat, or End chat during a live chat. Ends the browser's chat (and its live chat) and removes its cookie; the team keeps its transcript and the conversation. Needs the help center's Origin. */
         post: operations["endHelpChat"];
         delete?: never;
         options?: never;
@@ -313,6 +313,92 @@ export interface paths {
         put?: never;
         /** @description Warms the AI's cache of the articles when the end user starts typing, so the first answer comes sooner. At most once in 5 minutes per address and workspace, never when the cache is warm, never a new chat; it counts toward the chat's limits. Always 204. */
         post: operations["prewarmHelpChat"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat/live": {
+        parameters: {
+            query?: {
+                /** @description The help chat channel; its type's default when left out. */
+                channel?: string;
+                /** @description The `cursor` of the previous answer: only messages from shortly before it on (a 30-second lookback; the client drops repeats by id). Left out, every message since the hand-off, at most 200. */
+                since?: string;
+                /** @description The `at` of the newest team message the open, visible chat shows: what it shows counts as seen, and a reply not seen within 2 minutes is emailed. Send it only while the chat is visible. */
+                seen?: string;
+                /** @description Hold the answer up to 25 seconds until something changes (a team reply, typing, the state); without it the answer is at once. */
+                wait?: "1";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The browser's live chat after Talk to a person, found by the chat's cookie only (never by an id in the address): its state, who joined, whether they are typing, the expected reply time and the messages since the hand-off (customer lines and team replies, never notes). Each call marks the visitor here for 40 seconds, so a reply goes into the chat instead of by email. Limits: 2 held waits per chat and 4 per address (429 with Retry-After). */
+        get: operations["getHelpChatLive"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat/live/messages": {
+        parameters: {
+            query?: {
+                /** @description The help chat channel; its type's default when left out. */
+                channel?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description A line the visitor writes in the live chat: it joins the conversation as the customer's message (a resolved one reopens) and the team sees it at once. `press` names one press of Send; a repeat of it returns the line it stored. At most 2,000 characters, 120 lines in 10 minutes per chat and 20 a minute per address. Needs the help center's Origin and JSON. */
+        post: operations["sendHelpChatLiveLine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat/live/typing": {
+        parameters: {
+            query?: {
+                /** @description The help chat channel; its type's default when left out. */
+                channel?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description The visitor is typing: the team sees it for 6 seconds. At most one write every 2 seconds per chat; more are accepted and ignored. Needs the help center's Origin. */
+        post: operations["setHelpChatLiveTyping"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat/live/email": {
+        parameters: {
+            query?: {
+                /** @description The help chat channel; its type's default when left out. */
+                channel?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Where replies reach the visitor after they leave: the address typed in the chat's card, never checked (the inbox marks the sender unverified). The chat's contact takes the address; when another contact already has it, the chat's contact is merged into that one (by Help chat; a person can undo the merge on the contact). A failed reply to the visitor can then be retried. Needs the help center's Origin and JSON. */
+        post: operations["setHelpChatLiveEmail"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2127,6 +2213,23 @@ export interface paths {
         };
         /** @description What changed in the inbox after `since`: conversations created, conversations another agent assigned to the caller, and conversations that changed in any way (a new customer message, a status, assignee, priority or tag change, a reply or note). `updated` includes the caller's own changes; only `incoming_at` marks something to announce. Each list holds at most 50 items, newest first; in `updated`, conversations with a customer message in the window come first, so a bulk change cannot push a customer reply out of the list. Send the returned `now` as the next `since`. A `since` older than 10 minutes is treated as 10 minutes old; an agent who was away longer reloads the inbox. A list can repeat an item from the previous call (a short lookback covers conversations that committed late), so the client removes duplicates by id (`updated` items by `id` and `updated_at`). Without `since` the lists are empty and `now` is the first cursor. `viewing` is not a change list: every call, with or without `since`, says who has which conversation open now. */
         get: operations["getInboxActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/live-chats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Website visitors who asked for a person on a help chat channel that answers live: waiting, chatting, gone to email, or ended in the last 10 minutes, newest first (at most 50), each with its conversation, contact, who answered, whether the visitor is here and typing, and the visitor's lines since `cursor` (the same `Message` as the timeline). Reply with `POST /api/v1/conversations/{id}/messages`: while the visitor is here it goes into the chat. With `wait` (1 to 25 seconds) the answer is held until a chat starts or changes, or the time is up. Send the returned `now` as the next `cursor`; a cursor older than 10 minutes counts as 10 minutes old and lines can repeat (a short lookback), so drop repeats by id. Each call counts the caller as someone of the team who is around, which lets new chats wait for a person. `live_on` is false while no help chat channel that is on answers live: turn one on with `PATCH /api/v1/channels/{id}` (`config.live: true`). */
+        get: operations["listLiveChats"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7376,6 +7479,10 @@ export interface components {
             label: string;
             /** @description The button's accessible name while the panel is open, in lang. */
             close_label: string;
+            /** @description The AI answers; false opens the chat on Talk to a person. */
+            ai: boolean;
+            /** @description The team answers live in the chat. */
+            live: boolean;
             /** @description The help center's brand accent (#rrggbb) and the color on it; null when its theme sets no color (the button is ink #171717). */
             brand: null | {
                 accent: string;
@@ -7399,6 +7506,130 @@ export interface components {
             redacted?: boolean;
             /** @enum {string} */
             code?: "model_failed" | "timeout";
+        };
+        HelpChatLive: {
+            /**
+             * @description `waiting`: nobody of the team answered yet; `live`: a person answered in the chat; `email`: nobody is around (or nobody answered in 2 minutes), so replies come by email; `ended`: the chat ended, replies come by email.
+             * @enum {string}
+             */
+            state: "waiting" | "live" | "email" | "ended";
+            /** @description The person who answered in the chat, by their display name only; null before. */
+            agent: null | {
+                name: string;
+            };
+            /** @description Someone of the team is writing a reply now. */
+            agent_typing: boolean;
+            /** @description The team's usual first reply in a live chat, in minutes (the median of the last 30 days, from 5 chats); null without enough of them ("As soon as we can"). */
+            reply_minutes: number | null;
+            /** @description Where replies go after the visitor leaves; null while they gave none (replies then reach only the open chat). */
+            email: string | null;
+            messages: components["schemas"]["HelpChatLiveMessage"][];
+            /**
+             * Format: date-time
+             * @description Send it as the next `since`.
+             */
+            cursor: string;
+            /** @description How long to wait before the next call; 0 asks again at once. */
+            retry_ms: number;
+        };
+        HelpChatLiveMessage: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            from: "visitor" | "team";
+            /** @description The team member's display name; null for the visitor's own lines. */
+            author_name: string | null;
+            /** @description Plain text; never HTML. */
+            text: string;
+            /** Format: date-time */
+            at: string;
+            /** @description A team reply that also went, or goes, by email (it carried files or copies, or was not seen in the chat in 2 minutes). */
+            delivered_by_email: boolean;
+        };
+        /** @description The AI chat a hand-off carries, kept with its message (`channel_meta.handoff`) so the inbox shows it folded under the customer's words instead of as their message. Plain text: citations are removed and sources listed. */
+        HelpChatHandoffMeta: {
+            /** @description The chat's first question; null when nothing was asked. */
+            question: string | null;
+            /** @description The article the chat was about (opened from its Still need help?); null otherwise. */
+            article?: null | {
+                title: string;
+                url: string;
+            };
+            /** @description The articles the answers cited, once each in order; `url` is null for one kept for help chat (not shown on the help center). */
+            sources: {
+                title: string;
+                url: string | null;
+            }[];
+            /** @description The chat, oldest first (after an earlier hand-off only the turns since). */
+            turns: {
+                /** @enum {string} */
+                from: "customer" | "ai";
+                text: string;
+            }[];
+            /** @description An earlier hand-off of the same chat sent the turns before these. */
+            since_last?: boolean;
+        };
+        LiveChatList: {
+            /**
+             * Format: date-time
+             * @description Send it as the next `cursor`.
+             */
+            now: string;
+            /** @description A help chat channel that is on answers live; false: turn `live` on for one. */
+            live_on: boolean;
+            chats: components["schemas"]["LiveChat"][];
+        };
+        LiveChat: {
+            /** Format: uuid */
+            conversation_id: string;
+            /** @description The conversation's number. */
+            number: number;
+            subject: string;
+            /**
+             * Format: uuid
+             * @description The help chat channel.
+             */
+            channel_id: string;
+            contact: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                /** @description Where replies go after the visitor leaves; null while they gave no address (replies then reach only the open chat). */
+                email: string | null;
+            };
+            /** @enum {string} */
+            state: "waiting" | "live" | "email" | "ended";
+            /**
+             * Format: date-time
+             * @description When the visitor asked for a person.
+             */
+            requested_at: string;
+            /**
+             * Format: date-time
+             * @description Set while nobody answered yet and the chat waits for a person.
+             */
+            waiting_since: string | null;
+            /** @description Who answered first in the chat; null before. */
+            answered_by: null | {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            };
+            /** Format: date-time */
+            answered_at: string | null;
+            /** Format: date-time */
+            ended_at: string | null;
+            visitor: {
+                /** @description The visitor's chat is open now (seen in the last 40 seconds): a reply goes into it. */
+                here: boolean;
+                typing: boolean;
+                /** Format: date-time */
+                seen_at: string | null;
+            };
+            /** @description Send it as seen_reply_number with the reply. */
+            latest_reply_number: number;
+            /** @description The visitor's lines since the cursor, oldest first. */
+            lines: components["schemas"]["Message"][];
         };
         HelpChatSession: {
             status: components["schemas"]["AIChatStatus"];
@@ -9743,6 +9974,12 @@ export interface components {
             conversation_ids: string[];
             /** Format: uuid */
             merged_by_agent_id: string | null;
+            /** @description The channel that merged by itself: a help chat visitor gave an address another contact has (`POST /chat/live/email`). Null for a person's merge. */
+            merged_by_channel?: null | {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            };
             /** Format: date-time */
             merged_at: string;
             /** Format: date-time */
@@ -11771,6 +12008,8 @@ export interface components {
         InboxActivity: {
             /** Format: date-time */
             now: string;
+            /** @description A help chat channel that is on answers live: the inbox then holds one `GET /api/v1/live-chats?wait=` to hear of visitors at once. */
+            live_chat: boolean;
             /** @description Who else has a conversation open right now, on every call (the first one included), so the inbox list can mark those conversations: the same viewers `PUT /api/v1/conversations/{id}/presence` answers, per conversation. The caller's own tabs are left out; conversations nobody else has open are not listed. */
             viewing: {
                 /** Format: uuid */
@@ -11831,10 +12070,14 @@ export interface components {
             intake_reply_kind?: "substantive" | "acknowledgement" | null;
             /** @description The message's id on its channel, prefixed by the type ("email:<Message-ID>"). */
             external_id?: string | null;
-            /** @description What the channel knows of the message beyond the email envelope (for example files that could not be fetched, files_failed). */
-            channel_meta?: {
+            /** @description What the channel knows of the message beyond the email envelope (for example files that could not be fetched, files_failed; a help chat hand-off's AI chat, handoff; a live chat line, live: true). */
+            channel_meta?: ({
+                handoff?: components["schemas"]["HelpChatHandoffMeta"];
+                /** @description A line the visitor wrote in a live chat. */
+                live?: boolean;
+            } & {
                 [key: string]: unknown;
-            } | null;
+            }) | null;
             /**
              * Format: uuid
              * @description The AI draft the reply was written from.
@@ -12001,7 +12244,7 @@ export interface components {
         DeliveryStatus: "queued" | "sent" | "failed";
         MessageDelivery: {
             status: components["schemas"]["DeliveryStatus"];
-            /** @description Whether a person's retry may succeed: true for a failed delivery that would not fail the same way again. False while it is not failed, for channel_removed and no_recipient, and for a failure the same reply meets every time (a file its channel cannot carry, such as zalo_no_files or zalo_file_too_large); POST .../messages/{messageId}/retry answers 409 delivery_final then. */
+            /** @description Whether a person's retry may succeed: true for a failed delivery that would not fail the same way again. False while it is not failed, for channel_removed and no_recipient (except a help chat reply whose visitor gave an email since: it can go by email now), and for a failure the same reply meets every time (a file its channel cannot carry, such as zalo_no_files or zalo_file_too_large); POST .../messages/{messageId}/retry answers 409 delivery_final then. */
             retryable?: boolean;
             /** @description A fixed code beside last_error: channel_off (the channel was off; retry once it is on), channel_not_connected (no channel of the type that carries the reply was connected, a web form without email; retry once it is), channel_removed, no_recipient (the customer has no address on the channel), bounced, gave_up, mailbox_server_config (a queued reply waits because Microsoft refused this server's own app credentials; the operator must update microsoft.client_secret in the operator console, and reconnecting does not help), mailbox_switched_off (a queued reply waits because the operator switched Gmail or Microsoft 365 off; it is sent once it is on again), mailbox_not_configured (a queued reply waits because the server lost a setting its connected provider needs; it is sent once the setting is back; on a server that runs no email outbox at all, no SMTP relay and no provider set up, the reply fails at once with this code and Retry sends it once the setting is back). Null for most email failures, whose words are in last_error. */
             reason_code?: string | null;
@@ -12010,6 +12253,16 @@ export interface components {
             last_error: string | null;
             /** Format: date-time */
             sent_at: string | null;
+            /**
+             * @description A reply on a help chat conversation: `chat` went into the visitor's open chat (status `queued` until the chat shows it, then `sent`: seen in the chat), `email` left by email instead (`via_reason` says why). Null on every other conversation.
+             * @enum {string|null}
+             */
+            via?: "chat" | "email" | null;
+            /**
+             * @description Why a help chat reply went by email: not_live (the channel does not answer live, or the visitor never chatted live), visitor_left (the chat was not open), files and cc (a chat carries neither), not_seen (the open chat did not show it in 2 minutes). Null otherwise.
+             * @enum {string|null}
+             */
+            via_reason?: "not_live" | "visitor_left" | "files" | "cc" | "not_seen" | null;
         };
         /**
          * @description Upstream SPF/DKIM/DMARC verdict from Authentication-Results; `none` when no verdict was present.
@@ -12278,7 +12531,7 @@ export interface components {
              * @enum {string}
              */
             state: "working" | "waiting" | "off" | "needs_attention" | "not_connected" | "removed";
-            /** @description Why a channel needs attention, a fixed code the web app explains: email `sending_paused`, `cannot_send`, `gmail_broken`, `microsoft_broken`, `domain_unverified`, `no_inbound_secret`; web form `no_origins`; help chat `ai_chat_off`. A waiting channel has `no_message_yet`. */
+            /** @description Why a channel needs attention, a fixed code the web app explains: email `sending_paused`, `cannot_send`, `gmail_broken`, `microsoft_broken`, `domain_unverified`, `no_inbound_secret`; web form `no_origins`; help chat `ai_chat_off` (neither the AI nor live answers are on), `live_no_email` (it answers live, but no email channel can send, so replies to a visitor who left cannot go out). A waiting channel has `no_message_yet`. */
             reason_code: string | null;
             message: string | null;
         };
@@ -12340,6 +12593,8 @@ export interface components {
             instructions: string;
             /** @description Exact origins (scheme://host[:port]) whose pages may embed the chat. */
             widget_origins: string[];
+            /** @description Answer live: after Talk to a person the visitor chats with whoever of the team has Colliedesk open, and replies continue by email when they leave. Works with the AI off too. */
+            live: boolean;
         };
         /** @description A Zalo Official Account channel (docs/user/zalo.md). Its secrets (app_secret, oa_secret_key, access_token, refresh_token) go through PUT /api/v1/channels/{id}/credentials and are never shown. */
         ZaloChannelConfig: {
@@ -12417,6 +12672,8 @@ export interface components {
             suggestions?: string[];
             instructions?: string;
             widget_origins?: string[];
+            /** @description Answer live in the chat. */
+            live?: boolean;
         };
         /** @description oa_id and app_id are needed to add the channel; a field left out is kept. */
         ZaloChannelConfigInput: {
@@ -12431,7 +12688,7 @@ export interface components {
         };
         /** @description A channel's configuration as its type takes it. */
         ChannelConfigInput: components["schemas"]["EmailChannelConfigInput"] | components["schemas"]["WebFormChannelConfigInput"] | components["schemas"]["ZaloChannelConfigInput"] | components["schemas"]["HelpChatChannelConfigInput"];
-        /** @description The channel's rules, over its type's defaults: `join_policy` {kind: always_reopen, within_days (days), never, open_only (joins only an open or pending conversation: a resolved or closed one is never added to by a reply, the place's thread or AI intake, and a new one starts; only a reopen command reopens it; Zalo's default)}, `default_tags`, `default_priority`, `default_assignee_id`, `number_series` (the series its conversations are numbered in), `rate_limits` {window_seconds, per_sender, new_conversations, scope: workspace or channel}, `commands` (name to {action: open, cancel, reopen, confirm or help (answers with notices.help, opens nothing); match: fuzzy (the default), words or exact; phrases; tags; priority; ask_description}), `review`, `scopes` (keys the type declares; each {mode: all or commands, join_policy, review, gather {quiet_seconds, max_seconds, pre_command_seconds, confirm_seconds, expire_seconds}, cut_on_command, unmatched: join_open or notice}), `notices` {received, unmatched, ask_confirm, cancelled, expired, reopen_not_found, reopen_legacy, reopened, reopen_noted, help, status_pending, status_resolved, status_closed (what the team setting that status tells the customer; reopened for open), help_every_seconds (0 to 86400, default 300: the least time between two help notices of one chat), unmatched_every_seconds (0 to 86400, default 300: the least time between two unmatched notices of one chat); a placeholder the channel does not fill is refused: received fills {ref}, the conversation's display_ref; reopen_not_found {ref}, the code typed; reopen_legacy {ref} and {old_ref}; reopened and reopen_noted {ref}; status_pending, status_resolved and status_closed {ref} and {subject}}, `auto_close_hours` (0 to 720, none by default: a conversation resolved after it was turned on closes by itself that long after its resolve and the customer's last message, telling the customer with status_closed, quietly for one resolved quietly; one imported resolved and untouched since closes that long after its resolve in the source, quietly, whenever it was turned on; any other resolved before it was turned on never closes by itself, and changing the hours keeps when it was turned on). Never a secret. */
+        /** @description The channel's rules, over its type's defaults: `join_policy` {kind: always_reopen, within_days (days), never, open_only (joins only an open or pending conversation: a resolved or closed one is never added to by a reply, the place's thread or AI intake, and a new one starts; only a reopen command reopens it; Zalo's default)}, `default_tags`, `default_priority`, `default_assignee_id`, `number_series` (the series its conversations are numbered in), `rate_limits` {window_seconds, per_sender, new_conversations, scope: workspace or channel}, `commands` (name to {action: open, cancel, reopen, confirm or help (answers with notices.help, opens nothing); match: fuzzy (the default), words or exact; phrases; tags; priority; ask_description}), `review`, `scopes` (keys the type declares; each {mode: all or commands, join_policy, review, gather {quiet_seconds, max_seconds, pre_command_seconds, confirm_seconds, expire_seconds}, cut_on_command, unmatched: join_open or notice, rate_limits {window_seconds, per_sender}: the scope's own per-sender limit, help chat's live lines 120 in 600 seconds per chat}), `notices` {received, unmatched, ask_confirm, cancelled, expired, reopen_not_found, reopen_legacy, reopened, reopen_noted, help, status_pending, status_resolved, status_closed (what the team setting that status tells the customer; reopened for open), help_every_seconds (0 to 86400, default 300: the least time between two help notices of one chat), unmatched_every_seconds (0 to 86400, default 300: the least time between two unmatched notices of one chat); a placeholder the channel does not fill is refused: received fills {ref}, the conversation's display_ref; reopen_not_found {ref}, the code typed; reopen_legacy {ref} and {old_ref}; reopened and reopen_noted {ref}; status_pending, status_resolved and status_closed {ref} and {subject}}, `auto_close_hours` (0 to 720, none by default: a conversation resolved after it was turned on closes by itself that long after its resolve and the customer's last message, telling the customer with status_closed, quietly for one resolved quietly; one imported resolved and untouched since closes that long after its resolve in the source, quietly, whenever it was turned on; any other resolved before it was turned on never closes by itself, and changing the hours keeps when it was turned on). Never a secret. */
         ChannelSettings: {
             [key: string]: unknown;
         };
@@ -14296,7 +14553,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    email: string;
+                    email?: string;
                     name?: string;
                     note?: string;
                     /**
@@ -14308,7 +14565,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Sent: a reference the end user may quote (the start of the conversation's id) and whether the workspace is on a trial (it cannot reply by email then). */
+            /** @description Sent: a reference the end user may quote (the start of the conversation's id), whether the workspace is on a trial (it cannot reply by email then), and `live`: `waiting` when someone of the team is around to answer in the chat (poll `GET /chat/live`), `email` when nobody is and replies come by email, null when the channel does not answer live. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -14317,6 +14574,8 @@ export interface operations {
                     "application/json": {
                         reference: string;
                         trial: boolean;
+                        /** @enum {string|null} */
+                        live: "waiting" | "email" | null;
                     };
                 };
             };
@@ -14435,7 +14694,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `chat_full`: 50 questions; start a new chat. */
+            /** @description `chat_full`: 50 questions; start a new chat. `live_chat`: a person of the team is answering this chat live, so the AI does not; write to them with `POST /chat/live/messages`. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -14610,6 +14869,260 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    getHelpChatLive: {
+        parameters: {
+            query?: {
+                /** @description The help chat channel; its type's default when left out. */
+                channel?: string;
+                /** @description The `cursor` of the previous answer: only messages from shortly before it on (a 30-second lookback; the client drops repeats by id). Left out, every message since the hand-off, at most 200. */
+                since?: string;
+                /** @description The `at` of the newest team message the open, visible chat shows: what it shows counts as seen, and a reply not seen within 2 minutes is emailed. Send it only while the chat is visible. */
+                seen?: string;
+                /** @description Hold the answer up to 25 seconds until something changes (a team reply, typing, the state); without it the answer is at once. */
+                wait?: "1";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The live chat */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HelpChatLive"];
+                };
+            };
+            /** @description No live chat on this browser: it never asked for a person on a live channel. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The chat is off (the help center's own 404 page). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `rate_limited`: too many waits at once from this chat or address. */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `busy`: the server holds as many waits as it can; ask again after Retry-After. */
+            503: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    sendHelpChatLiveLine: {
+        parameters: {
+            query?: {
+                /** @description The help chat channel; its type's default when left out. */
+                channel?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    text: string;
+                    /** @description A new random name for each press of Send, the same on a retry of it. */
+                    press?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Stored */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HelpChatLiveMessage"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            /** @description The chat is off (the help center's own 404 page). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `not_live`: this browser has no live chat (it ended, or never asked for a person on a live channel). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not JSON. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `validation_failed`, with `fields.text`. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `rate_limited`: too many lines from this chat or address. */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    setHelpChatLiveTyping: {
+        parameters: {
+            query?: {
+                /** @description The help chat channel; its type's default when left out. */
+                channel?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Noted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Forbidden"];
+            /** @description The chat is off (the help center's own 404 page). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `not_live`: this browser has no live chat. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    setHelpChatLiveEmail: {
+        parameters: {
+            query?: {
+                /** @description The help chat channel; its type's default when left out. */
+                channel?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    email: string;
+                    name?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        email: string;
+                    };
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            /** @description The chat is off (the help center's own 404 page). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `not_live`: this browser has no live chat. `email_set`: the chat's contact has an address already; only the team changes it. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not JSON. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `validation_failed`, with `fields.email` or `fields.name`. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `rate_limited`: too many requests from this address. */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
             };
         };
     };
@@ -18346,6 +18859,53 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+        };
+    };
+    listLiveChats: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                /** @description Seconds to hold the answer for a change; 0 or none answers at once. Over 25 answers 422. */
+                wait?: number;
+                /** @description The calling tab, as in presence: one person's tabs count once each. */
+                client_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Live chats */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveChatList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            /** @description `invalid_wait`: wait is 0 to 25 seconds. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `busy`: the server holds as many waits as it can; ask again after Retry-After. */
+            503: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     downloadAttachment: {

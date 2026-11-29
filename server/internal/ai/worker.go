@@ -268,6 +268,9 @@ func (w *Worker) sweep(ctx context.Context) error {
 	})
 }
 
+// LiveChatExpiresAfter ends a live chat whose visitor has not been seen this long (ended_by expired).
+const LiveChatExpiresAfter = 30 * time.Minute
+
 // chatSessionKept is how long a chat's numbers stay after its last turn; its texts go after
 // ChatTranscriptDays. A transfer code is kept a day after it expired.
 const chatSessionKept = 400 * 24 * time.Hour
@@ -275,6 +278,12 @@ const chatSessionKept = 400 * 24 * time.Hour
 // sweepChats erases the texts of chats whose last turn is ChatTranscriptDays old (questions, answers,
 // the titles of what they cited), removes chats a year old and transfer codes a day after they expired.
 func sweepChats(ctx context.Context, tx pgx.Tx, now time.Time) error {
+	// A live chat whose visitor has been gone for LiveChatExpiresAfter ends by itself (docs/internals/live-chat.md).
+	if _, err := tx.Exec(ctx, `UPDATE live_chats l SET ended_at=$1,ended_by='expired' WHERE l.ended_at IS NULL AND l.requested_at<$2
+		AND NOT EXISTS (SELECT 1 FROM live_chat_visitors v WHERE v.workspace_id=l.workspace_id AND v.session_id=l.session_id AND v.seen_at>$2)`,
+		now, now.Add(-LiveChatExpiresAfter)); err != nil {
+		return err
+	}
 	expired := now.AddDate(0, 0, -ChatTranscriptDays)
 	if _, err := tx.Exec(ctx, `UPDATE ai_chat_turns t SET question=NULL,answer=NULL FROM ai_chat_sessions s
 		WHERE s.workspace_id=t.workspace_id AND s.id=t.session_id AND s.last_turn_at<$1 AND (t.question IS NOT NULL OR t.answer IS NOT NULL)`, expired); err != nil {
@@ -288,7 +297,9 @@ func sweepChats(ctx context.Context, tx pgx.Tx, now time.Time) error {
 		now, now.Add(-ChatInterruptedAfter)); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM ai_chat_sessions WHERE last_turn_at<$1`, now.Add(-chatSessionKept)); err != nil {
+	// A chat with a live chat still going is kept until it ends (docs/internals/live-chat.md).
+	if _, err := tx.Exec(ctx, `DELETE FROM ai_chat_sessions s WHERE last_turn_at<$1
+		AND NOT EXISTS (SELECT 1 FROM live_chats l WHERE l.workspace_id=s.workspace_id AND l.session_id=s.id AND l.ended_at IS NULL)`, now.Add(-chatSessionKept)); err != nil {
 		return err
 	}
 	_, err := tx.Exec(ctx, `DELETE FROM ai_chat_transfers WHERE expires_at<$1`, now.Add(-24*time.Hour))

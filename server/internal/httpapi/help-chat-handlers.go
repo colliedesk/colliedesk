@@ -86,6 +86,10 @@ func (a *API) helpChatRoutes() []channels.HelpCenterRoute {
 		route(http.MethodPut, "/chat/turns/{turn_id}/feedback", true, a.helpChatFeedback),
 		route(http.MethodDelete, "/chat/turns/{turn_id}/feedback", true, a.helpChatFeedback),
 		route(http.MethodPost, "/chat/prewarm", true, a.helpChatPrewarm),
+		route(http.MethodGet, "/chat/live", false, a.helpChatLive),
+		route(http.MethodPost, "/chat/live/messages", true, a.helpChatLiveLine),
+		route(http.MethodPost, "/chat/live/typing", true, a.helpChatLiveTyping),
+		route(http.MethodPost, "/chat/live/email", true, a.helpChatLiveEmail),
 	}
 }
 
@@ -104,6 +108,10 @@ type helpChat struct {
 	lang string
 	// article is the article the chat page was opened from (?article=), when the chat may read it.
 	article *helpChatArticle
+	// ai: the workspace's AI chat answers; without it a live channel opens on Talk to a person.
+	ai bool
+	// replyMinutes is the team's usual first reply in a live chat, for the chat page's header.
+	replyMinutes *int
 }
 
 // helpChatArticle is the article a chat is about, as chat.js shows it and sends it back.
@@ -113,13 +121,21 @@ type helpChatArticle struct {
 }
 
 // openHelpChat finds the request's channel and checks the chat may answer. A chat that is off (its
-// channel or the AI chat feature) is the help center's own 404, as one that is not there. A write must
-// come from the help center's own pages (Origin) with JSON.
+// channel, or both the AI chat feature and live answers) is the help center's own 404, as one that is
+// not there. A write must come from the help center's own pages (Origin) with JSON.
 func (a *API) openHelpChat(kit channels.HelpCenterKit, response http.ResponseWriter, request *http.Request, at channels.HelpCenter, write bool) (*helpChat, bool) {
 	ctx := request.Context()
 	channel, found, err := kit.Channel(ctx, at, request.URL.Query().Get("channel"))
+	aiOn := false
+	var surface helpchat.Surface
 	if err == nil && found && channel.Enabled {
-		found, err = a.ai.ChatActive(ctx, at.WorkspaceID)
+		if aiOn, err = a.ai.ChatActive(ctx, at.WorkspaceID); err == nil {
+			var config any
+			if config, err = a.store.ChannelConfigOf(ctx, channel); err == nil {
+				surface, _ = config.(helpchat.Surface)
+				found = aiOn || surface.Live
+			}
+		}
 	}
 	if err != nil {
 		slog.Error("help chat", "workspace_id", at.WorkspaceID, "error", err)
@@ -144,13 +160,6 @@ func (a *API) openHelpChat(kit channels.HelpCenterKit, response http.ResponseWri
 			}
 		}
 	}
-	config, err := a.store.ChannelConfigOf(ctx, channel)
-	if err != nil {
-		slog.Error("help chat surface", "workspace_id", at.WorkspaceID, "error", err)
-		writeError(response, http.StatusInternalServerError, "internal_error", "Something went wrong. Try again in a moment.")
-		return nil, false
-	}
-	surface, _ := config.(helpchat.Surface)
 	lang := ""
 	for _, shown := range at.Languages {
 		if strings.EqualFold(shown, request.URL.Query().Get("lang")) {
@@ -158,7 +167,7 @@ func (a *API) openHelpChat(kit channels.HelpCenterKit, response http.ResponseWri
 		}
 	}
 	return &helpChat{response: response, request: request, at: at, kit: kit, channel: channel, surface: surface,
-		widget: request.URL.Query().Get("surface") == ai.SurfaceWidget, lang: lang}, true
+		widget: request.URL.Query().Get("surface") == ai.SurfaceWidget, lang: lang, ai: aiOn}, true
 }
 
 // cookie is the chat's cookie of this help center and channel: on a host of its own __Host- with
@@ -322,6 +331,16 @@ func (a *API) helpChatFeedback(c *helpChat) {
 func (a *API) helpChatEnd(c *helpChat) {
 	browser, token := c.browser()
 	if token != "" {
+		// End chat during a live chat ends it too: replies to the visitor go by email from now.
+		if sessionID, err := a.liveSession(c); err != nil {
+			a.helpChatFailed(c, err)
+			return
+		} else if sessionID != "" {
+			if err := a.store.EndLiveChat(c.request.Context(), c.at.WorkspaceID, sessionID, "visitor"); err != nil {
+				a.helpChatFailed(c, err)
+				return
+			}
+		}
 		if err := a.ai.EndChat(c.request.Context(), c.at.WorkspaceID, browser); err != nil {
 			a.helpChatFailed(c, err)
 			return
@@ -356,6 +375,21 @@ func (a *API) helpChatTurn(c *helpChat) {
 		return
 	}
 	a.helpChat.init()
+	// A person of the team answers this chat live: the AI never talks over them.
+	if sessionID, err := a.liveSession(c); err != nil {
+		a.helpChatFailed(c, err)
+		return
+	} else if sessionID != "" {
+		running, err := a.store.LiveChatRunning(c.request.Context(), c.at.WorkspaceID, sessionID)
+		if err != nil {
+			a.helpChatFailed(c, err)
+			return
+		}
+		if running {
+			writeError(c.response, http.StatusConflict, "live_chat", "A person of the team is answering this chat. Write to them in the chat.")
+			return
+		}
+	}
 	client, now := clientAddress(c.request, a.config.TrustedProxies), a.now()
 	for _, limiter := range []*webFormLimiter{a.helpChat.minute, a.helpChat.hour} {
 		if allowed, wait := limiter.allow(client, now); !allowed {
@@ -501,7 +535,7 @@ func (c *helpChat) config(surface string) string {
 	}
 	config := map[string]any{"surface": surface, "name": c.at.Name, "siteTitle": look.SiteTitle, "home": home, "search": look.SearchURL,
 		"api": c.at.Base + "/chat", "channel": c.channel.ID, "page": c.at.Base + c.chatPage(), "trial": c.at.Trial,
-		"greeting": c.surface.Greeting, "suggestions": c.surface.Suggestions}
+		"greeting": c.surface.Greeting, "suggestions": c.surface.Suggestions, "ai": c.ai, "live": c.surface.Live, "reply_minutes": c.replyMinutes}
 	if surface != "article" {
 		config["text"] = json.RawMessage(helpcenter.ChatWordsJSON(c.locale()))
 	}
@@ -539,6 +573,14 @@ func (a *API) helpChatPage(c *helpChat) {
 		return
 	}
 	embed := query.Get("embed") == "1"
+	if c.surface.Live {
+		minutes, err := a.store.LiveReplyMinutes(c.request.Context(), c.at.WorkspaceID)
+		if err != nil {
+			a.helpChatFailed(c, err)
+			return
+		}
+		c.replyMinutes = minutes
+	}
 	// Opened from an article's "Still need help?": the chat is about it, and a hand-off names it.
 	if number, err := strconv.ParseInt(query.Get("article"), 10, 64); err == nil && !embed {
 		article, found, err := a.ai.ChatArticleOf(c.request.Context(), c.at.WorkspaceID, c.at.HelpCenterID, number, c.lang)
@@ -625,8 +667,13 @@ func (a *API) helpChatWidgetConfig(c *helpChat) {
 	header.Set("Access-Control-Allow-Origin", origin)
 	header.Add("Vary", "Origin")
 	words := helpcenter.ChatWords(c.locale())
+	// With the AI off the button opens a chat with the team, and says so.
+	label := helpcenter.Fill(words.WidgetLabel, "name", c.at.Name)
+	if !c.ai {
+		label = helpcenter.Fill(words.ChatWith, "name", c.at.Name)
+	}
 	writeJSON(c.response, http.StatusOK, map[string]any{"name": c.at.Name, "greeting": c.surface.Greeting, "suggestions": c.surface.Suggestions, "brand": brand,
-		"lang": c.locale(), "label": helpcenter.Fill(words.WidgetLabel, "name", c.at.Name), "close_label": words.CloseChat})
+		"lang": c.locale(), "label": label, "close_label": words.CloseChat, "ai": c.ai, "live": c.surface.Live})
 }
 
 // helpChatTransfer makes a one-time code that moves the frame's chat to the help center's own page.
@@ -674,10 +721,11 @@ func (a *API) helpChatAdditions(kit channels.HelpCenterKit) func(ctx context.Con
 	}
 }
 
-// helpChatHandoff is "Talk to a person": the chat, as text with the articles it cited, goes to the team
-// as an inbound message of the help chat channel (the shared ingest: rate limits by address, threading
-// by chat, trial rules). A second hand-off of the same chat joins its conversation. The address was
-// typed and is never checked; the inbox says so.
+// helpChatHandoff is "Talk to a person": the customer's words go to the team as an inbound message of
+// the help chat channel (the shared ingest: rate limits by address, threading by chat, trial rules),
+// with the AI chat folded in its meta. A second hand-off of the same chat joins its conversation. On a
+// channel that answers live the email may be left out, and the hand-off starts a live chat. The address
+// was typed and is never checked; the inbox says so.
 func (a *API) helpChatHandoff(c *helpChat) {
 	var input struct {
 		Email string `json:"email"`
@@ -690,9 +738,14 @@ func (a *API) helpChatHandoff(c *helpChat) {
 		writeError(c.response, http.StatusBadRequest, "invalid_request", "The body must be a JSON object with an email.")
 		return
 	}
-	submission, fields := validateWebForm(input.Email, "", "")
-	if fields == nil {
-		fields = map[string]string{}
+	address := ""
+	fields := map[string]string{}
+	if strings.TrimSpace(input.Email) != "" || !c.surface.Live {
+		submission, invalid := validateWebForm(input.Email, "", "")
+		for field, message := range invalid {
+			fields[field] = message
+		}
+		address = submission.Email
 	}
 	input.Name = strings.Join(strings.Fields(input.Name), " ")
 	if utf8.RuneCountInString(input.Name) > 120 {
@@ -707,23 +760,46 @@ func (a *API) helpChatHandoff(c *helpChat) {
 		return
 	}
 	ctx := c.request.Context()
-	handoff := helpchat.Handoff{Email: submission.Email, Name: input.Name, Note: strings.TrimSpace(input.Note),
+	handoff := helpchat.Handoff{Email: address, Name: input.Name, Note: strings.TrimSpace(input.Note),
 		Address: helpchat.AddressKey(c.at.WorkspaceID, clientAddress(c.request, a.config.TrustedProxies))}
-	if browser, token := c.browser(); token != "" {
+	chat := &helpchat.HandoffChat{Sources: []helpchat.HandoffSource{}, Turns: []helpchat.HandoffTurn{}}
+	browser, token := c.browser()
+	if token != "" {
 		view, found, err := a.ai.ChatSessionOf(ctx, c.at.WorkspaceID, browser)
 		if err != nil {
 			a.helpChatFailed(c, err)
 			return
 		}
 		if found {
-			handoff.SessionID, handoff.Transcript = view.ID, c.transcript(view)
+			handoff.SessionID = view.ID
+			c.handoffChat(view, chat)
 			if len(view.Turns) > 0 && view.Turns[0].Question != nil {
 				handoff.FirstQuestion = *view.Turns[0].Question
 			}
 		}
 	}
-	if handoff.Transcript == "" {
-		handoff.Transcript = "(No new questions.)"
+	// No chat yet (the AI is off, or nothing was asked): the hand-off starts it, so the visitor's chat
+	// goes on live and a reply finds it.
+	if handoff.SessionID == "" {
+		if token == "" {
+			token = newChatToken()
+			browser.TokenHash = tokenHash(token)
+		}
+		started := ai.SurfaceHelpCenter
+		if c.widget {
+			started = ai.SurfaceWidget
+		}
+		id, err := a.ai.StartChatAtHandoff(ctx, c.at.WorkspaceID, browser, started)
+		if err != nil {
+			a.helpChatFailed(c, err)
+			return
+		}
+		handoff.SessionID = id
+		c.setCookie(token, false)
+	}
+	if handoff.FirstQuestion != "" {
+		question := handoff.FirstQuestion
+		chat.Question = &question
 	}
 	if input.ArticleNumber > 0 {
 		article, found, err := a.ai.ChatArticleOf(ctx, c.at.WorkspaceID, c.at.HelpCenterID, input.ArticleNumber, c.lang)
@@ -733,9 +809,10 @@ func (a *API) helpChatHandoff(c *helpChat) {
 		}
 		if found {
 			source := c.source(article.Number, article.Title, article.Folder, true)
-			handoff.Transcript = "Article: " + source.Title + " " + source.URL + "\n\n" + handoff.Transcript
+			chat.Article = &helpchat.HandoffLink{Title: source.Title, URL: source.URL}
 		}
 	}
+	handoff.Chat = chat
 	body, err := json.Marshal(handoff)
 	if err != nil {
 		a.helpChatFailed(c, err)
@@ -754,10 +831,13 @@ func (a *API) helpChatHandoff(c *helpChat) {
 		a.helpChatFailed(c, err)
 		return
 	}
-	conversationID := ""
+	conversationID, messageID := "", ""
 	for _, result := range results {
 		if result.ConversationID != nil {
 			conversationID = *result.ConversationID
+		}
+		if result.MessageID != nil {
+			messageID = *result.MessageID
 		}
 	}
 	if conversationID == "" {
@@ -768,7 +848,18 @@ func (a *API) helpChatHandoff(c *helpChat) {
 		a.helpChatFailed(c, err)
 		return
 	}
-	writeJSON(c.response, http.StatusCreated, map[string]any{"reference": chatReference(conversationID), "trial": c.at.Trial})
+	var live any
+	if c.surface.Live {
+		state, err := a.store.StartLiveChat(ctx, c.at.WorkspaceID, handoff.SessionID, c.channel.ID, conversationID, messageID)
+		if err != nil {
+			a.helpChatFailed(c, err)
+			return
+		}
+		if state != "" {
+			live = state
+		}
+	}
+	writeJSON(c.response, http.StatusCreated, map[string]any{"reference": chatReference(conversationID), "trial": c.at.Trial, "live": live})
 }
 
 // chatReference is what the end user may quote to the team: the start of the conversation's id (the
@@ -780,22 +871,18 @@ func chatReference(conversationID string) string {
 // chatMarker is an answer's citation of an article ([#12]): the transcript lists the sources instead.
 var chatMarker = regexp.MustCompile(`\s*\[#\d+\]`)
 
-// transcript is the chat as the team reads it: each question and answer, with the articles cited.
-func (c *helpChat) transcript(view ai.ChatSessionView) string {
-	// Each line a paragraph of its own: the inbox shows plain text by paragraphs. After a first hand-off
-	// only the turns since go: the conversation already holds the rest.
-	var text strings.Builder
-	if view.HandedOffAt != nil {
-		text.WriteString("Since the last message:\n\n")
-	}
-	turns := 0
+// handoffChat is the chat as the team reads it, folded under the customer's words: each question and
+// answer as plain text (citations removed), and the articles cited once each. After a first hand-off
+// only the turns since go: the conversation already holds the rest.
+func (c *helpChat) handoffChat(view ai.ChatSessionView, chat *helpchat.HandoffChat) {
+	chat.SinceLast = view.HandedOffAt != nil
+	cited := map[string]bool{}
 	for _, turn := range view.Turns {
 		if view.HandedOffAt != nil && !turn.CreatedAt.After(*view.HandedOffAt) {
 			continue
 		}
-		turns++
 		if turn.Question != nil {
-			text.WriteString("Customer: " + *turn.Question + "\n\n")
+			chat.Turns = append(chat.Turns, helpchat.HandoffTurn{From: "customer", Text: *turn.Question})
 		}
 		answer := "(no answer)"
 		switch {
@@ -804,22 +891,24 @@ func (c *helpChat) transcript(view ai.ChatSessionView) string {
 		case turn.Answer != nil && strings.TrimSpace(*turn.Answer) != "":
 			answer = strings.TrimSpace(chatMarker.ReplaceAllString(*turn.Answer, ""))
 		}
-		text.WriteString("AI: " + answer + "\n\n")
+		chat.Turns = append(chat.Turns, helpchat.HandoffTurn{From: "ai", Text: answer})
 		for _, source := range turn.Sources {
-			if !source.Public {
-				text.WriteString("Source: " + source.Title + " (help chat only, no link)\n\n")
-				continue
+			item := helpchat.HandoffSource{Title: source.Title}
+			if source.Public {
+				link := c.source(source.Number, source.Title, source.Folder, true).URL
+				if strings.HasPrefix(link, "/") {
+					link = c.at.Address + link
+				}
+				item.URL = &link
 			}
-			s := c.source(source.Number, source.Title, source.Folder, true)
-			link := s.URL
-			if strings.HasPrefix(link, "/") {
-				link = c.at.Address + link
+			key := item.Title
+			if item.URL != nil {
+				key = *item.URL
 			}
-			text.WriteString("Source: " + s.Title + " " + link + "\n\n")
+			if !cited[key] {
+				cited[key] = true
+				chat.Sources = append(chat.Sources, item)
+			}
 		}
 	}
-	if turns == 0 {
-		return ""
-	}
-	return strings.TrimSpace(text.String())
 }

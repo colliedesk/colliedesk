@@ -137,7 +137,8 @@ function AppLayout() {
   useQuery({ queryKey: ['billing'], queryFn: api.billing, enabled: locked && !paused && can(me.data, 'billing:read') });
   // New, newly assigned and changed conversations are picked up on every signed-in page, not only in the inbox.
   const readsInbox = can(me.data, 'conversations:read');
-  useInboxActivity(!onSignIn && readsInbox && !signedOut && !locked, me.data?.agent?.id);
+  const openConversation = useCallback((id: string) => router.history.push(`/conversations/${id}`), [router]);
+  useInboxActivity(!onSignIn && readsInbox && !signedOut && !locked, me.data?.agent?.id, openConversation);
   // The server's config enables it unless telemetry is off; otherwise the library is never loaded.
   // On a sign-in page the analytics library waits for the sign-in form, so a slow connection loads the form first.
   useProductAnalytics(config.data?.product_analytics, me.data, onSignIn ? signInFormReady : undefined);

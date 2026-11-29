@@ -421,14 +421,19 @@ func (s *Store) ingestInbound(ctx context.Context, request IngestRequest) (chann
 		result.Status, result.Reason = channels.ResultDropped, &reason
 		return finish(result)
 	}
-	if limits.PerSender > 0 {
+	// A scope with limits of its own counts its senders by them; the ceiling of new conversations stays the channel's.
+	perSender := limits
+	if scope.RateLimits != nil {
+		perSender.PerSender, perSender.WindowSeconds = scope.RateLimits.PerSender, scope.RateLimits.WindowSeconds
+	}
+	if perSender.PerSender > 0 {
 		var recent int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM channel_inbound_events WHERE workspace_id=$1 AND channel_id=$2 AND sender_key=$3
 			AND received_at>$4 AND (state='held' OR (state='processed' AND message_id IS NOT NULL)) AND NOT (id::text=ANY(COALESCE($5::text[],'{}')))`,
-			workspaceID, channel.ID, senderKey, now.Add(-limits.Window()), request.EventIDs).Scan(&recent); err != nil {
+			workspaceID, channel.ID, senderKey, now.Add(-perSender.Window()), request.EventIDs).Scan(&recent); err != nil {
 			return result, fmt.Errorf("check inbound rate: %w", err)
 		}
-		if recent >= limits.PerSender {
+		if recent >= perSender.PerSender {
 			return result, ErrRateLimited
 		}
 	}

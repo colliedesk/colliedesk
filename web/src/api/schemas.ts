@@ -177,6 +177,9 @@ export const conversationSchema = z.object({
 export const deliveryStatusSchema = z.enum(['queued', 'sent', 'failed']);
 export const messageDeliverySchema = z.object({
   status: deliveryStatusSchema, attempts: z.number().int().min(0), last_error: z.string().nullable(), sent_at: nullableDate, reason_code: z.string().nullable().optional(), retryable: z.boolean().optional(),
+  // A help chat reply: into the open chat or by email, and why by email. Other conversations and an older server send none.
+  // Read only where they are shown (presence-view), which knows every value and ignores others.
+  via: z.custom<Generated<'MessageDelivery'>['via']>().optional(), via_reason: z.custom<Generated<'MessageDelivery'>['via_reason']>().optional(),
 }) satisfies z.ZodType<Generated<'MessageDelivery'>>;
 export const emailAuthenticationSchema = z.enum(['pass', 'fail', 'none']);
 export const incomingEmailSchema = z.object({
@@ -220,6 +223,8 @@ export const messageSchema = z.object({
   other_contact_id: z.string().uuid().nullable().optional(),
   intake_reply_kind: z.enum(['substantive', 'acknowledgement']).nullable().optional(),
   notice_kind: z.string().nullable().optional(),
+  // What the channel knows beyond the envelope (a help chat hand-off's AI chat, a live chat line); read where it is shown.
+  channel_meta: z.custom<Generated<'Message'>['channel_meta']>().optional(),
   // The teammates a note asks; an older server sends none.
   mentions: z.array(noteMentionSchema).optional(),
   // A reply AI sent by itself: the articles it cited and its check. An older server sends nothing.
@@ -420,6 +425,8 @@ export const inboxActivitySchema = z.object({
   assigned_to_me: z.array(z.object({ id: z.string().uuid(), subject: z.string(), contact_name: z.string(), assigned_at: z.string().datetime(), by_ai: z.boolean().catch(false) })),
   updated: z.array(z.object({ id: z.string().uuid(), subject: z.string(), contact_name: z.string(), assignee_id: z.string().uuid().nullable(), updated_at: z.string().datetime(), incoming_at: z.string().datetime().nullable() })),
   viewing: z.array(z.object({ conversation_id: z.string().uuid(), viewers: z.array(conversationViewerSchema) })),
+  // A help chat channel answers live: the app holds a wait for live chats (an older server sends none).
+  live_chat: z.boolean().catch(false),
 }) satisfies z.ZodType<Generated<'InboxActivity'>>;
 export const messageListSchema = z.object({ items: z.array(messageSchema) }) satisfies z.ZodType<JsonResponse<'listMessages', 200>>;
 export const contactListSchema = z.object({ items: z.array(contactSchema), has_more: z.boolean().optional() }) satisfies z.ZodType<JsonResponse<'listContacts', 200>>;

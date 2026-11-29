@@ -213,3 +213,10 @@ a.ch-type::after, button.ch-type::after { content: ""; flex: none; width: 16px; 
 /* The guide link under the web form's submit URL is a fingertip tall on a phone. */
 @media (pointer: coarse), (max-width: 30rem) { .web-form-guide { display: inline-flex; align-items: center; min-height: var(--touch); } }
 @media (max-width: 44rem), (pointer: coarse) { .ch-ai-why a { display: inline-flex; align-items: center; min-height: var(--touch); } }
+
+/* #124 Answer live on a help chat's Setup tab: the words on the left, the switch on the right, saved at once. */
+.live-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-1) var(--space-4); padding: var(--space-3) 0; border-bottom: 1px solid var(--line); margin-bottom: var(--space-4); }
+.live-row strong { font-weight: 600; }
+.live-row .live-row-line { grid-column: 1; color: var(--text-3); font-size: var(--fs-small); }
+.live-row .live-row-line.error-copy { color: var(--danger); }
+.live-row .live-row-switch { grid-column: 2; grid-row: 1 / span 4; justify-self: end; }

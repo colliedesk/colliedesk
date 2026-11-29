@@ -10,6 +10,7 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/channels/pipeline"
 	"github.com/colliedesk/colliedesk/server/internal/channels/registry"
 	"github.com/colliedesk/colliedesk/server/internal/channels/zalo"
+	"github.com/colliedesk/colliedesk/server/internal/livechat"
 	"github.com/colliedesk/colliedesk/server/internal/netguard"
 	"io"
 	"log/slog"
@@ -222,7 +223,10 @@ type API struct {
 	limits bool
 	// helpChat bounds the help center's AI chat per client address.
 	helpChat *helpChatLimiters
-	config   Config
+	// liveHub wakes live chat long-polls; live bounds the visitors' live chat requests.
+	liveHub *livechat.Hub
+	live    *liveChatLimiters
+	config  Config
 	// db and preview count, across workspaces, what an operator's change would do (numbers only).
 	db      *database.DB
 	preview *serverconfig.Preview
@@ -315,6 +319,13 @@ type Server struct {
 
 // Operators signs in the operators of the server, for the operator MCP endpoint.
 func (s *Server) Operators() *auth.OperatorService { return s.api.config.Operators }
+
+// RunLive listens for live chat writes and wakes the waiting requests, until ctx ends. Every server
+// generation of the process runs it; they share one hub, and a wake-up twice is harmless.
+func (s *Server) RunLive(ctx context.Context) { s.api.liveHub.Run(ctx) }
+
+// LiveHub is the hub of the live chat long-polls.
+func (s *Server) LiveHub() *livechat.Hub { return s.api.liveHub }
 
 // AI is the service of the workspaces' AI settings and task queue, which the worker of the process shares.
 func (s *Server) AI() *ai.Service { return s.api.ai }
@@ -421,6 +432,10 @@ func New(pool *pgxpool.Pool, config Config) *Server {
 			return api.ai.ChatActiveIn(ctx, tx, workspaceID)
 		}}, api.revokeSealed))
 	api.pipeline = pipeline.New(api.store, clock)
+	if carry.liveHub == nil {
+		carry.liveHub = livechat.New(db)
+	}
+	api.liveHub, api.live = carry.liveHub, carry.live
 	api.auth = api.auth.WithSignupKey(config.SignupHashKey)
 	importKeys := config.ImportKeys
 	if importKeys == nil {
@@ -608,6 +623,7 @@ func Routes() []Route {
 		{http.MethodPut, "/api/v1/conversations/{id}/presence", auth.PermissionSession},
 		{http.MethodDelete, "/api/v1/conversations/{id}/presence/{clientId}", auth.PermissionSession},
 		{http.MethodGet, "/api/v1/inbox/activity", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/live-chats", auth.PermissionSession},
 		{http.MethodGet, "/api/v1/attachments/{id}", auth.PermissionSession},
 		{http.MethodGet, "/api/v1/attachments/{id}/thumbnail", auth.PermissionSession},
 		{http.MethodGet, mailimage.ProxyPath, auth.PermissionSession},

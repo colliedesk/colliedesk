@@ -500,6 +500,25 @@ In the details pane (**Show details** on a narrower screen):
 - A change shows the value you picked at once, while it saves. If it cannot be saved, a message under the
   row says so (**Priority not saved. Try again.**) and the row shows the value the conversation still has.
 
+## Live chats
+
+When a help chat [answers live](help-chat.md#answer-live), a visitor who chooses **Talk to a person**
+waits for you in the inbox:
+
+- **A notification** tells of each new waiting chat, once, when notifications are on, and the tab's title
+  counts the waiting chats. Select it to open the conversation.
+- **The list** marks the conversation **Live**, with how long the visitor has waited while nobody answered.
+- **The conversation's header** says whether the visitor is here, typing, has left (and where replies
+  go: by email to their address, or nowhere while they gave none), or ended the chat, and who answered
+  first.
+- **The timeline** shows the chat as short bubbles (the visitor on the left, the team on the right) and
+  switches to email cards from the first reply that went by email, with a line that says so.
+- **Reply** in the reply box as always. While you write, the visitor sees that you are typing. Each reply
+  says where it went: **In chat · not seen yet**, **Seen in chat**, **Sent by email**, or **Not delivered · no email**.
+
+AI agents use `colliedesk_live_chats` to wait for visitors and `colliedesk_reply_send` to answer; the
+route is `GET /api/v1/live-chats?wait=`.
+
 ## Spam
 
 Junk that reached the support address (adverts, phishing) does not belong in the queue. **Spam** sits

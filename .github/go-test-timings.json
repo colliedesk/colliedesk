@@ -1878,6 +1878,8 @@
  "TestListedMailHTMLSendsRemoteImagesThroughTheProxy": 0.29,
  "TestListingCloudWorkspacesNeedsCloudSignIn": 0.36,
  "TestListingWhoWroteStaysFastOnABusyChannel": 2.41,
+ "TestLiveChatReadLatencyBudget": 4.7,
+ "TestLiveChatWakeLatencyBudget": 0.31,
  "TestLiveChecksBoundConcurrencyAndBackOffPerHost": 0.0,
  "TestLiveEvenWhenTheDatabaseIsDown": 0.0,
  "TestLiveNumbersFollowTheCountingRules": 0.0,

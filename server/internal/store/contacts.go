@@ -186,14 +186,20 @@ func (s *Store) RenameContact(ctx context.Context, workspaceID, id, name string)
 }
 
 const contactMergeColumns = `m.id::text,m.contact_id::text,m.conversation_ids::text[],m.merged_by_agent_id::text,m.created_at,m.undone_at,
-	k.id::text,k.name,k.email,k.organization,k.merged_into_id::text,k.created_at,k.updated_at`
+	k.id::text,k.name,k.email,k.organization,k.merged_into_id::text,k.created_at,k.updated_at,
+	(SELECT ch.id::text FROM channels ch WHERE ch.workspace_id=m.workspace_id AND ch.id=m.merged_by_channel_id),
+	(SELECT ch.name FROM channels ch WHERE ch.workspace_id=m.workspace_id AND ch.id=m.merged_by_channel_id)`
 
 func scanContactMerge(row pgx.Row) (domain.ContactMerge, error) {
 	var merge domain.ContactMerge
 	contact := &merge.MergedContact
+	var channelID, channelName *string
 	if err := row.Scan(&merge.ID, &merge.ContactID, &merge.ConversationIDs, &merge.MergedByAgentID, &merge.MergedAt, &merge.UndoneAt,
-		&contact.ID, &contact.Name, &contact.Email, &contact.Organization, &contact.MergedIntoID, &contact.CreatedAt, &contact.UpdatedAt); err != nil {
+		&contact.ID, &contact.Name, &contact.Email, &contact.Organization, &contact.MergedIntoID, &contact.CreatedAt, &contact.UpdatedAt, &channelID, &channelName); err != nil {
 		return domain.ContactMerge{}, err
+	}
+	if channelID != nil && channelName != nil {
+		merge.MergedByChannel = &domain.ChannelName{ID: *channelID, Name: *channelName}
 	}
 	contact.Identities = []domain.ContactIdentity{}
 	merge.MergedAt = domain.UTC(merge.MergedAt)
@@ -297,9 +303,9 @@ func (s *Store) MergeContacts(ctx context.Context, workspaceID, keptID, duplicat
 			return domain.ContactMerge{}, fmt.Errorf("mark contact merged: %w", err)
 		}
 		var mergeID string
-		if err := tx.QueryRow(ctx, `INSERT INTO contact_merges(workspace_id,contact_id,merged_contact_id,conversation_ids,merged_by_agent_id,token_id)
-			VALUES($1,$2,$3,$4::uuid[],NULLIF($5,'')::uuid,NULLIF($6,'')::uuid) RETURNING id::text`,
-			workspaceID, keptID, duplicateID, moved, actor.AgentID, actor.TokenID).Scan(&mergeID); err != nil {
+		if err := tx.QueryRow(ctx, `INSERT INTO contact_merges(workspace_id,contact_id,merged_contact_id,conversation_ids,merged_by_agent_id,token_id,merged_by_channel_id)
+			VALUES($1,$2,$3,$4::uuid[],NULLIF($5,'')::uuid,NULLIF($6,'')::uuid,NULLIF($7,'')::uuid) RETURNING id::text`,
+			workspaceID, keptID, duplicateID, moved, actor.AgentID, actor.TokenID, actor.ChannelID).Scan(&mergeID); err != nil {
 			return domain.ContactMerge{}, fmt.Errorf("record contact merge: %w", err)
 		}
 		return getContactMerge(ctx, tx, workspaceID, mergeID)

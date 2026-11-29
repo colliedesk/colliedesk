@@ -300,6 +300,16 @@ type Scope struct {
 	// nothing being collected: empty joins the open conversation its thread finds, else keeps it;
 	// UnmatchedJoinOpen joins the sender's only open conversation on the channel.
 	Unmatched string `json:"unmatched,omitempty"`
+	// RateLimits, when set, replaces the channel's per-sender limit and window for the scope's messages
+	// (a live chat counts its lines per session, apart from the hand-offs); the ceiling of new
+	// conversations stays the channel's. Nil keeps the channel's limits.
+	RateLimits *ScopeRateLimits `json:"rate_limits,omitempty"`
+}
+
+// ScopeRateLimits are a scope's own per-sender limit: at most PerSender messages in WindowSeconds.
+type ScopeRateLimits struct {
+	WindowSeconds int `json:"window_seconds"`
+	PerSender     int `json:"per_sender"`
 }
 
 // Cuts says a command starts a batch of its own in this scope.
@@ -381,7 +391,11 @@ type Definition struct {
 	// SharedScopes are the scopes where several customers write in one place (a chat's groups): there,
 	// a reply to another customer's message is no evidence of which request it belongs to.
 	SharedScopes []string
-	// RepliesVia names the type that carries this type's replies when it sends none itself.
+	// RepliesVia names the type that carries this type's replies when it sends none itself. A type that
+	// sends and names one too is a fallback type: its own sender delivers while it can reach the
+	// customer now (its channel live and on, an address of its ReplyTo kind, Prepare not answering
+	// DeliveryFallback), and the carrier delivers otherwise, with the carrier's rules. Its replies are
+	// shown as leaving through the carrier (ChannelRef.RepliesVia).
 	RepliesVia Type
 	// CarriesOtherReplies makes the type carry the replies of conversations that came through no
 	// channel that sends (one a team member started, an import, a problem report).

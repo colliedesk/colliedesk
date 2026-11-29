@@ -4,11 +4,27 @@ package main
 
 import (
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/colliedesk/colliedesk/server/internal/channels"
 	"github.com/colliedesk/colliedesk/server/internal/channels/channeltest"
+	"github.com/colliedesk/colliedesk/server/internal/store"
 )
+
+// End-to-end builds can shorten the two windows of a live chat, so a journey sees a visitor leave and
+// an unseen reply go by email without waiting minutes (docs/internals/live-chat.md):
+//
+//	COLLIEDESK_E2E_LIVE_HERE_SECONDS     how long a visitor's chat counts as open after its last poll (40)
+//	COLLIEDESK_E2E_LIVE_UNSEEN_SECONDS   how long a reply waits to be seen in the chat before it is emailed (120)
+func init() {
+	if seconds, err := strconv.Atoi(os.Getenv("COLLIEDESK_E2E_LIVE_HERE_SECONDS")); err == nil && seconds > 0 {
+		store.LiveVisitorHere = time.Duration(seconds) * time.Second
+	}
+	if seconds, err := strconv.Atoi(os.Getenv("COLLIEDESK_E2E_LIVE_UNSEEN_SECONDS")); err == nil && seconds > 0 {
+		store.LiveUnseenFor = time.Duration(seconds) * time.Second
+	}
+}
 
 // End-to-end builds can run the loopback chat type, so a browser test meets cards of the intake queue
 // made by the real ingest, journal worker and sweep. No shipped type is a chat yet; this one is the

@@ -331,6 +331,7 @@ article:
 | `finishChatTurn` | Writes the answer, its usage and its sources (`ai_chat_turns`, `ai_chat_sources`, `ai_chat_sessions`). |
 | `ChatHandedOff`, `EndChat` | Write the hand-off or the end on the session. |
 | `SetChatFeedback` | Writes the end user's rating of a turn. |
+| `StartChatAtHandoff` | Starts the browser's chat at a hand-off with no question, with no turn, so a live chat has a session. |
 | `CreateChatTransfer`, `RedeemChatTransfer` | The one-time code that moves a chat to the help center's page (`ai_chat_transfers`). |
 | `ChatPrompt`, `ChatPrewarm`, `measureChatKB`, `noteChatCache` | Token counts and cache times of a set of articles (`ai_chat_kb_snapshots`, keyed by the fingerprint of the articles and their versions: no article text). |
 | `primaryHelpCenter` | Names the primary help center for a chat that names none (`store.PrimaryHelpCenterIDIn`). |

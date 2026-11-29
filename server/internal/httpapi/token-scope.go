@@ -88,6 +88,7 @@ var routeAccess = map[string]TokenAccess{
 	"GET /api/v1/conversations":                                                      need(auth.PermConversationsRead),
 	"PATCH /api/v1/conversations":                                                    need(auth.PermConversationsUpdate),
 	"GET /api/v1/inbox/activity":                                                     need(auth.PermConversationsRead),
+	"GET /api/v1/live-chats":                                                         need(auth.PermConversationsRead),
 	"GET /api/v1/saved-replies":                                                      need(auth.PermSavedRepliesRead),
 	"GET /api/v1/saved-replies/trash":                                                need(auth.PermSavedRepliesRead),
 	"GET /api/v1/saved-replies/{id}/versions":                                        need(auth.PermSavedRepliesRead),
@@ -587,6 +588,10 @@ var helpCenterPublicRoutes = map[string]string{
 	"PUT /chat/turns/{turn_id}/feedback":    "an end user's rating of an answer",
 	"DELETE /chat/turns/{turn_id}/feedback": "an end user taking a rating back",
 	"POST /chat/prewarm":                    "the chat page warming the AI's cache as the end user starts typing",
+	"GET /chat/live":                        "an end user's live chat, by its cookie; the team's side is GET /api/v1/live-chats",
+	"POST /chat/live/messages":              "a line an end user writes in their live chat",
+	"POST /chat/live/typing":                "an end user typing in their live chat",
+	"POST /chat/live/email":                 "the address an end user gives in their live chat",
 }
 
 // HelpCenterPublicRoutes is helpCenterPublicRoutes for the gate test.

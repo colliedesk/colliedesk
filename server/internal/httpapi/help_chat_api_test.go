@@ -15,6 +15,7 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/ai"
 	"github.com/colliedesk/colliedesk/server/internal/aiprovider"
 	"github.com/colliedesk/colliedesk/server/internal/auth"
+	"github.com/colliedesk/colliedesk/server/internal/channels/helpchat"
 	"github.com/colliedesk/colliedesk/server/internal/httpapi"
 	"github.com/colliedesk/colliedesk/server/internal/store"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -593,9 +594,10 @@ type handoffSent struct {
 	Trial     bool   `json:"trial"`
 }
 
-// Talk to a person opens a conversation on the help chat channel from the typed address, with the note
-// and the whole chat as text (questions, answers, the cited articles' links); a second hand-off of the
-// same chat joins it. The chat's transcript links the conversation, and the conversation finds its chat.
+// Talk to a person opens a conversation on the help chat channel from the typed address. Its message is
+// the customer's own words (the note); the whole chat (questions, answers as plain text, the cited
+// articles' links) goes with it in channel_meta.handoff, never as the customer's message (design spec,
+// #124). A second hand-off of the same chat joins it. The chat's transcript links the conversation, and the conversation finds its chat.
 func TestTalkToAPersonOpensOneConversationPerChat(t *testing.T) {
 	d := newChatDesk(t, "Chat Oscar", nil)
 	d.fake.Script(chatReply("Orders ship in 2 days [#" + num(d.article.Number) + "]."))
@@ -624,16 +626,22 @@ func TestTalkToAPersonOpensOneConversationPerChat(t *testing.T) {
 	conversation := conversations.Items[0].ID
 	var timeline struct {
 		Items []struct {
-			Kind string `json:"kind"`
-			Body string `json:"body"`
+			Kind        string          `json:"kind"`
+			Body        string          `json:"body"`
+			ChannelMeta json.RawMessage `json:"channel_meta"`
 		} `json:"items"`
 	}
 	kbCall(t, d.api, http.MethodGet, "/api/v1/conversations/"+conversation+"/messages", nil, d.admin, http.StatusOK, &timeline)
-	body := timeline.Items[0].Body
-	for _, want := range []string{"Order 1182 please.", "Customer: When does my order ship?", "AI: Orders ship in 2 days", "Source: Shipping times " + testOrigin + d.base + "/a/"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("message body lacks %q:\n%s", want, body)
-		}
+	if body := timeline.Items[0].Body; body != "Order 1182 please." {
+		t.Errorf("message body = %q, want the customer's note alone", body)
+	}
+	chat := handoffMetaOf(t, timeline.Items[0].ChannelMeta)
+	if chat.Question == nil || *chat.Question != "When does my order ship?" || len(chat.Turns) != 2 ||
+		chat.Turns[0] != (helpchat.HandoffTurn{From: "customer", Text: "When does my order ship?"}) ||
+		chat.Turns[1] != (helpchat.HandoffTurn{From: "ai", Text: "Orders ship in 2 days."}) ||
+		len(chat.Sources) != 1 || chat.Sources[0].Title != "Shipping times" || chat.Sources[0].URL == nil ||
+		!strings.HasPrefix(*chat.Sources[0].URL, testOrigin+d.base+"/a/") {
+		t.Errorf("handoff meta = %s", timeline.Items[0].ChannelMeta)
 	}
 
 	d.fake.Script(chatReply("Orders ship in 2 days [#" + num(d.article.Number) + "]."))
@@ -648,8 +656,9 @@ func TestTalkToAPersonOpensOneConversationPerChat(t *testing.T) {
 		t.Fatalf("second hand-off: %d conversations, %d messages; want it joined", len(conversations.Items), len(timeline.Items))
 	}
 	// The second message holds only what was asked since the first: the conversation has the rest.
-	if second := timeline.Items[1].Body; !strings.Contains(second, "Customer: Can I pick it up?") || strings.Contains(second, "When does my order ship?") {
-		t.Fatalf("second hand-off message:\n%s", second)
+	if second := handoffMetaOf(t, timeline.Items[1].ChannelMeta); !second.SinceLast || len(second.Turns) != 2 ||
+		second.Turns[0] != (helpchat.HandoffTurn{From: "customer", Text: "Can I pick it up?"}) {
+		t.Fatalf("second hand-off meta:\n%s", timeline.Items[1].ChannelMeta)
 	}
 	var chats struct {
 		Items []struct {
@@ -1076,4 +1085,16 @@ func TestTheChatSpeaksTheLanguageOfThePage(t *testing.T) {
 	if widget.Lang != "es" || widget.Label != "Chat con IA: pregunta a Chat Lingo" {
 		t.Fatalf("primary es: %+v", widget)
 	}
+}
+
+// handoffMetaOf reads the AI chat a hand-off's message carries (channel_meta.handoff).
+func handoffMetaOf(t *testing.T, meta json.RawMessage) helpchat.HandoffChat {
+	t.Helper()
+	var holder struct {
+		Handoff *helpchat.HandoffChat `json:"handoff"`
+	}
+	if err := json.Unmarshal(meta, &holder); err != nil || holder.Handoff == nil {
+		t.Fatalf("no handoff meta in %s (%v)", meta, err)
+	}
+	return *holder.Handoff
 }

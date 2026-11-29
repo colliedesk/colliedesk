@@ -58,8 +58,11 @@ func readKBGapSource(ctx context.Context, tx pgx.Tx, workspaceID, kind, sourceID
 		query = `SELECT (SELECT t.question FROM ai_chat_turns t WHERE t.workspace_id=c.workspace_id AND t.session_id=c.id
 				AND t.question IS NOT NULL ORDER BY t.seq DESC LIMIT 1), COALESCE(c.handed_off_at, now())
 			FROM ai_chat_sessions c WHERE c.workspace_id=$1 AND c.id=$2::uuid AND c.status='handed_off'
+				AND EXISTS (SELECT 1 FROM ai_chat_turns t WHERE t.workspace_id=c.workspace_id AND t.session_id=c.id)
 			FOR KEY SHARE OF c SKIP LOCKED`
-		exists = `SELECT EXISTS (SELECT 1 FROM ai_chat_sessions WHERE workspace_id=$1 AND id=$2::uuid AND status='handed_off')`
+		// A chat that never asked the AI (a live chat with the AI off) says nothing the articles miss.
+		exists = `SELECT EXISTS (SELECT 1 FROM ai_chat_sessions c WHERE c.workspace_id=$1 AND c.id=$2::uuid AND c.status='handed_off'
+			AND EXISTS (SELECT 1 FROM ai_chat_turns t WHERE t.workspace_id=c.workspace_id AND t.session_id=c.id))`
 		scan = func(row pgx.Row) error {
 			s.asker = kbGapAsker("chat", []byte(sourceID))
 			return row.Scan(&question, &s.at)

@@ -130,6 +130,10 @@ type Loopback struct {
 	ExtraScopes []string
 	// SharedScopes are the scopes it declares several customers write in.
 	SharedScopes []string
+	// RepliesVia makes it a fallback type with that carrier; FallbackCode, when set, makes its Prepare
+	// answer DeliveryFallback with that code (it cannot reach the customer now).
+	RepliesVia   channels.Type
+	FallbackCode string
 }
 
 // NewLoopback returns the Async loopback type with an endpoint.
@@ -144,7 +148,7 @@ func NewLoopback(kind channels.Type, mode channels.IngestMode) *Loopback {
 
 func (l *Loopback) Definition() channels.Definition {
 	return channels.Definition{Type: l.Type, Identified: true, Name: "Loopback", Capabilities: []string{"threads", "attachments_in", "attachments_out"},
-		ReplyTo: LoopbackIdentity, WhenOff: channels.OffHold, Defaults: l.Defaults, Scopes: append([]string{"user", "group"}, l.ExtraScopes...), IntakeScopes: l.IntakeScopes, SharedScopes: l.SharedScopes,
+		ReplyTo: LoopbackIdentity, RepliesVia: l.RepliesVia, WhenOff: channels.OffHold, Defaults: l.Defaults, Scopes: append([]string{"user", "group"}, l.ExtraScopes...), IntakeScopes: l.IntakeScopes, SharedScopes: l.SharedScopes,
 		FileLimits: channels.FileLimits{PerFile: 1000, PerEvent: 5000},
 		Routes:     []channels.Route{{Method: http.MethodPost, Path: "/channels/" + string(l.Type) + "/webhook", Public: true, Handler: l.webhook}},
 		HelpCenterRoutes: []channels.HelpCenterRoute{{Method: http.MethodGet, Path: "/" + string(l.Type), Handler: l.helpCenter},
@@ -388,7 +392,10 @@ func (i loopbackInbound) Parse(_ context.Context, channel channels.Channel, snap
 
 type loopbackOutbound struct{ l *Loopback }
 
-func (loopbackOutbound) Prepare(_ context.Context, _ pgx.Tx, request channels.PrepareRequest) (channels.Prepared, error) {
+func (o loopbackOutbound) Prepare(_ context.Context, _ pgx.Tx, request channels.PrepareRequest) (channels.Prepared, error) {
+	if o.l.FallbackCode != "" {
+		return channels.Prepared{Status: channels.DeliveryFallback, Code: o.l.FallbackCode}, nil
+	}
 	prepared := channels.Prepared{Status: channels.DeliveryQueued, Recipients: 1, Meta: json.RawMessage(`{"prepared":true}`)}
 	if !request.Retry {
 		prepared.ExternalID = "out-" + request.MessageID

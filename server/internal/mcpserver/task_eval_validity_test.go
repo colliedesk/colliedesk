@@ -76,7 +76,7 @@ func TestEvalTasksFailWhenNothingIsDone(t *testing.T) {
 	}
 	seen := map[string]bool{}
 	e := newEnvWith(t, withSMTP)
-	fixtures := map[string]evalFixture{"inbox": seedEval(t, e, "inbox"), "empty": seedEval(t, e, "empty")}
+	fixtures := map[string]evalFixture{"inbox": seedEval(t, e, "inbox"), "empty": seedEval(t, e, "empty"), "live": seedEval(t, e, "live")}
 	for _, task := range tasks {
 		if seen[task.ID] || task.ID == "" {
 			t.Errorf("task id %q is empty or used twice", task.ID)
@@ -88,7 +88,7 @@ func TestEvalTasksFailWhenNothingIsDone(t *testing.T) {
 			continue
 		}
 		for _, check := range task.Expect {
-			if check.Conversation != "" && !inboxKeys[check.Conversation] {
+			if _, seeded := f.conversations[check.Conversation]; check.Conversation != "" && !inboxKeys[check.Conversation] && !seeded {
 				t.Errorf("%s: no conversation %q in the seed", task.ID, check.Conversation)
 			}
 		}

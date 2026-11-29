@@ -1,6 +1,7 @@
 package httpapi_test
 
 import (
+	"encoding/json"
 	"html"
 	"net/http"
 	"strings"
@@ -105,15 +106,17 @@ func TestARequestFromTheChatCarriesTheArticle(t *testing.T) {
 	for _, conversation := range conversations.Items {
 		var timeline struct {
 			Items []struct {
-				Body string `json:"body"`
+				ChannelMeta json.RawMessage `json:"channel_meta"`
 			} `json:"items"`
 		}
 		kbCall(t, d.api, http.MethodGet, "/api/v1/conversations/"+conversation.ID+"/messages", nil, d.admin, http.StatusOK, &timeline)
-		bodies = append(bodies, timeline.Items[0].Body)
+		if article := handoffMetaOf(t, timeline.Items[0].ChannelMeta).Article; article != nil {
+			bodies = append(bodies, article.Title+" "+article.URL)
+		}
 	}
+	// The article rides with the hand-off's chat (channel_meta.handoff.article), as the inbox shows it.
 	joined := strings.Join(bodies, "\n----\n")
-	if strings.Count(joined, "Article: Shipping times https://desk.example.com/help/help-november/a/1") != 1 || strings.Contains(joined, "Secret plans") ||
-		strings.Count(joined, "Article:") != 1 {
+	if len(bodies) != 1 || joined != "Shipping times https://desk.example.com/help/help-november/a/1" {
 		t.Fatalf("hand-off messages:\n%s", joined)
 	}
 }

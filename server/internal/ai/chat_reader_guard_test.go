@@ -40,6 +40,7 @@ var helpChatAppRoleFuncs = map[string]string{
 	"EndChat":            "ends the browser's own chat (ai_chat_sessions)",
 	"RedeemChatTransfer": "uses a one-time code and moves the chat to the page's token (ai_chat_transfers, ai_chat_sessions)",
 	"SetChatFeedback":    "writes the end user's rating of a turn of their own chat (ai_chat_turns)",
+	"StartChatAtHandoff": "starts the browser's chat at a hand-off with no question (ai_chat_sessions, no turn) so a live chat has a session; it reads no article",
 	"finishChatTurn":     "writes the answer, its usage and its sources (ai_chat_turns, ai_chat_sources, ai_chat_sessions)",
 	"measureChatKB":      "writes the token count of a set of articles (ai_chat_kb_snapshots); the articles themselves are read in inHelpChat",
 	"noteChatCache":      "writes when the cache of a set of articles was last read or written (ai_chat_kb_snapshots)",
@@ -50,9 +51,13 @@ var helpChatAppRoleFuncs = map[string]string{
 // helpChatRouteCalls are the calls of the help chat's routes (httpapi/help-chat-handlers.go, with
 // helpChatAdditions) that do not reach the help chat files above, each with its reason.
 var helpChatRouteCalls = map[string]string{
-	"kit.Channel":           "reads the help chat channel that serves the help center (channels), which the reader has no grant on; it reads no article",
-	"kit.Receive":           "the hand-off opens or joins a conversation through the channel's intake, which the reader must never reach",
-	"store.ChannelConfigOf": "reads the channel's settings (its instructions for the AI); it reads no article",
+	"kit.Channel":            "reads the help chat channel that serves the help center (channels), which the reader has no grant on; it reads no article",
+	"kit.Receive":            "the hand-off opens or joins a conversation through the channel's intake, which the reader must never reach",
+	"store.ChannelConfigOf":  "reads the channel's settings (its instructions for the AI); it reads no article",
+	"store.StartLiveChat":    "records the live chat a hand-off starts (live_chats, live_chat_agents); it reads no article",
+	"store.EndLiveChat":      "ends the browser's live chat with its chat (live_chats); it reads no article",
+	"store.LiveChatRunning":  "reads whether the browser's chat has a live chat going, so the AI does not answer over a person (live_chats)",
+	"store.LiveReplyMinutes": "reads the team's usual first reply in a live chat for the chat page's header (live_chats); it reads no article",
 }
 
 // TestHelpChatReadsTheKnowledgeBaseAsTheHelpCenterReader: every read of an article or translation in
