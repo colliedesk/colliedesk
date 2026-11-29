@@ -31,6 +31,8 @@ export interface ResultsPageProps {
   shared?: { workspace: string };
   // helpCenter is the help center section (the team's page only).
   helpCenter?: ReactNode;
+  // backtest is the AI backtest's card after the AI drafts (the team's page only, never a share link's).
+  backtest?: ReactNode;
 }
 
 function ChangeCell({ change }: { change?: Change }) {
@@ -43,7 +45,7 @@ function ChangeCell({ change }: { change?: Change }) {
 }
 
 export function ResultsPage(props: ResultsPageProps) {
-  const { results, loading, failed, onRetry, window: key, onWindow, timezone, isAdmin, now, link, importLink, admin, shared, helpCenter } = props;
+  const { results, loading, failed, onRetry, window: key, onWindow, timezone, isAdmin, now, link, importLink, admin, shared, helpCenter, backtest } = props;
   const header = <header className="results-header">
     <div className="results-title">
       <h1>{shared ? m.share.title(shared.workspace) : m.heading}</h1>
@@ -158,6 +160,7 @@ export function ResultsPage(props: ResultsPageProps) {
         <div className="results-saved"><p className="results-cell-title">{m.ai.hoursSaved}</p>{savedCell}</div>
       </div>
     </section>
+    {!shared && backtest}
     {!shared && helpCenter}
     {!shared && (admin ?? (!isAdmin && <p className="results-muted results-agent-note">{m.agentNote}</p>))}
     <footer className="results-footer"><a href={m.definitionsURL} target="_blank" rel="noreferrer">{shared ? m.share.definitions : m.fullDefinitions}</a>

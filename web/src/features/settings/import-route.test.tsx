@@ -9,7 +9,14 @@ const { api, InvalidRequestError } = vi.hoisted(() => ({
 }));
 const imports = vi.hoisted(() => ({ list: vi.fn(), get: vi.fn(), preview: vi.fn(), start: vi.fn(), cancel: vi.fn(), setKey: vi.fn(), report: vi.fn(), undo: vi.fn(),
   people: vi.fn(), link: vi.fn(), unlink: vi.fn() }));
-vi.mock('../../api/client', () => ({ api, InvalidRequestError }));
+// The real client's error classes, so the pages' own checks (the backtest's retry asks instanceof NotFoundError) run as
+// in the app; only the calls are stubbed.
+vi.mock('../../api/client', async (original) => ({ ...(await original<typeof import('../../api/client')>()), api, InvalidRequestError }));
+// A finished import shows its AI backtest line: no run yet, and the estimate never answers, so the line stays out.
+vi.mock('../../api/backtests', async (original) => {
+  const real = await original<typeof import('../../api/backtests')>();
+  return { ...real, backtestsApi: { ...real.backtestsApi, list: vi.fn().mockResolvedValue({ items: [], first_run: null }), estimate: vi.fn(() => new Promise(() => {})) } };
+});
 vi.mock('../../api/imports', async (original) => ({ ...(await original<typeof import('../../api/imports')>()), importsApi: imports }));
 
 const previewed = {

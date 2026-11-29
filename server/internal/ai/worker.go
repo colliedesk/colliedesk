@@ -48,7 +48,8 @@ func (o WorkerOptions) withDefaults() WorkerOptions {
 		o.MaxAttempts = 3
 	}
 	if o.Timeouts == nil {
-		o.Timeouts = map[string]time.Duration{SlotTriage: 30 * time.Second, SlotDraft: 90 * time.Second, SlotIntake: 75 * time.Second}
+		o.Timeouts = map[string]time.Duration{SlotTriage: 30 * time.Second, SlotDraft: 90 * time.Second, SlotIntake: 75 * time.Second,
+			TaskBacktestDraft: 90 * time.Second, TaskBacktestJudge: 90 * time.Second}
 	}
 	return o
 }
@@ -99,6 +100,9 @@ func (w *Worker) Tick(ctx context.Context) error {
 	if err := w.sweep(ctx); err != nil {
 		return err
 	}
+	if err := w.sendBacktestEmails(ctx); err != nil {
+		slog.Error("AI worker could not send backtest emails", "error", err)
+	}
 	w.mu.Lock()
 	room := w.options.MaxRunning - w.running
 	w.mu.Unlock()
@@ -146,13 +150,14 @@ func (w *Worker) claim(ctx context.Context, limit int) ([]claimedTask, error) {
 		rows, err := tx.Query(ctx, `WITH running AS (
 				SELECT workspace_id, count(*) AS n FROM ai_tasks WHERE state='running' AND lease_until>$1 GROUP BY workspace_id),
 			ranked AS (
-				SELECT t.id, t.automatic, t.next_run_at,
-					row_number() OVER (PARTITION BY t.workspace_id ORDER BY t.automatic, t.automatic AND t.kind='draft', t.next_run_at) + COALESCE(r.n, 0) AS place
+				SELECT t.id, t.automatic, t.next_run_at, t.backtest_run_id IS NOT NULL AS backtest,
+					row_number() OVER (PARTITION BY t.workspace_id ORDER BY t.backtest_run_id IS NOT NULL, t.automatic, t.automatic AND t.kind='draft',
+						t.next_run_at) + COALESCE(r.n, 0) AS place
 				FROM ai_tasks t LEFT JOIN running r ON r.workspace_id=t.workspace_id
 				WHERE t.state IN ('queued','running') AND t.next_run_at<=$1 AND (t.lease_until IS NULL OR t.lease_until<=$1)),
 			due AS (
 				SELECT t.id FROM ai_tasks t JOIN ranked k ON k.id=t.id WHERE k.place<=$4
-				ORDER BY k.automatic, k.automatic AND t.kind='draft', k.next_run_at LIMIT $2 FOR UPDATE OF t SKIP LOCKED)
+				ORDER BY k.backtest, k.automatic, k.automatic AND t.kind='draft', k.next_run_at LIMIT $2 FOR UPDATE OF t SKIP LOCKED)
 			UPDATE ai_tasks t SET state='running', claim_token=gen_random_uuid(), lease_until=$1+$3::interval, attempts=t.attempts+1
 			FROM due WHERE t.id=due.id RETURNING t.id::text, t.workspace_id::text, t.claim_token::text`, now, limit, w.options.Lease.String(), w.options.PerWorkspace)
 		if err != nil {
@@ -213,6 +218,9 @@ func (w *Worker) sweep(ctx context.Context) error {
 		// An open one has expired long before (one naming nothing never does, so it goes by its age).
 		if _, err := tx.Exec(ctx, `UPDATE ai_triage_suggestions SET reason=NULL WHERE reason IS NOT NULL AND COALESCE(decided_at,created_at)<$1`,
 			now.Add(-draftTextRetention)); err != nil {
+			return err
+		}
+		if err := sweepBacktests(ctx, tx, now); err != nil {
 			return err
 		}
 		return sweepChats(ctx, tx, now)
@@ -286,7 +294,17 @@ func (w *Worker) run(ctx context.Context, item claimedTask) {
 		stop(TaskCancelled, code)
 		return
 	}
-	binding, err := w.service.Resolve(ctx, task.WorkspaceID, task.Kind)
+	var binding Binding
+	if task.BacktestRunID != "" {
+		// A backtest runs on the models its run copied, never on the feature's settings of now.
+		binding, err = w.service.resolveBacktest(ctx, task)
+		if errors.Is(err, ErrFeatureOff) {
+			stop(TaskFailed, CodeProviderGone)
+			return
+		}
+	} else {
+		binding, err = w.service.Resolve(ctx, task.WorkspaceID, task.Kind)
+	}
 	if errors.Is(err, ErrFeatureOff) {
 		stop(TaskCancelled, CodeFeatureOff)
 		return
@@ -296,7 +314,11 @@ func (w *Worker) run(ctx context.Context, item claimedTask) {
 		stop(TaskFailed, CodeInternal)
 		return
 	}
-	runCtx, cancel := context.WithTimeout(ctx, w.options.Timeouts[task.Kind])
+	timeout := w.options.Timeouts[task.Kind]
+	if timeout <= 0 {
+		timeout = 90 * time.Second
+	}
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	err = handler.Run(runCtx, &Run{Task: task, Binding: binding, service: w.service, claim: item})
 	cancel()
 	var providerErr *aiprovider.Error
@@ -338,13 +360,15 @@ func (w *Worker) run(ctx context.Context, item claimedTask) {
 func (w *Worker) load(ctx context.Context, item claimedTask) (Task, error) {
 	task := Task{ID: item.id, WorkspaceID: item.workspaceID}
 	err := w.db.InWorkspace(ctx, item.workspaceID, func(tx pgx.Tx) error {
-		var conversation, gathering, agent, token *string
-		if err := tx.QueryRow(ctx, `SELECT kind,conversation_id::text,gathering_id::text,automatic,requested_by_agent_id::text,requested_by_token_id::text,attempts,created_at
+		var conversation, gathering, agent, token, backtest *string
+		if err := tx.QueryRow(ctx, `SELECT kind,conversation_id::text,gathering_id::text,automatic,requested_by_agent_id::text,requested_by_token_id::text,attempts,created_at,
+				backtest_run_id::text
 			FROM ai_tasks WHERE workspace_id=$1 AND id=$2 AND claim_token=$3`, item.workspaceID, item.id, item.token).
-			Scan(&task.Kind, &conversation, &gathering, &task.Automatic, &agent, &token, &task.Attempts, &task.CreatedAt); err != nil {
+			Scan(&task.Kind, &conversation, &gathering, &task.Automatic, &agent, &token, &task.Attempts, &task.CreatedAt, &backtest); err != nil {
 			return err
 		}
 		task.ConversationID, task.GatheringID, task.Actor.AgentID, task.Actor.TokenID = deref(conversation), deref(gathering), deref(agent), deref(token)
+		task.BacktestRunID = deref(backtest)
 		return nil
 	})
 	return task, err
@@ -512,6 +536,10 @@ func (w *Worker) finish(ctx context.Context, item claimedTask, state, code strin
 		if err != nil || tag.RowsAffected() == 0 || state == TaskDone {
 			return err
 		}
+		// A backtest's call that did not end well moves its run on (or stops it) in the same transaction.
+		if err := w.service.backtestTaskEnded(ctx, tx, item.workspaceID, item.id, code); err != nil {
+			return err
+		}
 		// An intake card AI will not decide (a limit, the feature off, a failure) goes to the sweep now, not
 		// when its time to wait runs out: a person decides it, or the rules when intake was turned off.
 		_, err = tx.Exec(ctx, `UPDATE intake_gatherings g SET decide_by=$3 FROM ai_tasks t
@@ -522,4 +550,26 @@ func (w *Worker) finish(ctx context.Context, item claimedTask, state, code strin
 	if err != nil {
 		slog.Error("AI worker could not record a task", "task", item.id, "error", err)
 	}
+}
+
+// claimBacktestEmails marks the backtests that ended within a day and were not told yet as told, and
+// returns their workspace and run ids: the email is read and sent in each run's own workspace. Claimed
+// first, so two servers never send one twice. A run cancelled before it started has nothing to tell.
+func (w *Worker) claimBacktestEmails(ctx context.Context, now time.Time) ([]backtestEmail, error) {
+	var due []backtestEmail
+	err := w.db.Privileged(ctx, database.PrivilegeAIJobClaim, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `UPDATE ai_backtest_runs r SET email_sent_at=$1
+			WHERE r.email_sent_at IS NULL AND r.finished_at IS NOT NULL AND r.finished_at>$2 AND r.requested_by_agent_id IS NOT NULL
+				AND r.state IN ('finished','not_enough_replies','failed','cancelled') AND NOT (r.state='cancelled' AND r.started_at IS NULL)
+			RETURNING r.workspace_id::text, r.id::text`, now, now.Add(-backtestEmailWindow))
+		if err != nil {
+			return err
+		}
+		due, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (backtestEmail, error) {
+			var item backtestEmail
+			return item, row.Scan(&item.workspaceID, &item.runID)
+		})
+		return err
+	})
+	return due, err
 }

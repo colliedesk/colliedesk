@@ -449,6 +449,18 @@ func fixture(t *testing.T, db *database.DB) (acme, beta string) {
 	job(a.ID, "import", "finished", "OK", "3 hours")
 	job(a.ID, "undo", "finished", "", "5 minutes")
 	job(b.ID, "import", "finished", "FAILED", "2 days 5 seconds")
+	// Acme's first backtest report: a run that ended for too few replies 2 hours after sign-up; a failed
+	// run before it and a stopped one are no report. Beta only stopped one: no time yet.
+	backtest := func(workspaceID, state, finished string) {
+		exec(`INSERT INTO ai_backtest_runs(workspace_id,state,error_code,trigger,knowledge,requested_size,sample_size,considered,eligible,
+				draft_source,draft_provider_label,draft_model,draft_effort,judge_source,judge_provider_label,judge_model,grader_version,created_at,finished_at)
+			SELECT w.id,$2::text,CASE $2::text WHEN 'finished' THEN NULL ELSE $2::text END,'manual','as_of_reply',200,0,0,0,'server','AI','m','low',
+				'server','AI','m','grade-1',w.created_at,w.created_at+$3::interval FROM workspaces w WHERE w.id=$1`, workspaceID, state, finished)
+	}
+	backtest(a.ID, "failed", "1 hour")
+	backtest(a.ID, "not_enough_replies", "2 hours")
+	backtest(a.ID, "finished", "3 hours")
+	backtest(b.ID, "cancelled", "1 hour")
 	return a.ID, b.ID
 }
 
@@ -541,6 +553,7 @@ func TestCloudSendsOneSnapshotPerWorkspace(t *testing.T) {
 			"email_state": "none", "inbound_messages_7d": float64(1), "mailbox_connected": false,
 			"help_chat": false, "chat_answers_month": float64(0), "chat_handoffs_month": float64(0),
 			"time_to_first_result_seconds": float64(5420),
+			"time_to_backtest_seconds":     float64(7200),
 			"workspace_name":               "Acme Support", "workspace_slug": "acme-support",
 		},
 		beta: {
@@ -551,6 +564,7 @@ func TestCloudSendsOneSnapshotPerWorkspace(t *testing.T) {
 			"email_channel": true, "web_form": false, "tokens_active": float64(0), "freshdesk_import": false,
 			"email_state": "waiting", "inbound_messages_7d": float64(0), "mailbox_connected": false,
 			"time_to_first_result_seconds": float64(172805),
+			"time_to_backtest_seconds":     nil,
 			"workspace_name":               "Beta Help", "workspace_slug": "beta-help",
 		},
 		gamma.ID: {"freshdesk_import": false, "time_to_first_result_seconds": nil, "workspace_name": "Gamma Desk",
@@ -570,7 +584,7 @@ func TestCloudSendsOneSnapshotPerWorkspace(t *testing.T) {
 			t.Errorf("workspace %s realm/version/$process_person_profile = %#v/%#v/%#v", id, event.Properties["realm"], event.Properties["version"], event.Properties["$process_person_profile"])
 		}
 		// The fields are exactly the ones docs/user/telemetry.md lists; a new one needs the docs first.
-		const listed = "$process_person_profile,agents_active_30d,agents_active_7d,agents_total,ai_agent_replies_7d,chat_answers_month,chat_handoffs_month,conversations_created_7d,conversations_open,days_since_created,email_channel,email_state,freshdesk_import,help_chat,inbound_messages_7d,mailbox_connected,plan,realm,replies_30d,replies_7d,time_to_first_result_seconds,tokens_active,trial_days_left,version,web_form,workspace_name,workspace_slug"
+		const listed = "$process_person_profile,agents_active_30d,agents_active_7d,agents_total,ai_agent_replies_7d,chat_answers_month,chat_handoffs_month,conversations_created_7d,conversations_open,days_since_created,email_channel,email_state,freshdesk_import,help_chat,inbound_messages_7d,mailbox_connected,plan,realm,replies_30d,replies_7d,time_to_backtest_seconds,time_to_first_result_seconds,tokens_active,trial_days_left,version,web_form,workspace_name,workspace_slug"
 		if got := keys(event.Properties); got != listed {
 			t.Errorf("workspace %s property keys = %s, want %s", id, got, listed)
 		}

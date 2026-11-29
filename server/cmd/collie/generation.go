@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/colliedesk/colliedesk/server/internal/ai"
@@ -259,6 +260,15 @@ func newGeneration(p *process, loaded serverconfig.Loaded, config builtConfig, l
 	if emailConfig.SMTP.Configured() && emailConfig.MailFromDomain != "" {
 		importOptions.Mailer, importOptions.MailFrom = email.SMTPSender{Config: emailConfig.SMTP}, "noreply@"+emailConfig.MailFromDomain
 	}
+	// The first AI backtest starts by itself after an import's report, once the AI service exists (below).
+	var backtests atomic.Pointer[ai.Service]
+	importOptions.AfterReport = func(ctx context.Context, workspaceID, agentID string) error {
+		if service := backtests.Load(); service != nil {
+			_, err := service.StartBacktestAfterImport(ctx, workspaceID, agentID)
+			return err
+		}
+		return nil
+	}
 	g.imports = importjobs.NewWorker(importOptions)
 	g.Go(g.imports.Run)
 	warnWithoutTrustedProxies(logger, trustedProxies)
@@ -311,6 +321,11 @@ func newGeneration(p *process, loaded serverconfig.Loaded, config builtConfig, l
 	}
 	// Workspace AI keys are sealed with the same ring as Gmail and imports (MAILBOX_TOKEN_KEYS).
 	aiConfig := ai.Config{Server: aiServer, Keys: googleConfig.Keys, AllowPrivateBaseURLs: config.AllowPrivateBaseURLs, PlanLimits: billingOn}
+	// The person who ran a backtest hears when it ends, from the platform address, as for import notices.
+	if emailConfig.SMTP.Configured() && emailConfig.MailFromDomain != "" {
+		aiConfig.BacktestMail = &ai.BacktestMail{Mailer: email.SMTPSender{Config: emailConfig.SMTP}, From: "noreply@" + emailConfig.MailFromDomain,
+			Origin: origin, HelpCenterDomain: helpCenterDomain}
+	}
 	if aiServer == nil && config.AIServerOffLabel != "" {
 		// Provider set to Off with its models kept: workspaces that picked it see it greyed, as when switched off.
 		aiConfig.ServerOff, aiConfig.ServerOffLabel = true, config.AIServerOffLabel
@@ -350,10 +365,13 @@ func newGeneration(p *process, loaded serverconfig.Loaded, config builtConfig, l
 	g.api = api
 	g.Go(func(ctx context.Context) { recheckHelpCenterDomainsDaily(ctx, api) })
 	// AI tasks run in this process with the API's service, so a queued task wakes the worker at once.
+	backtests.Store(api.AI())
 	aiWorker := ai.NewWorker(api.AI(), db, ai.WorkerOptions{})
 	aiWorker.Handle(ai.SlotDraft, api.AI().DraftHandler())
 	aiWorker.Handle(ai.SlotTriage, api.AI().TriageHandler())
 	aiWorker.Handle(ai.SlotIntake, api.IntakeHandler(nil))
+	aiWorker.Handle(ai.TaskBacktestDraft, api.AI().BacktestDraftHandler())
+	aiWorker.Handle(ai.TaskBacktestJudge, api.AI().BacktestJudgeHandler())
 	g.Go(aiWorker.Run)
 	// Sent replies are checked against the published articles they are about, a capped number a day.
 	g.Go(func(ctx context.Context) {

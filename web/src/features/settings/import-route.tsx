@@ -11,6 +11,7 @@ import { ImportPeople } from './import-people';
 import type { CreatedInvite } from './import-people';
 import { can } from '../../lib/can';
 import { useBillingShown } from '../billing/billing-shown';
+import { BacktestImportLine } from '../backtest/backtest-entry';
 
 // While a job moves, the page reads it again every few seconds: one row of the server's database.
 const pollMs = 3000;
@@ -119,7 +120,9 @@ export function ImportRoute() {
     : undefined;
   const peopleError = peopleFailed ? (peopleFailed instanceof InvalidRequestError ? peopleFailed.message : importMessages.actionFailed) : undefined;
   // The request for a paid plan's move starts with the Freshdesk account of the latest import.
-  return <ImportPage isAdmin={isAdmin} peopleSection={peopleSection} showBilling={billingShown} planLines={<ImportPlanLines freshdeskAddress={items[0]?.domain} />}
+  // A finished import says where its AI backtest is (or why none ran), to whoever may read the backtest.
+  const backtest = can(me.data, 'results:read') && job?.kind !== 'undo' ? <BacktestImportLine isAdmin={can(me.data, 'ai_settings:update')} /> : undefined;
+  return <ImportPage isAdmin={isAdmin} peopleSection={peopleSection} showBilling={billingShown} planLines={<ImportPlanLines freshdeskAddress={items[0]?.domain} />} backtest={backtest}
     job={job} report={reportReady && parsed.success && job?.kind !== 'undo' ? importReportSchema.parse(report.data) : undefined}
     undoReport={reportReady && parsed.success && job?.kind === 'undo' ? undoReportSchema.parse(report.data) : undefined} history={items} timezone={me.data?.timezone ?? 'UTC'}
     loadFailed={imports.isError} error={error ?? peopleError} busy={busy} connecting={connecting}

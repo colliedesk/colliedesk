@@ -47,6 +47,8 @@ import { channelsRoutePart, preloadChannelsPage } from './features/settings/chan
 import { preloadSetupStep, setupFlowPart } from './features/onboarding/setup-flow-part';
 import { lazyPart, Part, PartUnavailable } from './ui/lazy-part';
 import { SignInLoading } from './features/auth/sign-in-loading';
+import { backtestPart } from './features/backtest/backtest-part';
+import type { BacktestSearch } from './features/backtest/backtest-route';
 import type { LazyPart } from './ui/lazy-part';
 import { LogoMark } from './ui/logo';
 import { resetProductAnalytics, useProductAnalytics } from './lib/product-analytics';
@@ -652,6 +654,42 @@ const autofixSettingsRoute = createRoute({
   },
   component: () => <AutofixScreen render={({ AutofixSettingsRoute }) => <AutofixSettingsRoute />} />,
 });
+// The AI backtest: the newest run, one run, and one of its rows side by side. The rows' filters are in the address,
+// so a number opened from the report comes back to it.
+const backtestSearch = ({ score, cause, tag, page }: Record<string, unknown>): BacktestSearch => ({
+  ...(score === 'close' || score === 'partly' || score === 'off' ? { score } : {}),
+  ...(typeof cause === 'string' && ['missing_knowledge', 'needed_image', 'needed_lookup', 'needed_fix_status', 'other'].includes(cause) ? { cause: cause as BacktestSearch['cause'] } : {}),
+  ...(typeof tag === 'string' && /^([0-9a-f-]{36}|none)$/.test(tag) ? { tag } : {}),
+  ...(typeof page === 'number' && Number.isInteger(page) && page > 1 ? { page } : {}),
+});
+const backtestFailed = <main className="settings-page"><PartUnavailable /></main>;
+const backtestRoute = createRoute({
+  getParentRoute: () => rootRoute, path: '/results/backtest', loader: pageChunk(backtestPart), validateSearch: backtestSearch,
+  component: function BacktestLatest() {
+    const search = backtestRoute.useSearch();
+    const navigate = useNavigate();
+    return <Part part={backtestPart} failed={backtestFailed} render={({ BacktestReportRoute }) => <BacktestReportRoute search={search}
+      onSearch={(next) => void navigate({ to: '/results/backtest', search: next, replace: true })} />} />;
+  },
+});
+const backtestRunRoute = createRoute({
+  getParentRoute: () => rootRoute, path: '/results/backtest/$runId', loader: pageChunk(backtestPart), validateSearch: backtestSearch,
+  component: function BacktestRun() {
+    const { runId } = backtestRunRoute.useParams();
+    const search = backtestRunRoute.useSearch();
+    const navigate = useNavigate();
+    return <Part part={backtestPart} failed={backtestFailed} render={({ BacktestReportRoute }) => <BacktestReportRoute key={runId} runId={runId} search={search}
+      onSearch={(next) => void navigate({ to: '/results/backtest/$runId', params: { runId }, search: next, replace: true })} />} />;
+  },
+});
+const backtestRowRoute = createRoute({
+  getParentRoute: () => rootRoute, path: '/results/backtest/$runId/$conversationId', loader: pageChunk(backtestPart), validateSearch: backtestSearch,
+  component: function BacktestRow() {
+    const { runId, conversationId } = backtestRowRoute.useParams();
+    const search = backtestRowRoute.useSearch();
+    return <Part part={backtestPart} failed={backtestFailed} render={({ BacktestRowRoute }) => <BacktestRowRoute runId={runId} conversationId={conversationId} search={search} />} />;
+  },
+});
 const resultsShareRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/r',
@@ -731,7 +769,7 @@ const trialOfferRoute = createRoute({
   },
 });
 
-export const routeTree = rootRoute.addChildren([oauthAuthorizeRoute, trialOfferRoute, inboxRoute, conversationRoute, mentionsRoute, mentionRoute, contactRoute, knowledgeRoute, mediaRoute, unusedMediaRoute, mediaTrashRoute, newArticleRoute, articleRoute, languagesRoute, templatesRoute, reviewsRoute, kbReviewRoute, searchesRoute, gapsRoute, translationRoute, helpCenterSettingsRoute, helpCenterSettingsByIdRoute, settingsRoute, accountRoute, generalRoute, membersRoute, fieldsRoute, savedRepliesRoute, tagsRoute, dataRoute, requestsRoute, reviewRoute, billingRoute, ...movedRoutes, newRoleRoute, roleRoute, targetsRoute, aiRoute, autofixSettingsRoute, channelRoute, resultsRoute, fixesRoute, resultsShareRoute, signInRoute, setupRoute, setupStepRoute]);
+export const routeTree = rootRoute.addChildren([oauthAuthorizeRoute, trialOfferRoute, inboxRoute, conversationRoute, mentionsRoute, mentionRoute, contactRoute, knowledgeRoute, mediaRoute, unusedMediaRoute, mediaTrashRoute, newArticleRoute, articleRoute, languagesRoute, templatesRoute, reviewsRoute, kbReviewRoute, searchesRoute, gapsRoute, translationRoute, helpCenterSettingsRoute, helpCenterSettingsByIdRoute, settingsRoute, accountRoute, generalRoute, membersRoute, fieldsRoute, savedRepliesRoute, tagsRoute, dataRoute, requestsRoute, reviewRoute, billingRoute, ...movedRoutes, newRoleRoute, roleRoute, targetsRoute, aiRoute, autofixSettingsRoute, channelRoute, resultsRoute, backtestRoute, backtestRunRoute, backtestRowRoute, fixesRoute, resultsShareRoute, signInRoute, setupRoute, setupStepRoute]);
 // Every router Link loads its page ahead when the pointer or the focus reaches it (plain links: lib/in-app-links.ts).
 export const router = createRouter({ routeTree, context: {}, defaultPreload: 'intent' });
 

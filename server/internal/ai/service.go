@@ -72,6 +72,8 @@ type Config struct {
 	// ChatGate counts the chat answers streaming in this process; the services built for each new
 	// configuration share it (NewChatGate). Nil makes one for this service alone.
 	ChatGate *ChatGate
+	// BacktestMail emails the person who started a backtest when it ends; nil sends nothing.
+	BacktestMail *BacktestMail
 }
 
 // Service reads and changes a workspace's AI settings. Every call names the workspace; a provider of

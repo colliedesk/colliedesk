@@ -16,6 +16,11 @@ function eventText(event: AIEvent): string {
     case 'provider_key_changed': return m.eventKey(label, detail.from_hint ?? '', detail.to_hint ?? '');
     case 'provider_removed': return m.eventRemoved(label);
     case 'chat_deleted': return m.eventChatDeleted(Number((event.detail as { turns?: number }).turns ?? 0));
+    case 'backtest_confirmed': {
+      // Who receives the conversations is what an admin agreed to: every provider is named.
+      const run = event.detail as { sample_size?: number; recipients?: string[] };
+      return m.eventBacktest(Number(run.sample_size ?? 0), m.joinNames(run.recipients ?? (label ? [label] : [])));
+    }
   }
   if (event.kind === 'automatic_limits_changed') {
     const to = detail.to as { per_day?: number; per_minute?: number; draft_per_day?: number } | undefined;

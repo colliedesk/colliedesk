@@ -97,3 +97,11 @@ export function stampTitle(value: string, timeZone: string): string {
   const date = new Date(value);
   return `${format(date, timeZone, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} ${zoneName(date, timeZone)}`.replace(/\s/g, ' ');
 }
+
+// formatDateTime is a moment that must read apart from others of the same day (two runs of one morning): its time
+// always, its year when asked or when not this one, and its seconds when two would read the same to the minute.
+export function formatDateTime(value: string, timeZone: string, { year = false, seconds = false }: { year?: boolean; seconds?: boolean } = {}, now: Date = new Date()): string {
+  const date = new Date(value);
+  const sameYear = format(date, timeZone, { year: 'numeric' }) === format(now, timeZone, { year: 'numeric' });
+  return format(date, timeZone, { ...dateTime, ...(year || !sameYear ? { year: 'numeric' } : {}), ...(seconds ? { second: '2-digit' } : {}) });
+}

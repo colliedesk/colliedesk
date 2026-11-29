@@ -154,6 +154,15 @@ me on Mondays**; the email has the same link at the bottom. A workspace with no 
 email. It needs the server's outgoing mail settings ([self-host email](../self-host/email.md)); without
 them the page says so and shows no switch, and your choice shows again once the server can send.
 
+## AI backtest
+
+Below the AI drafts, **AI backtest** shows the newest [backtest](ai-backtest.md): how close AI drafts
+would have come on the tickets your team already solved, with **Open the backtest**. Before the first
+run it says why none ran and gives its next step: **Run backtest** when reply drafts were off at the
+import, **Review and confirm** when drafts use your own AI key (an admin confirms the estimate first),
+or what to set up first. People who cannot run one are told an admin can. It needs the Read results
+permission, and it never appears on a shared results page.
+
 ## For developers and AI agents
 
 `GET /api/v1/results` returns the numbers (`results:read`), and `GET /api/v1/conversations?result=…`

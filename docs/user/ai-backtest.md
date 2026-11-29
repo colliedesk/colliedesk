@@ -1,0 +1,108 @@
+# AI backtest
+
+An AI backtest shows how [AI reply drafts](ai.md) would have answered the tickets your team already
+solved, before you rely on them. It takes resolved and closed conversations, writes a draft for each
+**as of the moment your agent first replied**, and has a second model compare that draft with what
+your agent actually sent. Nothing is sent to a customer and nothing appears in the inbox.
+
+Open it from **Reports → AI backtest**, from **Settings → Built-in AI → Backtest**, or from the
+finished card of a [Freshdesk import](import-freshdesk.md).
+
+## When it runs
+
+- **After your first import, by itself**, when **Reply drafts** is on and uses the built-in AI (the
+  server's provider): turning drafts on was your consent to send ticket data there, and this month's
+  included AI bounds what it spends. Its report is emailed to whoever ran the import.
+- **After your first import, waiting for you**, when Reply drafts uses your own provider's key: your
+  provider bills you, so nothing starts until an admin confirms the estimate. The report says "Confirm
+  the estimate to run your backtest", with what it sends where and what it costs; **Confirm and run**
+  starts it.
+- **When Reply drafts was off at the import**, nothing starts: the report offers **Run backtest**.
+- **When an admin runs it**: **Run backtest** opens a dialog that says how many conversations it
+  replays, which providers receive them, how many calls it makes, what it costs and about how long it
+  takes. Pressing **Run backtest** there is the consent to send that sample, and it is recorded in the
+  AI settings history. The admin who ran it gets an email when it is ready.
+
+One backtest runs at a time in a workspace. It runs in the background, after the AI work your team
+is waiting for, so a run of 200 conversations takes about half a minute each: you can leave the page.
+**Stop** ends it; what it scored stays in the report, which says how far it got and how many it
+scored ("Stopped at 42 of 200. 38 scored, 2 could not be."). **Delete** removes it.
+
+## What a draft may read
+
+A replayed draft sees only what existed before the agent's first reply:
+
+- the customer's messages before that reply (never private notes, never later messages);
+- past conversations whose every message came before that reply;
+- with **Knowledge: as it was then** (the default), knowledge base articles not edited since that
+  reply. An article edited later is left out, and the report says how many were. An imported article
+  counts from when it was last edited in Freshdesk.
+
+**Knowledge: as it is now** uses today's articles instead, for instance after you wrote the articles
+the first run said were missing. Scores can then run high: an article may have been written from the
+very ticket being replayed.
+
+## How the score works
+
+A second model (by default the same model that writes your drafts) reads the customer's messages, the
+draft and the agent's real reply, and gives one of three scores:
+
+- **Close**: the draft says what the agent said; a customer would have got the same answer.
+- **Partly**: the right direction, with something missing or wrong.
+- **Off**: a different answer, or a wrong one.
+
+For a draft that was not close it names the main reason: the knowledge was not in your knowledge
+base, the agent needed to see an image, to look something up in another system, or to report the
+status of a fix, or another reason. It adds one sentence saying why.
+
+The model that writes the draft never sees the agent's reply; only the scoring model does.
+
+**Word match** is a second number on each conversation: the share of words both replies have in the
+same order, the same measure that counts a draft as sent unchanged. It is a hint, not the score.
+
+The scoring model can be wrong. A draft that missed because the agent looked something up elsewhere
+is a limit of what a draft can know, not a gap in your knowledge base.
+
+## The report
+
+- **How close the drafts came**: the share of close, partly and off, with their counts, what the run
+  cost, how long a draft took (the draft call alone, not its score or the wait in the queue), and the
+  models.
+- **By tag**: the same per tag of the conversations (a conversation with two tags counts in both).
+- **Why drafts missed**: the reasons, each a link to its conversations.
+- **Conversations**: every replayed conversation, filtered by score, tag or reason. Opening one shows
+  what the customer wrote, the AI draft beside what the agent sent, the sources the draft used and the
+  reason for its score; **J** and **K** move to the next and previous one.
+
+Anyone who reads Reports sees the numbers. The list of conversations needs the **Read conversations**
+permission; opening one, which shows the ticket's text, needs **Read messages**. Starting, stopping and
+deleting a backtest needs the permission to change the AI settings.
+
+When fewer than 20 resolved conversations have an agent reply to replay, the backtest replays none and
+says how many it found. A conversation removed by an [import undo](import-freshdesk.md) leaves the
+report, and the report says how many were removed.
+
+## Cost
+
+A backtest makes two calls per conversation it replays, a draft and a score, each metered like any AI
+call (see [AI usage](ai.md)). On the built-in AI it counts against this month's included AI: what is
+left pays first for the 20 replays a score needs (or all of a smaller sample), then more replays. When it
+cannot pay for those 20, nothing runs: the page, Results and Settings → Backtest say how much is left and
+what it needs, with **Add your own provider**. A run stops when it would spend more than 1.2 times its
+estimate. On your own provider's key, your provider bills you.
+
+## Keeping and deleting
+
+The drafts' text and the scores' reasons are deleted 90 days after a run ended; its scores and numbers
+stay, including whether each draft asked for missing information and how many warnings it had.
+**Delete** removes a run for good with its drafts and scores; your conversations and articles stay as
+they are, and its calls stay in the AI usage. Every run, with its rows, is part of the
+[export](export.md) (`ai-backtests.ndjson`).
+
+## For developers and AI agents
+
+`colliedesk_ai_backtest_start` (first with `confirm` false for the estimate, then with `confirm` true
+once the person agreed), `colliedesk_ai_backtest_get` (without an id: the newest report, the runs, and
+`first_run`, why none started by itself), `colliedesk_ai_backtest_rows_list`, `colliedesk_ai_backtest_cancel`
+and `colliedesk_ai_backtest_delete`; see [MCP](mcp.md). The API is `/api/v1/ai/backtests` in the
+[contract](../../contracts/openapi.yaml).

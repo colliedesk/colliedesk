@@ -145,8 +145,10 @@ const (
 	PrivilegeMailboxInboxRead Privilege = "mailbox-inbox-read"
 	// PrivilegeAIJobClaim leases due AI tasks of every workspace for the AI worker; closes the usage rows
 	// a dead process left started; expires AI drafts and triage suggestions nobody decided on for a week and erases the text of
-	// drafts that ended 90 days ago. Only task ids, workspace ids and claim tokens leave the claim; each
-	// task is then read, run and recorded in its own workspace, and the sweeps return nothing.
+	// drafts that ended 90 days ago; ends AI backtests left without a task (interrupted) and erases the texts of backtests that
+	// ended 90 days ago; and claims the emails of backtests that ended. Only task ids, workspace ids and claim tokens leave the
+	// task claim, and only workspace and backtest ids the email claim; each task is then read, run and recorded, and each email
+	// read and sent, in its own workspace, and the sweeps return nothing.
 	PrivilegeAIJobClaim Privilege = "ai-job-claim"
 	// PrivilegeAIRetrievalQueue lists the workspaces that have knowledge base articles or conversations
 	// queued for AI retrieval to build. Only workspace ids leave the transaction; each is built in its

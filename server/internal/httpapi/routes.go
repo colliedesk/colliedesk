@@ -48,6 +48,7 @@ func (a *API) routeSpecs() []routeSpec {
 		a.listImportPeople, a.linkImportPerson, a.unlinkImportPerson,
 		a.getAISettings, a.addAIProvider, a.listAIModels, a.updateAIProvider, a.setAIProviderKey, a.checkAIProvider, a.setAISlot, a.removeAIProvider,
 		a.getAIUsage, a.getAIChatUsage, a.listAIChatSessions, a.getAIChatSession, a.deleteAIChatSession, a.previewAIChat, a.setAIAutomaticLimits,
+		a.listAIBacktests, a.startAIBacktest, a.estimateAIBacktest, a.getAIBacktest, a.stopAIBacktest, a.deleteAIBacktest, a.listAIBacktestRows, a.getAIBacktestRow,
 		a.createAIDraft, a.listAIDrafts, a.getAIDraft, a.discardAIDraft,
 		a.getAITriage, a.createAITriage, a.acceptAITriage, a.dismissAITriage, a.undoAITriage,
 		a.getResults, a.getResultsShareLink, a.createResultsShareLink, a.revokeResultsShareLink, a.getSharedResults, a.setResultsEmail,

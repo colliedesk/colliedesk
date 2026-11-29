@@ -16,6 +16,7 @@ import { useBillingShown } from '../billing/billing-shown';
 import { can } from '../../lib/can';
 import { useIntakeSummary } from '../review/use-intake-summary';
 import { useScrollToHashWhenReady } from '../../lib/scroll-to-hash';
+import { BacktestSettingsPanel } from '../backtest/backtest-entry';
 
 const consentKey = 'colliedesk.ai-consent-dismissed';
 
@@ -149,6 +150,7 @@ function AISettingsRoute({ tab, view, onView, onOpenChat }: { tab?: 'chat'; view
     onSetAutomatic={(perDay, perMinute, draftPerDay) => run(() => aiApi.setAutomatic(perDay, perMinute, draftPerDay))}
     onSourceConsent={async (source, on) => { await (on ? aiApi.setSourceConsent(source) : aiApi.removeSourceConsent(source)); await refresh(); }}
     usage={usage.data} usageFailed={usage.isError} onUsageMonth={setUsageMonth} initialTab={tab} onOpenChat={onOpenChat}
+    backtest={can(me.data, 'results:read') ? (steps) => <BacktestSettingsPanel timezone={me.data?.timezone ?? 'UTC'} isAdmin={isAdmin} steps={steps} /> : undefined}
     onSetChatCap={async (cap) => {
       const chat = settings.data?.slots.find((item) => item.slot === 'chat');
       if (!chat) throw new Error('no chat feature');

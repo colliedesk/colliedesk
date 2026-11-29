@@ -5700,6 +5700,208 @@ paths:
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
+  /api/v1/ai/backtests:
+    get:
+      operationId: listAIBacktests
+      x-permission: results:read
+      description: >
+        The workspace's AI backtests, newest first (at most 20), each with its state, counts and totals. A
+        backtest writes reply drafts again for resolved conversations as of the moment their first agent
+        reply was sent, and a second model grades each against that reply (docs/user/ai-backtest.md).
+        `first_run` says why no backtest started by itself after the first import, while there is none.
+      responses:
+        '200':
+          description: The runs
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, first_run]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/AIBacktest'}}
+                  first_run:
+                    description: >
+                      Set while the workspace has a finished import and no backtest: why the first one did not
+                      start by itself. drafts_off: reply drafts were off, so nobody agreed to send ticket data yet;
+                      own_key: drafts run on the workspace's own key, which bills it, so an admin confirms the
+                      estimate first; allowance_short: this month's included AI cannot pay for a backtest. Null
+                      otherwise.
+                    oneOf:
+                      - {type: 'null'}
+                      - type: object
+                        required: [reason, import_finished_at]
+                        properties:
+                          reason: {type: string, enum: [drafts_off, own_key, allowance_short]}
+                          import_finished_at: {type: string, format: date-time}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    post:
+      operationId: startAIBacktest
+      x-permission: ai_settings:update
+      description: >
+        Starts a backtest once a person saw its estimate (`GET /api/v1/ai/backtests/estimate` with the same
+        input) and confirmed it: `confirm` true and `estimate_micro_usd` as the estimate said (null when it had
+        none). Confirming is the consent to send the sample to the providers the estimate names (the drafts'
+        and the judge's, which also reads the agent's real reply); it is kept in the AI settings history. One
+        run at a time: 409 `backtest_running` names it. 409 `backtest_estimate_changed` carries the new
+        estimate when the sample or the prices changed since; 409 `ai_feature_off` while reply drafts have no
+        model; 402 `ai_allowance_reached` says what is left and what 20 replays need. Fewer than 20
+        conversations to replay ends the run at once as `not_enough_replies`, with its counts.
+      parameters:
+        - {$ref: '#/components/parameters/CreateIdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AIBacktestInput'}
+      responses:
+        '201':
+          description: The run, started (or ended at once as not_enough_replies)
+          content: {application/json: {schema: {$ref: '#/components/schemas/AIBacktest'}}}
+        '200':
+          description: The run an earlier request with the same Idempotency-Key started; nothing new was started
+          content: {application/json: {schema: {$ref: '#/components/schemas/AIBacktest'}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '402':
+          description: This month's included AI cannot pay for the replays a score needs (`ai_allowance_reached`)
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409':
+          description: 'A run is live (`backtest_running`), reply drafts have no model (`ai_feature_off`), or the estimate changed (`backtest_estimate_changed`, with `estimate`)'
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Error'}
+                  - type: object
+                    properties:
+                      estimate: {$ref: '#/components/schemas/AIBacktestEstimate'}
+        '422': {$ref: '#/components/responses/IdempotencyKeyReused'}
+  /api/v1/ai/backtests/estimate:
+    get:
+      operationId: estimateAIBacktest
+      x-permission: ai_settings:update
+      description: >
+        What a backtest asked for would do, before it starts: how many conversations it would replay (at most
+        `sample_size`, those resolved or closed with an agent reply, cut to what the allowance left pays for),
+        the providers that would receive them, the calls (a draft and a grade each), what it would cost on the
+        server's provider (null on a workspace's own key, whose provider bills it) and about how long it takes.
+        Nothing is stored or sent. 409 `ai_feature_off` while reply drafts have no model.
+      parameters:
+        - {name: sample_size, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 1000, default: 200}}
+        - {name: knowledge, in: query, required: false, schema: {type: string, enum: [as_of_reply, current], default: as_of_reply}}
+        - {name: judge_source, in: query, required: false, description: 'Grade on another model: server or provider (with judge_provider_id) and judge_model. Left out, the drafts'' model grades.', schema: {type: string, enum: [server, provider]}}
+        - {name: judge_provider_id, in: query, required: false, schema: {type: string, format: uuid}}
+        - {name: judge_model, in: query, required: false, schema: {type: string, minLength: 1, maxLength: 200}}
+      responses:
+        '200':
+          description: The estimate
+          content: {application/json: {schema: {$ref: '#/components/schemas/AIBacktestEstimate'}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /api/v1/ai/backtests/{id}:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    get:
+      operationId: getAIBacktest
+      x-permission: results:read
+      description: >
+        One backtest's report: its state and counts, who started it on which models, its totals (close,
+        partly, off), its scores per tag (`tag_id` null: conversations without a tag), the causes of what was
+        not close, what it cost and how long a draft took. Numbers and names only; the rows hold the text. A
+        run that does not exist and a run of another workspace answer the same 404.
+      responses:
+        '200':
+          description: The report
+          content: {application/json: {schema: {$ref: '#/components/schemas/AIBacktest'}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    patch:
+      operationId: stopAIBacktest
+      x-permission: ai_settings:update
+      description: >
+        Stops a live backtest (`state` cancelled): its next call is not made, a call already running ends
+        unrecorded (its usage stays), and the rows scored so far stay in the report. Stopping a stopped run
+        answers it unchanged; a run that ended otherwise is 409 `backtest_ended`. Start another with POST.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [state]
+              properties:
+                state: {type: string, enum: [cancelled]}
+      responses:
+        '200':
+          description: The run, stopped
+          content: {application/json: {schema: {$ref: '#/components/schemas/AIBacktest'}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+    delete:
+      operationId: deleteAIBacktest
+      x-permission: ai_settings:update
+      description: Deletes a backtest for good, with its rows and the drafts' texts (a live run is stopped first). Conversations and articles stay; the usage of its calls stays in the AI usage.
+      responses:
+        '204': {description: Deleted}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/ai/backtests/{id}/rows:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    get:
+      operationId: listAIBacktestRows
+      x-permission: conversations:read
+      description: >
+        A page of a backtest's replayed conversations, in the order they were replayed (newest reply first),
+        with their number, subject, tags and grade: no ticket text (one row's text is
+        `GET /api/v1/ai/backtests/{id}/rows/{conversationId}`). score, cause and tag (a tag's id, or none)
+        narrow them; before is the page's next_before.
+      parameters:
+        - {name: score, in: query, required: false, schema: {type: string, enum: [close, partly, off]}}
+        - {name: cause, in: query, required: false, schema: {type: string, enum: [needed_image, needed_lookup, needed_fix_status, missing_knowledge, other]}}
+        - {name: tag, in: query, required: false, schema: {type: string, maxLength: 36}}
+        - {name: before, in: query, required: false, schema: {type: integer, minimum: 0}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 100, default: 25}}
+      responses:
+        '200':
+          description: A page of rows
+          content: {application/json: {schema: {$ref: '#/components/schemas/AIBacktestRowPage'}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/ai/backtests/{id}/rows/{conversationId}:
+    parameters:
+      - {$ref: '#/components/parameters/ID'}
+      - {name: conversationId, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      operationId: getAIBacktestRow
+      x-permission: messages:read
+      description: >
+        One replayed conversation side by side: what the customer wrote before the reply, the AI's draft, what
+        the agent sent, the sources the draft cited, and the grade with its reason and the word match. It holds
+        ticket text, so it needs what reading a conversation's messages needs. The filters of the list (score,
+        cause, tag) give `position` within them, to step to the next row.
+      parameters:
+        - {name: score, in: query, required: false, schema: {type: string, enum: [close, partly, off]}}
+        - {name: cause, in: query, required: false, schema: {type: string, enum: [needed_image, needed_lookup, needed_fix_status, missing_knowledge, other]}}
+        - {name: tag, in: query, required: false, schema: {type: string, maxLength: 36}}
+      responses:
+        '200':
+          description: The row
+          content: {application/json: {schema: {$ref: '#/components/schemas/AIBacktestRowDetail'}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
   /api/v1/conversations/{id}/ai-drafts:
     parameters: [{$ref: '#/components/parameters/ID'}]
     post:
@@ -11682,7 +11884,7 @@ components:
       required: [id, kind, actor_agent_id, actor_name, via_token, provider_id, provider_label, slot, detail, created_at]
       properties:
         id: {type: string, format: uuid}
-        kind: {type: string, enum: [provider_added, provider_changed, provider_key_changed, provider_removed, slot_changed, automatic_limits_changed, chat_deleted, channel_level_changed, source_consent_changed]}
+        kind: {type: string, enum: [provider_added, provider_changed, provider_key_changed, provider_removed, slot_changed, automatic_limits_changed, chat_deleted, channel_level_changed, source_consent_changed, backtest_confirmed]}
         actor_agent_id: {type: [string, 'null'], format: uuid}
         actor_name: {type: [string, 'null']}
         via_token: {type: boolean, description: True when an agent token made the change.}
@@ -12161,7 +12363,7 @@ components:
             type: object
             required: [feature, billed_to, provider_label, calls, failed, automatic, input_tokens, output_tokens, cost_micro_usd, provider_cost]
             properties:
-              feature: {type: string, enum: [check, triage, draft, chat, intake]}
+              feature: {type: string, enum: [check, triage, draft, chat, intake, backtest]}
               billed_to: {type: string, enum: [server, workspace_key]}
               provider_label: {type: string}
               calls: {type: integer}
@@ -12171,6 +12373,252 @@ components:
               output_tokens: {type: integer}
               cost_micro_usd: {type: [integer, 'null'], description: 'Only for the server''s provider.'}
               provider_cost: {type: [number, 'null'], description: 'What the provider itself said the calls cost, in its own unit (OpenRouter: credits), never converted to dollars; null when it said nothing.'}
+    AIBacktestInput:
+      type: object
+      additionalProperties: false
+      properties:
+        sample_size: {type: integer, minimum: 1, maximum: 1000, default: 200, description: 'The most conversations to replay, newest reply first.'}
+        knowledge: {type: string, enum: [as_of_reply, current], default: as_of_reply, description: 'as_of_reply: the articles as they stood when each reply was sent (one edited since is left out); current: today''s. Past conversations are always as of the reply.'}
+        judge:
+          type: object
+          additionalProperties: false
+          required: [source, model]
+          description: Grade on another model than the drafts'.
+          properties:
+            source: {type: string, enum: [server, provider]}
+            provider_id: {type: string, format: uuid}
+            model: {type: string, minLength: 1, maxLength: 200}
+        confirm: {type: boolean, description: 'Required true: the person confirmed the estimate.'}
+        estimate_micro_usd: {type: [integer, 'null'], minimum: 0, description: 'Required: the estimate the person confirmed (null when it had none).'}
+    AIBacktestModel:
+      type: object
+      required: [source, provider_id, provider_label, model]
+      properties:
+        source: {type: string, enum: [server, provider]}
+        provider_id: {type: [string, 'null'], format: uuid, description: 'The workspace''s provider; null for the server''s, or once the provider was deleted.'}
+        provider_label: {type: string}
+        model: {type: string}
+    AIBacktestEstimateModel:
+      allOf:
+        - {$ref: '#/components/schemas/AIBacktestModel'}
+        - type: object
+          required: [calls, micro_usd]
+          properties:
+            calls: {type: integer}
+            micro_usd: {type: [integer, 'null'], description: 'Null when not priced (a workspace''s own provider).'}
+    AIBacktestEstimate:
+      type: object
+      required: [knowledge, requested_size, sample_size, available, resolved, capped_to, enough_replies, min_replies, allowance_short, calls, estimate_micro_usd, recipients, allowance, minutes, draft, judge]
+      properties:
+        knowledge: {type: string, enum: [as_of_reply, current]}
+        requested_size: {type: integer}
+        sample_size: {type: integer, description: 'What would be replayed: 0 when there are too few replies.'}
+        available: {type: integer, description: 'Resolved or closed conversations with an agent reply to a customer message: those a run can replay.'}
+        resolved: {type: integer, description: Resolved or closed conversations.}
+        capped_to: {type: [integer, 'null'], description: 'Set when the allowance left pays for fewer replays than asked.'}
+        enough_replies: {type: boolean, description: 'false below min_replies: a run replays none and ends not_enough_replies.'}
+        min_replies: {type: integer}
+        allowance_short:
+          description: 'Set when the allowance left cannot pay for the replays a score needs (20, or a smaller sample): a start is refused (402 ai_allowance_reached).'
+          oneOf:
+            - {type: 'null'}
+            - type: object
+              required: [needed_micro_usd, left_micro_usd, replays]
+              properties:
+                needed_micro_usd: {type: integer}
+                left_micro_usd: {type: integer}
+                replays: {type: integer}
+        calls: {type: integer, description: 'A draft and a grade per conversation replayed.'}
+        estimate_micro_usd: {type: [integer, 'null'], description: 'What it would cost on the server''s provider, in millionths of a US dollar; null when every call goes to a workspace''s own provider, which bills it.'}
+        recipients:
+          type: array
+          description: Every provider that would receive the conversations, once each; the judge also reads the agent's real reply.
+          items:
+            type: object
+            required: [role, source, provider_label, model, calls, micro_usd]
+            properties:
+              role: {type: string, enum: [draft, judge, draft_and_judge]}
+              source: {type: string, enum: [server, provider]}
+              provider_label: {type: string}
+              model: {type: string}
+              calls: {type: integer}
+              micro_usd: {type: [integer, 'null']}
+        allowance:
+          description: What is left of this month's included AI; null when no call is priced or the plan has no limit.
+          oneOf:
+            - {type: 'null'}
+            - type: object
+              required: [left_micro_usd, limit_micro_usd]
+              properties:
+                left_micro_usd: {type: integer}
+                limit_micro_usd: {type: integer}
+        minutes: {type: integer, description: About how long the run takes.}
+        draft: {$ref: '#/components/schemas/AIBacktestEstimateModel'}
+        judge: {$ref: '#/components/schemas/AIBacktestEstimateModel'}
+    AIBacktestTally:
+      type: object
+      required: [close, partly, off]
+      properties:
+        close: {type: integer}
+        partly: {type: integer}
+        off: {type: integer}
+    AIBacktestTagTally:
+      allOf:
+        - {$ref: '#/components/schemas/AIBacktestTally'}
+        - type: object
+          required: [tag_id, name, replayed]
+          properties:
+            tag_id: {type: [string, 'null'], format: uuid, description: 'Null: the conversations without a tag.'}
+            name: {type: string}
+            replayed: {type: integer, description: 'Scored conversations with this tag; one with two tags counts in both.'}
+    AIBacktestCounts:
+      type: object
+      description: >
+        Where the run's conversations are, the one source every sentence about it counts from (the report,
+        the Results card, the email). A conversation replayed is drafted + failed: a draft was tried.
+      required: [sampled, drafted, scored, failed, pending, removed, sorted, sort_size]
+      properties:
+        sampled: {type: integer, description: The conversations chosen to replay.}
+        drafted: {type: integer, description: 'Rows with a draft written that did not fail (scored, or waiting for their grade).'}
+        scored: {type: integer}
+        failed: {type: integer, description: 'Rows whose draft or grade failed (a refused or unreadable answer); each has its error_code.'}
+        pending: {type: integer, description: Rows not replayed yet; they stay when a run stops.}
+        removed: {type: integer, description: Rows an import undone took since.}
+        sorted: {type: integer, description: Conversations the sorting pass sorted (0 for a run without one).}
+        sort_size: {type: integer, description: Conversations the sorting pass was to sort (0 for a run without one).}
+    AIBacktestPerson:
+      type: object
+      required: [id, name]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+    AIBacktest:
+      type: object
+      required: [id, state, error_code, trigger, knowledge, requested_size, counts, replies, kb_left_out, draft, judge, grader_version, estimate_micro_usd, cost_micro_usd, provider_cost, seconds_per_draft, requested_by, stopped_by, created_at, started_at, finished_at, totals, by_tag, by_cause]
+      properties:
+        id: {type: string, format: uuid}
+        state: {type: string, enum: [queued, running, finished, failed, cancelled, not_enough_replies]}
+        error_code: {type: [string, 'null'], description: 'Why it stopped: not_enough_replies, ai_allowance_reached, over_estimate (it spent 1.2 times its estimate), provider_gone, workspace_locked, interrupted, cancelled (a person stopped it), a provider error code.'}
+        trigger: {type: string, enum: [import, manual], description: 'import: started by itself after the first import, with reply drafts on the server''s provider.'}
+        knowledge: {type: string, enum: [as_of_reply, current]}
+        requested_size: {type: integer}
+        counts: {$ref: '#/components/schemas/AIBacktestCounts'}
+        replies:
+          type: object
+          description: When the run started, resolved or closed conversations and those of them with an agent reply to replay.
+          required: [with_reply, resolved]
+          properties:
+            with_reply: {type: integer}
+            resolved: {type: integer}
+        kb_left_out: {type: integer, description: 'Published articles edited after the earliest reply replayed, which as_of_reply leaves out of the replays before their edit.'}
+        draft: {$ref: '#/components/schemas/AIBacktestModel'}
+        judge: {$ref: '#/components/schemas/AIBacktestModel'}
+        grader_version: {type: string}
+        estimate_micro_usd: {type: [integer, 'null'], description: The estimate confirmed; null when it had none.}
+        cost_micro_usd: {type: [integer, 'null'], description: What its calls cost on the server's provider; null on a workspace's own provider.}
+        provider_cost: {type: [number, 'null'], description: "What a workspace's own provider itself said its calls cost, in its own unit (OpenRouter: credits), never dollars; null when it said nothing."}
+        seconds_per_draft: {type: [number, 'null'], description: "The average time of a draft call alone, from its usage (not its grade, not the queue's wait); null before the first draft."}
+        requested_by:
+          description: Who confirmed it, or ran the import that started it; the email goes to them.
+          oneOf:
+            - {type: 'null'}
+            - {$ref: '#/components/schemas/AIBacktestPerson'}
+        stopped_by:
+          description: Who stopped it; null when it was not stopped by a person.
+          oneOf:
+            - {type: 'null'}
+            - {$ref: '#/components/schemas/AIBacktestPerson'}
+        created_at: {type: string, format: date-time}
+        started_at: {type: [string, 'null'], format: date-time}
+        finished_at: {type: [string, 'null'], format: date-time}
+        totals: {$ref: '#/components/schemas/AIBacktestTally'}
+        by_tag:
+          type: array
+          description: Only in the report of one run; empty in the list.
+          items: {$ref: '#/components/schemas/AIBacktestTagTally'}
+        by_cause:
+          type: array
+          description: Only in the report of one run; empty in the list. The scored rows that were not close, per cause.
+          items:
+            type: object
+            required: [cause, count]
+            properties:
+              cause: {type: string, enum: [needed_image, needed_lookup, needed_fix_status, missing_knowledge, other]}
+              count: {type: integer}
+    AIBacktestRow:
+      type: object
+      required: [conversation_id, number, subject, tags, state, score, cause, similarity, replay_at, error_code]
+      properties:
+        conversation_id: {type: string, format: uuid}
+        number: {type: [integer, 'null']}
+        subject: {type: string}
+        tags:
+          type: array
+          items:
+            type: object
+            required: [id, name]
+            properties:
+              id: {type: string, format: uuid}
+              name: {type: string}
+        state: {type: string, enum: [queued, drafted, scored, failed]}
+        score: {type: [string, 'null'], enum: [close, partly, off, null]}
+        cause: {type: [string, 'null'], enum: [needed_image, needed_lookup, needed_fix_status, missing_knowledge, other, null]}
+        similarity: {type: [number, 'null'], description: 'Word match of the draft to the reply, 0 to 1 (the measure of a draft sent unchanged): a second number, not the grade.'}
+        replay_at: {type: string, format: date-time, description: 'When the agent''s reply was sent: the draft read nothing written from then on.'}
+        error_code: {type: [string, 'null']}
+    AIBacktestRowPage:
+      type: object
+      required: [items, total, next_before]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/AIBacktestRow'}}
+        total: {type: integer, description: The rows the filters keep.}
+        next_before: {type: [integer, 'null']}
+    AIBacktestRowDetail:
+      allOf:
+        - {$ref: '#/components/schemas/AIBacktestRow'}
+        - type: object
+          required: [knowledge, draft_text, real_reply_text, agent, reason, missing_info, reply_needed, warnings, sources, cost_micro_usd, customer_messages, text_cleared, position]
+          properties:
+            knowledge: {type: string, enum: [as_of_reply, current]}
+            draft_text: {type: [string, 'null'], description: 'Null before the draft, and 90 days after the run ended (text_cleared).'}
+            real_reply_text: {type: [string, 'null'], description: 'What the agent sent, read from the message.'}
+            agent:
+              description: The agent who sent the reply.
+              oneOf:
+                - {type: 'null'}
+                - {$ref: '#/components/schemas/AIBacktestPerson'}
+            reason: {type: [string, 'null'], description: 'The judge''s one sentence; erased with the draft.'}
+            missing_info: {type: [string, 'null']}
+            reply_needed: {type: [boolean, 'null']}
+            warnings:
+              type: array
+              items:
+                type: object
+                required: [kind, value]
+                properties:
+                  kind: {type: string}
+                  value: {type: string}
+            sources: {type: array, items: {$ref: '#/components/schemas/AISource'}}
+            cost_micro_usd: {type: [integer, 'null']}
+            customer_messages:
+              type: array
+              description: What the customer wrote before the reply, oldest first.
+              items:
+                type: object
+                required: [text, created_at]
+                properties:
+                  text: {type: string}
+                  created_at: {type: string, format: date-time}
+            text_cleared: {type: boolean, description: 'The draft''s text and reason were erased 90 days after the run ended; its score stays.'}
+            position:
+              type: object
+              description: Where the row sits among those the filters keep.
+              required: [index, total, prev_id, next_id]
+              properties:
+                index: {type: integer}
+                total: {type: integer}
+                prev_id: {type: [string, 'null'], format: uuid}
+                next_id: {type: [string, 'null'], format: uuid}
     AIDraft:
       type: object
       required: [id, conversation_id, status, source, cc, written_by, files, error_code, prompt, text, missing_info, sources, warnings, model, outcome, similarity, sent_message_id, requested_by_agent_id, automatic, answers_message_id, reply_needed, created_at, ready_at, decided_at, decided_by_name, restored_at]

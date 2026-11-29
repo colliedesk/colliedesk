@@ -824,6 +824,7 @@
  "TestAutosaveOfAPublishedArticleChangesOnlyItsDraft": 0.59,
  "TestAutosaveRefusesOtherFieldsAndAStaleUpdatedAt": 0.46,
  "TestBackdatedTrialEndGivesAFullTwelveMonthsFromTheChange": 1.52,
+ "TestBacktestReportLatencyBudget": 5.0,
  "TestBaseURLRules": 1.74,
  "TestBaselineNumbersFollowTheCountingRules": 0.0,
  "TestBeginWorkspaceTxAppliesTheWorkspaceScopeWithNonDefaultOptions": 9.1,

@@ -53,6 +53,9 @@ type WorkerOptions struct {
 	BaseURL func(host string) string
 	// Configure changes the importer options of every run; tests and end-to-end builds point the network at a fake.
 	Configure func(*freshdesk.Options)
+	// AfterReport runs once an import's reconcile report is ready (OK, FAILED or UNVERIFIED), outside its
+	// transaction, with who started the import: the first AI backtest may start then. Nil does nothing.
+	AfterReport func(ctx context.Context, workspaceID, agentID string) error
 	// Mailer and MailFrom send the admins a notice when an import ends; nil sends nothing.
 	Mailer   Mailer
 	MailFrom string
@@ -454,7 +457,7 @@ func (r *jobRun) full(ctx context.Context, options freshdesk.Options) error {
 	// or neither does. A refused write rolls the end back, so the job is never failed by it, its report is not
 	// discarded, and the next run ends it again (the ledger skips what is done; the trial extension and the
 	// links are written by every run).
-	return r.endAnd(ctx, func(ctx context.Context, tx pgx.Tx) error {
+	if err := r.endAnd(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		if err := relinkAll(ctx, tx, r.item.workspaceID, *r.job.AccountSource); err != nil {
 			return err
 		}
@@ -463,7 +466,21 @@ func (r *jobRun) full(ctx context.Context, options freshdesk.Options) error {
 		}
 		return nil
 	},
-		StateFinished, report.Status, "", "", encoded, ptr(report.Markdown()))
+		StateFinished, report.Status, "", "", encoded, ptr(report.Markdown())); err != nil {
+		return err
+	}
+	// With the reconcile report ready and committed, the first AI backtest may start by itself
+	// (AfterReport decides); a refusal there never fails the import.
+	if after := r.worker.options.AfterReport; after != nil {
+		agent := ""
+		if r.job.CreatedBy != nil {
+			agent = *r.job.CreatedBy
+		}
+		if err := after(context.WithoutCancel(ctx), r.item.workspaceID, agent); err != nil {
+			r.worker.options.Logger.Error("start the AI backtest after an import", "workspace_id", r.item.workspaceID, "error", err)
+		}
+	}
+	return nil
 }
 
 // fewerFailures reports whether a FAILED report is worth another run: the first one is, a later one
