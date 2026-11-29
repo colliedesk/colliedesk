@@ -77,13 +77,19 @@ an answer to each. A visitor who came to buy (`/sign-in?buy=founding`) or for a 
 (`plan=team25`) is asked for the workspace name only: the three questions sit under "Tell us about your
 team (optional)", closed, and any answer given is kept.
 
+Once you enter the emailed code, the page has one title, **Create your workspace**, whichever link you came
+from: the words about the code and the sign-in are gone, since that step is done. Role and source sit one under
+the other. If you send the form with a question unanswered, the page names the ones still to answer, marks
+each, and moves to the first; **Use another account** goes back to the email step. **Start free trial** opens
+the [setup flow](setup-guide.md) at its first step.
+
 The Founding link (`/sign-in?buy=founding`) is titled **Join Founding**. Under the title it repeats the offer,
 "$99 every 3 months · up to 10 agents · 30-day money-back guarantee", and says what happens: you enter
 your work email and the emailed code, name your workspace, and pay. Like the trial page, it tells someone who
 already has a workspace that the same form signs them in.
 
-- **This email already started a trial.** Each mailbox gets one trial. Sign in to that workspace
-  instead (**Sign in to your workspace**), or ask us for help.
+- **This email already started a trial.** Each mailbox gets one trial. The form then keeps only
+  **Sign in to your workspace**, the main button, and **Use another account**; or ask us for help.
 - **Too many workspaces from this network.** At most 3 a day per network address. Try again tomorrow.
 - **This name is not available.** Some names of well-known brands are reserved. Choose another
   name, or contact us if it is your own brand.

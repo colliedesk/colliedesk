@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { expect, request as playwrightRequest, test } from '@playwright/test';
 import { appNavigationWith, openQuickStart } from './support/browser';
 import { databaseFor, psql, servers, uniqueSuffix } from './support/cli';
+import { fakeClerk, signInByCode } from './support/fake-clerk';
 import { IdentityProvider } from './support/identity-provider';
 import { newClientAddress, signUp } from './support/signup';
 
@@ -12,7 +13,7 @@ const baseURL = servers.cloud;
 const database = databaseFor(baseURL);
 const provider = new IdentityProvider();
 
-test('cloud signup: a verified identity starts a trial, the same email cannot start a second one, the expired trial is locked and still exports', { tag: '@onboarding' }, async ({ page }) => {
+test('cloud signup: a verified identity starts a trial, the same email cannot start a second one, the expired trial is locked and still exports', { tag: '@onboarding' }, async ({ browser, page }) => {
   const suffix = uniqueSuffix();
   const email = `owner-${suffix}@example.com`;
   const name = `Signup Desk ${suffix}`;
@@ -105,4 +106,40 @@ test('cloud signup: a verified identity starts a trial, the same email cannot st
   await expect(page).toHaveURL(`${baseURL}/sign-in?signed_out=true`);
   await expect(page.getByRole('alert')).toContainText('You are signed out');
   expect((await page.request.get(`${baseURL}/api/v1/auth/me`)).status()).toBe(401);
+
+  // A team in New York signs up through the page itself (#267): the emailed code, then one page titled for the
+  // step, the workspace's name and the three questions. Start free trial opens the setup flow and it stays there:
+  // the identity, now an agent of the new workspace, is not signed in a second time behind it, which opened the
+  // inbox instead. The workspace starts on the browser's timezone. Clerk's library is the stand-in
+  // (support/fake-clerk.ts).
+  const newYork = await browser.newContext({ timezoneId: 'America/New_York', extraHTTPHeaders: { 'X-Forwarded-For': newClientAddress() } });
+  const visitor = await newYork.newPage();
+  await fakeClerk(visitor, provider);
+  const identityCalls: string[] = [];
+  visitor.on('request', (sent) => { const path = new URL(sent.url()).pathname; if (path.startsWith('/api/v1/auth/cloud/')) identityCalls.push(path); });
+  await visitor.goto(`${baseURL}/sign-in?intent=trial`);
+  await expect(visitor.getByRole('heading', { level: 1, name: 'Start your free trial' })).toBeVisible();
+  await signInByCode(visitor, `new-york-${email}`);
+  const naming = visitor.getByRole('heading', { level: 1, name: 'Create your workspace' });
+  await expect(naming).toBeFocused();
+  await expect(visitor.getByRole('heading')).toHaveCount(1);
+  await expect(visitor.getByText(/one-time code|same form signs you in|one-time link/)).toHaveCount(0);
+  await visitor.getByLabel('Workspace name').fill(`New York ${name}`);
+  await visitor.getByRole('radio', { name: 'Move off Freshdesk or another helpdesk' }).check();
+  await visitor.getByRole('combobox', { name: 'What is your role?' }).selectOption({ label: 'Support lead or manager' });
+  await visitor.getByRole('combobox', { name: 'Where did you hear about Colliedesk?' }).selectOption({ label: 'An email from us' });
+  // Every page the browser opens from here is a step of the setup flow: the inbox never shows in between.
+  const opened: string[] = [];
+  visitor.on('framenavigated', (frame) => { if (frame === visitor.mainFrame()) opened.push(new URL(frame.url()).pathname); });
+  await visitor.getByRole('button', { name: 'Start free trial' }).click();
+  await expect(visitor.getByRole('heading', { level: 1, name: 'Import from Freshdesk' })).toBeVisible();
+  await expect(visitor).toHaveURL(/\/setup\/import$/);
+  await visitor.waitForLoadState('networkidle');
+  await expect(visitor.getByRole('heading', { level: 1, name: 'Import from Freshdesk' })).toBeVisible();
+  await expect(visitor).toHaveURL(/\/setup\/import$/);
+  expect(opened.filter((path) => !path.startsWith('/setup'))).toEqual([]);
+  expect(identityCalls).toEqual(['/api/v1/auth/cloud/exchange', '/api/v1/auth/cloud/signup']);
+  await visitor.goto(`${baseURL}/settings/general`);
+  await expect(visitor.getByRole('combobox', { name: 'Workspace timezone' })).toHaveValue('America/New_York');
+  await newYork.close();
 });

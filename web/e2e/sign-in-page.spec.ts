@@ -1,9 +1,12 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { servers } from './support/cli';
+import { servers, uniqueSuffix } from './support/cli';
+import { fakeClerk, signInByCode } from './support/fake-clerk';
+import { IdentityProvider } from './support/identity-provider';
 
 // docs/user/sign-in.md "Create a workspace": the cloud sign-in page as the website's links open it.
-// Clerk's own form loads from the network and is not part of this page test.
+// Clerk's own form loads from the network and is not part of this page test: where a test goes past the email, a
+// stand-in signs the email in (support/fake-clerk.ts).
 const baseURL = servers.cloud;
 
 const sidewaysScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -30,3 +33,80 @@ test('after a Founding link, "Log in" in the same tab opens a sign-in, not Join 
   await expect(page.getByRole('heading', { level: 1, name: 'Sign in to Colliedesk' })).toBeVisible();
   expect(await page.evaluate(() => window.sessionStorage.getItem('colliedesk.checkout-intent'))).toBeNull();
 });
+
+// On a touch screen, a tablet too, every link beside the form is a 44px target, the one-word ones (Pricing, Terms)
+// included, and the lines they sit in keep their height and their words.
+for (const viewport of [{ width: 1024, height: 768 }, { width: 768, height: 1024 }, { width: 390, height: 844 }]) {
+  test.describe(`on a ${viewport.width}px touch screen`, () => {
+    test.use({ viewport, hasTouch: true });
+    test('the brand side and the terms line offer tap-sized links without taller lines', async ({ page }) => {
+      await page.goto(`${baseURL}/sign-in?intent=trial`);
+      await expect(page.getByRole('link', { name: 'Pricing' })).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Terms' })).toBeVisible();
+      // The status and consent lines come with the sign-in chunk; measure once both have their links.
+      await expect(page.locator('.signin-status a').first()).toBeVisible();
+      await expect(page.locator('.signin-consent a').first()).toBeVisible();
+      // Read again until both lines are there: the form beside them can render once more as its script settles.
+      let sizes: { name: string | null; width: number; height: number }[] = [];
+      await expect.poll(async () => {
+        sizes = await page.locator('.signin-status a, .signin-consent a').evaluateAll((links) => links.map((link) => {
+          const box = link.getBoundingClientRect();
+          return { name: link.textContent, width: Math.round(box.width), height: Math.round(box.height) };
+        }));
+        return sizes.length;
+      }).toBeGreaterThanOrEqual(4);
+      for (const size of sizes) {
+        expect(size.width, `${size.name} width`).toBeGreaterThanOrEqual(44);
+        expect(size.height, `${size.name} height`).toBeGreaterThanOrEqual(44);
+      }
+      // The tap area adds no room: each line keeps its height and its words stay where they are without it.
+      const layout = await page.locator('.signin-status, .signin-consent').evaluateAll((paragraphs) => paragraphs.map((paragraph) => {
+        const links = Array.from(paragraph.querySelectorAll('a'));
+        const wordsLeft = (link: Element) => { const range = document.createRange(); range.selectNodeContents(link); return Math.round(range.getClientRects()[0].left); };
+        const measure = () => ({ height: paragraph.getBoundingClientRect().height, lefts: links.map(wordsLeft) });
+        const now = measure();
+        for (const link of links) link.style.cssText = 'display: inline; padding: 0; margin: 0; min-width: 0';
+        const plain = measure();
+        for (const link of links) link.removeAttribute('style');
+        return { now, plain, text: paragraph.textContent };
+      }));
+      for (const line of layout) {
+        expect(line.now.height, `${line.text} keeps its height`).toBeLessThanOrEqual(line.plain.height + 1);
+        expect(line.now.lefts, `${line.text} keeps its words in place`).toEqual(line.plain.lefts);
+      }
+      expect(await sidewaysScroll(page)).toBe(0);
+    });
+  });
+}
+
+// The page after the code (#267), at each width people use: one title that takes the focus, the email step's words
+// gone, role and source one under the other, every control a fingertip tall on touch, no sideways scroll.
+const provider = new IdentityProvider();
+for (const { viewport, touch } of [
+  { viewport: { width: 1280, height: 800 }, touch: false },
+  { viewport: { width: 1024, height: 768 }, touch: true },
+  { viewport: { width: 768, height: 1024 }, touch: true },
+  { viewport: { width: 390, height: 844 }, touch: true },
+]) {
+  test.describe(`naming the workspace at ${viewport.width}px${touch ? ' (touch)' : ''}`, () => {
+    test.use({ viewport, hasTouch: touch });
+    test('the page after the code has one title, no code wording and controls of a usable size', async ({ page }) => {
+      await fakeClerk(page, provider);
+      await page.goto(`${baseURL}/sign-in?intent=trial`);
+      await signInByCode(page, `naming-${uniqueSuffix()}@example.com`);
+      await expect(page.getByRole('heading', { level: 1, name: 'Create your workspace' })).toBeFocused();
+      await expect(page.getByRole('heading')).toHaveCount(1);
+      await expect(page.getByText(/one-time code|same form signs you in|one-time link/)).toHaveCount(0);
+      const role = await page.getByRole('combobox', { name: 'What is your role?' }).boundingBox();
+      const source = await page.getByRole('combobox', { name: 'Where did you hear about Colliedesk?' }).boundingBox();
+      expect(source!.y, 'source under role').toBeGreaterThan(role!.y + role!.height);
+      if (touch) {
+        const controls = page.locator('.cloud-signup .check-row, .cloud-signup select, .cloud-signup input:not([type=radio]), .cloud-signup button');
+        const heights = await controls.evaluateAll((all) => all.map((control) => ({ name: control.textContent || control.getAttribute('name') || control.tagName, height: Math.round(control.getBoundingClientRect().height) })));
+        expect(heights.length).toBeGreaterThanOrEqual(10);
+        for (const { name, height } of heights) expect(height, `${name} height`).toBeGreaterThanOrEqual(44);
+      }
+      expect(await sidewaysScroll(page)).toBe(0);
+    });
+  });
+}

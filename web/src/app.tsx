@@ -103,7 +103,11 @@ function AppLayout() {
   // The public page of a results share link has no session and no rail.
   // The consent page of an AI app's OAuth sign-in has no rail either: it checks its own session. So does the
   // page of a trial offer link, which a locked workspace must reach past its locked screen.
-  const onSignIn = path === '/sign-in' || path === '/r' || path === '/oauth/authorize' || path === '/trial-offer';
+  // The page being opened or the one on screen (the deepest match, which changes in the same render as the page):
+  // while the next page's chunk loads the router keeps the sign-in page, and a frame changed under it would draw it
+  // again, signing in a second time (#267).
+  const shown = useRouterState({ select: (state) => state.matches.at(-1)?.routeId });
+  const onSignIn = [path, shown].some((at) => at === '/sign-in' || at === '/r' || at === '/oauth/authorize' || at === '/trial-offer');
   // The setup flow fills the screen with one step at a time: no rail, its own header names the workspace. Only
   // its own addresses do: a deeper one is not found, and the router matches it to a step page all the same.
   const inSetup = /^\/setup(\/[^/]+)?\/?$/.test(path);

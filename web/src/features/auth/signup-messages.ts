@@ -3,6 +3,7 @@ export const signupMessages = {
   cloudSigningIn: 'Signing in…',
   retryCloudSignIn: 'Try cloud sign-in again',
   signingOut: 'Signing out…',
+  // The page's one title once the code is entered and the email has no workspace yet (RedeemPage).
   signupHeading: 'Create your workspace',
   signupExplanation: 'No workspace uses this email. 14-day free trial, no card.',
   startTrial: 'Start free trial',
@@ -40,7 +41,9 @@ export const signupMessages = {
   },
   // The questions of a visitor who came with a plan in mind sit under this heading, closed.
   signupOptional: 'Tell us about your team (optional)',
-  signupAnswerEach: 'Answer each question to continue.',
+  // The questions still to answer when the form was sent, named in the words of the sentence.
+  signupAnswerEach: (missing: string[]) => `Answer each question to continue. Still to answer: ${missing.join(', ')}.`,
+  signupStillToAnswer: { goal: 'what you want first', role: 'your role', source: 'where you heard about Colliedesk' },
   signupChooseOne: 'Choose one',
   signupErrors: {
     trial_already_used: 'This email already started a Colliedesk trial. Sign in to that workspace instead, or contact us if you need help.',

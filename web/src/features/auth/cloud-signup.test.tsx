@@ -153,3 +153,69 @@ test('the sign-up page explains itself in one short line, trial or payment', () 
   render(<CloudSignup onCreate={vi.fn()} onSignIn={vi.fn()} onUseAnotherAccount={vi.fn()} buying />);
   expect(screen.getByText('No workspace uses this email. Name the workspace, then pay.')).toBeInTheDocument();
 });
+
+// Unanswered questions are named, marked and reached at once (#267): the alert says which, each missing control is
+// invalid and points at the alert, the focus goes to the first, and the words stay put while the person answers.
+test('the questions left unanswered are named, marked and focused, and each mark clears once answered', () => {
+  const onCreate = vi.fn();
+  render(<CloudSignup onCreate={onCreate} onSignIn={vi.fn()} onUseAnotherAccount={vi.fn()} />);
+  fireEvent.change(screen.getByLabelText(/workspace name/i), { target: { value: 'Acme Support' } });
+  chooseSignupAnswer('What is your role?', 'Founder or owner');
+  fireEvent.click(screen.getByRole('button', { name: 'Start free trial' }));
+  const alert = screen.getByRole('alert');
+  const said = 'Answer each question to continue. Still to answer: what you want first, where you heard about Colliedesk.';
+  expect(alert).toHaveTextContent(said);
+  const goal = within(screen.getByRole('group', { name: 'What do you want Colliedesk to do for you first?' })).getAllByRole('radio');
+  const source = screen.getByRole('combobox', { name: 'Where did you hear about Colliedesk?' });
+  const role = screen.getByRole('combobox', { name: 'What is your role?' });
+  expect(goal[0]).toHaveFocus();
+  for (const control of [...goal, source]) {
+    expect(control).toHaveAttribute('aria-invalid', 'true');
+    expect(control).toHaveAttribute('aria-describedby', alert.id);
+  }
+  expect(role).not.toHaveAttribute('aria-invalid');
+  chooseSignupAnswer('Where did you hear about Colliedesk?', 'GitHub');
+  expect(source).not.toHaveAttribute('aria-invalid');
+  expect(goal[0]).toHaveAttribute('aria-invalid', 'true');
+  expect(screen.getByRole('alert')).toHaveTextContent(said);
+  fireEvent.click(goal[1]);
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(onCreate).not.toHaveBeenCalled();
+});
+
+test('after a used trial the form keeps only the refusal, a main Sign in, and another account', async () => {
+  const onSignIn = vi.fn();
+  render(<CloudSignup onCreate={vi.fn().mockRejectedValue(new SignupError('trial_already_used'))} onSignIn={onSignIn} onUseAnotherAccount={vi.fn()} />);
+  fill('Acme');
+  const alert = await screen.findByRole('alert');
+  await waitFor(() => expect(alert).toHaveFocus());
+  expect(screen.queryByLabelText(/workspace name/i)).not.toBeInTheDocument();
+  expect(screen.queryByRole('group')).not.toBeInTheDocument();
+  expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+  expect(screen.queryByText(/no workspace uses this email/i)).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Start free trial' })).not.toBeInTheDocument();
+  const signIn = screen.getByRole('button', { name: 'Sign in to your workspace' });
+  expect(signIn).toHaveClass('primary-action');
+  expect(screen.getByRole('button', { name: 'Use another account' })).toBeInTheDocument();
+  fireEvent.click(signIn);
+  expect(onSignIn).toHaveBeenCalled();
+});
+
+test('a refusal from the server takes the focus, and the same refusal twice takes it twice', async () => {
+  const onCreate = vi.fn().mockRejectedValue(new SignupError('unavailable'));
+  render(<CloudSignup onCreate={onCreate} onSignIn={vi.fn()} onUseAnotherAccount={vi.fn()} />);
+  fill('Acme');
+  const alert = await screen.findByRole('alert');
+  await waitFor(() => expect(alert).toHaveFocus());
+  const name = screen.getByLabelText(/workspace name/i);
+  expect(name).toHaveValue('Acme');
+  name.focus();
+  fireEvent.click(screen.getByRole('button', { name: 'Start free trial' }));
+  await waitFor(() => expect(onCreate).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus());
+});
+
+test('the form has no title of its own: the page around it carries it', () => {
+  render(<CloudSignup onCreate={vi.fn()} onSignIn={vi.fn()} onUseAnotherAccount={vi.fn()} />);
+  expect(screen.queryByRole('heading')).not.toBeInTheDocument();
+});
