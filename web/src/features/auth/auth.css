@@ -95,3 +95,63 @@ main.redeem-page .cloud-sign-in .signin-consent a { padding-block: 9px; }
 @media (max-width: 30rem) {
   main.redeem-page:not(.signin-split) .redeem-panel { padding: var(--space-6) var(--space-5); }
 }
+
+/* The signed-in consent page (Paper "05 Access" A5-d, A5-e, A5-f): the page on white with its first prompts in a
+   grey column beside it; one column, prompts under the page, below 64rem. */
+main.redeem-page.consent-split { grid-template-columns: minmax(0, 1fr) 480px; place-items: stretch; padding: 0; background: var(--surface-1); }
+main.redeem-page.consent-split .redeem-panel { align-self: center; justify-self: center; width: min(100%, 400px); border: 0; border-radius: 0; box-shadow: none; padding: var(--space-8) 0; }
+main.redeem-page.consent-split .redeem-panel h1 { margin: var(--space-6) 0 var(--space-2); font-weight: 400; }
+.consent-pair { display: flex; align-items: center; gap: var(--space-3); }
+.consent-pair .logo-mark { flex: none; width: 40px; height: 40px; }
+.consent-app-tile { display: grid; flex: none; place-items: center; width: 40px; height: 40px; border-radius: var(--radius-lg); background: var(--surface-inverse); color: var(--text-inverse); font-size: var(--fs-body); font-weight: 600; }
+.consent-pair-arrows { width: 20px; height: 20px; stroke: var(--text-3); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+
+/* The workspace card: initials tile, name, who is signed in with which roles, another workspace. */
+.consent-workspace { display: flex; gap: var(--space-3); margin-top: var(--space-6); border-radius: var(--radius); background: var(--surface-2); padding: var(--space-3); }
+.consent-workspace-tile { display: grid; flex: none; place-items: center; width: 32px; height: 32px; border-radius: var(--radius); background: var(--surface-inverse); color: var(--text-inverse); font-size: var(--fs-label); font-weight: 600; }
+.consent-workspace > div { display: flex; flex-direction: column; min-width: 0; }
+.consent-workspace strong { color: var(--text-1); font-size: var(--fs-ui); font-weight: 500; line-height: 20px; }
+.consent-workspace > div > span { color: var(--text-3); font-size: var(--fs-small); line-height: 16px; }
+.consent-workspace a { align-self: start; padding-block: var(--space-1); color: var(--text-1); font-size: var(--fs-small); font-weight: 500; text-decoration: underline; text-underline-offset: 2px; }
+
+/* What the app can do: rows under a hairline ring, a fixed icon lane, the tag at the end of its row. */
+.consent-capabilities { margin-top: var(--space-6); }
+.consent-capabilities h2 { margin: 0 0 var(--space-2); color: var(--text-3); font-size: var(--fs-label); font-weight: 500; line-height: 16px; }
+.consent-capabilities ul { margin: 0; padding: 0; list-style: none; border-radius: var(--radius-lg); box-shadow: inset 0 0 0 1px var(--line); }
+.consent-capabilities li { display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-3) var(--space-4); }
+.consent-capabilities li + li { border-top: 1px solid var(--line); }
+.consent-capability-icon { display: flex; flex: none; align-items: center; width: 16px; height: 20px; color: var(--ok); }
+.consent-capability-icon svg { width: 16px; height: 16px; }
+.consent-capabilities li.not-held .consent-capability-icon { color: var(--text-3); }
+.consent-capability-text { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.consent-capability-text > :first-child { color: var(--text-1); font-size: var(--fs-ui); font-weight: 500; line-height: 20px; }
+.consent-capability-text > :last-child { color: var(--text-3); font-size: var(--fs-small); line-height: 16px; }
+.consent-capabilities li.not-held .consent-capability-text > :first-child { color: var(--text-3); font-weight: 400; }
+.consent-capability-tag { flex: none; border-radius: var(--radius-full); background: var(--warn-soft); padding: 2px var(--space-2); color: var(--warn); font-size: var(--fs-label); font-weight: 500; line-height: 16px; }
+
+/* Allow over Cancel, both full width; the footer is two small lines. */
+main.redeem-page .oauth-consent.redeem-panel .consent-actions { flex-direction: column; gap: var(--space-2); }
+main.redeem-page .oauth-consent.redeem-panel .consent-actions > * { flex: none; width: 100%; }
+.consent-footer { display: flex; flex-direction: column; gap: var(--space-1); margin-top: var(--space-6); color: var(--text-3); font-size: var(--fs-small); line-height: 16px; }
+
+/* The first prompts: a heading, three cards with a copy button, a hint for an empty inbox. */
+.consent-prompts { display: flex; flex-direction: column; justify-content: center; gap: var(--space-5); border-left: 1px solid var(--line); background: var(--surface-0); padding: var(--space-8); }
+.consent-prompts h2 { margin: 0; color: var(--text-1); font-size: var(--fs-body); font-weight: 600; line-height: 24px; }
+.consent-prompts > p { margin: calc(var(--space-4) * -1) 0 0; color: var(--text-2); font-size: var(--fs-ui); line-height: 20px; }
+.consent-prompts ul { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.consent-prompts li { display: flex; align-items: flex-start; gap: var(--space-3); border-radius: var(--radius); background: var(--surface-1); box-shadow: inset 0 0 0 1px var(--line); padding: var(--space-3) var(--space-2) var(--space-3) var(--space-4); }
+.consent-prompts li > span { flex: 1; color: var(--text-1); font-size: var(--fs-ui); line-height: 20px; }
+.consent-prompts li .icon-button { flex: none; height: var(--control); }
+.consent-prompts li .icon-button svg { width: 16px; height: 16px; }
+.consent-prompts > .consent-prompts-note { margin: 0; color: var(--text-3); font-size: var(--fs-small); line-height: 16px; }
+
+@media (max-width: 64rem) {
+  main.redeem-page.consent-split { grid-template-columns: minmax(0, 1fr); }
+  main.redeem-page.consent-split .redeem-panel { align-self: start; padding: var(--space-8) var(--space-4); }
+  .consent-prompts { justify-content: start; border-top: 1px solid var(--line); border-left: 0; background: transparent; padding: var(--space-6) var(--space-4) var(--space-8); }
+  .consent-prompts > * { width: min(100%, 400px); margin-inline: auto; }
+  .consent-prompts > p { margin-top: calc(var(--space-4) * -1); }
+}
+@media (pointer: coarse), (max-width: 30rem) {
+  .consent-prompts li .icon-button { width: var(--touch); height: var(--touch); margin-block: calc(var(--space-3) * -1); }
+}
