@@ -115,6 +115,7 @@ const aiChatTurnSchema = z.object({
 export const aiChatSessionSchema = z.object({ ...chatSummaryShape, history_cut_at: nullableDate, transcript: z.array(aiChatTurnSchema) }) satisfies z.ZodType<Generated<'AIChatSession'>>;
 
 export const aiChatPreviewSchema = z.object({
+  answered_by: z.object({ label: z.string(), model: z.string() }),
   answer: z.string(), status: z.enum(['answered', 'no_source', 'over_limit']),
   sources: z.array(z.object({ number: z.number().int(), title: z.string(), folder: z.string() })),
   redacted: z.boolean(), whole: z.boolean(), articles: z.number().int(), took_ms: z.number().int(),
@@ -190,8 +191,10 @@ export const aiApi = {
   },
   chatSession: (id: string) => request(`/api/v1/ai/chat/sessions/${encodeURIComponent(id)}`, aiChatSessionSchema),
   // One key per press: a press sent again after a lost answer gets the first answer, not a second paid one.
-  chatPreview: (question: string, key: string) =>
-    request('/api/v1/ai/chat/preview', aiChatPreviewSchema, { method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify({ question }) }),
+  // channel: the help chat whose instructions it follows (the default one when left out); locale: a language of its help center.
+  chatPreview: (question: string, key: string, at: { channel?: string; locale?: string } = {}) =>
+    request('/api/v1/ai/chat/preview', aiChatPreviewSchema, { method: 'POST', headers: { 'Idempotency-Key': key },
+      body: JSON.stringify({ question, ...(at.channel ? { channel_id: at.channel } : {}), ...(at.locale ? { locale: at.locale } : {}) } satisfies RequestBody<'previewAIChat'>) }),
   deleteChatSession: (id: string) => requestNoContent(`/api/v1/ai/chat/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   setAutomatic: (perDay: number, perMinute: number, draftPerDay?: number) =>
     request('/api/v1/ai/automatic-limits', aiAutomaticSchema, { method: 'PUT',

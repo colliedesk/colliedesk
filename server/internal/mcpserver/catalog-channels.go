@@ -29,7 +29,7 @@ func channelsListSpec() Spec {
 	return Spec{
 		Name:  "colliedesk_channels_list",
 		Title: "List the channels",
-		Description: `List the workspace's channels (its support email, its web form...) with their state (working, waiting for its first message, off, needs_attention with a reason code), ` +
+		Description: `List the workspace's channels (its support email, its web form...) with their state (working, waiting for its first message, off, needs_attention with a reason code; a help chat's ai_chat_off is fixed by colliedesk_help_chat_live_set), ` +
 			`how many messages each holds because it was off, how many replies were not sent while it was off, and the channel types this server runs with how many of each the workspace has. A workspace may have several channels of a type (two support mailboxes, two web forms); one of each type is its default (is_default), which an admin can move.`,
 		REST:   []string{"GET /api/v1/channels"},
 		Input:  noArguments,
@@ -67,7 +67,7 @@ func channelsCreateSpec() Spec {
 		Name: "colliedesk_channels_create", Title: "Add a channel",
 		Description: `Add a channel of a type with its configuration. A workspace may have several of a type (two support mailboxes, two web forms): give each a name that tells them apart; ` +
 			`a name or a support address another channel has is refused, and the error names that channel. The first channel of a type is its default; is_default true makes a later one the default. ` +
-			`Adding the first email channel connects the support address, like colliedesk_email_channel_update.`,
+			`Adding the first email channel connects the support address, like colliedesk_email_channel_update. A help chat goes live with AI chat and its help center in one call: colliedesk_help_chat_live_set.`,
 
 		REST: []string{"POST /api/v1/channels"},
 		Input: `{"type":"object","additionalProperties":false,"required":["type"],"properties":{"type":{"type":"string","enum":` + channelTypeEnum + `},` +
@@ -83,7 +83,7 @@ func channelsUpdateSpec() Spec {
 		Description: `Rename a channel, make it its type's default (is_default true: what names no channel goes to it), turn it on or off, or change its configuration or its rules (settings). While a channel is off it receives nothing: ` +
 			`what arrives is held for a person to open or discard (the web form instead answers as if it did not exist), and replies are saved but not sent until it is on again. ` +
 			`processing_paused true pauses a Zalo channel's processing (what arrives waits in its journal as it came, nothing is decided, opened or sent), false resumes it: what arrived is then processed in order by its rules. ` +
-			`It is safe to repeat.`,
+			`To make a help chat live with AI chat and its help center use colliedesk_help_chat_live_set. It is safe to repeat.`,
 		Idempotent: true,
 		REST:       []string{"PATCH /api/v1/channels/{id}"},
 		Input: `{"type":"object","additionalProperties":false,"required":["channel_id"],"minProperties":2,"properties":{` + channelIDInput + `,` +

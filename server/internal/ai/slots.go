@@ -267,6 +267,18 @@ func (s *Service) withUses(ctx context.Context, workspaceID string, provider Pro
 // SetSlot sets one feature. Turning it on, or moving it to another provider while it is on, records
 // the actor's consent: the feature's data goes to that provider from now on.
 func (s *Service) SetSlot(ctx context.Context, workspaceID string, actor Actor, slot string, input SlotInput) (Slot, error) {
+	var result Slot
+	err := s.db.InWorkspace(ctx, workspaceID, func(tx pgx.Tx) error {
+		var err error
+		result, err = s.SetSlotIn(ctx, tx, workspaceID, actor, slot, input)
+		return err
+	})
+	return result, err
+}
+
+// SetSlotIn is SetSlot in the caller's transaction, which is in the workspace: turning the help chat on
+// sets AI chat with the channel and the help center, all or nothing (PUT /api/v1/help-chat/live).
+func (s *Service) SetSlotIn(ctx context.Context, tx pgx.Tx, workspaceID string, actor Actor, slot string, input SlotInput) (Slot, error) {
 	if !slices.Contains(Slots, slot) {
 		return Slot{}, ErrNotFound
 	}
@@ -282,7 +294,7 @@ func (s *Service) SetSlot(ctx context.Context, workspaceID string, actor Actor, 
 	}
 	now := s.now().UTC()
 	var result Slot
-	err := s.db.InWorkspace(ctx, workspaceID, func(tx pgx.Tx) error {
+	err := func() error {
 		next := slotRow{slot: slot, effort: string(effort), enabled: input.Enabled}
 		label := ""
 		var offered []string
@@ -408,7 +420,7 @@ func (s *Service) SetSlot(ctx context.Context, workspaceID string, actor Actor, 
 			providerID = *row.providerID
 		}
 		return addEvent(ctx, tx, workspaceID, "slot_changed", actor, providerID, label, slot, map[string]any{"from": from, "to": to}, now)
-	})
+	}()
 	return result, err
 }
 

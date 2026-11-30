@@ -147,8 +147,9 @@ export function AppShell({ me, appVersion, signedOut = false, brand, links, foot
     onClick={() => sidebar.set({ ...sidebar.layout, collapsed: !collapsed })}><PanelRightIcon /></button>;
   const account = session && <AccountMenu me={session} appVersion={appVersion} onSignOut={onSignOut} signOutFailed={signOutFailed} signingOut={signingOut}
     workspaceSwitch={workspaceSwitch} />;
+  // Below 64 rem the sidebar is a rail with no room for the menu's names: each page keeps its menu (layout.css).
   return (
-    <SettingsMenuSlot.Provider value={inSettings ? menuSlot : undefined}>
+    <SettingsMenuSlot.Provider value={inSettings && wide ? menuSlot : undefined}>
     <div className="app-shell" data-sidebar={collapsed ? 'collapsed' : 'expanded'}
       style={{ '--sidebar-user-width': `${sidebar.layout.width}px` } as CSSProperties}>
       {/* On a desktop the sidebar can be resized from its edge and folded into an icon rail; both are kept per browser. */}

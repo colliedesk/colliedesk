@@ -151,7 +151,7 @@ Each is sent only after the action succeeded.
 | `conversation_assigned` | `to_self` |
 | `bulk_action_applied` | `action`: `status`, `assign`, `add_tag` or `remove_tag`; `count` |
 | `reply_draft_decided` | `decision`: `sent` or `discarded`; sent when someone sends or discards a reply draft an AI made or an AI agent left |
-| `settings_section_opened` | `section`: the settings page opened from the settings menu: `account`, `general`, `members`, `channels`, `targets`, `ai`, `saved_replies`, `data` or `billing` (see [below](#settings-pages-before-and-after)) |
+| `settings_section_opened` | `section`: the settings page opened from the settings menu: `account`, `general`, `members`, `channels`, `help_chat`, `targets`, `ai`, `saved_replies`, `data` or `billing` (see [below](#settings-pages-before-and-after)) |
 | `workspace_export_requested` | none |
 | `onboarding_step_started` | `step`: `email`, `import`, `ai_drafts`, `reply_targets`, `agent`, `invite` or `first_reply`; sent when someone selects a step of the [setup guide](setup-guide.md) |
 | `onboarding_step_completed` | `step`: as above; sent when the step turns done while the guide is shown |

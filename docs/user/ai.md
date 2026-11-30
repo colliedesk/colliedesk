@@ -462,8 +462,9 @@ drop a model intake uses this way. A new fallback model keeps intake's levels, a
 
 **AI chat** answers your customers on the help center from your published articles. It is a feature
 of this page like the others (provider, model, on or off), and it needs a [Help chat](help-chat.md)
-channel too. Its use, its chats and their transcripts are on the **AI chat** tab; see
-[AI chat](ai-chat.md).
+channel too: **Customers can chat** in **Settings → Help chat** turns on both at once, and the test chat
+there tries it before customers see it. Its use, its chats and their transcripts are on the **AI chat**
+tab; see [AI chat](ai-chat.md).
 
 ## History and usage
 

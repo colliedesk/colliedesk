@@ -629,17 +629,25 @@ func (s *Service) ChatPrewarm(ctx context.Context, workspaceID string, surface C
 	return s.noteChatCache(ctx, workspaceID, prompt.Fingerprint, binding.Model, s.now().UTC())
 }
 
-// ChatPreviewResult is an admin's trial answer.
+// ChatPreviewResult is a trial answer of the test chat.
 type ChatPreviewResult struct {
-	Answer   string           `json:"answer"`
-	Status   string           `json:"status"`
-	Sources  []ChatSourceView `json:"sources"`
-	Redacted bool             `json:"redacted"`
+	// AnsweredBy is the AI that wrote it.
+	AnsweredBy ChatAnsweredBy   `json:"answered_by"`
+	Answer     string           `json:"answer"`
+	Status     string           `json:"status"`
+	Sources    []ChatSourceView `json:"sources"`
+	Redacted   bool             `json:"redacted"`
 	// Whole says the AI read every article (else the best excerpts); Articles is how many it read.
 	Whole    bool `json:"whole"`
 	Articles int  `json:"articles"`
 	// TookMS is from the question to the end of the answer.
 	TookMS int `json:"took_ms"`
+}
+
+// ChatAnsweredBy names the provider and model of an answer.
+type ChatAnsweredBy struct {
+	Label string `json:"label"`
+	Model string `json:"model"`
 }
 
 // chatCollector gathers an answer's events into a ChatPreviewResult.
@@ -666,14 +674,16 @@ type ChatPreviewError struct{ Code string }
 
 func (e *ChatPreviewError) Error() string { return "the AI chat preview failed: " + e.Code }
 
-// ChatPreview answers a question as the chat would, for an admin trying it: nothing is stored but the
-// call's usage, which counts toward the chat's limits.
-func (s *Service) ChatPreview(ctx context.Context, workspaceID string, actor Actor, surface ChatSurface, question string) (ChatPreviewResult, error) {
+// ChatPreview answers a question as the chat would, in the help center language locale ("" its
+// primary), for a member of the team testing it: nothing is stored but the call's usage, which counts
+// toward the chat's limits. While AI chat is off it answers with the AI turning the chat on would use
+// (resolvePreview); ErrNoChatModel without one.
+func (s *Service) ChatPreview(ctx context.Context, workspaceID string, actor Actor, surface ChatSurface, question, locale string) (ChatPreviewResult, error) {
 	question = strings.TrimSpace(question)
 	if question == "" || len([]rune(question)) > ChatQuestionRunes {
 		return ChatPreviewResult{}, &InvalidError{Message: fmt.Sprintf("Write a question of at most %d characters.", ChatQuestionRunes)}
 	}
-	binding, err := s.Resolve(ctx, workspaceID, SlotChat)
+	binding, err := s.resolvePreview(ctx, workspaceID)
 	if err != nil {
 		return ChatPreviewResult{}, err
 	}
@@ -683,11 +693,13 @@ func (s *Service) ChatPreview(ctx context.Context, workspaceID string, actor Act
 	defer s.chats.leave(workspaceID)
 	started := time.Now()
 	binding.call.Actor = actor
-	prompt, err := s.ChatPrompt(ctx, binding, workspaceID, ChatPromptInput{WorkspaceName: surface.WorkspaceName, Instructions: surface.Instructions, Question: question, HelpCenterID: surface.HelpCenterID})
+	prompt, err := s.ChatPrompt(ctx, binding, workspaceID, ChatPromptInput{WorkspaceName: surface.WorkspaceName, Instructions: surface.Instructions, Question: question,
+		HelpCenterID: surface.HelpCenterID, Locale: locale})
 	if err != nil {
 		return ChatPreviewResult{}, err
 	}
-	collector := &chatCollector{result: ChatPreviewResult{Sources: []ChatSourceView{}, Whole: prompt.Whole, Articles: len(prompt.Articles)}}
+	collector := &chatCollector{result: ChatPreviewResult{Sources: []ChatSourceView{}, Whole: prompt.Whole, Articles: len(prompt.Articles),
+		AnsweredBy: ChatAnsweredBy{Label: binding.call.Label, Model: binding.Model}}}
 	if len(prompt.Articles) == 0 {
 		collector.result.Status = ChatNoSource
 	} else {

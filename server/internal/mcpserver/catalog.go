@@ -67,7 +67,7 @@ func Catalog() []Spec {
 		importPeopleListSpec(), importPersonLinkSpec(), importPersonUnlinkSpec(),
 		aiSettingsGetSpec(), aiModelsListSpec(), aiProviderAddSpec(), aiProviderUpdateSpec(), aiProviderKeySetSpec(), aiProviderCheckSpec(), aiProviderRemoveSpec(), aiSlotSetSpec(), aiUsageGetSpec(), aiAutomaticLimitsSetSpec(),
 		aiBacktestStartSpec(), aiBacktestGetSpec(), aiBacktestRowsListSpec(), aiBacktestCancelSpec(), aiBacktestDeleteSpec(),
-		aiChatUsageGetSpec(), aiChatSessionsListSpec(), aiChatSessionGetSpec(), aiChatSessionDeleteSpec(), aiChatPreviewSpec(),
+		aiChatUsageGetSpec(), aiChatSessionsListSpec(), aiChatSessionGetSpec(), aiChatSessionDeleteSpec(), aiChatPreviewSpec(), helpChatGetSpec(), helpChatLiveSetSpec(),
 		channelAIGetSpec(), channelAISetSpec(), aiSourceConsentSetSpec(), aiSourceConsentRemoveSpec(),
 		channelAIIntakeReadinessSpec(), channelAIIntakeEvaluationsListSpec(), channelAIIntakeEvaluationRecordSpec(),
 		autoAnswerReadinessGetSpec(), autoAnswerReplayGetSpec(), aiDraftAutoSendStopSpec(), autoAnswerCheckSetSpec(), autoAnswerFeedbackListSpec(),
@@ -99,7 +99,9 @@ func Catalog() []Spec {
 
 const (
 	// uuid is the pattern of an id. A model that invents or truncates one is told so before any call.
-	uuid = `"pattern":"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"`
+	// The three middle groups are written once ({3}): the same ids, in 24 fewer bytes on each of the
+	// three hundred ids of tools/list (TestToolsListStaysWithinItsBudget).
+	uuid = `"pattern":"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"`
 
 	noArguments = `{"type":"object","additionalProperties":false,"properties":{}}`
 

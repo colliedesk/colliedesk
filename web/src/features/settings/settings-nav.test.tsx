@@ -23,16 +23,17 @@ test('the current page is brought into the row again when links appear before it
   expect(scrolled.mock.contexts.at(-1)).toHaveTextContent('Channels');
 });
 
-// What each row of the menu says and opens, as the design lists it: ten items and one reserved, no sub-items.
+// What each row of the menu says and opens, as the design lists it: eleven items and one reserved, no sub-items.
 const rowsOf = (nav: HTMLElement) => [...nav.querySelectorAll(':scope > div > ul > li > a')].map((link) =>
   [link.querySelector('.settings-nav-label')?.textContent, link.getAttribute('href'), link.querySelector('.settings-nav-tag')?.textContent ?? null]);
 
-test('the menu is the ten items and the reserved one of the design, grouped, with no sub-items', () => {
+test('the menu is the eleven items and the reserved one of the design, grouped, with no sub-items', () => {
   render(<SettingsNav page="/settings/account" shown={everything} />);
   const nav = screen.getByRole('navigation', { name: 'Settings sections' });
   expect(rowsOf(nav)).toEqual([
     ['Account', '/settings/account', null],
-    ['General', '/settings/general', null], ['Members', '/settings/members', null], ['Channels', '/settings/channels', null], ['Response targets', '/settings/targets', null],
+    ['General', '/settings/general', null], ['Members', '/settings/members', null], ['Channels', '/settings/channels', null], ['Help chat', '/settings/help-chat', null],
+    ['Response targets', '/settings/targets', null],
     ['AI & agents', '/settings/ai', null], ['Saved replies', '/settings/saved-replies', null], ['Tags', '/settings/tags', null], ['Conversation fields', '/settings/fields', 'Coming'],
     ['Data', '/settings/data', null], ['Plan and billing', '/settings/billing', null],
   ]);
@@ -85,15 +86,26 @@ function menuFor(role: 'admin' | 'agent', extra: Record<string, unknown> = {}) {
 test('an admin sees every item and an agent everything but Data and Plan and billing', () => {
   const admin = menuFor('admin');
   expect(rowsOf(screen.getByRole('navigation', { name: 'Settings sections' })).map(([label, href]) => [label, href])).toEqual([
-    ['Account', '/settings/account'], ['General', '/settings/general'], ['Members', '/settings/members'], ['Channels', '/settings/channels'], ['Response targets', '/settings/targets'],
+    ['Account', '/settings/account'], ['General', '/settings/general'], ['Members', '/settings/members'], ['Channels', '/settings/channels'], ['Help chat', '/settings/help-chat'], ['Response targets', '/settings/targets'],
     ['AI & agents', '/settings/ai'], ['Saved replies', '/settings/saved-replies'], ['Tags', '/settings/tags'], ['Conversation fields', '/settings/fields'], ['Data', '/settings/data'], ['Plan and billing', '/settings/billing'],
   ]);
   admin.unmount();
   menuFor('agent');
   expect(rowsOf(screen.getByRole('navigation', { name: 'Settings sections' })).map(([label, href]) => [label, href])).toEqual([
-    ['Account', '/settings/account'], ['General', '/settings/general'], ['Members', '/settings/members'], ['Channels', '/settings/channels'], ['Response targets', '/settings/targets'],
+    ['Account', '/settings/account'], ['General', '/settings/general'], ['Members', '/settings/members'], ['Channels', '/settings/channels'], ['Help chat', '/settings/help-chat'], ['Response targets', '/settings/targets'],
     ['AI & agents', '/settings/ai'], ['Saved replies', '/settings/saved-replies'], ['Tags', '/settings/tags'], ['Conversation fields', '/settings/fields'],
   ]);
+});
+
+// Help chat is a page of its own (#405): on it, it alone is current; on a channel page Channels is, never Help chat.
+test('Help chat is current on its own page only, and Channels on the channel pages', () => {
+  const { unmount } = render(<SettingsNav page="/settings/help-chat" shown={everything} />);
+  expect(screen.getByRole('link', { name: 'Help chat' })).toHaveAttribute('aria-current', 'page');
+  expect(screen.getByRole('link', { name: 'Channels' })).not.toHaveAttribute('aria-current');
+  unmount();
+  render(<SettingsNav page="/settings/channels" shown={everything} />);
+  expect(screen.getByRole('link', { name: 'Channels' })).toHaveAttribute('aria-current', 'page');
+  expect(screen.getByRole('link', { name: 'Help chat' })).not.toHaveAttribute('aria-current');
 });
 
 // One dot on Channels when a channel that was working has a problem; none for a workspace with no channel yet, nor for a

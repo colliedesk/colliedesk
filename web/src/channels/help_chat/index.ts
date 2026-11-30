@@ -16,10 +16,11 @@ export const helpChatChannel: ChannelUI = {
   connectLabel: 'Add help chat',
   Icon: ChatIcon,
   capabilityLabel: (code) => capabilities[code],
-  tabs: [{ id: 'setup', label: 'Setup' }, { id: 'embed', label: 'Your site' }],
+  // Settings → Help chat holds everything a help chat is (#405): its channel pages open it, on that channel.
+  tabs: [],
+  page: (channelID) => (channelID ? `/settings/help-chat?channel=${channelID}` : '/settings/help-chat'),
   panels: lazyPart(() => import('./panels')),
   fieldLabel: (field) => ({ greeting: 'greeting', suggestions: 'suggested questions', instructions: 'extra instructions', widget_origins: 'sites' })[field],
   defaultHelp: 'A help chat answers customers with AI on your help center or your site and sends nothing out; Talk to a person opens a conversation here. The default one is the chat of the help center\'s own pages.',
   defaultBadge: 'Default: the help center\'s chat',
-  waitingHelp: 'Open your help center\'s chat page, ask a question, then select Talk to a person: a conversation opens in your inbox.',
 };

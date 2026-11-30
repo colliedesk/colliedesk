@@ -87,3 +87,33 @@ test('a message to the team names no article once the end user stops asking abou
   document.body.textContent = '';
   expect(await handOff()).toEqual({ email: 'reader@example.com' });
 });
+
+// The screen reader hears the answer as it arrives, without its Markdown: a mark or a marker cut between two pieces
+// of the stream ("*" | "*Settings**", "[#" | "1]") is never read out (#405).
+test('the status line read out while the answer arrives carries no asterisks and no markers, even cut between pieces', async () => {
+  const config = { surface: 'page', name: 'Acme', siteTitle: 'Acme help', home: '/', search: '/search', api: '/chat', channel: 'c1', page: '/chat?channel=c1',
+    trial: false, greeting: '', suggestions: [], text: {} };
+  const mount = document.createElement('div');
+  mount.id = 'chat';
+  mount.setAttribute('data-config', JSON.stringify(config));
+  document.body.appendChild(mount);
+  vi.stubGlobal('fetch', vi.fn((url: string) => {
+    if (url.includes('/chat/session')) return Promise.resolve(new Response(JSON.stringify({ turns: [], idle_hours: 0 }), { status: 200 }));
+    const events = [{ type: 'turn', turn_id: 't1' }, { type: 'delta', text: 'Open *' }, { type: 'delta', text: '*Settings** and see [#' },
+      { type: 'delta', text: '1].\n- Pick **Reset' }, { type: 'delta', text: '** [#1]' },
+      { type: 'sources', sources: [{ number: 1, url: '/a/1', title: 'Reset', folder: 'Account' }] }, { type: 'done', status: 'answered', links_allowed: [] }];
+    return Promise.resolve(new Response(events.map((event) => JSON.stringify(event)).join('\n') + '\n', { status: 200 }));
+  }));
+  new Function(script)();
+  await vi.waitFor(() => expect(document.querySelector('textarea')).not.toBeNull());
+  const box = document.querySelector('textarea')!;
+  box.value = 'How do I reset?';
+  box.dispatchEvent(new Event('input'));
+  box.closest('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+  await vi.waitFor(() => expect(document.querySelector('.sources')).not.toBeNull());
+  const live = document.querySelector('.sr-live')!;
+  await vi.waitFor(() => expect(live.textContent).toContain('Settings'));
+  await vi.waitFor(() => expect(live.textContent).toContain('Pick Reset'));
+  expect(live.textContent).not.toMatch(/\*|\[#|\d\]/);
+  expect(live.textContent).toContain('Open Settings and see.');
+});

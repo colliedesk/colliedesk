@@ -47,7 +47,8 @@ export interface SetupProps extends HomeProps {
 export interface ChannelPanels {
   // One component per tab id the type declares.
   Tabs: Record<string, ComponentType<ChannelPanelProps>>;
-  Connect: ComponentType<ConnectProps>;
+  // A type with a page of its own (ChannelUI.page) adds its channels there and has no connect form.
+  Connect?: ComponentType<ConnectProps>;
   // Home is the type's own page, /settings/channels/type/<type>; without it that address opens the
   // workspace's channel of the type. Setup is the guided connect, /settings/channels/<id>/setup and new/<type>.
   Home?: ComponentType<HomeProps>;
@@ -65,6 +66,9 @@ export interface ChannelUI {
   // The words for a capability code the server lists (Channel.capabilities); undefined hides the code.
   capabilityLabel: (code: string) => string | undefined;
   tabs: { id: string; label: string }[];
+  // page: the type's own page in Settings (help chat: Settings → Help chat). Every address of the type under
+  // /settings/channels opens it instead (a channel's page opens it on that channel); its tabs and connect form are none.
+  page?: (channelID?: string) => string;
   // The type's panels load with the channel pages, never in the first bundle.
   panels: LazyPart<ChannelPanels>;
   // removal: the type's own words for removing a channel (email is disconnected); the page asks and removes.

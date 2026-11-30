@@ -150,31 +150,39 @@ func (s *Service) Resolve(ctx context.Context, workspaceID, slot string) (Bindin
 		if !found || !s.view(slot, row, true).Active || row.model == nil {
 			return ErrFeatureOff
 		}
-		binding.Model, binding.Effort = *row.model, aiprovider.Effort(row.effort)
-		if row.fallbackModel != nil {
-			binding.FallbackModel = *row.fallbackModel
-		}
-		if row.usesServer {
-			server := s.config.Server
-			if !slices.Contains(server.ModelsFor(slot), binding.FallbackModel) {
-				binding.FallbackModel = ""
-			}
-			binding.call = Call{WorkspaceID: workspaceID, BilledTo: BilledToServer, Kind: server.Kind, Label: server.Label}
-			binding.Provider, err = s.build(Spec{Kind: server.Kind, BaseURL: server.BaseURL, APIKey: server.APIKey, Server: true})
-			return err
-		}
-		stored, err := loadProvider(ctx, tx, workspaceID, *row.providerID, false)
-		if err != nil {
-			return err
-		}
-		spec, err := s.spec(workspaceID, stored)
-		if err != nil {
-			return err
-		}
-		binding.call = Call{WorkspaceID: workspaceID, BilledTo: BilledToWorkspaceKey, ProviderID: stored.ID, Kind: spec.Kind, Label: stored.Label}
-		binding.Provider, err = s.build(spec)
+		binding, err = s.bindingOf(ctx, tx, workspaceID, slot, row)
 		return err
 	})
+	return binding, err
+}
+
+// bindingOf opens the provider of a feature's row, which names its model: the server's or the
+// workspace's own.
+func (s *Service) bindingOf(ctx context.Context, tx pgx.Tx, workspaceID, slot string, row slotRow) (Binding, error) {
+	binding := Binding{Model: *row.model, Effort: aiprovider.Effort(row.effort)}
+	if row.fallbackModel != nil {
+		binding.FallbackModel = *row.fallbackModel
+	}
+	var err error
+	if row.usesServer {
+		server := s.config.Server
+		if !slices.Contains(server.ModelsFor(slot), binding.FallbackModel) {
+			binding.FallbackModel = ""
+		}
+		binding.call = Call{WorkspaceID: workspaceID, BilledTo: BilledToServer, Kind: server.Kind, Label: server.Label}
+		binding.Provider, err = s.build(Spec{Kind: server.Kind, BaseURL: server.BaseURL, APIKey: server.APIKey, Server: true})
+		return binding, err
+	}
+	stored, err := loadProvider(ctx, tx, workspaceID, *row.providerID, false)
+	if err != nil {
+		return Binding{}, err
+	}
+	spec, err := s.spec(workspaceID, stored)
+	if err != nil {
+		return Binding{}, err
+	}
+	binding.call = Call{WorkspaceID: workspaceID, BilledTo: BilledToWorkspaceKey, ProviderID: stored.ID, Kind: spec.Kind, Label: stored.Label}
+	binding.Provider, err = s.build(spec)
 	return binding, err
 }
 

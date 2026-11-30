@@ -25,7 +25,7 @@ func inboxSearchSpec() Spec {
 			savedViewIDPropertyForSearch +
 			`"status":` + oneOrMany(`{"type":"string","enum":["open","pending","resolved","closed","spam"]}`, 5, `"Only conversations in this status, or in any of these. Leave out for every status but spam; spam lists the conversations marked as spam."`) + `,` +
 			`"priority":` + oneOrMany(`{"type":"string","enum":["low","normal","high","urgent"]}`, 4, `"Only this priority, or any of these."`) + `,` +
-			`"assignee":` + oneOrMany(`{"type":"string","pattern":"^(me|unassigned|anyone|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$","description":"me, unassigned, anyone or a team member id (colliedesk_agents_list)"}`, 50,
+			`"assignee":` + oneOrMany(`{"type":"string","pattern":"^(me|unassigned|anyone|[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})$","description":"me, unassigned, anyone or a team member id (colliedesk_agents_list)"}`, 50,
 			`"me: assigned to the person this token acts as. unassigned: nobody. anyone: assigned to somebody. An id: that team member. A list matches any."`) + `,` +
 			`"tag":` + oneOrMany(`{"type":"string","maxLength":100}`, 50, `"Name of an existing tag (see colliedesk_tags_list): its exact spelling, or any case when no other tag has the same letters. A list matches any of them unless tag_match is all."`) + `,` +
 			`"tag_match":{"type":"string","enum":["any","all"],"default":"any"},` +

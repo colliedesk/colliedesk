@@ -19,7 +19,7 @@ const provider = new IdentityProvider();
 interface Desk { widget: string; channel: string }
 
 // aLiveDesk turns the workspace's help center on with a help chat channel for site, then has the admin turn
-// Answer live on from the channel's page, the one step it takes a person.
+// Answer live on from Settings → Help chat: the Hands over row, then its switch.
 async function aLiveDesk(page: Page, baseURL: string, site: string, support: string): Promise<Desk> {
   const headers = { Origin: baseURL };
   const call = async (method: 'post' | 'put', path: string, data: unknown, status: number) => {
@@ -32,7 +32,10 @@ async function aLiveDesk(page: Page, baseURL: string, site: string, support: str
   // Replies go on by email once the visitor leaves: the workspace's support address sends them.
   await call('put', '/api/v1/channels/email', { support_address: support }, 200);
   const channel = await call('post', '/api/v1/channels', { type: 'help_chat', config: { greeting: 'Hi! We are here.', suggestions: [], widget_origins: [site] } }, 201);
+  // The channel's old address opens Settings → Help chat on it (#405); Answer live is in its Hands over row.
   await page.goto(`${baseURL}/settings/channels/${channel.id}`);
+  await expect(page).toHaveURL(`${baseURL}/settings/help-chat?channel=${channel.id}`);
+  await page.getByRole('button', { name: /^Hands over/ }).click();
   const live = page.getByRole('switch', { name: /^Answer live on / });
   await expect(live).not.toBeChecked();
   const saved = page.waitForResponse((response) => response.request().method() === 'PATCH' && response.url().endsWith(`/api/v1/channels/${channel.id}`));

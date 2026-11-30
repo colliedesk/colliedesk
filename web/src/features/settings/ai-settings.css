@@ -257,15 +257,15 @@
 .aic-said { display: grid; gap: 2px; }
 .aic-said b { color: var(--text-3); font-size: var(--fs-label); font-weight: 500; }
 .aic-said p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.aic-answer { display: grid; gap: var(--space-2); overflow-wrap: anywhere; }
+.aic-answer :is(p, ul, ol) { margin: 0; white-space: normal; }
+.aic-answer :is(ul, ol) { padding-left: var(--space-5); }
 .aic-sources { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
 .aic-sources li { display: grid; border-radius: var(--radius); box-shadow: var(--shadow-1); background: var(--surface-1); padding: var(--space-1) var(--space-2); font-size: var(--fs-small); }
 .aic-sources small { color: var(--text-3); font-size: var(--fs-label); }
 .aic-turn-foot { display: flex; flex-wrap: wrap; gap: var(--space-3); color: var(--text-3); font-size: var(--fs-label); }
 .aic-cap { display: grid; gap: var(--space-1); margin-top: var(--space-2); }
 .aic-cap input { max-width: 10rem; }
-.aic-try { display: grid; gap: var(--space-2); padding: var(--space-4); min-width: 0; }
-.aic-try p { margin: 0; }
-.aic-try-form { display: grid; gap: var(--space-2); }
 
 /* What a feature does by itself where no channel says otherwise, and the channels that say otherwise. */
 .ai-auto-note { grid-area: parts; margin: var(--space-1) 0 0; font-size: var(--fs-small); }
@@ -356,4 +356,9 @@
 .ai-model-name { overflow-wrap: break-word; word-break: normal; }
 @media (max-width: 44rem), (pointer: coarse) {
   .gate-list .gate-start, .gate-list .gate-nums a { min-height: var(--touch); display: inline-flex; align-items: center; }
+}
+
+/* The AI chat tab's way to the test chat (Settings → Help chat): a 44 px target by touch, the line kept. */
+@media (max-width: 44rem), (pointer: coarse) {
+  .aic-test-link .notice-actions a { display: inline-block; padding-block: calc((var(--touch) - 1lh) / 2); margin-block: calc((1lh - var(--touch)) / 2); }
 }

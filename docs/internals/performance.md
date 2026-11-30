@@ -240,6 +240,14 @@ one transaction sent as one batch (`TestHelpCenterThemePreviewReadsInOneTransact
 transactions: as many as reading the saved theme). `site.css` is linked by its immutable address
 instead of being inlined in every answer.
 
+## Help chat page budget
+
+`TestHelpChatSetupReadLatencyBudget` reads `GET /api/v1/help-chat`, what Settings → Help chat opens on,
+on the knowledge base search budget's fixture (1,000 published articles): the help center, the AI the
+chat would answer with, how many articles it answers from and the two read most in 30 days (counted in
+a help chat transaction, as the chat reads them). It holds 100 ms p95 over 30 reads (18 ms locally),
+the fastest of up to three rounds (`bestOf`).
+
 ## AI chat turn budget
 
 `TestAIChatTurnSetupLatencyBudget` reads the knowledge base search budget's fixture (1,000 published
@@ -382,6 +390,9 @@ it by hand. The operator endpoint lists full schemas; it has no budget.
 
 On 2026-11-12 the list was 574,966 bytes for 246 tools. On 2026-11-20 it was 599,776 bytes for 254
 tools before shared shapes and 430,547 bytes after, with 105 references, none more than 2 deep.
+On 2026-11-30 it was 599,933 bytes for 310 tools; the id pattern (`uuid` in `catalog.go`, about 300 ids)
+then wrote its three middle groups once (`(-[0-9a-fA-F]{4}){3}`, the same ids in 24 fewer bytes each),
+and with the two help chat tools of #405 the list was 594,570 bytes for 312.
 
 When a new tool does not fit, shorten output schemas and descriptions or merge tools. When that is not
 enough, split the list into toolsets a client chooses, with the daily inbox tools as the default. Do

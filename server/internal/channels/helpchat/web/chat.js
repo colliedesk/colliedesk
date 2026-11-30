@@ -94,6 +94,11 @@
 
   /* ---------- an answer's text: **bold**, lines and lists, [#n] markers, the hidden-contact sentence ---------- */
   var HIDDEN = '[contact details hidden — not in the articles]';
+  function unmark(t) { return t.replace(/\s*\[#\d+\]/g, '').replace(/\*\*/g, ''); }
+  // spoken is a stretch of the answer as a screen reader hears it: no markers, no list marks, no asterisks.
+  function spoken(t) { return unmark(t).replace(/^\s*(?:[-*•]|\d+[.)])\s+/gm, '').replace(/\*+/g, ''); }
+  // whole: the stretch closes every mark it opens (a ** or a [#n] may arrive cut between two pieces of the stream).
+  function whole(t) { return !/\[#?\d*$|\*$/.test(t) && (t.match(/\*\*/g) || []).length % 2 === 0; }
   function Writer(body) { this.body = body; this.block = null; this.list = null; this.text = []; this.atLineStart = true; }
   Writer.prototype.line = function () {
     this.block = null; this.atLineStart = true;
@@ -135,9 +140,10 @@
       });
       self.block.appendChild(span);
     });
-    this.text.push(piece.replace(/\s*\[#\d+\]/g, '').replace(/\*\*/g, ''));
+    this.text.push(piece);
   };
-  Writer.prototype.plain = function () { return this.text.join('').trim(); };
+  // plain is the answer as text (Copy answer): the marks come off the whole of it, never a piece, which may cut one.
+  Writer.prototype.plain = function () { return unmark(this.text.join('')).trim(); };
   // links: only the article's own links become links (links_allowed); the rest stay text.
   function linkify(body, allowed) {
     if (!allowed || !allowed.length) return;
@@ -408,7 +414,7 @@
     this.hush(); this.say(word('onItsWay'));
     var body = { question: q, surface: this.c.surface === 'article' ? 'article' : this.c.surface === 'embed' ? 'widget' : 'help_center' };
     if (this.article) body.viewing_article_number = this.article.number;
-    var sources = [], ended = false;
+    var sources = [], ended = false, unsaid = '';
     // Not sent: the question goes back in the box, and a new chat shows its welcome again.
     function back(problem) {
       turn.t.remove(); self.busy = false; self.input.value = q; self.onInput();
@@ -430,11 +436,13 @@
           if (dots.parentNode) dots.remove();
           turn.w.add(event.text, true);
           var last = turn.body.lastElementChild; Array.prototype.forEach.call(turn.body.querySelectorAll('.caret'), function (n) { n.classList.remove('caret'); }); if (last) last.classList.add('caret');
-          self.say(event.text.replace(/\s*\[#\d+\]/g, '')); self.bottom(); return;
+          unsaid += event.text; if (whole(unsaid)) { self.say(spoken(unsaid)); unsaid = ''; }
+          self.bottom(); return;
         }
         if (event.type === 'sources') { sources = event.sources || []; return; }
         if (event.type === 'done' || event.type === 'error') {
           ended = true; if (dots.parentNode) dots.remove();
+          if (unsaid.trim()) { self.say(spoken(unsaid)); unsaid = ''; }
           Array.prototype.forEach.call(turn.body.querySelectorAll('.caret'), function (n) { n.classList.remove('caret'); });
           if (event.type === 'error') return self.failed(turn);
           linkify(turn.body, event.links_allowed);

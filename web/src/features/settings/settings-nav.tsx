@@ -18,7 +18,7 @@ import type { NavItem, SettingsPath } from './settings-nav-link';
 interface NavGroup { label?: string; items: NavItem[] }
 
 const sectionByPage: Partial<Record<SettingsPath, SettingsSection>> = {
-  '/settings/account': 'account', '/settings/general': 'general', '/settings/members': 'members', '/settings/channels': 'channels', '/settings/targets': 'targets',
+  '/settings/account': 'account', '/settings/general': 'general', '/settings/members': 'members', '/settings/channels': 'channels', '/settings/help-chat': 'help_chat', '/settings/targets': 'targets',
   '/settings/ai': 'ai', '/settings/saved-replies': 'saved_replies', '/settings/data': 'data', '/settings/billing': 'billing',
 };
 const sectionOf = (item: NavItem): SettingsSection | undefined => sectionByPage[item.to] ?? (item.to.startsWith('/settings/channels') ? 'channels' : undefined);
@@ -53,6 +53,8 @@ export function settingsNavGroups(shown: Shown, page: SettingsPath, dots: Dots =
       ...item(messages.general, '/settings/general', shown.general || Boolean(shown.conversations)),
       ...item(messages.members, '/settings/members', shown.team || shown.invites === true || shown.roles === true, page === '/settings/members' || page === '/settings/roles'),
       ...item(messages.channels, '/settings/channels', shown.channels, page.startsWith('/settings/channels'), dots.channels ? { dot: settingsMessages.navChannelProblem } : {}),
+      // Help chat is its own page (#405): whoever sees Channels sees it, and it alone is current there.
+      ...item(messages.helpChatNav, '/settings/help-chat', shown.channels),
       // Response targets read conversations, not channels.
       ...item(messages.responseTargets, '/settings/targets', shown.conversations ?? shown.channels),
       ...item(messages.aiAndAgents, '/settings/ai', Boolean(shown.ai) || Boolean(shown.agents)),

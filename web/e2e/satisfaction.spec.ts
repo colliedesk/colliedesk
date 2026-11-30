@@ -124,7 +124,10 @@ test('ratings on a help chat: an agent answers a visitor live and resolves while
     const center = await (await page.request.get(`${baseURL}/api/v1/help-center`)).json() as { url: string };
     await call('put', '/api/v1/channels/email', { support_address: `support-${suffix}@shop.example` });
     const channel = await call('post', '/api/v1/channels', { type: 'help_chat', config: { greeting: 'Hi!', suggestions: [], widget_origins: [site.origin] } });
+    // The channel's old address opens Settings → Help chat on it (#405); Answer live is in its Hands over row.
     await page.goto(`${baseURL}/settings/channels/${channel.id}`);
+    await expect(page).toHaveURL(`${baseURL}/settings/help-chat?channel=${channel.id}`);
+    await page.getByRole('button', { name: /^Hands over/ }).click();
     const saved = page.waitForResponse((response) => response.request().method() === 'PATCH' && response.url().endsWith(`/api/v1/channels/${channel.id}`));
     await page.getByRole('switch', { name: /^Answer live on / }).check();
     expect((await saved).status()).toBe(200);
