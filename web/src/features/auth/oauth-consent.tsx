@@ -4,6 +4,7 @@ import type { OAuthClient } from '../../api/schemas';
 import { leaveTo } from '../../lib/leave-to';
 import { LogoMark } from '../../ui/logo';
 import { messages } from '../../messages';
+import { ConsentAllow, FirstPrompts } from './oauth-consent-allow';
 import { oauthConsentMessages as text } from './oauth-consent-messages';
 import './auth.css';
 
@@ -26,10 +27,6 @@ export function oauthRequestFrom(search: URLSearchParams): OAuthRequest {
     code_challenge_method: get('code_challenge_method'), state: get('state'), resource: get('resource'), scope: get('scope'),
   };
 }
-
-// loopbackHosts are the redirect hosts on this computer (the server's host field drops IPv6 brackets):
-// any program here can listen on such a port and claim to be the app, so the page warns about them.
-const loopbackHosts = ['localhost', '127.0.0.1', '::1'];
 
 // cancelAddress is the app's redirect (one the server confirmed is the app's own) with access_denied.
 export function cancelAddress(app: OAuthClient, state: string, issuer: string): string {
@@ -74,23 +71,14 @@ export function OAuthConsent({ request, here }: OAuthConsentProps) {
         <button type="button" className="secondary-action" onClick={() => leaveTo(cancelAddress(app.data, request.state, issuer))}>{text.cancel}</button>
       </div></>;
   } else {
-    const person = me.data.agent.display_name?.trim() || me.data.agent.email;
-    const locked = me.data.plan?.locked === true;
-    body = <><h1>{text.title(app.data.name)}</h1>
-      <p>{text.acts(me.data.workspace.name, person)}</p>
-      <p>{text.roles}</p>
-      <p className="muted-copy">{text.changes}</p>
-      {app.data.client_host && <p className="muted-copy">{text.publishedBy(app.data.client_host)}</p>}
-      {!app.data.verified && <p className="muted-copy">{text.unverifiedName}</p>}
-      <p className="muted-copy">{text.returnsTo(app.data.host)}</p>
-      {loopbackHosts.includes(app.data.host) && <p className="notice">{text.returnsToThisComputer}</p>}
-      {locked && <p role="alert" className="error-copy">{text.locked}</p>}
-      {allow.error && <p role="alert" className="error-copy">{allow.error instanceof InvalidRequestError ? allow.error.message : text.allowFailed}</p>}
-      <div className="consent-actions">
-        <button type="button" className="primary-action" disabled={allow.isPending || locked} onClick={() => allow.mutate()}>{allow.isPending ? text.allowing : text.allow}</button>
-        <button type="button" className="secondary-action" disabled={allow.isPending} onClick={() => leaveTo(cancelAddress(app.data, request.state, issuer))}>{text.cancel}</button>
-      </div>
-      {cloud ? <p className="muted-copy"><a href={signInAddress}>{text.otherWorkspace}</a></p> : <p className="muted-copy">{text.otherWorkspaceSelfHost}</p>}</>;
+    const allowError = allow.error ? (allow.error instanceof InvalidRequestError ? allow.error.message : text.allowFailed) : null;
+    return <main className="redeem-page consent-split">
+      <section className="redeem-panel oauth-consent" aria-live="polite">
+        <ConsentAllow app={app.data} me={me.data} otherWorkspace={cloud ? signInAddress : null} allowing={allow.isPending} allowError={allowError}
+          onAllow={() => allow.mutate()} onCancel={() => leaveTo(cancelAddress(app.data, request.state, issuer))} />
+      </section>
+      <FirstPrompts app={app.data.name} />
+    </main>;
   }
   return <main className="redeem-page"><section className="redeem-panel oauth-consent" aria-live="polite">
     <div className="brand-lockup"><LogoMark size={36} /><span>{messages.brand}</span></div>

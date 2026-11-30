@@ -39,8 +39,12 @@ open [Colliedesk in the Claude directory](https://claude.ai/directory/connectors
    every workspace. Leave any token or header field empty.
 2. The app opens a Colliedesk page in your browser. Sign in if it asks (on Cloud, choose the workspace
    there), check the app's name, the workspace and where the answer goes, and choose **Allow**.
-   **Cancel** tells the app no. When the answer goes to a program on your computer (Claude Code,
-   Codex), the page warns you: allow only if you just started connecting from that computer.
+   The page lists what the app can do from your roles: read conversations and customers, write notes
+   and reply drafts, reply to customers (marked **Sends email**) and manage the workspace. A line your
+   roles do not hold shows a lock; an admin can give it. **Cancel** tells the app no. When the answer
+   goes to a program on your computer (Claude Code, Codex), the page warns you: allow only if you just
+   started connecting from that computer. Beside the page are three first things to ask the app, each
+   with a copy button.
 3. The app is connected. It shows in **Settings → Account → Connected AI apps**.
 
 If you build your own app: an app that registers itself (dynamic client registration) can send people

@@ -390,3 +390,10 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
+
+## Simple Icons
+
+The Claude and OpenAI marks on the AI app consent page (`web/src/features/auth/app-marks.tsx`) are path data
+from [Simple Icons](https://github.com/simple-icons/simple-icons) 15.0.0, released under CC0 1.0 Universal.
+The marks themselves are trademarks of their owners; Colliedesk shows them only to name the app that asks to
+connect, and only when the server trusts that the app's metadata comes from that vendor.
