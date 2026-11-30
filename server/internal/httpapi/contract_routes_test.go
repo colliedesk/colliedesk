@@ -469,6 +469,8 @@ func successfulContractCases(f contractFixture) map[string]contractCase {
 		"GET /api/v1/ai/chat/sessions/{id}":                           {path: "/api/v1/ai/chat/sessions/" + f.aiChatID, token: admin, status: 200},
 		"DELETE /api/v1/ai/chat/sessions/{id}":                        {path: "/api/v1/ai/chat/sessions/" + f.aiChatID, token: admin, status: 204},
 		"POST /api/v1/ai/chat/preview":                                {path: "/api/v1/ai/chat/preview", body: map[string]any{"question": "Where is my order?"}, token: admin, status: 409},
+		"GET /api/v1/help-chat":                                       {path: "/api/v1/help-chat", token: admin, status: 200},
+		"PUT /api/v1/help-chat/live":                                  {path: "/api/v1/help-chat/live", body: map[string]any{"live": false}, token: admin, status: 200},
 		"PUT /api/v1/ai/automatic-limits":                             {path: "/api/v1/ai/automatic-limits", body: map[string]any{"per_day": 200, "per_minute": 20}, token: admin, status: 200},
 		"GET /api/v1/ai/backtests":                                    {path: "/api/v1/ai/backtests", token: admin, status: 200},
 		"POST /api/v1/ai/backtests":                                   {path: "/api/v1/ai/backtests", body: map[string]any{"sample_size": 50, "confirm": true, "estimate_micro_usd": nil}, token: admin, status: 201},

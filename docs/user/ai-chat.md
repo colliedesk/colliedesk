@@ -6,13 +6,15 @@ person**, and a conversation opens in your inbox ([Help chat](help-chat.md)).
 
 ## Turn it on
 
-1. **Settings → AI & agents → Features → AI chat**: pick the provider and model and turn it on. On
-   Colliedesk Cloud the server's provider answers with Claude Haiku 5.5; on your own server, add a
-   provider first. A server with no provider offers no AI chat.
-2. **Settings → Channels → Add channel → Add help chat**: what the chat says first and the questions it
-   offers ([Help chat](help-chat.md)).
+**Settings → Help chat → Customers can chat** turns it on in one step: the help chat, AI chat and, if it
+is off, your help center ([Help chat](help-chat.md#set-it-up)). Test an answer there first: the test chat
+answers before anything is on. On Colliedesk Cloud the server's AI answers with Claude Haiku 5.5; on your
+own server, the server's AI when its operator set one, else a provider you add in **Settings → AI &
+agents**. A server with no AI offers no AI chat (a help chat can still [answer live](help-chat.md#answer-live)).
 
-Both must be on. Off, the chat pages answer `404`, as a help center that is off.
+**Settings → AI & agents → Features → AI chat** is where you pick another provider or model, or turn the
+AI off alone. Off, the chat pages answer `404`, as a help center that is off, unless the help chat
+answers live.
 
 ## What the AI reads and says
 

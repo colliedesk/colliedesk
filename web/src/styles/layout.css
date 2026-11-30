@@ -351,6 +351,21 @@ html[data-sidebar-resizing] iframe { pointer-events: none; }
   .settings-nav ul { display: flex; gap: var(--space-1); margin: 0; }
   .settings-nav a { white-space: nowrap; border: 1px solid var(--line); padding: var(--space-1) var(--space-3); }
 }
+/* A tablet (44.01–64 rem): the rail has no room for the Settings menu's names, so it keeps Back to app as an arrow, as
+   a folded sidebar does, and each settings page shows its menu under its title as the row of links above (#405). The
+   current page is a chip with the orange mark under it. With a mouse the row wraps (a wheel does not scroll sideways);
+   by touch it slides, its edges faded. */
+@media (min-width: 44.01rem) and (max-width: 64rem) {
+  .settings-rail .sidebar-scroll { display: none; }
+  .settings-rail .settings-exit { flex: none; width: 40px; height: 40px; justify-content: center; padding: 0; }
+  .settings-rail .settings-exit :is(span, kbd) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .settings-layout > .settings-nav .settings-nav-tag { margin-left: var(--space-2); }
+  .settings-layout > .settings-nav a[aria-current="page"] { border-color: var(--line-strong); box-shadow: inset 0 -2px var(--accent); }
+}
+@media (min-width: 44.01rem) and (max-width: 64rem) and (pointer: fine) {
+  .settings-layout > .settings-nav { flex-wrap: wrap; overflow: visible; mask-image: none; padding-bottom: 0; }
+  .settings-layout > .settings-nav ul { display: contents; }
+}
 @media (max-width: 44rem) {
   /* The page scrolls; the top bar (its links and buttons are --touch tall) stays, and the identity bar under it.
      The sidebar wrapper dissolves: its rail is the top bar. */

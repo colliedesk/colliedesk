@@ -1,8 +1,8 @@
 import { useId, useState } from 'react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { aiApi } from '../../api/ai';
-import type { AIChatPreview, AIChatSession, AIChatStatus, AIChatSummary, AIChatTurn, AIChatUsage, AISlot } from '../../api/ai';
-import { ConflictError } from '../../api/client';
+import type { AIChatSession, AIChatStatus, AIChatSummary, AIChatTurn, AIChatUsage, AISlot } from '../../api/ai';
+import { MarkdownBody } from '../inbox/markdown-body';
 import { formatDate, formatDay } from '../../lib/format-date';
 import { Dialog } from '../../ui/dialog';
 import { HelpTip } from '../../ui/help-tip';
@@ -104,33 +104,6 @@ function Month({ usage, slot, onSetCap, serverPrices }: { usage: AIChatUsage; sl
   </section>;
 }
 
-// TryIt asks the chat as a customer would, from Settings: the whole answer, nothing stored.
-function TryIt({ on }: { on: boolean }) {
-  const [question, setQuestion] = useState('');
-  const id = useId();
-  const ask = useMutation({ mutationFn: (text: string) => aiApi.chatPreview(text, crypto.randomUUID()) });
-  const answer: AIChatPreview | undefined = ask.data;
-  const off = !on || (ask.error instanceof ConflictError && ask.error.detail?.code === 'ai_feature_off');
-  return <section className="panel aic-try" aria-labelledby={`${id}-heading`}>
-    <div className="aic-chats-head"><div className="heading-with-tip"><h2 id={`${id}-heading`}>{m.try}</h2><HelpTip label={m.try} text={m.tryHelp} /></div>
-      {(answer || ask.isError) && <button type="button" onClick={() => { ask.reset(); setQuestion(''); }}>{m.tryClear}</button>}</div>
-    {off ? <p className="notice notice-plain" role="status"><span>{m.tryOff}</span></p>
-      : <form className="aic-try-form" onSubmit={(event) => { event.preventDefault(); if (!ask.isPending && question.trim()) ask.mutate(question.trim()); }}>
-          <label className="field" htmlFor={id}><span>{m.tryLabel}</span>
-            <textarea id={id} rows={2} maxLength={1000} value={question} onChange={(event) => setQuestion(event.target.value)} /></label>
-          <span className="button-row"><button type="submit" className="primary-action" disabled={ask.isPending || !question.trim()}>{ask.isPending ? m.tryAsking : m.tryAsk}</button></span>
-        </form>}
-    {ask.isError && !off && <p role="alert" className="error-copy">{m.tryFailed}</p>}
-    {answer && <div className="aic-turn" aria-live="polite">
-      {answer.answer && <div className="aic-said"><b>{m.ai}</b><p>{cited(answer.answer, answer.sources)}</p></div>}
-      {answer.sources.length > 0 && <ul className="aic-sources" aria-label={m.sources}>{answer.sources.map((source, at) =>
-        <li key={source.number}>{source.folder && <small>{source.folder}</small>}{`${at + 1}. ${source.title}`}</li>)}</ul>}
-      <p className="aic-turn-foot">{answer.status === 'no_source' ? m.tryNoSource : answer.status === 'over_limit' ? m.tryOver
-        : m.tryMeta((answer.took_ms / 1000).toFixed(1), answer.whole, answer.articles)}</p>
-    </div>}
-  </section>;
-}
-
 type ChatTab = 'all' | AIChatStatus;
 
 // ChatList is the chats, newest activity first, as a table on a wide panel and cards on a narrow one.
@@ -181,14 +154,14 @@ function ChatRow({ chat, timezone, onOpen }: { chat: AIChatSummary; timezone: st
   </tr>;
 }
 
-// AIChatPanel is the AI chat tab of Settings → Built-in AI. slot is the AI chat feature, whose own monthly
+// AIChatPanel is the AI chat tab of Settings → AI & agents. slot is the AI chat feature, whose own monthly
 // limit onSetCap changes where the plan sets none.
 // serverPrices: the server has an AI provider of its own, whose ai.server.prices setting can price the chat's model.
 export function AIChatPanel({ timezone, onOpen, slot, onSetCap, isAdmin = true, serverPrices = true }: {
   timezone: string; onOpen: (id: string) => void; slot?: AISlot; onSetCap?: (cap: number | null) => Promise<unknown>; isAdmin?: boolean; serverPrices?: boolean;
 }) {
   const client = useQueryClient();
-  // The month's use and Try it are an admin's (spend); every member reads the chats.
+  // The month's use is an admin's (spend); every member reads the chats.
   const usage = useQuery({ queryKey: ['ai-chat-usage'], queryFn: aiApi.chatUsage, enabled: isAdmin });
   if (!isAdmin) return <ChatList timezone={timezone} onOpen={onOpen} />;
   const setCap = onSetCap && ((cap: number | null) => onSetCap(cap).then(() => client.invalidateQueries({ queryKey: ['ai-chat-usage'] })));
@@ -196,7 +169,8 @@ export function AIChatPanel({ timezone, onOpen, slot, onSetCap, isAdmin = true, 
     {usage.data && <Notices usage={usage.data} />}
     {usage.isError && <p role="alert" className="error-copy">{m.usageFailed}</p>}
     {usage.data ? <Month usage={usage.data} slot={slot} onSetCap={setCap} serverPrices={serverPrices} /> : !usage.isError && <section className="panel aic-month" aria-busy="true" aria-label={m.month} />}
-    <TryIt on={slot?.active ?? false} />
+    <p className="notice notice-plain aic-test-link" role="status"><span>{m.testElsewhere}</span>
+      <span className="notice-actions"><a href="/settings/help-chat">{m.openHelpChat}</a></span></p>
     <ChatList timezone={timezone} onOpen={onOpen} />
   </>;
 }
@@ -204,7 +178,8 @@ export function AIChatPanel({ timezone, onOpen, slot, onSetCap, isAdmin = true, 
 function Turn({ turn, timezone }: { turn: AIChatTurn; timezone: string }) {
   return <li className="aic-turn">
     <div className="aic-said"><b>{m.customer}</b><p>{turn.question ?? m.textGone}</p></div>
-    {turn.answer !== null && <div className="aic-said"><b>{m.ai}</b><p>{cited(turn.answer, [...turn.sources].sort((a, b) => a.ordinal - b.ordinal))}</p></div>}
+    {/* The AI writes Markdown (bold, lists): it reads as the customer saw it, never with its asterisks. */}
+    {turn.answer !== null && <div className="aic-said"><b>{m.ai}</b><div className="aic-answer"><MarkdownBody text={cited(turn.answer, [...turn.sources].sort((a, b) => a.ordinal - b.ordinal))} /></div></div>}
     {turn.sources.length > 0 && <ul className="aic-sources" aria-label={m.sources}>{turn.sources.map((source) =>
       <li key={source.ordinal}>{source.folder && <small>{source.folder}</small>}{source.title ?? `#${source.number}`}</li>)}</ul>}
     <div className="aic-turn-foot"><span className={`status ${turnClass(turn.status)}`}>{m.turnStatus[turn.status]}</span>

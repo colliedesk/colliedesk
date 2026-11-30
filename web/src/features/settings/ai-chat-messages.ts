@@ -47,19 +47,9 @@ export const aiChatMessages = {
   noMatch: 'No chats match.',
   older: 'Show older chats',
   listFailed: 'The chats could not be loaded. Try again in a moment.',
-  try: 'Try it',
-  // The tip of the Try it heading.
-  tryHelp: 'Not shown to customers and not one of the month’s answers; what it costs counts toward the AI chat limit.',
-  tryLabel: 'Ask as a customer would',
-  tryAsk: 'Ask',
-  tryAsking: 'Asking…',
-  tryClear: 'Clear',
-  tryMeta: (seconds: string, whole: boolean, articles: number) =>
-    `${seconds} s · ${whole ? `whole help center (${articles} ${articles === 1 ? 'article' : 'articles'})` : `best ${articles} matching articles`} · its cost counts toward the limit`,
-  tryNoSource: 'Not in the articles · customers see Talk to a person here',
-  tryOver: 'Paused by the limit · customers see these articles and Talk to a person',
-  tryFailed: 'The AI did not answer. Try again.',
-  tryOff: 'Turn AI chat on in Features first.',
+  // The test chat is on Settings → Help chat (#405), beside the switch that turns the chat on.
+  testElsewhere: 'Test the AI chat in Settings → Help chat.',
+  openHelpChat: 'Open Help chat',
   // The transcript page.
   back: 'AI chat',
   title: (when: string) => `Chat from ${when}`,

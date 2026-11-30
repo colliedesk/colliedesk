@@ -1584,6 +1584,7 @@
  "TestHelpChatReadsOnlyItsHelpCenterAndKeepsChatArticlesOffPublicPages": 9.83,
  "TestHelpChatReadsTheKnowledgeBaseAsTheHelpCenterReader": 0.01,
  "TestHelpChatRefusesAChannelOfAnotherHelpCenter": 0.64,
+ "TestHelpChatSetupReadLatencyBudget": 9.64,
  "TestHighlightedHTMLCodeIsShownNotRun": 0.01,
  "TestHistoryAndTrashComeInPages": 0.21,
  "TestHistoryListsRemovedSettings": 0.45,

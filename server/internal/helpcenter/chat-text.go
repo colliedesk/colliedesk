@@ -16,30 +16,33 @@ import (
 // (TestTheChatHasEveryWordInEveryLanguageTheHelpCenterHas). A plural is written the way the language's
 // set writes it ("Вопросов: {n}"), with a separate word for one where English has one.
 type ChatText struct {
-	AITag                  string `json:"aiTag"`
-	AITagTitle             string `json:"aiTagTitle"`
-	BackToHelpCenter       string `json:"backToHelpCenter"`
-	AskName                string `json:"askName"`
-	TalkToPerson           string `json:"talkToPerson"`
-	MessageAgain           string `json:"messageAgain"`
-	NewChat                string `json:"newChat"`
-	AskAboutArticle        string `json:"askAboutArticle"`
-	ThisArticle            string `json:"thisArticle"`
-	OpenFullChat           string `json:"openFullChat"`
-	OpenFullChatTab        string `json:"openFullChatTab"`
-	CloseChat              string `json:"closeChat"`
-	AskingAbout            string `json:"askingAbout"`
-	StopAskingAbout        string `json:"stopAskingAbout"`
-	NoLongerAbout          string `json:"noLongerAbout"`
-	AskQuestion            string `json:"askQuestion"`
-	AskQuestionAbout       string `json:"askQuestionAbout"`
-	SendQuestion           string `json:"sendQuestion"`
-	YourQuestion           string `json:"yourQuestion"`
-	NoteShort              string `json:"noteShort"`
-	NoteLong               string `json:"noteLong"`
-	Shorten                string `json:"shorten"`
-	Suggested              string `json:"suggested"`
-	HowCanWeHelp           string `json:"howCanWeHelp"`
+	AITag            string `json:"aiTag"`
+	AITagTitle       string `json:"aiTagTitle"`
+	BackToHelpCenter string `json:"backToHelpCenter"`
+	AskName          string `json:"askName"`
+	TalkToPerson     string `json:"talkToPerson"`
+	MessageAgain     string `json:"messageAgain"`
+	NewChat          string `json:"newChat"`
+	AskAboutArticle  string `json:"askAboutArticle"`
+	ThisArticle      string `json:"thisArticle"`
+	OpenFullChat     string `json:"openFullChat"`
+	OpenFullChatTab  string `json:"openFullChatTab"`
+	CloseChat        string `json:"closeChat"`
+	AskingAbout      string `json:"askingAbout"`
+	StopAskingAbout  string `json:"stopAskingAbout"`
+	NoLongerAbout    string `json:"noLongerAbout"`
+	AskQuestion      string `json:"askQuestion"`
+	AskQuestionAbout string `json:"askQuestionAbout"`
+	SendQuestion     string `json:"sendQuestion"`
+	YourQuestion     string `json:"yourQuestion"`
+	NoteShort        string `json:"noteShort"`
+	NoteLong         string `json:"noteLong"`
+	Shorten          string `json:"shorten"`
+	Suggested        string `json:"suggested"`
+	HowCanWeHelp     string `json:"howCanWeHelp"`
+	// DefaultGreeting is the greeting a help chat added by turning the chat on starts with (Settings →
+	// Help chat); {name} is the help center's.
+	DefaultGreeting        string `json:"defaultGreeting"`
 	Assistant              string `json:"assistant"`
 	QuestionAndAnswer      string `json:"questionAndAnswer"`
 	YouAsked               string `json:"youAsked"`
@@ -154,7 +157,7 @@ var chatTexts = map[string]ChatText{
 		AskQuestionAbout: "Ask a question about {name}", SendQuestion: "Send question", YourQuestion: "Your question",
 		NoteShort: "AI answers can be wrong. Kept on this browser for 30 days.",
 		NoteLong:  "AI answers from {name}’s help articles and can be wrong. This chat is kept on this browser for 30 days.",
-		Shorten:   "Shorten your question to {limit} characters.", Suggested: "Suggested questions", HowCanWeHelp: "How can we help?",
+		Shorten:   "Shorten your question to {limit} characters.", Suggested: "Suggested questions", HowCanWeHelp: "How can we help?", DefaultGreeting: "Hi! Ask a question about {name}: I answer from our help articles.",
 		Assistant: "AI assistant · answers from {name}’s help articles", QuestionAndAnswer: "Question and answer", YouAsked: "You asked:",
 		SourceOf: "Source {n}: {title}", HelpNotes: "Our help notes", Thanks: "Thanks for the feedback",
 		CopyAnswer: "Copy answer", Copied: "Copied", Paused: "AI answers are paused for now.", PausedMatches: "These articles match your question:",
@@ -187,7 +190,7 @@ var chatTexts = map[string]ChatText{
 		AskQuestion: "Posez une question", AskQuestionAbout: "Posez une question sur {name}", SendQuestion: "Envoyer la question",
 		YourQuestion: "Votre question", NoteShort: "Les réponses de l’IA peuvent être fausses. Conservé dans ce navigateur pendant 30 jours.",
 		NoteLong: "L’IA répond à partir des articles d’aide de {name} et peut se tromper. Cette conversation est conservée dans ce navigateur pendant 30 jours.",
-		Shorten:  "Raccourcissez votre question à {limit} caractères.", Suggested: "Questions suggérées", HowCanWeHelp: "Comment pouvons-nous vous aider ?",
+		Shorten:  "Raccourcissez votre question à {limit} caractères.", Suggested: "Questions suggérées", HowCanWeHelp: "Comment pouvons-nous vous aider ?", DefaultGreeting: "Bonjour ! Posez une question sur {name} : je réponds à partir de nos articles d’aide.",
 		Assistant: "Assistant IA · répond à partir des articles d’aide de {name}", QuestionAndAnswer: "Question et réponse", YouAsked: "Vous avez demandé :",
 		SourceOf: "Source {n} : {title}", HelpNotes: "Nos notes d’aide", Thanks: "Merci pour votre retour",
 		CopyAnswer: "Copier la réponse", Copied: "Copié", Paused: "Les réponses de l’IA sont suspendues pour le moment.",
@@ -223,7 +226,7 @@ var chatTexts = map[string]ChatText{
 		AskQuestion: "Stellen Sie eine Frage", AskQuestionAbout: "Stellen Sie eine Frage zu {name}", SendQuestion: "Frage senden", YourQuestion: "Ihre Frage",
 		NoteShort: "KI-Antworten können falsch sein. 30 Tage in diesem Browser gespeichert.",
 		NoteLong:  "Die KI antwortet aus den Hilfeartikeln von {name} und kann sich irren. Dieser Chat wird 30 Tage in diesem Browser gespeichert.",
-		Shorten:   "Kürzen Sie Ihre Frage auf {limit} Zeichen.", Suggested: "Vorgeschlagene Fragen", HowCanWeHelp: "Wie können wir helfen?",
+		Shorten:   "Kürzen Sie Ihre Frage auf {limit} Zeichen.", Suggested: "Vorgeschlagene Fragen", HowCanWeHelp: "Wie können wir helfen?", DefaultGreeting: "Hallo! Stellen Sie eine Frage zu {name}: Ich antworte anhand unserer Hilfeartikel.",
 		Assistant: "KI-Assistent · antwortet aus den Hilfeartikeln von {name}", QuestionAndAnswer: "Frage und Antwort", YouAsked: "Ihre Frage:",
 		SourceOf: "Quelle {n}: {title}", HelpNotes: "Unsere Hilfenotizen", Thanks: "Danke für Ihr Feedback", CopyAnswer: "Antwort kopieren", Copied: "Kopiert", Paused: "KI-Antworten sind vorübergehend pausiert.",
 		PausedMatches: "Diese Artikel passen zu Ihrer Frage:", StillRead: "Sie können weiterhin die Hilfeartikel lesen.",
@@ -258,7 +261,7 @@ var chatTexts = map[string]ChatText{
 		AskQuestionAbout: "Haz una pregunta sobre {name}", SendQuestion: "Enviar pregunta", YourQuestion: "Tu pregunta",
 		NoteShort: "Las respuestas de la IA pueden ser incorrectas. Se guarda en este navegador 30 días.",
 		NoteLong:  "La IA responde con los artículos de ayuda de {name} y puede equivocarse. Esta conversación se guarda en este navegador 30 días.",
-		Shorten:   "Acorta tu pregunta a {limit} caracteres.", Suggested: "Preguntas sugeridas", HowCanWeHelp: "¿Cómo podemos ayudarte?",
+		Shorten:   "Acorta tu pregunta a {limit} caracteres.", Suggested: "Preguntas sugeridas", HowCanWeHelp: "¿Cómo podemos ayudarte?", DefaultGreeting: "¡Hola! Haz una pregunta sobre {name}: respondo a partir de nuestros artículos de ayuda.",
 		Assistant: "Asistente de IA · responde con los artículos de ayuda de {name}", QuestionAndAnswer: "Pregunta y respuesta", YouAsked: "Preguntaste:",
 		SourceOf: "Fuente {n}: {title}", HelpNotes: "Nuestras notas de ayuda", Thanks: "Gracias por tu opinión",
 		CopyAnswer: "Copiar respuesta", Copied: "Copiado", Paused: "Las respuestas de la IA están en pausa por ahora.",
@@ -294,7 +297,7 @@ var chatTexts = map[string]ChatText{
 		SendQuestion: "Invia la domanda", YourQuestion: "La tua domanda",
 		NoteShort: "Le risposte dell'IA possono essere sbagliate. Conservata in questo browser per 30 giorni.",
 		NoteLong:  "L'IA risponde dagli articoli di assistenza di {name} e può sbagliare. Questa chat è conservata in questo browser per 30 giorni.",
-		Shorten:   "Accorcia la domanda a {limit} caratteri.", Suggested: "Domande suggerite", HowCanWeHelp: "Come possiamo aiutarti?",
+		Shorten:   "Accorcia la domanda a {limit} caratteri.", Suggested: "Domande suggerite", HowCanWeHelp: "Come possiamo aiutarti?", DefaultGreeting: "Ciao! Fai una domanda su {name}: rispondo in base ai nostri articoli di assistenza.",
 		Assistant: "Assistente IA · risponde dagli articoli di assistenza di {name}", QuestionAndAnswer: "Domanda e risposta", YouAsked: "Hai chiesto:",
 		SourceOf: "Fonte {n}: {title}", HelpNotes: "Le nostre note di aiuto", Thanks: "Grazie per il feedback",
 		CopyAnswer: "Copia la risposta", Copied: "Copiato", Paused: "Le risposte dell'IA sono sospese per ora.",
@@ -329,7 +332,7 @@ var chatTexts = map[string]ChatText{
 		AskQuestionAbout: "Faça uma pergunta sobre {name}", SendQuestion: "Enviar pergunta", YourQuestion: "A sua pergunta",
 		NoteShort: "As respostas da IA podem estar erradas. Guardada neste navegador durante 30 dias.",
 		NoteLong:  "A IA responde com os artigos de ajuda de {name} e pode errar. Esta conversa fica guardada neste navegador durante 30 dias.",
-		Shorten:   "Encurte a pergunta para {limit} caracteres.", Suggested: "Perguntas sugeridas", HowCanWeHelp: "Como podemos ajudar?",
+		Shorten:   "Encurte a pergunta para {limit} caracteres.", Suggested: "Perguntas sugeridas", HowCanWeHelp: "Como podemos ajudar?", DefaultGreeting: "Olá! Faça uma pergunta sobre {name}: respondo com base nos nossos artigos de ajuda.",
 		Assistant: "Assistente de IA · responde com os artigos de ajuda de {name}", QuestionAndAnswer: "Pergunta e resposta", YouAsked: "Perguntou:",
 		SourceOf: "Fonte {n}: {title}", HelpNotes: "As nossas notas de ajuda", Thanks: "Obrigado pela sua opinião",
 		CopyAnswer: "Copiar resposta", Copied: "Copiado", Paused: "As respostas da IA estão em pausa de momento.",
@@ -366,7 +369,7 @@ var chatTexts = map[string]ChatText{
 		AskQuestionAbout: "Faça uma pergunta sobre {name}", SendQuestion: "Enviar pergunta", YourQuestion: "Sua pergunta",
 		NoteShort: "As respostas da IA podem estar erradas. Salva neste navegador por 30 dias.",
 		NoteLong:  "A IA responde com os artigos de ajuda de {name} e pode errar. Esta conversa fica salva neste navegador por 30 dias.",
-		Shorten:   "Encurte sua pergunta para {limit} caracteres.", Suggested: "Perguntas sugeridas", HowCanWeHelp: "Como podemos ajudar?",
+		Shorten:   "Encurte sua pergunta para {limit} caracteres.", Suggested: "Perguntas sugeridas", HowCanWeHelp: "Como podemos ajudar?", DefaultGreeting: "Olá! Faça uma pergunta sobre {name}: eu respondo com base nos nossos artigos de ajuda.",
 		Assistant: "Assistente de IA · responde com os artigos de ajuda de {name}", QuestionAndAnswer: "Pergunta e resposta", YouAsked: "Você perguntou:",
 		SourceOf: "Fonte {n}: {title}", HelpNotes: "Nossas notas de ajuda", Thanks: "Obrigado pelo feedback",
 		CopyAnswer: "Copiar resposta", Copied: "Copiado", Paused: "As respostas da IA estão pausadas no momento.",
@@ -402,7 +405,7 @@ var chatTexts = map[string]ChatText{
 		NoLongerAbout: "Vragen gaan niet meer over dit artikel.", AskQuestion: "Stel een vraag", AskQuestionAbout: "Stel een vraag over {name}",
 		SendQuestion: "Vraag versturen", YourQuestion: "Je vraag", NoteShort: "AI-antwoorden kunnen fout zijn. 30 dagen bewaard in deze browser.",
 		NoteLong: "AI antwoordt vanuit de helpartikelen van {name} en kan zich vergissen. Deze chat wordt 30 dagen in deze browser bewaard.",
-		Shorten:  "Maak je vraag korter dan {limit} tekens.", Suggested: "Voorgestelde vragen", HowCanWeHelp: "Hoe kunnen we helpen?",
+		Shorten:  "Maak je vraag korter dan {limit} tekens.", Suggested: "Voorgestelde vragen", HowCanWeHelp: "Hoe kunnen we helpen?", DefaultGreeting: "Hallo! Stel een vraag over {name}: ik antwoord op basis van onze helpartikelen.",
 		Assistant: "AI-assistent · antwoordt vanuit de helpartikelen van {name}", QuestionAndAnswer: "Vraag en antwoord", YouAsked: "Je vroeg:",
 		SourceOf: "Bron {n}: {title}", HelpNotes: "Onze hulpnotities", Thanks: "Bedankt voor je feedback",
 		CopyAnswer: "Antwoord kopiëren", Copied: "Gekopieerd", Paused: "AI-antwoorden zijn voorlopig gepauzeerd.",
@@ -435,7 +438,7 @@ var chatTexts = map[string]ChatText{
 		CloseChat: "チャットを閉じる", AskingAbout: "質問対象:", StopAskingAbout: "「{title}」についての質問をやめる", NoLongerAbout: "質問はこの記事についてではなくなりました。", AskQuestion: "質問を入力",
 		AskQuestionAbout: "{name} について質問を入力", SendQuestion: "質問を送信", YourQuestion: "質問", NoteShort: "AI の回答は誤っている場合があります。このブラウザに 30 日間保存されます。",
 		NoteLong: "AI は {name} のヘルプ記事をもとに回答しますが、誤っている場合があります。このチャットはこのブラウザに 30 日間保存されます。", Shorten: "質問を {limit} 文字以内にしてください。", Suggested: "質問の例",
-		HowCanWeHelp: "どのようなご用件ですか？", Assistant: "AI アシスタント · {name} のヘルプ記事をもとに回答", QuestionAndAnswer: "質問と回答", YouAsked: "あなたの質問:", SourceOf: "出典 {n}: {title}",
+		HowCanWeHelp: "どのようなご用件ですか？", DefaultGreeting: "こんにちは。{name} について質問してください。ヘルプ記事をもとにお答えします。", Assistant: "AI アシスタント · {name} のヘルプ記事をもとに回答", QuestionAndAnswer: "質問と回答", YouAsked: "あなたの質問:", SourceOf: "出典 {n}: {title}",
 		HelpNotes: "ヘルプメモ", Thanks: "フィードバックありがとうございます", CopyAnswer: "回答をコピー", Copied: "コピーしました",
 		Paused: "AI の回答は現在停止しています。", PausedMatches: "質問に一致する記事:", StillRead: "ヘルプ記事は引き続きお読みいただけます。", NotInArticles: "ヘルプ記事に見つかりませんでした。",
 		ContactsMissing: "一部の連絡先は記事に載っていませんでした。", TeamContacts: "連絡先はチームからお伝えできます。", WentWrong: "問題が発生しました。", DidNotFinish: "回答が完了しませんでした。", TryAgain: "再試行",
@@ -457,7 +460,7 @@ var chatTexts = map[string]ChatText{
 		AskAboutArticle: "就本文提问", ThisArticle: "本文", OpenFullChat: "在完整对话中打开", OpenFullChatTab: "在新标签页中打开完整对话", CloseChat: "关闭对话", AskingAbout: "正在询问：",
 		StopAskingAbout: "不再询问“{title}”", NoLongerAbout: "问题不再针对本文。", AskQuestion: "输入问题", AskQuestionAbout: "输入关于 {name} 的问题", SendQuestion: "发送问题",
 		YourQuestion: "你的问题", NoteShort: "AI 回答可能有误。在此浏览器中保存 30 天。", NoteLong: "AI 根据 {name} 的帮助文章回答，可能有误。此对话在此浏览器中保存 30 天。", Shorten: "请将问题缩短到 {limit} 个字符以内。",
-		Suggested: "推荐问题", HowCanWeHelp: "有什么可以帮你？", Assistant: "AI 助手 · 根据 {name} 的帮助文章回答", QuestionAndAnswer: "问题与回答", YouAsked: "你的问题：",
+		Suggested: "推荐问题", HowCanWeHelp: "有什么可以帮你？", DefaultGreeting: "你好！请就 {name} 提问，我会根据我们的帮助文章回答。", Assistant: "AI 助手 · 根据 {name} 的帮助文章回答", QuestionAndAnswer: "问题与回答", YouAsked: "你的问题：",
 		SourceOf: "来源 {n}：{title}", HelpNotes: "我们的帮助说明", Thanks: "感谢你的反馈", CopyAnswer: "复制回答", Copied: "已复制",
 		Paused: "AI 回答暂时停止。", PausedMatches: "以下文章与你的问题相关：", StillRead: "你仍然可以阅读帮助文章。", NotInArticles: "帮助文章中没有找到相关内容。", ContactsMissing: "部分联系方式不在文章中。",
 		TeamContacts: "团队可以告诉你他们的联系方式。", WentWrong: "出了点问题。", DidNotFinish: "回答未完成。", TryAgain: "重试", OnItsWay: "正在生成回答", TooMany: "提问太频繁，请等待一分钟。",
@@ -478,7 +481,7 @@ var chatTexts = map[string]ChatText{
 		NoLongerAbout: "이제 질문이 이 문서에 관한 것이 아닙니다.", AskQuestion: "질문을 입력하세요", AskQuestionAbout: "{name}에 대해 질문을 입력하세요", SendQuestion: "질문 보내기",
 		YourQuestion: "질문", NoteShort: "AI 답변은 틀릴 수 있습니다. 이 브라우저에 30일 동안 보관됩니다.",
 		NoteLong: "AI는 {name}의 도움말 문서를 바탕으로 답변하며 틀릴 수 있습니다. 이 채팅은 이 브라우저에 30일 동안 보관됩니다.", Shorten: "질문을 {limit}자 이내로 줄여 주세요.", Suggested: "추천 질문",
-		HowCanWeHelp: "무엇을 도와드릴까요?", Assistant: "AI 어시스턴트 · {name}의 도움말 문서를 바탕으로 답변", QuestionAndAnswer: "질문과 답변", YouAsked: "내 질문:",
+		HowCanWeHelp: "무엇을 도와드릴까요?", DefaultGreeting: "안녕하세요! {name}에 대해 질문해 주세요. 도움말 문서를 바탕으로 답변해 드립니다.", Assistant: "AI 어시스턴트 · {name}의 도움말 문서를 바탕으로 답변", QuestionAndAnswer: "질문과 답변", YouAsked: "내 질문:",
 		SourceOf: "출처 {n}: {title}", HelpNotes: "도움말 메모", Thanks: "의견을 주셔서 감사합니다", CopyAnswer: "답변 복사",
 		Copied: "복사됨", Paused: "AI 답변이 일시 중지되었습니다.", PausedMatches: "질문과 관련된 문서:", StillRead: "도움말 문서는 계속 읽을 수 있습니다.", NotInArticles: "도움말 문서에서 찾지 못했습니다.",
 		ContactsMissing: "일부 연락처 정보는 문서에 없었습니다.", TeamContacts: "연락처는 팀에서 알려 드릴 수 있습니다.", WentWrong: "문제가 발생했습니다.", DidNotFinish: "답변이 완료되지 않았습니다.",
@@ -502,7 +505,7 @@ var chatTexts = map[string]ChatText{
 		NoLongerAbout: "Câu hỏi không còn gắn với bài viết này.", AskQuestion: "Đặt câu hỏi", AskQuestionAbout: "Đặt câu hỏi về {name}",
 		SendQuestion: "Gửi câu hỏi", YourQuestion: "Câu hỏi của bạn", NoteShort: "Câu trả lời của AI có thể sai. Lưu trên trình duyệt này trong 30 ngày.",
 		NoteLong: "AI trả lời dựa trên bài viết trợ giúp của {name} và có thể sai. Cuộc trò chuyện này được lưu trên trình duyệt này trong 30 ngày.",
-		Shorten:  "Rút gọn câu hỏi còn {limit} ký tự.", Suggested: "Câu hỏi gợi ý", HowCanWeHelp: "Chúng tôi có thể giúp gì?",
+		Shorten:  "Rút gọn câu hỏi còn {limit} ký tự.", Suggested: "Câu hỏi gợi ý", HowCanWeHelp: "Chúng tôi có thể giúp gì?", DefaultGreeting: "Xin chào! Hãy đặt câu hỏi về {name}: tôi trả lời dựa trên các bài trợ giúp của chúng tôi.",
 		Assistant: "Trợ lý AI · trả lời dựa trên bài viết trợ giúp của {name}", QuestionAndAnswer: "Câu hỏi và câu trả lời", YouAsked: "Bạn đã hỏi:",
 		SourceOf: "Nguồn {n}: {title}", HelpNotes: "Ghi chú hỗ trợ của chúng tôi", Thanks: "Cảm ơn bạn đã góp ý",
 		CopyAnswer: "Sao chép câu trả lời", Copied: "Đã sao chép", Paused: "Câu trả lời AI đang tạm dừng.",
@@ -536,7 +539,7 @@ var chatTexts = map[string]ChatText{
 		AskQuestion: "Zadaj pytanie", AskQuestionAbout: "Zadaj pytanie o {name}", SendQuestion: "Wyślij pytanie", YourQuestion: "Twoje pytanie",
 		NoteShort: "Odpowiedzi AI mogą być błędne. Przechowywany w tej przeglądarce przez 30 dni.",
 		NoteLong:  "AI odpowiada na podstawie artykułów pomocy {name} i może się mylić. Ten czat jest przechowywany w tej przeglądarce przez 30 dni.",
-		Shorten:   "Skróć pytanie do {limit} znaków.", Suggested: "Proponowane pytania", HowCanWeHelp: "Jak możemy pomóc?",
+		Shorten:   "Skróć pytanie do {limit} znaków.", Suggested: "Proponowane pytania", HowCanWeHelp: "Jak możemy pomóc?", DefaultGreeting: "Cześć! Zadaj pytanie o {name}: odpowiadam na podstawie naszych artykułów pomocy.",
 		Assistant: "Asystent AI · odpowiada na podstawie artykułów pomocy {name}", QuestionAndAnswer: "Pytanie i odpowiedź", YouAsked: "Twoje pytanie:",
 		SourceOf: "Źródło {n}: {title}", HelpNotes: "Nasze notatki pomocy", Thanks: "Dziękujemy za opinię",
 		CopyAnswer: "Kopiuj odpowiedź", Copied: "Skopiowano", Paused: "Odpowiedzi AI są na razie wstrzymane.",
@@ -571,7 +574,7 @@ var chatTexts = map[string]ChatText{
 		AskQuestion: "Ställ en fråga", AskQuestionAbout: "Ställ en fråga om {name}", SendQuestion: "Skicka frågan", YourQuestion: "Din fråga",
 		NoteShort: "AI-svar kan vara fel. Sparas i den här webbläsaren i 30 dagar.",
 		NoteLong:  "AI svarar utifrån hjälpartiklarna från {name} och kan ha fel. Chatten sparas i den här webbläsaren i 30 dagar.",
-		Shorten:   "Korta frågan till {limit} tecken.", Suggested: "Föreslagna frågor", HowCanWeHelp: "Hur kan vi hjälpa till?",
+		Shorten:   "Korta frågan till {limit} tecken.", Suggested: "Föreslagna frågor", HowCanWeHelp: "Hur kan vi hjälpa till?", DefaultGreeting: "Hej! Ställ en fråga om {name}: jag svarar utifrån våra hjälpartiklar.",
 		Assistant: "AI-assistent · svarar utifrån hjälpartiklarna från {name}", QuestionAndAnswer: "Fråga och svar", YouAsked: "Du frågade:",
 		SourceOf: "Källa {n}: {title}", HelpNotes: "Våra hjälpanteckningar", Thanks: "Tack för din återkoppling", CopyAnswer: "Kopiera svaret", Copied: "Kopierat", Paused: "AI-svar är pausade just nu.",
 		PausedMatches: "De här artiklarna matchar din fråga:", StillRead: "Du kan fortfarande läsa hjälpartiklarna.",
@@ -603,7 +606,7 @@ var chatTexts = map[string]ChatText{
 		AskQuestion: "Задайте вопрос", AskQuestionAbout: "Задайте вопрос о {name}", SendQuestion: "Отправить вопрос", YourQuestion: "Ваш вопрос",
 		NoteShort: "Ответы ИИ могут быть неверными. Хранится в этом браузере 30 дней.",
 		NoteLong:  "ИИ отвечает по справочным статьям {name} и может ошибаться. Этот чат хранится в этом браузере 30 дней.",
-		Shorten:   "Сократите вопрос до {limit} символов.", Suggested: "Предлагаемые вопросы", HowCanWeHelp: "Чем мы можем помочь?",
+		Shorten:   "Сократите вопрос до {limit} символов.", Suggested: "Предлагаемые вопросы", HowCanWeHelp: "Чем мы можем помочь?", DefaultGreeting: "Здравствуйте! Задайте вопрос о {name}: я отвечаю по нашим справочным статьям.",
 		Assistant: "ИИ-ассистент · отвечает по справочным статьям {name}", QuestionAndAnswer: "Вопрос и ответ", YouAsked: "Ваш вопрос:",
 		SourceOf: "Источник {n}: {title}", HelpNotes: "Наши справочные заметки", Thanks: "Спасибо за отзыв",
 		CopyAnswer: "Скопировать ответ", Copied: "Скопировано", Paused: "Ответы ИИ пока приостановлены.", PausedMatches: "Эти статьи подходят к вашему вопросу:",

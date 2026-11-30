@@ -9,7 +9,8 @@ page per type under it:
   your addresses with how each receives, how its replies leave and its state. See
   [Email in Settings](email-channel.md#email-in-settings).
 - **Web form** (`/settings/channels/type/web_form`): your web form, or the form to add one.
-- **Help chat** (`/settings/channels/type/help_chat`): your [help chat](help-chat.md), or the form to add one.
+- **Help chat** (`/settings/channels/type/help_chat`): opens **Settings → Help chat** (`/settings/help-chat`), the
+  page of your [help chat](help-chat.md), where one switch turns it on.
 - **Zalo OA** (`/settings/channels/type/zalo`): your [Zalo OAs](zalo.md), or the form to connect one.
 - **Channels** itself (`/settings/channels`) lists every channel with what each is doing, and lets an
   admin add one, turn it off and on, or remove it, and its **History** tab lists what changed.
@@ -36,8 +37,8 @@ and its state:
   connection broke, the support address domain is not verified yet, or (on your own server) no
   inbound secret is set, so customer email forwarded from your mailbox cannot arrive yet. A test
   message works without it. Web form: it is on but lists no website origin, so no
-  page can post to it. Help chat: the AI chat feature is off in **Settings → AI & agents**, so the
-  help center shows no chat. Zalo OA: a secret or the tokens are not set, or an event's signature did
+  page can post to it. Help chat: the AI chat feature is off, so customers see no chat; **Turn on in
+  Help chat** opens **Settings → Help chat**, where **Customers can chat** turns it on. Zalo OA: a secret or the tokens are not set, or an event's signature did
   not match the OA secret key; the Connection tab says which ([Zalo OA](zalo.md)).
 - **Processing paused**: a Zalo OA whose processing an admin paused; it keeps what arrives and shows how
   many messages wait. See [Pause processing](#pause-processing).
@@ -45,8 +46,9 @@ and its state:
 ## Add a channel
 
 Select **Add channel** and pick a type (with no channel yet, the page lists the types at once:
-**Connect your support email**, **Add a web form**, **Add help chat** (which can also answer visitors live,
-[Answer live](help-chat.md#answer-live)), **Connect Zalo OA**). The channel exists once you save its first settings: for email, a name and
+**Connect your support email**, **Add a web form**, **Add help chat** (which opens **Settings → Help
+chat**: the switch there adds it, and it can also answer visitors live, [Answer live](help-chat.md#answer-live)),
+**Connect Zalo OA**). The channel exists once you save its first settings: for email, a name and
 the support address (step 1 of the [email setup](email-channel.md#connect-your-support-email), which then
 goes on with forwarding); for the web form, its allowed origins; for a Zalo OA, its OA and app ids
 ([Connect an OA](zalo.md#connect-an-oa)).
@@ -68,8 +70,9 @@ on your shop and one on your careers page. Pick the type again to add another.
   a Gmail account sends for one email channel only. Two web forms may list the same website.
 
 Each channel has its own page with its type's tabs (email: **Connection**, how mail arrives, and
-**Replies**, how replies leave; web form: **Embed**; help chat: **Setup** and **Your site**; Zalo OA:
-**Connection**, **Groups**, **Staff** and **Messages**), **AI** and **History**; on **Settings → Channels → Email** it is
+**Replies**, how replies leave; web form: **Embed**; Zalo OA: **Connection**, **Groups**, **Staff** and
+**Messages**), **AI** and **History**; a help chat opens **Settings → Help chat** instead, with the same
+settings ([Help chat](help-chat.md#set-it-up)); on **Settings → Channels → Email** it is
 **Manage**. An email address still waiting for its first email also has its setup,
 `/settings/channels/<id>/setup` (**Continue setup**). Old links to the email and web form sections of
 Settings open the type's page; a bookmark to `/settings/channels/<id>` opens the same channel.
@@ -124,8 +127,8 @@ says so ("Billing was removed; replies send from Support").
 ## Help center of a channel
 
 With [several help centers](knowledge-base.md#several-help-centers), a help chat or a web form has a
-**Help center** field in its settings: the help center it serves, the primary to begin with. An admin
-changes it there.
+**Help center** field in its settings (for a help chat, under **Where** in **Settings → Help chat**): the
+help center it serves, the primary to begin with. An admin changes it there.
 
 - A help chat answers on that help center's pages and only from its articles.
 - Every conversation the channel opens is marked with it ("via Hardware" above the thread). A conversation

@@ -372,23 +372,31 @@ test('a web form that lists no website says so in plain words', async () => {
   expect(await screen.findByText('No website can send messages through this form yet. Add your website address below.')).toBeInTheDocument();
 });
 
-test('a help chat whose AI chat cannot answer says why the help center shows no chat', async () => {
-  channelsApi.get.mockResolvedValue({ ...channel('web_form', { type: 'help_chat', name: 'Help chat', status: { state: 'needs_attention', reason_code: 'ai_chat_off', message: null } }),
-    config: { channel_id: FORM, enabled: true, greeting: 'Hi!', suggestions: [], instructions: '', widget_origins: [], live: false } });
-  show(FORM);
-  expect(await screen.findByText('Your help center shows no chat: the AI chat is off in Settings → Built-in AI, or this server no longer offers its model.')).toBeInTheDocument();
+const CHAT = '88888888-8888-4888-8888-888888888888';
+// A help chat is set up on Settings → Help chat (#405): every address of one here opens that page, on that channel.
+test('a help chat channel page, its type page and its add page open Settings → Help chat', async () => {
+  const chat = channel('web_form', { id: CHAT, type: 'help_chat', name: 'Help chat' });
+  channelsApi.list.mockResolvedValue({ items: [chat], types: [...types(0, 0), { type: 'help_chat', available: true, count: 1, default_channel_id: CHAT }] });
+  channelsApi.get.mockResolvedValue({ ...chat, config: { channel_id: CHAT, enabled: true, greeting: 'Hi!', suggestions: [], instructions: '', widget_origins: [], live: false } });
+  const navigate = show(CHAT, { tab: 'setup' });
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith(`/settings/help-chat?channel=${CHAT}`, true));
+  cleanup();
+  for (const path of ['type/help_chat', 'new/help_chat']) {
+    const go = show(path);
+    await waitFor(() => expect(go).toHaveBeenCalledWith('/settings/help-chat', true));
+    expect(screen.queryByRole('textbox', { name: 'Name' })).toBeNull();
+    cleanup();
+  }
 });
 
-// A channel's page is part of Channels: the nav has no list of channel types under it, and marks Channels as the current page.
-test('a help chat channel page marks Channels in the nav, which lists no channel types under it', async () => {
-  const chat = channel('web_form', { type: 'help_chat', name: 'Help chat' });
-  channelsApi.list.mockResolvedValue({ items: [chat], types: types(0, 0) });
-  channelsApi.get.mockResolvedValue({ ...chat, config: { channel_id: FORM, enabled: true, greeting: 'Hi!', suggestions: [], instructions: '', widget_origins: [], live: false } });
-  show(FORM);
-  const nav = await screen.findByRole('navigation', { name: 'Settings sections' });
-  await waitFor(() => expect(within(nav).getByRole('link', { name: 'Channels' })).toHaveAttribute('aria-current', 'page'));
-  expect(within(nav).queryByRole('list', { name: 'Channels' })).not.toBeInTheDocument();
-  expect(within(nav).queryByRole('link', { name: 'Help chat' })).not.toBeInTheDocument();
+test('a help chat that needs attention says customers see no chat, with the way to turn it on in Help chat; Configure opens it there', async () => {
+  const chat = channel('web_form', { id: CHAT, type: 'help_chat', name: 'Help chat', status: { state: 'needs_attention', reason_code: 'ai_chat_off', message: null } });
+  channelsApi.list.mockResolvedValue({ items: [chat], types: [...types(0, 0), { type: 'help_chat', available: true, count: 1, default_channel_id: CHAT }] });
+  show('');
+  const notice = (await screen.findByText(/Customers see no chat: AI chat is off\./)).closest('.notice') as HTMLElement;
+  expect(within(notice).getByRole('link', { name: 'Turn on in Help chat' })).toHaveAttribute('href', `/settings/help-chat?channel=${CHAT}`);
+  expect(notice.textContent).not.toContain('Built-in AI');
+  expect(screen.getByRole('link', { name: 'Configure Help chat' })).toHaveAttribute('href', `/settings/help-chat?channel=${CHAT}`);
 });
 
 test('the web form save shows Saved after it succeeds', async () => {
@@ -955,114 +963,6 @@ test('a paused channel counts what it keeps again while its page is open, and an
   }
 });
 
-// Quiet by default: a field keeps its label and one short line; the how and why wait in a help tip that is
-// part of the field's description.
-const helpChatConfig = { channel_id: FORM, enabled: true, greeting: 'Hi!', suggestions: [], instructions: '', widget_origins: [], live: false };
-const helpChat = () => channel('web_form', { type: 'help_chat', name: 'Help chat' });
-
-test('the Answer live switch saves live and explains email continuation', async () => {
-  channelsApi.get.mockResolvedValueOnce({ ...helpChat(), config: helpChatConfig }).mockResolvedValue({ ...helpChat(), config: { ...helpChatConfig, live: true } });
-  channelsApi.update.mockResolvedValue({ ...helpChat(), config: { ...helpChatConfig, live: true } });
-  show(FORM);
-  const live = await screen.findByRole('switch', { name: 'Answer live on Help chat' });
-  expect(live).not.toBeChecked();
-  expect(live).toHaveAccessibleDescription('Reply in the chat while the visitor is on the page.');
-  fireEvent.click(screen.getByRole('button', { name: 'About Answer live' }));
-  expect(await screen.findByText(/A reply not seen in 2 minutes, or sent after the visitor leaves, goes by email\./)).toBeInTheDocument();
-  fireEvent.click(live);
-  await waitFor(() => expect(channelsApi.update).toHaveBeenCalledWith(FORM, { config: { live: true } }));
-  expect(await screen.findByText('Saved')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
-  // The page reads the channel again: the switch stays on.
-  await waitFor(() => expect(channelsApi.get).toHaveBeenCalledTimes(2));
-  expect(screen.getByRole('switch', { name: 'Answer live on Help chat' })).toBeChecked();
-});
-
-test('with AI answers off, Answer live says the chat opens on Talk to a person', async () => {
-  channelsApi.get.mockResolvedValue({ ...helpChat(), config: { ...helpChatConfig, live: true } });
-  aiApi.settings.mockResolvedValue(aiSettings([aiSlot('chat', { enabled: false, active: false })]));
-  show(FORM);
-  expect(await screen.findByRole('switch', { name: 'Answer live on Help chat' })).toBeChecked();
-  expect(await screen.findByText('AI answers are off: the chat opens on Talk to a person.')).toBeInTheDocument();
-});
-
-test('live without a working email channel says how to fix it', async () => {
-  channelsApi.get.mockResolvedValue({ ...channel('web_form', { type: 'help_chat', name: 'Help chat', status: { state: 'needs_attention', reason_code: 'live_no_email', message: null } }),
-    config: { ...helpChatConfig, live: true } });
-  show(FORM);
-  const notice = (await screen.findByText('Answer live is on, but no email channel can send: a visitor who leaves gets no reply.')).closest('.notice') as HTMLElement;
-  expect(within(notice).getByRole('link', { name: 'Set up email' })).toHaveAttribute('href', '/settings/channels/new/email');
-});
-
-test('an agent sees Answer live but cannot change it, and is told why', async () => {
-  api.me.mockResolvedValue(me('agent'));
-  channelsApi.get.mockResolvedValue({ ...helpChat(), config: helpChatConfig });
-  show(FORM);
-  const live = await screen.findByRole('switch', { name: 'Answer live on Help chat' });
-  expect(live).toBeDisabled();
-  expect(live).toHaveAccessibleDescription(/Only admins can change channels\./);
-});
-
-test('a help chat\'s greeting and instructions keep one short line, and the explanation is in their tip', async () => {
-  channelsApi.get.mockResolvedValue({ ...helpChat(), config: helpChatConfig });
-  show(FORM);
-  const greeting = await screen.findByRole('textbox', { name: 'Greeting' });
-  expect(greeting).toHaveAccessibleDescription(/^Shown first when a chat starts\. 3 \/ 300 It shows under “AI assistant · answers from your help articles”\.$/);
-  expect(screen.getByRole('button', { name: 'About Greeting' })).toBeInTheDocument();
-  expect(screen.getByRole('textbox', { name: 'Extra instructions' }))
-    .toHaveAccessibleDescription(/^Answers still come only from published articles\. 0 \/ 2,000 Instructions change how the AI answers; they cannot add facts\.$/);
-  for (const line of document.querySelectorAll('small.muted-copy')) expect((line.firstChild?.textContent ?? '').length).toBeLessThanOrEqual(60);
-});
-
-test('a trailing space typed in a help chat\'s greeting is not a change: the text that would be saved is the saved text, so no bar and no question on leaving', async () => {
-  channelsApi.get.mockResolvedValue({ ...helpChat(), config: helpChatConfig });
-  show(FORM);
-  const greeting = await screen.findByRole('textbox', { name: 'Greeting' });
-  const saved = (greeting as HTMLTextAreaElement).value;
-  fireEvent.change(greeting, { target: { value: `${saved} ` } });
-  expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull();
-  fireEvent.change(greeting, { target: { value: `${saved} more` } });
-  expect(screen.getByRole('region', { name: 'Unsaved changes' })).toBeInTheDocument();
-});
-
-test('the sites a help chat may embed in are one line, and the rule for writing them is in the tip', async () => {
-  channelsApi.get.mockResolvedValue({ ...helpChat(), config: helpChatConfig });
-  show(FORM, { tab: 'embed' });
-  const origins = await screen.findByRole('textbox', { name: 'Sites that may embed the chat' });
-  expect(origins).toHaveAccessibleDescription('One per line, like https://shop.example.com. Write each site exactly as the browser shows it. No path, no wildcard. At most 20.');
-});
-
-test('adding a help chat or a web form says in one line what its name is for, and when it stays empty in a tip', async () => {
-  channelsApi.list.mockResolvedValue({ items: [], types: [{ type: 'help_chat', available: true, count: 0, default_channel_id: null }, ...types(0, 0)] });
-  show('new/help_chat');
-  expect(await screen.findByRole('textbox', { name: 'Name' })).toHaveAccessibleDescription('Names this chat in the inbox and in Settings. Leave it empty to number it.');
-  cleanup();
-  show('new/web_form');
-  expect(await screen.findByRole('textbox', { name: 'Name' })).toHaveAccessibleDescription('Names this form in the inbox and in Settings. Leave it empty to number it.');
-});
-
-
-test('a name typed while adding a help chat or a web form counts for closing the tab, though the form has its own button', async () => {
-  channelsApi.list.mockResolvedValue({ items: [], types: [{ type: 'help_chat', available: true, count: 0, default_channel_id: null }, ...types(0, 0)] });
-  show('new/help_chat');
-  fireEvent.change(await screen.findByRole('textbox', { name: 'Name' }), { target: { value: 'Shop chat' } });
-  await waitFor(() => expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false));
-  cleanup();
-  show('new/web_form');
-  fireEvent.change(await screen.findByRole('textbox', { name: 'Name' }), { target: { value: 'Contact form' } });
-  await waitFor(() => expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false));
-});
-
-
-test('a single space typed while adding a help chat is not text: nothing is asked on the way out', async () => {
-  channelsApi.list.mockResolvedValue({ items: [], types: [{ type: 'help_chat', available: true, count: 0, default_channel_id: null }, ...types(0, 0)] });
-  show('new/help_chat');
-  fireEvent.change(await screen.findByRole('textbox', { name: 'Greeting' }), { target: { value: ' ' } });
-  fireEvent.change(screen.getByRole('textbox', { name: 'Extra instructions' }), { target: { value: '  ' } });
-  expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true);
-});
-
-
 test('a channel tab left with text typed in it keeps the text and the bar: the panel stays, hidden, and comes back as it was', async () => {
   channelsApi.get.mockResolvedValue({ ...channel('web_form', { enabled: false }), config: { ...webFormConfig, enabled: false } });
   channelsApi.events.mockResolvedValue({ items: [], next_cursor: null });
@@ -1077,31 +977,6 @@ test('a channel tab left with text typed in it keeps the text and the bar: the p
   expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false);
   view.rerender(page('embed'));
   expect(screen.getByRole('textbox', { name: /Allowed origins/i })).toHaveValue('https://typed.example.com');
-});
-
-
-test('text typed on one channel never reaches another: going to channel B shows B\'s own text with no bar, and Save on B sends nothing of A\'s', async () => {
-  const A = '66666666-6666-4666-8666-666666666666';
-  const B = '77777777-7777-4777-8777-777777777777';
-  const chat = (id: string, name: string) => ({ ...channel('web_form', { id, type: 'help_chat', name }), config: { ...helpChatConfig, channel_id: id, greeting: '' } });
-  channelsApi.get.mockImplementation((id: string) => Promise.resolve(id === A ? chat(A, 'Chat A') : chat(B, 'Chat B')));
-  channelsApi.update.mockResolvedValue(chat(B, 'Chat B'));
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const page = (id: string) => <QueryClientProvider client={client}><ChannelsRoute path={id} search={{ tab: 'setup' }} navigate={vi.fn()} /></QueryClientProvider>;
-  // B was opened before, so its page can draw at once, as it does when it is reached through an \"Open\" link.
-  client.setQueryData(['channel', B], chat(B, 'Chat B'));
-  const view = render(page(A));
-  fireEvent.change(await screen.findByRole('textbox', { name: 'Greeting' }), { target: { value: 'Typed for A' } });
-  expect(screen.getByRole('region', { name: 'Unsaved changes' })).toBeInTheDocument();
-  view.rerender(page(B));
-  await screen.findByRole('heading', { name: 'Chat B' });
-  expect(screen.getByRole('textbox', { name: 'Greeting' })).toHaveValue('');
-  expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull();
-  fireEvent.change(screen.getByRole('textbox', { name: 'Greeting' }), { target: { value: 'Typed for B' } });
-  fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
-  await waitFor(() => expect(channelsApi.update).toHaveBeenCalledTimes(1));
-  expect(channelsApi.update).toHaveBeenCalledWith(B, { config: expect.objectContaining({ greeting: 'Typed for B' }) });
-  expect(JSON.stringify(channelsApi.update.mock.calls)).not.toContain('Typed for A');
 });
 
 

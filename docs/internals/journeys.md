@@ -64,6 +64,7 @@ work together, keep the knowledge base. Tag `@journey`; CI job `e2e`.
 - `auto-answer check: imported history locks Auto until a check on past conversations; with none wrong Auto opens, and a newer check with one wrong keeps AI from sending and links the wrong answer` (`web/e2e/ai-auto-answer-replay.spec.ts`)
 - `live chat: a visitor asks for a person, an agent answers live in the inbox, the visitor leaves and the next reply arrives by email` (`web/e2e/live-chat.spec.ts`)
 - `live chat on a trial: the reply in the chat is delivered, and the email after the visitor leaves is refused with the trial reason` (`web/e2e/live-chat.spec.ts`)
+- `help chat goes live in one step: the admin opens Help chat, tests an answer with its source, turns it on, a customer is answered, Undo puts it all back, and the switch pauses it` (`web/e2e/help-chat-live.spec.ts`)
 
 ## Running them
 

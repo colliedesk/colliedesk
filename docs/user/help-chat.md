@@ -2,19 +2,24 @@
 
 The help chat puts an AI on your help center that answers your customers from your **published help
 articles**, and lets them hand the chat to your team, who can answer them live in the same chat
-([Answer live](#answer-live)). It needs:
+([Answer live](#answer-live)). Everything that decides what customers see is on one page, **Settings →
+Help chat**, with a test chat beside it and one switch, **Customers can chat**, that turns it on
+([Set it up](#set-it-up)). It uses:
 
-1. A **Help chat** channel in **Settings → Channels** (admins): what the chat says first, the questions
-   it offers, what you add to the AI's instructions, the sites that may embed it, and whether the team
-   answers live.
-2. The **AI chat** feature in **Settings → AI & agents** (admins): which provider and model answer. See
+1. A **Help chat** channel: what the chat says first, the questions it offers, what you add to the AI's
+   instructions, the sites that may embed it, and whether the team answers live. The switch adds it
+   when you have none.
+2. The **AI chat** feature of **Settings → AI & agents**: which provider and model answer. See
    [AI chat](ai-chat.md) for what the AI does, its limits and the transcripts. With the AI off and
    **Answer live** on, the chat still runs, person first: it opens on **Talk to a person**.
+3. Your **help center**, where the chat page lives.
 
-While the channel is off, or both the AI and **Answer live** are off, the chat answers `404`, the same
-as a help center that is off, and no page shows a chat button. The same happens when the server's operator removes its AI provider or the chat's
-model: the help center keeps working without the chat, and the channel in **Settings → Channels**
-says it needs attention because the help center shows no chat.
+While the channel is off, or both the AI and **Answer live** are off, or the help center is off, the chat
+answers `404`, the same as a help center that is off, and no page shows a chat button. The same happens
+when the server's operator removes its AI provider or the chat's model: the help center keeps working
+without the chat. **Settings → Help chat** then says why customers see no chat (for example *AI chat is
+off, so customers see no chat*), and turning **Customers can chat** on again fixes it. The channel in
+**Settings → Channels** says it needs attention, with **Turn on in Help chat**.
 
 ## Where customers chat
 
@@ -25,9 +30,9 @@ says it needs attention because the help center shows no chat.
   the article, asking about it.
 - **Another help center** of the workspace has its own chat page, `<its address>/chat` (for example
   `https://desk.example.com/help/acme/hardware/chat`), shown when a help chat serves that help center.
-  It answers only from that help center's articles. Choose the help center in the help chat's settings
-  (see [Help center of a channel](channels.md#help-center-of-a-channel)).
-- **Your own site**, with the code from the channel's **Your site** tab:
+  It answers only from that help center's articles. Choose the help center under **Where** in
+  **Settings → Help chat** (see [Help center of a channel](channels.md#help-center-of-a-channel)).
+- **Your own site**, with the code from **Where** in **Settings → Help chat**:
 
   ```html
   <script src="https://acme.colliedesk.com/chat/widget.js" data-channel="<channel id>" async></script>
@@ -67,17 +72,53 @@ question, whatever the page's language ([AI chat](ai-chat.md)).
 
 ## Set it up
 
-1. **Settings → Channels → Add channel → Add help chat.**
-2. **Setup**: a greeting (at most 300 characters), up to 4 suggested questions (each at most 120), and
-   extra instructions for the AI (at most 2,000; the AI still answers only from published articles,
-   instructions cannot add facts).
-3. **Your site**: the sites that may embed the chat, one per line, and the code to copy.
+Open **Settings → Help chat** (admins turn it on; anyone of the team can read it and use the test chat).
 
-On a help chat that exists, a change to the greeting, the questions, the instructions or the sites waits for
-**Save** in the bar at the foot of the page; **Discard** puts them back.
+1. **Test the chat.** The **Test chat** beside the settings answers as customers would be answered, from
+   your published articles, with the articles it used, **Did this answer your question?** and **Talk to
+   a person**: before anything is on. In a test nothing is sent and no rating is kept. **What the AI
+   did** shows each answer's steps: how many articles it read, whether it hid contact details, which AI
+   answered, the articles it cited and how long it took. When your help center shows several
+   languages, **Testing as** asks in one of them. Test answers are not counted as customer answers, but
+   their cost counts toward this month's AI chat budget; on your own AI provider, the provider bills
+   them.
+2. **Turn on Customers can chat.** That one switch turns on the help chat (and adds it if you have
+   none), turns on **AI chat** if it is off, and publishes your help center if it is off: the line
+   under the switch says so first (*Turning this on also publishes your help center: 12 articles go
+   online.*). **Help chat is live** then offers **Undo**, which turns back off what the switch turned on.
+   Turning the switch off pauses the chat: only the help chat goes off; AI chat and the help center stay
+   as they are.
+3. **Optional: change what it says.** A new help chat starts with a greeting and two suggested questions
+   written from your articles (the titles of the two read most in the last 30 days, else the newest).
+   **Greeting and questions**, under the test chat, changes them (a greeting of at most 300 characters,
+   up to 4 questions of at most 120). A help chat that has no questions shows the ones written from your
+   articles with **Use these**.
 
-A workspace may have several help chats, for example one per site; the default one is the help
-center's chat page. Turn a help chat off with its switch; its settings stay.
+What keeps the chat from going live is said above the switch, with the one thing that fixes it: *Publish
+an article first* (**Write an article**), or no AI to answer (**Choose a provider**, or on a server without
+AI, ask whoever runs it, or **Answer live without AI**). The content row then says **More content
+required**.
+
+**Setup** lists what decides what customers see, each with its value:
+
+- **Who sees it**: anyone who opens your help center (changed in Knowledge base).
+- **Where**: the chat page on your help center and the sites that may embed it, with the code to copy
+  (see [Where customers chat](#where-customers-chat)).
+- **Introduces itself**: the greeting and questions.
+- **Uses**: how many published articles it answers from (changed in Knowledge base).
+- **Follows**: extra instructions for the AI (at most 2,000 characters; the AI still answers only from
+  published articles, instructions cannot add facts).
+- **Hands over**: what **Talk to a person** does, and [Answer live](#answer-live).
+- **AI**: which AI answers (changed in AI & agents).
+
+A change to the greeting, the questions, the instructions or the sites waits for **Save** in the bar at
+the foot of the page; **Discard** puts them back. The test chat answers with what is saved.
+
+**This chat** holds the help chat's name, whether it is the default, what AI does on the conversations
+it opens, its history, and **Remove help chat**. A workspace may have several help chats, for example
+one per site: **Add another help chat** adds one, and **Chat** at the top picks which one the page shows;
+the default one is the help center's chat page. **Settings → Channels** lists them with the other
+channels, and opening one there opens this page.
 
 ## Talk to a person
 
@@ -106,7 +147,7 @@ minutes, and the channel opens at most 50 conversations in 10 minutes.
 With **Answer live** on, a customer who chooses **Talk to a person** chats with whoever of your team has
 Colliedesk open, in the same chat, without leaving the page.
 
-1. Open **Settings → Channels**, open the help chat, and turn **Answer live** on. (An AI agent does the
+1. Open **Settings → Help chat**, open **Hands over**, and turn **Answer live** on. (An AI agent does the
    same with `colliedesk_channels_update` and `live: true`.)
 2. Connect an email channel that can send, if you have none: replies continue by email once the visitor
    leaves, and the channel says **needs attention** (`live_no_email`) without one.
@@ -144,3 +185,30 @@ What happens then:
 
 - Changing the help center's custom domain moves its address: a chat in progress does not continue
   at the new address.
+
+## For developers and AI agents
+
+An AI agent does what its token's [permissions](roles-and-permissions.md) allow, at once. The MCP tools
+are listed in [MCP](mcp.md).
+
+- `GET /api/v1/help-chat` (`colliedesk_help_chat_get`, needs `channels:read`) reads what Settings →
+  Help chat shows for the default help chat, or `channel_id`'s: `live` (customers can chat now), the
+  channel and every help chat (`channels`), the help center it answers on (`enabled`, `url`,
+  `languages`), how many published articles it answers from (`articles`), which AI answers (`ai`), the
+  greeting and suggested questions a new help chat starts with (`defaults`), and what keeps it from
+  going live (`blockers`, each with its `fix`).
+- `PUT /api/v1/help-chat/live` (`colliedesk_help_chat_live_set`) with `{"live": true}` makes the help
+  chat live in one call: it adds a help chat when there is none (with the `defaults`), turns it on, and
+  turns on AI chat and the help center when they are off. It needs `channels:update`, plus
+  `ai_settings:update` when it turns AI chat on and `help_center:update` when it turns the help center
+  on; what is missing is one `403 permission_missing` that names every permission it lacks, and nothing
+  changes. A blocker is `409`
+  `no_articles` or `no_ai_model`, and nothing changes either. The answer says what the call changed
+  (`changed`, with `channel_id`, the help chat it turned on). `{"live": false}` pauses: only the channel
+  goes off. To undo a go-live, send `{"live": false, "restore": <its changed>}`, the whole object: the
+  help chat it names, AI chat and the help center go back off, each only when that call turned it on. Calling it again on a live chat changes nothing.
+- `POST /api/v1/ai/chat/preview` (`colliedesk_ai_chat_preview`, needs `ai_assist:create`) is the test
+  chat: it answers before the chat is live too (AI chat off: with the AI turning it on would use),
+  in a language of the help center with `locale`, and says which AI answered (`answered_by`). It is
+  not counted as a customer's answer, but its spend counts toward the chat's monthly limits; on your
+  own provider, the provider bills it.

@@ -469,7 +469,11 @@ var routeAccess = map[string]TokenAccess{
 	"GET /api/v1/ai/chat/sessions/{id}":    need(auth.PermMessagesRead),
 	"DELETE /api/v1/ai/chat/sessions/{id}": need(auth.PermAISettingsUpdate),
 	// A trial answer costs money and reaches no customer, like a draft.
-	"POST /api/v1/ai/chat/preview":    need(auth.PermAIAssistCreate),
+	"POST /api/v1/ai/chat/preview": need(auth.PermAIAssistCreate),
+	// Settings → Help chat; turning it on also needs ai_settings:update or help_center:update when it
+	// turns AI chat or the help center on (setHelpChatLive).
+	"GET /api/v1/help-chat":           need(auth.PermChannelsRead),
+	"PUT /api/v1/help-chat/live":      byHandler(auth.PermChannelsUpdate),
 	"PUT /api/v1/ai/automatic-limits": need(auth.PermAISettingsUpdate),
 	// A backtest's report holds numbers and names; its list of rows holds subjects, as the inbox list does;
 	// one row holds ticket text (the customer's messages, the draft, the agent's reply), so it needs what

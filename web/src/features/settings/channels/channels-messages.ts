@@ -174,6 +174,8 @@ export const channelsMessages = {
   turnOff: 'Turn off',
   needsAttention: 'Needs attention',
   fix: 'Fix it',
+  // The link a reason's notice ends with: the one that fixes it where it is fixed.
+  fixFor: (code: string | null): string => (code ? fixes[code] : undefined) ?? 'Fix it',
   setUpEmail: 'Set up email',
   reason: (code: string | null, message: string | null): string => message ?? reasons[code ?? ''] ?? 'Check its settings.',
   held: (count: number, name: string) => `${count} ${count === 1 ? 'message' : 'messages'} arrived while ${name} was off.`,
@@ -215,6 +217,9 @@ export const channelsMessages = {
 };
 
 // reasons explains a needs-attention code (Channel.status.reason_code) when the server gave no message.
+// fixes: the link of a reason fixed on a page of its own; every other reason's link is Fix it, to the channel.
+const fixes: Record<string, string> = { ai_chat_off: 'Turn on in Help chat' };
+
 const reasons: Record<string, string> = {
   sending_paused: 'Sending is paused.',
   cannot_send: 'Replies cannot be sent yet.',
@@ -223,7 +228,7 @@ const reasons: Record<string, string> = {
   domain_unverified: 'The domain is not verified yet.',
   no_inbound_secret: 'Customer email sent to your support address cannot arrive yet: whoever manages your email needs an inbound secret to send it here (a password for this only). A test message works without it.',
   no_origins: 'No website can send messages through this form yet. Add your website address below.',
-  ai_chat_off: 'Your help center shows no chat: the AI chat is off in Settings → Built-in AI, or this server no longer offers its model.',
+  ai_chat_off: 'Customers see no chat: AI chat is off.',
   live_no_email: 'Answer live is on, but no email channel can send: a visitor who leaves gets no reply.',
   zalo_secret_missing: 'Zalo’s events cannot be checked yet: add the OA secret key on the Connection tab.',
   zalo_signature_failed: 'An event from Zalo did not match the OA secret key and was refused. Check the OA secret key and the app ID on the Connection tab.',

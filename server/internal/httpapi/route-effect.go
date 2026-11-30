@@ -192,6 +192,7 @@ var routesReachingOutside = map[string]string{
 
 	// What the public help center, a public link or the public web form shows.
 	"PUT /api/v1/help-center":                                                        "public site",
+	"PUT /api/v1/help-chat/live":                                                     "public site",
 	"PUT /api/v1/help-center/theme":                                                  "public site",
 	"PUT /api/v1/help-center/languages":                                              "public site",
 	"PUT /api/v1/help-center/search-console":                                         "public site",

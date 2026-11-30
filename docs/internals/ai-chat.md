@@ -9,7 +9,8 @@ The help center's AI chat: end users ask, an AI answers from the published artic
   (`channels/helpchat`): its surface (greeting, suggestions, extra instructions, embedding sites) is
   `help_chat_channels`, its hand-off an `Inbound` through the shared ingest. The AI is a feature slot,
   `chat` (`ai_slots`), with its provider, model and consent. The chat answers only while the channel and
-  the slot are both on; anything else is the help center's 404.
+  the slot are both on; anything else is the help center's 404. Settings → Help chat turns both on, and
+  the help center, with one switch ([Going live in one step](#going-live-in-one-step)).
 - **Routes below the help center.** A help center host never reaches `/api/v1`, so the chat's pages and
   calls are the type's `HelpCenterRoutes` ([channels](channels.md#decisions)). The team's side (usage,
   chats, transcripts) is under `/api/v1/ai/chat/*` with tokens and MCP tools like any route.
@@ -30,6 +31,45 @@ The help center's AI chat: end users ask, an AI answers from the published artic
 - **Rate limits of the hand-off count the address, not the email.** An end user types any email, so
   `Inbound.RateKey` (a hash of the client address per workspace) is what the journal's `sender_key`
   holds for a hand-off; the contact is still found by the email.
+
+## Going live in one step
+
+`PUT /api/v1/help-chat/live` (`help-chat-setup-handlers.go`) is the page's switch and the MCP tool
+`colliedesk_help_chat_live_set`; `GET /api/v1/help-chat` reads what the page shows (#405).
+
+- **One transaction, the type's lock first.** `live: true` takes the help chat type's lock
+  (`store.LockHelpChatsIn`, the lock adding a channel takes), then the help center's row `FOR UPDATE`, then
+  finds the channel (`channel_id`, else the default) or adds one, turns it on, turns AI chat on
+  (`ai.TurnChatOnIn` → `SetSlotIn`: the same consent, `slot_changed` event and lowered channel levels as
+  the AI settings' switch) and the help center on (`store.SetHelpCenterEnabledIn`, with `bumpKB`). The
+  order is the one `POST /api/v1/channels` takes (type lock, then help center rows), so the two cannot
+  deadlock, and two switches at once add one channel (`TestTwoGoLivesAtOnceMakeOneChannel`).
+- **Everything is checked before anything changes.** Blockers (`no_articles`, `no_ai_model`) and the
+  permissions of what the call would turn on (`ai_settings:update` for AI chat, `help_center:update` for
+  the help center) are worked out from the state read under the lock; a refusal returns an error that rolls
+  the transaction back. The route is `byHandler(channels:update)`, and `refuseByAccess` lets a ByHandler
+  route through, so the handler checks `channels:update` itself.
+- **Which AI.** `ai.ChatChoiceIn`: AI chat as it is while it can answer, else the provider it has chosen
+  while that provider still offers the model, else the server's chat model. None: `no_ai_model`, with
+  `fix` `provider` (the workspace has a provider or the server can store keys), `server_off` or
+  `operator`. A channel that answers live needs neither AI nor articles: the team answers; with an AI
+  it still turns AI chat on, unless the chat is already live (the switch sent again changes nothing).
+- **Pause and undo.** `live: false` turns only the channel off: the slot is the workspace's, for its
+  other help chats too. Undo is `live: false` with `restore` = the whole `changed` the go-live returned:
+  its `channel_id` names the help chat (not the default one), and only what that call turned on (or
+  added) goes back off: a help chat that was already on stays on. A channel the switch added stays, off, with its
+  greeting; it is removed in Settings → Channels like any channel.
+- **Defaults, never over a channel's own words.** `defaults` (a greeting in the help center's language,
+  `helpcenter.ChatText.DefaultGreeting`, and two suggested questions) are written only into a channel the
+  switch adds. The questions are the titles of the two articles read most in the last 30 days
+  (`kb_article_views`) among those the chat reads (`ai.ChatArticles`, in a help chat transaction, so the
+  count and the titles follow the same row security as the chat, the help center on or off), else the
+  newest: no AI call, so the page loads at once and works on a server without AI.
+- **The test chat before the chat is live.** `POST /api/v1/ai/chat/preview` answers with the binding the
+  switch would use while AI chat is off (`resolvePreview`), on a channel that is off, and in a language of
+  the help center (`locale`). Its limits follow who pays for the call (`chatRoom`): on the cloud's own AI
+  the plan's limits hold even without a slot row, so a test chat cannot spend past them. It stores no
+  turn (it is not a customer's answer) but its spend counts toward the chat's month.
 
 ## Routes, cookie, Origin
 

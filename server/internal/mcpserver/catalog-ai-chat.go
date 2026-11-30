@@ -1,8 +1,7 @@
 package mcpserver
 
 // The help center's AI chat, as the team reads it: the month's use, the chats and their transcripts.
-// Its setup is the help chat channel's (colliedesk_channels_*) and the chat feature's
-// (colliedesk_ai_slot_set).
+// Its setup is Settings → Help chat's (colliedesk_help_chat_get, colliedesk_help_chat_live_set).
 
 const aiChatIDProperty = `"chat_id":{"type":"string",` + uuid + `,"description":"A chat's id, from colliedesk_ai_chat_sessions_list."}`
 
@@ -63,12 +62,13 @@ func aiChatPreviewSpec() Spec {
 	return Spec{
 		Name:  "colliedesk_ai_chat_preview",
 		Title: "Try the AI chat",
-		Description: `Ask the help center's AI chat a question as a customer would, with the default help chat channel's instructions (or channel_id's), ` +
-			`and get the whole answer as the customer would see it: its text (contact details not in the articles hidden), status (answered, no_source, ` +
-			`over_limit) and the articles it cites. Nothing reaches a customer; the call costs like a customer's question and counts toward the chat's limits.`,
+		Description: `Test the help chat: ask a question as a customer would, with the default help chat's instructions (or channel_id's), in a help center language (locale), ` +
+			`before the chat is live too, and get the answer as the customer would see it: text, status (answered, no_source, over_limit), cited articles and the AI that wrote it. ` +
+			`Nothing reaches a customer; it is not counted as a customer's answer but its spend counts toward the chat's limits.`,
 
-		REST:   []string{"POST /api/v1/ai/chat/preview"},
-		Input:  `{"type":"object","additionalProperties":false,"required":["question"],"properties":{"question":{"type":"string","maxLength":1000},"channel_id":{"type":"string",` + uuid + `}}}`,
+		REST: []string{"POST /api/v1/ai/chat/preview"},
+		Input: `{"type":"object","additionalProperties":false,"required":["question"],"properties":{"question":{"type":"string","maxLength":1000},"channel_id":{"type":"string",` + uuid + `},` +
+			`"locale":{"type":"string","description":"From colliedesk_help_chat_get help_center.languages."}}}`,
 		Output: `{"type":"object","required":["answer","status","sources"],"properties":{"answer":{"type":"string"},"status":{"type":"string"},"sources":{"type":"array","items":{"type":"object"}}}}`,
 		run:    aiChatPreview,
 	}

@@ -338,7 +338,9 @@ with `billing` and leave a note with a summary."
 | `colliedesk_ai_chat_sessions_list` | Lists end users' chats with the help center's AI | `messages:read` |
 | `colliedesk_ai_chat_session_get` | Reads one AI chat's transcript with the articles each answer cited | `messages:read` |
 | `colliedesk_ai_chat_session_delete` | Deletes an AI chat's transcript. Cannot be undone | `ai_settings:update` |
-| `colliedesk_ai_chat_preview` | Asks the help center's AI chat a question as a customer would | `ai_assist:create` |
+| `colliedesk_ai_chat_preview` | Asks the help chat a question as a customer would, before it is live too | `ai_assist:create` |
+| `colliedesk_help_chat_get` | Shows the help chat: live or not, its help center, articles, AI and what keeps it from going live | `channels:read` |
+| `colliedesk_help_chat_live_set` | Makes the help chat live in one step, with AI chat and the help center, or pauses it | `channels:update` |
 | `colliedesk_channel_ai_get` | Shows what each AI feature does by itself on a channel and its scopes | `channels:read` |
 | `colliedesk_channel_ai_set` | Sets what an AI feature does by itself on a channel or a scope | `ai_settings:update` |
 | `colliedesk_ai_source_consent_set` | Lets AI intake send images, a contact's profile or an integration's data | `ai_settings:update` |

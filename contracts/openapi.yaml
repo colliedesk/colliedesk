@@ -2423,6 +2423,60 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '409': {$ref: '#/components/responses/Conflict'}
         '422': {$ref: '#/components/responses/IdempotencyKeyReused'}
+  /api/v1/help-chat:
+    get:
+      operationId: getHelpChat
+      x-permission: channels:read
+      description: >
+        Everything Settings → Help chat shows for one help chat channel (`channel_id`; left out, the
+        workspace's default help chat, or none while it has no help chat yet): whether customers can chat
+        now (`live`), the channel with its configuration, every help chat of the workspace (to pick one),
+        the help center it answers on and whether that is on, how many published articles the chat answers
+        from, which AI answers, the greeting and two suggested questions written from the articles
+        (`defaults`: the titles of the two articles read most in the last 30 days, else the newest), and
+        what keeps it from going live (`blockers`). It changes nothing.
+      parameters:
+        - {name: channel_id, in: query, required: false, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: The help chat's setup
+          content: {application/json: {schema: {$ref: '#/components/schemas/HelpChatSetup'}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/help-chat/live:
+    put:
+      operationId: setHelpChatLive
+      x-permission: channels:update
+      description: >
+        Turns the help chat on for customers in one step, or pauses it. `live: true`, in one transaction:
+        picks `channel_id` (else the default help chat, else adds one for the primary help center with the
+        `defaults` greeting and suggested questions), turns it on, turns AI chat on when it is off and an AI
+        can answer (with the provider it has chosen while that still works, else the server's AI; a help
+        chat that answers live goes live without AI when there is none), and turns on the help
+        center the chat answers on when it is off, which publishes its published articles. It needs
+        `channels:update`, and `ai_settings:update` or `help_center:update` when it has to turn AI chat or
+        the help center on (403 `permission_missing` names every one missing, in one refusal; nothing changes). A blocker
+        (409 `no_articles`, `no_ai_model`) changes nothing either; its message says what to fix. `live:
+        false` pauses: it turns only the channel off, AI chat and the help center stay as they are, unless
+        `restore` (the whole `changed` of the `live: true` being undone, whose `channel_id` names the help
+        chat to pause) asks to turn back off what that call turned on. A channel added stays, off, with its greeting. Turning AI chat on sends customers'
+        questions to the AI provider. Safe to repeat: a call that finds everything as asked changes nothing.
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/HelpChatLiveInput'}}}
+      responses:
+        '200':
+          description: The help chat's setup after the change, and what the call changed
+          content: {application/json: {schema: {$ref: '#/components/schemas/HelpChatLiveResult'}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409':
+          description: '`no_articles` or `no_ai_model`: the chat cannot go live yet and nothing changed; the message says what to fix.'
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
   /api/v1/channels/events:
     get:
       operationId: listChannelEvents
@@ -6184,10 +6238,14 @@ paths:
       x-permission: ai_assist:create
       description: >
         Answers a question as the help center's AI chat would, with the default help chat channel's instructions (or
-        `channel_id`'s), for an admin trying it. Nothing reaches a customer and nothing is stored but the call's usage,
-        which counts toward the chat's limits. Not streamed: the whole answer comes back. A repeat with the same
-        Idempotency-Key answers the first answer again and asks the AI nothing; the key with another question is
-        refused with 422, code `idempotency_key_reused`.
+        `channel_id`'s, on or off), in the help center language `locale` (one of the help center's; left out, its
+        primary language), for a member of the team testing it (Settings → Help chat). It answers before the chat
+        is live too: while AI chat is off it uses the AI that turning the chat on would use (409 `no_ai_model`
+        when there is none), and the help center may still be off. Nothing reaches a customer and nothing is
+        stored but the call's usage: it is not counted as a customer's answer, but its spend counts toward the
+        chat's monthly limits (on the workspace's own provider, the provider bills it). Not streamed: the whole
+        answer comes back. A repeat with the same Idempotency-Key answers the first answer again and asks the AI
+        nothing; the key with another question is refused with 422, code `idempotency_key_reused`.
       parameters:
         - {$ref: '#/components/parameters/CreateIdempotencyKey'}
       requestBody:
@@ -6201,6 +6259,7 @@ paths:
               properties:
                 question: {type: string, maxLength: 1000}
                 channel_id: {type: string, format: uuid}
+                locale: {type: string, description: 'A language of the help center (GET /api/v1/help-chat, help_center.languages); another is 400 naming them.'}
       responses:
         '200':
           description: The answer as an end user would see it (or, for a repeated Idempotency-Key, the first one's)
@@ -12842,8 +12901,15 @@ components:
         folder: {type: string}
     AIChatPreview:
       type: object
-      required: [answer, status, sources, redacted, whole, articles, took_ms]
+      required: [answer, status, sources, redacted, whole, articles, took_ms, answered_by]
       properties:
+        answered_by:
+          type: object
+          required: [label, model]
+          description: The AI that wrote the answer.
+          properties:
+            label: {type: string, description: 'The provider''s name: the server''s, or the one the workspace added.'}
+            model: {type: string}
         answer: {type: string}
         status: {type: string, enum: [answered, no_source, over_limit]}
         sources: {type: array, items: {type: object, required: [number, title, folder], properties: {number: {type: integer}, title: {type: string}, folder: {type: string}}}}
@@ -18092,6 +18158,110 @@ components:
     WebFormChannelConfig:
       allOf: [{$ref: '#/components/schemas/WebFormSettings'}]
       description: The web form's configuration, as `GET /api/v1/channels/web-form` shows it.
+    HelpChatSetup:
+      type: object
+      required: [live, channel, channels, help_center, articles, ai, defaults, blockers]
+      description: What Settings → Help chat shows of one help chat channel (GET /api/v1/help-chat).
+      properties:
+        live: {type: boolean, description: 'Customers can chat now: the channel is on, its help center is on, and AI chat answers or the channel answers live.'}
+        channel:
+          description: The help chat channel shown; null while the workspace has none (turning the chat on adds it).
+          oneOf:
+            - {$ref: '#/components/schemas/ChannelDetail'}
+            - {type: 'null'}
+        channels:
+          type: array
+          description: Every live help chat channel of the workspace, oldest first, to pick one.
+          items:
+            type: object
+            required: [id, name, enabled, is_default, help_center_name]
+            properties:
+              id: {type: string, format: uuid}
+              name: {type: string}
+              enabled: {type: boolean}
+              is_default: {type: boolean}
+              help_center_name: {type: string}
+        help_center:
+          type: object
+          required: [id, name, enabled, url, locale, languages]
+          description: The help center the chat answers on (the channel's, else the primary).
+          properties:
+            id: {type: string, format: uuid}
+            name: {type: string}
+            enabled: {type: boolean, description: 'Off: turning the chat on publishes it.'}
+            url: {type: string, description: 'Its address; the chat page is <url>/chat.'}
+            locale: {type: string, description: Its primary language.}
+            languages: {type: array, items: {type: string}, description: 'Every language it shows, the primary first: the locales the test chat takes.'}
+        articles: {type: integer, description: 'Published articles the chat answers from (those kept for help chat included, those kept away from AI left out).'}
+        ai:
+          type: object
+          required: [active, source, label, model, off_reason, settings_url]
+          description: 'Which AI answers: AI chat as it is now, or, while it is off, the AI turning the chat on would use.'
+          properties:
+            active: {type: boolean, description: AI chat is on and can answer now.}
+            source: {type: string, enum: [server, provider, none], description: 'none: no AI can answer (blockers has no_ai_model).'}
+            label: {type: [string, 'null'], description: The provider's name.}
+            model: {type: [string, 'null']}
+            off_reason: {type: [string, 'null'], description: 'Why AI chat cannot run while on (AISlot off_reason); null otherwise.'}
+            settings_url: {type: string, description: 'Where the AI chat''s provider is chosen in the app: /settings/ai#ai-chat-provider.'}
+        defaults:
+          type: object
+          required: [greeting, suggestions]
+          description: 'A greeting and two suggested questions written from the articles: what a help chat added by turning the chat on starts with. A channel that already has its own keeps them.'
+          properties:
+            greeting: {type: string, maxLength: 300}
+            suggestions: {type: array, maxItems: 2, items: {type: string, maxLength: 120}, description: 'The titles of the two articles read most in the last 30 days, else the newest.'}
+        blockers:
+          type: array
+          description: What keeps the chat from going live, each with what fixes it; empty when PUT /api/v1/help-chat/live can turn it on.
+          items:
+            type: object
+            required: [code, message, fix]
+            properties:
+              code: {type: string, enum: [no_articles, no_ai_model], description: 'no_articles: no published article the chat may answer from. no_ai_model: no AI can answer and the channel does not answer live.'}
+              message: {type: string}
+              fix:
+                type: [string, 'null']
+                enum: [write_article, provider, operator, server_off, null]
+                description: 'write_article: publish an article (Knowledge base). provider: choose the AI chat''s provider (ai.settings_url). operator: this server has no AI; whoever runs it sets one (docs/self-host). server_off: the server''s operator turned its AI off.'
+    HelpChatLiveInput:
+      type: object
+      additionalProperties: false
+      required: [live]
+      properties:
+        live: {type: boolean, description: 'true: customers can chat. false: pause (only the channel goes off).'}
+        channel_id: {type: string, format: uuid, description: 'The help chat to turn on or pause; left out, the default one (live true adds one when there is none).'}
+        restore:
+          type: object
+          additionalProperties: false
+          description: 'With live false only: the changed of the live true being undone, sent back whole. Its channel_id is the help chat acted on when channel_id is left out; channel_created or channel_turned_on turns that help chat back off, ai_chat_turned_on AI chat, help_center_turned_on the help center; the other flags change nothing.'
+          properties:
+            channel_id: {type: [string, 'null'], format: uuid}
+            channel_created: {type: boolean}
+            channel_turned_on: {type: boolean}
+            channel_turned_off: {type: boolean}
+            ai_chat_turned_on: {type: boolean}
+            ai_chat_turned_off: {type: boolean}
+            help_center_turned_on: {type: boolean}
+            help_center_turned_off: {type: boolean}
+    HelpChatLiveResult:
+      type: object
+      required: [setup, changed]
+      properties:
+        setup: {$ref: '#/components/schemas/HelpChatSetup'}
+        changed:
+          type: object
+          required: [channel_id, channel_created, channel_turned_on, channel_turned_off, ai_chat_turned_on, ai_chat_turned_off, help_center_turned_on, help_center_turned_off]
+          description: 'What this call changed; all false when it found everything as asked. Undo sends live false with restore set to it, whole: its channel_id names the help chat to turn back off.'
+          properties:
+            channel_id: {type: [string, 'null'], format: uuid, description: 'The help chat the call turned on or off (or found as asked); null when the workspace has none.'}
+            channel_created: {type: boolean}
+            channel_turned_on: {type: boolean}
+            channel_turned_off: {type: boolean}
+            ai_chat_turned_on: {type: boolean}
+            ai_chat_turned_off: {type: boolean}
+            help_center_turned_on: {type: boolean}
+            help_center_turned_off: {type: boolean}
     HelpChatChannelConfig:
       type: object
       required: [channel_id, enabled, greeting, suggestions, instructions, widget_origins, live]

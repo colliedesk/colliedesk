@@ -801,6 +801,8 @@ func Routes() []Route {
 		{http.MethodGet, "/api/v1/ai/chat/sessions/{id}", auth.PermissionSession},
 		{http.MethodDelete, "/api/v1/ai/chat/sessions/{id}", auth.PermissionSession},
 		{http.MethodPost, "/api/v1/ai/chat/preview", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/help-chat", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/help-chat/live", auth.PermissionSession},
 		{http.MethodPut, "/api/v1/ai/automatic-limits", auth.PermissionSession},
 		{http.MethodGet, "/api/v1/ai/backtests", auth.PermissionSession},
 		{http.MethodPost, "/api/v1/ai/backtests", auth.PermissionSession},

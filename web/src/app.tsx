@@ -605,6 +605,18 @@ const channelRoute = createRoute({
   loader: ({ context: { queryClient }, ...navigation }) => { if (queryClient) preloadChannelsPage(queryClient, navigation.location.pathname); return pageChunk(channelsRoutePart)(navigation); },
   component: function Channel() { return <ChannelsSettings path={channelRoute.useParams()._splat ?? ''} search={channelRoute.useSearch()} />; },
 });
+// Settings → Help chat (#405) is its own chunk; ?channel= names the help chat shown, of several.
+const helpChatPart = lazyPart(() => import('./channels/help_chat/home'));
+const helpChatRoute = createRoute({
+  getParentRoute: () => rootRoute, path: '/settings/help-chat', loader: pageChunk(helpChatPart),
+  validateSearch: (search: Record<string, unknown>): { channel?: string } => (typeof search.channel === 'string' ? { channel: search.channel } : {}),
+  component: function HelpChat() {
+    const { channel } = helpChatRoute.useSearch();
+    const navigate = useNavigate();
+    const go = useCallback((href: string, replace?: boolean) => void navigate({ href, replace }), [navigate]);
+    return <Part part={helpChatPart} failed={<main className="settings-page"><PartUnavailable /></main>} render={({ HelpChatRoute }) => <HelpChatRoute channel={channel} navigate={go} />} />;
+  },
+});
 // The setup flow is its own chunk (setup-flow-part.ts); one component reads the step in the address.
 function SetupFlow({ step, about, edit }: { step?: string; about?: string; edit?: boolean }) {
   const navigate = useNavigate();
@@ -786,7 +798,7 @@ const trialOfferRoute = createRoute({
   },
 });
 
-export const routeTree = rootRoute.addChildren([oauthAuthorizeRoute, trialOfferRoute, inboxRoute, conversationRoute, mentionsRoute, mentionRoute, contactRoute, knowledgeRoute, mediaRoute, unusedMediaRoute, mediaTrashRoute, newArticleRoute, articleRoute, languagesRoute, templatesRoute, reviewsRoute, kbReviewRoute, searchesRoute, gapsRoute, translationRoute, helpCenterSettingsRoute, helpCenterSettingsByIdRoute, settingsRoute, accountRoute, generalRoute, membersRoute, fieldsRoute, savedRepliesRoute, tagsRoute, dataRoute, requestsRoute, reviewRoute, billingRoute, ...movedRoutes, newRoleRoute, roleRoute, targetsRoute, aiRoute, autofixSettingsRoute, channelRoute, resultsRoute, backtestRoute, backtestRunRoute, backtestRowRoute, fixesRoute, resultsShareRoute, signInRoute, setupRoute, setupStepRoute, setupAboutRoute]);
+export const routeTree = rootRoute.addChildren([oauthAuthorizeRoute, trialOfferRoute, inboxRoute, conversationRoute, mentionsRoute, mentionRoute, contactRoute, knowledgeRoute, mediaRoute, unusedMediaRoute, mediaTrashRoute, newArticleRoute, articleRoute, languagesRoute, templatesRoute, reviewsRoute, kbReviewRoute, searchesRoute, gapsRoute, translationRoute, helpCenterSettingsRoute, helpCenterSettingsByIdRoute, settingsRoute, accountRoute, generalRoute, membersRoute, fieldsRoute, savedRepliesRoute, tagsRoute, dataRoute, requestsRoute, reviewRoute, billingRoute, ...movedRoutes, newRoleRoute, roleRoute, targetsRoute, aiRoute, autofixSettingsRoute, channelRoute, helpChatRoute, resultsRoute, backtestRoute, backtestRunRoute, backtestRowRoute, fixesRoute, resultsShareRoute, signInRoute, setupRoute, setupStepRoute, setupAboutRoute]);
 // Every router Link loads its page ahead when the pointer or the focus reaches it (plain links: lib/in-app-links.ts).
 export const router = createRouter({ routeTree, context: {}, defaultPreload: 'intent' });
 

@@ -154,19 +154,28 @@ test('without an AI provider of the server, an unpriced model says no price can 
   expect(screen.queryByText(/AI_SERVER_PRICES/)).toBeNull();
 });
 
-test('an admin tries the chat and reads the whole answer with what it read', async () => {
+// The test chat is on Settings → Help chat, beside the switch that turns the chat on (#405): the AI chat tab links
+// there and asks nothing itself.
+test('the AI chat tab sends the admin to Settings → Help chat to test the chat, and has no Try it of its own', async () => {
   aiApi.chatUsage.mockResolvedValue(usage());
   aiApi.chatSessions.mockResolvedValue({ items: [], next_cursor: null });
-  aiApi.chatPreview.mockResolvedValue({ answer: 'Orders ship in 2 days [#12].', status: 'answered', sources: [{ number: 12, title: 'Shipping times', folder: 'Orders' }],
-    redacted: false, whole: true, articles: 38, took_ms: 1400 });
-  const slot = { slot: 'chat', source: 'server', provider_id: null, model: 'claude-haiku-5-5', fallback_model: null, effort: 'low', enabled: true, default_level: 'off' as const, automatic: false, auto_parts: [],
-    active: true, off_reason: null, consented_by: null, consented_at: null, updated_by: null, updated_at: null, monthly_cap_micro_usd: null } as const;
-  wrap(<AIChatPanel timezone="UTC" onOpen={vi.fn()} slot={{ ...slot, auto_parts: [] }} />);
-  fireEvent.change(await screen.findByRole('textbox', { name: 'Ask as a customer would' }), { target: { value: 'When does it ship?' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
-  expect(await screen.findByText('Orders ship in 2 days [1].')).toBeTruthy();
-  expect(screen.getByText('1.4 s · whole help center (38 articles) · its cost counts toward the limit')).toBeTruthy();
-  expect(aiApi.chatPreview).toHaveBeenCalledWith('When does it ship?', expect.any(String));
+  wrap(<AIChatPanel timezone="UTC" onOpen={vi.fn()} slot={{ ...chatSlot, auto_parts: [] }} />);
+  const line = (await screen.findByText('Test the AI chat in Settings → Help chat.')).closest('.notice') as HTMLElement;
+  expect(within(line).getByRole('link', { name: 'Open Help chat' })).toHaveAttribute('href', '/settings/help-chat');
+  expect(screen.queryByRole('textbox', { name: 'Ask as a customer would' })).toBeNull();
+  expect(screen.queryByRole('heading', { name: 'Try it' })).toBeNull();
+});
+
+// A chat handed to the team reads as the customer saw it: bold is bold and a list is a list, never asterisks (#405).
+test('a transcript shows the AI answer as formatted text, without its Markdown marks, and its markers as source numbers', async () => {
+  const [turn] = session().transcript;
+  aiApi.chatSession.mockResolvedValue(session({ transcript: [{ ...turn, answer: 'Open **Settings** [#12].\n\n- Choose **Reset**' }] }));
+  wrap(<ChatTranscript id="11111111-1111-4111-8111-111111111111" timezone="UTC" canDelete back="AI chat" backHref="/settings/ai?tab=chat" onBack={vi.fn()} />);
+  await waitFor(() => expect(screen.getByText('Settings', { selector: 'strong' })).toBeTruthy());
+  expect(screen.getByText('Reset', { selector: 'li strong' })).toBeTruthy();
+  const turns = document.querySelector('.aic-turns') as HTMLElement;
+  expect(turns.textContent).not.toContain('**');
+  expect(turns.textContent).toContain('[1]');
 });
 
 test('the inbox link finds the chat that handed off to a conversation and shows its transcript', async () => {
@@ -203,14 +212,6 @@ test('the spend limit says "Empty means no limit." and what happens past it sits
   expect(screen.getByText('Empty means no limit.')).toBeVisible();
   expect(field).toHaveAccessibleDescription(/Empty means no limit\..*customers see related articles and Talk to a person until the next month \(UTC\)/);
   expect(screen.getByRole('button', { name: 'About Monthly spend limit (US dollars)' })).toBeInTheDocument();
-});
-
-test('Try it keeps no paragraph under its heading: who sees the question and what it costs are the heading’s tip', async () => {
-  aiApi.chatUsage.mockResolvedValue(usage());
-  aiApi.chatSessions.mockResolvedValue({ items: [], next_cursor: null });
-  wrap(<AIChatPanel timezone="UTC" onOpen={vi.fn()} slot={{ ...chatSlot, auto_parts: [] }} />);
-  const tip = await screen.findByRole('button', { name: 'About Try it' });
-  expect(tip).toHaveAccessibleDescription(/Not shown to customers and not one of the month’s answers; what it costs counts toward the AI chat limit\./);
 });
 
 test('an empty list of chats says what shows here in one line', async () => {
