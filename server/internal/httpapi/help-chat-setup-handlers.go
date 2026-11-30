@@ -85,6 +85,10 @@ type helpChatChanged struct {
 // errHelpChatNotFound: channel_id names no help chat channel of this workspace.
 var errHelpChatNotFound = errors.New("no help chat channel with that id")
 
+// errHelpChatCenterMoved: the channel moved to another help center between reading its articles and
+// locking it; the go-live reads them again.
+var errHelpChatCenterMoved = errors.New("the help chat moved to another help center; try again")
+
 // helpChatRefused stops a go-live before it changes anything: a missing permission or a blocker.
 type helpChatRefused struct {
 	permissions []string
@@ -341,29 +345,53 @@ func (a *API) setHelpChatLive(response http.ResponseWriter, request *http.Reques
 	workspaceID := who.Workspace.ID
 	ctx := request.Context()
 	var changed helpChatChanged
-	channelID := input.ChannelID
-	err := a.store.InWorkspace(ctx, workspaceID, func(tx pgx.Tx) error {
-		// The type's lock first, then the help center's row, as adding a channel takes them: two
-		// switches at once add one channel.
-		if err := store.LockHelpChatsIn(ctx, tx, workspaceID); err != nil {
-			return err
-		}
-		state, err := a.readHelpChat(ctx, tx, workspaceID, input.ChannelID)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `SELECT 1 FROM help_centers WHERE workspace_id=$1 AND id=$2 FOR UPDATE`, workspaceID, state.center.ID); err != nil {
-			return err
-		}
+	var channelID string
+	var err error
+	for attempt := 0; ; attempt++ {
+		// A go-live reads the articles before its transaction: ChatArticles takes connections of its
+		// own, and taking them while holding the lock below leaves switches sent at once waiting on
+		// each other for a connection once the pool is spent.
+		var centerID string
+		var articles int
+		var titles []string
 		if *input.Live {
-			return a.goLive(ctx, tx, who, request, state, &changed, &channelID)
+			if centerID, err = a.helpChatCenter(ctx, workspaceID, input.ChannelID); err == nil {
+				articles, titles, err = a.ai.ChatArticles(ctx, workspaceID, centerID, helpChatSuggestions)
+			}
+			if err != nil {
+				break
+			}
 		}
-		// A pause turns the channel off; an undo only when the go-live turned it on (or added it).
-		restore := input.Restore
-		channel := restore == nil || restore.ChannelTurnedOn || restore.ChannelCreated
-		return a.pauseHelpChat(ctx, tx, who, request, state, channel, restore != nil && restore.AIChatTurnedOn,
-			restore != nil && restore.HelpCenterTurnedOn, &changed)
-	})
+		changed, channelID = helpChatChanged{}, input.ChannelID
+		err = a.store.InWorkspace(ctx, workspaceID, func(tx pgx.Tx) error {
+			// The type's lock first, then the help center's row, as adding a channel takes them: two
+			// switches at once add one channel.
+			if err := store.LockHelpChatsIn(ctx, tx, workspaceID); err != nil {
+				return err
+			}
+			state, err := a.readHelpChat(ctx, tx, workspaceID, input.ChannelID)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `SELECT 1 FROM help_centers WHERE workspace_id=$1 AND id=$2 FOR UPDATE`, workspaceID, state.center.ID); err != nil {
+				return err
+			}
+			if *input.Live {
+				if state.center.ID != centerID {
+					return errHelpChatCenterMoved
+				}
+				return a.goLive(ctx, tx, who, request, state, articles, titles, &changed, &channelID)
+			}
+			// A pause turns the channel off; an undo only when the go-live turned it on (or added it).
+			restore := input.Restore
+			channel := restore == nil || restore.ChannelTurnedOn || restore.ChannelCreated
+			return a.pauseHelpChat(ctx, tx, who, request, state, channel, restore != nil && restore.AIChatTurnedOn,
+				restore != nil && restore.HelpCenterTurnedOn, &changed)
+		})
+		if !errors.Is(err, errHelpChatCenterMoved) || attempt == 2 {
+			break
+		}
+	}
 	var refused *helpChatRefused
 	switch {
 	case errors.As(err, &refused) && refused.blocker != nil:
@@ -402,14 +430,21 @@ func (a *API) setHelpChatLive(response http.ResponseWriter, request *http.Reques
 	}
 }
 
+// helpChatCenter is the id of the help center the help chat channel id ("" the default) answers from.
+func (a *API) helpChatCenter(ctx context.Context, workspaceID, id string) (string, error) {
+	var center string
+	err := a.store.InWorkspace(ctx, workspaceID, func(tx pgx.Tx) error {
+		state, err := a.readHelpChat(ctx, tx, workspaceID, id)
+		center = state.center.ID
+		return err
+	})
+	return center, err
+}
+
 // goLive turns on, in tx, what customers need to chat: the channel (added for the primary help center
 // with the default greeting and suggested questions when there is none), AI chat unless the channel
 // answers live, and the help center. It checks every permission and blocker before changing anything.
-func (a *API) goLive(ctx context.Context, tx pgx.Tx, who auth.Principal, request *http.Request, state helpChatState, changed *helpChatChanged, channelID *string) error {
-	articles, titles, err := a.ai.ChatArticles(ctx, who.Workspace.ID, state.center.ID, helpChatSuggestions)
-	if err != nil {
-		return err
-	}
+func (a *API) goLive(ctx context.Context, tx pgx.Tx, who auth.Principal, request *http.Request, state helpChatState, articles int, titles []string, changed *helpChatChanged, channelID *string) error {
 	if blockers := helpChatBlockers(state, articles); len(blockers) > 0 {
 		return &helpChatRefused{blocker: &blockers[0]}
 	}
@@ -445,6 +480,7 @@ func (a *API) goLive(ctx context.Context, tx pgx.Tx, who auth.Principal, request
 		*channelID = state.channel.ID
 	}
 	changed.ChannelID = stringPointer(*channelID)
+	var err error
 	if turnAIOn {
 		if changed.AIChatTurnedOn, err = a.ai.TurnChatOnIn(ctx, tx, who.Workspace.ID, aiActor(request)); err != nil {
 			return err
