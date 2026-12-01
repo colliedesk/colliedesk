@@ -19,11 +19,12 @@ var ErrLiveEmailSet = errors.New("this chat already has an email address")
 // ErrNotLive refuses a live chat write from a browser whose chat has no live chat going.
 var ErrNotLive = errors.New("this chat has no live chat")
 
-// SetLiveChatEmail gives a live chat's visitor the address replies reach after they leave. The chat's
-// contact takes it while no other contact has it and it has none (an address it has is never
-// replaced from the chat: ErrLiveEmailSet); otherwise the chat's contact is merged into the one
-// that has it, by the help chat channel (a person can undo it on the contact), as a hand-off with that
-// address would have joined it. The address was typed, and nothing checks it. It returns the address.
+// SetLiveChatEmail gives a live chat's visitor the address replies reach after they leave. A chat
+// whose contact has an address already refuses another one (ErrLiveEmailSet): that contact is neither
+// rewritten nor merged away. A contact without one takes the address while no other contact has it;
+// otherwise it is merged into the one that has it, by the help chat channel (a person can undo it on
+// the contact), as a hand-off with that address would have joined it. The address was typed, and
+// nothing checks it. It returns the address.
 func (s *Store) SetLiveChatEmail(ctx context.Context, workspaceID, sessionID, address, name string) (string, error) {
 	address = strings.ToLower(strings.TrimSpace(address))
 	var contactID, other, channelID, conversationID string
@@ -49,16 +50,17 @@ func (s *Store) SetLiveChatEmail(ctx context.Context, workspaceID, sessionID, ad
 		case err != nil:
 			return fmt.Errorf("find the address: %w", err)
 		}
-		if other != "" {
-			return nil
-		}
-		// A contact that has an address keeps it: a visitor never rewrites where a customer's replies go.
+		// A contact that has an address keeps it, and is never merged into the contact of the typed one:
+		// a visitor never rewrites where a customer's replies go.
 		var current string
 		if err := tx.QueryRow(ctx, `SELECT COALESCE(email,'') FROM contacts WHERE workspace_id=$1 AND id=$2`, workspaceID, contactID).Scan(&current); err != nil {
 			return fmt.Errorf("read the chat's contact: %w", err)
 		}
-		if current != "" {
+		if current != "" && other != contactID {
 			return ErrLiveEmailSet
+		}
+		if other != "" {
+			return nil
 		}
 		if _, err := tx.Exec(ctx, `UPDATE contacts SET email=$3,name=CASE WHEN NULLIF($4,'') IS NOT NULL AND name IN ($5,$6) THEN $4 ELSE name END,updated_at=now()
 			WHERE workspace_id=$1 AND id=$2`, workspaceID, contactID, address, strings.TrimSpace(name), sessionID, LiveVisitorName); err != nil {
