@@ -690,6 +690,27 @@ func TestAnEmailFromTheChatNeverReplacesAContactsAddress(t *testing.T) {
 	}
 }
 
+// An address another contact already has does not move a customer either: a chat whose contact has an
+// address never merges that contact into the one the visitor typed, so the customer's replies keep
+// going to the customer.
+func TestAnEmailFromTheChatNeverMergesACustomerIntoAnotherContact(t *testing.T) {
+	d := newLiveDesk(t, "Live Xray Two", nil)
+	alice := create(t, d.api, d.admin, "/api/v1/contacts", map[string]any{"name": "Alice", "email": "alice@example.com"})
+	mallory := create(t, d.api, d.admin, "/api/v1/contacts", map[string]any{"name": "Mallory", "email": "attacker@evil.example"})
+	d.around(t)
+	cookie, _ := d.askForAPerson(t, map[string]any{"email": "alice@example.com"})
+	response := d.call(t, http.MethodPost, "/chat/live/email", map[string]any{"email": "attacker@evil.example"}, cookie)
+	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "email_set") {
+		t.Fatalf("another contact's address = %d %s, want 409 email_set", response.Code, response.Body.String())
+	}
+	if got := queryString(t, d.pool, `SELECT COALESCE(merged_into_id::text,'') FROM contacts WHERE id=$1`, alice); got != "" {
+		t.Fatalf("Alice was merged into %s (Mallory is %s)", got, mallory)
+	}
+	if got := queryString(t, d.pool, `SELECT count(*)::text FROM conversations WHERE contact_id=$1`, mallory); got != "0" {
+		t.Fatalf("Mallory now has %s conversations, want none", got)
+	}
+}
+
 // A live chat ends when live answers are turned off, or by itself once its visitor has been gone 30
 // minutes: the AI answers that browser again, and the chat is no longer kept past its time.
 func TestALiveChatEndsWhenLiveIsOffOrTheVisitorIsGone(t *testing.T) {
