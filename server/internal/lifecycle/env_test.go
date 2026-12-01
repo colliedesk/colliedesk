@@ -85,6 +85,9 @@ func newEnv(t *testing.T) *env {
 	t.Helper()
 	pool := databasetest.Pool(t)
 	e := &env{db: database.New(pool), store: store.New(pool).WithChannels(registry.New(registry.Config{})), mailer: &recordingMailer{}, funnel: &recordingFunnel{}, founding: 7}
+	// The migration starts the sequence at the wall clock; the tests sign up at the fixed signedUp, so
+	// the sequence starts a day before it, whatever day the tests run.
+	e.exec(t, `UPDATE lifecycle_start SET since=$1`, signedUp.Add(-24*time.Hour))
 	e.service = e.newService()
 	return e
 }

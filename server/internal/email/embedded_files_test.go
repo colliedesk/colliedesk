@@ -45,3 +45,29 @@ func TestOnlyFilesEmbeddedInTheHTMLAreMarkedEmbedded(t *testing.T) {
 		t.Errorf("the small image was not embedded: %q", parsed.BodyHTML)
 	}
 }
+
+// Every cid: reference spends the 5 MiB inline-image budget, also a repeat of an image already
+// embedded. Otherwise a short HTML part that names one image many times grows without bound.
+func TestRepeatedReferencesToOneImageShareTheInlineBudget(t *testing.T) {
+	image := []byte("\x89PNG\r\n\x1a\n" + strings.Repeat("x", 64<<10))
+	html := "<p>" + strings.Repeat("<img src=\"cid:logo@x\">", 400) + "</p>"
+	raw := "From: Nora <nora@sample.example>\nTo: support@desk.example\nSubject: Logos\nMessage-ID: <emb2@sample.example>\nMIME-Version: 1.0\n" +
+		"Content-Type: multipart/related; boundary=\"r\"\n\n" +
+		"--r\nContent-Type: text/html; charset=utf-8\n\n" + html + "\n" +
+		"--r\n" + part("image/png", "Content-ID: <logo@x>\nContent-Disposition: inline; filename=\"logo.png\"\n", image) +
+		"--r--\n"
+	parsed, err := email.Parse(crlf(raw), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 5 MiB of image bytes is about 6.7 MiB as base64; the HTML around it adds a few KiB.
+	if size := len(parsed.BodyHTML); size > 7<<20 {
+		t.Fatalf("BodyHTML is %d bytes; repeated references must not embed more than 5 MiB of images", size)
+	}
+	if !strings.Contains(parsed.BodyHTML, "data:image/png;base64,") {
+		t.Errorf("the image was not embedded at all")
+	}
+	if len(parsed.Files) != 1 || !parsed.Files[0].Embedded {
+		t.Errorf("files = %+v, want logo.png marked Embedded", parsed.Files)
+	}
+}
