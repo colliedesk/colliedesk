@@ -53,7 +53,7 @@ test('on a 375 px screen the empty inbox steps, the composer, every email setup 
   await page.getByLabel('Message body').click();
   await expectTapSized(page.locator('.composer-head'), 'composer tabs');
   await expectTapSized(page.locator('.composer-actions'), 'composer actions');
-  await page.getByRole('button', { name: /Insert saved reply/ }).click();
+  await page.getByRole('button', { name: 'Saved replies' }).click();
   await expectTapSized(page.locator('.picker-search'), 'saved replies search');
   await page.keyboard.press('Escape');
 

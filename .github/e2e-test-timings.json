@@ -56,6 +56,7 @@
  "results-quiet-rows.spec.ts": 31.0,
  "review-ai.spec.ts": 16.5,
  "review.spec.ts": 6.3,
+ "send-and-next.spec.ts": 6.6,
  "settings-ai-instant-save.spec.ts": 7.7,
  "settings-back-to-app.spec.ts": 13.18,
  "settings-kb-layout.spec.ts": 16.75,

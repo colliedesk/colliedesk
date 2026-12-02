@@ -20,23 +20,27 @@ func replySendSpec() Spec {
 			`When a team member has a reply to this customer open and not sent yet, the result carries a warning; say so to the user. ` +
 			`files attaches up to 10 files, ` + inlineFilesLimitWords + ` in total per call (base64); they are emailed with the reply. ` +
 			`Pass ai_draft_id when the reply is written from a draft (colliedesk_ai_draft_get, colliedesk_ai_drafts_list), so the draft records how close the reply stayed to it; a draft that is not this conversation's ready one is refused and nothing is sent. ` +
-			`Without ai_draft_file_ids, every file of that draft is sent with the reply; ai_draft_file_ids names the ones to send (an empty list sends none). The draft's files and files count together toward 10 files and 10 MiB. `,
+			`Without ai_draft_file_ids, every file of that draft is sent with the reply; ai_draft_file_ids names the ones to send (an empty list sends none). The draft's files and files count together toward 10 files and 10 MiB. ` +
+			`status is set once the reply is sent (conversations:update, checked first); if that fails, status_not_set says so: do not resend, use colliedesk_conversation_update. `,
 		BodyNeeds: []string{"messages:send"},
-		REST:      []string{"POST /api/v1/conversations/{id}/messages", "GET /api/v1/conversations/{id}/messages", "GET /api/v1/agents", "GET /api/v1/inbox/activity"},
+		REST: []string{"POST /api/v1/conversations/{id}/messages", "GET /api/v1/conversations/{id}/messages", "GET /api/v1/agents", "GET /api/v1/inbox/activity",
+			"PATCH /api/v1/conversations/{id}", "GET /api/v1/auth/me"},
 		Input: `{"type":"object","additionalProperties":false,"required":["conversation_id","body","seen_reply_number"],"properties":{` +
 			`"conversation_id":{"type":"string",` + uuid + `},` +
 			`"seen_reply_number":{"type":"integer","minimum":0,"description":"latest_reply_number from the colliedesk_conversation_get you based this reply on."},` +
 			`"body":{"type":"string","minLength":1,"maxLength":20000,"description":"The reply text (Markdown)."},` +
 			`"cc":{"type":"array","maxItems":10,"items":{"type":"string","maxLength":254},"description":"Plain email addresses to copy, at most 10. The customer is always the recipient."},` +
 			`"ai_draft_id":{"type":"string",` + uuid + `,"description":"The draft this reply was written from. Send token only."},` +
-			`"ai_draft_file_ids":{"type":"array","maxItems":10,"uniqueItems":true,"items":{"type":"string",` + uuid + `},"description":"With ai_draft_id: the ids of the draft's files to send (files of the draft). Leave it out to send every file of the draft; [] sends none."},` + filesProperty + `}}`,
+			`"ai_draft_file_ids":{"type":"array","maxItems":10,"uniqueItems":true,"items":{"type":"string",` + uuid + `},"description":"With ai_draft_id: the ids of the draft's files to send (files of the draft). Leave it out to send every file of the draft; [] sends none."},` +
+			`"status":{"type":"string","enum":["resolved","pending"]},` + filesProperty + `}}`,
 		Output: `{"type":"object","required":["conversation_id","message"],"properties":{"conversation_id":{"type":"string"},"message":{"type":"object",` +
 			`"required":["id","kind","created_at"],"properties":{"id":{"type":"string"},"kind":{"type":"string"},"created_at":{"type":"string"},"author":{"type":"string"},` +
 			`"attachments":` + attachmentsSchema + `,"delivery":{"type":"string","description":"queued, sent or failed; absent when the reply is not emailed (no email channel)."},` +
 			`"delivery_via":{"type":"string","enum":["chat","email"],"description":"Help chat: into the open chat, or by email."},"delivery_via_reason":{"type":"string"},` +
 			`"cc":{"type":"array","items":{"type":"string"}},` +
 			`"written_by_agent_token":{"type":"object","required":["label","acts_as"],"properties":{"label":{"type":"string"},"acts_as":{"type":"string","description":"The team member the token acts as."}}}}},` +
-			`"warning":{"type":"string","description":"A team member had a reply to this customer open and not sent yet."}}}`,
+			`"warning":{"type":"string","description":"A team member had a reply to this customer open and not sent yet."},` +
+			`"status":{"type":"string"},"status_not_set":{"type":"string"}}}`,
 		run: replySend,
 	}
 }

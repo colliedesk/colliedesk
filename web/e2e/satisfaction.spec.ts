@@ -46,7 +46,7 @@ test('ratings: an agent answers and resolves, an hour later the customer rates B
   await page.getByRole('button', { name: 'Send reply' }).click();
   await expect(page.getByRole('article').filter({ hasText: 'The duplicate charge is reversed.' })).toBeVisible();
   await page.getByRole('button', { name: 'Resolve and ask the customer for a rating by email' }).click();
-  await expect(page.getByRole('status', { name: 'Resolved' })).toContainText(/Erin Customer gets a rating request at /);
+  await expect(page.getByRole('group', { name: /resolved/i })).toContainText(/Erin Customer gets a rating request at /);
   await page.goto(`${baseURL}/conversations/${conversation}`);
   await expect(page.getByText(/^Rating request goes to Erin Customer at /)).toBeVisible();
 
@@ -157,7 +157,7 @@ test('ratings on a help chat: an agent answers a visitor live and resolves while
 
     // Resolving says it asks by email; the request goes while the visitor is still on the page.
     await page.getByRole('button', { name: 'Resolve and ask the customer for a rating by email' }).click();
-    await expect(page.getByRole('status', { name: 'Resolved' })).toBeVisible();
+    await expect(page.getByRole('group', { name: /resolved/i })).toBeVisible();
     sql(`UPDATE satisfaction_surveys SET due_at=now() WHERE conversation_id='${conversation}' AND state='scheduled'`);
     const asked = await waitForMail(customer, 60_000, 'How did we do');
     const good = asked.text.match(/https?:\/\/\S+\/r\/\S+\?v=good/)?.[0];
@@ -166,8 +166,9 @@ test('ratings on a help chat: an agent answers a visitor live and resolves while
     await expect(chat.locator('p.p').filter({ hasText: 'How did we do' })).toHaveCount(0);
     await visitor.close();
 
-    // On the conversation the request is the email's card among the chat bubbles, with how long its links work.
-    await page.reload();
+    // On the conversation the request is the email's card among the chat bubbles, with how long its links work. (Resolve may
+    // have opened the next conversation of the list: this one is opened by its address.)
+    await page.goto(`${baseURL}/conversations/${conversation}`);
     const request = timeline.getByRole('article').filter({ hasText: 'Rating request · not a reply' });
     await expect(request.getByText(/^No rating yet · the link works until /)).toBeVisible();
     await expect(timeline.locator('.chat-line').filter({ hasText: 'How did we do' })).toHaveCount(0);

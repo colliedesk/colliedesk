@@ -40,6 +40,8 @@ work together, keep the knowledge base. Tag `@journey`; CI job `e2e`.
 - `a conversation opens at its newest message from the list, from its address and when another one is picked` (`web/e2e/thread-newest-message.spec.ts`)
 - `an opened conversation takes the screen, and Back or the browser back returns to the list where it was` (`web/e2e/phone-thread.spec.ts`)
 - `the open conversation stays on screen with its reply box while an action moves it out of the list` (`web/e2e/open-conversation-stays.spec.ts`)
+- `send and resolve opens the next conversation in the same view; Undo, a kept draft, a full page and the last one` (`web/e2e/send-and-next.spec.ts`)
+- `on a phone, Send and resolve opens the next conversation, the toast sits above the reply box, and Back returns to the list` (`web/e2e/send-and-next.spec.ts`)
 - `an unsent reply survives a reload and the browser Back, and is gone once sent` (`web/e2e/reply-draft-persists.spec.ts`)
 - `selects conversations with the keyboard and resolves them in one action` (`web/e2e/bulk-actions.spec.ts`)
 - `two people on one conversation: who is writing, a warning before a second reply, and leaving` (`web/e2e/collision.spec.ts`)

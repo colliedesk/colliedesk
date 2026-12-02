@@ -296,6 +296,9 @@
 /* Resolve / Reopen that would tell the customer: the one press and an arrow menu with the quiet way. The menu
    hangs from the header's action group (its right edge is the panel's), never wider than the screen. */
 .timeline-actions { position: relative; }
+/* A hidden label (a menu's name, Resolve's description) is placed at the row's top left: at its static place after the
+   last item of a full row it would add a pixel and make the row scroll sideways. */
+.timeline-actions .sr-only { left: 0; top: 0; }
 .status-split { display: inline-flex; align-items: stretch; }
 .status-split > .status-button { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .status-split > .action-menu { position: static; display: flex; }
@@ -450,14 +453,35 @@ a.saved-reply-button { display: inline-flex; align-items: center; justify-conten
 .composer-actions > .composer-attachments { display: contents; }
 .composer-actions .composer-files { display: flex; flex-wrap: wrap; gap: var(--space-2); flex-basis: 100%; order: -1; }
 .composer-actions :is(.composer-attachments-problem, .composer-attachments-warning) { order: -1; }
-/* The writing tools are icons at every width, as in Plain, Intercom and Front: the label stays their accessible
-   name and the tooltip says it. Send and resolve and Send reply then always share one row. Draft with AI keeps
-   its words: the automatic draft and its notices point people to it by name. */
-.composer-actions .tool-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.composer-actions .saved-reply-button kbd { display: none; }
-.composer-actions .ai-tool .tool-label { position: static; width: auto; height: auto; overflow: visible; clip: auto; }
-/* Off, shown to admins only, keeps the name at every width: an icon with a bare "Off" says nothing. */
-.composer-actions :has(> .ai-off-label) .tool-label { position: static; width: auto; height: auto; overflow: visible; clip: auto; }
+/* Every tool says its name in words, at every width, with or without a pointer that hovers (#269): an icon is not a
+   name on touch, where no tooltip shows. The tooltip adds what the tool does. DOM order is reading order: Send reply,
+   Send and resolve, Cc (who the reply goes to, so it stays on the send row, at its right end), then the writing tools
+   in one group (Attach, Saved replies, Articles, Draft with AI or Turn on AI drafts), which wraps as one unit so Attach
+   is never left alone on a line. */
+.composer-actions > .cc-button { margin-left: auto; }
+.composer-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); min-width: 0; max-width: 100%; }
+.composer-tools > * { margin: 0; }
+.composer-tools > .composer-attachments { display: contents; }
+.composer-tools svg { flex: none; }
+/* A box narrower than the whole row: the send buttons keep the first row (where Send has always been), the tools take
+   the row under them, from the left edge. Send reply never moves, whatever the tools hold (Ready, Drafting…). */
+.composer-tools { flex: 1 1 100%; }
+/* A box wide enough for both groups (the card at its 46 rem cap less padding; measured worst case: an admin's
+   "Turn on AI drafts" with Cc): one row, Cc and the tools on the right. */
+@container (min-width: 45rem) {
+  .composer-tools { flex: 0 1 auto; }
+  /* A private note has no Cc: its tools take the right end themselves. */
+  .composer-actions:not(:has(> .cc-button)) > .composer-tools { margin-left: auto; }
+}
+/* Tools are quiet (text-3) until hovered; the words keep 4.5:1 (text-3 on surface-1 6.0:1, dark 7.3:1). */
+.composer-actions :is(.attach-button, .saved-reply-button, .cc-button) { gap: var(--space-1); padding: 0 var(--space-2); font-size: var(--fs-small); font-weight: 500; }
+.composer-actions > .cc-button svg { width: 14px; height: 14px; }
+.composer-tools .attach-button svg { width: 14px; height: 14px; }
+/* Turn on AI drafts (admins, drafts off): an action that opens Settings in a new tab, said by its words and the
+   new-tab mark; never a bare "Off". */
+.composer-tools a.ai-turn-on { display: inline-flex; align-items: center; }
+.composer-tools a.ai-turn-on .ai-new-tab { display: inline-flex; color: var(--text-3); }
+.composer-tools a.ai-turn-on .ai-new-tab svg { width: 12px; height: 12px; }
 /* The reply box is at the bottom of the screen: its tooltips open upwards, as the list's do. */
 /* A tooltip takes no room until it shows: unseen, a long one would widen the toolbar's scroll width. */
 .composer-actions [data-tip]::after { top: auto; bottom: calc(100% + var(--space-2)); width: max-content; max-width: 16rem; white-space: normal; }
@@ -477,7 +501,7 @@ a.saved-reply-button { display: inline-flex; align-items: center; justify-conten
 .composer-warning strong { font-weight: 600; }
 /* While the AI draft panel is open, the reply box stays short so the panel's buttons and Send fit. */
 .composer-card:has(.ai-draft) textarea { min-height: 3.5rem; }
-.saved-reply-button { --control: 28px; margin-right: auto; border-color: transparent; background: transparent; box-shadow: none; color: var(--text-3); padding: 0 var(--space-2); }
+.saved-reply-button { --control: 28px; border-color: transparent; background: transparent; box-shadow: none; color: var(--text-3); padding: 0 var(--space-2); }
 .saved-reply-button:hover:not(:disabled) { color: var(--text-1); }
 .saved-reply-button svg { width: 14px; height: 14px; }
 .saved-reply-button kbd { margin-left: var(--space-1); }
@@ -486,8 +510,6 @@ a.saved-reply-button { display: inline-flex; align-items: center; justify-conten
   .saved-reply-button, .cc-button, .attach-button, .composer-tabs button { --control: var(--touch); min-width: var(--touch); justify-content: center; }
   .cc-chips li button, .composer-files li button { --control: var(--touch); min-width: var(--touch); }
 }
-/* Saved replies and Articles sit together on the left; the last of them pushes the rest to the right. */
-.saved-reply-button:has(+ .saved-reply-button) { margin-right: 0; }
 /* Saved replies and articles open as a suggestion list in the reply box: a search line, then the matches. */
 .saved-reply-picker { display: grid; margin: 0 var(--space-2) var(--space-2); overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-lg);
   background: var(--surface-1); box-shadow: var(--shadow-2); }
@@ -914,17 +936,42 @@ fieldset:disabled .tag-check { opacity: 0.5; cursor: not-allowed; }
 .spam-toast span { flex: 1; }
 .spam-toast button { min-height: var(--touch); color: var(--text-inverse); background: transparent; border: 0; box-shadow: none; }
 .spam-toast .link-action { font-weight: 600; text-decoration: underline; }
-/* Resolve: the toast with Undo, seen on a phone's thread too; it rises in where motion is welcome. Beside the list it sits
-   bottom left, clear of the reply box's buttons. */
-.status-toast { position: fixed; left: 50%; bottom: var(--space-4); transform: translateX(-50%); z-index: 20; display: flex; align-items: center; gap: var(--space-3);
-  width: max-content; max-width: calc(100vw - 2 * var(--space-4)); padding: var(--space-3) var(--space-4); border-radius: var(--radius-lg);
-  background: var(--surface-inverse); color: var(--text-inverse); font-size: var(--fs-small); box-shadow: var(--shadow-2); }
-.status-toast span { flex: 1; }
-.status-toast button { min-height: var(--touch); color: var(--text-inverse); background: transparent; border: 0; box-shadow: none; }
-.status-toast .link-action { font-weight: 600; text-decoration: underline; }
-@media (prefers-reduced-motion: no-preference) { .status-toast { animation: status-toast-in var(--dur) var(--ease); } }
+/* The resolve toast (#269). Beside the list (> 44 rem) it lies at the foot of the list, with the Spam toast: never over
+   the thread, its newest message or the reply box of the conversation that just opened. On a phone it sits in the flow
+   between the timeline and the reply box: the timeline gives up its height and useNewestInView (a ResizeObserver on
+   the pane) keeps the newest message at its end. Both places are always in the DOM (empty until a toast); the text is
+   announced from one sr-only status node of the inbox that never moves (inbox-page). */
+.list-toasts { position: absolute; left: var(--space-3); right: var(--space-3); bottom: var(--space-3); z-index: 5; display: flex; flex-direction: column; gap: var(--space-2); }
+.list-toasts:empty { display: none; }
+.list-toasts > .spam-toast { position: static; }
+/* min-width 0: a one-line 120-character subject must not widen the thread column. */
+.toast-slot { min-width: 0; padding: var(--space-2) var(--space-3) 0; }
+.toast-slot:empty { display: none; }
+.resolve-toast { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border-radius: var(--radius-lg); background: var(--surface-inverse); color: var(--text-inverse); font-size: var(--fs-small); box-shadow: var(--shadow-2); z-index: 5; }
+@media (prefers-reduced-motion: no-preference) { .resolve-toast { animation: status-toast-in var(--dur) var(--ease); } }
 @keyframes status-toast-in { from { opacity: 0; translate: 0 var(--space-3); } }
-@media (min-width: 44.01rem) { .status-toast { left: var(--space-4); transform: none; max-width: min(28rem, calc(100vw - 2 * var(--space-4))); } }
+.toast-text { flex: 1 1 11rem; min-width: 0; margin: 0; }
+/* The subject is one line with an ellipsis; the whole subject stays in the text a screen reader reads. */
+.toast-subject { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.toast-more { display: block; }
+.toast-actions { display: flex; flex: none; align-items: center; gap: var(--space-1); margin-left: auto; }
+.resolve-toast button { min-height: var(--control); color: var(--text-inverse); background: transparent; border: 0; box-shadow: none; padding: 0 var(--space-2); }
+.resolve-toast button:hover:not(:disabled) { background: color-mix(in srgb, var(--text-inverse) 12%, transparent); }
+.resolve-toast .link-action { display: inline-flex; align-items: center; gap: var(--space-1); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.resolve-toast .icon-button { width: var(--control); padding: 0; color: var(--text-inverse); }
+/* The key that does the same thing, on a keyboard screen only: J for the next conversation, Z for Undo. */
+.resolve-toast kbd { border: 0; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--text-inverse) 16%, transparent); color: var(--text-inverse);
+  padding: 0 4px; font: 500 var(--fs-label)/16px var(--font-mono); text-decoration: none; }
+@media (pointer: coarse) { .resolve-toast kbd { display: none; } .resolve-toast button { min-height: var(--touch); } .resolve-toast .icon-button { width: var(--touch); } }
+/* The row the list just focused is never under the toast: scrollIntoView({ block: 'nearest' }) keeps this room. */
+.list-pane:has(.list-toasts > .resolve-toast) .conversation-scroll { scroll-padding-bottom: 8.5rem; }
+/* Room at the end of the list while the toast shows: the last row, focused after a resolve, can scroll out from under it. */
+.list-pane:has(.list-toasts > .resolve-toast) .conversation-scroll::after { content: ""; display: block; height: 8.5rem; }
+/* Resolve's tip says what comes next: it wraps, keeps inside the thread (anchored to the button's right edge), and shows
+   with a fine pointer only; on touch the button's description says it. */
+.timeline-actions .status-button[data-tip]::after { left: auto; right: 0; translate: 0 0; width: max-content; max-width: min(18rem, calc(100vw - 2 * var(--space-4))); white-space: normal; text-align: left; }
+@media (hover: none), (pointer: coarse) { .timeline-actions .status-button[data-tip]::after { display: none; } }
 /* One grid for the whole list, so role, state, last activity and the actions line up from row to row. */
 /* The person keeps room for their name; the role chips (and Change roles) share a column of their own and
    wrap within it. The list measures its own width: beside the Settings headings it is far narrower than the
@@ -1370,7 +1417,7 @@ fieldset:disabled .tag-check { opacity: 0.5; cursor: not-allowed; }
 /* A conversation on a phone: the messages take the screen. The header is two short rows (Back, the title and
    Details; then the conversation's labels beside Resolve), the messages lie flat between hairlines, and the reply
    box is one line with Send reply until the agent goes into it (reply-composer.tsx sets data-compact). */
-.details-toggle svg, .article-request-button svg, .send-icon, .compact-note { display: none; }
+.details-toggle svg, .article-request-button svg, .send-icon, .compact-note, .compact-word, .send-label-short { display: none; }
 @media (max-width: 44rem) {
   .timeline-header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; align-items: center; gap: var(--space-1) var(--space-2);
     padding: var(--space-1) var(--space-3) var(--space-2) var(--space-1); position: relative; z-index: 1; }
@@ -1431,21 +1478,25 @@ fieldset:disabled .tag-check { opacity: 0.5; cursor: not-allowed; }
   .composer-card[data-writing="true"] textarea, .composer textarea:not(:placeholder-shown) { min-height: 5.5rem; }
   .composer-card[data-compact="true"] { display: flex; align-items: center; gap: var(--space-1); padding: var(--space-1); box-shadow: inset 0 0 0 1px var(--line-control); }
   .composer-card[data-compact="true"] > :not(textarea, .composer-actions),
-  .composer-card[data-compact="true"] .composer-actions > :not(.primary-action, .compact-note, .ai-tool) { display: none; }
+  .composer-card[data-compact="true"] .composer-actions > :not(.primary-action, .compact-note, .composer-tools) { display: none; }
+  /* The tools group stays in the one-line row so Draft with AI can show; every other tool waits for the open box. */
+  .composer-card[data-compact="true"] .composer-actions > .composer-tools { display: flex; flex: none; }
+  .composer-card[data-compact="true"] .composer-tools > :not(.ai-tool) { display: none; }
   .composer-card[data-compact="true"] textarea { flex: 1; min-width: 0; height: var(--touch); min-height: var(--touch); resize: none; overflow: hidden; padding: 10px var(--space-2); line-height: 1.5; white-space: nowrap; text-overflow: ellipsis; }
   .composer-card[data-compact="true"] .composer-actions { flex: none; padding: 0; }
   .composer-card[data-compact="true"] .composer-actions { gap: var(--space-1); }
-  .composer-card[data-compact="true"] :is(.primary-action, .compact-note, .ai-tool) { width: var(--touch); min-width: var(--touch); margin: 0; padding: 0; }
-  /* Draft with AI stays one press away as its sparkle; its name (and a draft's Ready) stay its accessible name. A ready
-     draft shows a dot. */
-  .composer-card[data-compact="true"] .ai-tool { position: relative; }
-  .composer-card[data-compact="true"] .ai-tool :is(.tool-label, .ai-draft-badge) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; padding: 0; margin: 0; }
-  .composer-card[data-compact="true"] .ai-tool:has(.ai-draft-badge)::after { content: ""; position: absolute; top: 10px; right: 10px; width: 7px; height: 7px; border-radius: 999px; background: var(--accent); }
+  /* Send, Note and AI say a word each (#269), never an icon or a dot alone; the full names stay their accessible names. */
+  .composer-card[data-compact="true"] :is(.primary-action, .compact-note, .ai-tool) { width: auto; min-width: var(--touch); margin: 0; padding: 0 var(--space-2); gap: var(--space-1); }
+  .composer-card[data-compact="true"] .compact-word { display: inline; font-size: var(--fs-small); font-weight: 500; }
+  .composer-card[data-compact="true"] .ai-tool .tool-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  /* Ready and Drafting… are words: the badge takes the place of "AI" (colour is never the only mark). */
+  .composer-card[data-compact="true"] .ai-tool .ai-draft-badge { margin: 0; padding: 0 var(--space-2); }
+  .composer-card[data-compact="true"] .ai-tool:has(.ai-draft-badge) .compact-word { display: none; }
   .composer-card[data-compact="true"] .ai-tool svg { width: 18px; height: 18px; }
-  .compact-note { display: grid; place-items: center; border-color: transparent; background: transparent; box-shadow: none; color: var(--text-2); }
+  .compact-note { display: inline-flex; align-items: center; justify-content: center; border-color: transparent; background: transparent; box-shadow: none; color: var(--text-2); }
   .compact-note svg { width: 18px; height: 18px; }
   .composer-card[data-compact="true"] .send-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  .composer-card[data-compact="true"] .send-icon { display: grid; place-items: center; }
+  .composer-card[data-compact="true"] .send-label-short { display: inline; }
   .send-icon svg { width: 18px; height: 18px; }
   /* Who the reply goes from is said when the agent writes one. */
   .conversation-center:has(.composer-card[data-compact="true"]) > .composer-from { display: none; }
@@ -1498,13 +1549,9 @@ fieldset:disabled .tag-check { opacity: 0.5; cursor: not-allowed; }
 .conversation-source .customer-name { color: var(--text-1); font-size: var(--fs-ui); font-weight: 600; }
 .property-row > .tag-names { color: var(--text-1); font-size: var(--fs-ui); padding-left: var(--space-8); }
 .property-menu .tag-create input { width: 100%; }
-/* The composer's row (I1-a, I7-a, I2-b): Send with its shortcut first, Send and resolve beside it, the tools on the right. */
-.composer-actions .composer-tools-start { margin-left: auto; }
+/* The composer's row (I1-a, I7-a, I2-b, #269): Send with its shortcut first, Send and resolve beside it, then Cc and the tools. */
 .primary-action .send-keys { margin-left: var(--space-2); border: 0; background: none; padding: 0; color: inherit; font: inherit; font-size: var(--fs-label); opacity: 0.72; }
-/* In a private note the tools say their names, as the note has no Send and resolve to share the row with. */
-.composer-card[data-kind="note"] .composer-actions .tool-label { position: static; width: auto; height: auto; overflow: visible; clip: auto; }
-.composer-card[data-kind="note"] .composer-actions .saved-reply-button kbd { display: inline; }
 @media (pointer: coarse) { .primary-action .send-keys { display: none; } }
 .composer-card[data-compact="true"] .send-keys { display: none; }
 /* AI drafts write replies, so a private note leaves their tool out and keeps one row (I2-b). */
-.composer-card[data-kind="note"] .composer-actions :is(.ai-tool, a.saved-reply-button[href="/settings/ai"]) { display: none; }
+.composer-card[data-kind="note"] .composer-actions :is(.ai-tool, a.ai-turn-on) { display: none; }

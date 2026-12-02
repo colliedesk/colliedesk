@@ -4,6 +4,19 @@ import { composing, isTyping } from '../../lib/typing-target';
 
 const letters: Record<string, number> = { j: 1, k: -1 };
 const arrows: Record<string, number> = { ArrowDown: 1, ArrowUp: -1 };
+interface Around { above?: string; below?: string }
+
+// fromLeft says where j (step 1) or k (step -1) goes from a conversation that is no longer in the list (order): its old
+// neighbour on that side, else the row next to the neighbour on the other side; undefined when neither is still there.
+// The index may be one past either end: nothing is there.
+export function fromLeft(order: string[], around: Around, step: number): number | undefined {
+  const [near, far] = step > 0 ? [around.below, around.above] : [around.above, around.below];
+  const nearAt = near ? order.indexOf(near) : -1;
+  if (nearAt !== -1) return nearAt;
+  const farAt = far ? order.indexOf(far) : -1;
+  return farAt !== -1 ? farAt + step : undefined;
+}
+
 const held = (event: { ctrlKey: boolean; metaKey: boolean; altKey: boolean; shiftKey: boolean }) => event.ctrlKey || event.metaKey || event.altKey || event.shiftKey;
 
 // useListKeys moves through the conversation list from the keyboard, as Gmail and Help Scout do: j and k
@@ -22,23 +35,12 @@ export function useListKeys(list: RefObject<HTMLElement | null>, ids: string[], 
     const index = selectedId ? ids.indexOf(selectedId) : -1;
     if (selectedId && index !== -1) openAt.current = { id: selectedId, above: ids[index - 1], below: ids[index + 1] };
   }, [ids, selectedId, onSelect]);
-  // Where j (step 1) or k (step -1) goes from an open conversation that is no longer in the list: its old neighbour on
-  // that side, else the row next to the neighbour on the other side; undefined when neither is still there.
-  const fromLeft = (order: string[], open: string, step: number): number | undefined => {
-    const around = openAt.current;
-    if (around?.id !== open) return undefined;
-    const [near, far] = step > 0 ? [around.below, around.above] : [around.above, around.below];
-    const nearAt = near ? order.indexOf(near) : -1;
-    if (nearAt !== -1) return nearAt;
-    const farAt = far ? order.indexOf(far) : -1;
-    return farAt !== -1 ? farAt + step : undefined;
-  };
   const move = (step: number, target: EventTarget | null): boolean => {
     const { ids: order, selectedId: open, onSelect: select } = latest.current;
     if (!select || !list.current) return false;
     const focused = target instanceof Element ? target.closest<HTMLElement>('[data-conversation-id]')?.dataset.conversationId : undefined;
     const from = order.indexOf(focused ?? open ?? '');
-    const left = from === -1 && !focused && open ? fromLeft(order, open, step) : undefined;
+    const left = from === -1 && !focused && open && openAt.current?.id === open ? fromLeft(order, openAt.current, step) : undefined;
     const next = from !== -1 ? from + step : left ?? (step > 0 ? 0 : -1);
     if (next < 0 || next >= order.length) return false;
     select(order[next]);

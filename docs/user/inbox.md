@@ -391,9 +391,13 @@ the list's title names the view on screen.
 - **Private note** is visible only to your team. Type **@** in it to ask a teammate: they are told in
   their [Mentions](mentions.md) list and by email.
 - **Send reply** (or Ctrl/Cmd + Enter, shown in the button) sends what you wrote. It leads the row under the
-  box, with **Send and resolve** beside it; attach, saved replies and articles sit on the right.
+  box, with **Send and resolve** beside it and **Cc** at the end. The writing tools, each with its name
+  (**Attach**, **Saved replies**, **Articles**, **Draft with AI**), sit on the row under them, or on the same
+  row when the box is wide. On a phone the closed one-line box shows **Send**, **Note** and **AI**.
 - **Send and resolve**, next to **Send reply** (or Ctrl/Cmd + Shift + Enter), sends the reply and then sets
-  the conversation to **Resolved**, in one step. The status changes only after the reply was accepted: if the
+  the conversation to **Resolved**, in one step, and opens the next conversation of the list (see
+  [Change the conversation](#change-the-conversation)); its tooltip says it opens the next one, or that this
+  is the last one. The status changes only after the reply was accepted: if the
   reply is refused, nothing changes and your text stays in the box with the reason. If the reply was sent but
   the status could not be changed, a message says so; press **Resolve** above the thread to try again.
 - On a chat channel with words for Resolved, **Send and resolve** also tells the customer; its tooltip
@@ -434,9 +438,9 @@ the list's title names the view on screen.
   to **Earlier drafts**. **Show older drafts** loads the ones before. A sent draft does not come back,
   and earlier drafts and their files go 90 days after they ended.
 - **Cc** (under the message box) copies colleagues of the customer on a reply; see [Copy other people on a reply](email-channel.md#copy-other-people-on-a-reply-cc).
-- **Insert saved reply** (or `/`) puts a [saved reply](saved-replies.md) into the box, with the customer's name and yours filled in. You can edit it before you send.
+- **Saved replies** (or `/`) puts a [saved reply](saved-replies.md) into the box, with the customer's name and yours filled in. You can edit it before you send.
 - **Articles** puts a link to a published [knowledge base article](knowledge-base.md#link-an-article-in-a-reply) into the box: its title and its help center address on two lines.
-- **Add attachment** (the paperclip under the message box) attaches files to a reply or a private
+- **Attach** (the paperclip under the message box) attaches files to a reply or a private
   note. A message carries at most 10 files and 10 MiB in total. Each chosen file is listed with its
   size; select the **x** next to it to remove it before you send. Over the limit, Colliedesk says so,
   holds the **Send** button and sends nothing until you remove a file. A file you sent stays on the
@@ -483,11 +487,17 @@ the list's title names the view on screen.
 - **Resolve** above the thread sets an open or pending conversation to Resolved in one press, at any
   screen width, without opening the details. A resolved or closed conversation shows **Reopen** there
   instead, which sets it back to Open. If the change fails, a message under the button says so. Once it is
-  resolved (here or with **Send and resolve**), a note at the foot of the screen says **Conversation
-  resolved.** with **Undo**, which puts it back to Open or Pending, as it was, without telling the
-  customer. When a chat already told the customer, the note names that chat: Undo cannot take that
-  message back. The note leaves after 8 seconds (it stays while the pointer is on it); **Reopen**
-  above the thread stays the way back. Opening another conversation clears the note. While the change is
+  resolved with **Send and resolve**, or with **Resolve** while nothing unsent is in the reply box, the next
+  conversation of the list opens in its place (the one under it, or the one above at the end of the list;
+  one a teammate is writing a reply in is passed over), and a note at the foot of the list says
+  **Resolved:** and its subject, with **Undo** (or **Z**). Undo puts it back to Open or Pending, as it was,
+  without telling the customer, and opens it again. With a draft not sent in the box, or from the details'
+  **Status**, the conversation stays: the note says **Conversation resolved.** (and that your draft is still
+  there) with **Next conversation** (or **J**). Resolving the last one of a list says **That was the last
+  one in this list.** In Mentions the conversation stays. On a phone the note sits above the reply box.
+  When a chat already told the customer, the note names that chat: Undo cannot take that message back.
+  The note leaves after 8 seconds (it stays while the pointer is on it); **Reopen** above the thread stays
+  the way back. Opening another conversation yourself clears the note. While the change is
   on its way, the button reads **Resolving…**. When the
   change would tell the customer (below), the button reads **Resolve and tell** or **Reopen and tell**,
   and the arrow beside it offers **Resolve without telling the customer** or **Reopen without telling

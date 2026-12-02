@@ -5,7 +5,8 @@ import { newSubmitKey } from '../../api/submit-key';
 import { renderSavedReply } from '../../lib/saved-reply-variables';
 import { AttachmentPicker, attachmentProblem } from './attachment-picker';
 import { useHolds } from '../../lib/permissions-context';
-import { CcField } from './cc-field';
+// The Cc box comes with its own chunk, asked for with the reply box, so pressing Cc shows it at once.
+const ccFieldPart = lazyPart(() => import('./cc-field'));
 import type { AttachmentLimits } from './attachment-picker';
 import { replyRefusalText } from './refusal-text';
 import { draftPrefix, parseDraft, readDraft, writeDraft } from './reply-draft-storage';
@@ -15,7 +16,7 @@ import { presenceViewPart } from './presence-part';
 import { track } from '../../lib/product-analytics';
 import { composing, isTyping } from '../../lib/typing-target';
 import { messages } from '../../messages';
-import { ArrowUpIcon, BookIcon, BookmarkIcon, LockIcon, ReplyIcon, SparklesIcon } from '../../ui/icons';
+import { ArrowUpIcon, BookIcon, BookmarkIcon, ExternalLinkIcon, LockIcon, PlusIcon, ReplyIcon, SparklesIcon } from '../../ui/icons';
 import { lazyPart, Part, PartUnavailable } from '../../ui/lazy-part';
 import { matchingTeammates, mentionAt, mentionedIn, optionIdOf } from './mention-match';
 import type { Teammate } from './mention-match';
@@ -67,8 +68,16 @@ interface ReplyComposerProps {
   // Sets the conversation Resolved. With it a reply offers Send and resolve (Ctrl/Cmd+Shift+Enter), which
   // calls it only after the reply was accepted. A private note never resolves.
   onResolve?: () => Promise<unknown>;
+  // Send and resolve was pressed: called at the press, before the reply goes (the list may move once it went).
+  onResolvePress?: () => void;
   // The chat channel that tells the customer when it is resolved, said in Send and resolve's tooltip.
   resolveTells?: string;
+  // What Send and resolve does after the resolve (#269), said before the press: 'next' opens the next conversation of
+  // the list, 'last' means none is left; undefined where it opens nothing (Mentions).
+  afterResolve?: 'next' | 'last';
+  // Whether the box holds anything not sent, each time that changes: text (a reply or a note), a file, or an edited Cc.
+  // The header's Resolve then stays on the conversation instead of opening the next one.
+  onUnsentChange?: (unsent: boolean) => void;
   // Where this browser keeps the unsent text (workspace, agent and conversation); without it nothing is kept.
   draftKey?: string;
   // A help chat conversation: while its visitor is in the live chat, files or copies send the reply by email (#124).
@@ -102,7 +111,7 @@ export const aiDraftPart = lazyPart(() => import('./ai-draft-part'));
 // A reply named a draft that was discarded, expired or replaced meanwhile: it goes without the draft.
 const draftGone = (error: unknown) => error instanceof ConflictError && error.detail?.code === 'ai_draft_not_ready';
 
-export function ReplyComposer({ disabled, noReplies = false, onSubmit, attachmentLimits, savedReplies = [], customerName, agentName, onManageSavedReplies, savedRepliesState, canManage, suggestedCc = noAddresses, onReplyDraft, onReplyEdited, latestReplyNumber, latestCustomerMessage, timezone = 'UTC', aiDraftsFor, aiDraftsOff = false, agentId, onResolve, resolveTells, draftKey, findSent, teammates = noTeammates, liveChatFor }: ReplyComposerProps) {
+export function ReplyComposer({ disabled, noReplies = false, onSubmit, attachmentLimits, savedReplies = [], customerName, agentName, onManageSavedReplies, savedRepliesState, canManage, suggestedCc = noAddresses, onReplyDraft, onReplyEdited, latestReplyNumber, latestCustomerMessage, timezone = 'UTC', aiDraftsFor, aiDraftsOff = false, agentId, onResolve, onResolvePress, resolveTells, afterResolve, onUnsentChange, draftKey, findSent, teammates = noTeammates, liveChatFor }: ReplyComposerProps) {
   // What the role holds: a reply needs messages:send, the lists under the box their own read.
   const holds = useHolds();
   const mayReply = holds('messages:send');
@@ -206,6 +215,7 @@ export function ReplyComposer({ disabled, noReplies = false, onSubmit, attachmen
   const [files, setFiles] = useState<File[]>([]);
   const fileProblem = attachmentProblem(files, attachmentLimits);
   const [ccOpen, setCcOpen] = useState(false);
+  useEffect(() => { if (kind === 'outgoing') ccFieldPart.preload(); }, [kind]);
   const [ccBlocking, setCcBlocking] = useState(false);
   const cc = ccEdited ?? suggestedCc;
   const showCc = kind === 'outgoing' && (ccOpen || ccEdited !== undefined || cc.length > 0);
@@ -222,6 +232,7 @@ export function ReplyComposer({ disabled, noReplies = false, onSubmit, attachmen
   const [mentionIndex, setMentionActive] = useState(0);
   const mentionList = useId();
   const aiOffHintId = useId();
+  const resolveHintId = useId();
   const asksTeammates = kind === 'note' && teammates.length > 0;
   const mentionOptions = mention && asksTeammates ? matchingTeammates(teammates, mention.query) : [];
   // The list comes with the reply pickers' chunk, loaded once the composer is on screen and asked for again on Private
@@ -330,6 +341,8 @@ export function ReplyComposer({ disabled, noReplies = false, onSubmit, attachmen
   const reply = kind === 'outgoing' ? body.trim() : '';
   const writing = reply !== '';
   useEffect(() => { onReplyDraft?.(writing); }, [writing, onReplyDraft]);
+  const unsent = body.trim() !== '' || files.length > 0 || ccEdited !== undefined;
+  useEffect(() => { onUnsentChange?.(unsent); }, [unsent, onUnsentChange]);
   // The newest reply on screen when the reply was started: a teammate's reply arriving later, even on
   // screen, is asked about once when this one is sent.
   const latest = useRef(latestReplyNumber);
@@ -343,7 +356,13 @@ export function ReplyComposer({ disabled, noReplies = false, onSubmit, attachmen
   const ccHolds = kind === 'outgoing' && showCc && ccBlocking;
   const canResolve = kind === 'outgoing' && Boolean(onResolve);
   // The send shortcut as the keyboard writes it: ⌘↵ on a Mac, Ctrl ↵ elsewhere.
-  const sendKeys = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘↵' : 'Ctrl ↵';
+  const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+  const sendKeys = mac ? '⌘↵' : 'Ctrl ↵';
+  // Send and resolve's shortcut, written as the Send keycap is.
+  const resolveKeys = mac ? '⌘⇧↵' : 'Ctrl Shift ↵';
+  const resolveTip = (afterResolve === 'next' ? messages.sendAndResolveNextTip(resolveKeys) : afterResolve === 'last' ? messages.sendAndResolveLastTip(resolveKeys)
+    : messages.sendAndResolveTip(resolveKeys)) + (resolveTells ? messages.sendAndResolveTells(resolveTells) : '');
+  const resolveHint = afterResolve === 'next' ? messages.opensNext : afterResolve === 'last' ? messages.lastInList : undefined;
   // Whether the last reply asked to resolve too, so Send anyway after a conflict keeps that choice.
   const resolveAfter = useRef(false);
   const blocked = kind === 'outgoing' && noReplies;
@@ -352,6 +371,7 @@ export function ReplyComposer({ disabled, noReplies = false, onSubmit, attachmen
     if (!body.trim() || inFlight.current || fileProblem || ccHolds || blocked) return;
     const resolving = resolve && canResolve;
     resolveAfter.current = resolving;
+    if (resolving) onResolvePress?.();
     // The reply stays sent when the status change fails; the person is told and can press Resolve. The button
     // goes once the conversation is resolved, so focus that went with it comes back to the box.
     const resolveNow = () => (resolving ? onResolve!().then(() => {
@@ -486,46 +506,50 @@ export function ReplyComposer({ disabled, noReplies = false, onSubmit, attachmen
             onSendAnyway={() => { mark.current = conflict.latest; submit(resolveAfter.current); }}
             onEdit={() => { mark.current = conflict.latest; setConflict(undefined); field.current?.focus(); }} />} />}
         {problem && <p role="alert" className="composer-notice">{problem}</p>}
-        {showCc && <CcField value={cc} onChange={setCcEdited} disabled={disabled || sending} onSend={submit} onBlockingChange={setCcBlocking} />}
+        {showCc && <Part part={ccFieldPart} failed={<PartUnavailable />} render={({ CcField }) => <CcField value={cc} onChange={setCcEdited} disabled={disabled || sending} onSend={submit} onBlockingChange={setCcBlocking} />} />}
         {kind === 'outgoing' && liveChatFor && (files.length > 0 || (showCc && cc.length > 0)) && <Part part={presenceViewPart} render={(view) => <view.FilesGoByEmail conversationId={liveChatFor} />} />}
         <div className="composer-actions">
-          {/* Send leads the row with its shortcut, Send and resolve beside it; the tools follow on the right (I1-a, I7-a). */}
+          {/* The chosen files and their notes take a line above the row (components.css); Attach is among the tools. */}
+          <AttachmentPicker part="files" files={files} onChange={setFiles} limits={attachmentLimits} disabled={disabled || sending} />
+          {/* DOM order is reading order (#269): Send reply with its shortcut, Send and resolve, Cc, then the writing tools. */}
           <button className="primary-action" type="button" disabled={disabled || cannotSend} aria-keyshortcuts="Control+Enter Meta+Enter" onClick={() => submit()}>
-            <span className="send-label">{kind === 'note' ? messages.privateNote : messages.reply}</span><kbd className="send-keys" aria-hidden="true">{sendKeys}</kbd><span className="send-icon"><ArrowUpIcon /></span>
+            <span className="send-label">{kind === 'note' ? messages.privateNote : messages.reply}</span><span className="send-label-short" aria-hidden="true">{messages.sendShort}</span>
+            <kbd className="send-keys" aria-hidden="true">{sendKeys}</kbd><span className="send-icon"><ArrowUpIcon /></span>
           </button>
           {canResolve && <button type="button" className="send-and-resolve" disabled={disabled || cannotSend}
-            aria-keyshortcuts="Control+Shift+Enter Meta+Shift+Enter" title={`${messages.sendAndResolve} (Ctrl+Shift+Enter)${resolveTells ? messages.sendAndResolveTells(resolveTells) : ''}`} onClick={() => submit(true)}>
+            aria-keyshortcuts="Control+Shift+Enter Meta+Shift+Enter" aria-label={messages.sendAndResolve} data-tip={resolveTip} aria-describedby={resolveHint ? resolveHintId : undefined} onClick={() => submit(true)}>
             {messages.sendAndResolve}</button>}
+          {canResolve && resolveHint && <span id={resolveHintId} className="sr-only">{resolveHint}</span>}
           {/* The one-line box on a phone keeps a private note one press away, as its tab is when the box is open. */}
-          {compact && kind === 'outgoing' && <button type="button" className="compact-note" disabled={disabled} aria-label={messages.writeNote} data-tip={messages.writeNote}
-            onClick={() => { setKind('note'); field.current?.focus(); }}><LockIcon /></button>}
-          {/* Attach is the first tool; the chosen files and their notes take a line above the row (components.css). */}
-          <span className="composer-tools-start" aria-hidden="true" />
-          <AttachmentPicker files={files} onChange={setFiles} limits={attachmentLimits} disabled={disabled || sending} />
-          {/* Mouse down must not blur the open list, or the click would close it and open it again. */}
-          {maySavedReplies && <button type="button" className="saved-reply-button" disabled={disabled} aria-haspopup="dialog" aria-expanded={picking === 'replies'} data-tip={`${messages.insertSavedReply} (/)`}
-            onMouseDown={(event) => event.preventDefault()} onClick={() => toggle('replies')}>
-            <BookmarkIcon /><span className="tool-label">{messages.insertSavedReply}</span><kbd aria-hidden="true">/</kbd></button>}
-          {mayArticles && <button type="button" className="saved-reply-button" disabled={disabled} aria-haspopup="dialog" aria-expanded={picking === 'articles'} data-tip={messages.articles}
-            onMouseDown={(event) => event.preventDefault()} onClick={() => toggle('articles')}>
-            <BookIcon /><span className="tool-label">{messages.articles}</span></button>}
-          {aiDraftsFor && (
-            <button type="button" className="saved-reply-button ai-tool" disabled={disabled} data-tip={messages.draftWithAI} aria-expanded={assist} aria-disabled={assist && drafting ? true : undefined}
-              onClick={() => { if (!(assist && drafting)) setAssist((open) => !open); }}>
-              <SparklesIcon /><span className="tool-label">{assist && drafting ? messages.drafting : messages.draftWithAI}</span>
-              {assistPart.status === 'ready' && !assist && !aiDraft && <assistPart.module.DraftStatus conversationId={aiDraftsFor} agentId={agentId} />}</button>
-          )}
-          {/* Only an admin can turn drafts on, so only an admin sees the tool while they are off. */}
-          {!aiDraftsFor && aiDraftsOff && canManage && (
-            // Its name says what it is (the app's own Settings link keeps the name "Settings"); how to turn
-            // drafts on is its description.
-            <a className="saved-reply-button" href="/settings/ai" target="_blank" rel="noopener" aria-label={messages.aiDraftsOffName} aria-describedby={aiOffHintId} data-tip={messages.aiDraftsOffAdmin}>
-              <SparklesIcon /><span className="tool-label">{messages.draftWithAI}</span><span className="ai-off-label">{messages.aiDraftsOff}</span>
-              <span id={aiOffHintId} className="sr-only">{messages.aiDraftsOffAdmin}</span></a>)}
+          {compact && kind === 'outgoing' && <button type="button" className="compact-note" disabled={disabled} aria-label={messages.writeNote}
+            onClick={() => { setKind('note'); field.current?.focus(); }}><LockIcon /><span className="compact-word" aria-hidden="true">{messages.compactNote}</span></button>}
           {kind === 'outgoing' && !showCc && (
-            <button type="button" className="cc-button" disabled={disabled} aria-expanded={false} title={messages.ccToggleTitle}
-              onClick={() => { focusCc.current = true; setCcOpen(true); }}>{messages.ccToggle}</button>
+            <button type="button" className="cc-button" disabled={disabled} aria-expanded={false} aria-label={messages.ccToggle} data-tip={messages.ccToggleTitle}
+              onClick={() => { focusCc.current = true; setCcOpen(true); }}><PlusIcon /><span className="tool-label">{messages.ccToggle}</span></button>
           )}
+          <span className="composer-tools" role="group" aria-label={messages.writingTools}>
+            <AttachmentPicker part="button" files={files} onChange={setFiles} limits={attachmentLimits} disabled={disabled || sending} />
+            {/* Mouse down must not blur the open list, or the click would close it and open it again. */}
+            {maySavedReplies && <button type="button" className="saved-reply-button" disabled={disabled} aria-haspopup="dialog" aria-expanded={picking === 'replies'} aria-keyshortcuts="/"
+              aria-label={messages.savedReplies} data-tip={messages.savedRepliesTip} onMouseDown={(event) => event.preventDefault()} onClick={() => toggle('replies')}>
+              <BookmarkIcon /><span className="tool-label">{messages.savedReplies}</span></button>}
+            {mayArticles && <button type="button" className="saved-reply-button" disabled={disabled} aria-haspopup="dialog" aria-expanded={picking === 'articles'} aria-label={messages.articles} data-tip={messages.articlesTip}
+              onMouseDown={(event) => event.preventDefault()} onClick={() => toggle('articles')}>
+              <BookIcon /><span className="tool-label">{messages.articles}</span></button>}
+            {aiDraftsFor && (
+              <button type="button" className="saved-reply-button ai-tool" disabled={disabled} aria-expanded={assist} aria-disabled={assist && drafting ? true : undefined}
+                onClick={() => { if (!(assist && drafting)) setAssist((open) => !open); }}>
+                <SparklesIcon /><span className="tool-label">{assist && drafting ? messages.drafting : messages.draftWithAI}</span>
+                <span className="compact-word" aria-hidden="true">{messages.compactAI}</span>
+                {assistPart.status === 'ready' && !assist && !aiDraft && <assistPart.module.DraftStatus conversationId={aiDraftsFor} agentId={agentId} />}</button>
+            )}
+            {/* Only an admin can turn drafts on, so only an admin sees the tool while they are off: its words say what a
+                press does (it opens Settings in a new tab, so the draft here stays). */}
+            {!aiDraftsFor && aiDraftsOff && canManage && (
+              <a className="saved-reply-button ai-turn-on" href="/settings/ai" target="_blank" rel="noopener" aria-describedby={aiOffHintId}>
+                <SparklesIcon /><span className="tool-label">{messages.aiTurnOn}</span><span className="ai-new-tab" aria-hidden="true"><ExternalLinkIcon /></span></a>)}
+            {!aiDraftsFor && aiDraftsOff && canManage && <span id={aiOffHintId} className="sr-only">{messages.aiTurnOnHint}</span>}
+          </span>
         </div>
       </div>
     </div>

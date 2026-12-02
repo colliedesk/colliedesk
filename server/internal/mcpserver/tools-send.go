@@ -3,15 +3,22 @@ package mcpserver
 import (
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/colliedesk/colliedesk/server/internal/auth"
 )
 
 type replyOut struct {
 	ConversationID string `json:"conversation_id"`
 	// Warning says a person had a reply to this customer open and not sent yet.
 	Warning string `json:"warning,omitempty"`
-	Message struct {
+	// Status is the conversation's status once the status asked for is set; StatusNotSet says why it
+	// was not, after the reply went.
+	Status       string `json:"status,omitempty"`
+	StatusNotSet string `json:"status_not_set,omitempty"`
+	Message      struct {
 		ID                  string             `json:"id"`
 		Kind                string             `json:"kind"`
 		CreatedAt           string             `json:"created_at"`
@@ -34,6 +41,7 @@ func replySend(c *call, arguments map[string]any) (any, error) {
 		AIDraftID       string          `json:"ai_draft_id"`
 		AIDraftFileIDs  *[]string       `json:"ai_draft_file_ids"`
 		Files           []inlineFileArg `json:"files"`
+		Status          string          `json:"status"`
 	}](arguments)
 	if err != nil {
 		return nil, err
@@ -50,6 +58,17 @@ func replySend(c *call, arguments map[string]any) (any, error) {
 	files, err := decodeFiles(args.Files)
 	if err != nil {
 		return nil, err
+	}
+	if args.Status != "" {
+		// A reply sent without the status asked for is half the call, so the permission is checked first.
+		me, err := c.me()
+		if err != nil {
+			return nil, err
+		}
+		if !slices.Contains(me.Permissions, auth.PermConversationsUpdate) {
+			return nil, &toolError{"Setting status needs conversations:update, which this token does not have. Nothing was sent. " +
+				"Send the reply without status, or ask the person you work for to give the token conversations:update (Settings → External AI agents)."}
+		}
 	}
 	c.notFound = notFoundConversation(args.ConversationID)
 	path := "/api/v1/conversations/" + url.PathEscape(args.ConversationID) + "/messages"
@@ -96,6 +115,9 @@ func replySend(c *call, arguments map[string]any) (any, error) {
 		return nil, err
 	}
 	out := replyOut{ConversationID: args.ConversationID}
+	if args.Status != "" {
+		out.Status, out.StatusNotSet = c.statusAfterReply(args.ConversationID, args.Status)
+	}
 	out.Message.ID, out.Message.Kind, out.Message.CreatedAt, out.Message.CC = created.ID, created.Kind, utc(created.CreatedAt), created.CC
 	out.Message.WrittenByAgentToken = tokenOf(created)
 	out.Message.Attachments = attachmentRows(created)
@@ -117,6 +139,23 @@ func replySend(c *call, arguments map[string]any) (any, error) {
 		}
 	}
 	return out, nil
+}
+
+// statusAfterReply sets the status asked for once the reply is saved, as Send and resolve does in the web
+// app. A failure here is not the call's failure: the reply went, and a model that retries a failed call
+// would send it twice. It comes back as text that says what to do instead.
+func (c *call) statusAfterReply(conversationID, status string) (string, string) {
+	var latest restConversation
+	err := c.rest.do(c.ctx, c.token, http.MethodPatch, "/api/v1/conversations/"+url.PathEscape(conversationID), nil, map[string]any{"status": status}, &latest)
+	if err == nil {
+		return latest.Status, ""
+	}
+	why := "Colliedesk hit an internal problem."
+	if failure, ok := err.(*restError); ok && failure.Message != "" {
+		why = "Colliedesk refused it: " + failure.Message
+	}
+	return "", "The reply was sent, but the status was not set to " + status + ". " + why +
+		" Set it with colliedesk_conversation_update (status " + status + "); do not send the reply again."
 }
 
 // writingWarning names the people who had a reply to this customer open and not sent when the agent's went.

@@ -73,9 +73,8 @@ test('the AI draft control keeps its name and state in words on a narrow reply b
   await page.goto(`${servers.main}/`);
   await page.getByRole('button', { name: /Tools ticket/ }).click();
   const tools = page.locator('.composer-actions');
-  await expect(tools.getByText('Draft with AI')).toBeVisible();
-  await expect(tools.getByRole('link', { name: 'Draft with AI (off)' })).toHaveAttribute('data-tip', /.+/);
-  for (const name of ['Add attachment', 'Insert saved reply', 'Articles']) {
+  await expect(tools.getByRole('link', { name: 'Turn on AI drafts' })).toBeVisible();
+  for (const name of ['Attach', 'Saved replies', 'Articles']) {
     await expect(tools.getByRole('button', { name: new RegExp(`^${name}`) })).toHaveAttribute('data-tip', /.+/);
   }
 });

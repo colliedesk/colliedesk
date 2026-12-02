@@ -4,6 +4,7 @@ import type { Conversation } from '../../api/schemas';
 import { InboxPage } from './inbox-page';
 import { permissionsOf, rolesOf } from '../../test-roles';
 import { presenceViewPart } from './presence-part';
+import { bulkBarPart } from './bulk-bar-part';
 
 const row = (id: string, subject: string): Conversation => ({ latest_reply_number: 0, help_center: null,
   id, contact_id: '22222222-2222-4222-8222-222222222222', contact_name: 'Mai Linh', subject, status: 'open', priority: 'normal',
@@ -31,6 +32,8 @@ const bar = () => screen.getByRole('group', { name: /bulk actions/i });
 beforeAll(async () => {
   presenceViewPart.preload();
   await import('./presence-view');
+  // The bulk bar's chunk, which the inbox asks for once its list has rows.
+  await bulkBarPart.ready();
 });
 
 test('shows no action bar until a row is selected', () => {

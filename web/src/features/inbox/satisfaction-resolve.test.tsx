@@ -33,7 +33,7 @@ test('Resolve and tell names the rating request, and the toast says when it goes
   expect(button).toHaveTextContent('Resolve and tell');
   fireEvent.click(button);
   expect(onSetStatus).toHaveBeenCalledWith(email.id, 'resolved', undefined);
-  expect(await screen.findByRole('status', { name: 'Resolved' })).toHaveTextContent('Conversation resolved. Ada Lovelace gets a rating request at 3:42 PM.');
+  expect(await screen.findByRole('group', { name: /resolved/i })).toHaveTextContent('Conversation resolved. Ada Lovelace gets a rating request at 3:42 PM.');
 });
 
 test('the arrow offers a resolve that asks nothing, and its toast names no rating request', async () => {
@@ -43,7 +43,7 @@ test('the arrow offers a resolve that asks nothing, and its toast names no ratin
   expect(quiet).toHaveTextContent('No rating request');
   fireEvent.click(quiet);
   expect(onSetStatus).toHaveBeenCalledWith(email.id, 'resolved', { notify: false });
-  const toast = await screen.findByRole('status', { name: 'Resolved' });
+  const toast = await screen.findByRole('group', { name: /resolved/i });
   expect(toast).toHaveTextContent('Conversation resolved.');
   expect(toast).not.toHaveTextContent('rating');
 });
@@ -52,14 +52,15 @@ test('Undo of a resolve that asked for a rating says the request is cancelled be
   const onSetStatus = vi.fn().mockResolvedValueOnce({ ...email, status: 'resolved', satisfaction: scheduled }).mockResolvedValue(undefined);
   const { rerender } = render(<InboxPage conversations={[email]} selected={email} onSetStatus={onSetStatus} />);
   fireEvent.click(header().getByRole('button', { name: 'Resolve and ask the customer for a rating by email' }));
-  const toast = await screen.findByRole('status', { name: 'Resolved' });
+  const toast = await screen.findByRole('group', { name: /resolved/i });
   const resolved = { ...email, status: 'resolved' as const };
   rerender(<InboxPage conversations={[resolved]} selected={resolved} onSetStatus={onSetStatus} />);
   fireEvent.click(within(toast).getByRole('button', { name: 'Undo' }));
   expect(onSetStatus).toHaveBeenLastCalledWith(email.id, 'open', { notify: false });
   rerender(<InboxPage conversations={[email]} selected={email} onSetStatus={onSetStatus} />);
-  await waitFor(() => expect(screen.getByRole('status', { name: 'Resolved' })).toHaveTextContent('Back to Open. The rating request is cancelled.'));
-  expect(within(screen.getByRole('status', { name: 'Resolved' })).queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+  // The same toast now names what Undo did.
+  await waitFor(() => expect(screen.getByRole('group', { name: 'Back to Open. The rating request is cancelled.' })).toBeInTheDocument());
+  expect(within(screen.getByRole('group', { name: /rating request is cancelled/ })).queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
 });
 
 test('a help chat answered by email names both: its chat tells and the email asks for a rating', async () => {
@@ -68,7 +69,7 @@ test('a help chat answered by email names both: its chat tells and the email ask
   render(<InboxPage conversations={[both]} selected={both} onSetStatus={vi.fn().mockResolvedValue({ ...both, status: 'resolved', satisfaction: scheduled })} />);
   expect(within(screen.getByRole('group', { name: 'More ways to resolve' })).getByRole('button', { name: /Resolve without telling the customer/ })).toHaveTextContent('No message, no rating request');
   fireEvent.click(header().getByRole('button', { name: 'Resolve, tell the customer on Website chat and ask for a rating by email' }));
-  expect(await screen.findByRole('status', { name: 'Resolved' })).toHaveTextContent('Conversation resolved. Website chat told the customer. Ada Lovelace gets a rating request at');
+  expect(await screen.findByRole('group', { name: /resolved/i })).toHaveTextContent('Conversation resolved. Website chat told the customer. Ada Lovelace gets a rating request at');
 });
 
 test('a conversation that asks no rating keeps the plain Resolve with no arrow', () => {
@@ -84,14 +85,14 @@ test('Send and resolve on the first reply names the rating request the server sc
   render(<InboxPage conversations={[unanswered]} selected={unanswered} onSetStatus={onSetStatus} onMessage={vi.fn().mockResolvedValue(undefined)} />);
   fireEvent.change(screen.getByLabelText('Message body'), { target: { value: 'Refunded today' } });
   fireEvent.click(screen.getByRole('button', { name: 'Send and resolve' }));
-  expect(await screen.findByRole('status', { name: 'Resolved' })).toHaveTextContent(/Conversation resolved\. Ada Lovelace gets a rating request at /);
+  expect(await screen.findByRole('group', { name: /resolved/i })).toHaveTextContent(/Conversation resolved\. Ada Lovelace gets a rating request at /);
 });
 
 test('an answer that scheduled nothing names no rating request, whatever the conversation said before', async () => {
   const onSetStatus = vi.fn().mockResolvedValue({ ...email, status: 'resolved', satisfaction: null });
   render(<InboxPage conversations={[email]} selected={email} onSetStatus={onSetStatus} />);
   fireEvent.click(header().getByRole('button', { name: 'Resolve and ask the customer for a rating by email' }));
-  const toast = await screen.findByRole('status', { name: 'Resolved' });
+  const toast = await screen.findByRole('group', { name: /resolved/i });
   expect(toast).toHaveTextContent('Conversation resolved.');
   expect(toast).not.toHaveTextContent('rating');
 });
