@@ -318,6 +318,25 @@ messages, 5,000 delivered replies and 500 conversations, next to a second worksp
 on the dev host: 0.09 ms for each, about 0.1% of the 100 ms request budgets they run in. Do not widen the 5 ms.
 A workspace's first customer message and first reply each write one row, once.
 
+## Arrival rules on the message path
+
+A customer's message that opens a conversation runs the workspace's arrival rules (`docs/user/rules.md`,
+`applyArrivalRules` in `store/arrival-rules-run.go`) inside the transaction that stores it, on its
+connection only. The read is one statement through the partial index `arrival_rules_order_idx`
+(workspace, position; enabled and not in the trash), sent with its savepoint in one round trip; the rule
+that matches writes its actions and its run in a second. Conditions come as two text arrays, not JSON.
+Matching is plain Go (`internal/arrivalrules`): the message is lowercased once, a body condition reads at
+most 64 KB and searches from the needle's rarest byte in that body, handing over to `strings.Contains`
+when that keeps failing, so a body made against it still costs linear time. A workspace keeps at most 100
+rules of at most 10 conditions. `TestArrivalRulesHotPathLatencyBudget` (package `store`) holds the rules
+to 5 ms p95 with 100 enabled rules of 10 conditions, every one read against a 64 KB body, the last one
+matching, and 5,000 runs stored. Measured on the dev host under load (load average about 38): 3.6 to
+4.8 ms, of which matching is about 0.4 ms. Do not widen the 5 ms.
+
+The rule list (`GET /api/v1/rules`) counts each rule's matches over 30 days through the index
+`conversation_rule_runs (workspace_id, rule_id, ran_at DESC)`; the same test holds it to 200 ms with 100
+rules and 50,000 runs (measured 8 to 16 ms).
+
 ## Conversation presence budget
 
 `TestConversationPresenceLatencyBudget` holds the store call behind
@@ -393,6 +412,8 @@ tools before shared shapes and 430,547 bytes after, with 105 references, none mo
 On 2026-11-30 it was 599,933 bytes for 310 tools; the id pattern (`uuid` in `catalog.go`, about 300 ids)
 then wrote its three middle groups once (`(-[0-9a-fA-F]{4}){3}`, the same ids in 24 fewer bytes each),
 and with the two help chat tools of #405 the list was 594,570 bytes for 312.
+The three arrival rule tools of #103 (delete and restore as one `colliedesk_rule_trash`) took it to
+599,462 bytes for 315.
 
 When a new tool does not fit, shorten output schemas and descriptions or merge tools. When that is not
 enough, split the list into toolsets a client chooses, with the daily inbox tools as the default. Do

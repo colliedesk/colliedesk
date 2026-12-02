@@ -346,6 +346,7 @@ export const messages = {
   // A property with no value, such as a conversation without tags.
   none: 'None',
   tags: 'Tags',
+  rules: 'Rules',
   newTagName: 'New tag name',
   createTag: 'Create tag',
   sessions: 'Sessions',

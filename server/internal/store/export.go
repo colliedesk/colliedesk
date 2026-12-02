@@ -282,7 +282,57 @@ func exportSavedReplies(ctx context.Context, tx pgx.Tx, workspaceID string, sink
 	if err := exportSavedReplyVersions(ctx, tx, workspaceID, sink); err != nil {
 		return err
 	}
-	return exportSavedViews(ctx, tx, workspaceID, sink)
+	if err := exportSavedViews(ctx, tx, workspaceID, sink); err != nil {
+		return err
+	}
+	return exportArrivalRules(ctx, tx, workspaceID, sink)
+}
+
+// exportArrivalRules writes every rule, the trash included, with its tags, then every run of a rule
+// on a conversation.
+func exportArrivalRules(ctx context.Context, tx pgx.Tx, workspaceID string, sink export.Sink) error {
+	rows, err := tx.Query(ctx, `SELECT r.id::text,r.name,r.enabled,r.position,r.match,r.conditions,r.assignee_id::text,
+		COALESCE((SELECT array_agg(t.tag_id::text ORDER BY t.tag_id) FROM arrival_rule_tags t WHERE t.workspace_id=r.workspace_id AND t.rule_id=r.id),'{}'),
+		r.priority,r.status,r.created_by_agent_id::text,r.created_at,r.updated_at,r.deleted_at,r.deleted_by_agent_id::text
+		FROM arrival_rules r WHERE r.workspace_id=$1 ORDER BY r.id`, workspaceID)
+	if err != nil {
+		return fmt.Errorf("export arrival rules: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var record export.ArrivalRule
+		var conditions []byte
+		if err := rows.Scan(&record.ID, &record.Name, &record.Enabled, &record.Position, &record.Match, &conditions, &record.AssigneeID, &record.TagIDs,
+			&record.Priority, &record.Status, &record.CreatedByAgentID, &record.CreatedAt, &record.UpdatedAt, &record.DeletedAt, &record.DeletedByAgentID); err != nil {
+			return fmt.Errorf("export arrival rules: %w", err)
+		}
+		record.Conditions = conditions
+		record.CreatedAt, record.UpdatedAt, record.DeletedAt = domain.UTC(record.CreatedAt), domain.UTC(record.UpdatedAt), domain.UTCOptional(record.DeletedAt)
+		if err := sink.ArrivalRule(record); err != nil {
+			return err
+		}
+	}
+	if err := rowsError("export arrival rules", rows); err != nil {
+		return err
+	}
+	runs, err := tx.Query(ctx, `SELECT id::text,conversation_id::text,rule_id::text,rule_name,ran_at,outcome,applied,skipped,error
+		FROM conversation_rule_runs WHERE workspace_id=$1 ORDER BY ran_at,id`, workspaceID)
+	if err != nil {
+		return fmt.Errorf("export arrival rule runs: %w", err)
+	}
+	defer runs.Close()
+	for runs.Next() {
+		var record export.ConversationRuleRun
+		var applied, skipped []byte
+		if err := runs.Scan(&record.ID, &record.ConversationID, &record.RuleID, &record.RuleName, &record.RanAt, &record.Outcome, &applied, &skipped, &record.Error); err != nil {
+			return fmt.Errorf("export arrival rule runs: %w", err)
+		}
+		record.Applied, record.Skipped, record.RanAt = applied, skipped, domain.UTC(record.RanAt)
+		if err := sink.ConversationRuleRun(record); err != nil {
+			return err
+		}
+	}
+	return rowsError("export arrival rule runs", runs)
 }
 
 // exportSavedViews writes every view of the workspace, every person's personal views and the trash

@@ -34,6 +34,8 @@ const (
 	createContactOperation               = "contact"
 	createTagOperation                   = "tag"
 	createSavedViewOperation             = "saved_view"
+	createArrivalRuleOperation           = "arrival_rule"
+	restoreArrivalRuleOperation          = "arrival_rule_restore"
 	createKBCollectionOperation          = "kb_collection"
 	createHelpCenterOperation            = "help_center"
 	createChannelOperation               = "channel"

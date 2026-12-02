@@ -19,7 +19,7 @@ interface NavGroup { label?: string; items: NavItem[] }
 
 const sectionByPage: Partial<Record<SettingsPath, SettingsSection>> = {
   '/settings/account': 'account', '/settings/general': 'general', '/settings/members': 'members', '/settings/channels': 'channels', '/settings/help-chat': 'help_chat', '/settings/targets': 'targets',
-  '/settings/ai': 'ai', '/settings/saved-replies': 'saved_replies', '/settings/data': 'data', '/settings/billing': 'billing',
+  '/settings/ai': 'ai', '/settings/saved-replies': 'saved_replies', '/settings/rules': 'rules', '/settings/data': 'data', '/settings/billing': 'billing',
 };
 const sectionOf = (item: NavItem): SettingsSection | undefined => sectionByPage[item.to] ?? (item.to.startsWith('/settings/channels') ? 'channels' : undefined);
 
@@ -60,6 +60,8 @@ export function settingsNavGroups(shown: Shown, page: SettingsPath, dots: Dots =
       ...item(messages.aiAndAgents, '/settings/ai', Boolean(shown.ai) || Boolean(shown.agents)),
       ...item(messages.savedReplies, '/settings/saved-replies', shown.savedReplies),
       ...item(messages.tags, '/settings/tags', Boolean(shown.tags)),
+      // Arrival rules route new conversations as channels do, so whoever reads channels reads them (#103).
+      ...item(messages.rules, '/settings/rules', shown.channels),
       // Reserved: the page says what is coming, so the place is in the menu before the feature is.
       ...item(settingsMessages.conversationFields, '/settings/fields', shown.conversations ?? shown.channels, page === '/settings/fields', { tag: settingsMessages.coming }),
       // Autofix shows even on a server without its GitHub App: the page names the settings the operator still needs.

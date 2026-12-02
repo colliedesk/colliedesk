@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"encoding/json"
 	"net/url"
 	"strings"
 )
@@ -63,6 +64,8 @@ type conversationGetOut struct {
 	// LatestReplyNumber is what colliedesk_reply_send takes as seen_reply_number.
 	LatestReplyNumber int    `json:"latest_reply_number"`
 	Detail            string `json:"detail"`
+	// ArrivalRules name the arrival rules that ran as it opened, as the API shows them; left out when none ran.
+	ArrivalRules json.RawMessage `json:"arrival_rules,omitempty"`
 }
 
 func conversationGet(c *call, arguments map[string]any) (any, error) {
@@ -124,6 +127,7 @@ func conversationGet(c *call, arguments map[string]any) (any, error) {
 		out.Messages = append(out.Messages, view)
 	}
 	out.Viewers = viewers
+	out.ArrivalRules = conversation.ArrivalRules
 	var hints []string
 	if anyCut || out.OlderMessagesOmitted > 0 {
 		hints = append(hints, `Part of this conversation was left out or cut short. Call colliedesk_conversation_get again with detail=full to read every message in full.`)

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/colliedesk/colliedesk/server/internal/arrivalrules"
 	"github.com/colliedesk/colliedesk/server/internal/channels"
 	"github.com/jackc/pgx/v5"
 )
@@ -258,6 +259,16 @@ func (s *Store) DecideDetachedCard(ctx context.Context, workspaceID, gatheringID
 		if err := attachDetached(ctx, tx, workspaceID, ids, toID, true, apply.Actor.asActor(), now); err != nil {
 			return struct{}{}, err
 		}
+		if state == GatheringCreated {
+			// The customer's messages open a new request: the arrival rules run, as on any other.
+			message, err := detachedRuleMessage(ctx, tx, workspaceID, toID, ids)
+			if err != nil {
+				return struct{}{}, err
+			}
+			if _, err := s.applyArrivalRules(ctx, tx, workspaceID, toID, "open", message); err != nil {
+				return struct{}{}, err
+			}
+		}
 		if apply.Decision != nil {
 			apply.Decision.TargetConversationID = toID
 		}
@@ -267,4 +278,17 @@ func (s *Store) DecideDetachedCard(ctx context.Context, workspaceID, gatheringID
 		return GatheringOutcome{}, err
 	}
 	return s.GatheringOutcomeOf(ctx, workspaceID, gatheringID)
+}
+
+// detachedRuleMessage is what arrival rules read of taken back messages that open a conversation: the
+// customer's address, the subject and their text in order.
+func detachedRuleMessage(ctx context.Context, tx pgx.Tx, workspaceID, conversationID string, ids []string) (arrivalrules.Message, error) {
+	var message arrivalrules.Message
+	if err := tx.QueryRow(ctx, `SELECT c.subject,COALESCE(ct.email,''),
+			COALESCE((SELECT string_agg(m.body,E'\n' ORDER BY m.created_at,m.id) FROM messages m WHERE m.workspace_id=c.workspace_id AND m.id=ANY($3::uuid[])),'')
+		FROM conversations c LEFT JOIN contacts ct ON ct.workspace_id=c.workspace_id AND ct.id=c.contact_id
+		WHERE c.workspace_id=$1 AND c.id=$2`, workspaceID, conversationID, ids).Scan(&message.Subject, &message.From, &message.Body); err != nil {
+		return message, fmt.Errorf("read the new request for arrival rules: %w", err)
+	}
+	return message, nil
 }

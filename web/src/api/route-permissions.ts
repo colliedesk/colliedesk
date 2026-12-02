@@ -117,6 +117,8 @@ export const routePermissions: ReadonlyArray<readonly [string, string]> = [
   ['/api/v1/results/share-link', 'results:share'],
   ['/api/v1/roles', 'team:read'],
   ['/api/v1/roles/{id}', 'team:read'],
+  ['/api/v1/rules', 'channels:read'],
+  ['/api/v1/rules/trash', 'channels:read'],
   ['/api/v1/saved-replies', 'saved_replies:read'],
   ['/api/v1/saved-replies/{id}/versions', 'saved_replies:read'],
   ['/api/v1/saved-replies/trash', 'saved_replies:read'],

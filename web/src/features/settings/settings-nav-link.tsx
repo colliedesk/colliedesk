@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 
 // Settings is one page per item of this menu, with no sub-items. '/settings' is the menu itself, a page of its own
 // on a phone; '/settings/roles' is a role's page, under Members, and a channel type's home is under Channels.
-export type SettingsPath = '/settings' | '/settings/account' | '/settings/general' | '/settings/members' | '/settings/saved-replies' | '/settings/tags' | '/settings/data'
+export type SettingsPath = '/settings' | '/settings/account' | '/settings/general' | '/settings/members' | '/settings/saved-replies' | '/settings/tags' | '/settings/rules' | '/settings/data'
   | '/settings/billing' | '/settings/ai' | '/settings/autofix' | '/settings/channels' | '/settings/help-chat' | '/settings/fields'
   | '/settings/channels/type/email' | '/settings/channels/type/web_form' | '/settings/channels/type/help_chat'
   | '/settings/channels/type/zalo' | '/settings/targets' | '/settings/roles';

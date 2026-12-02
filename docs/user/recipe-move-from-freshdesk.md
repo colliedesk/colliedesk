@@ -60,6 +60,9 @@ tickets the report names in Freshdesk, or run the import again once the reason i
 items are never copied twice. With `FAILED`, the report lists the Freshdesk ids that are missing;
 run the import again and see [Import from Freshdesk](import-freshdesk.md).
 
+Freshdesk's automations do not move. Recreate the ones that assign, tag or prioritize new tickets in
+**Settings → Rules** before customers write to Colliedesk ([Rules](rules.md)).
+
 ## Let the agent run the import too
 
 An Admin can give a token `imports:manage_credentials` and `imports:run` to let the agent preview

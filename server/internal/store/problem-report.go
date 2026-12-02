@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/colliedesk/colliedesk/server/internal/arrivalrules"
 	"github.com/colliedesk/colliedesk/server/internal/domain"
 )
 
@@ -60,6 +61,11 @@ func (s *Store) CreateProblemReport(ctx context.Context, workspaceID string, in 
 		return "", fmt.Errorf("store problem report message: %w", err)
 	}
 	if err := linkFiles(ctx, tx, s.objects, workspaceID, messageID, in.Files); err != nil {
+		return "", err
+	}
+	// A report is a customer's message opening a conversation: the support desk's arrival rules run.
+	if _, err := s.applyArrivalRules(ctx, tx, workspaceID, conversationID, "open",
+		arrivalrules.Message{From: in.ReporterEmail, Subject: in.Subject, Body: in.Body}); err != nil {
 		return "", err
 	}
 	if err := tx.Commit(ctx); err != nil {

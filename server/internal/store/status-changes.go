@@ -12,7 +12,7 @@ import (
 
 // attachStatusChanges gives each conversation its last status change and who made it, in one query: a
 // team member by name (their email when they set none), a token by its label (and the person who approved its request, when another than
-// its owner did), the customer, the channel and an import by none.
+// its owner did), an arrival rule by its name as it ran, the customer, the channel and an import by none.
 func attachStatusChanges(ctx context.Context, tx pgx.Tx, workspaceID string, items []domain.Conversation) error {
 	if len(items) == 0 {
 		return nil
@@ -26,7 +26,9 @@ func attachStatusChanges(ctx context.Context, tx pgx.Tx, workspaceID string, ite
 			CASE h.cause WHEN 'agent' THEN COALESCE(NULLIF(a.display_name,''),a.email)
 				WHEN 'token' THEN CASE WHEN s.id IS NULL THEN COALESCE(NULLIF(a.display_name,''),a.email)
 					WHEN h.actor_agent_id IS DISTINCT FROM s.agent_id AND a.id IS NOT NULL THEN s.label||' · approved by '||COALESCE(NULLIF(a.display_name,''),a.email)
-					ELSE s.label END END
+					ELSE s.label END
+				WHEN 'rule' THEN (SELECT r.rule_name FROM conversation_rule_runs r WHERE r.workspace_id=h.workspace_id
+					AND r.conversation_id=h.conversation_id AND r.outcome='applied' ORDER BY r.ran_at DESC,r.id DESC LIMIT 1) END
 		FROM conversation_status_changes h
 		LEFT JOIN agents a ON a.workspace_id=h.workspace_id AND a.id=h.actor_agent_id
 		LEFT JOIN sessions s ON s.workspace_id=h.workspace_id AND s.id=h.actor_token_id

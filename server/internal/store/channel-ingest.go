@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/colliedesk/colliedesk/server/internal/arrivalrules"
 	"github.com/colliedesk/colliedesk/server/internal/attachments"
 	"github.com/colliedesk/colliedesk/server/internal/channels"
 	"github.com/colliedesk/colliedesk/server/internal/domain"
@@ -867,6 +868,23 @@ func (s *Store) ingestInbound(ctx context.Context, request IngestRequest) (chann
 			return result, err
 		}
 	}
+	// The workspace's arrival rules run on a conversation the customer's message opened, after the
+	// channel's defaults, its command and a person's choice at intake, so what a rule sets wins. One in
+	// Spam (a sender marked as spam) runs none.
+	silenced := false
+	if result.Status == channels.ResultCreated && !spamSender {
+		from := in.Sender.Email
+		if from == "" && in.EmailMeta != nil {
+			from = in.EmailMeta.From
+		}
+		status, err := s.applyArrivalRules(ctx, tx, workspaceID, conversationID, "open",
+			arrivalrules.Message{From: from, Recipients: in.Recipients, Subject: in.Subject, Body: in.Text})
+		if err != nil {
+			return result, err
+		}
+		// A rule that files it away tells the customer nothing.
+		silenced = status == "spam" || status == "resolved" || status == "closed"
+	}
 	notice, kind := channel.Settings.Notices.Received, channels.NoticeReceived
 	if legacyRef != "" && channel.Settings.Notices.ReopenLegacy != "" {
 		notice, kind = channel.Settings.Notices.ReopenLegacy, channels.NoticeReopenLegacy
@@ -880,7 +898,7 @@ func (s *Store) ingestInbound(ctx context.Context, request IngestRequest) (chann
 			notice, kind = channel.Settings.Notices.Reopened, channels.NoticeReopened
 		}
 	}
-	if (result.Status == channels.ResultCreated || reopened) && notice != "" && !spamSender {
+	if (result.Status == channels.ResultCreated || reopened) && notice != "" && !spamSender && !silenced {
 		// {ref} is the code of the conversation, which the customer types back.
 		var ref string
 		if err := tx.QueryRow(ctx, `SELECT display_ref FROM conversations WHERE workspace_id=$1 AND id=$2`, workspaceID, conversationID).Scan(&ref); err != nil {

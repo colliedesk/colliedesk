@@ -1,0 +1,158 @@
+/* Settings → Rules (#103), loaded with the page's chunk. Tokens only, no hex. The timeline's line for a rule that ran is
+   in styles/components.css, with the inbox. Scroll regions take the app's scrollbar (styles/base-plain.css). */
+
+/* The heading line of the section: how the list runs (one quiet line + tip), and New rule at its end. */
+.rules-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); }
+.rules-head .heading-with-tip { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--text-2); font-size: var(--fs-ui); line-height: 20px; }
+.rules-head-end { display: inline-flex; align-items: center; gap: var(--space-2); }
+.rules-count { color: var(--text-3); font-size: var(--fs-label); font-variant-numeric: tabular-nums; }
+.rules-locked { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--text-3); font-size: var(--fs-small); }
+
+/* The list: one row per rule, in the order they are checked. */
+.rule-list { margin: 0; padding: 0; list-style: none; counter-reset: none; }
+.rule-row { display: grid; grid-template-columns: 1.5rem auto minmax(0, 1fr) auto auto; grid-template-areas: "pos switch main order menu";
+  align-items: start; column-gap: var(--space-3); border-bottom: 1px solid var(--line); padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4); }
+.rule-row:last-child { border-bottom: 0; }
+.rule-pos { grid-area: pos; padding-top: 4px; color: var(--text-3); font-size: var(--fs-label); line-height: 20px; text-align: right; font-variant-numeric: tabular-nums; }
+.rule-row > .switch { grid-area: switch; min-height: var(--control); align-self: start; }
+.rule-state { grid-area: switch; min-width: 2rem; padding-top: 4px; color: var(--text-2); font-size: var(--fs-small); font-weight: 500; line-height: 20px; }
+.rule-state[data-off] { color: var(--text-3); }
+.rule-main { grid-area: main; display: grid; gap: 2px; min-width: 0; padding-top: 4px; }
+/* The name opens the rule: a quiet text button, underlined on hover only (it is a row's name, not a link in running text). */
+.rule-name { display: block; justify-self: start; max-width: 100%; min-height: 20px; height: auto; border: 0; background: none; box-shadow: none; padding: 0;
+  color: var(--text-1); font-size: var(--fs-ui); font-weight: 600; line-height: 20px; text-align: left; overflow-wrap: anywhere; white-space: normal; }
+.rule-name:hover:not(:disabled) { border: 0; background: none; text-decoration: underline; text-underline-offset: 3px; }
+/* The rule as a sentence: the words that join are grey, what the person set is ink. Two lines, then an ellipsis;
+   the whole sentence stays in the page for a screen reader and in the editor. */
+.rule-summary { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
+  color: var(--text-3); font-size: var(--fs-small); line-height: 18px; overflow-wrap: anywhere; }
+.rule-summary b { color: var(--text-1); font-weight: 500; }
+/* When: up to 2 lines on a wide screen, 1 below 44 rem; Then is its own line (2 at most), so what the rule does always shows. */
+.rule-acts { color: var(--text-2); }
+@media (max-width: 44rem) { .rule-when { -webkit-line-clamp: 1; line-clamp: 1; } }
+.rule-summary .rule-then { color: var(--text-3); }
+.rule-summary .prio-urgent { color: var(--danger); }
+.rule-meta { color: var(--text-3); font-size: var(--fs-label); line-height: 16px; font-variant-numeric: tabular-nums; }
+/* A state the admin must act on: a mark in its colour, the words stay ink (icons.tsx: icon-warn, icon-danger). */
+.rule-flag { display: flex; align-items: flex-start; gap: var(--space-1); margin: 2px 0 0; color: var(--text-1); font-size: var(--fs-label); line-height: 16px; }
+.rule-flag > svg { flex: none; width: 13px; height: 13px; margin-top: 1px; }
+.rule-flag > span { flex: 0 1 auto; min-width: 0; }
+.rule-flag .help-tip { margin-top: -1px; }
+.rule-row[data-off] .rule-name { color: var(--text-2); font-weight: 500; }
+.rule-row[data-off] .rule-summary b { color: var(--text-2); }
+/* The order buttons are the knowledge base's (features/kb/order-buttons.tsx), whose own CSS loads with the knowledge
+   base: their look is repeated here for the rows of this list only. */
+.rule-row .kb-order { display: flex; justify-content: flex-end; gap: 2px; }
+.rule-row .kb-order-gap { width: var(--control); height: var(--control); flex: none; }
+.rule-row .kb-order button[aria-disabled="true"] { opacity: 0.5; cursor: progress; }
+.rule-row .kb-order svg { width: 14px; height: 14px; }
+
+.rule-row > .kb-order { grid-area: order; padding-right: 0; }
+.rule-row > .row-menu-wrap { grid-area: menu; }
+/* A row just added or moved: a quiet fill that fades, so the eye finds it; the status line says it in words. */
+.rule-row[data-fresh] { background: var(--surface-2); }
+@media (prefers-reduced-motion: no-preference) { .rule-row { transition: background-color 1.2s var(--ease); } }
+
+/* Undo after a delete and every other result: the status line of the card (tags-section.tsx), with its action. */
+.rules-status { display: flex; align-items: center; gap: var(--space-3); border-bottom: 1px solid var(--line); padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4);
+  color: var(--text-1); font-size: var(--fs-ui); }
+.rules-status > span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.rules-status > button { flex: none; }
+
+/* Below the card: Trash, like Saved replies. */
+.rules-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+
+/* The empty card: what rules do in one line, the first step, the docs. */
+.rules-empty { display: grid; justify-items: center; gap: var(--space-2); padding: var(--space-10) var(--space-6); text-align: center; }
+.rules-empty h3 { color: var(--text-1); font-size: var(--fs-body); font-weight: 600; line-height: 24px; }
+.rules-empty p { color: var(--text-2); font-size: var(--fs-ui); }
+.rules-empty .button-row { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); margin-top: var(--space-2); }
+
+/* ---- The editor: a Sheet (ui/sheet.tsx); a phone gives it the whole screen. ---- */
+.rule-form { display: grid; gap: var(--space-5); }
+.rule-form fieldset { display: grid; gap: var(--space-3); min-width: 0; margin: 0; border: 0; padding: 0; }
+.rule-form legend:not(.sr-only) { float: left; width: 100%; margin-bottom: var(--space-2); padding: 0; color: var(--text-1); font-size: var(--fs-ui); font-weight: 600; }
+.rule-form legend + * { clear: both; }
+.rule-form .field input, .rule-form .field select { width: 100%; }
+.rule-match .seg-choice { display: inline-flex; }
+.rule-match { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); color: var(--text-2); font-size: var(--fs-ui); }
+.rule-conds { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+/* A condition: what to look at, the value, remove. The two fields share one line from a 23 rem sheet. */
+.rule-cond { display: grid; grid-template-columns: minmax(8.5rem, 10rem) minmax(0, 1fr) var(--control); align-items: start; gap: var(--space-2); }
+.rule-cond > .icon-button { height: var(--control); }
+.rule-cond .field-note { grid-column: 2 / 3; }
+.rule-cond-join { color: var(--text-3); font-size: var(--fs-label); line-height: 16px; padding-left: var(--space-1); }
+.rule-add { justify-self: start; }
+.rule-actions { display: grid; gap: var(--space-3); }
+/* An action is a label and its control on one row in the sheet, like Properties: 84 px label, value after it. */
+.rule-action { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); align-items: start; column-gap: var(--space-3); row-gap: var(--space-1); }
+.rule-action > label, .rule-action > .field-label { padding-top: 4px; color: var(--text-2); font-size: var(--fs-small); font-weight: 500; line-height: 20px; }
+.rule-action > :nth-child(n + 3) { grid-column: 2 / -1; }
+.rule-action select { width: 100%; }
+.rule-tags { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); min-height: var(--control); }
+.rule-tag { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; border-radius: var(--radius-full); box-shadow: inset 0 0 0 1px var(--line); padding: 0 2px 0 var(--space-2);
+  color: var(--text-1); font-size: var(--fs-small); line-height: 22px; }
+.rule-tag > span { min-width: 0; overflow-wrap: anywhere; }
+.rule-tag .icon-button { --control: 22px; width: 22px; min-height: 22px; height: 22px; border-radius: var(--radius-full); }
+.rule-tag .icon-button svg { width: 12px; height: 12px; }
+@media (pointer: coarse) { .rule-tag .icon-button { --control: var(--touch); width: var(--touch); min-height: var(--touch); margin-block: -11px; } }
+.rule-form .field-note { font-size: var(--fs-label); line-height: 16px; }
+.rule-form .field-note.error-copy { color: var(--danger); }
+.rule-form .field-note.warn-copy { display: flex; gap: var(--space-1); color: var(--text-1); }
+.rule-form .field-note.warn-copy svg { flex: none; width: 13px; height: 13px; margin-top: 1px; }
+.rule-form .field.field-bad input, .rule-form .rule-cond.field-bad > input { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger); }
+.rule-form-alert { margin: 0; }
+.rule-form-alert button { margin-left: var(--space-2); }
+/* The tag picker under Add tag: the menu recipe (radius 10, 4 px inside, 30 px rows, trailing check). */
+.rule-tag-menu { display: grid; gap: 2px; max-height: 15rem; overflow-y: auto; border-radius: var(--radius-lg); background: var(--surface-1); box-shadow: var(--shadow-2); padding: var(--space-1); }
+.rule-tag-menu input[type="search"] { margin-bottom: var(--space-1); }
+.rule-tag-menu label { display: flex; align-items: center; gap: var(--space-2); min-height: 30px; border-radius: var(--radius); padding: 0 var(--space-2); font-size: var(--fs-ui); cursor: pointer; }
+.rule-tag-menu label:hover { background: var(--surface-2); }
+@media (pointer: coarse) { .rule-tag-menu label { min-height: var(--touch); } }
+/* Read only (an agent): the rule as a list of terms. */
+.rule-view { display: grid; gap: var(--space-4); margin: 0; }
+.rule-view div { display: grid; gap: 2px; }
+.rule-view dt { color: var(--text-3); font-size: var(--fs-label); }
+.rule-view dd { margin: 0; color: var(--text-1); font-size: var(--fs-ui); overflow-wrap: anywhere; }
+.sheet > footer .rule-save-state { color: var(--text-3); font-size: var(--fs-small); }
+.sheet > footer .rule-save-state.error-copy { color: var(--danger); }
+
+/* ---- Narrow ---- */
+@media (pointer: coarse) {
+  .rule-row > .row-menu-wrap .row-menu-button, .rule-row .kb-order .icon-button, .rule-row .kb-order-gap { width: var(--touch); min-height: var(--touch); height: var(--touch); }
+  .rule-row > .switch { min-width: var(--touch); min-height: var(--touch); justify-content: center; }
+  .rule-name { min-height: var(--touch); margin-bottom: calc(-1 * var(--space-2)); padding-block: 12px 0; }
+  .rule-main { padding-top: 0; }
+  .rule-pos, .rule-state { padding-top: 12px; }
+}
+@media (max-width: 40rem) {
+  /* A phone: the switch, the rule (its place before its name), then ⋯; Move up/down under ⋯, a fingertip each. */
+  .rule-row { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "switch main menu" "switch main order"; column-gap: var(--space-2); padding: var(--space-3) var(--space-2) var(--space-3) var(--space-3); }
+  .rule-pos { display: none; }
+  .rule-main { padding-top: 0; }
+  .rule-name { min-height: var(--touch); margin-bottom: calc(-1 * var(--space-2)); padding-block: 12px 0; }
+  .rule-name .rule-pos-inline { display: inline; }
+  .rule-row > .kb-order { flex-direction: row; align-self: end; }
+  .rule-row > .switch { min-height: var(--touch); }
+  .rule-row > .row-menu-wrap .row-menu-button, .rule-row .kb-order .icon-button, .rule-row .kb-order-gap { width: var(--touch); min-height: var(--touch); height: var(--touch); }
+  .rule-row > .row-menu-wrap { justify-self: end; }
+  .rules-empty { padding: var(--space-8) var(--space-4); }
+  /* Each condition is a quiet inset box, so its two fields read as one. */
+  .rule-cond { grid-template-columns: minmax(0, 1fr) var(--touch); border-radius: var(--radius); background: var(--surface-0); box-shadow: inset 0 0 0 1px var(--line); padding: var(--space-2); }
+  .rule-cond > select { grid-column: 1 / 2; }
+  .rule-cond > .field-value { grid-column: 1 / 2; }
+  .rule-cond > .icon-button { grid-row: 1; grid-column: 2; width: var(--touch); height: var(--touch); }
+  .rule-cond .field-note { grid-column: 1 / 2; }
+  .rule-action { grid-template-columns: minmax(0, 1fr); }
+  .rule-action > :nth-child(n + 2) { grid-column: 1 / -1; }
+  .rules-status { flex-wrap: wrap; padding-inline: var(--space-3); }
+}
+.rule-pos-inline { display: none; color: var(--text-3); font-weight: 400; font-variant-numeric: tabular-nums; }
+
+/* all/any by touch: each option a full fingertip wide (Choice sets only the height). Scoped here, so other Choice groups keep their look. */
+@media (pointer: coarse) { .rule-match .seg-choice-option { min-width: var(--touch); justify-content: center; } }
+
+/* While the list loads: three rows of its height, so the page does not jump when it arrives. */
+.rules-loading { display: grid; }
+.rules-loading > span:not(.sr-only) { height: 72px; border-bottom: 1px solid var(--line); background: var(--surface-2); opacity: 0.5; }
+.rules-loading > span:last-child { border-bottom: 0; }

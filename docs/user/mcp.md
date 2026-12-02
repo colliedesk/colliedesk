@@ -158,6 +158,9 @@ with `billing` and leave a note with a summary."
 | `colliedesk_saved_view_update` | Changes the name, the filters or who sees a view | `saved_views:update` |
 | `colliedesk_saved_view_delete` | Moves a view to the trash for 30 days; changes no conversation | `saved_views:delete` |
 | `colliedesk_saved_view_restore` | Takes a view out of the trash | `saved_views:delete` |
+| `colliedesk_rules_list` | Lists the [arrival rules](rules.md) in the order they are tried, with their matches, failures and warnings, or the ones in the trash | `channels:read` |
+| `colliedesk_rule_save` | Adds an arrival rule, or changes one: conditions, actions, on or off, its place in the order | `channels:update` |
+| `colliedesk_rule_trash` | Moves an arrival rule to the trash for 30 days, or puts it back in its place; changes no conversation | `channels:update` |
 | `colliedesk_kb_collections_list` | Lists the knowledge base collections (at most six levels deep) with how many articles each holds | `kb_articles:read` |
 | `colliedesk_kb_collection_create` | Adds a collection, at the top or inside another | `kb_articles:create` |
 | `colliedesk_kb_collection_update` | Renames, reorders or moves a collection | `kb_articles:update` |
