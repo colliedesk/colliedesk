@@ -576,6 +576,8 @@ jobs:
           set -eu
           git fetch --no-tags --depth=1 origin "$BASE_SHA"
           python3 -I .github/scripts/plugin-version-check.py "$BASE_SHA"
+      - name: clawhub/colliedesk is ready to publish (and the check's rules)
+        run: python3 -I tests/clawhub-skill-check-test.py
       - name: A closed milestone opens its AGENTS.md issue
         run: sh tests/milestone-agents-md-test.sh
       - name: Agent context budget rules (throwaway repositories)
