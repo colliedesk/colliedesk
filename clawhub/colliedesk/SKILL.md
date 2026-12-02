@@ -1,6 +1,6 @@
 ---
 name: colliedesk
-description: Work a Colliedesk support inbox from OpenClaw. Use to triage open conversations, draft replies a person approves before they are sent, chase stalled conversations, or set up a support email, web form or help chat. Needs the Colliedesk MCP server, on Colliedesk Cloud or your own server.
+description: Work a Colliedesk customer support inbox from OpenClaw. Use to triage open conversations, draft replies a person approves before sending, chase stalled conversations, or set up a support email, web form or help chat. Needs the Colliedesk MCP server, on Colliedesk Cloud or your own server.
 license: MIT-0
 metadata:
   openclaw:
