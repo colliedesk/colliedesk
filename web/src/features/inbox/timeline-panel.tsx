@@ -25,6 +25,7 @@ import { TimelineSkeleton } from './inbox-skeletons';
 import type { AIDraft } from './ai-draft-api';
 import { autoAnswerPart } from './auto-answer-part';
 import { satisfactionPart } from './satisfaction-part';
+import { RuleEventSlot, ruleEventPlaces } from './rule-events';
 
 interface TimelinePanelProps {
   conversation?: Conversation;
@@ -158,6 +159,10 @@ export function TimelinePanel({ conversation, channelLabel, helpCenterLabel, ite
     return sent ? <>{note}<AutoAnswerSlot render={(marks) => <marks.ShadowMark draft={sent} />} /></> : note;
   };
   const autoEvents = useMemo(() => autoAnswerPlaces(items), [items]);
+  // The arrival rules that ran as the customer opened it, after the message that opened it; a reader of rules opens the rule.
+  const ruleRuns = conversation?.arrival_rules;
+  const ruleEvents = useMemo(() => ruleEventPlaces(items, ruleRuns), [items, ruleRuns]);
+  const linkRules = useHolds()('channels:read');
   // A conversation asked for a rating loads its lines (and the header's rating) from their own chunk.
   const latest = conversation?.satisfaction ?? undefined;
   const asked = Boolean(latest) || items.some((item) => item.notice_kind === 'satisfaction_survey');
@@ -167,7 +172,8 @@ export function TimelinePanel({ conversation, channelLabel, helpCenterLabel, ite
   const holding = asked && rating.status === 'loading';
   const ratingEvents = useMemo(() => ratings?.satisfactionPlaces(items, latest), [ratings, items, latest]);
   const contact = conversation?.contact_name ?? messages.someone;
-  const discards = (index: number) => <>{shadow.discards.get(index)?.map((draft) =>
+  const discards = (index: number) => <>{ruleEvents.get(index)?.map((run, at) => <RuleEventSlot key={`rule:${at}`} run={run} timezone={timezone} linkRules={linkRules} />)}
+    {shadow.discards.get(index)?.map((draft) =>
     <AutoAnswerSlot key={draft.id} render={(marks) => <marks.ShadowDiscardEvent draft={draft} timezone={timezone} />} />)}
     {autoEvents.get(index)?.map((line) => <AutoAnswerSlot key={`${line.message.id}:${line.kind}`} render={(marks) => <marks.AutoAnswerEvent line={line} timezone={timezone} />} />)}
     {ratings && ratingEvents?.get(index)?.map((line) => <ratings.SatisfactionLine key={`${line.satisfaction.id}:${line.kind}`} line={line} contact={contact} timezone={timezone} />)}</>;
@@ -259,7 +265,8 @@ export function TimelinePanel({ conversation, channelLabel, helpCenterLabel, ite
 function StatusEvent({ conversation, timezone, canManageChannels }: { conversation: Conversation; timezone: string; canManageChannels: boolean }) {
   const change = conversation.last_status_change;
   // A change auto-answer made has its own line at its time (auto-answer-marks), from the reply AI sent.
-  if (!change || change.by === 'agent' || change.by === 'auto_answer' || change.by === 'auto_answer_silent' || change.by === 'customer_feedback') return null;
+  // A status an arrival rule set is said by the rule's own line (rule-events.tsx).
+  if (!change || change.by === 'agent' || change.by === 'auto_answer' || change.by === 'auto_answer_silent' || change.by === 'customer_feedback' || change.by === 'rule') return null;
   const channel = conversation.channel_ref;
   const words = change.by === 'token' ? messages.statusEvent.token(change.name || messages.statusEvent.aiAgent, change.to)
     : change.by === 'customer' ? (change.to === 'spam' ? messages.statusEvent.spamSender : messages.statusEvent.customer)

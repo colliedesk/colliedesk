@@ -1,0 +1,8 @@
+/* An arrival rule that ran as the conversation opened (#103), loaded with its line (rule-event-line.tsx): its name, what it did, and a second line for what it skipped. */
+.status-event.rule-event { flex-wrap: wrap; align-items: flex-start; column-gap: var(--space-2); row-gap: 0; }
+.status-event.rule-event > svg { margin-top: 2px; }
+.status-event.rule-event > span { flex: 1 1 16rem; min-width: 0; overflow-wrap: anywhere; line-height: 17px; }
+.status-event.rule-event a { color: var(--text-2); font-weight: 500; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 2px; }
+.status-event.rule-event .rule-event-name { color: var(--text-2); font-weight: 500; }
+.status-event.rule-event .rule-event-sub { flex-basis: 100%; padding-left: calc(13px + var(--space-2)); color: var(--text-3); }
+.status-event.rule-event .rule-event-sub svg { display: inline; width: 12px; height: 12px; vertical-align: -2px; margin-right: 2px; }

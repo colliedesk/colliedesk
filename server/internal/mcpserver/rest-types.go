@@ -99,6 +99,8 @@ type restConversation struct {
 	MayTellCustomer bool `json:"may_tell_customer"`
 	// Satisfaction is its newest rating request and the customer's answer (#120).
 	Satisfaction *domain.Satisfaction `json:"satisfaction"`
+	// ArrivalRules are the arrival rules that ran as it opened (GET one conversation only).
+	ArrivalRules json.RawMessage `json:"arrival_rules"`
 }
 
 type restDelivery struct {

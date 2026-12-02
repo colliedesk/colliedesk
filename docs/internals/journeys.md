@@ -66,6 +66,7 @@ work together, keep the knowledge base. Tag `@journey`; CI job `e2e`.
 - `live chat: a visitor asks for a person, an agent answers live in the inbox, the visitor leaves and the next reply arrives by email` (`web/e2e/live-chat.spec.ts`)
 - `live chat on a trial: the reply in the chat is delivered, and the email after the visitor leaves is refused with the trial reason` (`web/e2e/live-chat.spec.ts`)
 - `help chat goes live in one step: the admin opens Help chat, tests an answer with its source, turns it on, a customer is answered, Undo puts it all back, and the switch pauses it` (`web/e2e/help-chat-live.spec.ts`)
+- `arrival rules: an admin adds a rule, mail from that domain arrives assigned, tagged and urgent with the rule named on its timeline; turned off, the next mail arrives untouched` (`web/e2e/arrival-rules.spec.ts`)
 
 ## Running them
 

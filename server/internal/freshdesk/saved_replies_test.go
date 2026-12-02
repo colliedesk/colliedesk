@@ -108,10 +108,15 @@ func TestCannedResponseLossesAreReportedNeverSilent(t *testing.T) {
 	if !report.Verification.SavedReplies.Verified {
 		t.Fatalf("verification = %+v", report.Verification.SavedReplies)
 	}
+	rules := false
 	for _, line := range report.NotImported {
 		if strings.Contains(line, "SLA policies, canned responses") {
 			t.Errorf("not-imported list still claims canned responses are skipped: %q", line)
 		}
+		rules = rules || strings.Contains(line, "Settings → Rules")
+	}
+	if !rules {
+		t.Errorf("the not-imported list does not say where to recreate Freshdesk automations: %v", report.NotImported)
 	}
 }
 

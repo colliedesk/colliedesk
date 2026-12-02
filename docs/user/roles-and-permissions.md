@@ -32,7 +32,7 @@ There are 62 permissions. **Admin** holds them all; **Agent** holds the 42 below
 | Reports | `results:read`; Admin only: `results:share` |
 | Your profile | `profile:update` |
 | Team | `team:read`, `team:create_tokens`; Admin only: `team:invite`, `team:revoke`, `team:manage_roles` |
-| Channels | `channels:read`; Admin only: `channels:update`, `channels:manage_credentials` |
+| Channels and [rules](rules.md) | `channels:read`; Admin only: `channels:update`, `channels:manage_credentials` |
 | Workspace | Admin only: `workspace:update`, `workspace:export` |
 | Billing | Admin only: `billing:read`, `billing:manage` |
 | Imports | Admin only: `imports:read`, `imports:run`, `imports:manage_credentials`, `imports:undo` |

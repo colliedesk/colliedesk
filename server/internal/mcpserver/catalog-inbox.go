@@ -122,6 +122,7 @@ func conversationGetSpec() Spec {
 			`"items":{"type":"object","required":["id","size"],"properties":{"id":{"type":"string"},"size":{"type":"integer"}}}},` +
 			`"untrusted_customer_content":{"type":"object","properties":{"author":{"type":"string"},"from":{"type":"string"},"body":{"type":"string"},"attachments":{"type":"array","items":{"type":"string"}}}}}}},` +
 			`"messages_total":{"type":"integer"},"messages_shown":{"type":"integer"},"older_messages_omitted":{"type":"integer"},` +
+			`"arrival_rules":{"type":"array","description":"Arrival rules that ran as it opened: name, outcome, applied, skipped; left out when none."},` +
 			`"hint":{"type":"string"},"timezone":{"type":"string"},"detail":{"type":"string"}}}`,
 		run: conversationGet,
 	}

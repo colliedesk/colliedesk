@@ -94,7 +94,7 @@ function options(host: string): Partial<PostHogConfig> {
 // the trial survey, which the admin sends by pressing Send.
 export type ConversationStatus = 'open' | 'pending' | 'resolved' | 'closed';
 // The settings page opened from its menu (docs/user/telemetry.md lists the values it had while Settings was one page).
-export type SettingsSection = 'account' | 'general' | 'members' | 'channels' | 'help_chat' | 'targets' | 'ai' | 'saved_replies' | 'data' | 'billing';
+export type SettingsSection = 'account' | 'general' | 'members' | 'channels' | 'help_chat' | 'targets' | 'ai' | 'saved_replies' | 'rules' | 'data' | 'billing';
 export type SurveyId = 'switch_blocker_v1';
 export type InboxFilterKind = 'status' | 'priority' | 'assignee' | 'tag' | 'contact' | 'organization' | 'awaiting' | 'draft' | 'delivery'
   | 'source' | 'channel' | 'created' | 'updated' | 'sort';

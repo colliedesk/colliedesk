@@ -163,9 +163,12 @@ export const conversationSchema = z.object({
   // An older server sends none.
   sla: slaSchema.nullable().optional(),
   // Who set the status last when it was not a person on the team; an older server sends none.
-  last_status_change: z.object({ to: statusSchema, at: z.string().datetime(), by: z.enum(['agent', 'token', 'customer', 'command', 'auto_close', 'import', 'auto_answer', 'auto_answer_silent', 'customer_feedback']), name: z.string().optional() }).nullable().optional()
+  last_status_change: z.object({ to: statusSchema, at: z.string().datetime(), by: z.enum(['agent', 'token', 'customer', 'command', 'auto_close', 'import', 'auto_answer', 'auto_answer_silent', 'customer_feedback', 'rule']), name: z.string().optional() }).nullable().optional()
     // One a newer server tells of in a way this app does not know is left out, not a failed conversation.
     .catch(null),
+  // The arrival rules that ran when the customer opened it (only on the conversation itself). Read only where the timeline
+  // draws them, which skips what it does not know, so a newer server's action fails nothing here.
+  arrival_rules: z.custom<Generated<'ArrivalRuleRun'>[]>((value) => Array.isArray(value)).optional().catch(undefined),
   // The statuses that, set now, would tell the customer in its chat (only on the conversation itself).
   status_notices: settableList,
   // Whether a status the team sets now may tell its customer (any status); on every conversation, lists too.

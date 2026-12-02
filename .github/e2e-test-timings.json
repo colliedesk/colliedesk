@@ -6,6 +6,7 @@
  "ai-settings.spec.ts": 3.25,
  "ai-triage-auto.spec.ts": 7.85,
  "ai-triage.spec.ts": 11.0,
+ "arrival-rules.spec.ts": 3.5,
  "autofix-bridge.spec.ts": 33.45,
  "bulk-actions.spec.ts": 3.45,
  "channel-ai-intake.spec.ts": 3.95,

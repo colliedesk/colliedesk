@@ -201,6 +201,8 @@ type Conversation struct {
 	RatingOn []string `json:"rating_on,omitempty"`
 	// ChatNotices are the statuses of StatusNotices its chat channel tells.
 	ChatNotices []string `json:"chat_notices,omitempty"`
+	// ArrivalRules are the arrival rules that ran as it opened; read with one conversation only.
+	ArrivalRules []ArrivalRuleRun `json:"arrival_rules,omitempty"`
 	// MayTellCustomer says a status the team sets may tell its customer: its chat channel is live and has
 	// words for a status other than this one (StatusNotices names which, on the detail).
 	MayTellCustomer bool `json:"may_tell_customer"`

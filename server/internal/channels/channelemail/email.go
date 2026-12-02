@@ -369,6 +369,7 @@ func (i inbound) Parse(_ context.Context, _ channels.Channel, snapshotOf any, ra
 	}
 	in.EmailMeta = &domain.IncomingEmail{From: parsed.FromAddress, Authentication: parsed.Authentication, SenderAligned: parsed.SenderAligned, Via: via, Attachments: parsed.Attachments,
 		CC: copiedAddresses(parsed, supportAddress)}
+	in.Recipients = mailRecipients(supportAddress, parsed.Recipients)
 	// Gmail sends its confirmation to the new forwarding address itself, before anything is forwarded.
 	if _, ok := ParseForwardingConfirmation(parsed.FromAddress, parsed.Subject, parsed.Body, parsed.Authentication); ok {
 		parsed.Direct = true
@@ -396,6 +397,21 @@ func storageBound(in mailpkg.Inbound) int64 {
 		total += int64(len(file.Data))
 	}
 	return total
+}
+
+// mailRecipients are the addresses the mail was sent to, the support address first, lowercased and
+// without duplicates: what an arrival rule's "to" condition matches.
+func mailRecipients(supportAddress string, recipients []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, address := range append([]string{supportAddress}, recipients...) {
+		address = strings.ToLower(strings.TrimSpace(address))
+		if address != "" && !seen[address] {
+			seen[address] = true
+			out = append(out, address)
+		}
+	}
+	return out
 }
 
 // copiedAddresses are the other people on the customer's Cc line: not the sender, not the support

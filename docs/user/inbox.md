@@ -304,7 +304,7 @@ the list's title names the view on screen.
 - Views are in the [export](export.md) (`saved-views.ndjson`).
 
 **Know when something new arrives**
-- Any page of Colliedesk you have open (including Settings) checks every 20 seconds. The inbox reloads the list by itself when a conversation is created, when a teammate assigns one
+- Any page of Colliedesk you have open (including Settings) checks every 20 seconds. The inbox reloads the list by itself when a conversation is created, when a teammate or a [rule](rules.md) assigns one
   to you, or when any conversation changes (a customer message, a status, assignee or tag change by a teammate).
   A conversation you have open shows a new customer message within about 25 seconds, without a reload.
   Conversations you assign to yourself do not count.

@@ -762,6 +762,8 @@
  "TestArchiveRefusedWithAnotherMismatchHasNoSingleCause": 1.71,
  "TestArchivedTicketAboveHighestListedIDIsImported": 1.23,
  "TestArchivedTicketsRefusedOnceAreImportedWhenTheArchiveWorksAgain": 1.64,
+ "TestArrivalRuleMovesAtOnceKeepTheOrderWhole": 1.4,
+ "TestArrivalRulesHotPathLatencyBudget": 1.5,
  "TestArticleFeedbackFromOneNetworkIsCapped": 0.76,
  "TestArticleFeedbackOpensOnTheHelpCenterVotedOn": 1.23,
  "TestArticleFeedbackStaysInItsWorkspace": 0.45,

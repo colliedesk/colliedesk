@@ -239,7 +239,11 @@ func (s *Store) GetConversation(ctx context.Context, workspaceID, id string) (do
 		if err != nil {
 			return item, err
 		}
-		// Which statuses would tell the customer is read for one conversation, not for a list.
+		// Which statuses would tell the customer, and which arrival rules ran, are read for one
+		// conversation, not for a list.
+		if item.ArrivalRules, err = arrivalRuleRuns(ctx, tx, workspaceID, item.ID); err != nil {
+			return item, err
+		}
 		return item, s.attachStatusNotices(ctx, tx, workspaceID, &item)
 	})
 }

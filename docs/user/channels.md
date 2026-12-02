@@ -164,7 +164,9 @@ A chat channel's scopes (its one-to-one chats, its groups) can each set how a cu
 requests, in the channel's settings (`settings.scopes.<scope>`, an admin's change). On a Zalo OA, the
 channel's **Messages** tab sets the commands, the notices and asking before opening
 ([The Messages tab](zalo.md#the-messages-tab)). The other rules below cannot be changed in the app yet.
-The names in code type below are the names of the settings.
+The names in code type below are the names of the settings. Chat rules decide when a message opens a
+request; the workspace's [rules](rules.md) then route the conversation it opened, whatever the channel,
+and what a rule sets wins over a channel's command and its defaults.
 
 - `gather` collects what a customer says close together into one batch: `quiet_seconds` of silence
   closes it, `max_seconds` after its first message at the latest. With `pre_command_seconds`, what the
@@ -318,7 +320,7 @@ except through the customer's reopen command.
 
 A person decides a card: **open a conversation** with what it said, as one message (never joining a
 conversation found since; optionally with one of the channel's commands, for its tags and priority, and a
-subject), **add it** to a conversation, or **set it aside** (it stays held and can be put back), saying why
+subject; the workspace's [rules](rules.md) run on it next, and what a rule sets wins), **add it** to a conversation, or **set it aside** (it stays held and can be put back), saying why
 if they like: not a request, answered in the chat, said already, or another reason. Deciding
 the same way twice changes nothing; once a card is decided, another decision is refused and says how it
 was decided. Messages of a card are decided in the queue, not one by one as held messages; only what was

@@ -318,7 +318,7 @@ first). Turning triage on starts at **Suggest**; moving it to another provider g
 it stays there until an admin picks Auto again. **Off** makes suggestions only when someone asks. Pick what applies by itself: **Tags** and **Priority** (the default) and
 **Assignee**. A part not picked waits for someone to accept it, as above.
 
-It only fills what nobody set: tags are added, never removed; the priority is set only while it is
+It runs after the [rules](rules.md), so it only fills what they and nobody else set: tags are added, never removed; the priority is set only while it is
 still Normal on a ticket a customer started (by email, the web form or a problem report); a teammate is
 assigned only when nobody is. What it leaves says why on the card ("Not set: Sam Ortiz was already
 assigned"). Only the suggestion a new ticket gets applies by itself; one asked for with **Suggest

@@ -29,7 +29,7 @@ const (
 
 // Record files in archive order. A record of an earlier file after a later one is a programming
 // error, because a ZIP entry is written in one piece.
-var recordFiles = []string{"agents.ndjson", "roles.ndjson", "agent-roles.ndjson", "contacts.ndjson", "contact-merges.ndjson", "tags.ndjson", "saved-replies.ndjson", "saved-reply-versions.ndjson", "saved-views.ndjson",
+var recordFiles = []string{"agents.ndjson", "roles.ndjson", "agent-roles.ndjson", "contacts.ndjson", "contact-merges.ndjson", "tags.ndjson", "saved-replies.ndjson", "saved-reply-versions.ndjson", "saved-views.ndjson", "arrival-rules.ndjson", "conversation-rule-runs.ndjson",
 	"kb-templates.ndjson", "kb-template-versions.ndjson", "kb-collections.ndjson", "kb-articles.ndjson", "kb-article-versions.ndjson", "kb-article-translations.ndjson", "kb-article-translation-versions.ndjson", "kb-article-drafts.ndjson", "kb-images.ndjson", "kb-videos.ndjson", "kb-files.ndjson", "kb-article-attachments.ndjson", "kb-media-replacements.ndjson", "kb-article-vote-resets.ndjson", "kb-article-votes.ndjson", "kb-article-views.ndjson", "kb-article-uses.ndjson", "kb-searches.ndjson", "kb-reviews.ndjson", "kb-review-reviewers.ndjson", "help-center.ndjson",
 	"agent-requests.ndjson", "import-jobs.ndjson", "import-people.ndjson", "import-items.ndjson",
 	"ai-providers.ndjson", "ai-slots.ndjson", "ai-settings-events.ndjson", "ai-source-consents.ndjson", "ai-usage.ndjson", "ai-drafts.ndjson", "ai-auto-answer-feedback.ndjson", "ai-auto-answer-resolutions.ndjson", "ai-triage.ndjson", "ai-chat-sessions.ndjson", "live-chats.ndjson", "results-baselines.ndjson", "ai-automatic-limits.ndjson", "response-targets.ndjson", "migration-requests.ndjson", "satisfaction-surveys.ndjson",
@@ -37,7 +37,7 @@ var recordFiles = []string{"agents.ndjson", "roles.ndjson", "agent-roles.ndjson"
 	"channels.ndjson", "channel-events.ndjson", "channel-ai-levels.ndjson", "channel-inbound-events.ndjson", "channel-threads.ndjson", "channel-thread-items.ndjson", "channel-senders.ndjson", "number-series.ndjson", "conversation-thread-items.ndjson", "conversation-thread-keys.ndjson", "intake-gatherings.ndjson", "intake-decisions.ndjson", "intake-eval-runs.ndjson", "message-moves.ndjson", "ai-backtests.ndjson", "conversations.ndjson"}
 
 var countKeys = map[string]string{
-	"agents.ndjson": "agents", "roles.ndjson": "roles", "agent-roles.ndjson": "agent_roles", "contacts.ndjson": "contacts", "contact-merges.ndjson": "contact_merges", "tags.ndjson": "tags", "saved-replies.ndjson": "saved_replies", "saved-reply-versions.ndjson": "saved_reply_versions", "saved-views.ndjson": "saved_views",
+	"agents.ndjson": "agents", "roles.ndjson": "roles", "agent-roles.ndjson": "agent_roles", "contacts.ndjson": "contacts", "contact-merges.ndjson": "contact_merges", "tags.ndjson": "tags", "saved-replies.ndjson": "saved_replies", "saved-reply-versions.ndjson": "saved_reply_versions", "saved-views.ndjson": "saved_views", "arrival-rules.ndjson": "arrival_rules", "conversation-rule-runs.ndjson": "conversation_rule_runs",
 	"kb-templates.ndjson": "kb_templates", "kb-template-versions.ndjson": "kb_template_versions", "kb-collections.ndjson": "kb_collections", "kb-articles.ndjson": "kb_articles", "kb-article-versions.ndjson": "kb_article_versions",
 	"kb-article-translations.ndjson": "kb_article_translations", "kb-article-translation-versions.ndjson": "kb_article_translation_versions", "kb-article-drafts.ndjson": "kb_article_drafts", "kb-images.ndjson": "kb_images", "kb-videos.ndjson": "kb_videos", "kb-files.ndjson": "kb_files", "kb-article-attachments.ndjson": "kb_article_attachments", "kb-media-replacements.ndjson": "kb_media_replacements", "kb-article-vote-resets.ndjson": "kb_article_vote_resets", "kb-article-votes.ndjson": "kb_article_votes", "kb-article-views.ndjson": "kb_article_views", "kb-article-uses.ndjson": "kb_article_uses", "kb-searches.ndjson": "kb_searches", "kb-reviews.ndjson": "kb_reviews", "kb-review-reviewers.ndjson": "kb_review_reviewers", "help-center.ndjson": "help_center", "agent-requests.ndjson": "agent_requests", "import-jobs.ndjson": "import_jobs", "import-people.ndjson": "import_people", "import-items.ndjson": "import_items",
 	"ai-providers.ndjson": "ai_providers", "ai-slots.ndjson": "ai_slots", "ai-settings-events.ndjson": "ai_settings_events", "ai-source-consents.ndjson": "ai_source_consents", "ai-usage.ndjson": "ai_usage", "ai-drafts.ndjson": "ai_drafts", "ai-auto-answer-feedback.ndjson": "ai_auto_answer_feedback", "ai-auto-answer-resolutions.ndjson": "ai_auto_answer_resolutions", "ai-triage.ndjson": "ai_triage_suggestions", "ai-chat-sessions.ndjson": "ai_chat_sessions", "live-chats.ndjson": "live_chats", "results-baselines.ndjson": "results_baselines", "ai-automatic-limits.ndjson": "ai_automatic_limits", "response-targets.ndjson": "response_targets", "migration-requests.ndjson": "migration_requests", "satisfaction-surveys.ndjson": "satisfaction_surveys",
@@ -87,7 +87,7 @@ func NewWriter(out io.Writer, opener Opener, workspaceID string, exportedAt time
 	return &Writer{
 		zip: zip.NewWriter(out), out: out, opener: opener, workspaceID: workspaceID,
 		exportedAt: exportedAt.UTC(), current: -1,
-		counts: map[string]int{"agents": 0, "roles": 0, "agent_roles": 0, "contacts": 0, "tags": 0, "saved_replies": 0, "saved_reply_versions": 0, "saved_views": 0,
+		counts: map[string]int{"agents": 0, "roles": 0, "agent_roles": 0, "contacts": 0, "tags": 0, "saved_replies": 0, "saved_reply_versions": 0, "saved_views": 0, "arrival_rules": 0, "conversation_rule_runs": 0,
 			"kb_templates": 0, "kb_template_versions": 0, "kb_collections": 0, "kb_articles": 0, "kb_article_versions": 0, "kb_article_translations": 0, "kb_article_translation_versions": 0, "kb_article_drafts": 0, "kb_images": 0, "kb_videos": 0, "kb_files": 0, "kb_article_attachments": 0, "kb_media_replacements": 0, "kb_article_vote_resets": 0, "kb_article_votes": 0, "kb_article_views": 0, "kb_article_uses": 0, "kb_searches": 0, "kb_reviews": 0, "kb_review_reviewers": 0, "help_center": 0, "agent_requests": 0, "conversations": 0, "messages": 0, "attachments": 0, "time_entries": 0, "status_changes": 0},
 	}
 }
@@ -115,6 +115,15 @@ func (w *Writer) SavedReplyVersion(record SavedReplyVersion) error {
 }
 func (w *Writer) SavedView(record SavedView) error {
 	return w.record("saved-views.ndjson", record)
+}
+func (w *Writer) ArrivalRule(record ArrivalRule) error {
+	if record.TagIDs == nil {
+		record.TagIDs = []string{}
+	}
+	return w.record("arrival-rules.ndjson", record)
+}
+func (w *Writer) ConversationRuleRun(record ConversationRuleRun) error {
+	return w.record("conversation-rule-runs.ndjson", record)
 }
 func (w *Writer) KBCollection(record KBCollection) error {
 	return w.record("kb-collections.ndjson", record)

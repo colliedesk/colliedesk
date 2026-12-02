@@ -2723,6 +2723,80 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The workspace's arrival rules in the order they are tried (position 1 first). When a customer's message opens a new conversation (email, web form, help chat, live chat, a held message opened, a card split into a new request, a problem report), the first enabled rule whose conditions match sets its assignee, adds its tags and sets its priority and status; later rules are not tried. Each rule says how often it matched in the last 30 days, when it last did, its newest failure and what no longer works in it (`warnings`). A deleted rule is not listed here (see `GET /api/v1/rules/trash`). */
+        get: operations["listArrivalRules"];
+        put?: never;
+        /** @description Adds an arrival rule, last unless `position` places it (the rules from that position move down one). A rule needs 1 to 10 conditions and at least one action. Names are unique ignoring case among the rules not deleted (409 `rule_name_taken`); a workspace keeps at most 100 (409 `rule_limit`). A bad field answers 422 `validation_failed` with `fields` naming it and how to fix it. Delete it to undo. */
+        post: operations["createArrivalRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rules/trash": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Arrival rules deleted in the last 30 days, newest deletion first. Each can be restored with `POST /api/v1/rules/{id}/restore` until `purges_at`; after that it is gone. */
+        get: operations["listDeletedArrivalRules"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rules/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Moves the rule to the trash for 30 days: it stops running at once, and `POST /api/v1/rules/{id}/restore` brings it back to its place. No conversation changes. Deleting a rule already in the trash answers it unchanged. */
+        delete: operations["deleteArrivalRule"];
+        options?: never;
+        head?: never;
+        /** @description Changes a rule: its name, whether it is on, its conditions (the whole list), its actions (the whole object) or its position (the rules between move by one). Send the `updated_at` you last read: if someone saved the rule since, nothing changes and the answer is 409 `changed_elsewhere`. Conversations it already set stay as they are. Change it back to undo. */
+        patch: operations["updateArrivalRule"];
+        trace?: never;
+    };
+    "/api/v1/rules/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Brings a deleted rule back to the place it had (the rules from there move down one; past the end it is last), as it was (on or off); a rule that is not in the trash is answered unchanged. Answers 409 `rule_name_taken` when a live rule now has its name, or `rule_limit` when the workspace has 100 rules; rename or delete that one first. A repeat with the same Idempotency-Key answers what the first one did. */
+        post: operations["restoreArrivalRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/saved-replies": {
         parameters: {
             query?: never;
@@ -9598,6 +9672,157 @@ export interface components {
              */
             purges_at: string | null;
         };
+        /**
+         * @description all: every condition must match; any: one is enough.
+         * @default all
+         * @enum {string}
+         */
+        ArrivalRuleMatch: "all" | "any";
+        ArrivalRuleCondition: {
+            /**
+             * @description from: the sender's address, equal ignoring case. from_domain: the sender's domain or one under it (example.com matches eu.example.com, not badexample.com). to: an address the message was sent to, the channel's support address, To and Cc included; only email has one. subject, body: contains the value, ignoring case (the first 64 KB of the text of the opening message).
+             * @enum {string}
+             */
+            field: "from" | "from_domain" | "to" | "subject" | "body";
+            value: string;
+        };
+        /** @description What a matching rule does; at least one. The rule runs after the channel's defaults and its own commands, so what it sets wins. */
+        ArrivalRuleActionsInput: {
+            /**
+             * Format: uuid
+             * @description A team member of the workspace to assign; null assigns no one.
+             */
+            assignee_id?: string | null;
+            /** @description Tags to add. */
+            tag_ids?: string[];
+            priority?: components["schemas"]["Priority"] | null;
+            /** @description Set without telling the customer: no notice, no rating request. */
+            status?: components["schemas"]["ConversationStatus"] | null;
+        };
+        ArrivalRuleInput: {
+            name: string;
+            /** @default true */
+            enabled: boolean;
+            match?: components["schemas"]["ArrivalRuleMatch"];
+            conditions: components["schemas"]["ArrivalRuleCondition"][];
+            actions: components["schemas"]["ArrivalRuleActionsInput"];
+            /** @description Where it goes in the order, 1 first; past the end or missing is last. */
+            position?: number;
+        };
+        /** @description Only what is sent changes. Under actions too: only the actions named change, null or an empty tag_ids clears one, and the others stay; the rule must keep at least one action. */
+        ArrivalRuleChange: {
+            /**
+             * Format: date-time
+             * @description The updated_at of the rule as the caller last read it. If someone saved it since, nothing changes (409 changed_elsewhere).
+             */
+            updated_at: string;
+            name?: string;
+            enabled?: boolean;
+            match?: components["schemas"]["ArrivalRuleMatch"];
+            conditions?: components["schemas"]["ArrivalRuleCondition"][];
+            actions?: components["schemas"]["ArrivalRuleActionsInput"];
+            /** @description Its new place in the order, 1 first; past the end is last. */
+            position?: number;
+        };
+        ArrivalRuleActions: {
+            assignee: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                /** @description false: the person is deactivated, so the rule skips assigning (warning agent_inactive). */
+                active: boolean;
+            } | null;
+            /** @description The tags it adds. A tag deleted from the workspace leaves the rule. */
+            tags: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            }[];
+            priority: components["schemas"]["Priority"] | null;
+            status: components["schemas"]["ConversationStatus"] | null;
+        };
+        ArrivalRule: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            enabled: boolean;
+            /** @description Its place in the order, 1 first; in the trash, the place it returns to. */
+            position: number;
+            match: components["schemas"]["ArrivalRuleMatch"];
+            conditions: components["schemas"]["ArrivalRuleCondition"][];
+            actions: components["schemas"]["ArrivalRuleActions"];
+            /** @description Conversations it matched in the last 30 days. */
+            matched_count: number;
+            /** Format: date-time */
+            last_matched_at: string | null;
+            /** @description Why its newest run in the last 30 days failed, when it did; the message was kept and the next rule tried. */
+            last_error: string | null;
+            /** Format: date-time */
+            last_error_at: string | null;
+            /** @description agent_inactive: the person it assigns is deactivated, so it skips assigning. no_actions: its tags were deleted and it does nothing left; give it an action or delete it. */
+            warnings: ("agent_inactive" | "no_actions")[];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** Format: date-time */
+            deleted_at: string | null;
+            /** @description Who moved the rule to the trash; null when it is not in the trash. */
+            deleted_by: null | components["schemas"]["SavedReplyPerson"];
+            /**
+             * Format: date-time
+             * @description When a deleted rule is removed for good.
+             */
+            purges_at: string | null;
+        };
+        /** @description One arrival rule that ran on the conversation when it opened, named as it was then. */
+        ArrivalRuleRun: {
+            /**
+             * Format: uuid
+             * @description null once the rule is removed for good.
+             */
+            rule_id: string | null;
+            name: string;
+            /** Format: date-time */
+            at: string;
+            /**
+             * @description failed: the rule could not run and was skipped; the next rule was tried.
+             * @enum {string}
+             */
+            outcome: "applied" | "failed";
+            applied: {
+                /** @enum {string} */
+                action: "assign" | "add_tags" | "priority" | "status";
+                /** @description With assign. */
+                agent?: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                };
+                /** @description With add_tags. */
+                tags?: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                }[];
+                priority?: components["schemas"]["Priority"];
+                status?: components["schemas"]["ConversationStatus"];
+            }[];
+            skipped: {
+                /** @enum {string} */
+                action: "assign";
+                /**
+                 * @description agent_inactive: the person is deactivated.
+                 * @enum {string}
+                 */
+                reason: "agent_inactive";
+                agent?: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                };
+            }[];
+        };
         Workspace: {
             /** Format: uuid */
             id: string;
@@ -12008,6 +12233,8 @@ export interface components {
             last_status_change?: components["schemas"]["StatusChange"] | null;
             /** @description The statuses that, set by the team now, would tell its customer: the ones its live chat channel has a notice for, other than its status, and resolved and closed when they would ask the customer for a rating by email (an open or pending conversation the workspace asks ratings for). Only on GET /conversations/{id}; missing in lists and for a conversation neither tells. */
             status_notices?: components["schemas"]["SettableConversationStatus"][];
+            /** @description The arrival rules that ran when the customer's message opened it, oldest first: the one that matched, after any that failed and were skipped. Only on GET /conversations/{id}; missing when none ran. */
+            arrival_rules?: components["schemas"]["ArrivalRuleRun"][];
             /** @description The statuses of status_notices that would tell its customer in its chat (its live chat channel has a notice for them). Only on GET /conversations/{id}; missing when none would. */
             chat_notices?: components["schemas"]["SettableConversationStatus"][];
             /** @description The statuses that, set by the team now, would ask its customer for a rating by email an hour later (resolved and closed, for an open or pending conversation the workspace asks ratings for); the rest of status_notices tell it in its chat. Only on GET /conversations/{id}; missing when none would ask. */
@@ -12074,11 +12301,11 @@ export interface components {
             /** Format: date-time */
             at: string;
             /**
-             * @description agent: a team member; token: an AI agent's token (a request of it a person approved included); customer: the customer writing again; command: the customer's reopen command; auto_close: the channel closing it by itself (auto_close_hours); import: an import; auto_answer: AI sent its answer by itself (to pending); auto_answer_silent: 7 quiet days after AI's answer (to resolved); customer_feedback: the customer said AI's answer did not help (to open).
+             * @description agent: a team member; token: an AI agent's token (a request of it a person approved included); customer: the customer writing again; command: the customer's reopen command; auto_close: the channel closing it by itself (auto_close_hours); import: an import; auto_answer: AI sent its answer by itself (to pending); auto_answer_silent: 7 quiet days after AI's answer (to resolved); customer_feedback: the customer said AI's answer did not help (to open); rule: an arrival rule as the conversation opened.
              * @enum {string}
              */
-            by: "agent" | "token" | "customer" | "command" | "auto_close" | "import" | "auto_answer" | "auto_answer_silent" | "customer_feedback";
-            /** @description The team member's name, or the token's label; for a token's request approved by a person other than its owner, "<label> · approved by <name>". Missing for the others. */
+            by: "agent" | "token" | "customer" | "command" | "auto_close" | "import" | "auto_answer" | "auto_answer_silent" | "customer_feedback" | "rule";
+            /** @description The team member's name, or the token's label; for a token's request approved by a person other than its owner, "<label> · approved by <name>"; the arrival rule's name as it ran. Missing for the others. */
             name?: string;
         };
         ConversationOrigin: {
@@ -20382,6 +20609,207 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    listArrivalRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Arrival rules */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["ArrivalRule"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createArrivalRule: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArrivalRuleInput"];
+            };
+        };
+        responses: {
+            /** @description The rule an earlier request with the same Idempotency-Key created; nothing new was stored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArrivalRule"];
+                };
+            };
+            /** @description Arrival rule */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArrivalRule"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            /** @description `validation_failed`, with `fields` naming each bad field (as `conditions.1.value` or `actions.assignee_id`) and how to fix it; or `idempotency_key_reused`. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listDeletedArrivalRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted arrival rules */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["ArrivalRule"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    deleteArrivalRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The deleted rule, with deleted_at and purges_at set */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArrivalRule"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateArrivalRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArrivalRuleChange"];
+            };
+        };
+        responses: {
+            /** @description Changed rule */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArrivalRule"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            /** @description `validation_failed`, with `fields` naming each bad field and how to fix it. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    restoreArrivalRule: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Restored rule, or what an earlier request with the same Idempotency-Key answered */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArrivalRule"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            /** @description `idempotency_key_reused` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     listSavedReplies: {
