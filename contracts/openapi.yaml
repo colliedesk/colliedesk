@@ -16852,8 +16852,10 @@ components:
           type: [string, 'null']
           description: >-
             Why `address_url` did not open with this help center at `address_checked_at`, and what to do: no
-            valid certificate yet, another server answers on the name, no answer in time, or not reachable. Null
-            when it opened (the answer proved it came from this workspace's help center) or was not opened.
+            valid certificate yet, another server answers on the name, no answer in time, or not reachable. Its
+            first sentence, up to the first `: ` or `. `, says what a visitor sees on the address (the web app
+            shows it as the domain's status); the rest says what to do. Null when it opened (the answer proved
+            it came from this workspace's help center) or was not opened.
     HelpCenterDomainRecord:
       type: object
       required: [type, name, value, purpose]

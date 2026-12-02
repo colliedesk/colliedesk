@@ -1,5 +1,7 @@
-import { request as httpRequest } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { expect, test } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { servers } from './support/cli';
 import { setDNS } from './support/dns';
 import { createWorkspaceWithSlug } from './support/workspace';
@@ -22,7 +24,20 @@ function get(host: string, path: string): Promise<Answer> {
   });
 }
 
-test('help center custom domain: an admin sets it in Settings, the DNS check makes it active, the help center serves on it and nothing else, the old address moves there, and Remove reverses it', async ({ page }) => {
+// What Check now found is on screen without scrolling: the state is in the viewport and not under a sticky bar,
+// and the focus is still on the button the person pressed.
+async function checkedInView(page: Page, state: Locator) {
+  await expect(state).toBeInViewport();
+  expect(await state.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + 2);
+    return hit !== null && element.contains(hit);
+  }), 'the state is not under a bar').toBe(true);
+  await expect(page.getByRole('button', { name: 'Check now' })).toBeFocused();
+}
+
+test('help center custom domain: an admin sets it in Settings, the DNS check makes it active, the help center serves on it and nothing else, the old address moves there, a check that finds the old helpdesk on it says so in the state and in view at 1440 and 375 px, and Remove reverses it', { tag: '@journey' }, async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   const suffix = `${Date.now()}-${process.pid}`;
   const { url, slug } = createWorkspaceWithSlug(`e2e-custom-domain ${suffix}`, `admin-${suffix}@example.com`);
   const host = `help.e2e-${suffix}.example`;
@@ -56,6 +71,31 @@ test('help center custom domain: an admin sets it in Settings, the DNS check mak
   await expect(opens.getByRole('link', { name: address })).toHaveAttribute('href', address);
   await expect(page.getByText(/HTTPS works|no valid certificate|could not be reached|did not answer in time|not with this help center/)).toHaveCount(0);
   await expect(page.getByRole('link', { name: address }).first()).toBeVisible();
+
+  // Freshdesk still answers on the address (the CNAME not changed yet): the state says what visitors see there,
+  // not "served", and the warning under it says what to do; both are on screen after Check now.
+  const freshdesk = createServer((_, response) => { response.writeHead(200, { 'Content-Type': 'text/html' }); response.end('<title>Old helpdesk</title>'); });
+  await new Promise<void>((resolve) => freshdesk.listen(0, '127.0.0.1', resolve));
+  try {
+    setDNS({ txt: { [`_help-center-verify.${host}`]: [token] }, address: { [host]: String((freshdesk.address() as AddressInfo).port) } });
+    await page.getByRole('button', { name: 'Check now' }).click();
+    const notServed = page.getByRole('status').filter({ hasText: `${address} answers, but not with this help center.` });
+    await expect(notServed).toHaveText(`${address} answers, but not with this help center.`);
+    await expect(notServed).toHaveAttribute('data-on', 'false');
+    await checkedInView(page, notServed);
+    const warning = page.getByText(`${address} answers, but not with this help center: `, { exact: false }).and(page.locator('.warning-note'));
+    await expect(warning).toContainText(`Point ${host} at this server only.`);
+    await expect(warning).toBeInViewport();
+  } finally {
+    await new Promise((resolve) => freshdesk.close(resolve));
+  }
+  // On a phone, once the address answers with the help center again, the state says so in view.
+  await page.setViewportSize({ width: 375, height: 812 });
+  setDNS({ txt: { [`_help-center-verify.${host}`]: [token] } });
+  await page.getByRole('button', { name: 'Check now' }).click();
+  const served = page.getByRole('status').filter({ hasText: `The help center is served on ${host}.` });
+  await checkedInView(page, served);
+  await expect(page.getByText(`${address} opens this help center.`, { exact: true })).toBeInViewport();
 
   const home = await get(host, '/');
   expect(home.status).toBe(200);

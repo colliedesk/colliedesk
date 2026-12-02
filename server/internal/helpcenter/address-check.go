@@ -49,7 +49,9 @@ func NewAddressTransport() *http.Transport {
 
 // AddressError says why a help center's address did not open with its help center. Its text is for the
 // workspace: what is wrong and what to do, never what the network answered, which may name addresses
-// the workspace must not see (Unwrap keeps that for the server's log).
+// the workspace must not see (Unwrap keeps that for the server's log). Its first sentence, up to the
+// first ": " or ". ", says what a visitor sees on the address and the rest what to do: the web app shows
+// that sentence as the domain's status (TestAddressErrorStartsWithWhatVisitorsSee keeps the shape).
 type AddressError struct {
 	message string
 	cause   error

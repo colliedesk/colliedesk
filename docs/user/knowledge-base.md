@@ -1463,16 +1463,22 @@ checks and removes it.
    provider cannot point this name with a `CNAME`, or flattens it into `A` records (for example a
    proxied record on Cloudflare). On a server without help center host names, the first record points
    at the server's own address and only sends visitors there; the `TXT` record is then required.
-3. Press **Check now**. When DNS shows a record, the state becomes *the help center is served on
-   help.example.com*. Otherwise the card says what it found under **Last check**. DNS changes can take
-   a few minutes. You can also just wait: the first visitor after the change makes the server check
-   again, and the domain goes live at that moment.
+3. Press **Check now**. When DNS shows a record and the address opens with the help center, the state
+   becomes *the help center is served on help.example.com*. When the address opens with something else,
+   the state says what visitors see there instead (see below). Otherwise the card says what it found
+   under **Last check**. The result of the check is brought into view, right under the state; if the
+   check itself fails (for example after 10 checks in an hour), the reason shows under the button.
+   DNS changes can take a few minutes. You can also just wait: the first visitor after the change
+   makes the server check again, and the domain goes live at that moment.
 
 The certificate (`https://`) is issued automatically the first time someone opens the address.
 
 **Does the address really open?** When a check finds the records and the help center serves on the
 domain, the server then opens the address once, as a visitor would. That first visit also gets the
-certificate issued, so your first real visitor does not wait. The line under the state shows the result:
+certificate issued, so your first real visitor does not wait. The state and the line under it show
+the result. When the address does not open with the help center, the state no longer says *served on*:
+it says what a visitor sees there, for example *https://help.example.com answers, but not with this help
+center.*, and the line under it repeats that and says what to do:
 
 - *HTTPS works: https://help.example.com opens this help center.* Everything is in place.
 - *… has no valid certificate yet …*: the certificate is not issued yet. Press **Check now** again in a
@@ -1491,9 +1497,11 @@ help center does not serve there yet.
 
 **Verify by TXT first, then change the CNAME.** The card says this under **Moving from Freshdesk?**;
 its ⓘ gives the short version and links here. Add only the `TXT` record and
-press **Check now**. The domain is then verified while your visitors still reach Freshdesk. Change the
-`CNAME` afterwards, to the target the card shows. The domain is already verified, so the first visit
-after the switch gets its certificate at once and does not wait for a DNS check. If you change the
+press **Check now**. The domain is then verified while your visitors still reach Freshdesk. Until you
+change the `CNAME`, the state says *… answers, but not with this help center*: that is expected, since
+the address still opens Freshdesk. Change the `CNAME` afterwards, to the target the card shows, and
+press **Check now** again: the state becomes *served on*. The domain is already verified, so the first
+visit after the switch gets its certificate at once and does not wait for a DNS check. If you change the
 `CNAME` first, the first visitor makes the server check DNS and ask for the certificate, which takes
 longer. The old `*.freshdesk.com` addresses are covered in
 [Import from Freshdesk](import-freshdesk.md#old-freshdesk-com-addresses).
