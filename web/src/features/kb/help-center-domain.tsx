@@ -7,7 +7,7 @@ import type { Generated } from '../../api/schemas';
 import { formatDate } from '../../lib/format-date';
 import { messages } from '../../messages';
 import { HelpTip } from '../../ui/help-tip';
-import { domainMessages } from './help-center-domain-messages';
+import { addressCause, domainMessages } from './help-center-domain-messages';
 import { keyOf, onHelpCenter, useHelpCenterTarget } from './help-center-target';
 import { helpCentersKey } from './help-centers-api';
 
@@ -39,6 +39,13 @@ const failure = (error: unknown) => error instanceof InvalidRequestError ? error
 // An active domain stops serving when no check has proved it for this long (the server's release time).
 const releaseAfterMs = 7 * 24 * 60 * 60 * 1000;
 
+// After a press settles, the focus goes back to the pressed button when the browser dropped it while the button
+// was disabled (never taken from where the person moved it), and what the press changed is brought into view.
+function afterPress(button: HTMLElement | null, changed: HTMLElement | null) {
+  if (!document.activeElement || document.activeElement === document.body) button?.focus({ preventScroll: true });
+  changed?.scrollIntoView?.({ block: 'nearest' });
+}
+
 // HelpCenterDomainSection shows the help center's custom domain in its card: its state and whether its
 // address really opens with the help center, the DNS records to set (each copyable), the last check and
 // what it found. Admins set, check and remove it; every agent sees it.
@@ -68,11 +75,34 @@ export function HelpCenterDomainSection({ canManage, timezone }: { canManage: bo
     returnFocus.current = false;
     removeButton.current?.focus();
   }, [confirming]);
+  // What a check found sits in one block under the state; a Check now the person pressed brings it into view
+  // once it is drawn, and a press that failed brings its reason, under the pressed row, into view. Nothing
+  // moves on load or refetch. The effects follow each press's drawn state (submittedAt tells two presses apart).
+  const outcome = useRef<HTMLDivElement>(null);
+  const setAlert = useRef<HTMLParagraphElement>(null);
+  const rowAlert = useRef<HTMLParagraphElement>(null);
+  const saveButton = useRef<HTMLButtonElement>(null);
+  const checkButton = useRef<HTMLButtonElement>(null);
+  const [setStatus, setAt] = [set.status, set.submittedAt];
+  const [checkStatus, checkAt] = [check.status, check.submittedAt];
+  const [removeStatus, removeAt] = [remove.status, remove.submittedAt];
+  useEffect(() => {
+    if (setStatus === 'success' || setStatus === 'error') afterPress(saveButton.current, setStatus === 'error' ? setAlert.current : null);
+  }, [setStatus, setAt]);
+  useEffect(() => {
+    if (checkStatus === 'success' || checkStatus === 'error') afterPress(checkButton.current, checkStatus === 'success' ? outcome.current : rowAlert.current);
+  }, [checkStatus, checkAt]);
+  useEffect(() => {
+    if (removeStatus === 'error') afterPress(null, rowAlert.current);
+  }, [removeStatus, removeAt]);
 
   if (current.isError) return <p role="alert" className="error-copy">{domainMessages.loadFailed}</p>;
   if (!current.data) return null;
   const domain = current.data;
-  const error = set.error ?? check.error ?? remove.error;
+  const rowError = check.error ?? remove.error;
+  // The address check opened the domain and it did not show this help center: the state says what visitors
+  // see there (the warning under it keeps the whole finding, with what to do).
+  const addressFailed = domain.status === 'active' && !domain.awaiting_payment && domain.address_checked_at && domain.address_url ? domain.address_error : null;
   return <section className="stacked-form hc-section" aria-labelledby="help-center-domain-heading">
     <h3 id="help-center-domain-heading">{domainMessages.heading}</h3>
     <p className="muted-copy">{domainMessages.description} <HelpTip label={domainMessages.heading} text={domainMessages.descriptionTip} /></p>
@@ -82,36 +112,40 @@ export function HelpCenterDomainSection({ canManage, timezone }: { canManage: bo
       <p className="muted-copy">{domainMessages.cutover}{' '}
         <HelpTip label={domainMessages.cutoverLabel} text={domainMessages.cutoverTip} link={{ href: domainMessages.cutoverGuide, label: domainMessages.learnMore }} /></p>
     </>}
-    <p role="status" className="saved-state" data-on={domain.status === 'active' && !domain.awaiting_payment ? 'true' : 'false'}>
-      {domain.status === 'active' && domain.awaiting_payment && domain.hostname ? domainMessages.verifiedUnpaid(domain.hostname) : domainMessages.state(domain.status, domain.hostname)}</p>
-    {domain.status === 'active' && domain.address_checked_at && domain.address_url && (domain.address_error
-      ? <p className="warning-note">{domain.address_error}</p>
-      : <p className="muted-copy">{domain.address_url.startsWith('https://') && <>{domainMessages.httpsWorks} </>}
-          <a href={domain.address_url} target="_blank" rel="noopener noreferrer">{domain.address_url}</a> {domainMessages.addressOpens}</p>)}
+    <div className="hc-domain-outcome" ref={outcome}>
+      <p role="status" className="saved-state" data-on={domain.status === 'active' && !domain.awaiting_payment && !addressFailed ? 'true' : 'false'}>
+        {domain.status === 'active' && domain.awaiting_payment && domain.hostname ? domainMessages.verifiedUnpaid(domain.hostname)
+          : addressFailed ? addressCause(addressFailed) : domainMessages.state(domain.status, domain.hostname)}</p>
+      {domain.status === 'active' && domain.address_checked_at && domain.address_url && (domain.address_error
+        ? <p className="warning-note">{domain.address_error}</p>
+        : <p className="muted-copy">{domain.address_url.startsWith('https://') && <>{domainMessages.httpsWorks} </>}
+            <a href={domain.address_url} target="_blank" rel="noopener noreferrer">{domain.address_url}</a> {domainMessages.addressOpens}</p>)}
+      {domain.status === 'pending' && domain.pending_reason && domain.hostname && <p className="warning-note">{domainMessages.released(domain.pending_reason, domain.hostname)}</p>}
+      {domain.status === 'active' && domain.failing_since && domain.hostname && <p className="warning-note">{domainMessages.failing(
+        formatDate(domain.failing_since, timezone), formatDate(new Date(Date.parse(domain.failing_since) + releaseAfterMs).toISOString(), timezone), domain.hostname)}</p>}
+      {domain.check_error && <p className={domain.status === 'active' ? 'warning-note' : 'muted-copy'}>{domainMessages.lastFinding(domain.check_error)}</p>}
+      {domain.checked_at && <p className="muted-copy">{domainMessages.lastChecked(formatDate(domain.checked_at, timezone))}</p>}
+      {domain.verified_at && <p className="muted-copy">{domainMessages.verified(formatDate(domain.verified_at, timezone))}</p>}
+    </div>
     {domain.records.length > 0 && <div className="email-channel-dns">
       <p className="muted-copy">{domain.status === 'active' ? domainMessages.recordsKeep : domainMessages.recordsHelp}{' '}
         <HelpTip label={domainMessages.recordsLabel} text={domain.status === 'active' ? domainMessages.recordsKeepTip : domainMessages.recordsHelpTip} /></p>
       {domain.records.map((record) => <DnsRecord key={`${record.type} ${record.name}`} record={record} />)}
     </div>}
-    {domain.status === 'pending' && domain.pending_reason && domain.hostname && <p className="warning-note">{domainMessages.released(domain.pending_reason, domain.hostname)}</p>}
-    {domain.status === 'active' && domain.failing_since && domain.hostname && <p className="warning-note">{domainMessages.failing(
-      formatDate(domain.failing_since, timezone), formatDate(new Date(Date.parse(domain.failing_since) + releaseAfterMs).toISOString(), timezone), domain.hostname)}</p>}
-    {domain.check_error && <p className={domain.status === 'active' ? 'warning-note' : 'muted-copy'}>{domainMessages.lastFinding(domain.check_error)}</p>}
-    {domain.checked_at && <p className="muted-copy">{domainMessages.lastChecked(formatDate(domain.checked_at, timezone))}</p>}
-    {domain.verified_at && <p className="muted-copy">{domainMessages.verified(formatDate(domain.verified_at, timezone))}</p>}
-    {error && <p role="alert" className="error-copy">{failure(error)}</p>}
     {canManage
       ? <>
           <form className="form-row" onSubmit={(event) => { event.preventDefault(); if (!set.isPending) { check.reset(); remove.reset(); set.mutate(hostname.trim()); } }}>
             <label className="field"><span>{domainMessages.hostname}</span>
               <input value={hostname} maxLength={253} placeholder="help.example.com" autoComplete="off" spellCheck={false} required
                 onChange={(event) => setHostname(event.target.value)} /></label>
-            <button type="submit" className="primary-action" disabled={set.isPending}>{set.isPending ? domainMessages.saving : domainMessages.save}</button>
+            <button type="submit" className="primary-action" ref={saveButton} disabled={set.isPending}>{set.isPending ? domainMessages.saving : domainMessages.save}</button>
           </form>
+          {set.error && <p role="alert" className="error-copy" ref={setAlert}>{failure(set.error)}</p>}
           {domain.status !== 'none' && !confirming && <span className="button-row">
-            <button type="button" disabled={check.isPending} onClick={() => { set.reset(); remove.reset(); check.mutate(); }}>{check.isPending ? domainMessages.checking : domainMessages.checkNow}</button>
-            <button type="button" className="danger-action" ref={removeButton} onClick={() => setConfirming(true)}>{domainMessages.remove}</button>
+            <button type="button" ref={checkButton} disabled={check.isPending} onClick={() => { set.reset(); remove.reset(); check.mutate(); }}>{check.isPending ? domainMessages.checking : domainMessages.checkNow}</button>
+            <button type="button" className="danger-action" ref={removeButton} onClick={() => { set.reset(); check.reset(); remove.reset(); setConfirming(true); }}>{domainMessages.remove}</button>
           </span>}
+          {rowError && <p role="alert" className="error-copy" ref={rowAlert}>{failure(rowError)}</p>}
           {confirming && domain.hostname && <div className="confirm-panel" role="group" aria-labelledby="remove-domain-question"
             onKeyDown={(event) => { if (event.key === 'Escape') cancelRemove(); }}>
             <p><strong id="remove-domain-question">{domainMessages.removeQuestion}</strong> {domainMessages.removeConsequence(domain.hostname)}</p>

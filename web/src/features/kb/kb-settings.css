@@ -7,3 +7,5 @@
 .hc-list-row { display: grid; gap: var(--space-1); }
 .hc-list-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); }
 .hc-list-primary { color: var(--text-3); font-size: var(--fs-label); }
+/* The address of each help center, which may be a custom domain of 253 characters with no space. */
+.hc-list-row > .hc-address { overflow-wrap: anywhere; }

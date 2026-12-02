@@ -4,7 +4,8 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { HelpCenterDomainSection } from './help-center-domain';
 import { json, serve } from './kb.test.fixture';
 
-afterEach(() => vi.unstubAllGlobals());
+const scrollIntoView = Element.prototype.scrollIntoView;
+afterEach(() => { vi.unstubAllGlobals(); Element.prototype.scrollIntoView = scrollIntoView; });
 
 const none = {
   hostname: null, status: 'none', records: [], created_at: null, verified_at: null, checked_at: null, check_error: null, certificate_requested_at: null,
@@ -176,7 +177,7 @@ test('under the status, one line says whether the address really opens with the 
   cleanup();
   state = { ...active, address_checked_at: '2026-10-22T08:05:01Z', address_error: 'https://help.acme.example has no valid certificate yet, so browsers refuse it. One is requested on the first visit: check again in a minute.' };
   open(true);
-  expect(await screen.findByText(/^https:\/\/help\.acme\.example has no valid certificate yet/)).toHaveClass('warning-note');
+  expect(await screen.findByText(/^https:\/\/help\.acme\.example has no valid certificate yet.*check again in a minute\.$/)).toHaveClass('warning-note');
   expect(screen.queryByText(/HTTPS works/)).not.toBeInTheDocument();
   cleanup();
   // A server without TLS: the address opens over http, and the line does not claim HTTPS.
@@ -232,4 +233,162 @@ test('a domain waiting for payment says when it serves in one line, and why in a
   const line = (await screen.findByText(/^Set and verify now; the help center serves here once paid\./)).closest('p') as HTMLElement;
   expect(within(line).getByRole('button', { name: 'About the trial' })).toHaveAccessibleDescription(
     'Trial pages are hidden from search engines, and serving them on your domain would cost it its place in search results.');
+});
+
+// The five address_error strings the server writes (server/internal/helpcenter/address-check.go), and the state
+// each one gives: the first sentence of the error, what a visitor sees on the address.
+const addressErrors: [string, string][] = [
+  ['https://help.acme.example is not an address this server can open.', 'https://help.acme.example is not an address this server can open.'],
+  ['https://help.acme.example answers, but not with this help center: its DNS, or a proxy in front of it such as a CDN, sends visitors to another server. Point help.acme.example at this server only.',
+    'https://help.acme.example answers, but not with this help center.'],
+  ['https://help.acme.example did not answer in time. Check again in a minute; if it keeps failing, make sure help.acme.example points at this server.',
+    'https://help.acme.example did not answer in time.'],
+  ['https://help.acme.example has no valid certificate yet, so browsers refuse it. One is requested on the first visit: check again in a minute. If it still fails, the reverse proxy in front of this server cannot get a certificate for help.acme.example.',
+    'https://help.acme.example has no valid certificate yet, so browsers refuse it.'],
+  ['http://help.acme.example:8080 could not be reached. Make sure help.acme.example points at this server and that nothing blocks visitors.',
+    'http://help.acme.example:8080 could not be reached.'],
+];
+
+test.each(addressErrors)('an active domain whose address does not open says what visitors see there instead of served: %s', async (addressError, state) => {
+  serve({ 'GET /api/v1/help-center/domain': () => json(200, { ...active, address_checked_at: '2026-10-22T08:05:01Z', address_error: addressError }) });
+  open(false);
+  const pill = await screen.findByRole('status');
+  expect(pill).toHaveTextContent(state);
+  expect(pill.textContent).toBe(state);
+  expect(pill).toHaveAttribute('data-on', 'false');
+  expect(screen.queryByText(/served on/)).not.toBeInTheDocument();
+  // The warning under it keeps the whole error, remedy included.
+  expect(screen.getAllByText(addressError).filter((line) => line.classList.contains('warning-note'))).toHaveLength(1);
+});
+
+test('the state still says served while the address is fine, not checked yet, or waits for payment', async () => {
+  let state: object = { ...active, address_checked_at: '2026-10-22T08:05:01Z' };
+  serve({ 'GET /api/v1/help-center/domain': () => json(200, state) });
+  open(true);
+  expect(await screen.findByRole('status')).toHaveAttribute('data-on', 'true');
+  expect(screen.getByRole('status')).toHaveTextContent('The help center is served on help.acme.example.');
+  cleanup();
+  state = active;
+  open(true);
+  expect(await screen.findByText('The help center is served on help.acme.example.')).toHaveAttribute('data-on', 'true');
+  cleanup();
+  // An error left from before the domain waited for payment is not what the state says then.
+  state = { ...active, awaiting_payment: true, address_error: addressErrors[2][0] };
+  open(true);
+  expect(await screen.findByText(/is verified\. The help center serves there once you pay/)).toHaveAttribute('data-on', 'false');
+});
+
+// Records where scrollIntoView was called, on which element; jsdom has no layout.
+function watchScrolls() {
+  const scrolled: Element[] = [];
+  Element.prototype.scrollIntoView = vi.fn(function (this: Element) { scrolled.push(this); });
+  return scrolled;
+}
+
+test('what a check found sits in one block under the state, before the records', async () => {
+  serve({ 'GET /api/v1/help-center/domain': () => json(200, {
+    ...active, checked_at: '2026-10-22T08:06:00Z', check_error: 'help.acme.example points somewhere else.', failing_since: '2026-10-21T03:00:00Z',
+    address_checked_at: '2026-10-22T08:05:01Z', address_error: addressErrors[2][0],
+  }) });
+  open(true);
+  const pill = await screen.findByRole('status');
+  const block = pill.parentElement as HTMLElement;
+  expect(block).toHaveClass('hc-domain-outcome');
+  expect([...block.children].map((line) => line.textContent)).toEqual([
+    addressErrors[2][1], addressErrors[2][0],
+    expect.stringMatching(/^No DNS check has found these records since/), 'Last check: help.acme.example points somewhere else.',
+    expect.stringMatching(/^Last checked /), expect.stringMatching(/^Verified /),
+  ]);
+  expect(block.children[1]).toHaveClass('warning-note');
+  const records_ = screen.getByRole('group', { name: 'TXT record: proves the domain is yours' }).parentElement as HTMLElement;
+  expect(block.compareDocumentPosition(records_) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getAllByRole('status')).toHaveLength(1);
+});
+
+test('Check now brings what it found into view once and keeps the focus on the button; nothing scrolls on load, refetch, Set or Remove', async () => {
+  const scrolled = watchScrolls();
+  const calls = serve({
+    'GET /api/v1/help-center/domain': () => json(200, pending),
+    'PUT /api/v1/help-center/domain': () => json(200, pending),
+    'POST /api/v1/help-center/domain/check': () => json(200, { ...active, address_checked_at: '2026-10-22T08:05:01Z',
+      address_error: addressErrors[1][0] }),
+    'DELETE /api/v1/help-center/domain': () => json(200, none),
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><HelpCenterDomainSection canManage timezone="Asia/Tokyo" /></QueryClientProvider>);
+  await screen.findByText(/is waiting for its DNS records/);
+  await client.refetchQueries();
+  fireEvent.click(screen.getByRole('button', { name: 'Set domain' }));
+  await waitFor(() => expect(calls.filter((call) => call.method === 'PUT')).toHaveLength(1));
+  await screen.findByRole('button', { name: 'Set domain' });
+  expect(scrolled).toHaveLength(0);
+
+  const button = screen.getByRole('button', { name: 'Check now' });
+  button.focus();
+  fireEvent.click(button);
+  // A browser drops the focus of a button that turns disabled while the request runs.
+  (document.activeElement as HTMLElement).blur();
+  expect(await screen.findByRole('status')).toHaveTextContent('https://help.acme.example answers, but not with this help center.');
+  await waitFor(() => expect(scrolled).toHaveLength(1));
+  expect(scrolled[0]).toHaveClass('hc-domain-outcome');
+  expect(scrolled[0]).toHaveTextContent(addressErrors[1][0]);
+  expect(screen.getByRole('button', { name: 'Check now' })).toHaveFocus();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Remove domain' }));
+  fireEvent.click(within(screen.getByRole('group', { name: 'Remove the custom domain?' })).getByRole('button', { name: 'Remove' }));
+  await screen.findByText('No custom domain is set.');
+  expect(scrolled).toHaveLength(1);
+});
+
+test('a press that fails shows its reason under the row that was pressed and brings it into view', async () => {
+  const scrolled = watchScrolls();
+  let check = 0;
+  serve({
+    'GET /api/v1/help-center/domain': () => json(200, active),
+    'PUT /api/v1/help-center/domain': () => json(409, { error: { code: 'domain_taken', message: "Another workspace's help center already serves on this host name." } }),
+    'POST /api/v1/help-center/domain/check': () => ++check === 1
+      ? json(429, { error: { code: 'rate_limited', message: 'The help center domain may be checked 10 times an hour. Try again later.' } })
+      : json(500, { error: { code: 'internal', message: 'boom' } }),
+    'DELETE /api/v1/help-center/domain': () => json(500, { error: { code: 'internal', message: 'boom' } }),
+  });
+  open(true);
+  const form = (await screen.findByRole('textbox', { name: 'Host name' })).closest('form') as HTMLElement;
+  const row = () => screen.getByRole('button', { name: 'Check now' }).closest('.button-row') as HTMLElement;
+
+  fireEvent.click(screen.getByRole('button', { name: 'Set domain' }));
+  const setAlert = await screen.findByRole('alert');
+  expect(setAlert).toHaveTextContent("Another workspace's help center already serves on this host name.");
+  expect(form.nextElementSibling).toBe(setAlert);
+  expect(setAlert.nextElementSibling).toBe(row());
+  await waitFor(() => expect(scrolled).toEqual([setAlert]));
+
+  fireEvent.click(screen.getByRole('button', { name: 'Check now' }));
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('The help center domain may be checked 10 times an hour. Try again later.'));
+  const checkAlert = screen.getByRole('alert');
+  expect(row().nextElementSibling).toBe(checkAlert);
+  await waitFor(() => expect(scrolled).toEqual([setAlert, checkAlert]));
+  expect(screen.getAllByRole('alert')).toHaveLength(1);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Remove domain' }));
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  fireEvent.click(within(screen.getByRole('group', { name: 'Remove the custom domain?' })).getByRole('button', { name: 'Remove' }));
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('The settings action failed. Try again.'));
+  expect(row().nextElementSibling).toBe(screen.getByRole('alert'));
+  await waitFor(() => expect(scrolled).toHaveLength(3));
+  expect(scrolled[2]).toBe(screen.getByRole('alert'));
+});
+
+test('a person who moved the focus while Check now ran keeps it there when the check settles', async () => {
+  watchScrolls();
+  serve({
+    'GET /api/v1/help-center/domain': () => json(200, pending),
+    'POST /api/v1/help-center/domain/check': () => json(200, active),
+  });
+  open(true);
+  fireEvent.click(await screen.findByRole('button', { name: 'Check now' }));
+  const input = screen.getByRole('textbox', { name: 'Host name' });
+  input.focus();
+  expect(await screen.findByText('The help center is served on help.acme.example.')).toBeInTheDocument();
+  await waitFor(() => expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1));
+  expect(input).toHaveFocus();
 });

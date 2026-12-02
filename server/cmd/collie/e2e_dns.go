@@ -14,9 +14,12 @@ import (
 // End-to-end builds answer DNS questions from a local file instead of the network, so a journey can
 // set a custom domain's records the way its owner would. The file is read on every question. Every
 // custom domain then resolves to this machine: opening its address after a check reaches the local
-// server on the address's port, the one loopback address a release build refuses to dial.
+// server on the address's port, the one loopback address a release build refuses to dial, unless the
+// file names another port for that host: then the check reaches whatever listens there, such as a
+// stand-in for the old helpdesk, and the address answers without this help center.
 //
-//	COLLIEDESK_E2E_DNS_FILE   JSON {"cname": {"<host>": "<end of the CNAME chain>"}, "txt": {"<name>": ["<value>"]}}
+//	COLLIEDESK_E2E_DNS_FILE   JSON {"cname": {"<host>": "<end of the CNAME chain>"}, "txt": {"<name>": ["<value>"]},
+//	                                "address": {"<host>": "<local port it answers on>"}}
 func init() {
 	path := os.Getenv("COLLIEDESK_E2E_DNS_FILE")
 	if path == "" {
@@ -31,9 +34,12 @@ func init() {
 	}
 	helpCenterAddressTransport = &http.Transport{Proxy: nil, DisableKeepAlives: true,
 		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
-			_, port, err := net.SplitHostPort(address)
+			host, port, err := net.SplitHostPort(address)
 			if err != nil {
 				return nil, err
+			}
+			if other, ok := readE2EDNS(path).Address[strings.ToLower(host)]; ok {
+				port = other
 			}
 			return (&net.Dialer{}).DialContext(ctx, network, net.JoinHostPort("127.0.0.1", port))
 		}}
@@ -47,8 +53,9 @@ func init() {
 }
 
 type e2eDNS struct {
-	CNAME map[string]string   `json:"cname"`
-	TXT   map[string][]string `json:"txt"`
+	CNAME   map[string]string   `json:"cname"`
+	TXT     map[string][]string `json:"txt"`
+	Address map[string]string   `json:"address"`
 }
 
 // readE2EDNS reads the stand-in records; a missing or broken file has none.

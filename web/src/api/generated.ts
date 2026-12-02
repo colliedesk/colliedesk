@@ -11654,7 +11654,7 @@ export interface components {
              * @description When a check last opened `address_url` as a visitor would, after DNS proved the domain while the help center serves there (the button and the daily re-check). Behind TLS the first one also gets the domain its certificate. Null while no check opened it: pending, a check DNS did not prove, the help center off, or `awaiting_payment`.
              */
             address_checked_at: string | null;
-            /** @description Why `address_url` did not open with this help center at `address_checked_at`, and what to do: no valid certificate yet, another server answers on the name, no answer in time, or not reachable. Null when it opened (the answer proved it came from this workspace's help center) or was not opened. */
+            /** @description Why `address_url` did not open with this help center at `address_checked_at`, and what to do: no valid certificate yet, another server answers on the name, no answer in time, or not reachable. Its first sentence, up to the first `: ` or `. `, says what a visitor sees on the address (the web app shows it as the domain's status); the rest says what to do. Null when it opened (the answer proved it came from this workspace's help center) or was not opened. */
             address_error: string | null;
         };
         HelpCenterDomainRecord: {

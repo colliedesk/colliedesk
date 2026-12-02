@@ -11,3 +11,18 @@
 .hc-section .invite-link textarea { width: 100%; border-color: transparent; border-radius: var(--radius); background: var(--surface-2); padding: var(--space-3); color: var(--text-1);
   font-family: var(--font-mono); font-size: var(--fs-label); line-height: 18px; resize: vertical; }
 .hc-section .invite-link .field-label { color: var(--text-1); font-size: var(--fs-small); font-weight: 600; }
+/* Custom domain (#392): what the last check found sits in one block right under the state, so Check now brings all
+   of it into view at once (the block is the scroll target: with "nearest" the warning under the state shows too).
+   scroll-margin-top keeps it clear of the phone's two sticky bars (113 px; :root's scroll-padding-top gives 97). */
+.hc-domain-outcome { display: grid; gap: var(--space-3); scroll-margin-top: var(--space-4); }
+@media (max-width: 44rem) { .hc-domain-outcome { scroll-margin-top: var(--space-8); } }
+.hc-domain-outcome > .muted-copy { color: var(--text-2); font-size: var(--fs-small); line-height: 20px; }
+/* A host name has up to 253 characters with no space: it breaks anywhere rather than widen the page. */
+.hc-domain-outcome > :is(.saved-state, .warning-note, .muted-copy), .hc-section > .error-copy { overflow-wrap: anywhere; }
+/* The state may wrap onto several lines; a 999px radius would cut the text, the panel radius still reads as a pill. */
+.hc-domain-outcome > .saved-state { max-width: 100%; border-radius: var(--radius-lg); }
+/* After a press that failed, its reason is brought into view a little above the bottom edge. */
+.hc-section > .error-copy { scroll-margin-block: var(--space-4); }
+/* The help center's address follows its custom domain (up to 253 characters with no space): it breaks anywhere
+   rather than widen the page. */
+.hc-address { overflow-wrap: anywhere; }
