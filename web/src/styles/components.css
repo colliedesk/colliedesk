@@ -296,6 +296,9 @@
 /* Resolve / Reopen that would tell the customer: the one press and an arrow menu with the quiet way. The menu
    hangs from the header's action group (its right edge is the panel's), never wider than the screen. */
 .timeline-actions { position: relative; }
+/* A hidden label (a menu's name, Resolve's description) is placed at the row's top left: at its static place after the
+   last item of a full row it would add a pixel and make the row scroll sideways. */
+.timeline-actions .sr-only { left: 0; top: 0; }
 .status-split { display: inline-flex; align-items: stretch; }
 .status-split > .status-button { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .status-split > .action-menu { position: static; display: flex; }
