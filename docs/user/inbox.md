@@ -396,7 +396,7 @@ the list's title names the view on screen.
   row when the box is wide. On a phone the closed one-line box shows **Send**, **Note** and **AI**.
 - **Send and resolve**, next to **Send reply** (or Ctrl/Cmd + Shift + Enter), sends the reply and then sets
   the conversation to **Resolved**, in one step, and opens the next conversation of the list (see
-  [Change the conversation](#change-the-conversation)); its tooltip says it opens the next one, or that this
+  **Change the conversation** below); its tooltip says it opens the next one, or that this
   is the last one. The status changes only after the reply was accepted: if the
   reply is refused, nothing changes and your text stays in the box with the reason. If the reply was sent but
   the status could not be changed, a message says so; press **Resolve** above the thread to try again.
