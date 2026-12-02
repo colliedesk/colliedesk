@@ -61,6 +61,11 @@ func TestATrialFromAnAIAppConnectorNamesTheApp(t *testing.T) {
 	signUp(signup{authorizeNext(f.registerApp(t, "Codex", "http://localhost/callback")), "codex"})
 	signUp(signup{authorizeNext(f.registerApp(t, "Cursor", "cursor://anysphere.cursor-mcp/oauth/callback")), "cursor"})
 	signUp(signup{authorizeNext(f.registerApp(t, "ChatGPT", "https://chatgpt.com/connector_platform_oauth_redirect")), "chatgpt"})
+	// OpenClaw registers as "OpenClaw MCP"; its helper mcporter as "mcporter (<server name>)", and a server
+	// name that is another app's word still counts as OpenClaw.
+	signUp(signup{authorizeNext(f.registerApp(t, "OpenClaw MCP", "http://127.0.0.1:8765/callback")), "openclaw"})
+	signUp(signup{authorizeNext(f.registerApp(t, "mcporter (colliedesk)", "http://127.0.0.1:8765/callback")), "openclaw"})
+	signUp(signup{authorizeNext(f.registerApp(t, "mcporter (claude)", "http://127.0.0.1:8765/callback")), "openclaw"})
 	signUp(signup{authorizeNext(f.registerApp(t, "Acme Helper", "http://127.0.0.1:9000/cb")), "other"})
 	payload, _, _ := strings.Cut(claudeCode, ".")
 	signUp(signup{authorizeNext(payload + ".AAAA"), "other"})

@@ -25,8 +25,11 @@ var metadataPathApps = []struct{ hostApp, word, app string }{
 }
 
 // registeredNameApps names the app of a registration by the name it gave, first match wins: "Claude Code"
-// before "Claude". A name is the app's own claim, good enough to count sign-ups, never to trust.
+// before "Claude". OpenClaw comes first: its helper mcporter registers as "mcporter (<server name>)", and
+// the server name the person chose may hold another app's word. A name is the app's own claim, good enough
+// to count sign-ups, never to trust.
 var registeredNameApps = []struct{ word, app string }{
+	{"openclaw", "openclaw"}, {"mcporter", "openclaw"},
 	{"claude code", "claude_code"}, {"codex", "codex"}, {"cursor", "cursor"},
 	{"visual studio code", "vscode"}, {"vscode", "vscode"},
 	{"chatgpt", "chatgpt"}, {"claude", "claude"}, {"glama", "glama"},
