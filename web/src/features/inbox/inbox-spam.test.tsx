@@ -3,6 +3,7 @@ import { beforeAll, expect, test, vi } from 'vitest';
 import type { Conversation } from '../../api/schemas';
 import { InboxPage } from './inbox-page';
 import { presenceViewPart } from './presence-part';
+import { bulkBarPart } from './bulk-bar-part';
 
 const row = (id: string, subject: string, status: Conversation['status'] = 'open'): Conversation => ({ latest_reply_number: 0, help_center: null,
   id, contact_id: '22222222-2222-4222-8222-222222222222', contact_name: 'RankBoost Team', subject, status, priority: 'normal',
@@ -17,6 +18,8 @@ const bar = () => within(screen.getByRole('group', { name: /bulk actions/i }));
 beforeAll(async () => {
   presenceViewPart.preload();
   await import('./presence-view');
+  // The bulk bar's chunk, which the inbox asks for once its list has rows.
+  await bulkBarPart.ready();
 });
 
 test('Spam in the bulk bar files the selection in Spam, names what happens next, and Undo takes it back', async () => {

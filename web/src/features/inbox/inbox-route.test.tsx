@@ -640,6 +640,76 @@ test('resolving the open conversation never swaps the screen to another one, so 
   expect(screen.getByLabelText('Message body')).toHaveValue('Half-written answer');
 });
 
+// #269: a resolve opens the next conversation of the list in place of the resolved one, without a new history entry.
+test('Resolve opens the row that was under it, replacing the address, with its messages asked for at the press', async () => {
+  quietApis();
+  api.conversations.mockReset();
+  api.conversation.mockReset();
+  api.messages.mockClear();
+  const alpha = conversation('11111111-1111-4111-8111-111111111111', 'Alpha conversation');
+  const beta = conversation('33333333-3333-4333-8333-333333333333', 'Beta conversation');
+  const gamma = conversation('44444444-4444-4444-8444-444444444444', 'Gamma conversation');
+  let isResolved = false;
+  let press = 0;
+  api.conversations.mockImplementation(async () => ({ items: isResolved ? [beta, gamma] : [alpha, beta, gamma], page: 1, page_size: 50 }));
+  api.conversation.mockReturnValue(new Promise(() => {}));
+  api.updateConversation.mockImplementation(async () => { press = api.messages.mock.calls.length; isResolved = true; return { ...alpha, status: 'resolved' as const }; });
+  const navigate = vi.spyOn(testRouter, 'navigate');
+  try {
+    renderRoute();
+    fireEvent.click(await screen.findByRole('button', { name: /alpha conversation/i }));
+    fireEvent.click(within(screen.getByRole('region', { name: 'Timeline' })).getByRole('button', { name: 'Resolve' }));
+    expect(await screen.findByRole('heading', { name: 'Beta conversation' })).toBeInTheDocument();
+    expect(navigate).toHaveBeenLastCalledWith(expect.objectContaining({ params: { conversationId: beta.id }, replace: true }));
+    // Beta's messages went out with the press, before the status had changed.
+    expect(api.messages.mock.calls.slice(0, press).some(([id]) => id === beta.id)).toBe(true);
+    expect(await screen.findByRole('group', { name: 'Resolved: Alpha conversation' })).toBeInTheDocument();
+  } finally {
+    navigate.mockRestore();
+  }
+});
+
+// Waiting longest puts a conversation behind the others once it is answered: Send and resolve reads the list as it was at
+// the press, before its reply went, and opens the row that was under it, not the one over its new place.
+test('Send and resolve opens the row that was under it at the press, although the reply moved it to the end of the list', async () => {
+  quietApis();
+  api.conversations.mockReset();
+  api.conversation.mockReset();
+  api.createMessage.mockReset();
+  const alpha = conversation('11111111-1111-4111-8111-111111111111', 'Alpha conversation');
+  const beta = conversation('33333333-3333-4333-8333-333333333333', 'Beta conversation');
+  const gamma = conversation('44444444-4444-4444-8444-444444444444', 'Gamma conversation');
+  let step: 'open' | 'answered' | 'resolved' = 'open';
+  const items = () => (step === 'open' ? [alpha, beta, gamma] : step === 'answered' ? [beta, gamma, alpha] : [beta, gamma]);
+  api.conversations.mockImplementation(async () => ({ items: items(), page: 1, page_size: 50 }));
+  api.conversation.mockReturnValue(new Promise(() => {}));
+  api.createMessage.mockImplementation(async () => { step = 'answered'; return { id: '77777777-7777-4777-8777-777777777777' }; });
+  api.updateConversation.mockImplementation(async () => { step = 'resolved'; return { ...alpha, status: 'resolved' as const }; });
+  renderRoute();
+  fireEvent.click(await screen.findByRole('button', { name: /alpha conversation/i }));
+  fireEvent.change(screen.getByLabelText('Message body'), { target: { value: 'Answered' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send and resolve' }));
+  expect(await screen.findByRole('heading', { name: 'Beta conversation' })).toBeInTheDocument();
+});
+
+test('the last row of a full page opens the row that moved up from the next page, not the one above it', async () => {
+  quietApis();
+  api.conversations.mockReset();
+  api.conversation.mockReset();
+  const alpha = conversation('11111111-1111-4111-8111-111111111111', 'Alpha conversation');
+  const beta = conversation('33333333-3333-4333-8333-333333333333', 'Beta conversation');
+  const gamma = conversation('44444444-4444-4444-8444-444444444444', 'Gamma conversation');
+  let isResolved = false;
+  // A page of two: Beta is its last row, and Gamma waits on the next page.
+  api.conversations.mockImplementation(async () => ({ items: isResolved ? [alpha, gamma] : [alpha, beta], page: 1, page_size: 2 }));
+  api.conversation.mockReturnValue(new Promise(() => {}));
+  api.updateConversation.mockImplementation(async () => { isResolved = true; return { ...beta, status: 'resolved' as const }; });
+  renderRoute();
+  fireEvent.click(await screen.findByRole('button', { name: /beta conversation/i }));
+  fireEvent.click(within(screen.getByRole('region', { name: 'Timeline' })).getByRole('button', { name: 'Resolve' }));
+  expect(await screen.findByRole('heading', { name: 'Gamma conversation' })).toBeInTheDocument();
+});
+
 // A reply answers with a message, not the conversation, so nothing seeds it. On a full page of Waiting longest
 // the reply moves it off the page, and it stays on screen all the same while its by-id read is on the way.
 test('a reply that moves the open conversation off the page keeps it and its reply box on screen', async () => {
@@ -924,8 +994,8 @@ test('a saved reply inserted the moment a conversation is selected already has t
     created_by_agent_id: null, created_at: '2026-10-14T00:00:00Z', updated_at: '2026-10-14T00:00:00Z' }] });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><InboxRoute /></QueryClientProvider>);
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Insert saved reply' })).toBeEnabled());
-  fireEvent.click(screen.getByRole('button', { name: 'Insert saved reply' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Saved replies' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: 'Saved replies' }));
   fireEvent.click(await screen.findByRole('option', { name: 'Greeting' }));
   expect(screen.getByLabelText('Message body')).toHaveValue('Hi Mai Linh, Chinh here.');
   expect(api.contact).not.toHaveBeenCalled();
@@ -943,8 +1013,8 @@ test('a saved reply signs with the email name of an agent who has no display nam
     created_by_agent_id: null, created_at: '2026-10-14T00:00:00Z', updated_at: '2026-10-14T00:00:00Z' }] });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><InboxRoute /></QueryClientProvider>);
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Insert saved reply' })).toBeEnabled());
-  fireEvent.click(screen.getByRole('button', { name: 'Insert saved reply' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Saved replies' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: 'Saved replies' }));
   fireEvent.click(await screen.findByRole('option', { name: 'Closing' }));
   expect(screen.getByLabelText('Message body')).toHaveValue('Best regards,\nqa-b');
 });
@@ -961,8 +1031,8 @@ test('Manage saved replies opens Settings in a new tab, so a draft is not lost',
   api.savedReplies.mockResolvedValue({ items: [] });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><InboxRoute /></QueryClientProvider>);
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Insert saved reply' })).toBeEnabled());
-  fireEvent.click(screen.getByRole('button', { name: 'Insert saved reply' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Saved replies' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: 'Saved replies' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Manage saved replies' }));
   expect(open).toHaveBeenCalledExactlyOnceWith('/settings/saved-replies', '_blank', 'noopener');
   open.mockRestore();

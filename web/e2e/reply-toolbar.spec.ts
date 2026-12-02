@@ -4,7 +4,8 @@ import { servers } from './support/cli';
 import { redeemLink } from './support/browser';
 import { createWorkspaceWithSlug } from './support/workspace';
 
-// The reply toolbar on a laptop or desktop: the tools on the left, both send buttons together on one row at the right.
+// The reply toolbar on a laptop or desktop: both send buttons together on the first row, Cc at its right end; the tools,
+// each with its name, on the row under them until the box reaches 45 rem, then on the same row (#269).
 async function openTicket(page: Page): Promise<void> {
   const suffix = `${Date.now()}-${process.pid}`;
   await redeemLink(page, createWorkspaceWithSlug(`Toolbar Desk ${suffix}`, `owner-${suffix}@example.com`).url);
@@ -26,24 +27,37 @@ for (const width of [1280, 1440, 1536, 1920]) {
     const send = (await page.getByRole('button', { name: 'Send reply' }).boundingBox())!;
     const resolve = (await page.getByRole('button', { name: 'Send and resolve' }).boundingBox())!;
     expect(Math.abs(send.y - resolve.y), 'Send reply is on the row of Send and resolve').toBeLessThanOrEqual(1);
-    // From a 1440 px screen Draft with AI keeps its name, also when it is off: an icon and "Off" alone say little.
-    if (width >= 1440) await expect(page.locator('.composer-actions').getByText('Draft with AI')).toBeVisible();
+    // The AI tool says its name at every width; here AI drafts are off, so it is the way to turn them on.
+    const tools = page.getByRole('group', { name: 'Writing tools' });
+    await expect(tools.getByRole('link', { name: 'Turn on AI drafts' })).toBeVisible();
+    await expect(tools.getByText('Turn on AI drafts')).toBeVisible();
     // Attach is a tool like the others: on their row, not on a row of its own above them.
-    const attach = (await page.getByRole('button', { name: 'Add attachment' }).boundingBox())!;
-    const saved = (await page.getByRole('button', { name: /Insert saved reply/ }).boundingBox())!;
-    expect(Math.abs(attach.y - saved.y), 'Add attachment is on the row of the tools').toBeLessThanOrEqual(1);
+    const attach = (await tools.getByRole('button', { name: 'Attach' }).boundingBox())!;
+    const saved = (await tools.getByRole('button', { name: 'Saved replies' }).boundingBox())!;
+    expect(Math.abs(attach.y - saved.y), 'Attach is on the row of the tools').toBeLessThanOrEqual(1);
+    // Every tool shows its word, not only an icon.
+    for (const name of ['Attach', 'Saved replies', 'Articles']) await expect(tools.getByText(name, { exact: true })).toBeVisible();
     const overflow = await page.locator('.composer-actions').evaluate((bar) => bar.scrollWidth - bar.clientWidth);
     expect(overflow, 'the toolbar does not overflow sideways').toBeLessThanOrEqual(0);
   });
 }
 
-test('a chosen file is listed above the toolbar, and the tools keep their row', async ({ page }) => {
+// Changed (#269): Attach and Send reply no longer share a row at 1440 px: below a 45 rem box the tools take the row under
+// the send buttons.
+test('a chosen file is listed above the toolbar, the send buttons share a row, and the tools keep the row under it', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openTicket(page);
   await page.getByLabel('Attach files').setInputFiles({ name: 'invoice.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') });
   const file = (await page.getByRole('list', { name: 'Files to send' }).boundingBox())!;
-  const attach = (await page.getByRole('button', { name: 'Add attachment' }).boundingBox())!;
+  const tools = page.getByRole('group', { name: 'Writing tools' });
+  const attach = (await tools.getByRole('button', { name: 'Attach' }).boundingBox())!;
+  const saved = (await tools.getByRole('button', { name: 'Saved replies' }).boundingBox())!;
   const send = (await page.getByRole('button', { name: 'Send reply' }).boundingBox())!;
-  expect(file.y + file.height, 'the file sits above the toolbar').toBeLessThanOrEqual(attach.y);
-  expect(Math.abs(attach.y - send.y), 'Add attachment and Send reply share the toolbar row').toBeLessThanOrEqual(4);
+  const resolve = (await page.getByRole('button', { name: 'Send and resolve' }).boundingBox())!;
+  expect(file.y + file.height, 'the file sits above Send reply').toBeLessThanOrEqual(send.y);
+  expect(Math.abs(send.y - resolve.y), 'Send reply and Send and resolve share a row').toBeLessThanOrEqual(1);
+  expect(Math.abs(attach.y - saved.y), 'Attach shares a row with Saved replies').toBeLessThanOrEqual(1);
+  expect(attach.y, 'the tools row is under the send row').toBeGreaterThanOrEqual(send.y + send.height);
+  const overflow = await page.locator('.composer-actions').evaluate((bar) => bar.scrollWidth - bar.clientWidth);
+  expect(overflow, 'the toolbar does not overflow sideways').toBeLessThanOrEqual(0);
 });

@@ -12,6 +12,12 @@ export function leaveList(conversationId: string): void {
   behind = { conversationId, scrollY: window.scrollY };
 }
 
+// passBehind keeps the list behind a conversation that took the place of another in the history (a resolve opened the
+// next one, or Undo opened it again, #269): Back still returns to the list, where it was left.
+export function passBehind(from: string, to: string): void {
+  if (behind?.conversationId === from) behind = { ...behind, conversationId: to };
+}
+
 // listIsBehind says whether going back in the history returns to the list, rather than out of the app (a shared link).
 export function listIsBehind(conversationId: string): boolean {
   return behind?.conversationId === conversationId;

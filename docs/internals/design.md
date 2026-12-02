@@ -102,11 +102,19 @@ blur is only for floating layers. Hover is instant and the press takes 100 ms. T
   **Ctrl/Cmd + Enter** to send. A reply also offers **Send and resolve** (secondary button beside the
   primary **Send reply**; **Ctrl/Cmd + Shift + Enter**), as Freshdesk's "Send and set as" and Help Scout's
   status-on-send do: the status changes only after the reply was accepted. A note has none. The keycap hint sits
-  in the composer head; below 75 rem the hint hides. The footer is one row: Attach, Saved replies, Articles and
-  Draft with AI on the left, Cc and the send buttons on the right. The tools are icons at every width (name in the
-  tooltip); Draft with AI keeps its words, and its Off state (admins only) from a 36rem box. Chosen files sit on a
-  line above that row. Send and resolve and Send reply never split across lines, as in Plain, Intercom and Front
+  in the composer head; below 75 rem the hint hides. The footer leads with **Send reply** and **Send and resolve**
+  on the first row, Cc at its right end; the tools (Attach, Saved replies, Articles, Draft with AI, or **Turn on AI
+  drafts** for an admin while drafts are off) say their names at every width, in a group named Writing tools, on the
+  row under the send buttons until the box reaches 45 rem (a container query on `.composer-card`), then on the same
+  row. The one-line box of a phone shows Send, Note and AI as words. Chosen files sit on a line above the send row.
+  Send and resolve and Send reply never split across lines, as in Plain, Intercom and Front
   (`web/e2e/reply-toolbar.spec.ts`).
+- Resolve toast (#269): Send and resolve, and the header's Resolve with nothing unsent in the box, open the next
+  conversation of the list in place (the address is replaced, its row takes the focus); the toast names what was
+  resolved, with **Undo** (**Z**). A resolve that stays (a draft not sent, the details' Status menu) offers **Next
+  conversation** (**J**); the last one of a list says so. The toast sits at the foot of the list beside the list,
+  and in the flow above the reply box on a phone, never over Send or the newest message. It is said from two live
+  regions always in the page (`resolve-toast.tsx`, `web/e2e/send-and-next.spec.ts`).
 - Knowledge base pages show their title (IBM Plex Serif, like the inbox title) at the start of the
   Articles | Media row.
 - Thread header: **Resolve** (or **Reopen** once resolved or closed), a secondary button with an icon, so

@@ -9,7 +9,7 @@ import { savedViewsApi } from '../../api/saved-views';
 import type { BulkConversationChanges, UpdateConversationRequest } from '../../api/client';
 import type { Conversation } from '../../api/schemas';
 import { InboxPage } from './inbox-page';
-import { leaveList, listIsBehind, showList, showThread } from './list-return';
+import { leaveList, listIsBehind, passBehind, showList, showThread } from './list-return';
 import { contactPart, ContactsPart } from '../contacts/contact-part';
 import { lazyPart, PartUnavailable } from '../../ui/lazy-part';
 import { apiQuery, defaultSort, inboxQueryFromSearch, isDefaultQuery } from '../../lib/inbox-query';
@@ -333,6 +333,22 @@ export function InboxRoute({ list }: { list?: 'mentions' } = {}) {
     setSelectedId(id);
     void navigate({ to: '/conversations/$conversationId', params: { conversationId: id }, search: filters });
   };
+  // A resolve opens the next conversation in place of the one resolved (#269), and Undo opens that one again: the address
+  // is replaced, not added to, so Back returns to the list (never to a resolved conversation) and the list stays behind.
+  const advance = (from: string, to: string) => {
+    passBehind(from, to);
+    reportedOpen.current = to;
+    setSelectedId(to);
+    void navigate({ to: '/conversations/$conversationId', params: { conversationId: to }, search: filters, replace: true });
+    showThread();
+  };
+  // The list as the cache holds it now: a resolve settles once the list was read again, before the page re-renders.
+  const rowsNow = () => client.getQueryData<{ items: Conversation[] }>(['conversations', query])?.items.map((item) => item.id);
+  // The next conversation's messages are asked for at the press, so it opens without waiting for them.
+  const prefetch = (id: string) => {
+    if (reads('messages:read')) void client.prefetchQuery({ queryKey: ['messages', id], queryFn: () => api.messages(id) });
+    void client.prefetchQuery({ queryKey: ['time-entries', id], queryFn: () => api.timeEntries(id) });
+  };
   // Back to the list the agent came from steps back in the history, so the browser's Back does not reopen the
   // conversation; a conversation reached by a link has no list behind it, so the list opens with its filters.
   const backToList = () => {
@@ -416,6 +432,7 @@ export function InboxRoute({ list }: { list?: 'mentions' } = {}) {
     statusCounts={conversations.data?.status_counts} dueSort={shownDueSort} page={page} hasNextPage={(conversations.data?.items.length ?? 0) === (conversations.data?.page_size ?? 50)} pageSize={conversations.data?.page_size ?? 50} onPage={setPage}
     onSelect={(id) => { track('conversation_opened', { source: 'list' }); openConversation(id); }}
     threadOpen={threadOpen} onBack={backToList}
+    onAdvance={mentionsMode ? undefined : advance} rowsNow={rowsNow} onPrefetch={prefetch}
     query={filters}
     channels={channelNames} savedViews={savedViews}
     viewsMenu={(!me.data || reads('saved_views:read')) && <SavedViewsPart query={filters} timezone={me.data?.timezone ?? 'UTC'} onApply={applyQuery} />}

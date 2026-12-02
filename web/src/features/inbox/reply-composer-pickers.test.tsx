@@ -33,7 +33,7 @@ test('a list opened before its chunk arrived says it is loading where the list w
   });
   const { ReplyComposer } = await import('./reply-composer');
   render(<ReplyComposer savedReplies={[refund]} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Insert saved reply' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Saved replies' }));
   expect(screen.getByRole('status')).toHaveTextContent('Loading…');
   expect(screen.getByRole('status').closest('.saved-reply-picker')).not.toBeNull();
   release();

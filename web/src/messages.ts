@@ -163,8 +163,15 @@ export const messages = {
     senders.length === 1 ? senders[0] : 'their senders'} reaches the inbox again.`,
   spamFailed: 'Spam could not be changed. Nothing was changed; try again.',
   undo: 'Undo',
-  conversationResolved: (told?: string, rating?: { contact: string; at: string }) =>
-    `Conversation resolved.${told ? ` ${told} told the customer.` : ''}${rating ? ` ${rating.contact} gets a rating request at ${rating.at}.` : ''}`,
+  // What Send and resolve and the header's Resolve do next, said before the press (tooltip and description).
+  sendAndResolveNextTip: (keys: string) => `Send, resolve and open the next conversation · ${keys}`,
+  sendAndResolveLastTip: (keys: string) => `Send and resolve. This is the last one in this list · ${keys}`,
+  sendAndResolveTip: (keys: string) => `Send and resolve · ${keys}`,
+  opensNext: 'Then opens the next conversation in this list.',
+  lastInList: 'This is the last conversation in this list.',
+  resolveNextTip: 'Resolve and open the next conversation',
+  resolveLastTip: 'Resolve. This is the last one in this list',
+  resolveStayTip: 'Resolve and stay here: your draft is not sent',
   ratingCancelled: (status: string) => `Back to ${status}. The rating request is cancelled.`,
   dismiss: 'Dismiss',
   // The header's Resolve / Reopen when the change would tell the customer in their chat.
@@ -233,8 +240,17 @@ export const messages = {
   nothingToOpen: 'Nothing to open here.',
   messageBody: 'Message body',
   messageKind: 'Message type',
+  writingTools: 'Writing tools',
   savedReplies: 'Saved replies',
-  insertSavedReply: 'Insert saved reply',
+  // The reply box's tools say their names (#269); the tip says what each does.
+  savedRepliesTip: 'Insert a saved reply (/)',
+  articlesTip: 'Link an article from your help center',
+  attach: 'Attach',
+  attachTip: 'Add files to this reply',
+  // The one-line reply box of a phone: a word each.
+  compactNote: 'Note',
+  compactAI: 'AI',
+  sendShort: 'Send',
   articles: 'Articles',
   loadingList: 'Loading…',
   savedReplyChangedElsewhere: 'This saved reply was changed by someone else. Reload to see their version, then edit again.',
@@ -467,9 +483,8 @@ export const messages = {
   fromAIDraftUnchanged: 'from an AI draft, sent as written',
   draftedByToken: (token: string, person: string, outcome: 'sent_unchanged' | 'sent_edited' | null) =>
     `Drafted by ${token}, agent token of ${person}${outcome === 'sent_unchanged' ? ', sent as written' : outcome === 'sent_edited' ? ', edited' : ''}`,
-  aiDraftsOff: 'Off',
-  aiDraftsOffName: 'Draft with AI (off)',
-  aiDraftsOffAdmin: 'Reply drafts are off. Turn them on in Settings → Built-in AI.',
+  aiTurnOn: 'Turn on AI drafts',
+  aiTurnOnHint: 'Opens Settings → Built-in AI in a new tab',
   drafting: 'Drafting…',
   checkBeforeSending: 'Check before sending: not in this conversation:',
   draftRewritten: (person: string) => `from an agent draft, edited and sent by ${person}`,

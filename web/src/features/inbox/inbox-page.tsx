@@ -1,10 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Conversation, ConversationViewer, EmailChannelSettings, Message, SavedReply, SavedView, SettableStatus, SetupProgress, SetupStepKey, SpamResult, TeamMember, Tag, TimeEntry } from '../../api/schemas';
 import type { Permissions } from '../../lib/can';
 import { answerGoesToMailbox, MailSwitchLine } from './mail-switch';
 import type { BulkConversationChanges, UpdateConversationRequest } from '../../api/client';
-import { BulkActionBar } from './bulk-action-bar';
 import { mayTellCustomers, noticesOf } from './status-tell';
 import { ConversationList } from './conversation-list';
 import type { SettingsTarget } from './conversation-list';
@@ -17,12 +16,14 @@ import type { InboxQuery } from '../../lib/inbox-query';
 import { narrowedInPlace, placeOnly } from '../../lib/inbox-scope';
 import type { AttachmentLimits } from './attachment-picker';
 import { ReplyComposer } from './reply-composer';
-import { EarlierDrafts, ReplyDraftCard } from './reply-draft-card';
+import { replyDraftPart } from './reply-draft-part';
 import type { AIDraft } from './ai-draft-api';
 import type { DraftEdit } from './reply-draft-card';
 import { suggestedCc } from './suggested-cc';
 import { TimelinePanel } from './timeline-panel';
-import { useResolveToast } from './resolve-toast';
+import { resolveToastPart, useResolveToast } from './resolve-toast';
+import { bulkBarPart } from './bulk-bar-part';
+import { usePhone } from '../../lib/use-phone';
 import { askableTeammates } from './mention-match';
 import { messageMovesPart } from './message-moves-part';
 import { articleRequestPart } from './article-request-part';
@@ -164,6 +165,12 @@ interface InboxPageProps {
   // The default email channel's settings: until customer mail arrives through its mailbox, a line under the
   // title says new mail still reaches the old help desk.
   defaultMailbox?: EmailChannelSettings;
+  // After a resolve (#269): opens `to` in place of `from` without a new history entry, and reads the list as it is
+  // now (the route reads its cache, which a resolve refreshed before it settles). Without onAdvance a resolve stays.
+  onAdvance?: (from: string, to: string) => void;
+  rowsNow?: () => string[] | undefined;
+  // Asks for a conversation's messages before it opens: the one a resolve is about to open.
+  onPrefetch?: (id: string) => void;
   // The settings of the email channel the open conversation's replies leave from; undefined for another type.
   replyMailbox?: EmailChannelSettings;
 }
@@ -185,7 +192,7 @@ function bulkSaid(count: number, changes: BulkConversationChanges, rows: Convers
   return told === undefined ? `${messages.bulkUpdated(count)}.${messages.bulkMayHaveTold}` : messages.customersTold(count, changes.status, told, ratings);
 }
 
-export function InboxPage({ hosted = false, workspaceId, conversations = [], selected, threadOpen = false, onBack, timeline = [], timeEntries = [], agents = [], tags = [], timezone = 'UTC', attachmentLimits, savedReplies, customerName, agentName, onManageSavedReplies, savedRepliesState, onSelect, query = {}, onQuery, viewsMenu, channels, savedViews, onMessage, onUpdate, onSetStatus, onSpam, noticesFailed = false, onAddTag, onRemoveTag, onCreateTag, statusCounts, dueSort, page = 1, hasNextPage = false, pageSize = 50, onPage, onRetryDelivery, outboundNotice, sendsFrom, channelLabel, rowChannelLabel = channelLabel, helpCenterLabel, outboundLink = '/settings/channels/type/email?tab=replies', noReplies, deliveryNotice, filtered, nothingOpen, loading, refreshing, timelineLoading, conversationFailed, onRetryConversation, onRetryTimeline, failed, onRetry, canManage, canManageChannels = false, currentAgentId, onBulkUpdate, replyDrafts = [], earlierDrafts = [], shadowDrafts, earlierDraftsNext, onLoadOlderDrafts, draftConversationIds, viewers, openViewers, onReplyDraft, onReplyEdited, onSendDraft, onDiscardDraft, onRestoreDraft, contactMatches, searchSignal = 0, onTestMessage, start, defaultMailbox, replyMailbox, aiDrafts, aiTriage = false, onTriageApplied, onFindSent, autofix = false, otherList, ratings = false }: InboxPageProps) {
+export function InboxPage({ hosted = false, workspaceId, conversations = [], selected, threadOpen = false, onBack, timeline = [], timeEntries = [], agents = [], tags = [], timezone = 'UTC', attachmentLimits, savedReplies, customerName, agentName, onManageSavedReplies, savedRepliesState, onSelect, query = {}, onQuery, viewsMenu, channels, savedViews, onMessage, onUpdate, onSetStatus, onSpam, noticesFailed = false, onAddTag, onRemoveTag, onCreateTag, statusCounts, dueSort, page = 1, hasNextPage = false, pageSize = 50, onPage, onRetryDelivery, outboundNotice, sendsFrom, channelLabel, rowChannelLabel = channelLabel, helpCenterLabel, outboundLink = '/settings/channels/type/email?tab=replies', noReplies, deliveryNotice, filtered, nothingOpen, loading, refreshing, timelineLoading, conversationFailed, onRetryConversation, onRetryTimeline, failed, onRetry, canManage, canManageChannels = false, currentAgentId, onBulkUpdate, replyDrafts = [], earlierDrafts = [], shadowDrafts, earlierDraftsNext, onLoadOlderDrafts, draftConversationIds, viewers, openViewers, onReplyDraft, onReplyEdited, onSendDraft, onDiscardDraft, onRestoreDraft, contactMatches, searchSignal = 0, onTestMessage, start, defaultMailbox, onAdvance, rowsNow, onPrefetch, replyMailbox, aiDrafts, aiTriage = false, onTriageApplied, onFindSent, autofix = false, otherList, ratings = false }: InboxPageProps) {
   // Below the three-pane width the details panel opens as a drawer instead of a column.
   // Where this browser keeps the unsent text: known once the workspace and agent load, which may be after
   // the conversation on a reload. The composer is remounted when it arrives, so it reads the kept draft.
@@ -234,6 +241,11 @@ export function InboxPage({ hosted = false, workspaceId, conversations = [], sel
   };
   const toggleAll = (on: boolean) => changeSelection(new Set(on ? conversations.map((item) => item.id) : []));
   const endSelection = () => { changeSelection(new Set()); setRefocus((count) => count + 1); };
+  // The AI drafts' chunk, asked for at once: it is there before the drafts are.
+  useEffect(() => { replyDraftPart.preload(); }, []);
+  // The bar comes with its own chunk, asked for once the list has rows, so the first tick shows it at once.
+  const hasRows = conversations.length > 0;
+  useEffect(() => { if (hasRows && onBulkUpdate) bulkBarPart.preload(); }, [hasRows, onBulkUpdate]);
   const allChecked = conversations.length > 0 && checkedIds.length === conversations.length;
   useEffect(() => {
     if (selectAll.current) selectAll.current.indeterminate = checkedIds.length > 0 && !allChecked;
@@ -242,8 +254,8 @@ export function InboxPage({ hosted = false, workspaceId, conversations = [], sel
   const selection = checkedIds.length > 0 && <div className="select-all" data-active>
     <label><input type="checkbox" ref={selectAll} checked={allChecked} onChange={(event) => toggleAll(event.target.checked)} />
       <span className="sr-only">{messages.selectAllOnPage}</span></label>
-    <BulkActionBar ratings={ratings} selected={conversations.filter((item) => checked.has(item.id))} total={conversations.length} agents={agents} tags={tags} currentAgentId={currentAgentId}
-      busy={bulkBusy} onApply={(changes) => void applyBulk(changes)} onSpam={onSpam && ((spam) => void applySpam(checkedIds, spam))} onClear={endSelection} />
+    <Part part={bulkBarPart} failed={<PartUnavailable />} render={({ BulkActionBar }) => <BulkActionBar ratings={ratings} selected={conversations.filter((item) => checked.has(item.id))} total={conversations.length} agents={agents} tags={tags} currentAgentId={currentAgentId}
+      busy={bulkBusy} onApply={(changes) => void applyBulk(changes)} onSpam={onSpam && ((spam) => void applySpam(checkedIds, spam))} onClear={endSelection} />} />
   </div>;
   const applyBulk = async (changes: BulkConversationChanges) => {
     if (!onBulkUpdate || bulkBusy) return;
@@ -281,7 +293,49 @@ export function InboxPage({ hosted = false, workspaceId, conversations = [], sel
       setBulkBusy(false);
     }
   };
-  const { setStatus, toast: resolveToast } = useResolveToast(selected, onSetStatus, timezone);
+  // What the open conversation's reply box holds unsent: the header's Resolve then stays on it (#269).
+  const [unsent, setUnsent] = useState(false);
+  const phone = usePhone();
+  const rowsRef = useRef(conversations);
+  rowsRef.current = conversations;
+  const rows = useCallback(() => rowsNow?.() ?? rowsRef.current.map((item) => item.id), [rowsNow]);
+  // The next conversation skips one a teammate is writing a reply in (the person themselves in another tab is no teammate).
+  const writingThere = (id: string) => viewers?.get(id)?.some((viewer) => viewer.writing && viewer.agent_id !== currentAgentId) ?? false;
+  // The conversation a resolve or its Undo opened gets the focus where J puts it: its row beside the list, so J, K and R
+  // keep working; on a phone, where the list is hidden, the thread's heading.
+  const [focusTo, setFocusTo] = useState<string>();
+  const advance = onAdvance && !otherList ? (from: string, to: string) => { setFocusTo(to); onAdvance(from, to); } : undefined;
+  const { setStatus, resolvedFromDetails, resolvePressed, view: toastState } = useResolveToast(selected, onSetStatus, timezone, {
+    skip: writingThere, rows, onAdvance: advance, onPrefetch, unsent, onBack: phone && threadOpen ? onBack : undefined,
+    statusOf: (id) => conversations.find((item) => item.id === id)?.status });
+  useEffect(() => {
+    if (!focusTo || selected?.id !== focusTo) return;
+    setFocusTo(undefined);
+    const row = phone ? undefined : listPane.current?.querySelector<HTMLElement>(`[data-conversation-id="${focusTo}"] .conversation-row`);
+    if (row) { row.focus(); row.scrollIntoView?.({ block: 'nearest' }); return; }
+    document.querySelector<HTMLElement>('.timeline-panel .timeline-header h2')?.focus();
+  }, [focusTo, selected?.id, phone, conversations]);
+  // What Resolve and Send and resolve do next, said before the press.
+  const inList = Boolean(advance && selected);
+  // Another row to go to, or one a full page brings up from the next page.
+  const nextExists = hasNextPage || conversations.some((item) => item.id !== selected?.id && !writingThere(item.id));
+  const afterResolve = !inList ? undefined : nextExists ? 'next' as const : 'last' as const;
+  const resolveTip = !inList ? undefined : unsent ? messages.resolveStayTip : nextExists ? messages.resolveNextTip : messages.resolveLastTip;
+  // The details' Status menu resolves in place; the toast then offers the next conversation.
+  const updateFromDetails = onUpdate && ((conversationId: string, changes: UpdateConversationRequest) => {
+    const before = selected;
+    // The list as it was: the one read again after the change may no longer hold the conversation.
+    const listed = rows();
+    const done = onUpdate(conversationId, changes);
+    if (changes.status === 'resolved' && before?.id === conversationId && before.status !== 'resolved') {
+      void Promise.resolve(done).then((result) => resolvedFromDetails(before, changes.notify === false ? { notify: false } : undefined, result, listed), () => undefined);
+    }
+    return done;
+  });
+  const resolveToast = toastState && <Part part={resolveToastPart} failed={<PartUnavailable />} render={(part) => <part.ResolveToast state={toastState} />} />;
+  const listToasts = <div className="list-toasts">{!phone && resolveToast}{spamToast && <div role="status" aria-label={messages.spam} className="spam-toast"><span>{spamToast.text}</span>
+    {spamToast.undo && <button type="button" className="link-action" disabled={bulkBusy} onClick={() => void applySpam(spamToast.undo ?? [], false)}>{messages.undo}</button>}
+    <button type="button" className="icon-button" aria-label={messages.dismiss} onClick={() => setSpamToast(undefined)}><XIcon /></button></div>}</div>;
   const copied = useMemo(() => suggestedCc(timeline, { hosted }), [timeline, hosted]);
   // A refusal under a long timeline (a phone) is brought on screen with the reply drafts below it, whose
   // buttons are the next step, not left below the screen.
@@ -336,8 +390,12 @@ export function InboxPage({ hosted = false, workspaceId, conversations = [], sel
     : otherList ? messages.selectConversation : loading || failed ? undefined : messages.nothingToOpen;
   return (
     <main className="inbox-shell" data-view={threadOpen ? 'thread' : 'list'} data-details-open={detailsOpen} data-start={starting || undefined}>
+      {/* The resolve toast is said from here: always in the page and never moved with the width, so it is never missed.
+          Live regions without a role, as the bulk line: an idle inbox exposes no status and no alert. */}
+      <p aria-live="polite" className="sr-only resolve-said">{toastState && <Part part={resolveToastPart} render={(part) => part.said(toastState)} />}</p>
+      <p aria-live="assertive" className="sr-only resolve-alert">{toastState && <Part part={resolveToastPart} render={(part) => part.alerted(toastState)} />}</p>
       {otherList ? <section className="list-pane panel" ref={listPane} tabIndex={-1} aria-label={otherList.label}>
-        <h1 className="sr-only">{otherList.label}</h1>{otherList.content}</section>
+        <h1 className="sr-only">{otherList.label}</h1>{otherList.content}{listToasts}</section>
       : <section className="list-pane panel" ref={listPane} tabIndex={-1} aria-label={messages.conversationList}
         onKeyDown={(event) => { if (event.key === 'Escape' && checkedIds.length > 0 && !event.defaultPrevented && !bulkBusy) endSelection(); }}>
         <header>
@@ -365,9 +423,7 @@ export function InboxPage({ hosted = false, workspaceId, conversations = [], sel
           failed={failed} onRetry={onRetry} onClearFilters={narrowedInPlace(query) ? clearFilters : undefined} emptyText={emptyListText}
           checkedIds={checked} onToggle={toggle} draftIds={draftConversationIds} viewers={viewers}
           grouped={query.sort === 'updated_desc'} brandNew={brandNew} />
-        {spamToast && <div role="status" aria-label={messages.spam} className="spam-toast"><span>{spamToast.text}</span>
-          {spamToast.undo && <button type="button" className="link-action" disabled={bulkBusy} onClick={() => void applySpam(spamToast.undo ?? [], false)}>{messages.undo}</button>}
-          <button type="button" className="icon-button" aria-label={messages.dismiss} onClick={() => setSpamToast(undefined)}><XIcon /></button></div>}
+        {listToasts}
       </section>}
       <div className="conversation-center panel">
         {starting && startWith ? (startChunk.status === 'ready' ? <startChunk.module.InboxStart {...startWith} onTestMessage={onTestMessage} /> : <PartUnavailable />)
@@ -383,9 +439,9 @@ export function InboxPage({ hosted = false, workspaceId, conversations = [], sel
           messageMenu={selected && ((item) => item.kind === 'incoming' ? <Part part={messageMovesPart} render={(part) => <part.MessageMoveMenu conversation={selected} message={item} timeline={timeline} timezone={timezone} />} />
             : item.kind === 'outgoing' && !item.notice_kind && <Part part={articleRequestPart} render={(part) => <part.MakeArticleMenu conversation={selected} message={item} />} />)}
           headerActions={selected && <Part part={articleRequestPart} render={(part) => <part.RequestArticleButton key={selected.id} conversation={selected} timeline={timeline} />} />}
-          viewers={openViewers} onSetStatus={setStatus}
+          viewers={openViewers} onSetStatus={setStatus} resolveTip={resolveTip}
           onSpam={selected && onSpam ? (spam) => applySpam([selected.id], spam) : undefined} detailsOpen={detailsOpen} suggestionWaiting={aiTriage && triageWaiting} detailsToggleRef={detailsToggle} onToggleDetails={() => (detailsOpen ? closeDetails() : setDetailsOpen(true))} autofix={autofix} />}
-        {resolveToast}
+        <div className="toast-slot">{phone && resolveToast}</div>
         {selected && <>
           {outboundNotice && <p role="status" className="composer-notice"><span className="composer-notice-text" title={outboundNotice}>{outboundNotice}</span>
             {canManageChannels && <> <a className="link-action" href={outboundLink}>{messages.openSettings}</a></>}</p>}
@@ -393,10 +449,12 @@ export function InboxPage({ hosted = false, workspaceId, conversations = [], sel
           {/* A visitor in the live chat answers in the chat, not by email: the line waits until they leave (#124). */}
           {answerGoesToMailbox(replyMailbox) && <Part part={presenceViewPart} render={(view) => <view.UnlessInLiveChat conversationId={selected.id}><p className="composer-from">{messages.answerGoesToMailbox}</p></view.UnlessInLiveChat>} />}
           {deliveryNotice && <p role="alert" className="composer-notice" ref={deliveryRef}>{deliveryNotice}</p>}
-          {replyDrafts.map((draft) => <ReplyDraftCard key={draft.id} draft={draft} customer={customerName}
-            onSend={(edit) => onSendDraft?.(draft, edit) ?? Promise.resolve()} onDiscard={() => onDiscardDraft?.(draft) ?? Promise.resolve()} />)}
-          {/* Its own key: the composer's falls back to the conversation id, and twins make React duplicate a node. */}
-          <EarlierDrafts key={`earlier:${selected.id}`} drafts={earlierDrafts} timezone={timezone} onRestore={onRestoreDraft} nextBefore={earlierDraftsNext} onLoadOlder={onLoadOlderDrafts} />
+          <Part part={replyDraftPart} failed={replyDrafts.length > 0 || earlierDrafts.length > 0 ? <PartUnavailable /> : null} render={({ ReplyDraftCard, EarlierDrafts }) => <>
+            {replyDrafts.map((draft) => <ReplyDraftCard key={draft.id} draft={draft} customer={customerName}
+              onSend={(edit) => onSendDraft?.(draft, edit) ?? Promise.resolve()} onDiscard={() => onDiscardDraft?.(draft) ?? Promise.resolve()} />)}
+            {/* Its own key: the composer's falls back to the conversation id, and twins make React duplicate a node. */}
+            <EarlierDrafts key={`earlier:${selected.id}`} drafts={earlierDrafts} timezone={timezone} onRestore={onRestoreDraft} nextBefore={earlierDraftsNext} onLoadOlder={onLoadOlderDrafts} />
+          </>} />
           {/* One composer per conversation: its draft and refusal belong to the customer it was written for. */}
           <ReplyComposer key={draftKey ?? selected.id} noReplies={noReplies} draftKey={draftKey} liveChatFor={selected.channel === 'help_chat' ? selected.id : undefined} onSubmit={onMessage} attachmentLimits={attachmentLimits} suggestedCc={copied}
             latestReplyNumber={!timelineLoading ? latestReply : undefined} timezone={timezone}
@@ -404,13 +462,14 @@ export function InboxPage({ hosted = false, workspaceId, conversations = [], sel
             savedReplies={savedReplies} customerName={customerName} agentName={agentName} onManageSavedReplies={onManageSavedReplies} savedRepliesState={savedRepliesState}
             canManage={canManage} onReplyDraft={onReplyDraft} onReplyEdited={onReplyEdited}
             // Send and resolve is offered while there is something to resolve; a resolved or closed one is reopened from the header.
-            onResolve={setStatus && (selected.status === 'open' || selected.status === 'pending') ? () => setStatus('resolved') : undefined}
+            onResolve={setStatus && (selected.status === 'open' || selected.status === 'pending') ? () => setStatus('resolved', undefined, 'send') : undefined}
+            afterResolve={afterResolve} onUnsentChange={setUnsent} onResolvePress={resolvePressed}
             resolveTells={noticesOf(selected)?.includes('resolved') ? selected.channel_ref?.name ?? messages.theChannel : undefined}
             aiDraftsFor={aiDrafts ? selected.id : undefined} aiDraftsOff={aiDrafts === false} agentId={currentAgentId}
             findSent={onFindSent ? (key) => onFindSent(selected.id, key) : undefined} teammates={teammates} />
         </>}
       </div>
-      {selected && <DetailsPanel autofix={autofix} conversation={selected} timezone={timezone} agents={agents} tags={tags} onUpdate={onUpdate} aiTriage={aiTriage} onTriageApplied={onTriageApplied} currentAgentId={currentAgentId} canManage={canManage} onTriageWaiting={setTriageWaiting}
+      {selected && <DetailsPanel autofix={autofix} conversation={selected} timezone={timezone} agents={agents} tags={tags} onUpdate={updateFromDetails} aiTriage={aiTriage} onTriageApplied={onTriageApplied} currentAgentId={currentAgentId} canManage={canManage} onTriageWaiting={setTriageWaiting}
         onAddTag={onAddTag} onRemoveTag={onRemoveTag} onCreateTag={onCreateTag} onClose={detailsOpen ? closeDetails : undefined}
         onShowContactConversations={onQuery ? (contact) => onQuery({ contact, status: 'all' }) : undefined}
         onShowOrganizationConversations={onQuery ? (organization) => onQuery({ organization, status: 'all' }) : undefined} />}

@@ -83,11 +83,12 @@ test('the open conversation stays on screen with its reply box while an action m
   await read;
   await expectStayed(page, subjectOf(desk, '00'));
 
-  // Send and resolve: it leaves Open.
+  // Resolved from the details' Status menu: it leaves Open. (Send and resolve opens the next one: send-and-next.spec.ts.)
   await open(page, '', subjectOf(desk, '01'));
-  await composer(page).fill(`Answered and resolved (${desk.suffix})`);
-  await page.getByRole('button', { name: 'Send and resolve' }).click();
-  await expect(page.getByRole('region', { name: 'Timeline' }).getByText(`Answered and resolved (${desk.suffix})`)).toBeVisible();
+  const pane = page.getByRole('complementary', { name: 'Conversation details' });
+  await pane.locator('.status-pick summary').click();
+  await pane.getByRole('group', { name: 'Status' }).getByRole('button', { name: 'Resolved' }).click();
+  await expect(page.getByRole('group', { name: /resolved/i })).toBeVisible();
   await expectStayed(page, subjectOf(desk, '01'));
 
   // Resolve with a reply half written: it leaves Open and the draft stays in the box.

@@ -78,7 +78,7 @@ test('redeems a CLI pairing link and completes the inbox workflow', { tag: '@jou
   await page.getByRole('button', { name: 'Resolve', exact: true }).click();
   await expect.poll(async () => (await currentConversation()).status).toBe('resolved');
   // Resolving says so, and Undo in the same note puts it back as it was.
-  const resolved = page.getByRole('status', { name: 'Resolved' });
+  const resolved = page.getByRole('group', { name: /resolved/i });
   await expect(resolved).toContainText('Conversation resolved.');
   await resolved.getByRole('button', { name: 'Undo' }).click();
   await expect.poll(async () => (await currentConversation()).status).toBe('open');

@@ -148,7 +148,7 @@ test('a draft whose reading fails stops asking instead of asking in a loop', asy
 test('the button of the closed panel says a draft is ready', async () => {
   serve(() => ({ next_before: null, items: [draft()] }));
   render(wrap(<ReplyComposer onSubmit={vi.fn()} aiDraftsFor={conversation} agentId={agent} />));
-  expect(await screen.findByRole('button', { name: /^Draft with AI,\s*Draft ready$/ })).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: /^Draft with AI,\s*Ready$/ })).toBeInTheDocument();
 });
 
 test('the button says nothing about a draft once it is in the box, and follows a draft that became ready', async () => {
@@ -191,9 +191,9 @@ test('when reply drafts are off, an agent sees no AI tool and an admin gets the 
   expect(screen.queryByRole('button', { name: /Draft with AI/ })).toBeNull();
   expect(screen.queryByRole('link', { name: /Draft with AI/ })).toBeNull();
   rerender(wrap(<ReplyComposer onSubmit={vi.fn()} aiDraftsOff canManage />));
-  const off = screen.getByRole('link', { name: 'Draft with AI (off)' });
+  const off = screen.getByRole('link', { name: 'Turn on AI drafts' });
   expect(off).toHaveAttribute('href', '/settings/ai');
-  expect(off).toHaveAccessibleDescription('Reply drafts are off. Turn them on in Settings → Built-in AI.');
+  expect(off).toHaveAccessibleDescription('Opens Settings → Built-in AI in a new tab');
   // The app's own Settings link stays the only link named Settings.
   expect(screen.queryByRole('link', { name: /Settings/ })).toBeNull();
 });

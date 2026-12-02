@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import type { Conversation, ConversationViewer, Message, SettableStatus, TimeEntry } from '../../api/schemas';
 import { messages } from '../../messages';
@@ -62,6 +62,8 @@ interface TimelinePanelProps {
   // Changes the status from the header: Resolve while it is open or pending, Reopen once resolved or closed.
   // notify false sets it without telling the customer (their chat channel's status notice).
   onSetStatus?: (status: SettableStatus, options?: { notify?: boolean }) => Promise<unknown>;
+  // What Resolve does next (#269): opens the next conversation, or stays (a draft not sent, the last one), said before the press.
+  resolveTip?: string;
   // Spam beside Resolve; on a conversation in Spam, Not spam in its place.
   onSpam?: (spam: boolean) => Promise<unknown>;
   // A chat conversation's statuses that would tell could not be read: its quiet way is offered anyway.
@@ -90,7 +92,8 @@ interface TimelinePanelProps {
 // closed one offers the way back. The press is answered at once (Resolving…) and a failure says so beside the button.
 type SetStatus = (status: SettableStatus, options?: { notify?: boolean }) => Promise<unknown>;
 
-function StatusButton({ conversation, onSetStatus, noticesFailed }: { conversation: Conversation; onSetStatus: SetStatus; noticesFailed: boolean }) {
+function StatusButton({ conversation, onSetStatus, noticesFailed, resolveTip }: { conversation: Conversation; onSetStatus: SetStatus; noticesFailed: boolean; resolveTip?: string }) {
+  const tipId = useId();
   // The status being set while busy: the conversation reads resolved before the list has reloaded.
   const [busy, setBusy] = useState<SettableStatus>();
   const [failed, setFailed] = useState(false);
@@ -115,16 +118,22 @@ function StatusButton({ conversation, onSetStatus, noticesFailed }: { conversati
     setFailed(false);
     (quiet ? onSetStatus(target, { notify: false }) : onSetStatus(target)).catch(() => setFailed(true)).finally(() => setBusy(undefined));
   };
+  // Resolve says what comes after it; where it already has a tip (it asks for a rating), that comes first.
+  const next = !done && !busy ? resolveTip : undefined;
+  const tip = [tells && !busy && asks ? tellName : undefined, next].filter(Boolean).join(' · ') || undefined;
   // aria-disabled, not disabled: a disabled button drops the keyboard focus, and Reopen takes its place.
+  const words = busy ? (busy === 'resolved' ? messages.resolving : messages.reopening) : tells ? (done ? messages.reopenAndTell : messages.resolveAndTell) : done ? messages.reopen : messages.resolve;
+  // Its name is set, never read from its content: the tip drawn after it on focus would join the name.
   const button = <button type="button" className="status-button" aria-disabled={Boolean(busy) || waiting || undefined} aria-busy={waiting || undefined} onClick={() => change(false)}
-    aria-label={tells && !busy ? tellName : undefined} data-tip={tells && !busy && asks ? tellName : undefined}>
-    {done ? <RotateCcwIcon /> : <CheckCircleIcon />}{busy ? (busy === 'resolved' ? messages.resolving : messages.reopening) : tells ? (done ? messages.reopenAndTell : messages.resolveAndTell) : done ? messages.reopen : messages.resolve}</button>;
+    aria-label={tells && !busy ? tellName : tip ? words : undefined} data-tip={tip} aria-describedby={next ? tipId : undefined}>
+    {done ? <RotateCcwIcon /> : <CheckCircleIcon />}{words}</button>;
   return <>
     {quietOffered ? <span className="status-split">{button}
       <ActionMenu label={done ? messages.moreWaysToReopen : messages.moreWaysToResolve} icon={null} disabled={Boolean(busy)} onApply={() => change(true)}>
         {(apply) => <button type="button" onClick={() => apply(undefined)}>{done ? <>{messages.reopenQuietly}{' '}<small>{messages.reopenQuietlyUse}</small></>
           : asks ? <>{messages.resolveQuietly}{' '}<small>{messages.noRatingRequest(chat)}</small></> : messages.resolveQuietly}</button>}
       </ActionMenu></span> : button}
+    {next && <span id={tipId} className="sr-only">{next}</span>}
     {failed && <p role="alert" className="error-copy status-button-error">{messages.statusChangeFailed}</p>}
   </>;
 }
@@ -142,7 +151,7 @@ function SpamButton({ spam, onSpam }: { spam: boolean; onSpam: (spam: boolean) =
     {spam ? <BanIcon /> : <RotateCcwIcon />}<span className={spam ? 'spam-button-label' : undefined}>{spam ? messages.spam : messages.notSpam}</span></button>;
 }
 
-export function TimelinePanel({ conversation, channelLabel, helpCenterLabel, items, afterFirstCustomerMessage, timeEntries = [], loading = false, loadFailed = false, onRetryLoad, onRetryTimeline, emptyText, timezone, onRetryDelivery, detailsOpen = false, suggestionWaiting = false, onToggleDetails, detailsToggleRef, agentNames, viewers = [], onSetStatus, onSpam, headerActions, noticesFailed = false, canManageChannels = false, onBack, autofix = false, before, messageLabel, messageMenu, messageNote, shadowDrafts, checkNext, currentAgentId }: TimelinePanelProps) {
+export function TimelinePanel({ conversation, channelLabel, helpCenterLabel, items, afterFirstCustomerMessage, timeEntries = [], loading = false, loadFailed = false, onRetryLoad, onRetryTimeline, emptyText, timezone, onRetryDelivery, detailsOpen = false, suggestionWaiting = false, onToggleDetails, detailsToggleRef, agentNames, viewers = [], onSetStatus, resolveTip, onSpam, headerActions, noticesFailed = false, canManageChannels = false, onBack, autofix = false, before, messageLabel, messageMenu, messageNote, shadowDrafts, checkNext, currentAgentId }: TimelinePanelProps) {
   // A role that reads conversations but not their messages is told so instead of waiting for them.
   const readsMessages = useHolds()('messages:read');
   const firstCustomer = items.findIndex((item) => item.kind === 'incoming');
@@ -207,7 +216,8 @@ export function TimelinePanel({ conversation, channelLabel, helpCenterLabel, ite
       <header className="timeline-header">
         {back}
         <div>
-          {conversation && <h2>{conversation.subject}</h2>}
+          {/* Focused on a phone once a resolve opened the next conversation (#269), so a screen reader starts at its title. */}
+          {conversation && <h2 tabIndex={-1}>{conversation.subject}</h2>}
           {conversation && <div className="timeline-meta">{ownRef(conversation) && <span className="ref-copy"><span className="conv-ref">{ownRef(conversation)}</span>
             <CopyButton value={ownRef(conversation) ?? ''} className="icon-button" label={messages.copyReference(ownRef(conversation) ?? '')}><CopyIcon /></CopyButton></span>}
             {/* Status and priority are in the details; the line says what is pressing and who wrote (I1-a). */}
@@ -229,7 +239,7 @@ export function TimelinePanel({ conversation, channelLabel, helpCenterLabel, ite
           {headerActions}
           {onSpam && conversation.status === 'spam' ? <SpamButton spam={false} onSpam={onSpam} />
             : <>
-              {onSetStatus && <StatusButton key={conversation.id} conversation={conversation} onSetStatus={onSetStatus} noticesFailed={noticesFailed} />}
+              {onSetStatus && <StatusButton key={conversation.id} conversation={conversation} onSetStatus={onSetStatus} noticesFailed={noticesFailed} resolveTip={resolveTip} />}
               {onSpam && <SpamButton spam onSpam={onSpam} />}
             </>}
           {onToggleDetails && <button type="button" className="details-toggle" ref={detailsToggleRef}

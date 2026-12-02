@@ -246,7 +246,7 @@ const greeting = savedReply('11111111-1111-4111-8111-111111111111', 'Greeting', 
 const refund = savedReply('22222222-2222-4222-8222-222222222222', 'Refund steps', 'We refunded you.');
 
 function pickFromButton(title: string) {
-  fireEvent.click(screen.getByRole('button', { name: 'Insert saved reply' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Saved replies' }));
   fireEvent.click(screen.getByRole('option', { name: title }));
 }
 
@@ -325,7 +325,7 @@ test('Escape closes the list, leaves the draft alone and returns to the box', ()
   render(<ReplyComposer savedReplies={[refund]} />);
   const body = screen.getByLabelText('Message body') as HTMLTextAreaElement;
   fireEvent.change(body, { target: { value: 'My draft' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Insert saved reply' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Saved replies' }));
   fireEvent.keyDown(screen.getByRole('combobox', { name: 'Search saved replies' }), { key: 'Escape' });
   expect(screen.queryByRole('dialog', { name: 'Saved replies' })).not.toBeInTheDocument();
   expect(body.value).toBe('My draft');
@@ -334,7 +334,7 @@ test('Escape closes the list, leaves the draft alone and returns to the box', ()
 
 test('without a conversation the button is off and / does nothing', () => {
   render(<ReplyComposer disabled savedReplies={[refund]} />);
-  expect(screen.getByRole('button', { name: 'Insert saved reply' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Saved replies' })).toBeDisabled();
   fireEvent.keyDown(document.body, { key: '/' });
   expect(screen.queryByRole('dialog', { name: 'Saved replies' })).not.toBeInTheDocument();
 });
@@ -342,7 +342,7 @@ test('without a conversation the button is off and / does nothing', () => {
 test('the empty list leads to Manage saved replies', () => {
   const onManage = vi.fn();
   render(<ReplyComposer savedReplies={[]} onManageSavedReplies={onManage} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Insert saved reply' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Saved replies' }));
   fireEvent.click(screen.getByRole('button', { name: 'Manage saved replies' }));
   expect(onManage).toHaveBeenCalledOnce();
 });
@@ -416,14 +416,14 @@ test('a reply without {{…}} is sent without a question', () => {
 
 test('while the list is loading the picker says so and does not claim there are none', () => {
   render(<ReplyComposer savedReplies={[]} savedRepliesState="loading" />);
-  fireEvent.click(screen.getByRole('button', { name: 'Insert saved reply' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Saved replies' }));
   expect(screen.getByText('Loading saved replies…')).toBeInTheDocument();
   expect(screen.queryByText('No saved replies yet.')).not.toBeInTheDocument();
 });
 
 test('a list that could not be loaded says so', () => {
   render(<ReplyComposer savedReplies={[]} savedRepliesState="failed" />);
-  fireEvent.click(screen.getByRole('button', { name: 'Insert saved reply' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Saved replies' }));
   expect(screen.getByText('Saved replies could not be loaded. Close this and try again.')).toBeInTheDocument();
   expect(screen.queryByText('No saved replies yet.')).not.toBeInTheDocument();
 });
@@ -580,7 +580,7 @@ test('Escape closes the articles, leaves the draft alone and returns to the box;
   expect(body).toHaveFocus();
   fireEvent.click(screen.getByRole('button', { name: 'Articles' }));
   await screen.findByRole('dialog', { name: 'Articles' });
-  fireEvent.click(screen.getByRole('button', { name: 'Insert saved reply' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Saved replies' }));
   expect(screen.getByRole('dialog', { name: 'Saved replies' })).toBeInTheDocument();
   expect(screen.queryByRole('dialog', { name: 'Articles' })).not.toBeInTheDocument();
 });
@@ -698,10 +698,10 @@ const deferred = () => {
 
 test('Send and resolve on a chat that tells says so in its tooltip', () => {
   const { unmount } = render(<ReplyComposer onSubmit={vi.fn()} onResolve={vi.fn()} resolveTells="Hảo Đạt OA" />);
-  expect(screen.getByRole('button', { name: 'Send and resolve' })).toHaveAttribute('title', 'Send and resolve (Ctrl+Shift+Enter) · Hảo Đạt OA also tells the customer');
+  expect(screen.getByRole('button', { name: 'Send and resolve' })).toHaveAttribute('data-tip', expect.stringMatching(/^Send and resolve · (⌘⇧↵|Ctrl Shift ↵) · Hảo Đạt OA also tells the customer$/));
   unmount();
   render(<ReplyComposer onSubmit={vi.fn()} onResolve={vi.fn()} />);
-  expect(screen.getByRole('button', { name: 'Send and resolve' })).toHaveAttribute('title', 'Send and resolve (Ctrl+Shift+Enter)');
+  expect(screen.getByRole('button', { name: 'Send and resolve' })).toHaveAttribute('data-tip', expect.stringMatching(/^Send and resolve · (⌘⇧↵|Ctrl Shift ↵)$/));
 });
 
 test('Send and resolve sends the reply, then resolves only after the send succeeded', async () => {
@@ -1185,7 +1185,7 @@ test('the send button leads the row with its shortcut, Send and resolve follows,
   expect(buttons[0]).toHaveAccessibleName('Send reply');
   expect(buttons[0]).toHaveTextContent(/↵/);
   expect(buttons[1]).toHaveAccessibleName('Send and resolve');
-  expect(buttons.findIndex((button) => button.getAttribute('aria-label') === 'Attach files' || /Insert saved reply/.test(button.textContent ?? ''))).toBeGreaterThan(1);
+  expect(buttons.findIndex((button) => /^(Attach|Saved replies)$/.test(button.textContent ?? ''))).toBeGreaterThan(1);
   expect(document.querySelector('.composer-keys')).toBeNull();
 });
 

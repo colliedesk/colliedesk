@@ -4,7 +4,9 @@ import { messages } from '../../messages';
 import { XIcon } from '../../ui/icons';
 
 // The server accepts at most this many (contracts/openapi.yaml, createMessage).
-export const maxCc = 10;
+import { maxCc } from './suggested-cc';
+
+export { maxCc };
 
 // A bare addr-spec; the server decides what it accepts, this only keeps obvious typos from being sent.
 const plainAddress = /^[^\s@<>,;"()[\]\\]+@[^\s@<>,;"()[\]\\]+$/;

@@ -2,7 +2,7 @@
 export const aiDraftMessages = {
   heading: 'Draft with AI',
   badgeWriting: 'Drafting…',
-  badgeReady: 'Draft ready',
+  badgeReady: 'Ready',
   close: 'Close the AI draft',
   promptLabel: 'What should the reply say? (optional)',
   promptPlaceholder: 'Offer a refund, ask for the order number… Leave empty for a reply to the newest message.',
