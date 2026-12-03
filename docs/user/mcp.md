@@ -141,10 +141,10 @@ https://<your-colliedesk>/mcp?toolsets=kb,help_center
 <!-- /generated -->
 
 - **Claude and ChatGPT (custom connector):** put the URL with `?toolsets=…` in the connector's URL
-  field. To change it later, edit the connector's URL (or remove the connector and add it again);
-  you do not need to sign in again, since one sign-in serves `/mcp` whatever toolsets the URL names.
-  The Colliedesk connector in Claude's directory connects to `https://app.colliedesk.com/mcp`, the
-  daily inbox tools; add a custom connector with the longer URL for more.
+  field. To change the toolsets later, change the URL in the app, or remove the connector and add it
+  again with the new URL; the app may ask you to allow it again. The Colliedesk connector in Claude's
+  directory connects to `https://app.colliedesk.com/mcp`, the daily inbox tools; add a custom connector
+  with the longer URL for more.
 - **Claude Code, Cursor, VS Code, Codex:** use the URL with `?toolsets=…` in the server's settings
   (for example `claude mcp add --transport http colliedesk "https://<your-colliedesk>/mcp?toolsets=kb"`).
 - **`collie mcp` (Claude Desktop):** `--url "https://<your-colliedesk>/mcp?toolsets=kb"`.
@@ -154,7 +154,7 @@ cap the tools they load (VS Code loads 128). The daily inbox tools stay within t
 [Performance](../internals/performance.md#mcp-tool-list-budget).
 
 The list decides what an app sees, not what it may do: permissions still come from your roles or the
-token. A tool outside the listed toolsets still answers when an app calls it by name, and
+token, and a script that calls a tool by its name reaches it whatever the URL lists.
 `colliedesk_whoami` names the listed toolsets, the others and how to add one, so an agent can tell you
 which toolset a task needs.
 

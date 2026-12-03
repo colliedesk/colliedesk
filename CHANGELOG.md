@@ -15,10 +15,10 @@ requests. This file keeps the first release.
 tools of the `inbox` toolset: conversations, replies, notes, drafts, customers, tags, saved replies to
 use, reading the knowledge base and the first-run setup. The other areas are toolsets an app adds in
 its URL, for example `https://<your-colliedesk>/mcp?toolsets=kb,help_center`; `?toolsets=all` lists
-all 315 tools as before. Tool names, schemas and permissions do not change, a tool outside the listed
-toolsets still answers a call by its name, and an existing sign-in keeps working with the new URL.
-After you upgrade, an app connected to `/mcp` sees fewer tools: add `?toolsets=all` (or the toolsets
-it needs) to its URL to keep the full list. `colliedesk_whoami` names the toolsets and how to add one.
+all 315 tools as before. Tool names, schemas and permissions do not change, and a tool outside the listed
+toolsets still answers a call by its name. After you upgrade, an app connected to `/mcp` (including
+the Claude directory connector and the Claude Code and Cursor plugins on Colliedesk Cloud) lists fewer
+tools: add `?toolsets=all`, or the toolsets it needs, to its URL to keep the full list. `colliedesk_whoami` names the toolsets and how to add one.
 See [Toolsets](docs/user/mcp.md#toolsets).
 
 **Breaking for self-hosting: Colliedesk needs PostgreSQL 19 or newer.** Releases after v1.0.1 do not

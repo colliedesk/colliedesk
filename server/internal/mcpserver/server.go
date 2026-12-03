@@ -83,95 +83,105 @@ func Mount(config Config, next http.Handler) http.Handler {
 const maxRequestBody = 8 << 20
 
 // New returns the handler of Path. It panics when the catalog is inconsistent, which the tests catch.
-// The tools listed are the toolsets the URL names (?toolsets=, toolsets.go); every workspace tool
-// answers a call whatever the list, since listing is not permission and the server keeps no session.
+// One server registers every workspace tool, so every tool answers a call whatever the list: listing
+// is not permission and the server keeps no session. tools/list lists the toolsets the URL names
+// (?toolsets=, toolsets.go), which requireToolsets puts in the request's context.
 func New(config Config) http.Handler {
+	server := mcp.NewServer(&mcp.Implementation{Name: "colliedesk", Title: "Colliedesk", Version: config.Version},
+		&mcp.ServerOptions{Instructions: instructions})
 	rest := &restClient{api: config.API}
 	docSections() // build the guide index now, so a bad embed stops the server at start
 	specs := listedSpecs(false)
-	servers := &toolsetServers{build: func(loaded []string) *mcp.Server { return newWorkspaceServer(config, rest, specs, loaded) }}
-	servers.get([]string{DefaultToolset}) // a bad catalog stops the server at start
-	// A bearer token is required, so DNS rebinding cannot ride on a browser's ambient credentials. The
-	// SDK's loopback Host check would refuse the public host name that a reverse proxy on the same
-	// machine forwards, and self-hosters run exactly that.
-	streamable := mcp.NewStreamableHTTPHandler(func(request *http.Request) *mcp.Server {
-		loaded, _ := selectedToolsets(request.URL.Query()) // requireToolsets refused an unknown one
-		return servers.get(loaded)
-	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, DisableLocalhostProtection: true, MaxRequestBodyBytes: maxRequestBody})
-	return requireBearer(config.Auth, config.Origin, requireToolsets(limitLarge(streamable, largeRequestSlots, largeRequestSlotsPerWorkspace, callTimeout, largeRequestReadTime)))
-}
-
-// newWorkspaceServer serves every workspace tool and lists the tools of the loaded toolsets. A listed
-// tool's output schema may name another listed tool for a shared shape; an unlisted one carries its own.
-func newWorkspaceServer(config Config, rest *restClient, specs []Spec, loaded []string) *mcp.Server {
-	server := mcp.NewServer(&mcp.Implementation{Name: "colliedesk", Title: "Colliedesk", Version: config.Version},
-		&mcp.ServerOptions{Instructions: instructions})
-	var shown []Spec
-	listed := map[string]bool{}
+	registered := map[string]*mcp.Tool{}
 	for _, spec := range specs {
-		if slices.Contains(loaded, spec.Toolset) {
-			shown = append(shown, spec)
-			listed[spec.Name] = true
-		}
+		registered[spec.Name] = register(server, spec, json.RawMessage(spec.Output), rest, config.Funnel)
 	}
-	outputs := advertisedOutputs(shown)
-	for _, spec := range specs {
-		output, ok := outputs[spec.Name]
-		if !ok {
-			output = json.RawMessage(spec.Output)
-		}
-		register(server, spec, output, rest, config.Funnel, loaded)
-	}
+	lists := &toolLists{specs: specs, registered: registered}
+	lists.get([]string{DefaultToolset}) // a bad catalog stops the server at start
 	server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, request mcp.Request) (mcp.Result, error) {
 			result, err := next(ctx, method, request)
 			if page, ok := result.(*mcp.ListToolsResult); ok && err == nil {
-				var tools []*mcp.Tool
-				for _, tool := range page.Tools {
-					if listed[tool.Name] {
-						tools = append(tools, tool)
-					}
-				}
-				page.Tools = tools
+				page.Tools = lists.get(loadedToolsets(ctx))
 			}
 			return result, err
 		}
 	})
-	return server
+	// A bearer token is required, so DNS rebinding cannot ride on a browser's ambient credentials. The
+	// SDK's loopback Host check would refuse the public host name that a reverse proxy on the same
+	// machine forwards, and self-hosters run exactly that.
+	streamable := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server },
+		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, DisableLocalhostProtection: true, MaxRequestBodyBytes: maxRequestBody})
+	return requireBearer(config.Auth, config.Origin, requireToolsets(limitLarge(streamable, largeRequestSlots, largeRequestSlotsPerWorkspace, callTimeout, largeRequestReadTime)))
 }
 
-// toolsetServers keeps one server for each choice of toolsets a request made. Choices are canonical
-// (selectedToolsets), so there are at most two to the number of toolsets.
-type toolsetServers struct {
-	build   func(loaded []string) *mcp.Server
-	mu      sync.Mutex
-	servers map[string]*mcp.Server
+// toolLists keeps the tool list of each choice of toolsets: the tools of those toolsets, in name order
+// as the SDK lists them, with output schemas whose shared shapes name only listed tools
+// (advertisedOutputs). Working one out takes tens of milliseconds, so the first toolListsKept choices
+// are kept; a client can name any of the two to the number of toolsets choices, so the others are
+// worked out on each list.
+type toolLists struct {
+	specs      []Spec
+	registered map[string]*mcp.Tool
+	mu         sync.Mutex
+	kept       map[string][]*mcp.Tool
 }
 
-func (s *toolsetServers) get(loaded []string) *mcp.Server {
+const toolListsKept = 32
+
+func (l *toolLists) get(loaded []string) []*mcp.Tool {
 	key := strings.Join(loaded, ",")
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if server, ok := s.servers[key]; ok {
-		return server
+	l.mu.Lock()
+	tools, ok := l.kept[key]
+	l.mu.Unlock()
+	if ok {
+		return tools
 	}
-	if s.servers == nil {
-		s.servers = map[string]*mcp.Server{}
+	var shown []Spec
+	for _, spec := range l.specs {
+		if slices.Contains(loaded, spec.Toolset) {
+			shown = append(shown, spec)
+		}
 	}
-	server := s.build(loaded)
-	s.servers[key] = server
-	return server
+	outputs := advertisedOutputs(shown)
+	for _, spec := range shown {
+		tool := *l.registered[spec.Name]
+		tool.OutputSchema = outputs[spec.Name]
+		tools = append(tools, &tool)
+	}
+	slices.SortFunc(tools, func(a, b *mcp.Tool) int { return strings.Compare(a.Name, b.Name) })
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.kept == nil {
+		l.kept = map[string][]*mcp.Tool{}
+	}
+	if len(l.kept) < toolListsKept {
+		l.kept[key] = tools
+	}
+	return tools
+}
+
+// toolsetsKey carries the toolsets an MCP request lists, from requireToolsets to tools/list and the tools.
+type toolsetsKey struct{}
+
+// loadedToolsets are the toolsets the request lists; the default when none were read (the operator endpoint).
+func loadedToolsets(ctx context.Context) []string {
+	if loaded, ok := ctx.Value(toolsetsKey{}).([]string); ok {
+		return loaded
+	}
+	return []string{DefaultToolset}
 }
 
 // requireToolsets answers 400 to a request that names a toolset Colliedesk does not have, with the
 // names that work, before any MCP message is read.
 func requireToolsets(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
-		if _, err := selectedToolsets(request.URL.Query()); err != nil {
+		loaded, err := selectedToolsets(request.URL.Query())
+		if err != nil {
 			writeJSONError(response, http.StatusBadRequest, "unknown_toolset", err.Error())
 			return
 		}
-		next.ServeHTTP(response, request)
+		next.ServeHTTP(response, request.WithContext(context.WithValue(request.Context(), toolsetsKey{}, loaded)))
 	})
 }
 
@@ -185,7 +195,7 @@ func NewOperator(config Config) http.Handler {
 	rest := &restClient{api: config.API}
 	// The operator list is small and has no budget, so each tool spells out its whole output.
 	for _, spec := range listedSpecs(true) {
-		register(server, spec, json.RawMessage(spec.Output), rest, nil, nil)
+		register(server, spec, json.RawMessage(spec.Output), rest, nil)
 	}
 	streamable := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server },
 		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, DisableLocalhostProtection: true})
