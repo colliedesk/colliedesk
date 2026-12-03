@@ -217,6 +217,12 @@ func TestWhoamiNamesTheToolsetsAndHowToAddOne(t *testing.T) {
 	if add := at(t, me, "toolsets", "how_to_add").(string); !strings.Contains(add, "?toolsets=") || !strings.Contains(add, "toolsets=all") {
 		t.Errorf("how_to_add = %q, want the URL parameter and toolsets=all", add)
 	}
+	// Telling a model that an unlisted tool still answers made Haiku call tools by name without loading
+	// their schemas, and guess their arguments (docs/internals/mcp-task-eval.md, 2026-12-03). A host only
+	// calls listed tools, so the model is told to ask for a toolset instead.
+	if add := at(t, me, "toolsets", "how_to_add").(string); strings.Contains(add, "still answers") || strings.Contains(add, "by its name") {
+		t.Errorf("how_to_add = %q tells the model to call tools it was not given", add)
+	}
 	for _, tool := range at(t, me, "tools_you_can_use").([]any) {
 		if !slices.Contains(toolsetTools(mcpserver.DefaultToolset), tool.(string)) {
 			t.Errorf("tools_you_can_use names %s, which this connection does not list", tool)

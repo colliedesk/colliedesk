@@ -60,10 +60,9 @@ type whoamiToolset struct {
 	Tools int    `json:"tools"`
 }
 
-const toolsetsHowToAdd = `This connection lists the tools of the loaded toolsets. To list another, add it to the URL the app connects to: ` +
-	`https://<your-colliedesk>/mcp?toolsets=kb,help_center (comma-separated names from available), or ?toolsets=all for every tool. ` +
-	`In Claude or ChatGPT, change the custom connector's URL; in Claude Code or Cursor, the server URL in its MCP settings. ` +
-	`Tell the person you work for which toolset the task needs. A tool outside the loaded toolsets still answers a call by its name.`
+const toolsetsHowToAdd = `This connection lists the tools of the loaded toolsets; use only those. When a task needs a tool of another toolset, ` +
+	`tell the person you work for which toolset it is: they add it to the URL the app connects to, ` +
+	`https://<your-colliedesk>/mcp?toolsets=kb,help_center (comma-separated names from available), or ?toolsets=all for every tool.`
 
 // whoamiPlan is the trial state the web app shows a person (the trial bar, the import's 30 days).
 type whoamiPlan struct {
