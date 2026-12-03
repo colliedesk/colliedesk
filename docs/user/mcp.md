@@ -135,9 +135,9 @@ https://<your-colliedesk>/mcp?toolsets=kb,help_center
 | `library` | 7 | Keeping saved replies and saved views: write, change, delete, restore and their history |
 | `imports` | 11 | Moving data in from another helpdesk: preview, run, report and undo an import |
 | `autofix` | 26 | Autofix: fixes a coding agent writes from conversations, the GitHub repositories and coding agents they use |
-| `team` | 13 | The team: invites, roles and members, sign-in sessions and tokens |
-| `workspace` | 22 | The workspace and your account: settings, name and address, reply targets, numbering, results, billing, export and your own preferences |
-| `all` | 300 | Every tool |
+| `team` | 11 | The team: invites, roles and members, sign-in sessions and tokens |
+| `workspace` | 16 | The workspace and your account: settings, name and address, reply targets, numbering, results, billing, export and your own preferences |
+| `all` | 292 | Every tool |
 <!-- /generated -->
 
 - **Claude and ChatGPT (custom connector):** put the URL with `?toolsets=…` in the connector's URL
@@ -308,28 +308,22 @@ which toolset a task needs.
 | `colliedesk_number_series_set` | workspace | Adds a number series or changes its format, next number or start | `workspace:update` |
 | `colliedesk_response_targets_get` | workspace | Reads the business hours and the response targets by priority | `conversations:read` |
 | `colliedesk_response_targets_set` | workspace | Changes the business hours or the response targets | `workspace:update` |
-| `colliedesk_my_sla_alerts_set` | workspace | Turns your own reminder and overdue emails on or off | `profile:update` |
-| `colliedesk_my_mention_email_set` | workspace | Turns your own mention emails on or off | `profile:update` |
+| `colliedesk_my_settings_set` | workspace | Changes your own timezone, display name and which emails you get (response targets, mentions, weekly results, trial); only for you | `profile:update` |
 | `colliedesk_problem_report` | inbox | Sends a problem report to the team that runs the server, with the request ids of failed calls | any token |
 | `colliedesk_workspace_settings_get` | workspace | Shows the workspace name, address and timezone, whether it asks customers for ratings, and your own timezone and knowledge base list columns | any token |
-| `colliedesk_workspace_settings_update` | workspace | Sets the workspace timezone, and turns customer ratings after a resolve on or off | `workspace:update` |
-| `colliedesk_workspace_rename` | workspace | Renames the workspace (replies never carry this name; it is the help center title while the help center has none) | `workspace:update` |
-| `colliedesk_my_timezone_set` | workspace | Sets or clears your own timezone | `profile:update` |
-| `colliedesk_my_display_name_set` | workspace | Sets or clears your own display name | `profile:update` |
+| `colliedesk_workspace_settings_update` | workspace | Changes the workspace name, timezone or whether customers are asked for a rating | `workspace:update` |
 | `colliedesk_my_kb_settings_set` | kb | Chooses the editor you write articles in (visual or Markdown) and the columns of your article list; only for you | `profile:update` |
-| `colliedesk_team_member_update` | team | Renames, deactivates or reactivates a team member | `team:manage_roles`, `team:read` |
+| `colliedesk_team_member_update` | team | Changes a team member's display name, deactivates or reactivates them, or sets their roles by name | `team:manage_roles`, `team:read` |
 | `colliedesk_invites_list` | team | Lists invites and their state, never their links | `team:read` |
 | `colliedesk_invite_create` | inbox | Invites a person with roles by name and returns the one-time link | `team:invite` |
 | `colliedesk_invite_revoke` | team | Revokes a pending invite. Cannot be undone | `team:revoke` |
 | `colliedesk_sessions_list` | team | Lists sign-ins and agent tokens (the whole workspace with `admin`, otherwise your own) | any token |
 | `colliedesk_session_revoke` | team | Revokes a token or signs out a session; another person's needs team:revoke. Cannot be undone | any token |
 | `colliedesk_roles_list` | team | Lists the roles with their permissions, who holds them and the tokens that follow them | `team:read` |
-| `colliedesk_role_create` | team | Makes a role from permissions you hold, or from another role | `team:manage_roles`, `team:read` |
-| `colliedesk_role_update` | team | Renames a role or changes its permissions; everyone holding it and the tokens following it change at once | `team:manage_roles`, `team:read` |
+| `colliedesk_role_save` | team | Makes a role, or renames one or changes its permissions; everyone who holds it gets the change at once | `team:manage_roles`, `team:read` |
 | `colliedesk_role_delete` | team | Deletes a role nobody uses; it can be restored | `team:manage_roles`, `team:read` |
 | `colliedesk_role_reset` | team | Puts the Agent role back to its first permissions | `team:manage_roles` |
 | `colliedesk_role_restore` | team | Brings back a deleted role | `team:manage_roles` |
-| `colliedesk_member_roles_set` | team | Sets which roles a team member holds, by name | `team:manage_roles`, `team:read` |
 | `colliedesk_help_center_create` | help_center | Adds a help center served below the primary's address at /<handle> | `help_center:update` |
 | `colliedesk_help_center_update` | help_center | Turns the public help center on or off and sets its title and language | `help_center:update` |
 | `colliedesk_help_center_delete` | help_center | Deletes a help center other than the primary and releases its custom domain. Cannot be undone | `help_center:update` |
@@ -421,12 +415,10 @@ which toolset a task needs.
 | `colliedesk_results_share_link_get` | workspace | Shows whether the results page has an active share link, who made it and when it was last opened; never the link itself | `results:share` |
 | `colliedesk_results_share_link_create` | workspace | Creates a share link of the results page; the old link stops working | `results:share` |
 | `colliedesk_results_share_link_revoke` | workspace | Turns off the results page's share link. Cannot be undone | `results:share` |
-| `colliedesk_results_email_set` | workspace | Turns your weekly results email on or off (admins only) | `profile:update` |
 | `colliedesk_setup_progress_get` | inbox | Shows the [setup plan](setup-guide.md) built from the About your team answers: each step by name and status, the answers said back, a Move my data for me request, and the reply targets presets | `conversations:read` |
 | `colliedesk_setup_guide_set` | inbox | Hides the [setup guide](setup-guide.md) from your inbox, or shows it again | `profile:update` |
 | `colliedesk_onboarding_answers_set` | inbox | Records the About your team answers (agents, help desk, tickets a month, renewal month, what hurts most) that shape the setup plan | `workspace:update` |
 | `colliedesk_setup_step_dismiss` | inbox | Dismisses a setup plan step for the whole team, or brings it back | `workspace:update` |
-| `colliedesk_trial_emails_set` | workspace | Turns the emails from Chinh about your trial on or off | `profile:update` |
 | `colliedesk_channels_list` | channels | Lists the channels with their state and the channel types the server runs | `channels:read` |
 | `colliedesk_channels_get` | channels | Shows one channel and its configuration | `channels:read` |
 | `colliedesk_channels_events` | channels | Shows the history of the channels | `channels:read` |

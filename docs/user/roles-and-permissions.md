@@ -203,12 +203,12 @@ made, and its permissions.
 | What | API | MCP tool |
 |---|---|---|
 | List roles (with their permissions, members and tokens) | `GET /api/v1/roles` | `colliedesk_roles_list` |
-| Make a role | `POST /api/v1/roles` | `colliedesk_role_create` |
-| Change a role | `PATCH /api/v1/roles/{id}` | `colliedesk_role_update` |
+| Make a role | `POST /api/v1/roles` | `colliedesk_role_save` without `role` |
+| Change a role | `PATCH /api/v1/roles/{id}` | `colliedesk_role_save` with `role` |
 | Delete a role | `DELETE /api/v1/roles/{id}` | `colliedesk_role_delete` |
 | Reset Agent to its default | `POST /api/v1/roles/{id}/reset` | `colliedesk_role_reset` |
 | List deleted roles, restore one | `GET /api/v1/roles?deleted=true`, `POST /api/v1/roles/{id}/restore` | `colliedesk_role_restore` |
-| Set a person's roles | `PUT /api/v1/agents/{id}/roles` | `colliedesk_member_roles_set` |
+| Set a person's roles | `PUT /api/v1/agents/{id}/roles` | `colliedesk_team_member_update` with `roles` |
 
 Reading roles needs `team:read`; the rest needs `team:manage_roles`, and the safety rules above. The
 MCP tools take a role or a person by name as well as by id.

@@ -43,20 +43,38 @@ func TestAnAdminRoleTokenRunsTheWorkspaceThroughTheTools(t *testing.T) {
 	if got := e.ok(session, "colliedesk_workspace_settings_get", nil); at(t, got, "workspace", "timezone") != "Europe/Berlin" || got["your_timezone"] != "Europe/Berlin" {
 		t.Fatalf("settings = %v", got)
 	}
-	workspaceRenamed := e.ok(session, "colliedesk_workspace_rename", map[string]any{"name": " Settings Tools Renamed "})
+	if message := e.fails(session, "colliedesk_workspace_settings_update", map[string]any{}); !strings.Contains(message, "name") {
+		t.Errorf("nothing to change: %q", message)
+	}
+	workspaceRenamed := e.ok(session, "colliedesk_workspace_settings_update", map[string]any{"name": " Settings Tools Renamed "})
 	if at(t, workspaceRenamed, "workspace", "name") != "Settings Tools Renamed" || at(t, workspaceRenamed, "workspace", "timezone") != "Europe/Berlin" {
 		t.Fatalf("workspace rename = %v", workspaceRenamed)
 	}
 	if got := e.ok(session, "colliedesk_workspace_settings_get", nil); at(t, got, "workspace", "name") != "Settings Tools Renamed" {
 		t.Fatalf("settings after rename = %v", got)
 	}
-	if message := e.fails(session, "colliedesk_workspace_rename", map[string]any{"name": "Two\nlines"}); !strings.Contains(message, "name") {
+	if message := e.fails(session, "colliedesk_workspace_settings_update", map[string]any{"name": "Two\nlines"}); !strings.Contains(message, "name") {
 		t.Errorf("a workspace name with a line break: %q", message)
 	}
-	e.ok(session, "colliedesk_workspace_rename", map[string]any{"name": "Settings Tools Desk"})
-	if mine := e.ok(session, "colliedesk_my_timezone_set", map[string]any{"timezone": "Asia/Tokyo"}); mine["your_timezone"] != "Asia/Tokyo" {
+	e.ok(session, "colliedesk_workspace_settings_update", map[string]any{"name": "Settings Tools Desk"})
+	if mine := e.ok(session, "colliedesk_my_settings_set", map[string]any{"timezone": "Asia/Tokyo"}); mine["your_timezone"] != "Asia/Tokyo" {
 		t.Fatalf("my timezone = %v", mine)
 	}
+	// Every personal setting in one call; each answer is what the server stored, so a second call that flips
+	// them answers the new values.
+	for _, on := range []bool{false, true} {
+		all := e.ok(session, "colliedesk_my_settings_set", map[string]any{"timezone": nil, "display_name": "Desk Admin", "sla_alert_email": on,
+			"mention_email": on, "results_email": on, "trial_emails": on})
+		e.requireMatchesOutputSchema(session, "colliedesk_my_settings_set", all)
+		if all["your_timezone"] != nil || all["your_display_name"] != "Desk Admin" || all["sla_alert_email"] != on || all["mention_email"] != on ||
+			all["results_email"] != on || all["trial_emails"] != on {
+			t.Fatalf("every setting set to %v = %v", on, all)
+		}
+	}
+	if message := e.fails(session, "colliedesk_my_settings_set", map[string]any{}); !strings.Contains(message, "Nothing to change") {
+		t.Errorf("no setting: %q", message)
+	}
+	e.ok(session, "colliedesk_my_settings_set", map[string]any{"timezone": "Asia/Tokyo"})
 
 	member := e.ok(session, "colliedesk_team_member_update", map[string]any{"member": "agent@settings-tools.example.com", "active": false})
 	if at(t, member, "member", "active") != false {
@@ -134,11 +152,11 @@ func TestATokenWithoutThePermissionIsRefusedAndNothingChanges(t *testing.T) {
 	joinTeam(t, e, w, "agent@settings-requests.example.com")
 
 	refusedWithoutPermission(t, e, w.send, "colliedesk_workspace_settings_update", map[string]any{"timezone": "Asia/Tokyo"})
-	refusedWithoutPermission(t, e, w.read, "colliedesk_my_timezone_set", map[string]any{"timezone": "Asia/Tokyo"})
+	refusedWithoutPermission(t, e, w.read, "colliedesk_my_settings_set", map[string]any{"timezone": "Asia/Tokyo"})
 	refusedWithoutPermission(t, e, w.draft, "colliedesk_web_form_update", map[string]any{"enabled": true, "allowed_origins": []any{}})
 	refusedWithoutPermission(t, e, w.send, "colliedesk_invite_create", map[string]any{"email": "boss@settings-requests.example.com", "roles": []string{"Admin"}})
-	refusedWithoutPermission(t, e, w.send, "colliedesk_member_roles_set", map[string]any{"member": "agent@settings-requests.example.com", "add_roles": []string{"Admin"}})
-	if mine := e.ok(e.connect(w.draft, ""), "colliedesk_my_timezone_set", map[string]any{"timezone": nil}); mine["your_timezone"] != nil {
+	refusedWithoutPermission(t, e, w.send, "colliedesk_team_member_update", map[string]any{"member": "agent@settings-requests.example.com", "add_roles": []string{"Admin"}})
+	if mine := e.ok(e.connect(w.draft, ""), "colliedesk_my_settings_set", map[string]any{"timezone": nil}); mine["your_timezone"] != nil {
 		t.Fatalf("draft clears its own timezone = %v", mine)
 	}
 
@@ -204,7 +222,7 @@ func TestTheCloudRefusesBrandNamesThroughTheTools(t *testing.T) {
 	if message := cloud.fails(session, "colliedesk_email_channel_update", map[string]any{"support_address": "help@brand-tools.example.com", "sender_name": "Pay Pal Support"}); !strings.Contains(message, "not available") {
 		t.Errorf("a brand sender name on the cloud: %q", message)
 	}
-	if message := cloud.fails(session, "colliedesk_workspace_rename", map[string]any{"name": "Pay Pal Support"}); !strings.Contains(message, "not available") {
+	if message := cloud.fails(session, "colliedesk_workspace_settings_update", map[string]any{"name": "Pay Pal Support"}); !strings.Contains(message, "not available") {
 		t.Errorf("a brand workspace name on the cloud: %q", message)
 	}
 	if got := cloud.ok(session, "colliedesk_email_channel_get", nil); at(t, got, "email_channel", "sender_name") != "Brand Tools Desk" {
@@ -218,7 +236,7 @@ func TestTheCloudRefusesBrandNamesThroughTheTools(t *testing.T) {
 	if at(t, updated, "email_channel", "sender_name") != "Pay Pal Support" {
 		t.Fatalf("self-hosted sender name = %v", updated)
 	}
-	if renamed := selfHosted.ok(mine, "colliedesk_workspace_rename", map[string]any{"name": "Pay Pal Support"}); at(t, renamed, "workspace", "name") != "Pay Pal Support" {
+	if renamed := selfHosted.ok(mine, "colliedesk_workspace_settings_update", map[string]any{"name": "Pay Pal Support"}); at(t, renamed, "workspace", "name") != "Pay Pal Support" {
 		t.Fatalf("self-hosted rename = %v", renamed)
 	}
 }

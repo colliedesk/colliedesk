@@ -90,5 +90,5 @@ and the inbox still shows it overdue.
   `sort` of the MCP tool `colliedesk_inbox_search`.
 - Saved views: `filters.sla` and `sort: due` of `POST /api/v1/saved-views`, or the MCP tool
   `colliedesk_saved_view_create`.
-- Emails: `PATCH /api/v1/agents/me/sla-alerts` (MCP `colliedesk_my_sla_alerts_set`) turns your own
+- Emails: `PATCH /api/v1/agents/me/sla-alerts` (MCP `colliedesk_my_settings_set` with `sla_alert_email`) turns your own
   reminder and overdue emails on or off. `alert_email` in the settings turns them off for everyone.

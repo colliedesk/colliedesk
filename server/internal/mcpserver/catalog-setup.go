@@ -127,26 +127,6 @@ func setupStepDismissSpec() Spec {
 	}
 }
 
-func trialEmailsSetSpec() Spec {
-	return Spec{
-		Name:  "colliedesk_trial_emails_set",
-		Title: "Turn the trial emails on or off",
-		Description: `Turn the emails from Chinh about the trial on or off for the team member this token acts as (subscribed false stops all of them but the ` +
-			`notice two days before the trial ends). Others keep their own choice. Works on a locked workspace too. Safe to repeat.`,
-		Idempotent: true,
-		REST:       []string{"PUT /api/v1/agents/me/trial-emails"},
-		Input:      `{"type":"object","additionalProperties":false,"required":["subscribed"],"properties":{"subscribed":{"type":"boolean"}}}`,
-		Output:     `{"type":"object","required":["subscribed"],"properties":{"subscribed":{"type":"boolean"}}}`,
-		run: func(c *call, arguments map[string]any) (any, error) {
-			var out map[string]any
-			if err := c.send(http.MethodPut, "/api/v1/agents/me/trial-emails", map[string]any{"subscribed": arguments["subscribed"]}, &out); err != nil {
-				return nil, err
-			}
-			return out, nil
-		},
-	}
-}
-
 func setupGuideSetSpec() Spec {
 	return Spec{
 		Name:  "colliedesk_setup_guide_set",

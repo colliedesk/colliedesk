@@ -212,5 +212,5 @@ the conversations behind one. The MCP tool `colliedesk_results_get` and the `res
 the numbers leave sign-in: with it, a token reads, creates and turns off the link
 (`colliedesk_results_share_link_get`, `colliedesk_results_share_link_create`,
 `colliedesk_results_share_link_revoke`), and creating one returns the link to the agent at once. A
-token created before roles cannot. `colliedesk_results_email_set` turns the token owner's weekly email
+token created before roles cannot. `colliedesk_my_settings_set` with `results_email` turns the token owner's weekly email
 on or off.

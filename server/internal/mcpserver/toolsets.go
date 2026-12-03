@@ -117,16 +117,15 @@ var toolsets = []Toolset{
 	}},
 	{Name: "team", Doc: "the team: invites, roles and members, sign-in sessions and tokens", Tools: []string{
 		"colliedesk_invites_list", "colliedesk_invite_revoke", "colliedesk_sessions_list", "colliedesk_session_revoke", "colliedesk_token_revoke",
-		"colliedesk_roles_list", "colliedesk_role_create", "colliedesk_role_update", "colliedesk_role_delete", "colliedesk_role_reset",
-		"colliedesk_role_restore", "colliedesk_member_roles_set", "colliedesk_team_member_update",
+		"colliedesk_roles_list", "colliedesk_role_save", "colliedesk_role_delete", "colliedesk_role_reset",
+		"colliedesk_role_restore", "colliedesk_team_member_update",
 	}},
 	{Name: "workspace", Doc: "the workspace and your account: settings, name and address, reply targets, numbering, results, billing, export and your own preferences", Tools: []string{
-		"colliedesk_workspace_settings_get", "colliedesk_workspace_settings_update", "colliedesk_workspace_rename", "colliedesk_workspace_slug_change",
+		"colliedesk_workspace_settings_get", "colliedesk_workspace_settings_update", "colliedesk_workspace_slug_change",
 		"colliedesk_workspace_export", "colliedesk_billing_get", "colliedesk_billing_action", "colliedesk_trial_offer_accept",
 		"colliedesk_number_series_list", "colliedesk_number_series_set", "colliedesk_response_targets_get", "colliedesk_response_targets_set",
 		"colliedesk_results_get", "colliedesk_results_share_link_get", "colliedesk_results_share_link_create", "colliedesk_results_share_link_revoke",
-		"colliedesk_results_email_set", "colliedesk_trial_emails_set", "colliedesk_my_timezone_set", "colliedesk_my_display_name_set",
-		"colliedesk_my_sla_alerts_set", "colliedesk_my_mention_email_set",
+		"colliedesk_my_settings_set",
 	}},
 }
 

@@ -125,5 +125,5 @@ stays on the server's one address.
 - `PATCH /api/v1/workspace/name` with `{"name": "Acme Support Team"}` renames the workspace. It needs
   `workspace:update` (the Admin role has it), from a person or an agent token; without it the answer is
   403 `permission_missing`.
-- An AI agent uses `colliedesk_workspace_rename` (`workspace:update`), and changes the address with
+- An AI agent uses `colliedesk_workspace_settings_update` with `name` (`workspace:update`), and changes the address with
   `colliedesk_workspace_slug_change`. A token created before roles cannot; it needs a new token.

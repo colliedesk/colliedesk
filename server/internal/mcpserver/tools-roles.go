@@ -105,6 +105,25 @@ func union(base, extra []string) []string {
 	return out
 }
 
+// roleSave makes a role without role and changes the role it names with it, as colliedesk_rule_save does.
+func roleSave(c *call, arguments map[string]any) (any, error) {
+	if _, change := arguments["role"]; change {
+		if _, given := arguments["start_from"]; given {
+			return nil, &toolError{"start_from copies a role into a new one: leave role out to make one, or give permissions to change the role you named."}
+		}
+		return roleUpdate(c, arguments)
+	}
+	for _, key := range []string{"add_permissions", "remove_permissions"} {
+		if _, given := arguments[key]; given {
+			return nil, &toolError{key + " changes a role: give role (its name or id). A new role takes permissions."}
+		}
+	}
+	if name, _ := arguments["name"].(string); strings.TrimSpace(name) == "" {
+		return nil, &toolError{"A new role needs a name. To change a role, give role (its name or id)."}
+	}
+	return roleCreate(c, arguments)
+}
+
 func roleCreate(c *call, arguments map[string]any) (any, error) {
 	args, err := decodeArguments[struct {
 		Name        string   `json:"name"`
