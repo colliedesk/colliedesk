@@ -72,8 +72,9 @@ func Parse(args []string, getenv func(string) string) (Config, error) {
 	return Config{Endpoint: endpoint, Token: token, Timeout: *timeout}, nil
 }
 
-// Endpoint turns the site address or its /mcp URL into the /mcp URL. Plain http is refused except
-// on this machine, because the token would cross the network readable.
+// Endpoint turns the site address or its /mcp URL into the /mcp URL, keeping the toolsets it names
+// (?toolsets=kb). Plain http is refused except on this machine, because the token would cross the
+// network readable.
 func Endpoint(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -83,8 +84,12 @@ func Endpoint(raw string) (string, error) {
 	if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") {
 		return "", fmt.Errorf("%q is not a web address; use the address of your Colliedesk, for example https://desk.example.com", raw)
 	}
-	if parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
-		return "", fmt.Errorf("use the address of your Colliedesk without a user name, query or #part, for example https://%s", parsed.Host)
+	query := parsed.Query()
+	toolsets := query["toolsets"]
+	delete(query, "toolsets")
+	if parsed.User != nil || len(query) > 0 || parsed.Fragment != "" {
+		return "", fmt.Errorf("use the address of your Colliedesk without a user name, query or #part, for example https://%s "+
+			"(only ?toolsets= may follow it)", parsed.Host)
 	}
 	if parsed.Scheme == "http" && !loopback(parsed.Hostname()) {
 		return "", fmt.Errorf("http://%s would send the token unencrypted; use https://%s", parsed.Host, parsed.Host)
@@ -93,7 +98,10 @@ func Endpoint(raw string) (string, error) {
 	if !strings.HasSuffix(path, "/mcp") {
 		path += "/mcp"
 	}
-	parsed.Path, parsed.RawPath = path, ""
+	parsed.Path, parsed.RawPath, parsed.RawQuery = path, "", ""
+	if len(toolsets) > 0 {
+		parsed.RawQuery = url.Values{"toolsets": toolsets}.Encode()
+	}
 	return parsed.String(), nil
 }
 

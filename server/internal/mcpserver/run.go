@@ -18,10 +18,10 @@ import (
 type handler func(c *call, arguments map[string]any) (any, error)
 
 // register adds the tool to the server with the validation, the bearer hand-over and the error
-// mapping that every tool shares.
+// mapping that every tool shares, and returns the tool as registered.
 // output is the schema the tool list carries, which may name another tool for a shared shape
 // (advertisedOutputs); spec.Output stays the full schema the tests check results against.
-func register(server *mcp.Server, spec Spec, output json.RawMessage, rest *restClient, funnel httpapi.FunnelRecorder) {
+func register(server *mcp.Server, spec Spec, output json.RawMessage, rest *restClient, funnel httpapi.FunnelRecorder) *mcp.Tool {
 	var schema jsonschema.Schema
 	if err := json.Unmarshal([]byte(spec.Input), &schema); err != nil {
 		panic(fmt.Errorf("tool %s: input schema: %w", spec.Name, err))
@@ -43,10 +43,11 @@ func register(server *mcp.Server, spec Spec, output json.RawMessage, rest *restC
 	server.AddTool(tool, func(ctx context.Context, request *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		return execute(ctx, request, spec, resolved, rest, funnel), nil
 	})
+	return tool
 }
 
 func execute(ctx context.Context, request *mcp.CallToolRequest, spec Spec, input *jsonschema.Resolved, rest *restClient, funnel httpapi.FunnelRecorder) (result *mcp.CallToolResult) {
-	c := &call{rest: rest, spec: spec}
+	c := &call{rest: rest, spec: spec, toolsets: loadedToolsets(ctx)}
 	who, started, end := callerOf(ctx), time.Now(), ending{outcome: outcomeOK}
 	defer func() {
 		if recovered := recover(); recovered != nil {

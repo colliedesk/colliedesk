@@ -20,8 +20,25 @@ const sharedShapeBytes = 500
 
 var sameShape = regexp.MustCompile("Same shape as (?:`([^`]+)` in )?(colliedesk_[a-z_]+)'s output\\.$")
 
+// toolListQueries are the lists a client can load: the default, every tool, and the default with each
+// toolset. Each list spells a shared shape out once and names only tools it lists.
+func toolListQueries() []string {
+	queries := []string{"", "?toolsets=all"}
+	for _, set := range mcpserver.Toolsets()[1:] {
+		queries = append(queries, "?toolsets="+set.Name)
+	}
+	return queries
+}
+
 func TestNoOutputShapeIsSpelledOutInTwoTools(t *testing.T) {
-	advertised := listedOutputs(t)
+	e := newEnv(t)
+	w := e.newWorkspace("Shapes Desk", "admin@shapes.example.com")
+	for _, query := range toolListQueries() {
+		t.Run(query, func(t *testing.T) { noShapeSpelledOutTwice(t, listedOutputs(t, e, w.read, query)) })
+	}
+}
+
+func noShapeSpelledOutTwice(t *testing.T, advertised map[string]any) {
 	where := map[string][]string{}
 	for _, name := range sortedNames(advertised) {
 		walkSchema(advertised[name], "", func(node map[string]any, field string) {
@@ -47,7 +64,20 @@ func TestNoOutputShapeIsSpelledOutInTwoTools(t *testing.T) {
 // Each "Same shape as" names a tool and a field whose advertised schema, following the references in it,
 // is the full shape the tool returns, so a client can read it there.
 func TestASharedOutputShapeNamesTheToolThatSpellsItOut(t *testing.T) {
-	advertised := listedOutputs(t)
+	e := newEnv(t)
+	w := e.newWorkspace("Shapes Desk", "admin@shapes.example.com")
+	for _, query := range toolListQueries() {
+		t.Run(query, func(t *testing.T) {
+			referred := sharedShapesNameTheirTool(t, listedOutputs(t, e, w.read, query))
+			if referred == 0 && query == "?toolsets=all" {
+				t.Error("no tool refers to a shape another tool spells out")
+			}
+		})
+	}
+}
+
+// sharedShapesNameTheirTool checks every "Same shape as" of a list and says how many there are.
+func sharedShapesNameTheirTool(t *testing.T, advertised map[string]any) int {
 	full := map[string]any{}
 	for _, spec := range mcpserver.Catalog() {
 		full[spec.Name] = decode(t, spec.Output)
@@ -87,9 +117,7 @@ func TestASharedOutputShapeNamesTheToolThatSpellsItOut(t *testing.T) {
 			}
 		})
 	}
-	if referred == 0 {
-		t.Error("no tool refers to a shape another tool spells out")
-	}
+	return referred
 }
 
 // expand replaces each "Same shape as" in a schema with the schema it names, as a client reads it.
@@ -119,11 +147,9 @@ func expand(t *testing.T, node any, advertised map[string]any, depth int) any {
 	return node
 }
 
-func listedOutputs(t *testing.T) map[string]any {
+func listedOutputs(t *testing.T, e *env, token, query string) map[string]any {
 	t.Helper()
-	e := newEnv(t)
-	w := e.newWorkspace("Shapes Desk", "admin@shapes.example.com")
-	listed, err := e.connect(w.read, "").ListTools(context.Background(), nil)
+	listed, err := e.connectTo(token, query).ListTools(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

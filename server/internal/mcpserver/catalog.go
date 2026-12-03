@@ -16,6 +16,8 @@ type Spec struct {
 	// BodyNeeds is what the tool also needs because of the body it always sends to a route whose
 	// handler decides by the body (a reply needs messages:send where a note needs messages:note).
 	BodyNeeds []string
+	// Toolset is the group a client loads the tool with (toolsets.go); empty for an operator tool.
+	Toolset string
 	// Operator marks an operator tool: served on OperatorPath to operator tokens only, never to a workspace.
 	Operator   bool
 	Idempotent bool
@@ -91,6 +93,7 @@ func Catalog() []Spec {
 	for i := range specs {
 		specs[i].Doc = toolDocs[specs[i].Name]
 		if !specs[i].Operator {
+			specs[i].Toolset = toolsetOf()[specs[i].Name]
 			specs[i].Needs = routeNeeds(specs[i].REST, specs[i].BodyNeeds)
 			specs[i].Description += needsLine(specs[i].Needs)
 		}

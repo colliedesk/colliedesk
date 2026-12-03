@@ -114,7 +114,7 @@ func TestEvalTasksPassWithTheCallsAPersonWouldMake(t *testing.T) {
 		t.Run(task.ID, func(t *testing.T) {
 			e := newEnvWith(t, withSMTP)
 			f := seedEval(t, e, task.Seed)
-			session := e.connect(evalToken(f, task.Token), "")
+			session := e.connectTo(evalToken(f, task.Token), evalToolsetsQuery(task))
 			var calls []evalCall
 			for _, step := range script.steps {
 				args := fillEvalArgs(t, e, f, step.args)

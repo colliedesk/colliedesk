@@ -36,6 +36,7 @@ func generated(t *testing.T) map[string]string {
 	mcpGuide := string(page)
 	for name, body := range map[string]string{
 		"tools": docgen.ToolTable(mcpserver.Catalog()), "operator-tools": docgen.OperatorToolTable(mcpserver.Catalog()),
+		"toolsets": docgen.ToolsetTable(mcpserver.Toolsets()),
 		"versions": docgen.Versions(data), "hosts": docgen.HostLinks(),
 	} {
 		if mcpGuide, err = docgen.Replace(mcpGuide, name, body); err != nil {
@@ -160,5 +161,20 @@ func TestReplaceNeedsBothMarkers(t *testing.T) {
 	got, err := docgen.Replace("a\n<!-- generated:tools -->\nold\n<!-- /generated -->\nb\n", "tools", "new\n")
 	if err != nil || got != "a\n<!-- generated:tools -->\nnew\n<!-- /generated -->\nb\n" {
 		t.Errorf("Replace = %q, %v", got, err)
+	}
+}
+
+// The user guide says which toolset each tool comes with and lists the toolsets, the default first, so
+// a person knows what to add to the connector URL.
+func TestTheGuideNamesEachToolsToolset(t *testing.T) {
+	table := docgen.ToolTable(mcpserver.Catalog())
+	for _, row := range []string{"| `colliedesk_whoami` | inbox |", "| `colliedesk_kb_article_create` | kb |", "| `colliedesk_help_center_theme_update` | help_center |"} {
+		if !strings.Contains(table, row) {
+			t.Errorf("the tool table has no row starting %q", row)
+		}
+	}
+	toolsets := docgen.ToolsetTable(mcpserver.Toolsets())
+	if !strings.Contains(toolsets, "| `inbox` (default) |") || !strings.Contains(toolsets, "| `kb` |") || !strings.Contains(toolsets, "| `all` |") {
+		t.Errorf("toolset table:\n%s", toolsets)
 	}
 }

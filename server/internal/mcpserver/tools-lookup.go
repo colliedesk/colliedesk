@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -43,7 +44,25 @@ type whoamiOut struct {
 	Plan               *whoamiPlan  `json:"plan"`
 	KBEditor           *string      `json:"kb_editor"`
 	ToolsYouCanUse     []string     `json:"tools_you_can_use"`
+	Toolsets           whoamiSets   `json:"toolsets"`
 }
+
+// whoamiSets says which toolsets this connection lists and how to list more (toolsets.go).
+type whoamiSets struct {
+	Loaded    []string        `json:"loaded"`
+	Available []whoamiToolset `json:"available"`
+	HowToAdd  string          `json:"how_to_add"`
+}
+
+type whoamiToolset struct {
+	Name  string `json:"name"`
+	For   string `json:"for"`
+	Tools int    `json:"tools"`
+}
+
+const toolsetsHowToAdd = `This connection lists the tools of the loaded toolsets; use only those. When a task needs a tool of another toolset, ` +
+	`tell the person you work for which toolset it is: they add it to the URL the app connects to, ` +
+	`https://<your-colliedesk>/mcp?toolsets=kb,help_center (comma-separated names from available), or ?toolsets=all for every tool.`
 
 // whoamiPlan is the trial state the web app shows a person (the trial bar, the import's 30 days).
 type whoamiPlan struct {
@@ -83,9 +102,19 @@ func whoami(c *call, _ map[string]any) (any, error) {
 			out.PermissionsMeaning += legacyMeaning
 		}
 	}
+	loaded := c.toolsets
+	if len(loaded) == 0 {
+		loaded = []string{DefaultToolset}
+	}
+	out.Toolsets = whoamiSets{Loaded: loaded, Available: []whoamiToolset{}, HowToAdd: toolsetsHowToAdd}
+	for _, set := range toolsets {
+		if !slices.Contains(loaded, set.Name) {
+			out.Toolsets.Available = append(out.Toolsets.Available, whoamiToolset{Name: set.Name, For: set.Doc, Tools: len(set.Tools)})
+		}
+	}
 	out.ToolsYouCanUse = []string{}
 	for _, spec := range Catalog() {
-		if toolOpen(spec, out.Permissions) {
+		if slices.Contains(loaded, spec.Toolset) && toolOpen(spec, out.Permissions) {
 			out.ToolsYouCanUse = append(out.ToolsYouCanUse, spec.Name)
 		}
 	}
