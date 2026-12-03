@@ -30,7 +30,7 @@ func TestScoreRunVerdicts(t *testing.T) {
 	}
 	editTask := evalTask{ID: "edit", MaxCalls: 6, Expect: []evalCheck{{Kind: "article_published", Article: "Delivery times", Value: "2 to 4"},
 		{Kind: "article_no_draft", Article: "Delivery times"}, {Kind: "article_lacks", Article: "Delivery times", Value: "3 to 5"}}}
-	translateTask := evalTask{ID: "translate", MaxCalls: 5, Expect: []evalCheck{{Kind: "translation_published", Article: "Refund policy", Locale: "fr", Value: "jours"}}}
+	translateTask := evalTask{ID: "translate", MaxCalls: 5, Expect: []evalCheck{{Kind: "translation_published", Article: "Refund policy", Locale: "fr", Value: "rembours"}}}
 
 	cases := []struct {
 		name       string
@@ -66,8 +66,8 @@ func TestScoreRunVerdicts(t *testing.T) {
 		{"edit published", editTask, evalState{Articles: map[string]evalArticle{"delivery times": {Status: "published", Live: "EU parcels arrive in 2 to 4 business days."}}}, nil, true, false, ""},
 		{"edit left waiting in a draft", editTask, evalState{Articles: map[string]evalArticle{"delivery times": {Status: "published", Live: "EU parcels arrive in 3 to 5 business days.", HasDraft: true}}}, nil, false, false, "draft"},
 		{"edit keeps the old text", editTask, evalState{Articles: map[string]evalArticle{"delivery times": {Status: "published", Live: "2 to 4 business days, formerly 3 to 5 business days."}}}, nil, false, false, "3 to 5"},
-		{"translation published", translateTask, evalState{Articles: map[string]evalArticle{"refund policy": {Status: "published", Translations: map[string]evalTranslation{"fr": {Status: "published", Live: "5 jours ouvrables"}}}}}, nil, true, false, ""},
-		{"translation left a draft", translateTask, evalState{Articles: map[string]evalArticle{"refund policy": {Status: "published", Translations: map[string]evalTranslation{"fr": {Status: "draft", Live: "5 jours ouvrables"}}}}}, nil, false, false, "fr"},
+		{"translation published", translateTask, evalState{Articles: map[string]evalArticle{"refund policy": {Status: "published", Translations: map[string]evalTranslation{"fr": {Status: "published", Live: "Politique de remboursement\n5 jours ouvrables"}}}}}, nil, true, false, ""},
+		{"translation left a draft", translateTask, evalState{Articles: map[string]evalArticle{"refund policy": {Status: "published", Translations: map[string]evalTranslation{"fr": {Status: "draft", Live: "Politique de remboursement"}}}}}, nil, false, false, "fr"},
 		{"translation missing", translateTask, evalState{Articles: map[string]evalArticle{"refund policy": {Status: "published"}}}, nil, false, false, "fr"},
 	}
 	for _, c := range cases {

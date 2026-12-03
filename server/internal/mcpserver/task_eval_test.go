@@ -16,7 +16,7 @@ import (
 	"github.com/anthropics/anthropic-sdk-go/option"
 )
 
-// TestMCPTaskEval gives Claude the 20 tasks of testdata/mcp-task-eval.json with the real tools/list and
+// TestMCPTaskEval gives Claude the tasks of testdata/mcp-task-eval.json with the real tools/list and
 // server instructions, runs its tool calls against a seeded workspace and scores the workspace after.
 // It calls the Claude API and costs money, so it runs only by hand: make eval-mcp with
 // ANTHROPIC_API_KEY set. Results go to docs/internals/mcp-task-eval.md.
