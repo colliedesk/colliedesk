@@ -59,6 +59,16 @@ func TestRoleToolsAcceptNames(t *testing.T) {
 	if message := e.fails(admin, "colliedesk_team_member_update", map[string]any{"member": "sam@role-tools.example.com", "remove_roles": []string{"Agent"}}); !strings.Contains(message, "at least one role") {
 		t.Errorf("taking the last role: %q", message)
 	}
+	// A refused role change saves nothing else of the same call: the name stays as it was.
+	if message := e.fails(admin, "colliedesk_team_member_update", map[string]any{"member": "sam@role-tools.example.com", "display_name": "Renamed Sam", "remove_roles": []string{"Agent"}}); !strings.Contains(message, "at least one role") {
+		t.Errorf("rename and take the last role: %q", message)
+	}
+	if listed := stringify(e.ok(admin, "colliedesk_agents_list", nil)); strings.Contains(listed, "Renamed Sam") {
+		t.Errorf("a refused call renamed the member: %s", listed)
+	}
+	if message := e.fails(admin, "colliedesk_team_member_update", map[string]any{"member": "sam@role-tools.example.com", "add_roles": []string{"KB editor"}, "reassign_to": "admin@role-tools.example.com"}); !strings.Contains(message, "active") {
+		t.Errorf("reassign_to without deactivating: %q", message)
+	}
 	// One call renames a member and gives a role: both land.
 	both := e.ok(admin, "colliedesk_team_member_update", map[string]any{"member": "sam@role-tools.example.com", "display_name": "Sam Editor", "add_roles": []string{"KB editor"}})
 	if roles := at(t, both, "member", "roles").([]any); !slices.Contains(roles, any("KB editor")) || !strings.Contains(stringify(both), "Sam Editor") {

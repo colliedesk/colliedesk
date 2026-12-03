@@ -270,6 +270,9 @@ func teamMemberUpdate(c *call, arguments map[string]any) (any, error) {
 			withRoles = true
 		}
 	}
+	if args.ReassignTo != "" && (args.Active == nil || *args.Active) {
+		return nil, &toolError{"reassign_to goes with active: false: it names who takes over the conversations of a member you deactivate."}
+	}
 	if args.DisplayName == nil && args.Active == nil {
 		if withRoles {
 			return memberRolesSet(c, arguments)
@@ -279,6 +282,15 @@ func teamMemberUpdate(c *call, arguments map[string]any) (any, error) {
 	member, err := c.memberByEmailOrID(args.Member)
 	if err != nil {
 		return nil, err
+	}
+	if withRoles {
+		// Roles first, by id: they are checked before anything is saved, so a refused role change
+		// leaves the name and the active state as they were.
+		roles := maps.Clone(arguments)
+		roles["member"] = member.ID
+		if _, err := memberRolesSet(c, roles); err != nil {
+			return nil, err
+		}
 	}
 	body := map[string]any{}
 	if args.DisplayName != nil {
@@ -298,12 +310,6 @@ func teamMemberUpdate(c *call, arguments map[string]any) (any, error) {
 	var updated restMember
 	if err := c.send(http.MethodPatch, "/api/v1/agents/"+url.PathEscape(member.ID), body, &updated); err != nil {
 		return nil, err
-	}
-	if withRoles {
-		// By id: a display_name changed above may have been how the member was named.
-		roles := maps.Clone(arguments)
-		roles["member"] = member.ID
-		return memberRolesSet(c, roles)
 	}
 	return map[string]any{"member": memberView(updated)}, nil
 }
