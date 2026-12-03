@@ -50,9 +50,10 @@ model picks the right tools and finishes a task in few calls is measured by hand
   token holder can name every one of the 512 choices. A list is worked out in up to 24 ms; the first 32
   choices are kept, the others worked out on each list. A call to an unlisted tool still runs: listing is
   not permission, the server keeps no session, and the token's permissions decide as before
-  (`TestAToolOutsideTheLoadedToolsetsStillAnswers`). The model is not told so: when `colliedesk_whoami`
-  said it, Haiku called tools by name without loading their schemas and guessed their arguments (the
-  2026-12-03 results in `mcp-task-eval.md`), and a host calls only listed tools anyway. Shared output
+  (`TestAToolOutsideTheLoadedToolsetsStillAnswers`). The model is not told so, and the server
+  instructions do not mention toolsets: when they or `colliedesk_whoami` said the list was partial or
+  that other tools answer, Haiku called tools by name without loading their schemas and guessed their
+  arguments (the 2026-12-03 results in `mcp-task-eval.md`), and a host calls only listed tools anyway. Shared output
   shapes (`advertisedOutputs`) are worked out over the listed tools, so a listed tool never names an
   unlisted one. `colliedesk_whoami` names the loaded toolsets, the others and how a person adds one, and
   its `tools_you_can_use` lists only listed tools. OAuth binds a grant

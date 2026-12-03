@@ -96,6 +96,12 @@ func TestMCPListsTheDailyInboxToolsetByDefault(t *testing.T) {
 	if slices.Contains(listed, "colliedesk_kb_article_create") || slices.Contains(listed, "colliedesk_help_center_theme_update") {
 		t.Errorf("the default list holds knowledge base writing or help center tools: %v", listed)
 	}
+	// The instructions say nothing of toolsets: when they said the list held the daily inbox tools only,
+	// Haiku called tools without loading their schemas and passed 56 of 75 eval runs against 64
+	// (docs/internals/mcp-task-eval.md, 2026-12-03). colliedesk_whoami tells a model about toolsets.
+	if strings.Contains(strings.ToLower(session.InitializeResult().Instructions), "toolset") {
+		t.Error("the server instructions talk about toolsets; colliedesk_whoami does")
+	}
 	for _, named := range regexp.MustCompile(`colliedesk_[a-z_]+`).FindAllString(session.InitializeResult().Instructions, -1) {
 		if !slices.Contains(listed, named) {
 			t.Errorf("the instructions name %s, which the default list leaves out", named)

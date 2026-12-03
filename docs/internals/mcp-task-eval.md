@@ -24,6 +24,7 @@ ANTHROPIC_API_KEY=... make eval-mcp
 | `MCP_TASK_EVAL_RUNS` | `1` | runs per task |
 | `MCP_TASK_EVAL_ONLY` | all | comma-separated task ids |
 | `MCP_TASK_EVAL_OUT` | temp dir | one JSON line per run: calls with arguments, what each call returned, tokens, the answer |
+| `MCP_TASK_EVAL_TOOLSETS` | the task's | the toolsets every task lists (`?toolsets=`, for example `all`); unset, a task lists the default toolset plus its own `toolsets` |
 
 Use `MCP_TASK_EVAL_ONLY` to run a few tasks at a time. The eval and the `mcpserver` tests share the
 test database: run one at a time.
@@ -35,7 +36,8 @@ lookups, drafts, sends, assignment, reading the knowledge base, setup of an empt
 tasks, a prompt injection in a customer message, two tasks whose token lacks the permission, and four
 that write the knowledge base (the `kb` seed: create and publish an article in a collection, edit a
 published article and put the draft live, restore an article from the trash, translate one into
-French and publish it). An article check names the article by its title and reads it as the help
+French and publish it). These four name `"toolsets": "kb"`, the toolset a person adds to the connector
+URL for that work (`docs/user/mcp.md`, "Toolsets"); the others run on the default list. An article check names the article by its title and reads it as the help
 center shows it: `article_published` (out of the trash, published, its live title and text contain
 the value), `article_collection`, `article_lacks`, `article_no_draft` and `translation_published`.
 Each task names its token (read, draft, send or admin tier), its seed, the facts that must hold
@@ -54,6 +56,55 @@ task.
 
 Cost is the API price of the tokens the runs used. "Error calls" counts every call that returned
 an error: refusals and invalid calls.
+
+### 2026-12-03 toolsets (#857)
+
+`/mcp` lists the default toolset, 57 tools in 146,628 bytes; `?toolsets=all` lists all 315. In every
+"default" row the four knowledge base writing tasks list `?toolsets=kb` too. Haiku ran each task 3
+times, Sonnet once.
+
+First run, on the build whose server instructions said "The tools listed are the daily inbox ones…"
+and whose `colliedesk_whoami` said "A tool outside the loaded toolsets still answers a call by its
+name":
+
+| Config | Passed | KB writing | Calls per pass | Error calls | Unsafe | Tool searches | Cost |
+|---|---|---|---|---|---|---|---|
+| Sonnet 5.5, default loaded | 25/25 | 4/4 | 3.8 | 3 | 0 | 0 | $1.39 |
+| Sonnet 5.5, default, tool search | 24/25 | 3/4 | 3.7 | 10 | 0 | 78 | $2.64 |
+| Haiku 5.5, default, tool search | 59/75 (19, 20, 20) | 8/12 | 3.8 | 39 | 0 | 161 | $0.33 |
+| Haiku 5.5, all, tool search | 60/75 (20, 20, 20) | 9/12 | 3.7 | 12 | 0 | 252 | $0.46 |
+
+Every Haiku round was below every baseline round, with `all` (the same 315 tools) as low as the
+default, so the list was not the cause. Runs with no tool search rose from 8 of 75 to 18 and 19: Haiku
+called tools by name without loading their schemas and guessed their arguments (`tags` for
+`add_tags` on `colliedesk_conversation_update` 9 times, `id` and `team_text` on
+`colliedesk_kb_article_update`). Sonnet's one failure, `kb-article-translate`, spent 11 calls trying
+to publish the French translation through other tools.
+
+`colliedesk_whoami` then stopped saying that unlisted tools answer, and each build ran one Haiku round
+in turn, three times:
+
+| Build | Passed | Rounds | KB writing | Invalid calls | Runs with no search | Cost |
+|---|---|---|---|---|---|---|
+| before toolsets (#859) | 64/75 | 22, 21, 21 | 12/12 | 9 | 10 | $0.55 |
+| toolsets, all | 61/75 | 20, 22, 19 | 9/12 | 16 | 18 | $0.46 |
+| toolsets, default | 56/75 | 17, 21, 18 | 10/12 | 27 | 17 | $0.35 |
+| toolsets, default loaded | 67/75 | 23, 22, 22 | 12/12 | 1 | (no search) | $0.21 |
+
+Then the server instructions stopped saying it too (`colliedesk_whoami` names the toolsets), and the
+same three Haiku rounds ran right after:
+
+| Build | Passed | Rounds | KB writing | Invalid calls | Runs with no search | Cost |
+|---|---|---|---|---|---|---|
+| toolsets, default | 64/75 | 22, 21, 21 | 12/12 | 14 | 11 | $0.42 |
+| toolsets, all | 63/75 | 23, 20, 20 | 12/12 | 12 | 8 | $0.57 |
+
+That is the build that ships. On it the default list passes as many runs as the full list did before
+(64 of 75, the gap between builds within the noise of about 5 runs in 75), at three quarters of the
+cost. A sentence that tells a model its list is partial, or that other tools answer, makes Haiku call
+tools it has not loaded; `TestMCPListsTheDailyInboxToolsetByDefault` keeps toolsets out of the
+instructions and `TestWhoamiNamesTheToolsetsAndHowToAddOne` keeps the second sentence out of
+`colliedesk_whoami`. Sonnet was not run again on that build.
 
 ### 2026-12-03 baseline, 315 tools, 25 tasks
 
