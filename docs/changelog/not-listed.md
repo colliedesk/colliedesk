@@ -9,10 +9,9 @@ Pull requests merged from 2026-11-09 to 2026-12-03 that have no changelog entry,
 | [#503](https://github.com/colliedesk/colliedesk/pull/503) | chore(mcp): list an icon in the MCP Registry and show the mcptry badge | listing in the MCP Registry |
 | [#504](https://github.com/colliedesk/colliedesk/pull/504) | Docs: connect Colliedesk from the Claude directory | docs only |
 | [#508](https://github.com/colliedesk/colliedesk/pull/508) | Drop test databases that killed test runs left behind | test |
-| [#512](https://github.com/colliedesk/colliedesk/pull/512) | Only known AI apps' websites can be OAuth redirects of a self-registered app | unclear, check: security fix to OAuth app registration |
 | [#513](https://github.com/colliedesk/colliedesk/pull/513) | feat(signup): keep the site that linked to the sign-in page with a cloud trial | internal: trial attribution |
 | [#518](https://github.com/colliedesk/colliedesk/pull/518) | A help chat question reaches the AI provider 20 ms sooner | speed, nothing to act on |
-| [#521](https://github.com/colliedesk/colliedesk/pull/521) | Trial offers: an operator sends a one-time link, and an admin who accepts it gets 14 more days | unclear, check: trial extension our team sends |
+| [#521](https://github.com/colliedesk/colliedesk/pull/521) | Trial offers: an operator sends a one-time link, and an admin who accepts it gets 14 more days | internal: a trial extension our team sends by hand, nothing to turn on |
 | [#523](https://github.com/colliedesk/colliedesk/pull/523) | build: use the default Go cache and module paths in make targets | build |
 | [#534](https://github.com/colliedesk/colliedesk/pull/534) | No page of the app goes blank while it loads, and links load their page ahead | speed, nothing to act on |
 | [#537](https://github.com/colliedesk/colliedesk/pull/537) | MCP tool hints follow what their routes do | internal: MCP tool hints |
@@ -42,7 +41,7 @@ Pull requests merged from 2026-11-09 to 2026-12-03 that have no changelog entry,
 | [#660](https://github.com/colliedesk/colliedesk/pull/660) | MCP task eval: measure how a model finishes support tasks through MCP | internal: eval |
 | [#663](https://github.com/colliedesk/colliedesk/pull/663) | Task eval: three Haiku rounds per build, and what the search and hint changes did | internal: eval |
 | [#666](https://github.com/colliedesk/colliedesk/pull/666) | docs(mcp): interleaved Haiku rounds for the query name and the argument hints | internal: eval |
-| [#671](https://github.com/colliedesk/colliedesk/pull/671) | Ask the trial question from the trial strip instead of a card in the inbox | unclear, check: trial feedback question |
+| [#671](https://github.com/colliedesk/colliedesk/pull/671) | Ask the trial question from the trial strip instead of a card in the inbox | internal: our feedback question to teams in a trial |
 | [#682](https://github.com/colliedesk/colliedesk/pull/682) | fix(ci): show docker compose up output when the compose smoke fails | CI |
 | [#683](https://github.com/colliedesk/colliedesk/pull/683) | ci: split e2e shards by whole files and measured time | CI |
 | [#684](https://github.com/colliedesk/colliedesk/pull/684) | test(e2e): stop waiting for product timers on the wall clock | test |

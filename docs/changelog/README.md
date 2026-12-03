@@ -8,7 +8,7 @@ stay in [CHANGELOG.md](../../CHANGELOG.md) too.
 
 ## File
 
-`docs/changelog/YYYY-MM-DD-<slug>.md`. The date is the day the change went live on Colliedesk Cloud.
+`docs/changelog/YYYY-MM-DD-<slug>.md`. The date is the day (UTC) the change went live on Colliedesk Cloud: the merge day of its last pull request, since Cloud runs `main`.
 The slug is lowercase words and hyphens, unique across all entries, and becomes the URL.
 
 ```markdown
@@ -28,7 +28,7 @@ Optional body: what to do, by when, what it does not do. Link the guides.
 | `title` | yes | The outcome, in sentence case, without a trailing period. Say what a person can do now, not what we built. |
 | `summary` | yes | One sentence, ending with a period. It is the text in the list, the page description and the RSS item. |
 | `areas` | yes | One or more of `inbox`, `channels`, `help-center`, `ai`, `agents`, `reports`, `setup`, `account`, `self-hosting`, `policies`. |
-| `stage` | no | `beta`, `ga`, `deprecated` or `breaking`. Leave it out unless a page or flag says so. |
+| `stage` | no | `ga`, `deprecated` or `breaking`. Leave it out for an ordinary change. Never call a change alpha or beta. |
 | `docs` | no | Guides this change is about, as paths relative to this directory. Shown as related links. |
 | `prs` | no | Pull requests of this repository that the entry covers. |
 | `guid` | no | Only for entries that were already in the RSS feed, so readers do not get them twice. |
