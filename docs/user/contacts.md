@@ -68,4 +68,4 @@ The [export](export.md) keeps every merge, undone or not.
 - `PATCH /api/v1/contacts/{id}` renames, `POST /api/v1/contacts/{id}/merges` merges, and
   `DELETE /api/v1/contacts/{id}/merges/{mergeId}` undoes a merge.
 - MCP tools: `colliedesk_contact_get`, `colliedesk_contacts_find`, `colliedesk_contact_update`,
-  `colliedesk_contact_merge` and `colliedesk_contact_unmerge` (see [MCP](mcp.md)).
+  and `colliedesk_contact_merge`, which undoes a merge given its `merge_id` (see [MCP](mcp.md)).

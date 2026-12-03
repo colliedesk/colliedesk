@@ -92,7 +92,7 @@ func contactGetSpec() Spec {
 		Title: "Read a customer",
 		Description: `Read one customer (contact) and their conversations (any status, imported ones included), most recently active first. ` +
 			`Returns up to limit conversations and conversations_total. Find the id with colliedesk_contacts_find or in colliedesk_conversation_get (contact_id, detail full). ` +
-			`merged_into_id names the customer this one was merged into (its conversations are there); merges lists the duplicates merged into this one, each undone with colliedesk_contact_unmerge.` +
+			`merged_into_id names the customer this one was merged into (its conversations are there); merges lists the duplicates merged into this one, each undone with colliedesk_contact_merge (merge_id).` +
 			"\n\n" + untrustedNotice,
 		REST: []string{"GET /api/v1/contacts/{id}", "GET /api/v1/conversations", "GET /api/v1/agents", "GET /api/v1/auth/me"},
 		Input: `{"type":"object","additionalProperties":false,"required":["contact_id"],"properties":{` +

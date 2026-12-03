@@ -14,10 +14,6 @@ const kbReplySourceSchema = `{"type":"object","required":["conversation_id","dis
 	`"untrusted_customer_content":{"type":"object","required":["subject","question"],"properties":{"subject":{"type":"string"},` +
 	`"question":{"type":"string","description":"The customer message just before the reply, masked; empty when there is none."}}}}}`
 
-const kbArticleRequestOutput = `{"type":"object","required":["gap","created","added_to_existing"],"properties":{"gap":` + kbGapOutput + `,` +
-	`"created":{"type":"boolean","description":"False when the conversation had asked for this already: nothing changed."},` +
-	`"added_to_existing":{"type":"boolean","description":"True when the request joined a gap that was already open."}}}`
-
 const kbConversationIDProperty = `"conversation_id":{"type":"string",` + uuid + `,"description":"The id from colliedesk_inbox_search."}`
 
 const kbDraftCollectionProperty = `"collection_id":{"type":"string",` + uuid + `,"description":"A collection of the workspace (colliedesk_kb_collections_list). Default: the first one."}`
@@ -31,27 +27,17 @@ func kbArticleRequestSpec() Spec {
 			`find the close ones first with colliedesk_kb_gaps_list and similar. title defaults to the conversation subject. ` +
 			`The customer's names and company, email addresses and runs of 6 or more digits are masked before they reach the gap. ` +
 			`A conversation asks once: the same words again change nothing (created false), other words move its request. Nobody is told and nothing is sent. ` +
-			`Take it back with colliedesk_kb_article_ask_withdraw. Also needs kb_articles:read.` + "\n\n" + untrustedNotice,
-		REST: []string{"POST /api/v1/conversations/{id}/article-request"},
-		Input: `{"type":"object","additionalProperties":false,"required":["conversation_id"],"properties":{` + kbConversationIDProperty + `,` +
+			`withdraw true takes the conversation's request back: its signal leaves the gap, and a gap with no signal left goes away (withdrawn says whether there was one). Also needs kb_articles:read.` + "\n\n" + untrustedNotice,
+		REST: []string{"POST /api/v1/conversations/{id}/article-request", "DELETE /api/v1/conversations/{id}/article-request"},
+		Input: `{"type":"object","additionalProperties":false,"required":["conversation_id"],"properties":{` + kbConversationIDProperty + `,"withdraw":{"type":"boolean","default":false},` +
 			`"title":{"type":"string","minLength":1,"maxLength":300,"description":"What the article should answer. Default: the conversation subject."},` +
 			`"note":{"type":"string","minLength":1,"maxLength":300,"description":"One line for the writer."},` +
 			`"gap_id":{"type":"string",` + uuid + `,"description":"An open gap to add the conversation to, from colliedesk_kb_gaps_list with similar."}}}`,
-		Output: kbArticleRequestOutput,
-		run:    kbArticleRequest,
-	}
-}
-
-func kbArticleRequestWithdrawSpec() Spec {
-	return Spec{
-		Name:  "colliedesk_kb_article_ask_withdraw",
-		Title: "Take back a conversation's request for an article",
-		Description: `Take back the conversation's request for a help center article: its signal leaves the gap, and a gap with no signal left goes away. ` +
-			`File it again with colliedesk_kb_article_ask. Also needs kb_articles:read.`,
-		REST:   []string{"DELETE /api/v1/conversations/{id}/article-request"},
-		Input:  `{"type":"object","additionalProperties":false,"required":["conversation_id"],"properties":{` + kbConversationIDProperty + `}}`,
-		Output: `{"type":"object","required":["conversation_id","withdrawn"],"properties":{"conversation_id":{"type":"string"},"withdrawn":{"type":"boolean"}}}`,
-		run:    kbArticleRequestWithdraw,
+		Output: `{"type":"object","properties":{"gap":` + kbGapOutput + `,` +
+			`"created":{"type":"boolean","description":"False when the conversation had asked for this already: nothing changed."},` +
+			`"added_to_existing":{"type":"boolean","description":"True when the request joined a gap that was already open."},` +
+			`"conversation_id":{"type":"string","description":"With withdraw true."},"withdrawn":{"type":"boolean","description":"With withdraw true: false when the conversation had not asked."}}}`,
+		run: kbArticleRequest,
 	}
 }
 
@@ -85,6 +71,14 @@ func kbArticleFromReplySpec() Spec {
 }
 
 func kbArticleRequest(c *call, arguments map[string]any) (any, error) {
+	if withdraw, _ := arguments["withdraw"].(bool); withdraw {
+		for key := range arguments {
+			if key != "conversation_id" && key != "withdraw" {
+				return nil, &toolError{"withdraw true takes only conversation_id: leave out " + key + "."}
+			}
+		}
+		return kbArticleRequestWithdraw(c, arguments)
+	}
 	args, err := decodeArguments[struct {
 		ID    string `json:"conversation_id"`
 		Title string `json:"title"`
