@@ -80,18 +80,24 @@ func TestSendTokenWritesTheKnowledgeBaseWithHistoryTrashAndImages(t *testing.T) 
 	if !strings.HasPrefix(at(t, restored, "article", "team_text", "body").(string), "Open **Settings**.\n\n![Screen]") {
 		t.Fatalf("restore = %v", restored)
 	}
-	deleted := e.ok(session, "colliedesk_kb_article_delete", map[string]any{"article_id": articleID, "updated_at": at(t, restored, "article", "updated_at")})
-	if !strings.Contains(deleted["next"].(string), "colliedesk_kb_article_undelete") {
+	deleted := e.ok(session, "colliedesk_kb_article_trash", map[string]any{"action": "delete", "article_id": articleID, "updated_at": at(t, restored, "article", "updated_at")})
+	if !strings.Contains(deleted["next"].(string), "colliedesk_kb_article_trash") {
 		t.Fatalf("delete = %v", deleted)
 	}
-	trash := e.ok(session, "colliedesk_kb_articles_trash", nil)["articles"].([]any)
+	trash := e.ok(session, "colliedesk_kb_articles_search", map[string]any{"trash": true})["articles"].([]any)
 	if len(trash) != 1 || at(t, trash[0], "purges_at") == nil {
 		t.Fatalf("trash = %v", trash)
 	}
 	if got := e.ok(session, "colliedesk_kb_article_get", map[string]any{"article_id": articleID}); at(t, got, "article", "in_trash") != true || at(t, got, "article", "url") != address {
 		t.Fatalf("get of a trashed article = %v", got)
 	}
-	e.ok(session, "colliedesk_kb_article_undelete", map[string]any{"article_id": articleID, "updated_at": at(t, trash[0], "updated_at")})
+	if message := e.fails(session, "colliedesk_kb_articles_search", map[string]any{"trash": true, "query": "password"}); !strings.Contains(message, "trash true") {
+		t.Errorf("trash with a search filter: %q", message)
+	}
+	back := e.ok(session, "colliedesk_kb_article_trash", map[string]any{"action": "restore", "article_id": articleID, "updated_at": at(t, trash[0], "updated_at")})
+	if at(t, back, "in_trash") != false || at(t, back, "article_id") != articleID || at(t, back, "article", "in_trash") != false {
+		t.Fatalf("restore = %v", back)
+	}
 	history := e.ok(session, "colliedesk_kb_article_history", map[string]any{"article_id": articleID})["versions"].([]any)
 	var kinds []string
 	for _, version := range history {
@@ -106,7 +112,7 @@ func TestSendTokenWritesTheKnowledgeBaseWithHistoryTrashAndImages(t *testing.T) 
 	}
 
 	e.ok(session, "colliedesk_kb_collection_delete", map[string]any{"collection_id": childID, "updated_at": at(t, moved, "collection", "updated_at")})
-	collections := e.ok(session, "colliedesk_kb_collections_trash", nil)["collections"].([]any)
+	collections := e.ok(session, "colliedesk_kb_collections_list", map[string]any{"trash": true})["collections"].([]any)
 	if len(collections) != 1 || at(t, collections[0], "id") != childID {
 		t.Fatalf("collection trash = %v", collections)
 	}

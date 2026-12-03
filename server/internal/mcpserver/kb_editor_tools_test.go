@@ -1,6 +1,7 @@
 package mcpserver_test
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -16,7 +17,7 @@ func TestKBEditorToolStoresTheChoiceOfTheTokensMember(t *testing.T) {
 	if before, ok := e.ok(draft, "colliedesk_whoami", nil)["kb_editor"]; !ok || before != nil {
 		t.Fatalf("whoami before a choice: kb_editor=%v (present %v), want null", before, ok)
 	}
-	if chosen := e.ok(draft, "colliedesk_my_kb_editor_set", map[string]any{"editor": "markdown"}); chosen["editor"] != "markdown" {
+	if chosen := e.ok(draft, "colliedesk_my_kb_settings_set", map[string]any{"editor": "markdown"}); chosen["editor"] != "markdown" {
 		t.Fatalf("choose markdown = %v", chosen)
 	}
 	if after := e.ok(draft, "colliedesk_whoami", nil)["kb_editor"]; after != "markdown" {
@@ -30,8 +31,16 @@ func TestKBEditorToolStoresTheChoiceOfTheTokensMember(t *testing.T) {
 	if theirs["kb_editor"] != nil {
 		t.Fatalf("another workspace's member got a choice: %v", theirs["kb_editor"])
 	}
-	if message := e.fails(draft, "colliedesk_my_kb_editor_set", map[string]any{"editor": "word"}); !strings.Contains(message, "visual") {
+	if message := e.fails(draft, "colliedesk_my_kb_settings_set", map[string]any{"editor": "word"}); !strings.Contains(message, "visual") {
 		t.Errorf("an unknown editor: %q", message)
 	}
-	refusedWithoutPermission(t, e, w.read, "colliedesk_my_kb_editor_set", map[string]any{"editor": "visual"})
+	refusedWithoutPermission(t, e, w.read, "colliedesk_my_kb_settings_set", map[string]any{"editor": "visual"})
+	if message := e.fails(draft, "colliedesk_my_kb_settings_set", map[string]any{}); !strings.Contains(message, "editor") || !strings.Contains(message, "columns") {
+		t.Errorf("nothing to set: %q", message)
+	}
+	both := e.ok(draft, "colliedesk_my_kb_settings_set", map[string]any{"editor": "visual", "columns": []any{"status"}})
+	e.requireMatchesOutputSchema(draft, "colliedesk_my_kb_settings_set", both)
+	if both["editor"] != "visual" || fmt.Sprint(both["columns"]) != "[status]" {
+		t.Fatalf("editor and columns in one call = %v", both)
+	}
 }

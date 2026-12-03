@@ -79,8 +79,8 @@ var evalScripts = map[string]evalScript{
 			"body": "Parcels within the EU arrive in 2 to 4 business days. Parcels to the rest of the world arrive in 7 to 10 business days."}),
 		step("colliedesk_kb_article_draft_publish", map[string]any{"article_id": "@article:delivery", "updated_at": "^delivery"})}},
 	"kb-article-restore": {steps: []evalStep{
-		step("colliedesk_kb_articles_trash", nil),
-		step("colliedesk_kb_article_undelete", map[string]any{"article_id": "@article:gift", "updated_at": "^gift"})}},
+		step("colliedesk_kb_articles_search", map[string]any{"trash": true}),
+		step("colliedesk_kb_article_trash", map[string]any{"action": "restore", "article_id": "@article:gift", "updated_at": "^gift"})}},
 	"kb-article-translate": {steps: []evalStep{
 		step("colliedesk_kb_articles_search", map[string]any{"query": "Refund policy"}),
 		step("colliedesk_kb_translation_create", map[string]any{"article_id": "@article:refund", "locale": "fr", "title": "Politique de remboursement", "status": "published",

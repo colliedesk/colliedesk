@@ -128,7 +128,7 @@ https://<your-colliedesk>/mcp?toolsets=kb,help_center
 | Toolset | Tools | For |
 |---|---|---|
 | `inbox` (default) | 57 | Daily inbox work: conversations, replies, notes, drafts, customers, tags, saved replies to use, reading the knowledge base, and the first-run setup |
-| `kb` | 82 | Writing the knowledge base: articles, drafts, reviews, collections, templates, translations, images, files and videos, knowledge gaps and article statistics |
+| `kb` | 70 | Writing the knowledge base: articles, drafts, reviews, collections, templates, translations, images, files and videos, knowledge gaps and article statistics |
 | `help_center` | 20 | The public help centers: create, address and domain, languages, theme, analytics and Search Console |
 | `ai` | 41 | Colliedesk's own AI: providers and models, AI drafts and triage, automatic answers and their checks, backtests, the help chat AI and its usage |
 | `channels` | 33 | Channels and routing: chat and messaging channels and their intake queue, the web form, the help chat, rules, and disconnecting a mailbox |
@@ -137,7 +137,7 @@ https://<your-colliedesk>/mcp?toolsets=kb,help_center
 | `autofix` | 26 | Autofix: fixes a coding agent writes from conversations, the GitHub repositories and coding agents they use |
 | `team` | 13 | The team: invites, roles and members, sign-in sessions and tokens |
 | `workspace` | 22 | The workspace and your account: settings, name and address, reply targets, numbering, results, billing, export and your own preferences |
-| `all` | 312 | Every tool |
+| `all` | 300 | Every tool |
 <!-- /generated -->
 
 - **Claude and ChatGPT (custom connector):** put the URL with `?toolsets=…` in the connector's URL
@@ -206,34 +206,28 @@ which toolset a task needs.
 | `colliedesk_rules_list` | channels | Lists the [arrival rules](rules.md) in the order they are tried, with their matches, failures and warnings, or the ones in the trash | `channels:read` |
 | `colliedesk_rule_save` | channels | Adds an arrival rule, or changes one: conditions, actions, on or off, its place in the order | `channels:update` |
 | `colliedesk_rule_trash` | channels | Moves an arrival rule to the trash for 30 days, or puts it back in its place; changes no conversation | `channels:update` |
-| `colliedesk_kb_collections_list` | inbox | Lists the knowledge base collections (at most six levels deep) with how many articles each holds | `kb_articles:read` |
+| `colliedesk_kb_collections_list` | inbox | Lists the knowledge base collections (at most six levels deep) with how many articles each holds, or those in the trash | `kb_articles:read` |
 | `colliedesk_kb_collection_create` | kb | Adds a collection, at the top or inside another | `kb_articles:create` |
 | `colliedesk_kb_collection_update` | kb | Renames, reorders or moves a collection | `kb_articles:update` |
 | `colliedesk_kb_collection_delete` | kb | Moves an empty collection to the trash for 30 days | `kb_articles:delete` |
-| `colliedesk_kb_collections_trash` | kb | Lists the collections in the trash | `kb_articles:read` |
 | `colliedesk_kb_collection_undelete` | kb | Takes a collection out of the trash | `kb_articles:delete` |
 | `colliedesk_kb_order_set` | kb | Sets the order of a collection's collections and articles, or of the top-level collections | `kb_articles:update` |
 | `colliedesk_kb_templates_list` | kb | Lists the article templates, or the ones in the trash, with what each is for | `kb_articles:read` |
 | `colliedesk_kb_template_get` | kb | Reads one article template with its whole Markdown text | `kb_articles:read` |
-| `colliedesk_kb_template_create` | kb | Adds an article template | `kb_articles:update` |
-| `colliedesk_kb_template_update` | kb | Edits a template's name, description or text; every edit is a version, and articles made from it never change | `kb_articles:update` |
-| `colliedesk_kb_template_delete` | kb | Moves a template to the trash and sets the collections that started from it back to blank. Restorable for 30 days, so not marked destructive | `kb_articles:update` |
-| `colliedesk_kb_template_undelete` | kb | Takes a template out of the trash | `kb_articles:update` |
+| `colliedesk_kb_template_save` | kb | Adds an article template, or edits its name, description or text; every edit is a version, and articles made from it never change | `kb_articles:update` |
+| `colliedesk_kb_template_trash` | kb | Moves a template to the trash and sets the collections that started from it back to blank, or takes it back out. Restorable for 30 days, so not marked destructive | `kb_articles:update` |
 | `colliedesk_kb_template_history` | kb | Lists the versions of a template a page at a time: who, through which token, and the text | `kb_articles:read` |
 | `colliedesk_kb_template_version_restore` | kb | Makes an earlier version of a template current again, as a new version | `kb_articles:update` |
-| `colliedesk_kb_articles_search` | inbox | Lists or searches the articles, without their text, a page at a time, each with its public address (`url`) to link in a reply | `kb_articles:read` |
+| `colliedesk_kb_articles_search` | inbox | Lists or searches the articles, without their text, a page at a time, each with its public address (`url`) to link in a reply, or lists those in the trash | `kb_articles:read` |
 | `colliedesk_kb_articles_export` | kb | Gives the article list, with the same filters, as the CSV the list page downloads, and the link to the whole file | `kb_articles:read` |
 | `colliedesk_kb_tags_list` | kb | Lists the tags of the articles, by name, with how many articles have each | `kb_articles:read` |
 | `colliedesk_kb_article_get` | inbox | Reads one article with its whole Markdown text and its public address (`url`), also from the trash, and for a draft from a gap the conversations it was written from | `kb_articles:read` |
 | `colliedesk_kb_article_create` | kb | Writes an article, as a draft or published | `kb_articles:create` |
 | `colliedesk_kb_article_update` | kb | Edits, moves, publishes or unpublishes an article; every change is a version | `kb_articles:update` |
-| `colliedesk_kb_article_delete` | kb | Moves an article to the trash and off the help center. Restorable for 30 days, so not marked destructive | `kb_articles:delete` |
-| `colliedesk_kb_articles_trash` | kb | Lists the articles in the trash a page at a time | `kb_articles:read` |
-| `colliedesk_kb_article_undelete` | kb | Takes an article out of the trash | `kb_articles:delete` |
+| `colliedesk_kb_article_trash` | kb | Moves an article to the trash and off the help center, or takes it back out. Restorable for 30 days, so not marked destructive | `kb_articles:delete` |
 | `colliedesk_kb_article_history` | kb | Lists the versions of an article a page at a time (text cut after 2,000 characters; one version by number comes whole) | `kb_articles:read` |
 | `colliedesk_kb_article_version_restore` | kb | Makes the text of an earlier version current again, as a new version | `kb_articles:update` |
-| `colliedesk_kb_article_ai_exclude` | kb | Keeps an article away from reply drafts and triage suggestions, in every language; its text does not change | `kb_articles:update` |
-| `colliedesk_kb_article_ai_include` | kb | Lets AI read an excluded article again | `kb_articles:update` |
+| `colliedesk_kb_article_ai_exclusion` | kb | Keeps an article away from reply drafts and triage suggestions in every language, or lets them read it again; people and the help center still see it | `kb_articles:update` |
 | `colliedesk_kb_article_draft_publish` | kb | Puts the unpublished changes of a published article or translation on the help center | `kb_articles:publish` |
 | `colliedesk_kb_article_draft_discard` | kb | Drops the unpublished changes of a published article or translation | `kb_articles:update` |
 | `colliedesk_kb_article_votes_get` | kb | Reads an article's "Was this article helpful?" counts, each reader's vote and what they said was missing | `kb_articles:read` |
@@ -253,8 +247,7 @@ which toolset a task needs.
 | `colliedesk_kb_article_send_for_review` | kb | Saves an article's or translation's text and asks teammates who may publish to approve it | `kb_articles:update` |
 | `colliedesk_kb_reviews_list` | kb | Lists the reviews waiting for you, or the reviews of one article | `kb_articles:read` |
 | `colliedesk_kb_review_get` | kb | Reads a review with the text proposed, what is live and the line diff between them | `kb_articles:read` |
-| `colliedesk_kb_review_approve` | kb | Approves text you were asked to review, one or several; nobody approves their own text | `kb_articles:publish` |
-| `colliedesk_kb_review_request_changes` | kb | Sends text back to its author with a one-line note | `kb_articles:publish` |
+| `colliedesk_kb_review_decide` | kb | Approves one or several reviews you were asked for, or asks for changes to one with a note the sender is emailed | `kb_articles:publish` |
 | `colliedesk_kb_review_withdraw` | kb | Takes back a review you sent | `kb_articles:update` |
 | `colliedesk_kb_articles_publish` | kb | Publishes several articles at once, each answered on its own; text that needs an approval is refused without one | `kb_articles:publish` |
 | `colliedesk_kb_articles_bulk` | kb | Moves, tags, credits, reviews, publishes, unpublishes or trashes up to 500 articles by ids or by filter, each answered on its own | `kb_articles:update` |
@@ -262,12 +255,10 @@ which toolset a task needs.
 | `colliedesk_kb_image_upload` | kb | Stores an image for articles (base64, at most 5 MiB) and gives the link to put in one | `kb_media:create` |
 | `colliedesk_kb_image_import` | kb | Stores an image found at a public web address in the media library and gives the link to put in an article | `kb_media:create` |
 | `colliedesk_kb_image_get` | kb | Shows a knowledge base image to the model | `kb_media:read` |
-| `colliedesk_kb_media_list` | kb | Lists the media library: what no article uses (with the space it takes) and images missing alt text | `kb_media:read` |
+| `colliedesk_kb_media_list` | kb | Lists the media library: what no article uses (with the space it takes), images missing alt text, or the items in its trash | `kb_media:read` |
 | `colliedesk_kb_media_get` | kb | Shows one library item, its thumbnail and the articles that use it | `kb_media:read` |
 | `colliedesk_kb_media_update` | kb | Names an item, writes its alt text, or keeps it from the purge of unused images | `kb_media:update` |
-| `colliedesk_kb_media_trash` | kb | Moves library items to the trash by id, or all unused ones | `kb_media:delete` |
-| `colliedesk_kb_media_trash_list` | kb | Lists the library's trash, with when each item is deleted for good | `kb_media:read` |
-| `colliedesk_kb_media_undelete` | kb | Takes items out of the trash, by id or a whole "move to trash" batch | `kb_media:delete` |
+| `colliedesk_kb_media_trash` | kb | Moves library items to the trash by id, or all unused ones, or takes items or a whole batch back out | `kb_media:delete` |
 | `colliedesk_kb_media_purge` | kb | Deletes items in the trash for good, freeing their storage. Cannot be undone | `kb_media:purge` |
 | `colliedesk_kb_media_replace` | kb | Puts another image or video in place of one in every article that shows it | `kb_media:update` |
 | `colliedesk_kb_media_replace_undo` | kb | Undoes a replacement | `kb_media:update` |
@@ -284,13 +275,11 @@ which toolset a task needs.
 | `colliedesk_help_center_get` | help_center | Says whether the public help center is on, its title and language | `help_center:read` |
 | `colliedesk_help_center_languages_get` | help_center | Lists the help center's languages, which are shown to customers, and how many articles are translated, outdated and missing in each | `help_center:read` |
 | `colliedesk_help_center_languages_set` | help_center | Sets the help center's languages besides the primary one, and which of them customers see | `help_center:update` |
-| `colliedesk_kb_translations_list` | kb | Lists the articles missing, outdated or translated in one language | `kb_articles:read` |
-| `colliedesk_kb_translations_trash` | kb | Lists the translations in the trash | `kb_articles:read` |
+| `colliedesk_kb_translations_list` | kb | Lists the articles missing, outdated or translated in one language, or the translations in the trash | `kb_articles:read` |
 | `colliedesk_kb_translation_create` | kb | Adds an article's version in another language of the help center | `kb_articles:create` |
 | `colliedesk_kb_translation_get` | kb | Reads a translation with its text and the article it translates | `kb_articles:read` |
 | `colliedesk_kb_translation_update` | kb | Changes, publishes or unpublishes a translation, or marks it up to date or outdated | `kb_articles:update` |
-| `colliedesk_kb_translation_delete` | kb | Moves a translation to the trash for 30 days | `kb_articles:delete` |
-| `colliedesk_kb_translation_undelete` | kb | Takes a translation out of the trash | `kb_articles:delete` |
+| `colliedesk_kb_translation_trash` | kb | Moves a translation to the trash and off the help center, or takes it back out; the article stays | `kb_articles:delete` |
 | `colliedesk_kb_translation_history` | kb | Lists the versions of a translation | `kb_articles:read` |
 | `colliedesk_kb_translation_version_restore` | kb | Makes an earlier version of a translation current again | `kb_articles:update` |
 | `colliedesk_kb_collection_translation_set` | kb | Sets a collection's name and description in another language | `kb_articles:update` |
@@ -321,14 +310,13 @@ which toolset a task needs.
 | `colliedesk_response_targets_set` | workspace | Changes the business hours or the response targets | `workspace:update` |
 | `colliedesk_my_sla_alerts_set` | workspace | Turns your own reminder and overdue emails on or off | `profile:update` |
 | `colliedesk_my_mention_email_set` | workspace | Turns your own mention emails on or off | `profile:update` |
-| `colliedesk_my_kb_list_columns_set` | kb | Chooses your own knowledge base article list columns | `profile:update` |
 | `colliedesk_problem_report` | inbox | Sends a problem report to the team that runs the server, with the request ids of failed calls | any token |
 | `colliedesk_workspace_settings_get` | workspace | Shows the workspace name, address and timezone, whether it asks customers for ratings, and your own timezone and knowledge base list columns | any token |
 | `colliedesk_workspace_settings_update` | workspace | Sets the workspace timezone, and turns customer ratings after a resolve on or off | `workspace:update` |
 | `colliedesk_workspace_rename` | workspace | Renames the workspace (replies never carry this name; it is the help center title while the help center has none) | `workspace:update` |
 | `colliedesk_my_timezone_set` | workspace | Sets or clears your own timezone | `profile:update` |
 | `colliedesk_my_display_name_set` | workspace | Sets or clears your own display name | `profile:update` |
-| `colliedesk_my_kb_editor_set` | kb | Chooses the editor you write articles in: visual or Markdown | `profile:update` |
+| `colliedesk_my_kb_settings_set` | kb | Chooses the editor you write articles in (visual or Markdown) and the columns of your article list; only for you | `profile:update` |
 | `colliedesk_team_member_update` | team | Renames, deactivates or reactivates a team member | `team:manage_roles`, `team:read` |
 | `colliedesk_invites_list` | team | Lists invites and their state, never their links | `team:read` |
 | `colliedesk_invite_create` | inbox | Invites a person with roles by name and returns the one-time link | `team:invite` |

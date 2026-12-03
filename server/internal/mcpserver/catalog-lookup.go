@@ -21,7 +21,7 @@ func whoamiSpec() Spec {
 			`"workspace_locked":{"type":"boolean"},` +
 			`"plan":{"type":["object","null"],"description":"null on a self-hosted server.","properties":{"plan":{"type":"string","enum":["trial","solo","small","team","team25","founding","none"]},"trial_ends_at":{"type":"string"},` +
 			`"trial_extended":{"type":"boolean","description":"True once an import extended the trial. While plan is trial and this is false, the first finished import makes the trial 30 days in all: tell the person."}}},` +
-			`"kb_editor":{"type":["string","null"],"enum":["visual","markdown",null],"description":"The article editor the team member chose (colliedesk_my_kb_editor_set); null until they choose, and the visual editor opens."},` +
+			`"kb_editor":{"type":["string","null"],"enum":["visual","markdown",null],"description":"The article editor the team member chose (colliedesk_my_kb_settings_set); null until they choose, and the visual editor opens."},` +
 			`"tools_you_can_use":{"type":"array","items":{"type":"string"},"description":"Tools this connection lists that the permissions allow."},` +
 			`"toolsets":{"type":"object","required":["loaded","available","how_to_add"],"properties":{"loaded":{"type":"array","items":{"type":"string"},"description":"Toolsets this connection lists."},` +
 			`"available":{"type":"array","description":"Toolsets it does not list.","items":{"type":"object","properties":{"name":{"type":"string"},"for":{"type":"string"},"tools":{"type":"integer"}}}},` +

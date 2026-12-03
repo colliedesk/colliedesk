@@ -266,11 +266,11 @@ func kbCollectionPath(id string, rest ...string) string {
 }
 
 func (c *call) forArticle(id string) {
-	c.notFound = "No knowledge base article " + id + " in this workspace. Find it with colliedesk_kb_articles_search or colliedesk_kb_articles_trash."
+	c.notFound = "No knowledge base article " + id + " in this workspace. Find it with colliedesk_kb_articles_search (trash true for deleted ones)."
 }
 
 func (c *call) forCollection(id string) {
-	c.notFound = "No knowledge base collection " + id + " in this workspace. List them with colliedesk_kb_collections_list or colliedesk_kb_collections_trash."
+	c.notFound = "No knowledge base collection " + id + " in this workspace. List them with colliedesk_kb_collections_list (trash true for deleted ones)."
 }
 
 func kbCollectionsOut(c *call, path string) (any, error) {
@@ -287,12 +287,11 @@ func kbCollectionsOut(c *call, path string) (any, error) {
 	return map[string]any{"collections": out}, nil
 }
 
-func kbCollectionsList(c *call, _ map[string]any) (any, error) {
+func kbCollectionsList(c *call, arguments map[string]any) (any, error) {
+	if trash, _ := arguments["trash"].(bool); trash {
+		return kbCollectionsOut(c, "/api/v1/kb/collections/trash")
+	}
 	return kbCollectionsOut(c, "/api/v1/kb/collections")
-}
-
-func kbCollectionsTrash(c *call, _ map[string]any) (any, error) {
-	return kbCollectionsOut(c, "/api/v1/kb/collections/trash")
 }
 
 func kbCollectionCreate(c *call, arguments map[string]any) (any, error) {
@@ -358,7 +357,7 @@ func kbCollectionUndelete(c *call, arguments map[string]any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	c.notFound = "No knowledge base collection " + args.ID + " in the trash of this workspace. List the trash with colliedesk_kb_collections_trash."
+	c.notFound = "No knowledge base collection " + args.ID + " in the trash of this workspace. List the trash with colliedesk_kb_collections_list (trash true)."
 	var restored restKBCollection
 	if err := c.send(http.MethodPost, kbCollectionPath(args.ID, "/restore"), map[string]any{"updated_at": args.UpdatedAt}, &restored); err != nil {
 		return nil, err
@@ -383,6 +382,14 @@ func kbArticlePage(c *call, path string, query url.Values) (any, error) {
 }
 
 func kbArticlesSearch(c *call, arguments map[string]any) (any, error) {
+	if trash, _ := arguments["trash"].(bool); trash {
+		for key := range arguments {
+			if key != "trash" && key != "limit" && key != "cursor" {
+				return nil, &toolError{"trash true lists the whole trash a page at a time: pass only limit and cursor with it, not " + key + "."}
+			}
+		}
+		return kbArticlesTrash(c, arguments)
+	}
 	args, err := decodeArguments[struct {
 		Limit  int    `json:"limit"`
 		Cursor string `json:"cursor"`
@@ -511,7 +518,7 @@ func kbArticleDelete(c *call, arguments map[string]any) (any, error) {
 		return nil, err
 	}
 	return map[string]any{"article_id": args.ID, "in_trash": true,
-		"next": "The article is in the trash for 30 days and off the help center. Bring it back with colliedesk_kb_article_undelete (article_id " + args.ID + ")."}, nil
+		"next": "The article is in the trash for 30 days and off the help center. Bring it back with colliedesk_kb_article_trash (action restore, article_id " + args.ID + ")."}, nil
 }
 
 func kbArticleUndelete(c *call, arguments map[string]any) (any, error) {
@@ -522,12 +529,15 @@ func kbArticleUndelete(c *call, arguments map[string]any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	c.notFound = "No knowledge base article " + args.ID + " in the trash of this workspace. List the trash with colliedesk_kb_articles_trash."
+	c.notFound = "No knowledge base article " + args.ID + " in the trash of this workspace. List the trash with colliedesk_kb_articles_search (trash true)."
 	var restored restKBArticle
 	if err := c.send(http.MethodPost, kbArticlePath(args.ID, "/restore"), map[string]any{"updated_at": args.UpdatedAt}, &restored); err != nil {
 		return nil, err
 	}
-	return kbArticleView(restored), nil
+	answer := kbArticleView(restored)
+	answer["article_id"] = args.ID
+	answer["in_trash"] = false
+	return answer, nil
 }
 
 func kbArticleAIExclude(c *call, arguments map[string]any) (any, error) {

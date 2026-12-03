@@ -44,7 +44,7 @@ func (c *call) refuse(err error, notFound string) error {
 		return c.refusal("conflict", "A conversation in Spam keeps its status, so nothing was changed. Take it out with colliedesk_conversations_spam (spam: false), "+
 			"which puts it back in the status it had; then change it.")
 	case failure.Status == 409 && failure.Code == "template_in_trash":
-		return c.refusal("conflict", "The template is in the trash; undelete it or pick another: colliedesk_kb_template_undelete brings it back, "+
+		return c.refusal("conflict", "The template is in the trash; undelete it or pick another: colliedesk_kb_template_trash (restore) brings it back, "+
 			"colliedesk_kb_templates_list lists the others.")
 	case failure.Status == 409 && failure.Code == "approval_required":
 		return c.refusal("conflict", "A collection of this article needs an approved version of exactly this text before it is published. "+

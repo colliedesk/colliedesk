@@ -20,7 +20,7 @@ const (
 	kbURLDescription = `The public address of the article on the help center. To point a customer to it, put the title and this address on two lines in the reply: mail goes out as plain text, so Markdown links show as written. ` +
 		`It opens only while the article is published and the help center is on (colliedesk_help_center_get).`
 
-	kbArticleIDProperty    = `"article_id":{"type":"string",` + uuid + `,"description":"From colliedesk_kb_articles_search or colliedesk_kb_articles_trash."}`
+	kbArticleIDProperty    = `"article_id":{"type":"string",` + uuid + `,"description":"From colliedesk_kb_articles_search (trash true for deleted ones)."}`
 	kbCollectionIDProperty = `"collection_id":{"type":"string",` + uuid + `,"description":"From colliedesk_kb_collections_list."}`
 	// kbCollectionIDsProperty lists an article in several collections, its home first.
 	kbCollectionIDsProperty = `"collection_ids":{"type":"array","minItems":1,"maxItems":1000,"items":{"type":"string",` + uuid + `},` +
@@ -62,7 +62,8 @@ const (
 		`"status":{"type":"string","enum":["draft","published"]},"slug":{"type":"string"},"published_at":{"type":["string","null"]},"updated_at":{"type":"string"},` +
 		`"has_draft":{"type":"boolean","description":"Unpublished changes wait in a draft; colliedesk_kb_article_get shows them."},` +
 		`"last_change":` + kbArticleChangeSchema + `,"url":{"type":"string","description":"` + kbURLDescription + `"},"team_text":{"type":"object","required":["title"],"properties":{"title":{"type":"string"}}},` + kbVisibilityOutput + `,` +
-		`"votes":{"type":"object","description":"Readers' answers to \"Was this article helpful?\", imported ones included; only search rows have it.","properties":{"helpful":{"type":"integer"},"not_helpful":{"type":"integer"}}}}}`
+		`"votes":{"type":"object","description":"Readers' answers to \"Was this article helpful?\", imported ones included; only search rows have it.","properties":{"helpful":{"type":"integer"},"not_helpful":{"type":"integer"}}},` +
+		`"deleted_at":{"type":"string"},"deleted_by":{"type":["string","null"]},"purges_at":{"type":"string","description":"In the trash: when it is deleted for good with its history."}}}`
 
 	// kbArticleSchemaOpen is an article without its closing braces, so one read alone can add its numbers.
 	kbArticleSchemaOpen = `{"type":"object","required":["id","number","collection_id","collection_ids","status","slug","published_at","updated_at","last_change","url","team_text","show_contents","in_trash","ai_exclusion","translations","attachments","visibility","effective_visibility","visibility_from","tags","author","open_conflicts"],"properties":{` + kbTagsOutput + `,` + kbAuthorOutput + `,` + kbOpenConflictsOutput + `,` +
@@ -70,7 +71,7 @@ const (
 		`"published_at":{"type":["string","null"]},"updated_at":{"type":"string"},` +
 		`"has_draft":{"type":"boolean"},"draft":` + kbArticleDraftSchema + `,"last_change":` + kbArticleChangeSchema + `,"url":{"type":"string","description":"` + kbURLDescription + `"},"team_text":` + kbTeamTextSchema + `,` +
 		kbShowContentsProperty + `,"in_trash":{"type":"boolean"},"has_source_html":{"type":"boolean","description":"An import kept the original HTML; it is in the workspace export."},` +
-		`"ai_exclusion":{"type":["object","null"],"description":"Set while AI may not read the article (colliedesk_kb_article_ai_exclude); null while it may.","required":["at","by"],"properties":{"at":{"type":"string"},"by":{"type":["string","null"]}}},` +
+		`"ai_exclusion":{"type":["object","null"],"description":"Set while AI may not read the article (colliedesk_kb_article_ai_exclusion); null while it may.","required":["at","by"],"properties":{"at":{"type":"string"},"by":{"type":["string","null"]}}},` +
 		`"translations":{"type":"array","description":"Its versions in the help center's other languages, without their text (in the trash too). Read one with colliedesk_kb_translation_get.","items":` + kbTranslationSummarySchema + `},"attachments":` + kbAttachmentsSchema + `,` + kbVisibilityOutput + `,` + kbVisibilityFromOutput
 	kbArticleSchema = kbArticleSchemaOpen + `}}`
 
@@ -122,24 +123,12 @@ func kbCollectionsListSpec() Spec {
 		Name:  "colliedesk_kb_collections_list",
 		Title: "List knowledge base collections",
 		Description: `List the collections of the knowledge base outside the trash, as a flat list with parent_id (at most six levels deep), ordered by parent, position and name, ` +
-			`each with how many articles it holds. Collections in the trash are in colliedesk_kb_collections_trash.`,
-		REST:   []string{"GET /api/v1/kb/collections"},
-		Input:  noArguments,
+			`each with how many articles it holds. trash true lists instead the collections deleted in the last 30 days, most recent first, with who deleted them and when each is deleted for good (purges_at); ` +
+			`bring one back with colliedesk_kb_collection_undelete.`,
+		REST:   []string{"GET /api/v1/kb/collections", "GET /api/v1/kb/collections/trash"},
+		Input:  `{"type":"object","additionalProperties":false,"properties":{"trash":{"type":"boolean","default":false}}}`,
 		Output: `{"type":"object","required":["collections"],"properties":{"collections":{"type":"array","items":` + kbCollectionSchema + `}}}`,
 		run:    kbCollectionsList,
-	}
-}
-
-func kbCollectionsTrashSpec() Spec {
-	return Spec{
-		Name:  "colliedesk_kb_collections_trash",
-		Title: "List knowledge base collections in the trash",
-		Description: `List the collections deleted in the last 30 days, most recent first, with who deleted them and when each is deleted for good (purges_at). ` +
-			`Bring one back with colliedesk_kb_collection_undelete.`,
-		REST:   []string{"GET /api/v1/kb/collections/trash"},
-		Input:  noArguments,
-		Output: `{"type":"object","required":["collections"],"properties":{"collections":{"type":"array","items":` + kbCollectionSchema + `}}}`,
-		run:    kbCollectionsTrash,
 	}
 }
 
@@ -194,7 +183,7 @@ func kbCollectionUndeleteSpec() Spec {
 	return Spec{
 		Name:        "colliedesk_kb_collection_undelete",
 		Title:       "Restore a knowledge base collection from the trash",
-		Description: `Take a collection out of the trash (pass the updated_at colliedesk_kb_collections_trash shows). Refused while its parent is in the trash, or when a sibling took its slug.`,
+		Description: `Take a collection out of the trash (pass the updated_at colliedesk_kb_collections_list with trash true shows). Refused while its parent is in the trash, or when a sibling took its slug.`,
 
 		REST:   []string{"POST /api/v1/kb/collections/{id}/restore"},
 		Input:  `{"type":"object","additionalProperties":false,"required":["collection_id","updated_at"],"properties":{` + kbCollectionIDProperty + `,` + kbUpdatedAtProperty + `}}`,
@@ -213,9 +202,12 @@ func kbArticlesSearchSpec() Spec {
 			`The other filters are those of the list page and combine: author, tags, dates, translation. ` +
 			`Words are matched with no language rules: a word inside another word, or text in scripts written without spaces (Chinese, Japanese, Thai), is found only where it starts a word or in the title. ` +
 			`Read one whole with colliedesk_kb_article_get. For the next page pass next_cursor as cursor. ` +
-			`Each article has its public address (url); to link one in a reply, search with status published.` + "\n\n" + kbTextNotice,
-		REST:  []string{"GET /api/v1/kb/articles"},
-		Input: `{"type":"object","additionalProperties":false,"properties":{` + kbArticleListInput + `,` + pageLimitProperty + `,"cursor":{"type":"string","maxLength":200,"description":"The next_cursor of the previous page."}}}`,
+			`Each article has its public address (url); to link one in a reply, search with status published. ` +
+			`trash true lists instead the articles deleted in the last 30 days, most recent first, with who deleted them and when each is deleted for good (purges_at), and takes only limit and cursor; ` +
+			`bring one back with colliedesk_kb_article_trash (restore).` + "\n\n" + kbTextNotice,
+		REST: []string{"GET /api/v1/kb/articles", "GET /api/v1/kb/articles/trash"},
+		Input: `{"type":"object","additionalProperties":false,"properties":{` + kbArticleListInput + `,` + pageLimitProperty + `,"cursor":{"type":"string","maxLength":200,"description":"The next_cursor of the previous page."},` +
+			`"trash":{"type":"boolean","default":false}}}`,
 		Output: `{"type":"object","required":["articles","next_cursor"],"properties":{"articles":{"type":"array","items":` + kbArticleRowSchema + `},` +
 			`"next_cursor":{"type":["string","null"],"description":"Null on the last page."}}}`,
 		run: kbArticlesSearch,
@@ -244,7 +236,7 @@ func kbArticleCreateSpec() Spec {
 			`seo_title and seo_description are what search engines show; left out, the title and the start of the text are used. visibility keeps it from the help center or from help chat. ` +
 			`An article with 3 or more H2 and H3 headings lists them as On this page; show_contents false turns that off. ` +
 			`The text holds at most 100,000 characters and is never cut. Put images in with colliedesk_kb_image_upload and link them as ![text](url). ` +
-			`Delete it with colliedesk_kb_article_delete to undo.` + "\n\n" + kbTextNotice,
+			`Delete it with colliedesk_kb_article_trash to undo.` + "\n\n" + kbTextNotice,
 
 		REST: []string{"POST /api/v1/kb/articles"},
 		Input: `{"type":"object","additionalProperties":false,"required":["title"],"properties":{` + kbCollectionIDProperty + `,` + kbCollectionIDsProperty + `,` +
@@ -274,47 +266,20 @@ func kbArticleUpdateSpec() Spec {
 	}
 }
 
-func kbArticleDeleteSpec() Spec {
+func kbArticleTrashSpec() Spec {
 	return Spec{
-		Name:  "colliedesk_kb_article_delete",
-		Title: "Delete a knowledge base article",
-		Description: `Move an article to the trash: it leaves the list and the help center. It can be undone for 30 days with colliedesk_kb_article_undelete, so it is not marked destructive; ` +
-			`after 30 days it is deleted for good with its history.`,
+		Name:  "colliedesk_kb_article_trash",
+		Title: "Delete or restore a knowledge base article",
+		Description: `delete moves an article to the trash: it leaves the list and the help center. restore takes it out as it was, within 30 days; a published article is published again, ` +
+			`and a restore is refused while its collection is in the trash (restore that first). A delete can be undone, so it is not marked destructive; after 30 days the article is deleted for good with its history. ` +
+			`Pass the updated_at you read (colliedesk_kb_articles_search, trash true for deleted ones).` + "\n\n" + kbTextNotice,
 
-		REST:   []string{"DELETE /api/v1/kb/articles/{id}"},
-		Input:  `{"type":"object","additionalProperties":false,"required":["article_id","updated_at"],"properties":{` + kbArticleIDProperty + `,` + kbUpdatedAtProperty + `}}`,
-		Output: `{"type":"object","required":["article_id","in_trash","next"],"properties":{"article_id":{"type":"string"},"in_trash":{"type":"boolean"},"next":{"type":"string"}}}`,
-		run:    kbArticleDelete,
-	}
-}
-
-func kbArticlesTrashSpec() Spec {
-	return Spec{
-		Name:  "colliedesk_kb_articles_trash",
-		Title: "List knowledge base articles in the trash",
-		Description: `List the articles deleted in the last 30 days, most recent first, one page at a time, with who deleted them and when each is deleted for good (purges_at). ` +
-			`Bring one back with colliedesk_kb_article_undelete. For the next page pass next_cursor as cursor.` + "\n\n" + kbTextNotice,
-		REST: []string{"GET /api/v1/kb/articles/trash"},
-		Input: `{"type":"object","additionalProperties":false,"properties":{` + pageLimitProperty + `,` +
-			`"cursor":{"type":"string","maxLength":200,"description":"The next_cursor of the previous page."}}}`,
-		Output: `{"type":"object","required":["articles","next_cursor"],"properties":{"articles":{"type":"array","items":{"allOf":[` + kbArticleRowSchema + `,` +
-			`{"type":"object","required":["deleted_at","purges_at"],"properties":{"deleted_at":{"type":"string"},"deleted_by":{"type":["string","null"]},"purges_at":{"type":"string"}}}]}},` +
-			`"next_cursor":{"type":["string","null"],"description":"Null on the last page."}}}`,
-		run: kbArticlesTrash,
-	}
-}
-
-func kbArticleUndeleteSpec() Spec {
-	return Spec{
-		Name:  "colliedesk_kb_article_undelete",
-		Title: "Restore a knowledge base article from the trash",
-		Description: `Take an article out of the trash as it was (pass the updated_at colliedesk_kb_articles_trash shows); a published article is published again. ` +
-			`Refused while its collection is in the trash (restore that first).` + "\n\n" + kbTextNotice,
-
-		REST:   []string{"POST /api/v1/kb/articles/{id}/restore"},
-		Input:  `{"type":"object","additionalProperties":false,"required":["article_id","updated_at"],"properties":{` + kbArticleIDProperty + `,` + kbUpdatedAtProperty + `}}`,
-		Output: kbArticleOutput,
-		run:    kbArticleUndelete,
+		REST: []string{"DELETE /api/v1/kb/articles/{id}", "POST /api/v1/kb/articles/{id}/restore"},
+		Input: `{"type":"object","additionalProperties":false,"required":["article_id","action","updated_at"],"properties":{` + kbArticleIDProperty + `,` +
+			actionProperty("delete", "restore") + `,` + kbUpdatedAtProperty + `}}`,
+		Output: `{"type":"object","required":["article_id","in_trash"],"properties":{"article_id":{"type":"string"},"in_trash":{"type":"boolean"},` +
+			`"next":{"type":"string","description":"After a delete: how to bring it back."},"article":` + kbArticleSchema + `}}`,
+		run: byAction(map[string]handler{"delete": kbArticleDelete, "restore": kbArticleUndelete}),
 	}
 }
 
@@ -344,7 +309,7 @@ func kbArticleVersionRestoreSpec() Spec {
 		Name:  "colliedesk_kb_article_version_restore",
 		Title: "Restore an earlier version of a knowledge base article",
 		Description: `Make the title, slug and text of an earlier version (from colliedesk_kb_article_history) current again, as a new version; the status and collection stay as they are. On a published article it goes to the draft, to publish with colliedesk_kb_article_draft_publish. ` +
-			`Nothing in the history is rewritten, so it can be undone the same way. An article in the trash must be undeleted first.` + "\n\n" + kbTextNotice,
+			`Nothing in the history is rewritten, so it can be undone the same way. An article in the trash must be restored first (colliedesk_kb_article_trash).` + "\n\n" + kbTextNotice,
 
 		REST: []string{"POST /api/v1/kb/articles/{id}/versions/{version}/restore"},
 		Input: `{"type":"object","additionalProperties":false,"required":["article_id","version","updated_at"],"properties":{` + kbArticleIDProperty + `,` + kbUpdatedAtProperty + `,` +
@@ -354,30 +319,17 @@ func kbArticleVersionRestoreSpec() Spec {
 	}
 }
 
-func kbArticleAIExcludeSpec() Spec {
+func kbArticleAIExclusionSpec() Spec {
 	return Spec{
-		Name:  "colliedesk_kb_article_ai_exclude",
-		Title: "Keep a knowledge base article away from AI",
-		Description: `Stop reply drafts and triage suggestions from reading or quoting an article, in every language, from now on (ai_exclusion says since when and by whom). ` +
-			`People and the help center still see it; the text and updated_at do not change. Undo with colliedesk_kb_article_ai_include. Calling it again changes nothing.` + "\n\n" + kbTextNotice,
+		Name:  "colliedesk_kb_article_ai_exclusion",
+		Title: "Keep a knowledge base article away from AI, or let AI read it",
+		Description: `exclude stops reply drafts and triage suggestions from reading or quoting an article, in every language, from now on (ai_exclusion says since when and by whom); ` +
+			`people and the help center still see it. include undoes it: they may read and quote it again once it is published. The text and updated_at do not change, and calling it again changes nothing.` + "\n\n" + kbTextNotice,
 		Idempotent: true,
-		REST:       []string{"POST /api/v1/kb/articles/{id}/ai-exclusion"},
-		Input:      `{"type":"object","additionalProperties":false,"required":["article_id"],"properties":{` + kbArticleIDProperty + `}}`,
+		REST:       []string{"POST /api/v1/kb/articles/{id}/ai-exclusion", "DELETE /api/v1/kb/articles/{id}/ai-exclusion"},
+		Input:      `{"type":"object","additionalProperties":false,"required":["article_id","action"],"properties":{` + kbArticleIDProperty + `,` + actionProperty("exclude", "include") + `}}`,
 		Output:     kbArticleOutput,
-		run:        kbArticleAIExclude,
-	}
-}
-
-func kbArticleAIIncludeSpec() Spec {
-	return Spec{
-		Name:        "colliedesk_kb_article_ai_include",
-		Title:       "Let AI read a knowledge base article again",
-		Description: `Undo colliedesk_kb_article_ai_exclude: reply drafts and triage suggestions may read and quote the article again once it is published. Calling it again changes nothing.` + "\n\n" + kbTextNotice,
-		Idempotent:  true,
-		REST:        []string{"DELETE /api/v1/kb/articles/{id}/ai-exclusion"},
-		Input:       `{"type":"object","additionalProperties":false,"required":["article_id"],"properties":{` + kbArticleIDProperty + `}}`,
-		Output:      kbArticleOutput,
-		run:         kbArticleAIInclude,
+		run:        byAction(map[string]handler{"exclude": kbArticleAIExclude, "include": kbArticleAIInclude}),
 	}
 }
 

@@ -71,7 +71,7 @@ func TestAnAgentSendsAnArticleForReviewAndATeammateApprovesBeforeItIsPublished(t
 		t.Fatalf("review request = %v, want open, by the send token, to the reviewer, with the note", requested)
 	}
 	for _, own := range []string{w.send, w.adminTier} {
-		if message := e.fails(e.connect(own, ""), "colliedesk_kb_review_approve", map[string]any{"review_id": reviewID}); !strings.Contains(message, "another reviewer must") {
+		if message := e.fails(e.connect(own, ""), "colliedesk_kb_review_decide", map[string]any{"action": "approve", "review_id": reviewID}); !strings.Contains(message, "another reviewer must") {
 			t.Errorf("the author's own token approved or failed otherwise: %q", message)
 		}
 	}
@@ -89,8 +89,8 @@ func TestAnAgentSendsAnArticleForReviewAndATeammateApprovesBeforeItIsPublished(t
 		t.Fatalf("review detail = %v, want the proposed body, nothing live, and the added line", detail)
 	}
 
-	approved := e.ok(bot, "colliedesk_kb_review_approve", map[string]any{"review_id": reviewID, "note": "Good"})
-	e.requireMatchesOutputSchema(bot, "colliedesk_kb_review_approve", approved)
+	approved := e.ok(bot, "colliedesk_kb_review_decide", map[string]any{"action": "approve", "review_id": reviewID, "note": "Good"})
+	e.requireMatchesOutputSchema(bot, "colliedesk_kb_review_decide", approved)
 	if at(t, approved, "review", "state") != "approved" || at(t, approved, "review", "decided_by_agent_token", "label") != "Reviewer bot" ||
 		at(t, approved, "review", "team_text", "decision_note") != "Good" {
 		t.Fatalf("approve = %v, want approved by the reviewer's token with the note", approved)
@@ -112,9 +112,17 @@ func TestAnAgentSendsAnArticleForReviewAndATeammateApprovesBeforeItIsPublished(t
 
 	other := e.newWorkspace("KB Review Elsewhere", "admin@kb-review-elsewhere.example.com")
 	stranger := e.connect(other.adminTier, "")
-	for _, tool := range []string{"colliedesk_kb_review_get", "colliedesk_kb_review_approve", "colliedesk_kb_review_withdraw"} {
-		if message := e.fails(stranger, tool, map[string]any{"review_id": reviewID}); !strings.Contains(message, "No knowledge base review "+reviewID+" in this workspace") {
-			t.Errorf("%s with another workspace's review: %q, want not found", tool, message)
+	for _, attempt := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"colliedesk_kb_review_get", map[string]any{"review_id": reviewID}},
+		{"colliedesk_kb_review_decide", map[string]any{"review_id": reviewID, "action": "approve"}},
+		{"colliedesk_kb_review_decide", map[string]any{"review_id": reviewID, "action": "request_changes", "note": "Not yours"}},
+		{"colliedesk_kb_review_withdraw", map[string]any{"review_id": reviewID}},
+	} {
+		if message := e.fails(stranger, attempt.tool, attempt.args); !strings.Contains(message, "No knowledge base review "+reviewID+" in this workspace") {
+			t.Errorf("%s %v with another workspace's review: %q, want not found", attempt.tool, attempt.args["action"], message)
 		}
 	}
 	if listed := e.ok(stranger, "colliedesk_kb_reviews_list", map[string]any{"state": "approved"}); len(reviewIDs(t, listed)) != 0 {
@@ -147,7 +155,7 @@ func TestAnEditAfterApprovalNeedsANewApprovalBeforeTheDraftIsPublished(t *testin
 	}
 
 	first := request("Within seven days.")
-	e.ok(bot, "colliedesk_kb_review_approve", map[string]any{"review_id": first})
+	e.ok(bot, "colliedesk_kb_review_decide", map[string]any{"action": "approve", "review_id": first})
 	e.ok(send, "colliedesk_kb_article_update", map[string]any{"article_id": articleID, "updated_at": updatedAt(), "body": "Within ten days."})
 	if message := e.fails(send, "colliedesk_kb_article_draft_publish", map[string]any{"article_id": articleID, "updated_at": updatedAt()}); !strings.Contains(message, "colliedesk_kb_article_send_for_review") {
 		t.Errorf("publish after an edit to the approved text: %q, want a refusal that names colliedesk_kb_article_send_for_review", message)
@@ -159,8 +167,11 @@ func TestAnEditAfterApprovalNeedsANewApprovalBeforeTheDraftIsPublished(t *testin
 	}
 
 	second := request("Within ten days.")
-	changes := e.ok(bot, "colliedesk_kb_review_request_changes", map[string]any{"review_id": second, "note": "Say business days"})
-	e.requireMatchesOutputSchema(bot, "colliedesk_kb_review_request_changes", changes)
+	if message := e.fails(bot, "colliedesk_kb_review_decide", map[string]any{"action": "request_changes", "review_id": second}); !strings.Contains(message, "note") {
+		t.Errorf("request_changes without a note: %q", message)
+	}
+	changes := e.ok(bot, "colliedesk_kb_review_decide", map[string]any{"action": "request_changes", "review_id": second, "note": "Say business days"})
+	e.requireMatchesOutputSchema(bot, "colliedesk_kb_review_decide", changes)
 	if at(t, changes, "review", "state") != "changes_requested" || at(t, changes, "review", "team_text", "decision_note") != "Say business days" {
 		t.Fatalf("request changes = %v", changes)
 	}
@@ -171,7 +182,7 @@ func TestAnEditAfterApprovalNeedsANewApprovalBeforeTheDraftIsPublished(t *testin
 		t.Fatalf("withdraw = %v", withdrawn)
 	}
 	fourth := request("Within ten business days, counted from the order.")
-	bulk := e.ok(bot, "colliedesk_kb_review_approve", map[string]any{"review_ids": []string{fourth, first}})
+	bulk := e.ok(bot, "colliedesk_kb_review_decide", map[string]any{"action": "approve", "review_ids": []string{fourth, first}})
 	if at(t, bulk, "results", 0, "review", "state") != "approved" || at(t, bulk, "results", 1, "error", "code") != "review_state" {
 		t.Fatalf("bulk approve = %v, want the open one approved and the closed one refused", bulk)
 	}

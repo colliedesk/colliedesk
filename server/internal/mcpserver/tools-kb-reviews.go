@@ -135,6 +135,9 @@ func kbReviewRequestChanges(c *call, arguments map[string]any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if _, several := arguments["review_ids"]; several || args.ID == "" || args.Note == "" {
+		return nil, &toolError{"request_changes answers one review: give its review_id and a note that says what to change."}
+	}
 	return kbReviewDecide(c, args.ID, "/request-changes", args.Note)
 }
 

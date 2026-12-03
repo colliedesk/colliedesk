@@ -62,7 +62,7 @@ func TestHelpCenterThemeUpdateKeepsATrashedLogoItAlreadyHas(t *testing.T) {
 	if at(t, listed, "media", 0, "id") != logo || at(t, listed, "media", 0, "usage", "help_center", 0) != "logo" {
 		t.Fatalf("in use = %v, want the logo with usage.help_center [logo]", listed)
 	}
-	if trashed := e.ok(admin, "colliedesk_kb_media_trash", map[string]any{"media_ids": []string{logo}}); at(t, trashed, "results", 0, "status") != "trashed" {
+	if trashed := e.ok(admin, "colliedesk_kb_media_trash", map[string]any{"action": "delete", "media_ids": []string{logo}}); at(t, trashed, "results", 0, "status") != "trashed" {
 		t.Fatalf("trash = %v", trashed)
 	}
 

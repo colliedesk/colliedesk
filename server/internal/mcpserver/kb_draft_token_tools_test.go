@@ -17,9 +17,9 @@ func TestAnAgentSendsBackTheUpdatedAtAnyReadOfADraftedArticleShows(t *testing.T)
 	if len(found) != 1 {
 		t.Fatalf("search = %v", found)
 	}
-	e.ok(session, "colliedesk_kb_article_delete", map[string]any{"article_id": articleID, "updated_at": at(t, found[0], "updated_at")})
-	trash := e.ok(session, "colliedesk_kb_articles_trash", nil)["articles"].([]any)
-	e.ok(session, "colliedesk_kb_article_undelete", map[string]any{"article_id": articleID, "updated_at": at(t, trash[0], "updated_at")})
+	e.ok(session, "colliedesk_kb_article_trash", map[string]any{"action": "delete", "article_id": articleID, "updated_at": at(t, found[0], "updated_at")})
+	trash := e.ok(session, "colliedesk_kb_articles_search", map[string]any{"trash": true})["articles"].([]any)
+	e.ok(session, "colliedesk_kb_article_trash", map[string]any{"action": "restore", "article_id": articleID, "updated_at": at(t, trash[0], "updated_at")})
 
 	got := e.ok(session, "colliedesk_kb_article_get", map[string]any{"article_id": articleID})
 	saved := e.ok(session, "colliedesk_kb_article_update", map[string]any{"article_id": articleID, "updated_at": at(t, got, "article", "updated_at"), "body": "Within 45 days."})

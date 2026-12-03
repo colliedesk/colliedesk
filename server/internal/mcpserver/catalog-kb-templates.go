@@ -34,7 +34,7 @@ func kbTemplatesListSpec() Spec {
 		Title: "List knowledge base article templates",
 		Description: `List the templates new articles start from, ordered by name, each with its description and its text (cut after 2000 characters, body_truncated says so). ` +
 			`Start an article from one with colliedesk_kb_article_create (template_id). trash true lists the templates deleted in the last 30 days instead, most recent first, one page at a time ` +
-			`(pass next_cursor as cursor); bring one back with colliedesk_kb_template_undelete.` + "\n\n" + kbTemplateNotice,
+			`(pass next_cursor as cursor); bring one back with colliedesk_kb_template_trash (restore).` + "\n\n" + kbTemplateNotice,
 		REST: []string{"GET /api/v1/kb/templates", "GET /api/v1/kb/templates/trash"},
 		Input: `{"type":"object","additionalProperties":false,"properties":{"trash":{"type":"boolean","default":false},` + pageLimitProperty + `,` +
 			`"cursor":{"type":"string","maxLength":200,"description":"Only with trash: the next_cursor of the previous page."}}}`,
@@ -58,55 +58,34 @@ func kbTemplateGetSpec() Spec {
 	}
 }
 
-func kbTemplateCreateSpec() Spec {
+func kbTemplateSaveSpec() Spec {
 	return Spec{
-		Name:  "colliedesk_kb_template_create",
-		Title: "Create a knowledge base article template",
-		Description: `Add a template the team can start articles from. A workspace holds at most 200, the trash included. ` +
-			`Articles copy its text once: changing the template later never changes them. Delete it with colliedesk_kb_template_delete to undo.` + "\n\n" + kbTemplateNotice,
-		REST:   []string{"POST /api/v1/kb/templates"},
-		Input:  `{"type":"object","additionalProperties":false,"required":["name","body"],"properties":{` + kbTemplateFields + `}}`,
+		Name:  "colliedesk_kb_template_save",
+		Title: "Add or change a knowledge base article template",
+		Description: `Without template_id, add a template the team can start articles from, with a name and body; a workspace holds at most 200, the trash included. ` +
+			`With template_id and the updated_at you read, change only what you pass: name, description, body. ` +
+			`Articles copy its text once: changing the template later never changes them. Every edit is a new version; colliedesk_kb_template_version_restore brings an earlier one back, ` +
+			`and colliedesk_kb_template_trash deletes a new one to undo.` + "\n\n" + kbTemplateNotice,
+		REST:   []string{"POST /api/v1/kb/templates", "PATCH /api/v1/kb/templates/{id}"},
+		Input:  `{"type":"object","additionalProperties":false,"properties":{` + kbTemplateIDProperty + `,` + kbUpdatedAtProperty + `,` + kbTemplateFields + `}}`,
 		Output: kbTemplateOutput,
-		run:    kbTemplateCreate,
+		run:    kbTemplateSave,
 	}
 }
 
-func kbTemplateUpdateSpec() Spec {
+func kbTemplateTrashSpec() Spec {
 	return Spec{
-		Name:  "colliedesk_kb_template_update",
-		Title: "Edit a knowledge base article template",
-		Description: `Change the name, description, text or several of a template. Articles already made from it keep their text. ` +
-			`Every edit is a new version; colliedesk_kb_template_version_restore brings an earlier one back.` + "\n\n" + kbTemplateNotice,
-		REST:   []string{"PATCH /api/v1/kb/templates/{id}"},
-		Input:  `{"type":"object","additionalProperties":false,"required":["template_id","updated_at"],"properties":{` + kbTemplateIDProperty + `,` + kbUpdatedAtProperty + `,` + kbTemplateFields + `}}`,
-		Output: kbTemplateOutput,
-		run:    kbTemplateUpdate,
-	}
-}
-
-func kbTemplateDeleteSpec() Spec {
-	return Spec{
-		Name:  "colliedesk_kb_template_delete",
-		Title: "Delete a knowledge base article template",
-		Description: `Move a template to the trash: it leaves the list, and every collection that started new articles from it starts them empty. Articles made from it keep their text. ` +
-			`It can be undone for 30 days with colliedesk_kb_template_undelete, so it is not marked destructive (the collections do not get it back as their default); after 30 days it is deleted for good with its history.`,
-		REST:   []string{"DELETE /api/v1/kb/templates/{id}"},
-		Input:  `{"type":"object","additionalProperties":false,"required":["template_id","updated_at"],"properties":{` + kbTemplateIDProperty + `,` + kbUpdatedAtProperty + `}}`,
-		Output: `{"type":"object","required":["template_id","in_trash","next"],"properties":{"template_id":{"type":"string"},"in_trash":{"type":"boolean"},"next":{"type":"string"}}}`,
-		run:    kbTemplateDelete,
-	}
-}
-
-func kbTemplateUndeleteSpec() Spec {
-	return Spec{
-		Name:  "colliedesk_kb_template_undelete",
-		Title: "Restore a knowledge base article template from the trash",
-		Description: `Take a template out of the trash as it was when deleted (pass the updated_at colliedesk_kb_templates_list with trash true shows). ` +
-			`It is refused when another template took its name meanwhile (rename that one first).` + "\n\n" + kbTemplateNotice,
-		REST:   []string{"POST /api/v1/kb/templates/{id}/restore"},
-		Input:  `{"type":"object","additionalProperties":false,"required":["template_id","updated_at"],"properties":{` + kbTemplateIDProperty + `,` + kbUpdatedAtProperty + `}}`,
-		Output: kbTemplateOutput,
-		run:    kbTemplateUndelete,
+		Name:  "colliedesk_kb_template_trash",
+		Title: "Delete or restore a knowledge base article template",
+		Description: `delete moves a template to the trash: it leaves the list, and every collection that started new articles from it starts them empty. Articles made from it keep their text. ` +
+			`restore takes it out as it was within 30 days (the collections do not get it back as their default), so a delete is not marked destructive; after 30 days it is deleted for good with its history. ` +
+			`Pass the updated_at you read (colliedesk_kb_templates_list, trash true for deleted ones). A restore is refused when another template took its name meanwhile (rename that one first).` + "\n\n" + kbTemplateNotice,
+		REST: []string{"DELETE /api/v1/kb/templates/{id}", "POST /api/v1/kb/templates/{id}/restore"},
+		Input: `{"type":"object","additionalProperties":false,"required":["template_id","action","updated_at"],"properties":{` + kbTemplateIDProperty + `,` +
+			actionProperty("delete", "restore") + `,` + kbUpdatedAtProperty + `}}`,
+		Output: `{"type":"object","required":["template_id","in_trash"],"properties":{"template_id":{"type":"string"},"in_trash":{"type":"boolean"},` +
+			`"next":{"type":"string","description":"After a delete: how to bring it back."},"template":` + kbTemplateSchema + `}}`,
+		run: byAction(map[string]handler{"delete": kbTemplateDelete, "restore": kbTemplateUndelete}),
 	}
 }
 
@@ -134,7 +113,7 @@ func kbTemplateVersionRestoreSpec() Spec {
 		Name:  "colliedesk_kb_template_version_restore",
 		Title: "Restore an earlier version of a knowledge base article template",
 		Description: `Make an earlier version (from colliedesk_kb_template_history) the current name, description and text. It adds a new version, so it can be undone the same way. ` +
-			`A template in the trash must be taken out first with colliedesk_kb_template_undelete.` + "\n\n" + kbTemplateNotice,
+			`A template in the trash must be taken out first with colliedesk_kb_template_trash (restore).` + "\n\n" + kbTemplateNotice,
 		REST: []string{"POST /api/v1/kb/templates/{id}/versions/{version}/restore"},
 		Input: `{"type":"object","additionalProperties":false,"required":["template_id","version","updated_at"],"properties":{` + kbTemplateIDProperty + `,` + kbUpdatedAtProperty + `,` +
 			`"version":{"type":"integer","minimum":1}}}`,

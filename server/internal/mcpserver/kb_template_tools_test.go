@@ -54,12 +54,18 @@ func TestAgentStartsArticlesFromKnowledgeBaseTemplates(t *testing.T) {
 		t.Errorf("body and template_id together: %q", message)
 	}
 
-	created := e.ok(session, "colliedesk_kb_template_create", map[string]any{"name": "Release note", "description": "What changed.", "body": "## What changed\n"})
+	created := e.ok(session, "colliedesk_kb_template_save", map[string]any{"name": "Release note", "description": "What changed.", "body": "## What changed\n"})
 	releaseID := at(t, created, "template", "id").(string)
 	if at(t, created, "template", "last_change", "via_token") != "test send" {
 		t.Errorf("create = %v, want the token named in last_change", created)
 	}
-	edited := e.ok(session, "colliedesk_kb_template_update", map[string]any{"template_id": releaseID, "updated_at": at(t, created, "template", "updated_at"), "body": "## What changed\n\n## Who it affects\n"})
+	if message := e.fails(session, "colliedesk_kb_template_save", map[string]any{"template_id": releaseID, "body": "## No version\n"}); !strings.Contains(message, "updated_at") {
+		t.Errorf("change without updated_at: %q", message)
+	}
+	if message := e.fails(session, "colliedesk_kb_template_save", map[string]any{"name": "Half"}); !strings.Contains(message, "name and body") {
+		t.Errorf("new template without a body: %q", message)
+	}
+	edited := e.ok(session, "colliedesk_kb_template_save", map[string]any{"template_id": releaseID, "updated_at": at(t, created, "template", "updated_at"), "body": "## What changed\n\n## Who it affects\n"})
 
 	withDefault := e.ok(session, "colliedesk_kb_collection_update", map[string]any{"collection_id": collectionID, "updated_at": at(t, collection, "collection", "updated_at"), "default_template_id": releaseID})
 	if at(t, withDefault, "collection", "default_template_id") != releaseID {
@@ -71,15 +77,15 @@ func TestAgentStartsArticlesFromKnowledgeBaseTemplates(t *testing.T) {
 	}
 
 	// Editing the template later never changes the article made from it.
-	e.ok(session, "colliedesk_kb_template_update", map[string]any{"template_id": releaseID, "updated_at": at(t, edited, "template", "updated_at"), "body": "## Changed later\n"})
+	e.ok(session, "colliedesk_kb_template_save", map[string]any{"template_id": releaseID, "updated_at": at(t, edited, "template", "updated_at"), "body": "## Changed later\n"})
 	reread := e.ok(session, "colliedesk_kb_article_get", map[string]any{"article_id": at(t, fromDefault, "article", "id")})
 	if body := at(t, reread, "article", "team_text", "body"); body != "## What changed\n\n## Who it affects\n" {
 		t.Fatalf("after the template changed, the article body = %q", body)
 	}
 
 	byName := e.ok(session, "colliedesk_kb_template_get", map[string]any{"name": "RELEASE NOTE"})
-	deleted := e.ok(session, "colliedesk_kb_template_delete", map[string]any{"template_id": releaseID, "updated_at": at(t, byName, "template", "updated_at")})
-	if at(t, deleted, "in_trash") != true || !strings.Contains(at(t, deleted, "next").(string), "colliedesk_kb_template_undelete") {
+	deleted := e.ok(session, "colliedesk_kb_template_trash", map[string]any{"action": "delete", "template_id": releaseID, "updated_at": at(t, byName, "template", "updated_at")})
+	if at(t, deleted, "in_trash") != true || !strings.Contains(at(t, deleted, "next").(string), "colliedesk_kb_template_trash") {
 		t.Fatalf("delete = %v", deleted)
 	}
 	collections := e.ok(session, "colliedesk_kb_collections_list", nil)
@@ -87,7 +93,7 @@ func TestAgentStartsArticlesFromKnowledgeBaseTemplates(t *testing.T) {
 		t.Errorf("trashing the default template must clear it: %v", collections)
 	}
 	refused := e.fails(session, "colliedesk_kb_article_create", map[string]any{"collection_id": collectionID, "title": "From the trash", "template_id": releaseID})
-	if !strings.Contains(refused, "template is in the trash; undelete it or pick another") || !strings.Contains(refused, "colliedesk_kb_template_undelete") {
+	if !strings.Contains(refused, "template is in the trash; undelete it or pick another") || !strings.Contains(refused, "colliedesk_kb_template_trash") {
 		t.Errorf("article from a trashed template: %q", refused)
 	}
 
@@ -100,7 +106,7 @@ func TestAgentStartsArticlesFromKnowledgeBaseTemplates(t *testing.T) {
 	if at(t, found, "in_trash") != true {
 		t.Errorf("get of a trashed template = %v, want in_trash", found)
 	}
-	undeleted := e.ok(session, "colliedesk_kb_template_undelete", map[string]any{"template_id": releaseID, "updated_at": at(t, inTrash, "updated_at")})
+	undeleted := e.ok(session, "colliedesk_kb_template_trash", map[string]any{"action": "restore", "template_id": releaseID, "updated_at": at(t, inTrash, "updated_at")})
 
 	history := e.ok(session, "colliedesk_kb_template_history", map[string]any{"template_id": releaseID})
 	var kinds []string
@@ -124,7 +130,7 @@ func TestReadOnlyTokenListsTemplatesButCannotWriteOrStartFromOne(t *testing.T) {
 
 	reader := e.connect(w.read, "")
 	faq := templateNamed(t, e.ok(reader, "colliedesk_kb_templates_list", nil), "FAQ")
-	refusedWithoutPermission(t, e, w.read, "colliedesk_kb_template_create", map[string]any{"name": "Mine", "body": "## Text\n"})
+	refusedWithoutPermission(t, e, w.read, "colliedesk_kb_template_save", map[string]any{"name": "Mine", "body": "## Text\n"})
 	if message := refusedWithoutPermission(t, e, w.read, "colliedesk_kb_article_create", map[string]any{"collection_id": collectionID, "title": "From FAQ", "template_id": faq["id"]}); !strings.Contains(message, "kb_articles:create") {
 		t.Errorf("article from a template without kb_articles:create: %q", message)
 	}
@@ -139,9 +145,10 @@ func TestTemplateOfAnotherWorkspaceIsNotFound(t *testing.T) {
 	session := e.connect(mine.send, "")
 	collectionID := at(t, e.ok(session, "colliedesk_kb_collection_create", map[string]any{"name": "Guides"}), "collection", "id")
 	for tool, args := range map[string]map[string]any{
-		"colliedesk_kb_template_get":    {"template_id": theirFAQ["id"]},
-		"colliedesk_kb_template_update": {"template_id": theirFAQ["id"], "updated_at": theirFAQ["updated_at"], "body": "## Mine now\n"},
-		"colliedesk_kb_article_create":  {"collection_id": collectionID, "title": "Theirs", "template_id": theirFAQ["id"]},
+		"colliedesk_kb_template_get":   {"template_id": theirFAQ["id"]},
+		"colliedesk_kb_template_save":  {"template_id": theirFAQ["id"], "updated_at": theirFAQ["updated_at"], "body": "## Mine now\n"},
+		"colliedesk_kb_template_trash": {"template_id": theirFAQ["id"], "action": "delete", "updated_at": theirFAQ["updated_at"]},
+		"colliedesk_kb_article_create": {"collection_id": collectionID, "title": "Theirs", "template_id": theirFAQ["id"]},
 	} {
 		if message := e.fails(session, tool, args); !strings.Contains(message, "No template") || !strings.Contains(message, "colliedesk_kb_templates_list") {
 			t.Errorf("%s with another workspace's template: %q", tool, message)

@@ -23,8 +23,8 @@ func TestAnAgentChoosesItsPersonsKnowledgeBaseListColumns(t *testing.T) {
 	if got := columns(settings["your_kb_list_columns"].(map[string]any)); got != "[status author updated] true" {
 		t.Fatalf("columns before choosing = %s", got)
 	}
-	chosen := e.ok(draft, "colliedesk_my_kb_list_columns_set", map[string]any{"columns": []any{"votes", "status", "languages"}})
-	e.requireMatchesOutputSchema(draft, "colliedesk_my_kb_list_columns_set", chosen)
+	chosen := e.ok(draft, "colliedesk_my_kb_settings_set", map[string]any{"columns": []any{"votes", "status", "languages"}})
+	e.requireMatchesOutputSchema(draft, "colliedesk_my_kb_settings_set", chosen)
 	if got := columns(chosen); got != "[votes status languages] false" {
 		t.Fatalf("set columns = %s", got)
 	}
@@ -35,11 +35,11 @@ func TestAnAgentChoosesItsPersonsKnowledgeBaseListColumns(t *testing.T) {
 	if got := columns(theirs["your_kb_list_columns"].(map[string]any)); got != "[status author updated] true" {
 		t.Fatalf("another workspace's columns = %s", got)
 	}
-	if message := e.fails(draft, "colliedesk_my_kb_list_columns_set", map[string]any{"columns": []any{"status", "status"}}); !strings.Contains(message, "uniqueItems") {
+	if message := e.fails(draft, "colliedesk_my_kb_settings_set", map[string]any{"columns": []any{"status", "status"}}); !strings.Contains(message, "uniqueItems") {
 		t.Errorf("a column named twice: %q", message)
 	}
-	refusedWithoutPermission(t, e, w.read, "colliedesk_my_kb_list_columns_set", map[string]any{"columns": nil})
-	if got := columns(e.ok(draft, "colliedesk_my_kb_list_columns_set", map[string]any{"columns": nil})); got != "[status author updated] true" {
+	refusedWithoutPermission(t, e, w.read, "colliedesk_my_kb_settings_set", map[string]any{"columns": nil})
+	if got := columns(e.ok(draft, "colliedesk_my_kb_settings_set", map[string]any{"columns": nil})); got != "[status author updated] true" {
 		t.Fatalf("columns after null = %s", got)
 	}
 }
