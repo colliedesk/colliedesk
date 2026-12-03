@@ -3,11 +3,13 @@ package mcpserver_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/colliedesk/colliedesk/server/internal/mcpserver"
 )
@@ -181,6 +183,29 @@ func TestAnUnknownToolsetIsRefusedWithTheValidNames(t *testing.T) {
 	if response, _ := postMCP(t, e.mcpURL()+"?toolsets=knowledge", ""); response.StatusCode != http.StatusUnauthorized ||
 		!strings.Contains(response.Header.Get("WWW-Authenticate"), "resource_metadata") {
 		t.Errorf("no credential and an unknown toolset: status %d %q, want the 401 sign-in challenge", response.StatusCode, response.Header.Get("WWW-Authenticate"))
+	}
+}
+
+// A connector URL names a handful of toolsets. A query of many thousand names is refused at once with
+// a short answer, so one token cannot spend the server's CPU or echo its whole query back.
+func TestAHugeToolsetsQueryIsRefusedQuicklyAndBriefly(t *testing.T) {
+	e := newEnv(t)
+	w := e.newWorkspace("Huge Toolsets", "admin@huge-toolsets.example.com")
+	names := make([]string, 50_000)
+	for i := range names {
+		names[i] = fmt.Sprintf("x%d", i)
+	}
+	started := time.Now()
+	response, body := postMCP(t, e.mcpURL()+"?toolsets="+strings.Join(names, ","), w.read)
+	took := time.Since(started)
+	if response.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status %d, want 400", response.StatusCode)
+	}
+	if len(body) > 2048 {
+		t.Errorf("refusal body is %d bytes, want at most 2048", len(body))
+	}
+	if took > time.Second {
+		t.Errorf("refusal took %s, want under 1s", took)
 	}
 }
 

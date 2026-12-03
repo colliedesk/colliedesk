@@ -165,12 +165,25 @@ func toolsetNames() []string {
 }
 
 // errUnknownToolset names the toolsets a URL may give.
-type errUnknownToolset struct{ names []string }
+type errUnknownToolset struct {
+	names   []string
+	tooMany int // the number of names given, when there are more than toolsets
+}
+
+// unknownShown bounds the unknown names a refusal repeats, and the length of each.
+const unknownShown, unknownNameShown = 3, 40
 
 func (err errUnknownToolset) Error() string {
-	quoted := make([]string, len(err.names))
-	for i, name := range err.names {
-		quoted[i] = fmt.Sprintf("%q", name)
+	if err.tooMany > 0 {
+		return fmt.Sprintf("The connector URL names %d toolsets; Colliedesk has %d. Name each at most once from: %s, or toolsets=all for every tool.",
+			err.tooMany, len(toolsets)+1, strings.Join(toolsetNames(), ", "))
+	}
+	var quoted []string
+	for _, name := range err.names[:min(len(err.names), unknownShown)] {
+		if len(name) > unknownNameShown {
+			name = name[:unknownNameShown] + "…"
+		}
+		quoted = append(quoted, fmt.Sprintf("%q", name))
 	}
 	return fmt.Sprintf("Colliedesk has no toolset %s. Name toolsets in the connector URL from: %s, for example %s?toolsets=kb,help_center, or toolsets=all for every tool. "+
 		"%s is always loaded.", strings.Join(quoted, ", "), strings.Join(toolsetNames(), ", "), Path, DefaultToolset)
@@ -182,7 +195,17 @@ func (err errUnknownToolset) Error() string {
 func selectedToolsets(query url.Values) ([]string, error) {
 	asked := map[string]bool{DefaultToolset: true}
 	var unknown []string
+	seen := map[string]bool{}
 	known := toolsetNames()
+	// A URL names each toolset at most once, so more names than there are toolsets is refused before
+	// any of them is looked at: a long query costs no work and is never echoed back.
+	given := 0
+	for _, value := range query["toolsets"] {
+		given += strings.Count(value, ",") + 1
+	}
+	if given > len(known) {
+		return nil, errUnknownToolset{tooMany: given}
+	}
 	for _, value := range query["toolsets"] {
 		for _, name := range strings.Split(value, ",") {
 			name = strings.ToLower(strings.TrimSpace(name))
@@ -190,7 +213,8 @@ func selectedToolsets(query url.Values) ([]string, error) {
 			case name == "":
 			case slices.Contains(known, name):
 				asked[name] = true
-			case !slices.Contains(unknown, name):
+			case !seen[name]:
+				seen[name] = true
 				unknown = append(unknown, name)
 			}
 		}
