@@ -1,14 +1,15 @@
 name: Docs site
 
-# docs/user/*.md, docs/self-host/*.md and ROADMAP.md are published at colliedesk.com by colliedesk/colliedesk.com.
-# Build that site against this change so a broken link, missing "# Title" or bad fragment
+# docs/user/*.md, docs/self-host/*.md, docs/changelog/*.md and ROADMAP.md are published at colliedesk.com by
+# colliedesk/colliedesk.com. Build that site against this change so a broken link, missing "# Title", bad
+# fragment or changelog entry with broken front matter
 # fails here, before merge, instead of breaking the site's next deploy.
 on:
   pull_request:
-    paths: [docs/user/**, docs/self-host/**, ROADMAP.md, .github/scripts/user-docs-check.sh, tests/user-docs-check-test.sh, .github/workflows/docs-site.yml]
+    paths: [docs/user/**, docs/self-host/**, docs/changelog/**, ROADMAP.md, .github/scripts/user-docs-check.sh, tests/user-docs-check-test.sh, .github/workflows/docs-site.yml]
   push:
     branches: [main]
-    paths: [docs/user/**, docs/self-host/**, ROADMAP.md, .github/scripts/user-docs-check.sh, tests/user-docs-check-test.sh, .github/workflows/docs-site.yml]
+    paths: [docs/user/**, docs/self-host/**, docs/changelog/**, ROADMAP.md, .github/scripts/user-docs-check.sh, tests/user-docs-check-test.sh, .github/workflows/docs-site.yml]
 
 permissions:
   contents: read
@@ -23,6 +24,7 @@ jobs:
           sparse-checkout: |
             docs/user
             docs/self-host
+            docs/changelog
             ROADMAP.md
             .github/scripts
             tests/user-docs-check-test.sh
