@@ -420,6 +420,9 @@ and with the two help chat tools of #405 the list was 594,570 bytes for 312. On 
 toolsets).
 The three arrival rule tools of #103 (delete and restore as one `colliedesk_rule_trash`) took it to
 599,462 bytes for 315.
+Then tools of the same resource, effect and permissions were merged (#857): the default toolset is
+147,073 bytes for 55 tools (the trash lists folded into the inbox list tools add a few hundred bytes),
+and `?toolsets=all` is 569,648 bytes for 277.
 
 When a new tool does not fit, shorten output schemas and descriptions or merge tools. When that is not
 enough, split the list into toolsets a client chooses, with the daily inbox tools as the default. Do
