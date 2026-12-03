@@ -114,7 +114,7 @@ func (c *call) sendAttachments(path string, body, into any) error {
 	var failure *restError
 	if errors.As(err, &failure) && failure.Status == http.StatusNotFound && failure.Code == "file_not_found" {
 		return c.refusal("not_found", "The media library has no file "+kbMediaIDInMessage.FindString(failure.Message)+" outside the trash; an image or a video is not a file. "+
-			"colliedesk_kb_media_list with kind=file lists the files, colliedesk_kb_media_trash_list those in the trash; colliedesk_kb_file_upload adds one. Nothing was changed.")
+			"colliedesk_kb_media_list with kind=file lists the files, colliedesk_kb_media_list with trash true those in the trash; colliedesk_kb_file_upload adds one. Nothing was changed.")
 	}
 	if err == nil {
 		c.wrote = true

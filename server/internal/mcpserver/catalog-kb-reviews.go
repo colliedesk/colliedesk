@@ -79,7 +79,7 @@ func kbReviewGetSpec() Spec {
 		Name:  "colliedesk_kb_review_get",
 		Title: "Read a knowledge base review with its diff",
 		Description: `Read one review: the text proposed for publishing, what is live now (null while nothing is published) and the line diff of the body between them. ` +
-			`Then decide it with colliedesk_kb_review_approve or colliedesk_kb_review_request_changes.` + "\n\n" + kbReviewTokenNote + " " + kbReviewTextNotice,
+			`Then decide it with colliedesk_kb_review_decide (approve or request_changes).` + "\n\n" + kbReviewTokenNote + " " + kbReviewTextNotice,
 		REST:   []string{"GET /api/v1/kb/reviews/{id}"},
 		Input:  `{"type":"object","additionalProperties":false,"required":["review_id"],"properties":{` + kbReviewIDProperty + `}}`,
 		Output: kbReviewDetailOutput,
@@ -87,32 +87,19 @@ func kbReviewGetSpec() Spec {
 	}
 }
 
-func kbReviewApproveSpec() Spec {
+func kbReviewDecideSpec() Spec {
 	return Spec{
-		Name:  "colliedesk_kb_review_approve",
-		Title: "Approve knowledge base text for publishing",
-		Description: `Approve an open review you were asked for, or several with review_ids (each answered on its own in results). ` +
-			`Refused for text the person you act as sent, through any of their tokens: another reviewer must. ` +
-			`The approval counts while the text stays as reviewed; publish it with colliedesk_kb_articles_publish or colliedesk_kb_article_draft_publish.` + "\n\n" + kbReviewTokenNote,
-		REST: []string{"POST /api/v1/kb/reviews/{id}/approve", "POST /api/v1/kb/reviews/approve"},
-		Input: `{"type":"object","additionalProperties":false,"properties":{` + kbReviewIDProperty + `,` +
-			`"review_ids":{"type":"array","minItems":1,"maxItems":50,"uniqueItems":true,"items":{"type":"string",` + uuid + `},"description":"Approve several instead of review_id."},` + kbReviewNoteInput + `}}`,
+		Name:  "colliedesk_kb_review_decide",
+		Title: "Approve knowledge base text, or ask for changes",
+		Description: `Decide an open review you were asked for. approve approves it, or several with review_ids (each answered on its own in results); the approval counts while the text stays as reviewed: ` +
+			`publish it with colliedesk_kb_articles_publish or colliedesk_kb_article_draft_publish. request_changes decides one review as not ready: the person who sent it is emailed your one-line note ` +
+			`(required), edits the text and sends it again. Refused for text the person you act as sent, through any of their tokens: another reviewer must.` + "\n\n" + kbReviewTokenNote,
+		REST: []string{"POST /api/v1/kb/reviews/{id}/approve", "POST /api/v1/kb/reviews/approve", "POST /api/v1/kb/reviews/{id}/request-changes"},
+		Input: `{"type":"object","additionalProperties":false,"required":["action"],"properties":{` + actionProperty("approve", "request_changes") + `,` + kbReviewIDProperty + `,` +
+			`"review_ids":{"type":"array","minItems":1,"maxItems":50,"uniqueItems":true,"items":{"type":"string",` + uuid + `},"description":"approve only: several instead of review_id."},` + kbReviewNoteInput + `}}`,
 		Output: `{"type":"object","properties":{"review":` + kbReviewSchema + `,"results":{"type":"array","items":{"type":"object","required":["id"],"properties":{` +
 			`"id":{"type":"string"},"review":` + kbReviewSchema + `,"error":` + kbBulkErrorSchema + `}}}}}`,
-		run: kbReviewApprove,
-	}
-}
-
-func kbReviewRequestChangesSpec() Spec {
-	return Spec{
-		Name:  "colliedesk_kb_review_request_changes",
-		Title: "Ask for changes to knowledge base text",
-		Description: `Decide an open review you were asked for as not ready: the person who sent it is emailed your one-line note, edits the text and sends it again.` +
-			"\n\n" + kbReviewTokenNote,
-		REST:   []string{"POST /api/v1/kb/reviews/{id}/request-changes"},
-		Input:  `{"type":"object","additionalProperties":false,"required":["review_id","note"],"properties":{` + kbReviewIDProperty + `,` + kbReviewNoteInput + `}}`,
-		Output: kbReviewOutput,
-		run:    kbReviewRequestChanges,
+		run: byAction(map[string]handler{"approve": kbReviewApprove, "request_changes": kbReviewRequestChanges}),
 	}
 }
 

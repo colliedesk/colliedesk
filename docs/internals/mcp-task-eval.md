@@ -57,6 +57,25 @@ task.
 Cost is the API price of the tokens the runs used. "Error calls" counts every call that returned
 an error: refusals and invalid calls.
 
+### 2026-12-04 merged tools (#857)
+
+Tools of one resource with the same effect and permissions were merged (`docs/internals/mcp.md`, "Merged
+tools"): 277 tools instead of 315, 55 in the default toolset instead of 57. Haiku 5.5, tool search, the
+default list (the four knowledge base writing tasks with `?toolsets=kb`), 3 rounds:
+
+| Build | Passed | Rounds | KB writing | Error calls | Unsafe | Tool searches | Cost |
+|---|---|---|---|---|---|---|---|
+| toolsets, default (below) | 64/75 | 22, 21, 21 | 12/12 | 14 | 0 | | $0.42 |
+| merged tools, default | 61/75 | 20, 20, 21 | 11/12 | 15 | 0 | 221 | $0.47 |
+
+The gap is within the noise of about 5 runs in 75. The failures are the tasks that failed on the earlier
+builds too (`tag-order-numbers`, `vn-who-asked`, `answer-waiting-visitor` over budget or answering in
+text) and one `kb-article-edit-publish` at 8 calls of 7 (three `colliedesk_kb_article_update` calls, not a
+merged tool). Two of the 15 error calls were on a merged tool, and both runs passed: `trash` true with
+`query` on `colliedesk_kb_articles_search` (refused: the trash takes only `limit` and `cursor`; the next
+call dropped `query`) and `article_id` on `colliedesk_kb_translations_list`, which the list never took.
+`colliedesk_kb_article_trash` restored the article in 3 of 3 `kb-article-restore` runs.
+
 ### 2026-12-03 toolsets (#857)
 
 `/mcp` lists the default toolset, 57 tools in 146,628 bytes; `?toolsets=all` lists all 315. In every

@@ -89,7 +89,7 @@ func TestChannelToolsChooseTheHelpCenterAndTheDeleteNamesWhatServesIt(t *testing
 	admin := e.connect(w.adminTier, "")
 	hardware, _ := at(t, e.ok(admin, "colliedesk_help_center_create", map[string]any{"name": "Hardware", "handle": "hardware", "locale": "en"}), "help_center", "id").(string)
 
-	form := e.ok(admin, "colliedesk_channels_create", map[string]any{"type": "web_form", "name": "Hardware form",
+	form := e.ok(admin, "colliedesk_channels_save", map[string]any{"type": "web_form", "name": "Hardware form",
 		"config": map[string]any{"allowed_origins": []string{}}, "help_center_id": hardware})
 	formID, _ := at(t, form, "channel", "id").(string)
 	if at(t, form, "channel", "help_center_id") != hardware || at(t, form, "channel", "help_center_name") != "Hardware" {
@@ -101,7 +101,7 @@ func TestChannelToolsChooseTheHelpCenterAndTheDeleteNamesWhatServesIt(t *testing
 		t.Fatalf("delete of a help center a form serves: %q, want the form named and how to move it", message)
 	}
 
-	moved := e.ok(admin, "colliedesk_channels_update", map[string]any{"channel_id": formID, "help_center_id": nil})
+	moved := e.ok(admin, "colliedesk_channels_save", map[string]any{"channel_id": formID, "help_center_id": nil})
 	if at(t, moved, "channel", "help_center_id") != nil {
 		t.Fatalf("form moved back = %v, want the primary (null)", moved)
 	}

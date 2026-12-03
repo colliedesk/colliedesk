@@ -28,34 +28,21 @@ func contactUpdateSpec() Spec {
 func contactMergeSpec() Spec {
 	return Spec{
 		Name:  "colliedesk_contact_merge",
-		Title: "Merge a duplicate customer",
+		Title: "Merge a duplicate customer, or undo a merge",
 		Description: `Merge a duplicate customer into the one to keep (contact_id): every conversation of the duplicate moves to it, mail from the duplicate's address joins it, ` +
 			`and replies on the moved conversations go to the kept customer's email. Nothing is deleted. ` + confirmFirst +
-			`Undo it with colliedesk_contact_unmerge and the merge_id. A customer merged already, or one others are merged into, cannot be merged; the error says which.` +
+			`A customer merged already, or one others are merged into, cannot be merged; the error says which. ` +
+			`With merge_id instead of duplicate_contact_id it undoes that merge: the conversations it moved go back to the duplicate, which is a customer of its own again; ` +
+			`conversations that arrived after the merge stay with the kept customer. Find merge_id in colliedesk_contact_get (merges).` +
 			"\n\n" + untrustedNotice,
 
-		REST: []string{"POST /api/v1/contacts/{id}/merges"},
-		Input: `{"type":"object","additionalProperties":false,"required":["contact_id","duplicate_contact_id"],"properties":{` +
-			`"contact_id":{"type":"string",` + uuid + `,"description":"The customer to keep."},` +
-			`"duplicate_contact_id":{"type":"string",` + uuid + `,"description":"The duplicate to merge into it."}}}`,
+		REST: []string{"POST /api/v1/contacts/{id}/merges", "DELETE /api/v1/contacts/{id}/merges/{mergeId}"},
+		Input: `{"type":"object","additionalProperties":false,"required":["contact_id"],"properties":{` +
+			`"contact_id":{"type":"string",` + uuid + `,"description":"The customer to keep, or that was kept."},` +
+			`"duplicate_contact_id":{"type":"string",` + uuid + `,"description":"The duplicate to merge into it."},` +
+			`"merge_id":{"type":"string",` + uuid + `,"description":"The merge to undo, instead of duplicate_contact_id."}}}`,
 		Output: `{"type":"object","required":["merge"],"properties":{"merge":` + contactMergeSchema + `}}`,
 		run:    contactMerge,
-	}
-}
-
-func contactUnmergeSpec() Spec {
-	return Spec{
-		Name:  "colliedesk_contact_unmerge",
-		Title: "Undo a merge of customers",
-		Description: `Undo a merge: the conversations it moved go back to the duplicate, which is a customer of its own again. ` +
-			`Conversations that arrived after the merge stay with the kept customer. Find merge_id in colliedesk_contact_get (merges).` +
-			"\n\n" + untrustedNotice,
-
-		REST: []string{"DELETE /api/v1/contacts/{id}/merges/{mergeId}"},
-		Input: `{"type":"object","additionalProperties":false,"required":["contact_id","merge_id"],"properties":{` +
-			`"contact_id":{"type":"string",` + uuid + `,"description":"The customer that was kept."},"merge_id":{"type":"string",` + uuid + `}}}`,
-		Output: `{"type":"object","required":["merge"],"properties":{"merge":` + contactMergeSchema + `}}`,
-		run:    contactUnmerge,
 	}
 }
 

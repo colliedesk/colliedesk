@@ -17,6 +17,26 @@ func kbTemplateChange(arguments map[string]any, change map[string]any) map[strin
 	return change
 }
 
+// kbTemplateSave adds a template without template_id and changes one with it, as colliedesk_rule_save does.
+func kbTemplateSave(c *call, arguments map[string]any) (any, error) {
+	_, withID := arguments["template_id"]
+	_, withVersion := arguments["updated_at"]
+	switch {
+	case !withID && withVersion:
+		return nil, &toolError{"updated_at goes with template_id: pass both to change a template, neither to add one."}
+	case withID && !withVersion:
+		return nil, &toolError{"To change a template pass the updated_at you last read (colliedesk_kb_template_get or colliedesk_kb_templates_list)."}
+	case withID:
+		return kbTemplateUpdate(c, arguments)
+	}
+	_, withName := arguments["name"]
+	_, withBody := arguments["body"]
+	if !withName || !withBody {
+		return nil, &toolError{"A new template needs name and body. To change a template, pass its template_id and updated_at from colliedesk_kb_templates_list."}
+	}
+	return kbTemplateCreate(c, arguments)
+}
+
 func kbTemplateCreate(c *call, arguments map[string]any) (any, error) {
 	var created restKBTemplate
 	if err := c.send(http.MethodPost, "/api/v1/kb/templates", kbTemplateChange(arguments, map[string]any{}), &created); err != nil {
@@ -58,7 +78,7 @@ func kbTemplateDelete(c *call, arguments map[string]any) (any, error) {
 		return nil, err
 	}
 	return map[string]any{"template_id": args.ID, "in_trash": true,
-		"next": "The template is in the trash for 30 days, and no collection starts new articles from it. Bring it back with colliedesk_kb_template_undelete (template_id " + args.ID + ")."}, nil
+		"next": "The template is in the trash for 30 days, and no collection starts new articles from it. Bring it back with colliedesk_kb_template_trash (action restore, template_id " + args.ID + ")."}, nil
 }
 
 func kbTemplateUndelete(c *call, arguments map[string]any) (any, error) {
@@ -74,7 +94,7 @@ func kbTemplateUndelete(c *call, arguments map[string]any) (any, error) {
 	if err := c.send(http.MethodPost, kbTemplatePath(args.ID, "/restore"), map[string]any{"updated_at": args.UpdatedAt}, &restored); err != nil {
 		return nil, err
 	}
-	return map[string]any{"template": kbTemplateView(restored)}, nil
+	return map[string]any{"template_id": args.ID, "in_trash": false, "template": kbTemplateView(restored)}, nil
 }
 
 func kbTemplateHistory(c *call, arguments map[string]any) (any, error) {

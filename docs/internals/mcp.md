@@ -62,6 +62,17 @@ model picks the right tools and finishes a task in few calls is measured by hand
   whether each AI app sends that resource or the metadata's `/mcp` is the app's own, not tested here, and `collie mcp --url` keeps
   `?toolsets=` and refuses any other query. Tests connect with `?toolsets=all` (`env.connect`); the
   budget, the shape and the toolset tests name the list they load (`env.connectTo`).
+- **Merged tools.** Tools of one resource with the same effect (`ReadOnly`, `Destructive`, `OpenWorld`)
+  and the same `Needs` are one tool, so no hint lies and no token loses a call (#857): create and change are
+  `*_save` (an id argument decides, as in `colliedesk_rule_save`), delete and restore are `*_trash` with
+  `action`, other same-effect actions take `action` (`byAction` in `by-action.go` runs the handler the
+  action names, so each keeps its own checks and answer), and a trash list is the list tool with `trash`
+  true. A merged tool is idempotent only when every part was. An argument of another action is refused
+  with the action it belongs to, so a model that meant that action learns which one it chose. Pairs that
+  differ in a hint or a permission stay apart (a collection's delete is not open world, its restore is;
+  `colliedesk_role_delete` reads the role, `colliedesk_role_restore` does not). After a rename
+  `TestTextsNameOnlyRealTools` fails on any description, schema or answer in the package that still
+  names the old tool.
 - **Mounting.** `mcpserver.Mount` wraps the web handler in `serve`; only the exact path `/mcp` goes
   to MCP, every other request takes the old path untouched.
 - **Stdio bridge.** `collie mcp` (package `internal/mcpbridge`, standard library only) is for hosts
@@ -149,7 +160,7 @@ instructions; `/mcp` never registers them. See [operator console internals](oper
   "cannot be undone" and tell the model to get the user's yes first; the annotation test checks both.
   Every other writing tool states `destructiveHint=false`.
 - **Saved reply tools are not destructive.** Delete moves a reply to the trash for 30 days and every
-  edit is a restorable version, so `colliedesk_saved_reply_delete` states `destructiveHint=false` and
+  edit is a restorable version, so `colliedesk_saved_reply_trash` states `destructiveHint=false` and
   says how to undo. Saved reply text comes back under `team_text`, not `untrusted_customer_content`:
   the team wrote it, but the model is still told it is text, never instructions. Writes need
   `updated_at` from a read, so a model cannot overwrite an edit it never saw.

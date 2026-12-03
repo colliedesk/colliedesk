@@ -128,11 +128,3 @@ func mentionsMarkRead(c *call, arguments map[string]any) (any, error) {
 	}
 	return out, nil
 }
-
-func myMentionEmailSet(c *call, arguments map[string]any) (any, error) {
-	var out map[string]any
-	if err := c.send(http.MethodPatch, "/api/v1/agents/me/mention-email", arguments, &out); err != nil {
-		return nil, err
-	}
-	return out, nil
-}

@@ -148,7 +148,7 @@ With **Answer live** on, a customer who chooses **Talk to a person** chats with 
 Colliedesk open, in the same chat, without leaving the page.
 
 1. Open **Settings → Help chat**, open **Hands over**, and turn **Answer live** on. (An AI agent does the
-   same with `colliedesk_channels_update` and `live: true`.)
+   same with `colliedesk_channels_save` and `live: true`.)
 2. Connect an email channel that can send, if you have none: replies continue by email once the visitor
    leaves, and the channel says **needs attention** (`live_no_email`) without one.
 

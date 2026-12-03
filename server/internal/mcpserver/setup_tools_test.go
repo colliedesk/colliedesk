@@ -94,7 +94,7 @@ func TestSetupPlanToolsAnswerDismissAndTrialEmails(t *testing.T) {
 	if status := stepStatus(t, restored, "tags"); status != "not_started" {
 		t.Fatalf("tags after bring back = %s", status)
 	}
-	if out := e.ok(admin, "colliedesk_trial_emails_set", map[string]any{"subscribed": false}); out["subscribed"] != false {
+	if out := e.ok(admin, "colliedesk_my_settings_set", map[string]any{"trial_emails": false}); out["trial_emails"] != false {
 		t.Fatalf("trial emails = %v", out)
 	}
 	// A read token may not change the team's answers.

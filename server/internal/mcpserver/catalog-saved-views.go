@@ -58,7 +58,7 @@ func savedViewsListSpec() Spec {
 		Name:  "colliedesk_saved_views_list",
 		Title: "List saved views",
 		Description: `List the saved views of the inbox, or of the knowledge base article list with area kb, that this token's person can use: the views shared with the team, then their own personal views, by name. ` +
-			`trash true lists instead the views deleted in the last 30 days, which colliedesk_saved_view_restore brings back. ` + savedViewNotice,
+			`trash true lists instead the views deleted in the last 30 days, which colliedesk_saved_view_trash (restore) brings back. ` + savedViewNotice,
 		REST:   []string{"GET /api/v1/saved-views", "GET /api/v1/saved-views/trash", "GET /api/v1/auth/me"},
 		Input:  `{"type":"object","additionalProperties":false,"properties":{` + savedViewAreaProperty + `,"trash":{"type":"boolean","default":false}}}`,
 		Output: `{"type":"object","required":["saved_views"],"properties":{"saved_views":{"type":"array","items":` + savedViewSchema + `}}}`,
@@ -72,7 +72,7 @@ func savedViewCreateSpec() Spec {
 		Title: "Save a view",
 		Description: `Save inbox filters, or knowledge base article filters with area kb, under a name. scope personal: only the person this token acts as sees it; shared: the whole team sees it and anyone may change it. ` +
 			`Names are unique ignoring case among one person's views and among the shared ones of an area; each holds at most 50. ` +
-			`Delete it with colliedesk_saved_view_delete to undo. ` + savedViewNotice,
+			`Delete it with colliedesk_saved_view_trash to undo. ` + savedViewNotice,
 
 		REST: []string{"POST /api/v1/saved-views", "GET /api/v1/auth/me"},
 		Input: `{"type":"object","additionalProperties":false,"required":["name","scope","filters"],"properties":{` +
@@ -99,30 +99,16 @@ func savedViewUpdateSpec() Spec {
 	}
 }
 
-func savedViewDeleteSpec() Spec {
+func savedViewTrashSpec() Spec {
 	return Spec{
-		Name:  "colliedesk_saved_view_delete",
-		Title: "Delete a saved view",
-		Description: `Move a saved view to the trash. colliedesk_saved_view_restore brings it back within 30 days; after that it is gone for good. ` +
-			`A shared view disappears from the whole team's sidebar. ` + savedViewNotice,
+		Name:  "colliedesk_saved_view_trash",
+		Title: "Delete or restore a saved view",
+		Description: `delete moves a saved view to the trash: a shared view disappears from the whole team's sidebar. restore brings it back within 30 days ` +
+			`(colliedesk_saved_views_list with trash true lists them); after that it is gone for good. If a live view of the same group took its name meanwhile, rename that one first. ` + savedViewNotice,
 		Idempotent: true,
-		REST:       []string{"DELETE /api/v1/saved-views/{id}", "GET /api/v1/auth/me"},
-		Input:      `{"type":"object","additionalProperties":false,"required":["saved_view_id"],"properties":{` + savedViewIDProperty + `}}`,
+		REST:       []string{"DELETE /api/v1/saved-views/{id}", "POST /api/v1/saved-views/{id}/restore", "GET /api/v1/auth/me"},
+		Input:      `{"type":"object","additionalProperties":false,"required":["saved_view_id","action"],"properties":{` + savedViewIDProperty + `,` + actionProperty("delete", "restore") + `}}`,
 		Output:     savedViewOutput,
-		run:        savedViewDelete,
-	}
-}
-
-func savedViewRestoreSpec() Spec {
-	return Spec{
-		Name:  "colliedesk_saved_view_restore",
-		Title: "Restore a deleted saved view",
-		Description: `Bring back a saved view from the trash (colliedesk_saved_views_list with trash true). ` +
-			`If a live view of the same group took its name meanwhile, rename that one first. ` + savedViewNotice,
-		Idempotent: true,
-		REST:       []string{"POST /api/v1/saved-views/{id}/restore", "GET /api/v1/auth/me"},
-		Input:      `{"type":"object","additionalProperties":false,"required":["saved_view_id"],"properties":{` + savedViewIDProperty + `}}`,
-		Output:     savedViewOutput,
-		run:        savedViewRestore,
+		run:        byAction(map[string]handler{"delete": savedViewDelete, "restore": savedViewRestore}),
 	}
 }

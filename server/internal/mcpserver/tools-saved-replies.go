@@ -122,10 +122,18 @@ func savedReplyPath(id string, rest ...string) string {
 
 // forReply words a 404 for the saved reply the tool names.
 func (c *call) forReply(id string) {
-	c.notFound = "No saved reply " + id + " in this workspace. List them with colliedesk_saved_replies_list or colliedesk_saved_replies_trash."
+	c.notFound = "No saved reply " + id + " in this workspace. List them with colliedesk_saved_replies_list (trash true for deleted ones)."
 }
 
-func savedRepliesList(c *call, _ map[string]any) (any, error) {
+func savedRepliesList(c *call, arguments map[string]any) (any, error) {
+	if trash, _ := arguments["trash"].(bool); trash {
+		return savedRepliesTrash(c, arguments)
+	}
+	_, limit := arguments["limit"]
+	_, cursor := arguments["cursor"]
+	if limit || cursor {
+		return nil, &toolError{"limit and cursor page the trash (trash true); the saved replies outside the trash come in one list."}
+	}
 	return listOut(c, "/api/v1/saved-replies")
 }
 
@@ -274,7 +282,7 @@ func savedReplyDelete(c *call, arguments map[string]any) (any, error) {
 		return nil, err
 	}
 	return map[string]any{"saved_reply_id": args.ID, "in_trash": true,
-		"next": "The saved reply is in the trash for 30 days. Bring it back with colliedesk_saved_reply_undelete (saved_reply_id " + args.ID + ")."}, nil
+		"next": "The saved reply is in the trash for 30 days. Bring it back with colliedesk_saved_reply_trash (action restore, saved_reply_id " + args.ID + ")."}, nil
 }
 
 func savedReplyUndelete(c *call, arguments map[string]any) (any, error) {
@@ -285,12 +293,12 @@ func savedReplyUndelete(c *call, arguments map[string]any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	c.notFound = "No saved reply " + args.ID + " in the trash of this workspace. List the trash with colliedesk_saved_replies_trash."
+	c.notFound = "No saved reply " + args.ID + " in the trash of this workspace. List the trash with colliedesk_saved_replies_list (trash true)."
 	var restored restSavedReply
 	if err := c.send(http.MethodPost, savedReplyPath(args.ID, "/restore"), map[string]any{"updated_at": args.UpdatedAt}, &restored); err != nil {
 		return nil, err
 	}
-	return map[string]any{"saved_reply": savedReplyView(restored)}, nil
+	return map[string]any{"saved_reply_id": args.ID, "in_trash": false, "saved_reply": savedReplyView(restored)}, nil
 }
 
 func savedReplyHistory(c *call, arguments map[string]any) (any, error) {

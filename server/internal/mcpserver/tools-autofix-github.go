@@ -87,17 +87,33 @@ func autofixRepoConnect(c *call, arguments map[string]any) (any, error) {
 	return map[string]any{"repo": repo}, nil
 }
 
+// autofixRepoUpdate changes the suggested coding agent, the notes switch or both, one REST call each.
 func autofixRepoUpdate(c *call, arguments map[string]any) (any, error) {
 	args, err := decodeArguments[autofixGitHubArguments](arguments)
 	if err != nil {
 		return nil, err
 	}
-	c.notFound = autofixRepoNotFound
-	var repo json.RawMessage
-	if err := c.send(http.MethodPatch, autofixRepoPath(args.RepoID, ""), map[string]any{"default_connector": args.DefaultConnector}, &repo); err != nil {
-		return nil, err
+	_, connector := arguments["default_connector"]
+	notes, withNotes := arguments["include_notes"].(bool)
+	if !connector && !withNotes {
+		return nil, &toolError{"Nothing to change. Give default_connector, include_notes, or both."}
 	}
-	return map[string]any{"repo": repo}, nil
+	var answer any
+	if connector {
+		c.notFound = autofixRepoNotFound
+		var repo json.RawMessage
+		if err := c.send(http.MethodPatch, autofixRepoPath(args.RepoID, ""), map[string]any{"default_connector": args.DefaultConnector}, &repo); err != nil {
+			return nil, err
+		}
+		answer = map[string]any{"repo": repo}
+	}
+	if withNotes {
+		if notes {
+			return autofixRepoNotesIncludeSet(c, arguments)
+		}
+		return autofixRepoNotesExclude(c, arguments)
+	}
+	return answer, nil
 }
 
 func autofixRepoDisconnect(c *call, arguments map[string]any) (any, error) {

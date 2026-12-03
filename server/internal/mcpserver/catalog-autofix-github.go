@@ -94,13 +94,15 @@ func autofixRepoConnectSpec() Spec {
 
 func autofixRepoUpdateSpec() Spec {
 	return Spec{
-		Name:        "colliedesk_autofix_repo_update",
-		Title:       "Change the coding agent a repository suggests",
-		Description: `Set the coding agent a new fix on a connected repository suggests (default_connector), or null for none.`,
-		Idempotent:  true,
-		REST:        []string{"PATCH /api/v1/autofix/repos/{id}"},
-		Input: `{"type":"object","additionalProperties":false,"required":["repo_id","default_connector"],"properties":{` + autofixRepoIDProperty + `,` +
-			`"default_connector":{"type":["string","null"],"enum":["claude_issue","copilot_issue","cursor_api",null]}}}`,
+		Name:  "colliedesk_autofix_repo_update",
+		Title: "Change a connected repository's coding agent or notes",
+		Description: `Change a connected repository; give one or both. default_connector: the coding agent a new fix on it suggests, or null for none. ` +
+			`include_notes true lets a fix on it carry the internal notes its sender picks (never a note an agent token wrote): notes then leave the workspace for the coding agent, ` +
+			`so say so to the person you work for first. include_notes false stops that (the default); fixes already sent keep what they carried.`,
+		Idempotent: true,
+		REST:       []string{"PATCH /api/v1/autofix/repos/{id}", "PUT /api/v1/autofix/repos/{id}/include-notes", "DELETE /api/v1/autofix/repos/{id}/include-notes"},
+		Input: `{"type":"object","additionalProperties":false,"required":["repo_id"],"properties":{` + autofixRepoIDProperty + `,` +
+			`"default_connector":{"type":["string","null"],"enum":["claude_issue","copilot_issue","cursor_api",null]},"include_notes":{"type":"boolean"}}}`,
 		Output: `{"type":"object","required":["repo"],"properties":{"repo":` + autofixRepoSchema + `}}`,
 		run:    autofixRepoUpdate,
 	}
@@ -116,32 +118,5 @@ func autofixRepoDisconnectSpec() Spec {
 		Input:  `{"type":"object","additionalProperties":false,"required":["repo_id"],"properties":{` + autofixRepoIDProperty + `}}`,
 		Output: `{"type":"object","required":["disconnected"],"properties":{"disconnected":{"type":"boolean"}}}`,
 		run:    autofixRepoDisconnect,
-	}
-}
-
-func autofixRepoNotesIncludeSetSpec() Spec {
-	return Spec{
-		Name:  "colliedesk_autofix_repo_notes_include_set",
-		Title: "Let fixes on a repository carry internal notes",
-		Description: `Let a fix on this repository carry the internal notes its sender picks (never a note an agent token wrote). Notes then leave the workspace for the coding agent: ` +
-			`say so to the person you work for first. Undo with colliedesk_autofix_repo_notes_exclude.`,
-		Idempotent: true,
-		REST:       []string{"PUT /api/v1/autofix/repos/{id}/include-notes"},
-		Input:      `{"type":"object","additionalProperties":false,"required":["repo_id"],"properties":{` + autofixRepoIDProperty + `}}`,
-		Output:     `{"type":"object","required":["repo"],"properties":{"repo":` + autofixRepoSchema + `}}`,
-		run:        autofixRepoNotesIncludeSet,
-	}
-}
-
-func autofixRepoNotesExcludeSpec() Spec {
-	return Spec{
-		Name:        "colliedesk_autofix_repo_notes_exclude",
-		Title:       "Stop internal notes going with fixes on a repository",
-		Description: `Stop internal notes going with fixes on a connected repository (the default). Fixes already sent keep what they carried.`,
-		Idempotent:  true,
-		REST:        []string{"DELETE /api/v1/autofix/repos/{id}/include-notes"},
-		Input:       `{"type":"object","additionalProperties":false,"required":["repo_id"],"properties":{` + autofixRepoIDProperty + `}}`,
-		Output:      `{"type":"object","required":["repo"],"properties":{"repo":` + autofixRepoSchema + `}}`,
-		run:         autofixRepoNotesExclude,
 	}
 }

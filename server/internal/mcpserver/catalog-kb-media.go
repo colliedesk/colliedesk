@@ -29,11 +29,13 @@ func kbMediaListSpec() Spec {
 		Title: "List the knowledge base media library",
 		Description: `List the images (and videos) of the knowledge base outside the library's trash, newest first unless sort says otherwise, each with how many articles name it. ` +
 			`usage "unused" lists what no live article's current text names (an article in the trash or an older version does not count as use) and adds a summary of their count and bytes; ` +
-			`"missing_alt" lists images with no alt text, to write some with colliedesk_kb_media_update. query matches the name or alt text. ` + kbMediaTextNotice,
-		REST: []string{"GET /api/v1/kb/media"},
+			`"missing_alt" lists images with no alt text, to write some with colliedesk_kb_media_update. query matches the name or alt text. ` +
+			`trash true lists instead the items in the library's trash, last moved first, each with purge_at, when the daily purge deletes it for good, and how many articles still name it; ` +
+			`it takes only limit and cursor, and colliedesk_kb_media_trash (restore) brings one back. ` + kbMediaTextNotice,
+		REST: []string{"GET /api/v1/kb/media", "GET /api/v1/kb/media/trash"},
 		Input: `{"type":"object","additionalProperties":false,"properties":{"kind":{"type":"string","enum":["image","video","file"]},"query":{"type":"string","maxLength":200},` +
 			`"usage":{"type":"string","enum":["in_use","unused","missing_alt"]},"sort":{"type":"string","enum":["newest","oldest","name","largest"]},` +
-			`"limit":{"type":"integer","minimum":1,"maximum":100},"cursor":{"type":"string","description":"next_cursor of the previous page."}}}`,
+			`"limit":{"type":"integer","minimum":1,"maximum":100},"cursor":{"type":"string","description":"next_cursor of the previous page."},"trash":{"type":"boolean","default":false}}}`,
 		Output: `{"type":"object","required":["media","next_cursor"],"properties":{"media":{"type":"array","items":` + kbMediaSchema + `},` +
 			`"next_cursor":{"type":["string","null"],"description":"Null on the last page."},` +
 			`"summary":{"type":"object","description":"On the first page of usage unused: every unused item, kept ones apart.","properties":{"count":{"type":"integer"},"bytes":{"type":"integer"},"kept_count":{"type":"integer"},"kept_bytes":{"type":"integer"}}}}}`,
@@ -84,44 +86,19 @@ const kbMediaResultsSchema = `{"type":"array","items":{"type":"object","required
 func kbMediaTrashSpec() Spec {
 	return Spec{
 		Name:  "colliedesk_kb_media_trash",
-		Title: "Move knowledge base media to the library's trash",
-		Description: `Move up to 100 library items to the trash by id, each only while no live article's current text names it; each id answers trashed, already_in_trash, in_use or not_found. ` +
+		Title: "Move knowledge base media to the library's trash, or take it out",
+		Description: `delete moves up to 100 library items to the trash by id, each only while no live article's current text names it; each id answers trashed, already_in_trash, in_use or not_found. ` +
 			`all_unused with before (when you listed them) instead moves up to 500 unused items a call (kept ones only with include_kept); call again with the batch_id while more is true. ` +
-			`Pass the batch_id of an earlier call to add to its batch; colliedesk_kb_media_undelete with it restores the whole batch. Items stay 30 days in the trash, still counting toward storage, and saving an article that names one takes it out.`,
+			`Pass the batch_id of an earlier call to add to its batch. Items stay 30 days in the trash, still counting toward storage, and saving an article that names one takes it out. ` +
+			`restore takes up to 100 items out by id, or every item of a batch_id (its Undo); each id answers restored, not_in_trash or not_found.`,
 		Idempotent: true,
-		REST:       []string{"POST /api/v1/kb/media/trash", "DELETE /api/v1/kb/media/{id}", "POST /api/v1/kb/media/trash-unused"},
-		Input: `{"type":"object","additionalProperties":false,"properties":{"media_ids":{"type":"array","minItems":1,"maxItems":100,"items":{"type":"string",` + uuid + `}},` +
-			`"all_unused":{"type":"boolean","description":"Move the unused items instead of media_ids."},"before":{"type":"string","format":"date-time","maxLength":40,"description":"With all_unused: only items added before this, such as when you listed them."},` +
+		REST:       []string{"POST /api/v1/kb/media/trash", "DELETE /api/v1/kb/media/{id}", "POST /api/v1/kb/media/trash-unused", "POST /api/v1/kb/media/restore", "POST /api/v1/kb/media/{id}/restore"},
+		Input: `{"type":"object","additionalProperties":false,"required":["action"],"properties":{` + actionProperty("delete", "restore") + `,` +
+			`"media_ids":{"type":"array","minItems":1,"maxItems":100,"items":{"type":"string",` + uuid + `}},` +
+			`"all_unused":{"type":"boolean","description":"delete: move the unused items instead of media_ids."},"before":{"type":"string","format":"date-time","maxLength":40,"description":"With all_unused: only items added before this, such as when you listed them."},` +
 			`"include_kept":{"type":"boolean"},"batch_id":{"type":"string",` + uuid + `}}}`,
 		Output: `{"type":"object","properties":{"results":` + kbMediaResultsSchema + `,"trashed":{"type":"integer"},"more":{"type":"boolean"},"batch_id":{"type":["string","null"]}}}`,
-		run:    kbMediaTrash,
-	}
-}
-
-func kbMediaTrashListSpec() Spec {
-	return Spec{
-		Name:  "colliedesk_kb_media_trash_list",
-		Title: "List the knowledge base media library's trash",
-		Description: `List the items in the library's trash, last moved first, each with purge_at, when the daily purge deletes it for good, and how many articles still name it. ` +
-			`Bring one back with colliedesk_kb_media_undelete. ` + kbMediaTextNotice,
-		REST:   []string{"GET /api/v1/kb/media/trash"},
-		Input:  `{"type":"object","additionalProperties":false,"properties":{"limit":{"type":"integer","minimum":1,"maximum":100},"cursor":{"type":"string"}}}`,
-		Output: `{"type":"object","required":["media","next_cursor"],"properties":{"media":{"type":"array","items":` + kbMediaSchema + `},"next_cursor":{"type":["string","null"]}}}`,
-		run:    kbMediaTrashList,
-	}
-}
-
-func kbMediaUndeleteSpec() Spec {
-	return Spec{
-		Name:        "colliedesk_kb_media_undelete",
-		Title:       "Take knowledge base media out of the library's trash",
-		Description: `Take up to 100 items out of the library's trash by id, or every item of a batch_id from colliedesk_kb_media_trash (its Undo). Each id answers restored, not_in_trash or not_found.`,
-		Idempotent:  true,
-		REST:        []string{"POST /api/v1/kb/media/restore", "POST /api/v1/kb/media/{id}/restore"},
-		Input: `{"type":"object","additionalProperties":false,"properties":{"media_ids":{"type":"array","minItems":1,"maxItems":100,"items":{"type":"string",` + uuid + `}},` +
-			`"batch_id":{"type":"string",` + uuid + `}}}`,
-		Output: `{"type":"object","properties":{"results":` + kbMediaResultsSchema + `}}`,
-		run:    kbMediaUndelete,
+		run:    byAction(map[string]handler{"delete": kbMediaTrash, "restore": kbMediaUndelete}),
 	}
 }
 

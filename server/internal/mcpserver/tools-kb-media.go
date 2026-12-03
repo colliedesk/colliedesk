@@ -57,6 +57,14 @@ func kbMediaPath(id string, rest ...string) string {
 }
 
 func kbMediaList(c *call, arguments map[string]any) (any, error) {
+	if trash, _ := arguments["trash"].(bool); trash {
+		for key := range arguments {
+			if key != "trash" && key != "limit" && key != "cursor" {
+				return nil, &toolError{"trash true lists the whole trash, last moved first, a page at a time: pass only limit and cursor with it, not " + key + "."}
+			}
+		}
+		return kbMediaTrashList(c, arguments)
+	}
 	args, err := decodeArguments[struct {
 		Kind   string `json:"kind"`
 		Query  string `json:"query"`
@@ -260,6 +268,11 @@ func kbMediaUndelete(c *call, arguments map[string]any) (any, error) {
 	}](arguments)
 	if err != nil {
 		return nil, err
+	}
+	for _, key := range []string{"all_unused", "before", "include_kept"} {
+		if _, given := arguments[key]; given {
+			return nil, &toolError{key + " belongs to delete; restore takes media_ids or batch_id."}
+		}
 	}
 	if (args.BatchID == "") == (len(args.IDs) == 0) {
 		return nil, &toolError{"Give media_ids or batch_id, not both."}

@@ -247,7 +247,7 @@ The web app reports two [usage events](telemetry.md) about the setup guide: `onb
 - `PUT` and `DELETE /api/v1/workspace/setup/steps/{step}/dismissal` dismiss a step and bring it back; both answer
   the setup progress and need `workspace:update`. The MCP tool is `colliedesk_setup_step_dismiss`.
 - `PUT /api/v1/agents/me/trial-emails` with `{"subscribed": false}` turns the trial emails off for the caller
-  (`trial_emails` in `GET /api/v1/auth/me`). The MCP tool is `colliedesk_trial_emails_set`.
+  (`trial_emails` in `GET /api/v1/auth/me`). The MCP tool is `colliedesk_my_settings_set` with `trial_emails`.
 - `PUT /api/v1/agents/me/setup-guide` with `{"hidden": true}` or `{"hidden": false}` hides or shows
   the guide for the caller. The MCP tool is `colliedesk_setup_guide_set`. `GET /api/v1/auth/me`
   returns `setup_guide_hidden`.

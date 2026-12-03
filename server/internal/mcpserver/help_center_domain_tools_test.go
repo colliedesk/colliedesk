@@ -54,7 +54,7 @@ func TestHelpCenterDomainToolsSetCheckAndRemove(t *testing.T) {
 	if checked := e.ok(admin, "colliedesk_help_center_domain_check", nil); at(t, checked, "domain", "status") != "active" {
 		t.Fatalf("check with the TXT token = %v", checked)
 	}
-	if removed := e.ok(admin, "colliedesk_help_center_domain_remove", nil); at(t, removed, "domain", "status") != "none" {
+	if removed := e.ok(admin, "colliedesk_help_center_domain_set", map[string]any{"hostname": nil}); at(t, removed, "domain", "status") != "none" {
 		t.Fatalf("remove = %v", removed)
 	}
 	if got := e.ok(read, "colliedesk_help_center_domain_get", nil); at(t, got, "domain", "status") != "none" {

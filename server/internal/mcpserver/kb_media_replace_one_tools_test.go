@@ -76,7 +76,7 @@ func TestAdminTokenCannotPurgeTheEarlierVersionOfAReplacement(t *testing.T) {
 	article := at(t, e.ok(session, "colliedesk_kb_article_create", map[string]any{"collection_id": collection, "title": "Setup guide", "body": "![a](" + imageURL + ")"}), "article", "id").(string)
 	replaced := e.ok(session, "colliedesk_kb_media_replace", map[string]any{"media_id": imageID, "with_media_id": at(t, copied, "image", "id"), "article_id": article})
 	replacementID := at(t, replaced, "replacement_id").(string)
-	e.ok(session, "colliedesk_kb_media_trash", map[string]any{"media_ids": []string{imageID}})
+	e.ok(session, "colliedesk_kb_media_trash", map[string]any{"action": "delete", "media_ids": []string{imageID}})
 
 	refusal := e.fails(session, "colliedesk_kb_media_purge", map[string]any{"media_ids": []string{imageID}})
 	for _, want := range []string{`"Setup guide"`, replacementID, "colliedesk_kb_media_replace_undo"} {
@@ -86,8 +86,8 @@ func TestAdminTokenCannotPurgeTheEarlierVersionOfAReplacement(t *testing.T) {
 	}
 	e.ok(session, "colliedesk_kb_media_replace_undo", map[string]any{"replacement_id": replacementID})
 	current := e.ok(session, "colliedesk_kb_article_get", map[string]any{"article_id": article})
-	e.ok(session, "colliedesk_kb_article_delete", map[string]any{"article_id": article, "updated_at": at(t, current, "article", "updated_at")})
-	e.ok(session, "colliedesk_kb_media_trash", map[string]any{"media_ids": []string{imageID}})
+	e.ok(session, "colliedesk_kb_article_trash", map[string]any{"action": "delete", "article_id": article, "updated_at": at(t, current, "article", "updated_at")})
+	e.ok(session, "colliedesk_kb_media_trash", map[string]any{"action": "delete", "media_ids": []string{imageID}})
 	if purged := e.ok(session, "colliedesk_kb_media_purge", map[string]any{"media_ids": []string{imageID}}); at(t, purged, "results", 0, "status") != "purged" {
 		t.Fatalf("purge after undo = %v", purged)
 	}

@@ -306,7 +306,7 @@ const (
 		`"stale":{"type":"object","description":"What a person set before the suggestion came; that field is not suggested."},` +
 		`"outcome":{"type":["string","null"],"description":"Null while open, also after a part was applied; auto_applied when AI applied all of it; undone after an undo."},` +
 		`"applied":{"type":"object","description":"What was applied so far."},` +
-		`"auto_applied_at":{"type":["string","null"]},"auto_applied":{"type":"object","description":"What AI applied by itself; colliedesk_ai_triage_undo takes it back."},` +
+		`"auto_applied_at":{"type":["string","null"]},"auto_applied":{"type":"object","description":"What AI applied by itself; colliedesk_ai_triage_decide (undo) takes it back."},` +
 		`"skipped":{"type":"object","description":"What AI left because a person had set it, with why."},"kept":{"type":"object","description":"What an undo kept because a person changed it after AI."}}}`
 
 	aiTriageOutput = `{"type":"object","required":["suggestion"],"properties":{"suggestion":` + aiTriageSchema + `}}`
@@ -340,47 +340,25 @@ func aiTriageCreateSpec() Spec {
 	}
 }
 
-func aiTriageAcceptSpec() Spec {
+func aiTriageDecideSpec() Spec {
 	return Spec{
-		Name:  "colliedesk_ai_triage_accept",
-		Title: "Accept an AI triage suggestion",
-		Description: `Apply an open triage suggestion to its conversation: the rest of it, or only the tag_ids, priority or assignee_agent_id you pass (each from the suggestion). ` +
-			`A part applied leaves the rest open until it is all applied or dismissed. Tags are added, never removed; undo with colliedesk_conversation_update.`,
+		Name:  "colliedesk_ai_triage_decide",
+		Title: "Accept, dismiss or undo an AI triage suggestion",
+		Description: `accept applies an open triage suggestion to its conversation: the rest of it, or only the tag_ids, priority or assignee_agent_id you pass (each from the suggestion); ` +
+			`a part applied leaves the rest open until it is all applied or dismissed, and tags are added, never removed (undo with colliedesk_conversation_update). ` +
+			`dismiss dismisses the rest of a suggestion, or stops one being written; nothing changes on the conversation. ` +
+			`undo takes back what AI applied of a suggestion by itself: the parts named (tags, priority, assignee), or all of it. A part goes back only while it is still what AI set; ` +
+			`a part a person changed since is kept, and the suggestion lists it under kept. Each is safe to repeat.`,
 		Idempotent: true,
-		REST:       []string{"POST /api/v1/conversations/{id}/ai-triage/{suggestionId}/accept"},
-		Input: `{"type":"object","additionalProperties":false,"required":["conversation_id","suggestion_id"],"properties":{` + aiDraftConversationProperty + `,` + aiTriageIDProperty + `,` +
-			`"tag_ids":{"type":"array","items":{"type":"string",` + uuid + `}},"priority":{"type":"string","enum":["low","normal","high","urgent"]},"assignee_agent_id":{"type":"string",` + uuid + `}}}`,
+		REST: []string{"POST /api/v1/conversations/{id}/ai-triage/{suggestionId}/accept", "POST /api/v1/conversations/{id}/ai-triage/{suggestionId}/dismiss",
+			"POST /api/v1/conversations/{id}/ai-triage/{suggestionId}/undo"},
+		Input: `{"type":"object","additionalProperties":false,"required":["conversation_id","suggestion_id","action"],"properties":{` + aiDraftConversationProperty + `,` + aiTriageIDProperty + `,` +
+			actionProperty("accept", "dismiss", "undo") + `,` +
+			`"tag_ids":{"type":"array","items":{"type":"string",` + uuid + `},"description":"accept only."},"priority":{"type":"string","enum":["low","normal","high","urgent"],"description":"accept only."},` +
+			`"assignee_agent_id":{"type":"string",` + uuid + `,"description":"accept only."},` +
+			`"parts":{"type":"array","items":{"type":"string","enum":["tags","priority","assignee"]},"description":"undo only."}}}`,
 		Output: aiTriageOutput,
-		run:    aiTriageAccept,
-	}
-}
-
-func aiTriageUndoSpec() Spec {
-	return Spec{
-		Name:  "colliedesk_ai_triage_undo",
-		Title: "Undo what AI applied of a triage suggestion",
-		Description: `Take back what AI applied of a triage suggestion by itself: the parts named (tags, priority, assignee), or all of it. ` +
-			`A part goes back only while it is still what AI set; a part a person changed since is kept, and the suggestion lists it under kept. ` +
-			`Undoing again changes nothing; colliedesk_ai_triage_accept applies it again.`,
-		Idempotent: true,
-		REST:       []string{"POST /api/v1/conversations/{id}/ai-triage/{suggestionId}/undo"},
-		Input: `{"type":"object","additionalProperties":false,"required":["conversation_id","suggestion_id"],"properties":{` + aiDraftConversationProperty + `,` + aiTriageIDProperty + `,` +
-			`"parts":{"type":"array","items":{"type":"string","enum":["tags","priority","assignee"]}}}}`,
-		Output: aiTriageOutput,
-		run:    aiTriageUndo,
-	}
-}
-
-func aiTriageDismissSpec() Spec {
-	return Spec{
-		Name:        "colliedesk_ai_triage_dismiss",
-		Title:       "Dismiss an AI triage suggestion",
-		Description: `Dismiss the rest of a triage suggestion, or stop one being written. Nothing changes on the conversation.`,
-		Idempotent:  true,
-		REST:        []string{"POST /api/v1/conversations/{id}/ai-triage/{suggestionId}/dismiss"},
-		Input:       `{"type":"object","additionalProperties":false,"required":["conversation_id","suggestion_id"],"properties":{` + aiDraftConversationProperty + `,` + aiTriageIDProperty + `}}`,
-		Output:      aiTriageOutput,
-		run:         aiTriageDismiss,
+		run:    byAction(map[string]handler{"accept": aiTriageAccept, "dismiss": aiTriageDismiss, "undo": aiTriageUndo}),
 	}
 }
 
@@ -496,28 +474,16 @@ func channelAISetSpec() Spec {
 func aiSourceConsentSetSpec() Spec {
 	return Spec{
 		Name:  "colliedesk_ai_source_consent_set",
-		Title: "Let intake send more data",
-		Description: `Consent that AI intake may send one more kind of context to its provider besides the conversation's text: images (pictures customers sent), ` +
-			`contact_profile (the customer's name, company and open conversations), or external:<name> (an integration's data). Without it intake leaves that source out. ` +
-			`The consent is recorded in the name of the person this token acts as; take it back with colliedesk_ai_source_consent_remove.`,
+		Title: "Let intake send more data, or stop it",
+		Description: `consent true consents that AI intake may send one more kind of context to its provider besides the conversation's text: images (pictures customers sent), ` +
+			`contact_profile (the customer's name, company and open conversations), or external:<name> (an integration's data); without it intake leaves that source out. ` +
+			`The consent is recorded in the name of the person this token acts as. consent false takes it back: intake leaves it out from its next decision, and removed is false when there was none.`,
 		Idempotent: true,
-		REST:       []string{"PUT /api/v1/ai/source-consents/{class}"},
-		Input:      `{"type":"object","additionalProperties":false,"required":["source_class"],"properties":{"source_class":{"type":"string","pattern":"^(images|contact_profile|external:[a-z0-9_]{1,40})$"}}}`,
-		Output:     `{"type":"object","required":["source_class","consented_at"],"properties":{"source_class":{"type":"string"},"consented_by":{"type":["string","null"]},"consented_at":{"type":"string"}}}`,
-		run:        aiSourceConsentSet,
-	}
-}
-
-func aiSourceConsentRemoveSpec() Spec {
-	return Spec{
-		Name:  "colliedesk_ai_source_consent_remove",
-		Title: "Stop intake sending some data",
-		Description: `Take back the consent that AI intake may send a kind of context (images, contact_profile, external:<name>); intake leaves it out from its next decision. ` +
-			`removed is false when there was no consent. Giving it again needs colliedesk_ai_source_consent_set.`,
-		Idempotent: true,
-		REST:       []string{"DELETE /api/v1/ai/source-consents/{class}"},
-		Input:      `{"type":"object","additionalProperties":false,"required":["source_class"],"properties":{"source_class":{"type":"string","pattern":"^(images|contact_profile|external:[a-z0-9_]{1,40})$"}}}`,
-		Output:     `{"type":"object","required":["removed"],"properties":{"removed":{"type":"boolean"}}}`,
-		run:        aiSourceConsentRemove,
+		REST:       []string{"PUT /api/v1/ai/source-consents/{class}", "DELETE /api/v1/ai/source-consents/{class}"},
+		Input: `{"type":"object","additionalProperties":false,"required":["source_class","consent"],"properties":{"source_class":{"type":"string","pattern":"^(images|contact_profile|external:[a-z0-9_]{1,40})$"},` +
+			`"consent":{"type":"boolean"}}}`,
+		Output: `{"type":"object","properties":{"source_class":{"type":"string"},"consented_by":{"type":["string","null"]},"consented_at":{"type":"string"},` +
+			`"removed":{"type":"boolean","description":"With consent false."}}}`,
+		run: aiSourceConsentSet,
 	}
 }

@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -122,12 +123,19 @@ func workspaceSettingsUpdate(c *call, arguments map[string]any) (any, error) {
 		Slug     string `json:"slug"`
 		Timezone string `json:"timezone"`
 	}
+	_, named := arguments["name"]
 	_, timezone := arguments["timezone"]
 	ratings, rated := arguments["ratings"]
-	if !timezone && !rated {
-		return nil, &toolError{"Nothing to change. Give timezone (an IANA name such as Europe/Berlin), ratings (true or false), or both."}
+	if !named && !timezone && !rated {
+		return nil, &toolError{"Nothing to change. Give timezone (an IANA name such as Europe/Berlin), ratings (true or false), name, or several."}
 	}
 	out := map[string]any{}
+	if named {
+		if err := c.send(http.MethodPatch, "/api/v1/workspace/name", map[string]any{"name": arguments["name"]}, &workspace); err != nil {
+			return nil, err
+		}
+		out["workspace"] = workspace
+	}
 	if timezone {
 		if err := c.send(http.MethodPatch, "/api/v1/workspace/timezone", map[string]any{"timezone": arguments["timezone"]}, &workspace); err != nil {
 			return nil, err
@@ -144,16 +152,49 @@ func workspaceSettingsUpdate(c *call, arguments map[string]any) (any, error) {
 	return out, nil
 }
 
-func workspaceRename(c *call, arguments map[string]any) (any, error) {
-	var workspace struct {
-		Name     string `json:"name"`
-		Slug     string `json:"slug"`
-		Timezone string `json:"timezone"`
+// mySettingsSet changes each personal setting it is given, one REST call each, and answers the stored values.
+func mySettingsSet(c *call, arguments map[string]any) (any, error) {
+	steps := []struct {
+		key    string
+		method string
+		path   string
+		field  string
+	}{
+		{"sla_alert_email", http.MethodPatch, "/api/v1/agents/me/sla-alerts", "email"},
+		{"mention_email", http.MethodPatch, "/api/v1/agents/me/mention-email", "email"},
+		{"results_email", http.MethodPatch, "/api/v1/agents/me/results-email", "weekly"},
+		{"trial_emails", http.MethodPut, "/api/v1/agents/me/trial-emails", "subscribed"},
 	}
-	if err := c.send(http.MethodPatch, "/api/v1/workspace/name", map[string]any{"name": arguments["name"]}, &workspace); err != nil {
-		return nil, err
+	answer := map[string]any{}
+	if _, given := arguments["timezone"]; given {
+		out, err := myTimezoneSet(c, arguments)
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(answer, out.(map[string]any))
 	}
-	return map[string]any{"workspace": workspace}, nil
+	if _, given := arguments["display_name"]; given {
+		out, err := myDisplayNameSet(c, arguments)
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(answer, out.(map[string]any))
+	}
+	for _, step := range steps {
+		value, given := arguments[step.key]
+		if !given {
+			continue
+		}
+		var out map[string]any
+		if err := c.send(step.method, step.path, map[string]any{step.field: value}, &out); err != nil {
+			return nil, err
+		}
+		answer[step.key] = out[step.field]
+	}
+	if len(answer) == 0 {
+		return nil, &toolError{"Nothing to change. Give timezone, display_name, sla_alert_email, mention_email, results_email or trial_emails."}
+	}
+	return answer, nil
 }
 
 func myTimezoneSet(c *call, arguments map[string]any) (any, error) {
@@ -223,12 +264,33 @@ func teamMemberUpdate(c *call, arguments map[string]any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	withRoles := false
+	for _, key := range []string{"roles", "add_roles", "remove_roles"} {
+		if _, given := arguments[key]; given {
+			withRoles = true
+		}
+	}
+	if args.ReassignTo != "" && (args.Active == nil || *args.Active) {
+		return nil, &toolError{"reassign_to goes with active: false: it names who takes over the conversations of a member you deactivate."}
+	}
 	if args.DisplayName == nil && args.Active == nil {
-		return nil, &toolError{"Nothing to change. Give display_name, active, or both."}
+		if withRoles {
+			return memberRolesSet(c, arguments)
+		}
+		return nil, &toolError{"Nothing to change. Give display_name, active, roles, add_roles or remove_roles."}
 	}
 	member, err := c.memberByEmailOrID(args.Member)
 	if err != nil {
 		return nil, err
+	}
+	if withRoles {
+		// Roles first, by id: they are checked before anything is saved, so a refused role change
+		// leaves the name and the active state as they were.
+		roles := maps.Clone(arguments)
+		roles["member"] = member.ID
+		if _, err := memberRolesSet(c, roles); err != nil {
+			return nil, err
+		}
 	}
 	body := map[string]any{}
 	if args.DisplayName != nil {

@@ -91,7 +91,7 @@ func TestSavedViewToolsKeepPersonalViewsPrivateAndDeletesRestorable(t *testing.T
 	if at(t, renamed, "saved_view", "scope") != "shared" || at(t, renamed, "saved_view", "mine") != false {
 		t.Fatalf("shared view = %v", renamed)
 	}
-	deleted := e.ok(draft, "colliedesk_saved_view_delete", map[string]any{"saved_view_id": id})
+	deleted := e.ok(draft, "colliedesk_saved_view_trash", map[string]any{"saved_view_id": id, "action": "delete"})
 	if at(t, deleted, "saved_view", "purges_at") == nil {
 		t.Fatalf("deleted view = %v", deleted)
 	}
@@ -101,13 +101,13 @@ func TestSavedViewToolsKeepPersonalViewsPrivateAndDeletesRestorable(t *testing.T
 	if views := e.ok(draft, "colliedesk_saved_views_list", map[string]any{"trash": true})["saved_views"].([]any); len(views) != 1 {
 		t.Fatalf("trash = %v", views)
 	}
-	e.ok(draft, "colliedesk_saved_view_restore", map[string]any{"saved_view_id": id})
+	e.ok(draft, "colliedesk_saved_view_trash", map[string]any{"saved_view_id": id, "action": "restore"})
 	if views := e.ok(e.connect(w.read, ""), "colliedesk_saved_views_list", nil)["saved_views"].([]any); len(views) != 1 {
 		t.Fatalf("list after restore = %v", views)
 	}
 	// A read token's write waits for a person.
 	refusedWithoutPermission(t, e, w.read, "colliedesk_saved_view_create", map[string]any{"name": "Proposed", "scope": "shared", "filters": map[string]any{}})
-	refusedWithoutPermission(t, e, w.read, "colliedesk_saved_view_delete", map[string]any{"saved_view_id": id})
+	refusedWithoutPermission(t, e, w.read, "colliedesk_saved_view_trash", map[string]any{"saved_view_id": id, "action": "delete"})
 
 	// The admin's personal view is the admin's: a token acting as the admin sees it, the other workspace never does.
 	personal := e.created("/api/v1/saved-views", map[string]any{"name": "Admin only", "scope": "personal", "filters": map[string]any{}}, w.admin)
@@ -118,13 +118,16 @@ func TestSavedViewToolsKeepPersonalViewsPrivateAndDeletesRestorable(t *testing.T
 			t.Fatalf("the other workspace lists %v", view)
 		}
 	}
-	for tool, args := range map[string]map[string]any{
-		"colliedesk_saved_view_update":  {"saved_view_id": personal, "updated_at": "2026-01-01T00:00:00Z", "name": "Stolen"},
-		"colliedesk_saved_view_delete":  {"saved_view_id": personal},
-		"colliedesk_saved_view_restore": {"saved_view_id": personal},
+	for _, attempt := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"colliedesk_saved_view_update", map[string]any{"saved_view_id": personal, "updated_at": "2026-01-01T00:00:00Z", "name": "Stolen"}},
+		{"colliedesk_saved_view_trash", map[string]any{"saved_view_id": personal, "action": "delete"}},
+		{"colliedesk_saved_view_trash", map[string]any{"saved_view_id": personal, "action": "restore"}},
 	} {
-		if message := e.fails(otherSession, tool, args); !strings.Contains(message, "No saved view") {
-			t.Errorf("%s on another workspace's view: %q", tool, message)
+		if message := e.fails(otherSession, attempt.tool, attempt.args); !strings.Contains(message, "No saved view") {
+			t.Errorf("%s %v on another workspace's view: %q", attempt.tool, attempt.args["action"], message)
 		}
 	}
 	var name string

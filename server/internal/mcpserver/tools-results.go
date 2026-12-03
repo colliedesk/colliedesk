@@ -38,11 +38,3 @@ func resultsShareLinkRevoke(c *call, _ map[string]any) (any, error) {
 	}
 	return state, nil
 }
-
-func resultsEmailSet(c *call, arguments map[string]any) (any, error) {
-	var out map[string]any
-	if err := c.send(http.MethodPatch, "/api/v1/agents/me/results-email", map[string]any{"weekly": arguments["weekly"]}, &out); err != nil {
-		return nil, err
-	}
-	return out, nil
-}

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 )
 
@@ -254,7 +255,24 @@ func aiTriageCreate(c *call, arguments map[string]any) (any, error) {
 	return map[string]any{"suggestion": suggestion}, nil
 }
 
+// triageOnly refuses the arguments of another triage action, so a model that meant that action learns it chose this one.
+func triageOnly(arguments map[string]any, action string, keys ...string) error {
+	for _, key := range []string{"tag_ids", "priority", "assignee_agent_id", "parts"} {
+		if _, given := arguments[key]; given && !slices.Contains(keys, key) {
+			owner := "accept"
+			if key == "parts" {
+				owner = "undo"
+			}
+			return &toolError{key + " goes with action " + owner + ", not " + action + "."}
+		}
+	}
+	return nil
+}
+
 func aiTriageAccept(c *call, arguments map[string]any) (any, error) {
+	if err := triageOnly(arguments, "accept", "tag_ids", "priority", "assignee_agent_id"); err != nil {
+		return nil, err
+	}
 	args, err := decodeArguments[aiTriageArguments](arguments)
 	if err != nil {
 		return nil, err
@@ -276,6 +294,9 @@ func aiTriageAccept(c *call, arguments map[string]any) (any, error) {
 }
 
 func aiTriageUndo(c *call, arguments map[string]any) (any, error) {
+	if err := triageOnly(arguments, "undo", "parts"); err != nil {
+		return nil, err
+	}
 	args, err := decodeArguments[aiTriageArguments](arguments)
 	if err != nil {
 		return nil, err
@@ -293,6 +314,9 @@ func aiTriageUndo(c *call, arguments map[string]any) (any, error) {
 }
 
 func aiTriageDismiss(c *call, arguments map[string]any) (any, error) {
+	if err := triageOnly(arguments, "dismiss"); err != nil {
+		return nil, err
+	}
 	args, err := decodeArguments[aiTriageArguments](arguments)
 	if err != nil {
 		return nil, err
@@ -456,6 +480,9 @@ func channelAISet(c *call, arguments map[string]any) (any, error) {
 }
 
 func aiSourceConsentSet(c *call, arguments map[string]any) (any, error) {
+	if consent, _ := arguments["consent"].(bool); !consent {
+		return aiSourceConsentRemove(c, arguments)
+	}
 	class, _ := arguments["source_class"].(string)
 	return passOn(c, http.MethodPut, "/api/v1/ai/source-consents/"+url.PathEscape(class), nil)
 }

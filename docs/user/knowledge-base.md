@@ -214,7 +214,7 @@ status, **Details** (status, who can see it, alt text, collections, address), **
 
 **Visual** and **Markdown** above the text switch the editor. Your choice is kept for you on every
 device, and new articles open in it; until you choose, it is **Visual**. An AI agent sets it for the
-person whose token it uses with `colliedesk_my_kb_editor_set`. Switching keeps the text: what one
+person whose token it uses with `colliedesk_my_kb_settings_set`. Switching keeps the text: what one
 editor saves, the other opens unchanged. The switch waits while an image uploads.
 
 **Markdown** shows the text as it is stored: `**bold**`, `_italic_`, `#` headings, `-` and `1.` lists,
@@ -1841,8 +1841,8 @@ Articles and collections:
   [bulk action](#change-many-articles-at-once) to up to 500 articles, by `ids` or by the list's
   `filter`, and answers each article with `done`, `unchanged` or `refused` and the reason. Its
   `operation.id` goes to `colliedesk_kb_articles_bulk_undo` or
-  `POST /api/v1/kb/bulk-operations/{id}/undo` within 10 minutes. `colliedesk_kb_articles_publish` and
-  `colliedesk_kb_articles_trash` stay for publishing or trashing by ids.
+  `POST /api/v1/kb/bulk-operations/{id}/undo` within 10 minutes. `colliedesk_kb_articles_publish` stays
+  for publishing by ids, and `colliedesk_kb_article_trash` deletes or restores one article.
 - Several collections: `collection_ids` (the home first) on `colliedesk_kb_article_create` and
   `colliedesk_kb_article_update` lists an article in several collections. Every article answer carries
   `collection_ids`.
@@ -1855,8 +1855,8 @@ Articles and collections:
   restrictive of the article and its collections). `visibility=` on `colliedesk_kb_articles_search` and
   `GET /api/v1/kb/articles` keeps the articles with that effective visibility. A raise that would publish
   unreviewed text is refused with `approval_required` and the article ids.
-- Keep an article away from AI: `colliedesk_kb_article_ai_exclude` and `colliedesk_kb_article_ai_include`,
-  with `kb_articles:update`.
+- Keep an article away from AI: `colliedesk_kb_article_ai_exclusion` with `action` `exclude` or
+  `include`, with `kb_articles:update`.
 - Unpublished changes: `colliedesk_kb_article_update` (or `PATCH /api/v1/kb/articles/{id}`) on a
   published article saves them, with `kb_articles:update`. `colliedesk_kb_article_get` answers the
   published article with its `draft`; `has_draft` marks it in every list, and `has_draft=true` on
@@ -1874,9 +1874,9 @@ Articles and collections:
   the same way.
 - Formatting: `body_md` may hold the [formatting tags](#formatting). Saving writes each one in its one
   spelling, so the `body_md` an answer carries can differ from what was sent in those tags only.
-- [Editor](#visual-or-markdown): `colliedesk_my_kb_editor_set` (`PUT /api/v1/agents/me/kb-editor`, with
-  `profile:update`) sets `visual` or `markdown` for the person the token belongs to and answers the
-  editor set; `kb_editor` in `GET /api/v1/auth/me` reads it.
+- [Editor](#visual-or-markdown): `editor` on `colliedesk_my_kb_settings_set` (`PUT /api/v1/agents/me/kb-editor`,
+  with `profile:update`) sets `visual` or `markdown` for the person the token belongs to and answers the
+  editor set; `kb_editor` in `GET /api/v1/auth/me` reads it. Its `columns` set the article list's columns.
 - [Readers' votes](#votes-from-readers): `colliedesk_kb_article_votes_get` or
   `GET /api/v1/kb/articles/{id}/votes` reads the count, each vote with its line, and the earlier counts
   (`kb_articles:read`). `colliedesk_kb_article_votes_reset` or `POST /api/v1/kb/articles/{id}/votes/reset`
@@ -1900,9 +1900,9 @@ Articles and collections:
 - `colliedesk_kb_reviews_list` (`GET /api/v1/kb/reviews`, `state=open&reviewer=me` for what waits for
   you; or per article and translation) and `colliedesk_kb_review_get` (`GET /api/v1/kb/reviews/{id}`, with
   the live text and the line diff) read them with `kb_articles:read`.
-- `colliedesk_kb_review_approve` (`POST /api/v1/kb/reviews/{id}/approve`, or `POST /api/v1/kb/reviews/approve`
-  for several) and `colliedesk_kb_review_request_changes` (`POST /api/v1/kb/reviews/{id}/request-changes`,
-  a `note` is required) need `kb_articles:publish`. `colliedesk_kb_review_withdraw`
+- `colliedesk_kb_review_decide` with `action` `approve` (`POST /api/v1/kb/reviews/{id}/approve`, or
+  `POST /api/v1/kb/reviews/approve` for several) or `request_changes`
+  (`POST /api/v1/kb/reviews/{id}/request-changes`, a `note` is required) needs `kb_articles:publish`. `colliedesk_kb_review_withdraw`
   (`POST /api/v1/kb/reviews/{id}/withdraw`) needs `kb_articles:update`.
 - `colliedesk_kb_articles_publish` (`POST /api/v1/kb/articles/publish`) publishes up to 50 articles and
   answers each one on its own. `colliedesk_kb_articles_search` takes `state` `in_review` or `approved`.
@@ -1914,9 +1914,10 @@ Articles and collections:
 
 - `colliedesk_kb_templates_list` (`GET /api/v1/kb/templates`; `trash` true, or
   `GET /api/v1/kb/templates/trash`, for the trash) and `colliedesk_kb_template_get` read them with
-  `kb_articles:read`. `colliedesk_kb_template_create`, `_update`, `_delete`, `_undelete`, `_history` and
-  `_version_restore` (`POST`, `PATCH` and `DELETE /api/v1/kb/templates/{id}`, `/{id}/restore`,
-  `/{id}/versions`, `/{id}/versions/{version}/restore`) need `kb_articles:update`.
+  `kb_articles:read`. `colliedesk_kb_template_save` (adds one without `template_id`, changes one with it),
+  `colliedesk_kb_template_trash` (`action` `delete` or `restore`), `colliedesk_kb_template_history` and
+  `colliedesk_kb_template_version_restore` (`POST`, `PATCH` and `DELETE /api/v1/kb/templates/{id}`,
+  `/{id}/restore`, `/{id}/versions`, `/{id}/versions/{version}/restore`) need `kb_articles:update`.
 - `template_id` on `colliedesk_kb_article_create` (or `POST /api/v1/kb/articles`) starts an article
   from a template instead of `body` (`body_md` in the API); with neither, it starts from its collection's default template.
   A template in the trash is refused with 409 `template_in_trash`.
@@ -1933,7 +1934,8 @@ Images and videos:
   internal addresses are refused with 403 `address_refused`.
 - Media library: `colliedesk_kb_media_list` and `colliedesk_kb_media_get` show which images no article
   uses and which have no alt text. `colliedesk_kb_media_update` names, describes or keeps them.
-  `colliedesk_kb_media_trash` and `colliedesk_kb_media_undelete` move them to the trash or back, and
+  `colliedesk_kb_media_trash` (`action` `delete` or `restore`) moves them to the trash or back, `trash`
+  true on `colliedesk_kb_media_list` lists the trash, and
   `colliedesk_kb_media_replace` replaces one in every article, with the `kb_media:*` permissions above.
   Deleting forever (`colliedesk_kb_media_purge`) needs `kb_media:purge`.
 - Files: `colliedesk_kb_file_upload` stores a file of up to 5 MiB; a larger one (up to 25 MiB) goes up

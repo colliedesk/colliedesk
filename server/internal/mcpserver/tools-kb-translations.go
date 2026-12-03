@@ -121,7 +121,7 @@ func kbTranslationPath(articleID, locale string, rest ...string) string {
 
 func (c *call) forTranslation(articleID, locale string) {
 	c.notFound = "Article " + articleID + " has no " + locale + " translation outside the trash in this workspace. colliedesk_kb_article_get lists its translations; " +
-		"colliedesk_kb_translations_trash those in the trash; colliedesk_kb_translation_create adds one."
+		"colliedesk_kb_translations_list with trash true those in the trash; colliedesk_kb_translation_create adds one."
 }
 
 func helpCenterLanguagesGet(c *call, arguments map[string]any) (any, error) {
@@ -146,11 +146,21 @@ func kbTranslationsList(c *call, arguments map[string]any) (any, error) {
 	args, err := decodeArguments[struct {
 		Locale string `json:"locale"`
 		State  string `json:"state"`
+		Trash  bool   `json:"trash"`
 		Limit  int    `json:"limit"`
 		Cursor string `json:"cursor"`
 	}](arguments)
 	if err != nil {
 		return nil, err
+	}
+	if args.Trash {
+		if args.Locale != "" || args.State != "" {
+			return nil, &toolError{"trash true lists every deleted translation, in any language: leave locale and state out."}
+		}
+		return kbTranslationsTrash(c, arguments)
+	}
+	if args.Locale == "" || args.State == "" {
+		return nil, &toolError{"Give locale and state (missing, outdated or translated) to list the articles one language sees, or trash true for the deleted translations."}
 	}
 	query := url.Values{"locale": {args.Locale}, "state": {args.State}}
 	if args.Limit > 0 {
@@ -297,7 +307,7 @@ func kbTranslationDelete(c *call, arguments map[string]any) (any, error) {
 		return nil, err
 	}
 	return map[string]any{"article_id": args.ArticleID, "locale": args.Locale, "in_trash": true,
-		"next": "The translation is in the trash for 30 days and off the help center; the article stays. Bring it back with colliedesk_kb_translation_undelete (article_id " +
+		"next": "The translation is in the trash for 30 days and off the help center; the article stays. Bring it back with colliedesk_kb_translation_trash (action restore, article_id " +
 			args.ArticleID + ", locale " + args.Locale + ")."}, nil
 }
 
@@ -309,12 +319,16 @@ func kbTranslationUndelete(c *call, arguments map[string]any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	c.notFound = "Article " + args.ArticleID + " has no " + args.Locale + " translation in the trash of this workspace. List the trash with colliedesk_kb_translations_trash."
+	c.notFound = "Article " + args.ArticleID + " has no " + args.Locale + " translation in the trash of this workspace. List the trash with colliedesk_kb_translations_list (trash true)."
 	var restored restKBTranslation
 	if err := c.send(http.MethodPost, kbTranslationPath(args.ArticleID, args.Locale, "/restore"), map[string]any{"updated_at": args.UpdatedAt}, &restored); err != nil {
 		return nil, err
 	}
-	return kbTranslationView(restored), nil
+	answer := kbTranslationView(restored)
+	answer["article_id"] = args.ArticleID
+	answer["locale"] = args.Locale
+	answer["in_trash"] = false
+	return answer, nil
 }
 
 func kbTranslationHistory(c *call, arguments map[string]any) (any, error) {

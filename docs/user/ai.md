@@ -501,8 +501,8 @@ Settings:
   `ai_settings:update`, like any other change to it.
 - Intake's fallback model is `fallback_model` on `PUT /api/v1/ai/slots/intake` or `colliedesk_ai_slot_set`.
   An empty string removes it.
-- Image and profile consent: `colliedesk_ai_source_consent_set`, taken back with
-  `colliedesk_ai_source_consent_remove`.
+- Image and profile consent: `colliedesk_ai_source_consent_set` with `consent` true, taken back with
+  `consent` false.
 
 Levels per channel and intake:
 

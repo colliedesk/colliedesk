@@ -78,9 +78,9 @@ refused with "reactivate them in the team list".
 ## For developers and AI agents
 
 - An AI agent sets the display name of the person its token acts as with the MCP tool
-  `colliedesk_my_display_name_set` (`profile:update`).
+  `colliedesk_my_settings_set` and `display_name` (`profile:update`).
 - `colliedesk_team_member_update` with `display_name` (`team:manage_roles`) renames anyone in the
   workspace who does not hold more than the token's person.
-- `colliedesk_member_roles_set` (`team:manage_roles`) sets a person's roles, by name or id, under the
-  same rules as **Change roles**.
+- `colliedesk_team_member_update` with `roles`, `add_roles` or `remove_roles` (`team:manage_roles`) sets a
+  person's roles, by name or id, under the same rules as **Change roles**.
 - Taking Admin from the last active admin, or deactivating them, is refused with `last_admin`.

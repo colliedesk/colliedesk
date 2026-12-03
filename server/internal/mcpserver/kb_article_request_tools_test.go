@@ -36,7 +36,11 @@ func TestAnAgentRequestsAnArticleFromAConversationInOneCall(t *testing.T) {
 		t.Fatalf("conversations = %v, want the two that asked, newest first", conversations)
 	}
 
-	withdrawn := e.ok(read, "colliedesk_kb_article_ask_withdraw", map[string]any{"conversation_id": f.c1})
+	if message := e.fails(read, "colliedesk_kb_article_ask", map[string]any{"withdraw": true, "conversation_id": f.c1, "title": "x"}); !strings.Contains(message, "withdraw") {
+		t.Errorf("withdraw with a title: %q", message)
+	}
+	withdrawn := e.ok(read, "colliedesk_kb_article_ask", map[string]any{"withdraw": true, "conversation_id": f.c1})
+	e.requireMatchesOutputSchema(read, "colliedesk_kb_article_ask", withdrawn)
 	if withdrawn["withdrawn"] != true {
 		t.Fatalf("withdraw = %v", withdrawn)
 	}

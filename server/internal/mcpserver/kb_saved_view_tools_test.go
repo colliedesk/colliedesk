@@ -41,7 +41,7 @@ func TestKnowledgeBaseSavedViewsThroughMCP(t *testing.T) {
 		t.Errorf("inbox filters on a knowledge base view: %q", message)
 	}
 
-	e.ok(draft, "colliedesk_saved_view_delete", map[string]any{"saved_view_id": id})
+	e.ok(draft, "colliedesk_saved_view_trash", map[string]any{"saved_view_id": id, "action": "delete"})
 	if views := e.ok(draft, "colliedesk_saved_views_list", map[string]any{"area": "kb", "trash": true})["saved_views"].([]any); len(views) != 1 || at(t, views[0], "id") != id {
 		t.Fatalf("knowledge base trash = %v", views)
 	}
@@ -53,7 +53,7 @@ func TestKnowledgeBaseSavedViewsThroughMCP(t *testing.T) {
 	if views := e.ok(e.connect(other.draft, ""), "colliedesk_saved_views_list", map[string]any{"area": "kb", "trash": true})["saved_views"].([]any); len(views) != 0 {
 		t.Fatalf("the other workspace lists %v", views)
 	}
-	if message := e.fails(e.connect(other.draft, ""), "colliedesk_saved_view_restore", map[string]any{"saved_view_id": id}); !strings.Contains(message, "No saved view") {
+	if message := e.fails(e.connect(other.draft, ""), "colliedesk_saved_view_trash", map[string]any{"saved_view_id": id, "action": "restore"}); !strings.Contains(message, "No saved view") {
 		t.Errorf("restore from another workspace: %q", message)
 	}
 }

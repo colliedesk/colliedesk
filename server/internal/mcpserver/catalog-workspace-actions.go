@@ -6,9 +6,7 @@ package mcpserver
 // A result a person must open (a payment page, Google's or Microsoft's consent page) comes back as an
 // address for the person behind the token: only they can finish it, in their own browser.
 
-import (
-	"net/http"
-)
+import ()
 
 const (
 	// doneSchema is the answer of a change Colliedesk confirms without a body.
@@ -212,24 +210,6 @@ func responseTargetsGetSpec() Spec {
 		Input:  `{"type":"object","additionalProperties":false,"properties":{}}`,
 		Output: responseTargetsSchema,
 		run:    responseTargetsGet,
-	}
-}
-
-func mySLAAlertsSetSpec() Spec {
-	return Spec{
-		Name: "colliedesk_my_sla_alerts_set", Title: "Turn your response target emails on or off",
-		Description: `Turn the reminder and overdue emails of response targets on or off for the person this token acts as (colliedesk_response_targets_get shows my_alert_email).`,
-		Idempotent:  true,
-		REST:        []string{"PATCH /api/v1/agents/me/sla-alerts"},
-		Input:       `{"type":"object","additionalProperties":false,"required":["email"],"properties":{"email":{"type":"boolean"}}}`,
-		Output:      `{"type":"object","required":["email"],"properties":{"email":{"type":"boolean"}}}`,
-		run: func(c *call, arguments map[string]any) (any, error) {
-			var out map[string]any
-			if err := c.send(http.MethodPatch, "/api/v1/agents/me/sla-alerts", arguments, &out); err != nil {
-				return nil, err
-			}
-			return out, nil
-		},
 	}
 }
 

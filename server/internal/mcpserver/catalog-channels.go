@@ -18,7 +18,7 @@ const (
 	channelConfig = `"config":{"type":"object","description":"The type's configuration: email {support_address, sender_name}; web_form {allowed_origins}; help_chat {greeting, suggestions (at most 4), instructions, widget_origins, live (answer in the chat)}; ` +
 		`zalo {oa_id, app_id (both to add one), staff_user_ids (adding one quietly closes the open conversations only that person wrote in), groups (group id to organization), site_verification (the code Zalo gives the app's URL prefix with the HTML file method; the meta tag or file name may be given; empty clears it)}. ` +
 		`Setting up Zalo: Zalo takes the webhook only on a verified address, so give the person the channel's verification_prefix_url to verify in the Zalo app (URL prefix, HTML file method), ` +
-		`set the code Zalo shows as site_verification with colliedesk_channels_update, then give them webhook_url for the app's webhook settings."}`
+		`set the code Zalo shows as site_verification with colliedesk_channels_save, then give them webhook_url for the app's webhook settings."}`
 	channelDefault    = `"is_default":{"type":"boolean","enum":[true],"description":"true makes the channel its type's default; the one that was loses it."}`
 	channelHelpCenter = `"help_center_id":{"type":["string","null"],` + uuid + `,"description":"Help chat and web form only: the help center it serves (from colliedesk_help_centers_list); null or left out serves the primary. ` +
 		`A help chat answers from that help center's articles alone, and its conversations show its name."}`
@@ -62,35 +62,21 @@ func channelsEventsSpec() Spec {
 	}
 }
 
-func channelsCreateSpec() Spec {
+func channelsSaveSpec() Spec {
 	return Spec{
-		Name: "colliedesk_channels_create", Title: "Add a channel",
-		Description: `Add a channel of a type with its configuration. A workspace may have several of a type (two support mailboxes, two web forms): give each a name that tells them apart; ` +
+		Name: "colliedesk_channels_save", Title: "Add or change a channel",
+		Description: `Without channel_id, add a channel of a type with its configuration. With channel_id, change that channel; its type stays. ` + "\n\n" + `Add a channel of a type with its configuration. A workspace may have several of a type (two support mailboxes, two web forms): give each a name that tells them apart; ` +
 			`a name or a support address another channel has is refused, and the error names that channel. The first channel of a type is its default; is_default true makes a later one the default. ` +
-			`Adding the first email channel connects the support address, like colliedesk_email_channel_update. A help chat goes live with AI chat and its help center in one call: colliedesk_help_chat_live_set.`,
-
-		REST: []string{"POST /api/v1/channels"},
-		Input: `{"type":"object","additionalProperties":false,"required":["type"],"properties":{"type":{"type":"string","enum":` + channelTypeEnum + `},` +
-			`"name":{"type":"string","minLength":1,"maxLength":80},"enabled":{"type":"boolean"},` + channelDefault + `,` + channelConfig + `,` + channelSettings + `,` + channelHelpCenter + `}}`,
-		Output: channelOutput,
-		run:    channelsCreate,
-	}
-}
-
-func channelsUpdateSpec() Spec {
-	return Spec{
-		Name: "colliedesk_channels_update", Title: "Change a channel",
-		Description: `Rename a channel, make it its type's default (is_default true: what names no channel goes to it), turn it on or off, or change its configuration or its rules (settings). While a channel is off it receives nothing: ` +
+			`Adding the first email channel connects the support address, like colliedesk_email_channel_update. A help chat goes live with AI chat and its help center in one call: colliedesk_help_chat_live_set.` + "\n\n" + `Rename a channel, make it its type's default (is_default true: what names no channel goes to it), turn it on or off, or change its configuration or its rules (settings). While a channel is off it receives nothing: ` +
 			`what arrives is held for a person to open or discard (the web form instead answers as if it did not exist), and replies are saved but not sent until it is on again. ` +
 			`processing_paused true pauses a Zalo channel's processing (what arrives waits in its journal as it came, nothing is decided, opened or sent), false resumes it: what arrived is then processed in order by its rules. ` +
 			`To make a help chat live with AI chat and its help center use colliedesk_help_chat_live_set. It is safe to repeat.`,
-		Idempotent: true,
-		REST:       []string{"PATCH /api/v1/channels/{id}"},
-		Input: `{"type":"object","additionalProperties":false,"required":["channel_id"],"minProperties":2,"properties":{` + channelIDInput + `,` +
+		REST: []string{"POST /api/v1/channels", "PATCH /api/v1/channels/{id}"},
+		Input: `{"type":"object","additionalProperties":false,"properties":{` + channelIDInput + `,"type":{"type":"string","enum":` + channelTypeEnum + `,"description":"New channel only."},` +
 			`"name":{"type":"string","minLength":1,"maxLength":80},"enabled":{"type":"boolean"},` + channelDefault + `,` + channelConfig + `,` + channelSettings + `,` + channelHelpCenter + `,` +
-			`"processing_paused":{"type":"boolean","description":"true pauses the channel's processing, false resumes it (Zalo channels only)."}}}`,
+			`"processing_paused":{"type":"boolean","description":"Change only: true pauses the channel's processing, false resumes it (Zalo channels only)."}}}`,
 		Output: channelOutput,
-		run:    channelsUpdate,
+		run:    channelsSave,
 	}
 }
 
@@ -210,6 +196,26 @@ func channelsEvents(c *call, arguments map[string]any) (any, error) {
 		return nil, err
 	}
 	return map[string]any{"events": page.Items, "next_cursor": page.NextCursor}, nil
+}
+
+// channelsSave adds a channel without channel_id and changes the one it names with it.
+func channelsSave(c *call, arguments map[string]any) (any, error) {
+	if _, change := arguments["channel_id"]; change {
+		if _, given := arguments["type"]; given {
+			return nil, &toolError{"A channel's type never changes: leave type out to change this channel, or leave channel_id out to add a channel of that type."}
+		}
+		if len(arguments) == 1 {
+			return nil, &toolError{"Nothing to change. Give name, enabled, is_default, config, settings, help_center_id or processing_paused."}
+		}
+		return channelsUpdate(c, arguments)
+	}
+	if kind, _ := arguments["type"].(string); kind == "" {
+		return nil, &toolError{"A new channel needs its type. To change a channel, give its channel_id (colliedesk_channels_list)."}
+	}
+	if _, given := arguments["processing_paused"]; given {
+		return nil, &toolError{"processing_paused changes a channel that exists: give its channel_id."}
+	}
+	return channelsCreate(c, arguments)
 }
 
 func channelsCreate(c *call, arguments map[string]any) (any, error) {

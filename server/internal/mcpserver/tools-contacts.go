@@ -58,7 +58,22 @@ func contactUpdate(c *call, arguments map[string]any) (any, error) {
 	return map[string]any{"contact": contactRow(renamed)}, nil
 }
 
+// contactMerge merges with duplicate_contact_id and undoes the merge merge_id names.
 func contactMerge(c *call, arguments map[string]any) (any, error) {
+	_, duplicate := arguments["duplicate_contact_id"]
+	_, undo := arguments["merge_id"]
+	switch {
+	case duplicate && undo:
+		return nil, &toolError{"Give duplicate_contact_id to merge, or merge_id to undo a merge; not both."}
+	case undo:
+		return contactUnmerge(c, arguments)
+	case !duplicate:
+		return nil, &toolError{"Give duplicate_contact_id (the customer to merge into contact_id), or merge_id to undo a merge (colliedesk_contact_get lists merges)."}
+	}
+	return contactMergeInto(c, arguments)
+}
+
+func contactMergeInto(c *call, arguments map[string]any) (any, error) {
 	args, err := decodeArguments[struct {
 		ContactID          string `json:"contact_id"`
 		DuplicateContactID string `json:"duplicate_contact_id"`

@@ -127,17 +127,17 @@ https://<your-colliedesk>/mcp?toolsets=kb,help_center
 <!-- generated:toolsets -->
 | Toolset | Tools | For |
 |---|---|---|
-| `inbox` (default) | 57 | Daily inbox work: conversations, replies, notes, drafts, customers, tags, saved replies to use, reading the knowledge base, and the first-run setup |
-| `kb` | 82 | Writing the knowledge base: articles, drafts, reviews, collections, templates, translations, images, files and videos, knowledge gaps and article statistics |
-| `help_center` | 20 | The public help centers: create, address and domain, languages, theme, analytics and Search Console |
-| `ai` | 41 | Colliedesk's own AI: providers and models, AI drafts and triage, automatic answers and their checks, backtests, the help chat AI and its usage |
-| `channels` | 33 | Channels and routing: chat and messaging channels and their intake queue, the web form, the help chat, rules, and disconnecting a mailbox |
-| `library` | 10 | Keeping saved replies and saved views: write, change, delete, restore and their history |
-| `imports` | 11 | Moving data in from another helpdesk: preview, run, report and undo an import |
-| `autofix` | 26 | Autofix: fixes a coding agent writes from conversations, the GitHub repositories and coding agents they use |
-| `team` | 13 | The team: invites, roles and members, sign-in sessions and tokens |
-| `workspace` | 22 | The workspace and your account: settings, name and address, reply targets, numbering, results, billing, export and your own preferences |
-| `all` | 315 | Every tool |
+| `inbox` (default) | 55 | Daily inbox work: conversations, replies, notes, drafts, customers, tags, saved replies to use, reading the knowledge base, and the first-run setup |
+| `kb` | 70 | Writing the knowledge base: articles, drafts, reviews, collections, templates, translations, images, files and videos, knowledge gaps and article statistics |
+| `help_center` | 19 | The public help centers: create, address and domain, languages, theme, analytics and Search Console |
+| `ai` | 38 | Colliedesk's own AI: providers and models, AI drafts and triage, automatic answers and their checks, backtests, the help chat AI and its usage |
+| `channels` | 32 | Channels and routing: chat and messaging channels and their intake queue, the web form, the help chat, rules, and disconnecting a mailbox |
+| `library` | 7 | Keeping saved replies and saved views: write, change, delete, restore and their history |
+| `imports` | 10 | Moving data in from another helpdesk: preview, run, report and undo an import |
+| `autofix` | 19 | Autofix: fixes a coding agent writes from conversations, the GitHub repositories and coding agents they use |
+| `team` | 11 | The team: invites, roles and members, sign-in sessions and tokens |
+| `workspace` | 16 | The workspace and your account: settings, name and address, reply targets, numbering, results, billing, export and your own preferences |
+| `all` | 277 | Every tool |
 <!-- /generated -->
 
 - **Claude and ChatGPT (custom connector):** put the URL with `?toolsets=…` in the connector's URL
@@ -186,57 +186,47 @@ which toolset a task needs.
 | `colliedesk_contact_get` | inbox | Reads one customer with their conversations (any status, in pages of `limit`), the customer they were merged into and the merges into them | `contacts:read`, `conversations:read`, `team:read` |
 | `colliedesk_contact_create` | inbox | Adds a customer | `contacts:create` |
 | `colliedesk_contact_update` | inbox | Renames a customer | `contacts:update` |
-| `colliedesk_contact_merge` | inbox | Merges a duplicate customer into the one to keep; undone with `colliedesk_contact_unmerge` | `contacts:update` |
-| `colliedesk_contact_unmerge` | inbox | Undoes a merge: the conversations it moved go back | `contacts:update` |
+| `colliedesk_contact_merge` | inbox | Merges a duplicate customer into another, moving its conversations; nothing is deleted, and a merge can be undone | `contacts:update` |
 | `colliedesk_tags_list` | inbox | Lists tags | `tags:read` |
 | `colliedesk_tag_rename` | inbox | Renames a tag everywhere | `tags:read`, `tags:update` |
 | `colliedesk_tag_delete` | inbox | Deletes a tag and takes it off every conversation. Cannot be undone | `tags:delete`, `tags:read` |
 | `colliedesk_agents_list` | inbox | Lists team members for assigning | `team:read` |
-| `colliedesk_saved_replies_list` | inbox | Lists the team's saved replies with who changed each one last | `saved_replies:read` |
+| `colliedesk_saved_replies_list` | inbox | Lists the team's saved replies with who changed each one last, or those in the trash with when each is deleted for good | `saved_replies:read` |
 | `colliedesk_saved_reply_get` | inbox | Reads one saved reply by id or title, also from the trash | `saved_replies:read` |
 | `colliedesk_saved_reply_create` | inbox | Adds a saved reply | `saved_replies:create` |
 | `colliedesk_saved_reply_update` | library | Edits the title or text of a saved reply; every edit is a version | `saved_replies:update` |
-| `colliedesk_saved_reply_delete` | library | Moves a saved reply to the trash. Restorable for 30 days, so not marked destructive; after that it is gone with its history | `saved_replies:delete` |
+| `colliedesk_saved_reply_trash` | library | Moves a saved reply to the trash, or takes it back out within 30 days, so not marked destructive; after that it is gone with its history | `saved_replies:delete` |
 | `colliedesk_saved_reply_history` | library | Lists the versions of a saved reply a page at a time: who, through which token, and the text (cut after 2,000 characters; one version by number comes whole) | `saved_replies:read` |
 | `colliedesk_saved_reply_version_restore` | library | Makes an earlier version current again, as a new version | `saved_replies:update` |
-| `colliedesk_saved_replies_trash` | library | Lists the saved replies in the trash a page at a time, with when each is deleted for good | `saved_replies:read` |
-| `colliedesk_saved_reply_undelete` | library | Takes a saved reply out of the trash | `saved_replies:delete` |
 | `colliedesk_saved_views_list` | inbox | Lists the saved views of the [inbox](inbox.md#saved-views) or the [knowledge base](knowledge-base.md#saved-views) the token's person can use, or the ones in the trash | `saved_views:read` |
 | `colliedesk_saved_view_create` | library | Saves inbox or knowledge base article filters as a personal or shared view | `saved_views:create` |
 | `colliedesk_saved_view_update` | library | Changes the name, the filters or who sees a view | `saved_views:update` |
-| `colliedesk_saved_view_delete` | library | Moves a view to the trash for 30 days; changes no conversation | `saved_views:delete` |
-| `colliedesk_saved_view_restore` | library | Takes a view out of the trash | `saved_views:delete` |
+| `colliedesk_saved_view_trash` | library | Moves a view to the trash for 30 days, or takes it back out; changes no conversation | `saved_views:delete` |
 | `colliedesk_rules_list` | channels | Lists the [arrival rules](rules.md) in the order they are tried, with their matches, failures and warnings, or the ones in the trash | `channels:read` |
 | `colliedesk_rule_save` | channels | Adds an arrival rule, or changes one: conditions, actions, on or off, its place in the order | `channels:update` |
 | `colliedesk_rule_trash` | channels | Moves an arrival rule to the trash for 30 days, or puts it back in its place; changes no conversation | `channels:update` |
-| `colliedesk_kb_collections_list` | inbox | Lists the knowledge base collections (at most six levels deep) with how many articles each holds | `kb_articles:read` |
+| `colliedesk_kb_collections_list` | inbox | Lists the knowledge base collections (at most six levels deep) with how many articles each holds, or those in the trash | `kb_articles:read` |
 | `colliedesk_kb_collection_create` | kb | Adds a collection, at the top or inside another | `kb_articles:create` |
 | `colliedesk_kb_collection_update` | kb | Renames, reorders or moves a collection | `kb_articles:update` |
 | `colliedesk_kb_collection_delete` | kb | Moves an empty collection to the trash for 30 days | `kb_articles:delete` |
-| `colliedesk_kb_collections_trash` | kb | Lists the collections in the trash | `kb_articles:read` |
 | `colliedesk_kb_collection_undelete` | kb | Takes a collection out of the trash | `kb_articles:delete` |
 | `colliedesk_kb_order_set` | kb | Sets the order of a collection's collections and articles, or of the top-level collections | `kb_articles:update` |
 | `colliedesk_kb_templates_list` | kb | Lists the article templates, or the ones in the trash, with what each is for | `kb_articles:read` |
 | `colliedesk_kb_template_get` | kb | Reads one article template with its whole Markdown text | `kb_articles:read` |
-| `colliedesk_kb_template_create` | kb | Adds an article template | `kb_articles:update` |
-| `colliedesk_kb_template_update` | kb | Edits a template's name, description or text; every edit is a version, and articles made from it never change | `kb_articles:update` |
-| `colliedesk_kb_template_delete` | kb | Moves a template to the trash and sets the collections that started from it back to blank. Restorable for 30 days, so not marked destructive | `kb_articles:update` |
-| `colliedesk_kb_template_undelete` | kb | Takes a template out of the trash | `kb_articles:update` |
+| `colliedesk_kb_template_save` | kb | Adds an article template, or edits its name, description or text; every edit is a version, and articles made from it never change | `kb_articles:update` |
+| `colliedesk_kb_template_trash` | kb | Moves a template to the trash and sets the collections that started from it back to blank, or takes it back out. Restorable for 30 days, so not marked destructive | `kb_articles:update` |
 | `colliedesk_kb_template_history` | kb | Lists the versions of a template a page at a time: who, through which token, and the text | `kb_articles:read` |
 | `colliedesk_kb_template_version_restore` | kb | Makes an earlier version of a template current again, as a new version | `kb_articles:update` |
-| `colliedesk_kb_articles_search` | inbox | Lists or searches the articles, without their text, a page at a time, each with its public address (`url`) to link in a reply | `kb_articles:read` |
+| `colliedesk_kb_articles_search` | inbox | Lists or searches the articles, without their text, a page at a time, each with its public address (`url`) to link in a reply, or lists those in the trash | `kb_articles:read` |
 | `colliedesk_kb_articles_export` | kb | Gives the article list, with the same filters, as the CSV the list page downloads, and the link to the whole file | `kb_articles:read` |
 | `colliedesk_kb_tags_list` | kb | Lists the tags of the articles, by name, with how many articles have each | `kb_articles:read` |
 | `colliedesk_kb_article_get` | inbox | Reads one article with its whole Markdown text and its public address (`url`), also from the trash, and for a draft from a gap the conversations it was written from | `kb_articles:read` |
 | `colliedesk_kb_article_create` | kb | Writes an article, as a draft or published | `kb_articles:create` |
 | `colliedesk_kb_article_update` | kb | Edits, moves, publishes or unpublishes an article; every change is a version | `kb_articles:update` |
-| `colliedesk_kb_article_delete` | kb | Moves an article to the trash and off the help center. Restorable for 30 days, so not marked destructive | `kb_articles:delete` |
-| `colliedesk_kb_articles_trash` | kb | Lists the articles in the trash a page at a time | `kb_articles:read` |
-| `colliedesk_kb_article_undelete` | kb | Takes an article out of the trash | `kb_articles:delete` |
+| `colliedesk_kb_article_trash` | kb | Moves an article to the trash and off the help center, or takes it back out. Restorable for 30 days, so not marked destructive | `kb_articles:delete` |
 | `colliedesk_kb_article_history` | kb | Lists the versions of an article a page at a time (text cut after 2,000 characters; one version by number comes whole) | `kb_articles:read` |
 | `colliedesk_kb_article_version_restore` | kb | Makes the text of an earlier version current again, as a new version | `kb_articles:update` |
-| `colliedesk_kb_article_ai_exclude` | kb | Keeps an article away from reply drafts and triage suggestions, in every language; its text does not change | `kb_articles:update` |
-| `colliedesk_kb_article_ai_include` | kb | Lets AI read an excluded article again | `kb_articles:update` |
+| `colliedesk_kb_article_ai_exclusion` | kb | Keeps an article away from reply drafts and triage suggestions in every language, or lets them read it again; people and the help center still see it | `kb_articles:update` |
 | `colliedesk_kb_article_draft_publish` | kb | Puts the unpublished changes of a published article or translation on the help center | `kb_articles:publish` |
 | `colliedesk_kb_article_draft_discard` | kb | Drops the unpublished changes of a published article or translation | `kb_articles:update` |
 | `colliedesk_kb_article_votes_get` | kb | Reads an article's "Was this article helpful?" counts, each reader's vote and what they said was missing | `kb_articles:read` |
@@ -250,14 +240,12 @@ which toolset a task needs.
 | `colliedesk_kb_gap_update` | kb | Links a knowledge gap to the article that answers it, dismisses it or opens it again | `kb_articles:update` |
 | `colliedesk_kb_gap_draft` | kb | Drafts the missing article for a knowledge gap from the resolved conversations that match it | `kb_articles:create` |
 | `colliedesk_kb_gap_article_start` | kb | Starts an empty draft for a knowledge gap beside the conversations that asked for it | `kb_articles:create` |
-| `colliedesk_kb_article_ask` | inbox | Asks for a help center article from a conversation, in Knowledge gaps | `conversations:read` |
-| `colliedesk_kb_article_ask_withdraw` | inbox | Takes back a conversation's request for an article | `conversations:read` |
+| `colliedesk_kb_article_ask` | inbox | Files a conversation's request for a help center article in Knowledge gaps, or takes it back | `conversations:read` |
 | `colliedesk_kb_article_from_reply` | kb | Keeps a sent reply as a draft article, with the customer question beside it | `kb_articles:create` |
 | `colliedesk_kb_article_send_for_review` | kb | Saves an article's or translation's text and asks teammates who may publish to approve it | `kb_articles:update` |
 | `colliedesk_kb_reviews_list` | kb | Lists the reviews waiting for you, or the reviews of one article | `kb_articles:read` |
 | `colliedesk_kb_review_get` | kb | Reads a review with the text proposed, what is live and the line diff between them | `kb_articles:read` |
-| `colliedesk_kb_review_approve` | kb | Approves text you were asked to review, one or several; nobody approves their own text | `kb_articles:publish` |
-| `colliedesk_kb_review_request_changes` | kb | Sends text back to its author with a one-line note | `kb_articles:publish` |
+| `colliedesk_kb_review_decide` | kb | Approves one or several reviews you were asked for, or asks for changes to one with a note the sender is emailed | `kb_articles:publish` |
 | `colliedesk_kb_review_withdraw` | kb | Takes back a review you sent | `kb_articles:update` |
 | `colliedesk_kb_articles_publish` | kb | Publishes several articles at once, each answered on its own; text that needs an approval is refused without one | `kb_articles:publish` |
 | `colliedesk_kb_articles_bulk` | kb | Moves, tags, credits, reviews, publishes, unpublishes or trashes up to 500 articles by ids or by filter, each answered on its own | `kb_articles:update` |
@@ -265,12 +253,10 @@ which toolset a task needs.
 | `colliedesk_kb_image_upload` | kb | Stores an image for articles (base64, at most 5 MiB) and gives the link to put in one | `kb_media:create` |
 | `colliedesk_kb_image_import` | kb | Stores an image found at a public web address in the media library and gives the link to put in an article | `kb_media:create` |
 | `colliedesk_kb_image_get` | kb | Shows a knowledge base image to the model | `kb_media:read` |
-| `colliedesk_kb_media_list` | kb | Lists the media library: what no article uses (with the space it takes) and images missing alt text | `kb_media:read` |
+| `colliedesk_kb_media_list` | kb | Lists the media library: what no article uses (with the space it takes), images missing alt text, or the items in its trash | `kb_media:read` |
 | `colliedesk_kb_media_get` | kb | Shows one library item, its thumbnail and the articles that use it | `kb_media:read` |
 | `colliedesk_kb_media_update` | kb | Names an item, writes its alt text, or keeps it from the purge of unused images | `kb_media:update` |
-| `colliedesk_kb_media_trash` | kb | Moves library items to the trash by id, or all unused ones | `kb_media:delete` |
-| `colliedesk_kb_media_trash_list` | kb | Lists the library's trash, with when each item is deleted for good | `kb_media:read` |
-| `colliedesk_kb_media_undelete` | kb | Takes items out of the trash, by id or a whole "move to trash" batch | `kb_media:delete` |
+| `colliedesk_kb_media_trash` | kb | Moves library items to the trash by id, or all unused ones, or takes items or a whole batch back out | `kb_media:delete` |
 | `colliedesk_kb_media_purge` | kb | Deletes items in the trash for good, freeing their storage. Cannot be undone | `kb_media:purge` |
 | `colliedesk_kb_media_replace` | kb | Puts another image or video in place of one in every article that shows it | `kb_media:update` |
 | `colliedesk_kb_media_replace_undo` | kb | Undoes a replacement | `kb_media:update` |
@@ -287,13 +273,11 @@ which toolset a task needs.
 | `colliedesk_help_center_get` | help_center | Says whether the public help center is on, its title and language | `help_center:read` |
 | `colliedesk_help_center_languages_get` | help_center | Lists the help center's languages, which are shown to customers, and how many articles are translated, outdated and missing in each | `help_center:read` |
 | `colliedesk_help_center_languages_set` | help_center | Sets the help center's languages besides the primary one, and which of them customers see | `help_center:update` |
-| `colliedesk_kb_translations_list` | kb | Lists the articles missing, outdated or translated in one language | `kb_articles:read` |
-| `colliedesk_kb_translations_trash` | kb | Lists the translations in the trash | `kb_articles:read` |
+| `colliedesk_kb_translations_list` | kb | Lists the articles missing, outdated or translated in one language, or the translations in the trash | `kb_articles:read` |
 | `colliedesk_kb_translation_create` | kb | Adds an article's version in another language of the help center | `kb_articles:create` |
 | `colliedesk_kb_translation_get` | kb | Reads a translation with its text and the article it translates | `kb_articles:read` |
 | `colliedesk_kb_translation_update` | kb | Changes, publishes or unpublishes a translation, or marks it up to date or outdated | `kb_articles:update` |
-| `colliedesk_kb_translation_delete` | kb | Moves a translation to the trash for 30 days | `kb_articles:delete` |
-| `colliedesk_kb_translation_undelete` | kb | Takes a translation out of the trash | `kb_articles:delete` |
+| `colliedesk_kb_translation_trash` | kb | Moves a translation to the trash and off the help center, or takes it back out; the article stays | `kb_articles:delete` |
 | `colliedesk_kb_translation_history` | kb | Lists the versions of a translation | `kb_articles:read` |
 | `colliedesk_kb_translation_version_restore` | kb | Makes an earlier version of a translation current again | `kb_articles:update` |
 | `colliedesk_kb_collection_translation_set` | kb | Sets a collection's name and description in another language | `kb_articles:update` |
@@ -322,29 +306,22 @@ which toolset a task needs.
 | `colliedesk_number_series_set` | workspace | Adds a number series or changes its format, next number or start | `workspace:update` |
 | `colliedesk_response_targets_get` | workspace | Reads the business hours and the response targets by priority | `conversations:read` |
 | `colliedesk_response_targets_set` | workspace | Changes the business hours or the response targets | `workspace:update` |
-| `colliedesk_my_sla_alerts_set` | workspace | Turns your own reminder and overdue emails on or off | `profile:update` |
-| `colliedesk_my_mention_email_set` | workspace | Turns your own mention emails on or off | `profile:update` |
-| `colliedesk_my_kb_list_columns_set` | kb | Chooses your own knowledge base article list columns | `profile:update` |
+| `colliedesk_my_settings_set` | workspace | Changes your own timezone, display name and which emails you get (response targets, mentions, weekly results, trial); only for you | `profile:update` |
 | `colliedesk_problem_report` | inbox | Sends a problem report to the team that runs the server, with the request ids of failed calls | any token |
 | `colliedesk_workspace_settings_get` | workspace | Shows the workspace name, address and timezone, whether it asks customers for ratings, and your own timezone and knowledge base list columns | any token |
-| `colliedesk_workspace_settings_update` | workspace | Sets the workspace timezone, and turns customer ratings after a resolve on or off | `workspace:update` |
-| `colliedesk_workspace_rename` | workspace | Renames the workspace (replies never carry this name; it is the help center title while the help center has none) | `workspace:update` |
-| `colliedesk_my_timezone_set` | workspace | Sets or clears your own timezone | `profile:update` |
-| `colliedesk_my_display_name_set` | workspace | Sets or clears your own display name | `profile:update` |
-| `colliedesk_my_kb_editor_set` | kb | Chooses the editor you write articles in: visual or Markdown | `profile:update` |
-| `colliedesk_team_member_update` | team | Renames, deactivates or reactivates a team member | `team:manage_roles`, `team:read` |
+| `colliedesk_workspace_settings_update` | workspace | Changes the workspace name, timezone or whether customers are asked for a rating | `workspace:update` |
+| `colliedesk_my_kb_settings_set` | kb | Chooses the editor you write articles in (visual or Markdown) and the columns of your article list; only for you | `profile:update` |
+| `colliedesk_team_member_update` | team | Changes a team member's display name, deactivates or reactivates them, or sets their roles by name | `team:manage_roles`, `team:read` |
 | `colliedesk_invites_list` | team | Lists invites and their state, never their links | `team:read` |
 | `colliedesk_invite_create` | inbox | Invites a person with roles by name and returns the one-time link | `team:invite` |
 | `colliedesk_invite_revoke` | team | Revokes a pending invite. Cannot be undone | `team:revoke` |
 | `colliedesk_sessions_list` | team | Lists sign-ins and agent tokens (the whole workspace with `admin`, otherwise your own) | any token |
 | `colliedesk_session_revoke` | team | Revokes a token or signs out a session; another person's needs team:revoke. Cannot be undone | any token |
 | `colliedesk_roles_list` | team | Lists the roles with their permissions, who holds them and the tokens that follow them | `team:read` |
-| `colliedesk_role_create` | team | Makes a role from permissions you hold, or from another role | `team:manage_roles`, `team:read` |
-| `colliedesk_role_update` | team | Renames a role or changes its permissions; everyone holding it and the tokens following it change at once | `team:manage_roles`, `team:read` |
+| `colliedesk_role_save` | team | Makes a role, or renames one or changes its permissions; everyone who holds it gets the change at once | `team:manage_roles`, `team:read` |
 | `colliedesk_role_delete` | team | Deletes a role nobody uses; it can be restored | `team:manage_roles`, `team:read` |
 | `colliedesk_role_reset` | team | Puts the Agent role back to its first permissions | `team:manage_roles` |
 | `colliedesk_role_restore` | team | Brings back a deleted role | `team:manage_roles` |
-| `colliedesk_member_roles_set` | team | Sets which roles a team member holds, by name | `team:manage_roles`, `team:read` |
 | `colliedesk_help_center_create` | help_center | Adds a help center served below the primary's address at /<handle> | `help_center:update` |
 | `colliedesk_help_center_update` | help_center | Turns the public help center on or off and sets its title and language | `help_center:update` |
 | `colliedesk_help_center_delete` | help_center | Deletes a help center other than the primary and releases its custom domain. Cannot be undone | `help_center:update` |
@@ -352,9 +329,8 @@ which toolset a task needs.
 | `colliedesk_help_center_search_console_update` | help_center | Sets or removes the Google and Bing verification tokens served as meta tags on the help center's pages | `help_center:update` |
 | `colliedesk_help_center_analytics_set` | help_center | Sends the help center's page views from the server to the workspace's own GA4 or Plausible, or stops it | `help_center:update` |
 | `colliedesk_help_center_analytics_test` | help_center | Sends one test page view to the saved GA4 or Plausible and says what the service answered | `help_center:update` |
-| `colliedesk_help_center_domain_set` | help_center | Sets or replaces the custom domain, pending DNS ownership proof | `help_center:update` |
+| `colliedesk_help_center_domain_set` | help_center | Sets the help center's custom domain and answers the records to add, or removes it | `help_center:update` |
 | `colliedesk_help_center_domain_check` | help_center | Checks DNS ownership and activates the proven custom domain | `help_center:update` |
-| `colliedesk_help_center_domain_remove` | help_center | Removes the custom domain and restores the slug address | `help_center:update` |
 | `colliedesk_web_form_get` | channels | Shows the web form settings | `channels:read` |
 | `colliedesk_web_form_update` | channels | Turns the web form on or off and sets the allowed origins | `channels:update` |
 | `colliedesk_email_channel_get` | inbox | Shows the email channel, never the inbound secret | `channels:read` |
@@ -372,8 +348,7 @@ which toolset a task needs.
 | `colliedesk_import_report` | imports | Reads the reconcile report of an import (JSON or Markdown) | `imports:read` |
 | `colliedesk_import_undo` | imports | Removes what an import brought in. Cannot be undone | `imports:undo` |
 | `colliedesk_import_people_list` | imports | Lists the agents of an import's Freshdesk account and who each is linked to | `imports:read` |
-| `colliedesk_import_person_link` | imports | Links a Freshdesk agent to a Colliedesk agent; their imported replies and tickets follow | `imports:run` |
-| `colliedesk_import_person_unlink` | imports | Takes back the link between a Freshdesk agent and a Colliedesk agent | `imports:run` |
+| `colliedesk_import_person_link` | imports | Makes a Colliedesk agent the author and assignee of a Freshdesk agent's imported work, or takes that link back | `imports:run` |
 | `colliedesk_ai_settings_get` | ai | Shows the [AI settings](ai.md): providers (never a key), each feature's provider and model, and the change history | `ai_settings:read` |
 | `colliedesk_ai_models_list` | ai | Lists the models a key may use, before adding the provider; saves and bills nothing | `ai_settings:manage_credentials` |
 | `colliedesk_ai_provider_add` | ai | Adds an AI provider after a billed check of the first model. The key passes through the conversation | `ai_settings:manage_credentials` |
@@ -398,8 +373,7 @@ which toolset a task needs.
 | `colliedesk_help_chat_live_set` | channels | Makes the help chat live in one step, with AI chat and the help center, or pauses it | `channels:update` |
 | `colliedesk_channel_ai_get` | ai | Shows what each AI feature does by itself on a channel and its scopes | `channels:read` |
 | `colliedesk_channel_ai_set` | ai | Sets what an AI feature does by itself on a channel or a scope | `ai_settings:update` |
-| `colliedesk_ai_source_consent_set` | ai | Lets AI intake send images, a contact's profile or an integration's data | `ai_settings:update` |
-| `colliedesk_ai_source_consent_remove` | ai | Stops AI intake sending a kind of extra data | `ai_settings:update` |
+| `colliedesk_ai_source_consent_set` | ai | Gives or takes back consent for intake to send images, the contact profile or an integration's data to the AI provider | `ai_settings:update` |
 | `colliedesk_channel_ai_intake_readiness_get` | ai | Shows, per action, whether intake's AI may act on its own on a chat scope, and what keeps it a suggestion | `channels:read` |
 | `colliedesk_channel_ai_intake_evaluations_list` | ai | Lists the offline evaluations recorded for a chat channel's intake | `channels:read` |
 | `colliedesk_channel_ai_intake_evaluation_record` | ai | Records an offline evaluation of a chat scope's intake, which can open a gate | `ai_settings:update` |
@@ -429,52 +403,40 @@ which toolset a task needs.
 | `colliedesk_ai_draft_discard` | ai | Stops an AI draft being written or discards a ready one | `ai_assist:create` |
 | `colliedesk_ai_triage_get` | ai | Shows a conversation's newest [AI triage suggestion](ai.md#triage-suggestions): tags, priority, assignee and a reason | `ai_assist:read` |
 | `colliedesk_ai_triage_create` | ai | Asks for a triage suggestion again | `ai_assist:create` |
-| `colliedesk_ai_triage_accept` | ai | Applies a suggestion (all of it, or the parts named) to its conversation | `ai_assist:create` |
-| `colliedesk_ai_triage_dismiss` | ai | Dismisses a suggestion | `ai_assist:create` |
-| `colliedesk_ai_triage_undo` | ai | Takes back what AI applied of a suggestion by itself (all of it, or the parts named); keeps what a person changed since | `ai_assist:create` |
+| `colliedesk_ai_triage_decide` | ai | Applies a triage suggestion or parts of it, dismisses it, or takes back what AI applied by itself | `ai_assist:create` |
 | `colliedesk_results_get` | workspace | Shows the [results page](results.md): your numbers for the last 30 and 7 days next to the history you imported | `results:read` |
 | `colliedesk_results_share_link_get` | workspace | Shows whether the results page has an active share link, who made it and when it was last opened; never the link itself | `results:share` |
 | `colliedesk_results_share_link_create` | workspace | Creates a share link of the results page; the old link stops working | `results:share` |
 | `colliedesk_results_share_link_revoke` | workspace | Turns off the results page's share link. Cannot be undone | `results:share` |
-| `colliedesk_results_email_set` | workspace | Turns your weekly results email on or off (admins only) | `profile:update` |
 | `colliedesk_setup_progress_get` | inbox | Shows the [setup plan](setup-guide.md) built from the About your team answers: each step by name and status, the answers said back, a Move my data for me request, and the reply targets presets | `conversations:read` |
 | `colliedesk_setup_guide_set` | inbox | Hides the [setup guide](setup-guide.md) from your inbox, or shows it again | `profile:update` |
 | `colliedesk_onboarding_answers_set` | inbox | Records the About your team answers (agents, help desk, tickets a month, renewal month, what hurts most) that shape the setup plan | `workspace:update` |
 | `colliedesk_setup_step_dismiss` | inbox | Dismisses a setup plan step for the whole team, or brings it back | `workspace:update` |
-| `colliedesk_trial_emails_set` | workspace | Turns the emails from Chinh about your trial on or off | `profile:update` |
 | `colliedesk_channels_list` | channels | Lists the channels with their state and the channel types the server runs | `channels:read` |
 | `colliedesk_channels_get` | channels | Shows one channel and its configuration | `channels:read` |
 | `colliedesk_channels_events` | channels | Shows the history of the channels | `channels:read` |
-| `colliedesk_channels_create` | channels | Adds a channel | `channels:update` |
-| `colliedesk_channels_update` | channels | Renames a channel, turns it on or off, or changes its configuration or rules | `channels:update` |
+| `colliedesk_channels_save` | channels | Adds a channel with its configuration, or renames one, makes it its type's default, turns it on or off or changes its configuration | `channels:update` |
 | `colliedesk_channels_check` | channels | Reads a channel's state again | `channels:update` |
 | `colliedesk_channels_held_replay` | channels | Opens the messages a channel held while it was off | `channels:update` |
 | `colliedesk_channels_credentials_set` | channels | Stores a channel's secret | `channels:manage_credentials` |
 | `colliedesk_channels_delete` | channels | Removes a channel; its conversations stay. Cannot be undone | `channels:manage_credentials` |
 | `colliedesk_channels_held_discard` | channels | Discards the messages a channel held while it was off. Cannot be undone | `channels:update` |
 | `colliedesk_autofix_status` | autofix | Shows whether Autofix is set up and how many fixes wait for a person or are running | `autofix:read` |
-| `colliedesk_fixes_list` | autofix | Lists the fixes sent to coding agents, by group (needs a person, running, done) | `autofix:read` |
+| `colliedesk_fixes_list` | autofix | Lists the workspace's fixes, filtered by group, repository or agent, or every fix of one conversation | `autofix:read` |
 | `colliedesk_fix_get` | autofix | Shows one fix: where it is, its issue and pull request, what was sent and its timeline | `autofix:read` |
-| `colliedesk_conversation_fixes_list` | autofix | Lists a conversation's fixes, the latest attempt first | `autofix:read` |
 | `colliedesk_autofix_settings_get` | autofix | Shows Autofix's GitHub installations, connected repositories and coding agents (never a key) | `autofix_settings:read` |
 | `colliedesk_github_repositories_list` | autofix | Lists the repositories a GitHub installation reaches, read from GitHub now, and which are connected | `autofix_settings:read` |
 | `colliedesk_github_connect` | autofix | Starts installing the Colliedesk GitHub App; the person behind the token installs it on GitHub | `autofix_settings:update` |
 | `colliedesk_github_disconnect` | autofix | Uninstalls the GitHub App from an account; its repositories stay, paused. Cannot be undone | `autofix_settings:update` |
 | `colliedesk_autofix_repo_connect` | autofix | Connects a private repository for fixes | `autofix_settings:update` |
-| `colliedesk_autofix_repo_update` | autofix | Sets the coding agent a repository suggests | `autofix_settings:update` |
+| `colliedesk_autofix_repo_update` | autofix | Sets the coding agent a repository suggests, and whether fixes on it may carry internal notes | `autofix_settings:update` |
 | `colliedesk_autofix_repo_disconnect` | autofix | Disconnects a repository; its fixes in progress are cancelled. Cannot be undone | `autofix_settings:update` |
-| `colliedesk_autofix_repo_notes_include_set` | autofix | Lets fixes on a repository carry internal notes | `autofix_settings:update` |
-| `colliedesk_autofix_repo_notes_exclude` | autofix | Stops internal notes going with fixes on a repository | `autofix_settings:update` |
 | `colliedesk_fix_preview` | autofix | Builds what sending a conversation to a coding agent would send, masked, without sending | `autofix:read` |
 | `colliedesk_fix_send` | autofix | Sends a conversation to a coding agent; for an issue the person behind the token confirms on GitHub | `autofix:send` |
 | `colliedesk_fix_retry` | autofix | Sends a failed or cancelled fix again | `autofix:send` |
 | `colliedesk_fix_cancel` | autofix | Cancels a fix in progress and closes its issue | `autofix:update` |
-| `colliedesk_fix_mark_deployed` | autofix | Marks a merged fix released | `autofix:update` |
-| `colliedesk_fix_unmark_deployed` | autofix | Takes back a fix's release | `autofix:update` |
-| `colliedesk_fix_pr_link` | autofix | Links a pull request Colliedesk did not find to a fix | `autofix:update` |
-| `colliedesk_fix_pr_unlink` | autofix | Unlinks a pull request a person linked | `autofix:update` |
-| `colliedesk_coding_agent_enable` | autofix | Turns on a coding agent for Autofix, with consent to the data it receives | `autofix_settings:update` |
-| `colliedesk_coding_agent_disable` | autofix | Turns off a coding agent for Autofix; fixes not sent yet are cancelled, fixes already sent go on | `autofix_settings:update` |
+| `colliedesk_fix_update` | autofix | Marks a merged fix released or takes that back, or links or unlinks the pull request a person found | `autofix:update` |
+| `colliedesk_coding_agent_set` | autofix | Turns a coding agent on, with consent to the data it receives, or off | `autofix_settings:update` |
 | `colliedesk_coding_agent_check` | autofix | Checks a coding agent: the GitHub App and private repositories, or Cursor's key and its repositories | `autofix_settings:read` |
 | `colliedesk_cursor_key_set` | autofix | Sets the Cursor key Autofix sends fixes with, after Cursor accepts it. The key passes through the conversation | `autofix_settings:manage_credentials` |
 | `colliedesk_cursor_key_remove` | autofix | Erases the Cursor key; Cursor takes no new fix until one is set again. Cannot be undone | `autofix_settings:manage_credentials` |

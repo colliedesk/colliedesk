@@ -83,31 +83,21 @@ func kbTranslationsListSpec() Spec {
 		Title: "List the articles to translate in a language",
 		Description: `List the live articles as one language sees them, in the help center's order, one page at a time: state missing (no translation in that language yet), ` +
 			`outdated (its translation is behind the article) or translated. Each item names its article, collection and translation, so you can go straight to ` +
-			`colliedesk_kb_translation_create or colliedesk_kb_translation_get. For the next page pass next_cursor as cursor.` + "\n\n" + kbTranslationTextNotice,
-		REST: []string{"GET /api/v1/kb/translations"},
-		Input: `{"type":"object","additionalProperties":false,"required":["locale","state"],"properties":{` + kbLocaleProperty + `,` +
-			`"state":{"type":"string","enum":["missing","outdated","translated"]},` + pageLimitProperty + `,"cursor":{"type":"string","maxLength":200}}}`,
-		Output: `{"type":"object","required":["articles","next_cursor"],"properties":{"articles":{"type":"array","items":{"type":"object",` +
+			`colliedesk_kb_translation_create or colliedesk_kb_translation_get. For the next page pass next_cursor as cursor. ` +
+			`trash true lists instead the translations deleted in the last 30 days (under translations, without locale and state), most recent first, with their article's title and number, ` +
+			`who deleted them and when each is deleted for good; colliedesk_kb_translation_trash (restore) brings one back.` + "\n\n" + kbTranslationTextNotice,
+		REST: []string{"GET /api/v1/kb/translations", "GET /api/v1/kb/translations/trash"},
+		Input: `{"type":"object","additionalProperties":false,"properties":{` + kbLocaleProperty + `,` +
+			`"state":{"type":"string","enum":["missing","outdated","translated"]},"trash":{"type":"boolean","default":false},` + pageLimitProperty + `,"cursor":{"type":"string","maxLength":200}}}`,
+		Output: `{"type":"object","required":["next_cursor"],"properties":{"articles":{"type":"array","items":{"type":"object",` +
 			`"required":["article_id","number","status","collection_id","collection","team_text","translation"],"properties":{"article_id":{"type":"string"},"number":{"type":"integer"},` +
 			`"status":{"type":"string"},"collection_id":{"type":"string"},"collection":{"type":"string","description":"The name of its collection."},` +
 			`"team_text":{"type":"object","required":["title"],"properties":{"title":{"type":"string"}}},"translation":{"oneOf":[{"type":"null"},` + kbTranslationSummarySchema + `]}}}},` +
+			`"translations":{"type":"array","description":"With trash true.","items":{"allOf":[` + kbTranslationSummarySchema + `,` +
+			`{"type":"object","required":["article_title","article_number","deleted_at","purges_at"],"properties":{"article_title":{"type":"string"},"article_number":{"type":"integer"},` +
+			`"deleted_at":{"type":"string"},"deleted_by":{"type":["string","null"]},"purges_at":{"type":"string"}}}]}},` +
 			`"next_cursor":{"type":["string","null"]}}}`,
 		run: kbTranslationsList,
-	}
-}
-
-func kbTranslationsTrashSpec() Spec {
-	return Spec{
-		Name:  "colliedesk_kb_translations_trash",
-		Title: "List knowledge base translations in the trash",
-		Description: `List the translations deleted in the last 30 days, most recent first, with their article's title and number, who deleted them and when each is deleted for good. ` +
-			`Bring one back with colliedesk_kb_translation_undelete.` + "\n\n" + kbTranslationTextNotice,
-		REST:  []string{"GET /api/v1/kb/translations/trash"},
-		Input: `{"type":"object","additionalProperties":false,"properties":{` + pageLimitProperty + `,"cursor":{"type":"string","maxLength":200}}}`,
-		Output: `{"type":"object","required":["translations","next_cursor"],"properties":{"translations":{"type":"array","items":{"allOf":[` + kbTranslationSummarySchema + `,` +
-			`{"type":"object","required":["article_title","article_number","deleted_at","purges_at"],"properties":{"article_title":{"type":"string"},"article_number":{"type":"integer"},` +
-			`"deleted_at":{"type":"string"},"deleted_by":{"type":["string","null"]},"purges_at":{"type":"string"}}}]}},"next_cursor":{"type":["string","null"]}}}`,
-		run: kbTranslationsTrash,
 	}
 }
 
@@ -118,7 +108,7 @@ func kbTranslationCreateSpec() Spec {
 		Description: `Add an article's version in another language of the help center: the same article, not a new one. It is a draft unless status is published, and it is up to date ` +
 			`with the article as it is now. Read the article first (colliedesk_kb_article_get, or colliedesk_kb_translations_list for what is missing). ` +
 			`Refused when the article already has one in that language (change it with colliedesk_kb_translation_update) or the help center does not list the language ` +
-			`(add it with colliedesk_help_center_languages_set). Delete it with colliedesk_kb_translation_delete to undo.` + "\n\n" + kbTranslationTextNotice,
+			`(add it with colliedesk_help_center_languages_set). Delete it with colliedesk_kb_translation_trash to undo.` + "\n\n" + kbTranslationTextNotice,
 		REST: []string{"POST /api/v1/kb/articles/{id}/translations"},
 		Input: `{"type":"object","additionalProperties":false,"required":["article_id","locale","title","body"],"properties":{` + kbTranslationKeyInput + `,` +
 			`"title":{"type":"string","minLength":1,"maxLength":300},"body":{"type":"string","maxLength":100000,"description":"` + kbBodyDescription + `"},` + kbSlugProperty + `,` +
@@ -157,29 +147,19 @@ func kbTranslationUpdateSpec() Spec {
 	}
 }
 
-func kbTranslationDeleteSpec() Spec {
+func kbTranslationTrashSpec() Spec {
 	return Spec{
-		Name:  "colliedesk_kb_translation_delete",
-		Title: "Delete a knowledge base translation",
-		Description: `Move a translation to the trash: the help center stops showing it, the article stays. It can be undone for 30 days with colliedesk_kb_translation_undelete, ` +
-			`so it is not marked destructive.`,
-		REST:   []string{"DELETE /api/v1/kb/articles/{id}/translations/{locale}"},
-		Input:  `{"type":"object","additionalProperties":false,"required":["article_id","locale","updated_at"],"properties":{` + kbTranslationKeyInput + `,` + kbUpdatedAtProperty + `}}`,
-		Output: `{"type":"object","required":["article_id","locale","in_trash","next"],"properties":{"article_id":{"type":"string"},"locale":{"type":"string"},"in_trash":{"type":"boolean"},"next":{"type":"string"}}}`,
-		run:    kbTranslationDelete,
-	}
-}
-
-func kbTranslationUndeleteSpec() Spec {
-	return Spec{
-		Name:  "colliedesk_kb_translation_undelete",
-		Title: "Restore a knowledge base translation from the trash",
-		Description: `Take a translation out of the trash as it was (pass the updated_at colliedesk_kb_translations_trash shows); a published one is published again.` +
+		Name:  "colliedesk_kb_translation_trash",
+		Title: "Delete or restore a knowledge base translation",
+		Description: `delete moves a translation to the trash: the help center stops showing it, the article stays. restore takes it out as it was within 30 days; a published one is published again. ` +
+			`A delete can be undone, so it is not marked destructive. Pass the updated_at you read (colliedesk_kb_translation_get, or colliedesk_kb_translations_list with trash true for deleted ones).` +
 			"\n\n" + kbTranslationTextNotice,
-		REST:   []string{"POST /api/v1/kb/articles/{id}/translations/{locale}/restore"},
-		Input:  `{"type":"object","additionalProperties":false,"required":["article_id","locale","updated_at"],"properties":{` + kbTranslationKeyInput + `,` + kbUpdatedAtProperty + `}}`,
-		Output: kbTranslationOutput,
-		run:    kbTranslationUndelete,
+		REST: []string{"DELETE /api/v1/kb/articles/{id}/translations/{locale}", "POST /api/v1/kb/articles/{id}/translations/{locale}/restore"},
+		Input: `{"type":"object","additionalProperties":false,"required":["article_id","locale","action","updated_at"],"properties":{` + kbTranslationKeyInput + `,` +
+			actionProperty("delete", "restore") + `,` + kbUpdatedAtProperty + `}}`,
+		Output: `{"type":"object","required":["article_id","locale","in_trash"],"properties":{"article_id":{"type":"string"},"locale":{"type":"string"},"in_trash":{"type":"boolean"},` +
+			`"next":{"type":"string","description":"After a delete: how to bring it back."},"translation":` + kbTranslationSchema + `}}`,
+		run: byAction(map[string]handler{"delete": kbTranslationDelete, "restore": kbTranslationUndelete}),
 	}
 }
 

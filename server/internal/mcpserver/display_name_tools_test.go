@@ -14,22 +14,22 @@ func TestDisplayNameToolsSetClearAndStayInTheirWorkspace(t *testing.T) {
 	joinTeam(t, e, other, "agent@other-name.example.com")
 
 	draft := e.connect(w.draft, "")
-	if mine := e.ok(draft, "colliedesk_my_display_name_set", map[string]any{"display_name": "  Ada Admin "}); mine["your_display_name"] != "Ada Admin" {
+	if mine := e.ok(draft, "colliedesk_my_settings_set", map[string]any{"display_name": "  Ada Admin "}); mine["your_display_name"] != "Ada Admin" {
 		t.Fatalf("set my display name = %v", mine)
 	}
 	if who := e.ok(draft, "colliedesk_whoami", nil); at(t, who, "agent", "name") != "Ada Admin" {
 		t.Fatalf("whoami after the rename = %v", who)
 	}
-	if mine := e.ok(draft, "colliedesk_my_display_name_set", map[string]any{"display_name": ""}); mine["your_display_name"] != "" {
+	if mine := e.ok(draft, "colliedesk_my_settings_set", map[string]any{"display_name": ""}); mine["your_display_name"] != "" {
 		t.Fatalf("clear my display name = %v", mine)
 	}
 	if who := e.ok(draft, "colliedesk_whoami", nil); at(t, who, "agent", "name") != "admin@name-tools.example.com" {
 		t.Fatalf("whoami after clearing shows %v, want the email", who)
 	}
-	if message := e.fails(draft, "colliedesk_my_display_name_set", map[string]any{"display_name": "Line\nbreak"}); !strings.Contains(message, "80 characters") {
+	if message := e.fails(draft, "colliedesk_my_settings_set", map[string]any{"display_name": "Line\nbreak"}); !strings.Contains(message, "80 characters") {
 		t.Errorf("a control character: %q", message)
 	}
-	refusedWithoutPermission(t, e, w.read, "colliedesk_my_display_name_set", map[string]any{"display_name": "Asked"})
+	refusedWithoutPermission(t, e, w.read, "colliedesk_my_settings_set", map[string]any{"display_name": "Asked"})
 
 	admin := e.connect(w.adminTier, "")
 	renamed := e.ok(admin, "colliedesk_team_member_update", map[string]any{"member": "agent@name-tools.example.com", "display_name": "Sam Support"})

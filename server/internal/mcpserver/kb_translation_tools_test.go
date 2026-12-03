@@ -68,16 +68,22 @@ func TestAnAgentTranslatesAnArticleMarksItUpToDateAndUndoesEveryStep(t *testing.
 	if live := e.ok(session, "colliedesk_kb_translation_get", map[string]any{"article_id": articleID, "locale": "fr"}); at(t, live, "translation", "team_text", "body") != "Ouvrez **Facturation**." {
 		t.Fatalf("translation after publishing the restored draft = %v", live)
 	}
-	deleted := e.ok(session, "colliedesk_kb_translation_delete", map[string]any{"article_id": articleID, "locale": "fr", "updated_at": at(t, restored, "translation", "updated_at")})
-	if !strings.Contains(at(t, deleted, "next").(string), "colliedesk_kb_translation_undelete") {
+	deleted := e.ok(session, "colliedesk_kb_translation_trash", map[string]any{"action": "delete", "article_id": articleID, "locale": "fr", "updated_at": at(t, restored, "translation", "updated_at")})
+	if !strings.Contains(at(t, deleted, "next").(string), "colliedesk_kb_translation_trash") {
 		t.Fatalf("deleted = %v", deleted)
 	}
-	trash := e.ok(session, "colliedesk_kb_translations_trash", nil)
+	if message := e.fails(session, "colliedesk_kb_translations_list", map[string]any{"state": "missing"}); !strings.Contains(message, "locale") || !strings.Contains(message, "trash true") {
+		t.Errorf("a list without its language: %q", message)
+	}
+	if message := e.fails(session, "colliedesk_kb_translations_list", map[string]any{"trash": true, "locale": "fr", "state": "missing"}); !strings.Contains(message, "trash true") {
+		t.Errorf("trash with a language and state: %q", message)
+	}
+	trash := e.ok(session, "colliedesk_kb_translations_list", map[string]any{"trash": true})
 	if at(t, trash, "translations", 0, "article_title") != "Pay an invoice" {
 		t.Fatalf("trash = %v", trash)
 	}
-	back := e.ok(session, "colliedesk_kb_translation_undelete", map[string]any{"article_id": articleID, "locale": "fr", "updated_at": at(t, trash, "translations", 0, "updated_at")})
-	if at(t, back, "translation", "in_trash") != false {
+	back := e.ok(session, "colliedesk_kb_translation_trash", map[string]any{"action": "restore", "article_id": articleID, "locale": "fr", "updated_at": at(t, trash, "translations", 0, "updated_at")})
+	if at(t, back, "translation", "in_trash") != false || at(t, back, "in_trash") != false || at(t, back, "locale") != "fr" {
 		t.Fatalf("undeleted = %v", back)
 	}
 	if message := e.fails(session, "colliedesk_kb_translation_get", map[string]any{"article_id": articleID, "locale": "de"}); !strings.Contains(message, "colliedesk_kb_translation_create") {

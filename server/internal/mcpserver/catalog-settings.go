@@ -76,76 +76,62 @@ const ratingsSchema = `{"type":"object","description":"blocked_reason says why n
 func workspaceSettingsUpdateSpec() Spec {
 	return Spec{
 		Name:  "colliedesk_workspace_settings_update",
-		Title: "Change the workspace timezone or ratings",
-		Description: `Set the workspace timezone (an IANA name such as Europe/Berlin): how members without their own timezone see times. ` +
-			`ratings turns the rating email after a resolve on or off. Give one or both. Safe to repeat.`,
+		Title: "Change the workspace name, timezone or ratings",
+		Description: `Set the workspace name (2 to 60 characters, no line breaks): the team sees it in Colliedesk; customers see it as the help center title while the help center ` +
+			`has no title of its own. Replies never carry it: each email channel sends with its own sender name (colliedesk_email_channel_update). On Colliedesk Cloud a name with a well-known brand in it is refused. ` +
+			`Set the workspace timezone (an IANA name such as Europe/Berlin): how members without their own timezone see times. ` +
+			`ratings turns the rating email after a resolve on or off. Give any of them. Safe to repeat.`,
 		Idempotent: true,
-		REST:       []string{"PATCH /api/v1/workspace/timezone", "PATCH /api/v1/workspace/satisfaction"},
-		Input:      `{"type":"object","additionalProperties":false,"properties":{"timezone":{"type":"string","minLength":1,"maxLength":64},"ratings":{"type":"boolean"}}}`,
+		REST:       []string{"PATCH /api/v1/workspace/name", "PATCH /api/v1/workspace/timezone", "PATCH /api/v1/workspace/satisfaction"},
+		Input: `{"type":"object","additionalProperties":false,"properties":{"name":{"type":"string","minLength":2,"maxLength":60,"description":"Spaces at the ends are removed."},` +
+			`"timezone":{"type":"string","minLength":1,"maxLength":64},"ratings":{"type":"boolean"}}}`,
 		Output: `{"type":"object","properties":{"workspace":{"type":"object","properties":{"name":{"type":"string"},"slug":{"type":"string"},"timezone":{"type":"string"}}},` +
 			`"ratings":{"type":"object"}}}`,
 		run: workspaceSettingsUpdate,
 	}
 }
 
-func workspaceRenameSpec() Spec {
+func mySettingsSetSpec() Spec {
 	return Spec{
-		Name:  "colliedesk_workspace_rename",
-		Title: "Rename the workspace",
-		Description: `Set the workspace name (2 to 60 characters, no line breaks). The team sees it in Colliedesk; customers see it as the help center title while the help center ` +
-			`has no title of its own. Replies never carry it: each email channel sends with its own sender name (colliedesk_email_channel_update), and renaming the workspace ` +
-			`does not change it. On Colliedesk Cloud a name with a well-known brand in it is refused. It is safe to repeat.`,
+		Name:  "colliedesk_my_settings_set",
+		Title: "Change your own settings",
+		Description: `Change settings of the team member this token acts as; give any of them in one call, the others stay. ` +
+			`timezone: an IANA name, or null to follow the workspace timezone; it changes only how times are shown to them. ` +
+			`display_name: the name the team sees instead of the email address in the team list, on assignments and on notes; an empty string clears it (at most 80 characters, no line breaks). ` +
+			`sla_alert_email: the reminder and overdue emails of response targets (colliedesk_response_targets_get shows my_alert_email). ` +
+			`mention_email: the email about each note mentioning them (on at first; off, mentions still reach colliedesk_mentions_list). ` +
+			`results_email: the weekly results email, Mondays at 8:00 in the workspace's timezone, only for people who hold results:share. ` +
+			`trial_emails: the emails from Chinh about the trial (false stops all of them but the notice two days before the trial ends); works on a locked workspace too. ` +
+			`Each answer is the stored value. It is safe to repeat.`,
 		Idempotent: true,
-		REST:       []string{"PATCH /api/v1/workspace/name"},
-		Input:      `{"type":"object","additionalProperties":false,"required":["name"],"properties":{"name":{"type":"string","minLength":2,"maxLength":60,"description":"Spaces at the ends are removed."}}}`,
-		Output:     `{"type":"object","required":["workspace"],"properties":{"workspace":{"type":"object","properties":{"name":{"type":"string"},"slug":{"type":"string"},"timezone":{"type":"string"}}}}}`,
-		run:        workspaceRename,
-	}
-}
-
-func myTimezoneSetSpec() Spec {
-	return Spec{
-		Name:  "colliedesk_my_timezone_set",
-		Title: "Change your own timezone",
-		Description: `Set the timezone of the team member this token acts as (an IANA name), or clear it with null to follow the workspace timezone. ` +
-			`It changes only how times are shown to that person. It is safe to repeat.`,
-		Idempotent: true,
-		REST:       []string{"PATCH /api/v1/agents/me/timezone"},
-		Input:      `{"type":"object","additionalProperties":false,"required":["timezone"],"properties":{"timezone":{"type":["string","null"],"maxLength":64,"description":"null follows the workspace timezone."}}}`,
-		Output:     `{"type":"object","required":["your_timezone"],"properties":{"your_timezone":{"type":["string","null"]}}}`,
-		run:        myTimezoneSet,
+		REST: []string{"PATCH /api/v1/agents/me/timezone", "PATCH /api/v1/agents/me/display-name", "PATCH /api/v1/agents/me/sla-alerts",
+			"PATCH /api/v1/agents/me/mention-email", "PATCH /api/v1/agents/me/results-email", "PUT /api/v1/agents/me/trial-emails"},
+		Input: `{"type":"object","additionalProperties":false,"properties":{"timezone":{"type":["string","null"],"maxLength":64,"description":"null follows the workspace timezone."},` +
+			displayNameProperty + `,"sla_alert_email":{"type":"boolean"},"mention_email":{"type":"boolean"},"results_email":{"type":"boolean"},"trial_emails":{"type":"boolean"}}}`,
+		Output: `{"type":"object","properties":{"your_timezone":{"type":["string","null"]},"your_display_name":{"type":"string","description":"Empty when cleared."},` +
+			`"sla_alert_email":{"type":"boolean"},"mention_email":{"type":"boolean"},"results_email":{"type":"boolean"},"trial_emails":{"type":"boolean"}}}`,
+		run: mySettingsSet,
 	}
 }
 
 const displayNameProperty = `"display_name":{"type":"string","maxLength":80,"description":"Shown instead of the email address. Spaces at the ends are removed; an empty string clears it."}`
 
-func myDisplayNameSetSpec() Spec {
-	return Spec{
-		Name:  "colliedesk_my_display_name_set",
-		Title: "Change your own display name",
-		Description: `Set the display name of the team member this token acts as: the name the team sees instead of the email address in the team list, ` +
-			`on assignments and on notes. An empty string clears it, and the email address is shown again. At most 80 characters, no line breaks. ` +
-			`It is safe to repeat.`,
-		Idempotent: true,
-		REST:       []string{"PATCH /api/v1/agents/me/display-name"},
-		Input:      `{"type":"object","additionalProperties":false,"required":["display_name"],"properties":{` + displayNameProperty + `}}`,
-		Output:     `{"type":"object","required":["your_display_name"],"properties":{"your_display_name":{"type":"string","description":"Empty when cleared."}}}`,
-		run:        myDisplayNameSet,
-	}
-}
-
 func teamMemberUpdateSpec() Spec {
 	return Spec{
 		Name:  "colliedesk_team_member_update",
 		Title: "Change a team member's name or access",
-		Description: `Change a team member's display name (an empty string clears it), or deactivate or reactivate them. Deactivating ends their sessions and tokens and moves their open and pending ` +
-			`conversations to reassign_to, or leaves them unassigned; reactivating lets them sign in again with a new link and gives back the roles they held. ` +
-			`The last active member holding the Admin role cannot be deactivated, and you cannot change someone who holds a permission you lack. ` +
-			`To change their roles, use colliedesk_member_roles_set.`,
-		REST: []string{"PATCH /api/v1/agents/{id}", "GET /api/v1/agents"},
+		Description: `Change a team member's display name (an empty string clears it), deactivate or reactivate them, or set which roles they hold; any of them in one call. ` +
+			`Deactivating ends their sessions and tokens and moves their open and pending conversations to reassign_to, or leaves them unassigned; reactivating lets them sign in again ` +
+			`with a new link and gives back the roles they held. The last active member holding the Admin role cannot be deactivated, and you cannot change someone who holds a permission you lack. ` +
+			`Roles, by name: the whole list in roles, or add_roles and remove_roles to change only those. Everyone keeps at least one role. You may give or take only roles whose every permission ` +
+			`you hold; the last active member with Admin keeps it. Agent tokens of the member that follow a role taken away stop at once, and start again when it is given back.`,
+		REST: []string{"PATCH /api/v1/agents/{id}", "PUT /api/v1/agents/{id}/roles", "GET /api/v1/agents"},
 		Input: `{"type":"object","additionalProperties":false,"required":["member"],"properties":{` + memberProperty + `,` + displayNameProperty + `,` +
 			`"active":{"type":"boolean"},` +
-			`"reassign_to":{"type":"string","maxLength":254,"description":"With active false: the email, display name or id of the member who takes over the open conversations."}}}`,
+			`"reassign_to":{"type":"string","maxLength":254,"description":"With active false: the email, display name or id of the member who takes over the open conversations."},` +
+			`"roles":{"type":"array","minItems":1,"maxItems":50,"items":{"type":"string","minLength":1,"maxLength":60},"description":"The whole list of role names they should hold."},` +
+			`"add_roles":{"type":"array","minItems":1,"maxItems":50,"items":{"type":"string","minLength":1,"maxLength":60},"description":"Role names to give, keeping the others."},` +
+			`"remove_roles":{"type":"array","minItems":1,"maxItems":50,"items":{"type":"string","minLength":1,"maxLength":60},"description":"Role names to take away, keeping the others."}}}`,
 		Output: `{"type":"object","required":["member"],"properties":{"member":` + memberSchema + `}}`,
 		run:    teamMemberUpdate,
 	}
@@ -168,7 +154,7 @@ func inviteCreateSpec() Spec {
 		Name:  "colliedesk_invite_create",
 		Title: "Invite a team member",
 		Description: `Invite a person by email with one or more roles by name (the Agent role when you give none); they get those roles on joining. ` +
-			`Someone already in the workspace cannot be invited this way (already_a_member): change their roles with colliedesk_member_roles_set. ` +
+			`Someone already in the workspace cannot be invited this way (already_a_member): change their roles with colliedesk_team_member_update. ` +
 			`You can only give roles whose every permission you hold. On the hosted cloud a pending invite takes a seat. ` +
 			`The answer holds the one-time sign-in link, shown this once: it is a credential, so give it only to the invited person, privately. Revoke it with colliedesk_invite_revoke.`,
 		REST: []string{"POST /api/v1/auth/invites"},

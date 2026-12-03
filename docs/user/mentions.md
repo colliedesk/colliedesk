@@ -70,7 +70,7 @@ The app cannot add people to a note after it is posted yet. Write a new private 
 | `colliedesk_note_mention` | Asks more teammates on a note you wrote; only the new ones are told |
 | `colliedesk_mentions_list` | Lists the notes that ask the person your token acts as, unread by default, with the unread count |
 | `colliedesk_mentions_mark_read` | Marks those mentions read, or unread again: some, those on one conversation, or all |
-| `colliedesk_my_mention_email_set` | Turns the mention email on or off for the person your token acts as |
+| `colliedesk_my_settings_set` | `mention_email` turns the mention email on or off for the person your token acts as |
 
 Each tool works within the token's permissions: asking needs `messages:note`, reading and marking your
 mentions `messages:read`, the email setting `profile:update`. The API is in `contracts/openapi.yaml`
