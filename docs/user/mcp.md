@@ -132,12 +132,12 @@ https://<your-colliedesk>/mcp?toolsets=kb,help_center
 | `help_center` | 20 | The public help centers: create, address and domain, languages, theme, analytics and Search Console |
 | `ai` | 41 | Colliedesk's own AI: providers and models, AI drafts and triage, automatic answers and their checks, backtests, the help chat AI and its usage |
 | `channels` | 33 | Channels and routing: chat and messaging channels and their intake queue, the web form, the help chat, rules, and disconnecting a mailbox |
-| `library` | 10 | Keeping saved replies and saved views: write, change, delete, restore and their history |
+| `library` | 7 | Keeping saved replies and saved views: write, change, delete, restore and their history |
 | `imports` | 11 | Moving data in from another helpdesk: preview, run, report and undo an import |
 | `autofix` | 26 | Autofix: fixes a coding agent writes from conversations, the GitHub repositories and coding agents they use |
 | `team` | 13 | The team: invites, roles and members, sign-in sessions and tokens |
 | `workspace` | 22 | The workspace and your account: settings, name and address, reply targets, numbering, results, billing, export and your own preferences |
-| `all` | 315 | Every tool |
+| `all` | 312 | Every tool |
 <!-- /generated -->
 
 - **Claude and ChatGPT (custom connector):** put the URL with `?toolsets=…` in the connector's URL
@@ -192,20 +192,17 @@ which toolset a task needs.
 | `colliedesk_tag_rename` | inbox | Renames a tag everywhere | `tags:read`, `tags:update` |
 | `colliedesk_tag_delete` | inbox | Deletes a tag and takes it off every conversation. Cannot be undone | `tags:delete`, `tags:read` |
 | `colliedesk_agents_list` | inbox | Lists team members for assigning | `team:read` |
-| `colliedesk_saved_replies_list` | inbox | Lists the team's saved replies with who changed each one last | `saved_replies:read` |
+| `colliedesk_saved_replies_list` | inbox | Lists the team's saved replies with who changed each one last, or those in the trash with when each is deleted for good | `saved_replies:read` |
 | `colliedesk_saved_reply_get` | inbox | Reads one saved reply by id or title, also from the trash | `saved_replies:read` |
 | `colliedesk_saved_reply_create` | inbox | Adds a saved reply | `saved_replies:create` |
 | `colliedesk_saved_reply_update` | library | Edits the title or text of a saved reply; every edit is a version | `saved_replies:update` |
-| `colliedesk_saved_reply_delete` | library | Moves a saved reply to the trash. Restorable for 30 days, so not marked destructive; after that it is gone with its history | `saved_replies:delete` |
+| `colliedesk_saved_reply_trash` | library | Moves a saved reply to the trash, or takes it back out within 30 days, so not marked destructive; after that it is gone with its history | `saved_replies:delete` |
 | `colliedesk_saved_reply_history` | library | Lists the versions of a saved reply a page at a time: who, through which token, and the text (cut after 2,000 characters; one version by number comes whole) | `saved_replies:read` |
 | `colliedesk_saved_reply_version_restore` | library | Makes an earlier version current again, as a new version | `saved_replies:update` |
-| `colliedesk_saved_replies_trash` | library | Lists the saved replies in the trash a page at a time, with when each is deleted for good | `saved_replies:read` |
-| `colliedesk_saved_reply_undelete` | library | Takes a saved reply out of the trash | `saved_replies:delete` |
 | `colliedesk_saved_views_list` | inbox | Lists the saved views of the [inbox](inbox.md#saved-views) or the [knowledge base](knowledge-base.md#saved-views) the token's person can use, or the ones in the trash | `saved_views:read` |
 | `colliedesk_saved_view_create` | library | Saves inbox or knowledge base article filters as a personal or shared view | `saved_views:create` |
 | `colliedesk_saved_view_update` | library | Changes the name, the filters or who sees a view | `saved_views:update` |
-| `colliedesk_saved_view_delete` | library | Moves a view to the trash for 30 days; changes no conversation | `saved_views:delete` |
-| `colliedesk_saved_view_restore` | library | Takes a view out of the trash | `saved_views:delete` |
+| `colliedesk_saved_view_trash` | library | Moves a view to the trash for 30 days, or takes it back out; changes no conversation | `saved_views:delete` |
 | `colliedesk_rules_list` | channels | Lists the [arrival rules](rules.md) in the order they are tried, with their matches, failures and warnings, or the ones in the trash | `channels:read` |
 | `colliedesk_rule_save` | channels | Adds an arrival rule, or changes one: conditions, actions, on or off, its place in the order | `channels:update` |
 | `colliedesk_rule_trash` | channels | Moves an arrival rule to the trash for 30 days, or puts it back in its place; changes no conversation | `channels:update` |

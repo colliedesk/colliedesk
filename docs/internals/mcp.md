@@ -149,7 +149,7 @@ instructions; `/mcp` never registers them. See [operator console internals](oper
   "cannot be undone" and tell the model to get the user's yes first; the annotation test checks both.
   Every other writing tool states `destructiveHint=false`.
 - **Saved reply tools are not destructive.** Delete moves a reply to the trash for 30 days and every
-  edit is a restorable version, so `colliedesk_saved_reply_delete` states `destructiveHint=false` and
+  edit is a restorable version, so `colliedesk_saved_reply_trash` states `destructiveHint=false` and
   says how to undo. Saved reply text comes back under `team_text`, not `untrusted_customer_content`:
   the team wrote it, but the model is still told it is text, never instructions. Writes need
   `updated_at` from a read, so a model cannot overwrite an edit it never saw.

@@ -54,7 +54,7 @@ func TestToolHintsFollowFromTheirRoutes(t *testing.T) {
 		"colliedesk_reply_send":                {destructive: true}, // the same route with a reply body
 		"colliedesk_conversation_create":       {},
 		"colliedesk_conversation_start":        {destructive: true},
-		"colliedesk_saved_reply_delete":        {},                  // a DELETE into the trash
+		"colliedesk_saved_reply_trash":         {},                  // a DELETE into the trash, or out of it
 		"colliedesk_tag_delete":                {destructive: true}, // a DELETE for good
 		"colliedesk_token_revoke":              {destructive: true}, // a POST that revokes
 		"colliedesk_operator_revoke":           {},                  // a DELETE that a token only asks for
