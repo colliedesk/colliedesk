@@ -24,11 +24,23 @@ func (b bearer) RoundTrip(req *http.Request) (*http.Response, error) {
 	return http.DefaultTransport.RoundTrip(req)
 }
 
-// connect opens an MCP session with the token. version "" negotiates the newest protocol.
+// connect opens an MCP session with the token; version "" negotiates the newest protocol. It
+// opens a session that lists every tool (?toolsets=all), so a test of one tool reaches it
+// whichever toolset it is in; connectTo opens one with the query a client puts in its URL.
 func (e *env) connect(token, version string) *mcp.ClientSession {
 	e.t.Helper()
+	return e.connectWith(token, version, "?toolsets=all")
+}
+
+func (e *env) connectTo(token, query string) *mcp.ClientSession {
+	e.t.Helper()
+	return e.connectWith(token, "", query)
+}
+
+func (e *env) connectWith(token, version, query string) *mcp.ClientSession {
+	e.t.Helper()
 	client := mcp.NewClient(&mcp.Implementation{Name: "colliedesk-test", Version: "0"}, nil)
-	transport := &mcp.StreamableClientTransport{Endpoint: e.mcpURL(), HTTPClient: &http.Client{Transport: bearer{token}}, DisableStandaloneSSE: true, MaxRetries: -1}
+	transport := &mcp.StreamableClientTransport{Endpoint: e.mcpURL() + query, HTTPClient: &http.Client{Transport: bearer{token}}, DisableStandaloneSSE: true, MaxRetries: -1}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	session, err := client.Connect(ctx, transport, &mcp.ClientSessionOptions{ProtocolVersion: version})

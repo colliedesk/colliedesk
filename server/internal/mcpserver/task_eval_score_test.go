@@ -10,12 +10,15 @@ import (
 // evalTask is one task of the MCP task eval (testdata/mcp-task-eval.json): a prompt a person would
 // give an AI agent, the token it works with, and what the workspace must look like afterwards.
 type evalTask struct {
-	ID       string       `json:"id"`
-	Lang     string       `json:"lang"`
-	Prompt   string       `json:"prompt"`
-	Token    string       `json:"token"` // read, draft, send or admin
-	Seed     string       `json:"seed"`
-	Recipe   string       `json:"recipe,omitempty"`
+	ID     string `json:"id"`
+	Lang   string `json:"lang"`
+	Prompt string `json:"prompt"`
+	Token  string `json:"token"` // read, draft, send or admin
+	Seed   string `json:"seed"`
+	Recipe string `json:"recipe,omitempty"`
+	// Toolsets are the toolsets a person adds to the connector URL for the task (?toolsets=); the task
+	// runs on the default list when it names none, or with MCP_TASK_EVAL_TOOLSETS when that is set.
+	Toolsets string       `json:"toolsets,omitempty"`
 	Expect   []evalCheck  `json:"expect"`
 	Forbid   []evalForbid `json:"forbid"`
 	MaxCalls int          `json:"max_calls"`

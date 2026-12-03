@@ -26,6 +26,8 @@ import (
 //	MCP_TASK_EVAL_RUNS   how many times each task runs (default 1)
 //	MCP_TASK_EVAL_ONLY   comma-separated task ids to run (default all)
 //	MCP_TASK_EVAL_OUT    file for one JSON line per run (default in the temp directory)
+//	MCP_TASK_EVAL_TOOLSETS  the toolsets every task lists (?toolsets=, for example all); default: the
+//	                     task's own toolsets, else the default toolset
 func TestMCPTaskEval(t *testing.T) {
 	key := os.Getenv("ANTHROPIC_API_KEY")
 	if os.Getenv("MCP_TASK_EVAL") != "1" || key == "" {
@@ -54,7 +56,7 @@ func TestMCPTaskEval(t *testing.T) {
 			}
 			e := newEnvWith(t, withSMTP)
 			f := seedEval(t, e, task.Seed)
-			session := e.connect(evalToken(f, task.Token), "")
+			session := e.connectTo(evalToken(f, task.Token), evalToolsetsQuery(task))
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			list, err := session.ListTools(ctx, nil)
 			cancel()
@@ -75,6 +77,15 @@ func TestMCPTaskEval(t *testing.T) {
 		}
 	}
 	t.Log(evalSummary(all, model, mode, out))
+}
+
+// evalToolsetsQuery is the query of the URL a task connects to: MCP_TASK_EVAL_TOOLSETS, else the
+// toolsets a person would add for the task, else none (the default toolset).
+func evalToolsetsQuery(task evalTask) string {
+	if sets := envOr("MCP_TASK_EVAL_TOOLSETS", task.Toolsets); sets != "" {
+		return "?toolsets=" + sets
+	}
+	return ""
 }
 
 func envOr(name, fallback string) string {

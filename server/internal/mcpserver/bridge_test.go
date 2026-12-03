@@ -32,7 +32,7 @@ func (b *syncBuffer) String() string {
 }
 
 // bridged opens an MCP session the way Claude Desktop does with `collie mcp`: a stdio client whose
-// lines the bridge carries to /mcp. It returns the session and what the bridge wrote to stderr.
+// lines the bridge carries to /mcp?toolsets=all. It returns the session and what the bridge wrote to stderr.
 func (e *env) bridged(token, version string) (*mcp.ClientSession, *syncBuffer) {
 	e.t.Helper()
 	hostToBridge, bridgeIn := io.Pipe()
@@ -41,7 +41,7 @@ func (e *env) bridged(token, version string) (*mcp.ClientSession, *syncBuffer) {
 	ctx, stop := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		cfg := mcpbridge.Config{Endpoint: e.mcpURL(), Token: token, Timeout: 30 * time.Second, Version: "test", Stderr: stderr}
+		cfg := mcpbridge.Config{Endpoint: e.mcpURL() + "?toolsets=all", Token: token, Timeout: 30 * time.Second, Version: "test", Stderr: stderr}
 		done <- mcpbridge.Run(ctx, cfg, hostToBridge, bridgeOut)
 		_ = bridgeOut.Close()
 	}()

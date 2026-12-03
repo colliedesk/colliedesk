@@ -9,9 +9,33 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/mcpserver"
 )
 
-// ToolTable is the Markdown table of every workspace tool (Path), in catalog order.
+// ToolTable is the Markdown table of every workspace tool (Path), in catalog order, with its toolset.
 func ToolTable(specs []mcpserver.Spec) string {
-	return table(WorkspaceTools(specs))
+	return table(WorkspaceTools(specs), true)
+}
+
+// ToolsetTable lists the toolsets a connector URL may name, the default first, then all.
+func ToolsetTable(sets []mcpserver.Toolset) string {
+	var b strings.Builder
+	b.WriteString("| Toolset | Tools | For |\n|---|---|---|\n")
+	total := 0
+	for _, set := range sets {
+		name := "`" + set.Name + "`"
+		if set.Name == mcpserver.DefaultToolset {
+			name += " (default)"
+		}
+		total += len(set.Tools)
+		fmt.Fprintf(&b, "| %s | %d | %s |\n", name, len(set.Tools), upperFirst(set.Doc))
+	}
+	fmt.Fprintf(&b, "| `all` | %d | Every tool |\n", total)
+	return b.String()
+}
+
+func upperFirst(text string) string {
+	if text == "" {
+		return text
+	}
+	return strings.ToUpper(text[:1]) + text[1:]
 }
 
 // OperatorToolTable is the table of the operator tools (OperatorPath).
@@ -22,7 +46,7 @@ func OperatorToolTable(specs []mcpserver.Spec) string {
 			operator = append(operator, spec)
 		}
 	}
-	return table(operator)
+	return table(operator, false)
 }
 
 // WorkspaceTools leaves out the operator tools, which a workspace token never sees.
@@ -36,15 +60,23 @@ func WorkspaceTools(specs []mcpserver.Spec) []mcpserver.Spec {
 	return workspace
 }
 
-func table(specs []mcpserver.Spec) string {
+func table(specs []mcpserver.Spec, withToolset bool) string {
 	var b strings.Builder
-	b.WriteString("| Tool | What it does | Needs |\n|---|---|---|\n")
+	if withToolset {
+		b.WriteString("| Tool | Toolset | What it does | Needs |\n|---|---|---|---|\n")
+	} else {
+		b.WriteString("| Tool | What it does | Needs |\n|---|---|---|\n")
+	}
 	for _, spec := range specs {
 		doc := spec.Doc
 		if spec.Destructive() {
 			doc += ". Cannot be undone"
 		}
-		fmt.Fprintf(&b, "| `%s` | %s | %s |\n", spec.Name, doc, needsCell(spec))
+		if withToolset {
+			fmt.Fprintf(&b, "| `%s` | %s | %s | %s |\n", spec.Name, spec.Toolset, doc, needsCell(spec))
+		} else {
+			fmt.Fprintf(&b, "| `%s` | %s | %s |\n", spec.Name, doc, needsCell(spec))
+		}
 	}
 	return b.String()
 }

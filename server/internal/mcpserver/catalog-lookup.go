@@ -5,11 +5,12 @@ func whoamiSpec() Spec {
 		Name:  "colliedesk_whoami",
 		Title: "Show who this token acts as",
 		Description: `Show the workspace and the team member this token acts as with their roles, how the token got its permissions (a role it follows, ` +
-			`or a list picked when it was made), the permissions this call has now, whether the workspace is locked, its plan and trial, which article editor the member chose, and which tools those permissions can use. ` +
-			`Call it first, and again when a tool is refused with permission_missing.`,
+			`or a list picked when it was made), the permissions this call has now, whether the workspace is locked, its plan and trial, which article editor the member chose, which listed tools those permissions can use, ` +
+			`and the toolsets: the ones this connection lists, the others and how to add one. ` +
+			`Call it first, again when a tool is refused with permission_missing, and when a task needs a tool this connection does not list.`,
 		REST:  []string{"GET /api/v1/auth/me"},
 		Input: noArguments,
-		Output: `{"type":"object","required":["workspace","agent","token","permissions","permissions_meaning","workspace_locked","plan","kb_editor","tools_you_can_use"],"properties":{` +
+		Output: `{"type":"object","required":["workspace","agent","token","permissions","permissions_meaning","workspace_locked","plan","kb_editor","tools_you_can_use","toolsets"],"properties":{` +
 			`"workspace":{"type":"object","properties":{"name":{"type":"string"},"slug":{"type":"string"},"timezone":{"type":"string"}}},` +
 			`"agent":{"type":"object","properties":{"name":{"type":"string"},"email":{"type":"string"},"roles":{"type":"array","items":{"type":"string"},"description":"Names of the roles the team member holds."}}},` +
 			`"token":{"type":["object","null"],"description":"null for a person's own sign-in.","properties":{` +
@@ -21,7 +22,10 @@ func whoamiSpec() Spec {
 			`"plan":{"type":["object","null"],"description":"null on a self-hosted server.","properties":{"plan":{"type":"string","enum":["trial","solo","small","team","team25","founding","none"]},"trial_ends_at":{"type":"string"},` +
 			`"trial_extended":{"type":"boolean","description":"True once an import extended the trial. While plan is trial and this is false, the first finished import makes the trial 30 days in all: tell the person."}}},` +
 			`"kb_editor":{"type":["string","null"],"enum":["visual","markdown",null],"description":"The article editor the team member chose (colliedesk_my_kb_editor_set); null until they choose, and the visual editor opens."},` +
-			`"tools_you_can_use":{"type":"array","items":{"type":"string"}}}}`,
+			`"tools_you_can_use":{"type":"array","items":{"type":"string"},"description":"Tools this connection lists that the permissions allow."},` +
+			`"toolsets":{"type":"object","required":["loaded","available","how_to_add"],"properties":{"loaded":{"type":"array","items":{"type":"string"},"description":"Toolsets this connection lists."},` +
+			`"available":{"type":"array","description":"Toolsets it does not list.","items":{"type":"object","properties":{"name":{"type":"string"},"for":{"type":"string"},"tools":{"type":"integer"}}}},` +
+			`"how_to_add":{"type":"string"}}}}}`,
 		run: whoami,
 	}
 }

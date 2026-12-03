@@ -17,6 +17,8 @@ type call struct {
 	rest  *restClient
 	token string
 	spec  Spec
+	// toolsets are the toolsets the connection lists, the default first.
+	toolsets []string
 
 	// notFound words a 404 of any call this tool makes, for example "No conversation <id> in this workspace."
 	notFound string

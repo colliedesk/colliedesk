@@ -390,8 +390,11 @@ It runs in the normal Go suite and in CI (about 11 seconds, most of it seeding).
 
 A client that loads every tool pays the whole tool list in its context on each session, before any
 work. `TestToolsListStaysWithinItsBudget` (package `mcpserver`) lists the tools through the real `/mcp`
-endpoint and holds the JSON at or below 600,000 bytes. Clients with tool search (Claude Code) load a
-tool only when it is needed; others load all of it.
+endpoint with no toolsets named, which is the default toolset (`docs/internals/mcp.md`, "Toolsets"),
+and holds the JSON at or below 600,000 bytes. It logs the size of `?toolsets=all` too, with no gate: a
+client that asks for every tool chose to pay for it. Clients with tool search (Claude Code) load a
+tool only when it is needed; others load all of it. A tool that would take the default over the budget
+goes in another toolset, or the default's schemas get shorter; never raise the budget.
 
 Output schemas are most of the list, and many tools return the same shape (an article, a fix attempt,
 an import). A shape of 500 bytes or more, as compact JSON, is listed in one tool only
@@ -411,7 +414,10 @@ On 2026-11-12 the list was 574,966 bytes for 246 tools. On 2026-11-20 it was 599
 tools before shared shapes and 430,547 bytes after, with 105 references, none more than 2 deep.
 On 2026-11-30 it was 599,933 bytes for 310 tools; the id pattern (`uuid` in `catalog.go`, about 300 ids)
 then wrote its three middle groups once (`(-[0-9a-fA-F]{4}){3}`, the same ids in 24 fewer bytes each),
-and with the two help chat tools of #405 the list was 594,570 bytes for 312.
+and with the two help chat tools of #405 the list was 594,570 bytes for 312. On 2026-12-03 it was
+599,462 bytes for 315 tools; the list was then split into toolsets (#857): the default toolset is
+146,628 bytes for 57 tools, and `?toolsets=all` is 600,403 bytes for 315 (whoami now names the
+toolsets).
 The three arrival rule tools of #103 (delete and restore as one `colliedesk_rule_trash`) took it to
 599,462 bytes for 315.
 

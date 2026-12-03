@@ -36,6 +36,26 @@ model picks the right tools and finishes a task in few calls is measured by hand
   no server state, `GET` and `DELETE` answer 405. One handler serves protocol `2025-11-25`
   (`initialize`) and `2026-07-28` (`server/discover`); `TestToolsListIsTheCatalogInFixedOrderWithAnnotations`
   runs both. The SDK lists tools sorted by name, which is what makes the order fixed.
+- **Toolsets.** Every workspace tool is in exactly one toolset (`toolsets` in `toolsets.go`, which sets
+  `Spec.Toolset`; `TestEveryToolBelongsToExactlyOneToolset` fails on a new tool in none). `/mcp` lists
+  the default toolset, `inbox`; `?toolsets=kb,help_center` (comma-separated, repeatable, any case) adds
+  groups and `?toolsets=all` lists every tool (`TestToolsetsInTheURLAddTheirTools`). An unknown name is
+  HTTP 400 `unknown_toolset` naming the valid ones, checked after `requireBearer` so a request without a
+  credential still gets the 401 sign-in challenge (`TestAnUnknownToolsetIsRefusedWithTheValidNames`):
+  a URL is transport, so a bad one is refused at the transport, as a bad bearer is. The default holds
+  every tool the server instructions name and every tool the eval's inbox tasks call
+  (`TestMCPListsTheDailyInboxToolsetByDefault`). The server builds one `mcp.Server` per choice of
+  toolsets (`toolsetServers`, at most two to the number of toolsets, built on first use); each registers
+  every tool and a receiving middleware drops the tools outside the choice from `tools/list`. So a call
+  to an unlisted tool still runs: listing is not permission, the server keeps no session, and the token's
+  permissions decide as before (`TestAToolOutsideTheLoadedToolsetsStillAnswers`). Shared output shapes
+  (`advertisedOutputs`) are worked out over the listed tools, so a listed tool never names an unlisted
+  one; an unlisted tool carries its full output schema. `colliedesk_whoami` names the loaded toolsets,
+  the others and how to add one, and its `tools_you_can_use` lists only listed tools. OAuth binds a grant
+  to `/mcp` without the query (`mcpResource` in `httpapi/oauth-handlers.go`), so one sign-in serves
+  every choice (`TestAnAppSignsInWithToolsetsInItsConnectorURL`), and `collie mcp --url` keeps
+  `?toolsets=` and refuses any other query. Tests connect with `?toolsets=all` (`env.connect`); the
+  budget, the shape and the toolset tests name the list they load (`env.connectTo`).
 - **Mounting.** `mcpserver.Mount` wraps the web handler in `serve`; only the exact path `/mcp` goes
   to MCP, every other request takes the old path untouched.
 - **Stdio bridge.** `collie mcp` (package `internal/mcpbridge`, standard library only) is for hosts
