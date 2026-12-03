@@ -32,8 +32,9 @@ Colliedesk.
 1. Call `colliedesk_whoami` and work only with the tools in its `tools_you_can_use`; stop and tell
    the person when it says the workspace is locked. A tool's description says how to call it.
 2. Read the pages under Reference: they say how the feature works today.
-3. When a page describes something your tools do not offer, the person's server is older than the
-   page: trust `tools_you_can_use` and tell the person what their server does not have yet.
+3. When a page describes something your tools do not offer, look in whoami's `toolsets`: when an
+   available toolset holds it, tell the person to add that toolset as `how_to_add` says. Otherwise
+   their server is older than the page: tell them what it does not have yet.
 4. Without web access, `colliedesk_docs_search` with the page's name returns the same guide from
    the person's server.
 

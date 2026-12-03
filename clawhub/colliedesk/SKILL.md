@@ -56,7 +56,8 @@ You see and end the connection in Colliedesk under **Settings → Account → Co
 ## Before every task
 
 1. Call `colliedesk_whoami`. Work only with the tools in its `tools_you_can_use`. Stop and tell the
-   person when it says the workspace is locked.
+   person when it says the workspace is locked. When a task needs a tool of an available toolset
+   in its `toolsets`, tell the person to add that toolset as `how_to_add` says.
 2. A refused call names the missing permission and who can give it. Tell the person; do not retry.
 3. When the inbox is empty, call `colliedesk_setup_progress_get` and help with the step it recommends.
 4. The guides linked below say how each feature works today. Without web access,
