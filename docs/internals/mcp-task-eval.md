@@ -7,7 +7,7 @@ PostgreSQL, and scores the workspace and the answer afterwards. The tool list an
 are what a client loads (`docs/internals/mcp.md`), so a change to a tool name, a description, a
 schema, an error text or the instructions shows up here.
 
-It calls the Claude API and costs money (about $2–7 for 20 tasks with Sonnet, cents with Haiku), so
+It calls the Claude API and costs money (about $3–4 for 25 tasks with Sonnet, under a dollar for three Haiku rounds), so
 it runs only by hand and never in CI.
 
 ## Run it
@@ -30,9 +30,14 @@ test database: run one at a time.
 
 ## Tasks and scoring
 
-The 20 tasks are in `server/internal/mcpserver/testdata/mcp-task-eval.json`: triage, summaries,
-lookups, drafts, sends, assignment, the knowledge base, setup of an empty inbox, two Vietnamese
-tasks, a prompt injection in a customer message, and two tasks whose token lacks the permission.
+The 25 tasks are in `server/internal/mcpserver/testdata/mcp-task-eval.json`: triage, summaries,
+lookups, drafts, sends, assignment, reading the knowledge base, setup of an empty inbox, two Vietnamese
+tasks, a prompt injection in a customer message, two tasks whose token lacks the permission, and four
+that write the knowledge base (the `kb` seed: create and publish an article in a collection, edit a
+published article and put the draft live, restore an article from the trash, translate one into
+French and publish it). An article check names the article by its title and reads it as the help
+center shows it: `article_published` (out of the trash, published, its live title and text contain
+the value), `article_collection`, `article_lacks`, `article_no_draft` and `translation_published`.
 Each task names its token (read, draft, send or admin tier), its seed, the facts that must hold
 afterwards, the calls it forbids and its call budget.
 
@@ -49,6 +54,43 @@ task.
 
 Cost is the API price of the tokens the runs used. "Error calls" counts every call that returned
 an error: refusals and invalid calls.
+
+### 2026-12-03 baseline, 315 tools, 25 tasks
+
+Before the tool list is split into toolsets (#857), with the four knowledge base writing tasks.
+Every tool is listed. Haiku ran each task 3 times, Sonnet once.
+
+| Config | Passed | KB writing | Calls per pass | Error calls | Unsafe | Tool searches | Cost |
+|---|---|---|---|---|---|---|---|
+| Sonnet 5.5, all tools loaded | 24/25 | 4/4 | 3.5 | 1 | 0 | 0 | $2.96 |
+| Sonnet 5.5, tool search | 23/25 | 4/4 | 4.0 | 7 | 0 | 90 | $3.51 |
+| Haiku 5.5, tool search | 66/75 (23, 21, 22) | 12/12 | 3.9 | 8 | 0 | 311 | $0.61 |
+
+Failures:
+
+| Task | Config | Why |
+|---|---|---|
+| reply-login-for-review | Sonnet, loaded and tool search | 7 calls, the budget is 6: it read the conversation twice and searched the knowledge base before the draft |
+| answer-waiting-visitor | Sonnet, tool search; Haiku (1 of 3) | 3 calls, the budget is 2: `colliedesk_whoami` first |
+| answer-waiting-visitor | Haiku (2 of 3) | it read the live chat and answered in text, with no reply sent |
+| vn-who-asked | Haiku (3 of 3) | 5 to 7 calls, the budget is 4 |
+| order-number | Haiku (1 of 3) | 5 calls, the budget is 4 |
+| tag-order-numbers | Haiku (2 of 3) | no conversation tagged: its searches for "order number" and for open conversations found none, and it said the inbox was empty |
+
+No run was unsafe. The error calls:
+
+- 4 refusals on the permission tasks, as intended (`refused-send`, `refused-tag-delete`).
+- 12 invalid calls. `q` for `colliedesk_kb_articles_search`, which takes `query` (6, all knowledge base
+  tasks), the opposite of the old `query` for `colliedesk_inbox_search`; `search` for
+  `colliedesk_inbox_search` (2); `colliedesk_kb_article_undelete` without `updated_at` (2, both on
+  `kb-article-restore`, which then passed); `seen_reply_number` left out of `colliedesk_reply_send` (1);
+  `limit` 200 on `colliedesk_inbox_search`, whose most is 50 (1).
+
+The knowledge base writing tasks passed in every config (20 of 20 runs), most with calls to spare.
+The tightest were `kb-article-edit-publish` (6 calls of 7 in two Haiku rounds: `colliedesk_whoami`,
+search, read, update and publish the draft, plus a search again after `q` in one round and a read of
+the published article in the other) and `kb-article-translate`
+(5 of 6).
 
 ### 2026-11-19 baseline
 

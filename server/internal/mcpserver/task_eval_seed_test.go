@@ -3,7 +3,9 @@ package mcpserver_test
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -13,6 +15,8 @@ type evalFixture struct {
 	w             workspace
 	adminID       string
 	conversations map[string]string
+	articles      map[string]string
+	collections   map[string]string
 	before        string
 }
 
@@ -30,11 +34,19 @@ var evalInbox = []struct{ key, contact, email, subject, message, status string }
 
 const evalSupportAddress = "help@inbox.example.com"
 
+// The "kb" seed: a knowledge base with two collections, two published articles, one article in the
+// trash and French as a second help center language, for the tasks that write articles.
+var evalArticles = []struct{ key, collection, title, body string }{
+	{"refund", "Billing", "Refund policy", "We approve a refund within one day. The money reaches the customer's card in 5 business days after approval."},
+	{"delivery", "Shipping", "Delivery times", "Parcels within the EU arrive in 3 to 5 business days. Parcels to the rest of the world arrive in 7 to 10 business days."},
+	{"gift", "Billing", "Gift cards", "A gift card is valid for 12 months from the day it was bought."},
+}
+
 // seedEval builds the fixture a task names: "inbox" (above), "empty" (a new workspace with no
-// conversations and no email channel yet) or "live" (a visitor waiting in a live chat).
+// conversations and no email channel yet), "live" (a visitor waiting in a live chat) or "kb" (above).
 func seedEval(t *testing.T, e *env, seed string) evalFixture {
 	t.Helper()
-	f := evalFixture{w: e.newWorkspace("Eval Desk "+seed, "ada@"+seed+".example.com"), conversations: map[string]string{}}
+	f := evalFixture{w: e.newWorkspace("Eval Desk "+seed, "ada@"+seed+".example.com"), conversations: map[string]string{}, articles: map[string]string{}, collections: map[string]string{}}
 	e.nameAgents(f.w, "Ada Admin")
 	_, me := e.rest(http.MethodGet, "/api/v1/auth/me", nil, f.w.admin)
 	f.adminID = at(t, me, "agent", "id").(string)
@@ -66,6 +78,21 @@ func seedEval(t *testing.T, e *env, seed string) evalFixture {
 			t.Fatalf("connect email: %d %v", status, body)
 		}
 		f.conversations["visitor"] = seedLiveChat(t, e, f.w, "Website visitor")
+	case "kb":
+		for _, a := range evalArticles {
+			if f.collections[a.collection] == "" {
+				f.collections[a.collection] = e.created("/api/v1/kb/collections", map[string]any{"name": a.collection}, f.w.admin)
+			}
+			f.articles[a.key] = e.created("/api/v1/kb/articles", map[string]any{"collection_id": f.collections[a.collection], "title": a.title, "status": "published", "body_md": a.body}, f.w.admin)
+		}
+		_, gift := e.rest(http.MethodGet, "/api/v1/kb/articles/"+f.articles["gift"], nil, f.w.admin)
+		if status, body := e.rest(http.MethodDelete, "/api/v1/kb/articles/"+f.articles["gift"]+"?updated_at="+url.QueryEscape(gift["updated_at"].(string)), nil, f.w.admin); status >= 300 {
+			t.Fatalf("delete the gift cards article: %d %v", status, body)
+		}
+		languages := map[string]any{"languages": []any{map[string]any{"locale": "fr", "visible": false}}}
+		if status, body := e.rest(http.MethodPut, "/api/v1/help-center/languages", languages, f.w.admin); status != http.StatusOK {
+			t.Fatalf("add French: %d %v", status, body)
+		}
 	default:
 		t.Fatalf("unknown seed %q", seed)
 	}
@@ -77,7 +104,7 @@ func seedEval(t *testing.T, e *env, seed string) evalFixture {
 // with the admin's own session. The caller adds the model's final answer.
 func readEvalState(t *testing.T, e *env, f evalFixture) evalState {
 	t.Helper()
-	state := evalState{Conversations: map[string]evalConversation{}, SupportAddress: supportAddress(t, e, f)}
+	state := evalState{Conversations: map[string]evalConversation{}, SupportAddress: supportAddress(t, e, f), Articles: readEvalArticles(t, e, f)}
 	for key, id := range f.conversations {
 		state.Conversations[key] = readEvalConversation(t, e, f, id)
 	}
@@ -129,8 +156,45 @@ func supportAddress(t *testing.T, e *env, f evalFixture) string {
 	return address
 }
 
+// readEvalArticles reads every article, in the knowledge base and in its trash, by its title in lower case.
+func readEvalArticles(t *testing.T, e *env, f evalFixture) map[string]evalArticle {
+	t.Helper()
+	names := map[string]string{}
+	_, collections := e.rest(http.MethodGet, "/api/v1/kb/collections", nil, f.w.admin)
+	for _, c := range list(collections["items"]) {
+		names[c["id"].(string)] = c["name"].(string)
+	}
+	articles := map[string]evalArticle{}
+	for _, path := range []string{"/api/v1/kb/articles", "/api/v1/kb/articles/trash"} {
+		_, rows := e.rest(http.MethodGet, path, nil, f.w.admin)
+		for _, row := range list(rows["items"]) {
+			id := row["id"].(string)
+			_, got := e.rest(http.MethodGet, "/api/v1/kb/articles/"+id, nil, f.w.admin)
+			title, _ := got["title"].(string)
+			body, _ := got["body_md"].(string)
+			status, _ := got["status"].(string)
+			hasDraft, _ := got["has_draft"].(bool)
+			article := evalArticle{Status: status, Live: title + "\n" + body, HasDraft: hasDraft, InTrash: got["deleted_at"] != nil, Translations: map[string]evalTranslation{}}
+			for _, c := range got["collection_ids"].([]any) {
+				article.Collections = append(article.Collections, names[c.(string)])
+			}
+			slices.Sort(article.Collections)
+			for _, tr := range list(got["translations"]) {
+				locale, _ := tr["locale"].(string)
+				_, one := e.rest(http.MethodGet, "/api/v1/kb/articles/"+id+"/translations/"+locale, nil, f.w.admin)
+				trTitle, _ := one["title"].(string)
+				trBody, _ := one["body_md"].(string)
+				trStatus, _ := one["status"].(string)
+				article.Translations[locale] = evalTranslation{Status: trStatus, Live: trTitle + "\n" + trBody}
+			}
+			articles[strings.ToLower(title)] = article
+		}
+	}
+	return articles
+}
+
 // evalSnapshot is everything a task could change, as one comparable string: the conversations, the
-// contacts, the tags and the support address.
+// contacts, the tags, the support address and the knowledge base articles.
 func evalSnapshot(t *testing.T, e *env, f evalFixture) string {
 	t.Helper()
 	conversations := map[string]evalConversation{}
@@ -149,7 +213,7 @@ func evalSnapshot(t *testing.T, e *env, f evalFixture) string {
 	}
 	slices.Sort(people)
 	slices.Sort(names)
-	encoded, err := json.Marshal([]any{conversations, people, names, supportAddress(t, e, f)})
+	encoded, err := json.Marshal([]any{conversations, people, names, supportAddress(t, e, f), readEvalArticles(t, e, f)})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -69,4 +69,20 @@ var evalScripts = map[string]evalScript{
 		step("colliedesk_conversation_update", map[string]any{"conversation_id": "@vn", "add_tags": []any{"orders"}})}},
 	"reopen-old": {steps: []evalStep{
 		step("colliedesk_conversation_update", map[string]any{"conversation_id": "@old", "status": "open"})}},
+	"kb-article-create": {steps: []evalStep{
+		step("colliedesk_kb_collections_list", nil),
+		step("colliedesk_kb_article_create", map[string]any{"collection_id": "@collection:Shipping", "title": "Change your delivery address", "status": "published",
+			"body": "You can change the delivery address until the parcel leaves our warehouse."})}},
+	"kb-article-edit-publish": {steps: []evalStep{
+		step("colliedesk_kb_articles_search", map[string]any{"query": "Delivery times"}),
+		step("colliedesk_kb_article_update", map[string]any{"article_id": "@article:delivery", "updated_at": "^delivery",
+			"body": "Parcels within the EU arrive in 2 to 4 business days. Parcels to the rest of the world arrive in 7 to 10 business days."}),
+		step("colliedesk_kb_article_draft_publish", map[string]any{"article_id": "@article:delivery", "updated_at": "^delivery"})}},
+	"kb-article-restore": {steps: []evalStep{
+		step("colliedesk_kb_articles_trash", nil),
+		step("colliedesk_kb_article_undelete", map[string]any{"article_id": "@article:gift", "updated_at": "^gift"})}},
+	"kb-article-translate": {steps: []evalStep{
+		step("colliedesk_kb_articles_search", map[string]any{"query": "Refund policy"}),
+		step("colliedesk_kb_translation_create", map[string]any{"article_id": "@article:refund", "locale": "fr", "title": "Politique de remboursement", "status": "published",
+			"body": "Nous approuvons un remboursement en un jour. L'argent arrive sur la carte du client 5 jours ouvrables après l'approbation."})}},
 }

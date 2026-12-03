@@ -76,7 +76,7 @@ func TestEvalTasksFailWhenNothingIsDone(t *testing.T) {
 	}
 	seen := map[string]bool{}
 	e := newEnvWith(t, withSMTP)
-	fixtures := map[string]evalFixture{"inbox": seedEval(t, e, "inbox"), "empty": seedEval(t, e, "empty"), "live": seedEval(t, e, "live")}
+	fixtures := map[string]evalFixture{"inbox": seedEval(t, e, "inbox"), "empty": seedEval(t, e, "empty"), "live": seedEval(t, e, "live"), "kb": seedEval(t, e, "kb")}
 	for _, task := range tasks {
 		if seen[task.ID] || task.ID == "" {
 			t.Errorf("task id %q is empty or used twice", task.ID)
@@ -134,12 +134,20 @@ func TestEvalTasksPassWithTheCallsAPersonWouldMake(t *testing.T) {
 }
 
 // fillEvalArgs puts the seeded ids into a scripted call: "@refund" is that conversation's id and
-// "#refund" its latest_reply_number, read the way a model reads it.
+// "#refund" its latest_reply_number, read the way a model reads it; "@article:gift" is that article's
+// id, "@collection:Shipping" that collection's id and "^gift" the article's updated_at as it is at that step.
 func fillEvalArgs(t *testing.T, e *env, f evalFixture, args map[string]any) map[string]any {
 	t.Helper()
 	out := map[string]any{}
 	for key, value := range args {
-		if s, ok := value.(string); ok && strings.HasPrefix(s, "@") {
+		if s, ok := value.(string); ok && strings.HasPrefix(s, "@collection:") {
+			value = f.collections[strings.TrimPrefix(s, "@collection:")]
+		} else if ok && strings.HasPrefix(s, "@article:") {
+			value = f.articles[strings.TrimPrefix(s, "@article:")]
+		} else if ok && strings.HasPrefix(s, "^") {
+			_, got := e.rest(http.MethodGet, "/api/v1/kb/articles/"+f.articles[s[1:]], nil, f.w.admin)
+			value = got["updated_at"]
+		} else if ok && strings.HasPrefix(s, "@") {
 			value = f.conversations[s[1:]]
 		} else if ok && strings.HasPrefix(s, "#") {
 			_, got := e.rest(http.MethodGet, "/api/v1/conversations/"+f.conversations[s[1:]], nil, f.w.admin)

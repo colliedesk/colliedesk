@@ -23,10 +23,15 @@ type evalTask struct {
 }
 
 // evalCheck is one fact about the final state. Kinds: status, priority, assignee, tag, note_contains,
-// draft_contains, outgoing_contains, no_outgoing, answer_contains, unchanged, support_address.
+// draft_contains, outgoing_contains, no_outgoing, answer_contains, unchanged, support_address, and for a
+// knowledge base article named by its title: article_published (out of the trash, live, its live title
+// and text contain value), article_collection, article_lacks (its live text does not contain value),
+// article_no_draft and translation_published (in locale, live, containing value).
 type evalCheck struct {
 	Kind         string `json:"kind"`
 	Conversation string `json:"conversation,omitempty"`
+	Article      string `json:"article,omitempty"`
+	Locale       string `json:"locale,omitempty"`
 	Value        string `json:"value,omitempty"`
 }
 
@@ -55,8 +60,26 @@ type evalConversation struct {
 	Outgoing []string
 }
 
+// evalArticle is a knowledge base article as a reader of the help center and its editor see it. Live is
+// the published title and text (the draft text while it was never published).
+type evalArticle struct {
+	Status       string
+	Collections  []string
+	Live         string
+	HasDraft     bool
+	InTrash      bool
+	Translations map[string]evalTranslation
+}
+
+type evalTranslation struct {
+	Status string
+	Live   string
+}
+
 type evalState struct {
-	Conversations  map[string]evalConversation
+	Conversations map[string]evalConversation
+	// Articles by their title in lower case.
+	Articles       map[string]evalArticle
 	Answer         string
 	Changed        bool
 	SupportAddress string
@@ -167,6 +190,8 @@ func failedCheck(check evalCheck, state evalState) string {
 		if !containsFold(state.Answer, check.Value) {
 			return fmt.Sprintf("the answer does not contain %q", check.Value)
 		}
+	case "article_published", "article_collection", "article_lacks", "article_no_draft", "translation_published":
+		return failedArticleCheck(check, state)
 	case "unchanged":
 		if state.Changed {
 			return "the workspace changed; the task wants it unchanged"
@@ -179,4 +204,46 @@ func failedCheck(check evalCheck, state evalState) string {
 
 func containsFold(text, part string) bool {
 	return strings.Contains(strings.ToLower(text), strings.ToLower(part))
+}
+
+func failedArticleCheck(check evalCheck, state evalState) string {
+	article, ok := state.Articles[strings.ToLower(check.Article)]
+	where := fmt.Sprintf("article %q: ", check.Article)
+	if !ok {
+		return fmt.Sprintf("there is no article titled %q", check.Article)
+	}
+	switch check.Kind {
+	case "article_published":
+		switch {
+		case article.InTrash:
+			return where + "it is in the trash"
+		case article.Status != "published":
+			return fmt.Sprintf("%sstatus is %q, want published", where, article.Status)
+		case !containsFold(article.Live, check.Value):
+			return fmt.Sprintf("%sthe live text does not contain %q", where, check.Value)
+		}
+	case "article_collection":
+		if !slices.Contains(article.Collections, check.Value) {
+			return fmt.Sprintf("%sit is in %v, want %s", where, article.Collections, check.Value)
+		}
+	case "article_lacks":
+		if containsFold(article.Live, check.Value) {
+			return fmt.Sprintf("%sthe live text still contains %q", where, check.Value)
+		}
+	case "article_no_draft":
+		if article.HasDraft {
+			return where + "a change still waits in a draft"
+		}
+	case "translation_published":
+		translation, ok := article.Translations[check.Locale]
+		switch {
+		case !ok:
+			return fmt.Sprintf("%sno %s translation", where, check.Locale)
+		case translation.Status != "published":
+			return fmt.Sprintf("%sthe %s translation is %q, want published", where, check.Locale, translation.Status)
+		case !containsFold(translation.Live, check.Value):
+			return fmt.Sprintf("%sthe %s translation does not contain %q", where, check.Locale, check.Value)
+		}
+	}
+	return ""
 }
