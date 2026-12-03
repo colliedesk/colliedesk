@@ -129,15 +129,15 @@ https://<your-colliedesk>/mcp?toolsets=kb,help_center
 |---|---|---|
 | `inbox` (default) | 57 | Daily inbox work: conversations, replies, notes, drafts, customers, tags, saved replies to use, reading the knowledge base, and the first-run setup |
 | `kb` | 70 | Writing the knowledge base: articles, drafts, reviews, collections, templates, translations, images, files and videos, knowledge gaps and article statistics |
-| `help_center` | 20 | The public help centers: create, address and domain, languages, theme, analytics and Search Console |
-| `ai` | 41 | Colliedesk's own AI: providers and models, AI drafts and triage, automatic answers and their checks, backtests, the help chat AI and its usage |
-| `channels` | 33 | Channels and routing: chat and messaging channels and their intake queue, the web form, the help chat, rules, and disconnecting a mailbox |
+| `help_center` | 19 | The public help centers: create, address and domain, languages, theme, analytics and Search Console |
+| `ai` | 38 | Colliedesk's own AI: providers and models, AI drafts and triage, automatic answers and their checks, backtests, the help chat AI and its usage |
+| `channels` | 32 | Channels and routing: chat and messaging channels and their intake queue, the web form, the help chat, rules, and disconnecting a mailbox |
 | `library` | 7 | Keeping saved replies and saved views: write, change, delete, restore and their history |
-| `imports` | 11 | Moving data in from another helpdesk: preview, run, report and undo an import |
-| `autofix` | 26 | Autofix: fixes a coding agent writes from conversations, the GitHub repositories and coding agents they use |
+| `imports` | 10 | Moving data in from another helpdesk: preview, run, report and undo an import |
+| `autofix` | 19 | Autofix: fixes a coding agent writes from conversations, the GitHub repositories and coding agents they use |
 | `team` | 11 | The team: invites, roles and members, sign-in sessions and tokens |
 | `workspace` | 16 | The workspace and your account: settings, name and address, reply targets, numbering, results, billing, export and your own preferences |
-| `all` | 292 | Every tool |
+| `all` | 279 | Every tool |
 <!-- /generated -->
 
 - **Claude and ChatGPT (custom connector):** put the URL with `?toolsets=…` in the connector's URL
@@ -331,9 +331,8 @@ which toolset a task needs.
 | `colliedesk_help_center_search_console_update` | help_center | Sets or removes the Google and Bing verification tokens served as meta tags on the help center's pages | `help_center:update` |
 | `colliedesk_help_center_analytics_set` | help_center | Sends the help center's page views from the server to the workspace's own GA4 or Plausible, or stops it | `help_center:update` |
 | `colliedesk_help_center_analytics_test` | help_center | Sends one test page view to the saved GA4 or Plausible and says what the service answered | `help_center:update` |
-| `colliedesk_help_center_domain_set` | help_center | Sets or replaces the custom domain, pending DNS ownership proof | `help_center:update` |
+| `colliedesk_help_center_domain_set` | help_center | Sets the help center's custom domain and answers the records to add, or removes it | `help_center:update` |
 | `colliedesk_help_center_domain_check` | help_center | Checks DNS ownership and activates the proven custom domain | `help_center:update` |
-| `colliedesk_help_center_domain_remove` | help_center | Removes the custom domain and restores the slug address | `help_center:update` |
 | `colliedesk_web_form_get` | channels | Shows the web form settings | `channels:read` |
 | `colliedesk_web_form_update` | channels | Turns the web form on or off and sets the allowed origins | `channels:update` |
 | `colliedesk_email_channel_get` | inbox | Shows the email channel, never the inbound secret | `channels:read` |
@@ -351,8 +350,7 @@ which toolset a task needs.
 | `colliedesk_import_report` | imports | Reads the reconcile report of an import (JSON or Markdown) | `imports:read` |
 | `colliedesk_import_undo` | imports | Removes what an import brought in. Cannot be undone | `imports:undo` |
 | `colliedesk_import_people_list` | imports | Lists the agents of an import's Freshdesk account and who each is linked to | `imports:read` |
-| `colliedesk_import_person_link` | imports | Links a Freshdesk agent to a Colliedesk agent; their imported replies and tickets follow | `imports:run` |
-| `colliedesk_import_person_unlink` | imports | Takes back the link between a Freshdesk agent and a Colliedesk agent | `imports:run` |
+| `colliedesk_import_person_link` | imports | Makes a Colliedesk agent the author and assignee of a Freshdesk agent's imported work, or takes that link back | `imports:run` |
 | `colliedesk_ai_settings_get` | ai | Shows the [AI settings](ai.md): providers (never a key), each feature's provider and model, and the change history | `ai_settings:read` |
 | `colliedesk_ai_models_list` | ai | Lists the models a key may use, before adding the provider; saves and bills nothing | `ai_settings:manage_credentials` |
 | `colliedesk_ai_provider_add` | ai | Adds an AI provider after a billed check of the first model. The key passes through the conversation | `ai_settings:manage_credentials` |
@@ -377,8 +375,7 @@ which toolset a task needs.
 | `colliedesk_help_chat_live_set` | channels | Makes the help chat live in one step, with AI chat and the help center, or pauses it | `channels:update` |
 | `colliedesk_channel_ai_get` | ai | Shows what each AI feature does by itself on a channel and its scopes | `channels:read` |
 | `colliedesk_channel_ai_set` | ai | Sets what an AI feature does by itself on a channel or a scope | `ai_settings:update` |
-| `colliedesk_ai_source_consent_set` | ai | Lets AI intake send images, a contact's profile or an integration's data | `ai_settings:update` |
-| `colliedesk_ai_source_consent_remove` | ai | Stops AI intake sending a kind of extra data | `ai_settings:update` |
+| `colliedesk_ai_source_consent_set` | ai | Gives or takes back consent for intake to send images, the contact profile or an integration's data to the AI provider | `ai_settings:update` |
 | `colliedesk_channel_ai_intake_readiness_get` | ai | Shows, per action, whether intake's AI may act on its own on a chat scope, and what keeps it a suggestion | `channels:read` |
 | `colliedesk_channel_ai_intake_evaluations_list` | ai | Lists the offline evaluations recorded for a chat channel's intake | `channels:read` |
 | `colliedesk_channel_ai_intake_evaluation_record` | ai | Records an offline evaluation of a chat scope's intake, which can open a gate | `ai_settings:update` |
@@ -408,9 +405,7 @@ which toolset a task needs.
 | `colliedesk_ai_draft_discard` | ai | Stops an AI draft being written or discards a ready one | `ai_assist:create` |
 | `colliedesk_ai_triage_get` | ai | Shows a conversation's newest [AI triage suggestion](ai.md#triage-suggestions): tags, priority, assignee and a reason | `ai_assist:read` |
 | `colliedesk_ai_triage_create` | ai | Asks for a triage suggestion again | `ai_assist:create` |
-| `colliedesk_ai_triage_accept` | ai | Applies a suggestion (all of it, or the parts named) to its conversation | `ai_assist:create` |
-| `colliedesk_ai_triage_dismiss` | ai | Dismisses a suggestion | `ai_assist:create` |
-| `colliedesk_ai_triage_undo` | ai | Takes back what AI applied of a suggestion by itself (all of it, or the parts named); keeps what a person changed since | `ai_assist:create` |
+| `colliedesk_ai_triage_decide` | ai | Applies a triage suggestion or parts of it, dismisses it, or takes back what AI applied by itself | `ai_assist:create` |
 | `colliedesk_results_get` | workspace | Shows the [results page](results.md): your numbers for the last 30 and 7 days next to the history you imported | `results:read` |
 | `colliedesk_results_share_link_get` | workspace | Shows whether the results page has an active share link, who made it and when it was last opened; never the link itself | `results:share` |
 | `colliedesk_results_share_link_create` | workspace | Creates a share link of the results page; the old link stops working | `results:share` |
@@ -422,36 +417,28 @@ which toolset a task needs.
 | `colliedesk_channels_list` | channels | Lists the channels with their state and the channel types the server runs | `channels:read` |
 | `colliedesk_channels_get` | channels | Shows one channel and its configuration | `channels:read` |
 | `colliedesk_channels_events` | channels | Shows the history of the channels | `channels:read` |
-| `colliedesk_channels_create` | channels | Adds a channel | `channels:update` |
-| `colliedesk_channels_update` | channels | Renames a channel, turns it on or off, or changes its configuration or rules | `channels:update` |
+| `colliedesk_channels_save` | channels | Adds a channel with its configuration, or renames one, makes it its type's default, turns it on or off or changes its configuration | `channels:update` |
 | `colliedesk_channels_check` | channels | Reads a channel's state again | `channels:update` |
 | `colliedesk_channels_held_replay` | channels | Opens the messages a channel held while it was off | `channels:update` |
 | `colliedesk_channels_credentials_set` | channels | Stores a channel's secret | `channels:manage_credentials` |
 | `colliedesk_channels_delete` | channels | Removes a channel; its conversations stay. Cannot be undone | `channels:manage_credentials` |
 | `colliedesk_channels_held_discard` | channels | Discards the messages a channel held while it was off. Cannot be undone | `channels:update` |
 | `colliedesk_autofix_status` | autofix | Shows whether Autofix is set up and how many fixes wait for a person or are running | `autofix:read` |
-| `colliedesk_fixes_list` | autofix | Lists the fixes sent to coding agents, by group (needs a person, running, done) | `autofix:read` |
+| `colliedesk_fixes_list` | autofix | Lists the workspace's fixes, filtered by group, repository or agent, or every fix of one conversation | `autofix:read` |
 | `colliedesk_fix_get` | autofix | Shows one fix: where it is, its issue and pull request, what was sent and its timeline | `autofix:read` |
-| `colliedesk_conversation_fixes_list` | autofix | Lists a conversation's fixes, the latest attempt first | `autofix:read` |
 | `colliedesk_autofix_settings_get` | autofix | Shows Autofix's GitHub installations, connected repositories and coding agents (never a key) | `autofix_settings:read` |
 | `colliedesk_github_repositories_list` | autofix | Lists the repositories a GitHub installation reaches, read from GitHub now, and which are connected | `autofix_settings:read` |
 | `colliedesk_github_connect` | autofix | Starts installing the Colliedesk GitHub App; the person behind the token installs it on GitHub | `autofix_settings:update` |
 | `colliedesk_github_disconnect` | autofix | Uninstalls the GitHub App from an account; its repositories stay, paused. Cannot be undone | `autofix_settings:update` |
 | `colliedesk_autofix_repo_connect` | autofix | Connects a private repository for fixes | `autofix_settings:update` |
-| `colliedesk_autofix_repo_update` | autofix | Sets the coding agent a repository suggests | `autofix_settings:update` |
+| `colliedesk_autofix_repo_update` | autofix | Sets the coding agent a repository suggests, and whether fixes on it may carry internal notes | `autofix_settings:update` |
 | `colliedesk_autofix_repo_disconnect` | autofix | Disconnects a repository; its fixes in progress are cancelled. Cannot be undone | `autofix_settings:update` |
-| `colliedesk_autofix_repo_notes_include_set` | autofix | Lets fixes on a repository carry internal notes | `autofix_settings:update` |
-| `colliedesk_autofix_repo_notes_exclude` | autofix | Stops internal notes going with fixes on a repository | `autofix_settings:update` |
 | `colliedesk_fix_preview` | autofix | Builds what sending a conversation to a coding agent would send, masked, without sending | `autofix:read` |
 | `colliedesk_fix_send` | autofix | Sends a conversation to a coding agent; for an issue the person behind the token confirms on GitHub | `autofix:send` |
 | `colliedesk_fix_retry` | autofix | Sends a failed or cancelled fix again | `autofix:send` |
 | `colliedesk_fix_cancel` | autofix | Cancels a fix in progress and closes its issue | `autofix:update` |
-| `colliedesk_fix_mark_deployed` | autofix | Marks a merged fix released | `autofix:update` |
-| `colliedesk_fix_unmark_deployed` | autofix | Takes back a fix's release | `autofix:update` |
-| `colliedesk_fix_pr_link` | autofix | Links a pull request Colliedesk did not find to a fix | `autofix:update` |
-| `colliedesk_fix_pr_unlink` | autofix | Unlinks a pull request a person linked | `autofix:update` |
-| `colliedesk_coding_agent_enable` | autofix | Turns on a coding agent for Autofix, with consent to the data it receives | `autofix_settings:update` |
-| `colliedesk_coding_agent_disable` | autofix | Turns off a coding agent for Autofix; fixes not sent yet are cancelled, fixes already sent go on | `autofix_settings:update` |
+| `colliedesk_fix_update` | autofix | Marks a merged fix released or takes that back, or links or unlinks the pull request a person found | `autofix:update` |
+| `colliedesk_coding_agent_set` | autofix | Turns a coding agent on, with consent to the data it receives, or off | `autofix_settings:update` |
 | `colliedesk_coding_agent_check` | autofix | Checks a coding agent: the GitHub App and private repositories, or Cursor's key and its repositories | `autofix_settings:read` |
 | `colliedesk_cursor_key_set` | autofix | Sets the Cursor key Autofix sends fixes with, after Cursor accepts it. The key passes through the conversation | `autofix_settings:manage_credentials` |
 | `colliedesk_cursor_key_remove` | autofix | Erases the Cursor key; Cursor takes no new fix until one is set again. Cannot be undone | `autofix_settings:manage_credentials` |

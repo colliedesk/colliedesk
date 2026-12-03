@@ -239,7 +239,7 @@ func emailChannelDisconnect(c *call, _ map[string]any) (any, error) {
 	if _, err := passOn(c, http.MethodDelete, "/api/v1/channels/email", nil); err != nil {
 		return nil, err
 	}
-	return map[string]any{"done": true, "next": "The default email channel is disconnected; its conversations stay. Connect it again in Settings → Channels or with colliedesk_channels_create."}, nil
+	return map[string]any{"done": true, "next": "The default email channel is disconnected; its conversations stay. Connect it again in Settings → Channels or with colliedesk_channels_save."}, nil
 }
 
 func emailSecretRotate(c *call, arguments map[string]any) (any, error) {

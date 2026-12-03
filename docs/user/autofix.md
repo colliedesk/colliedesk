@@ -212,8 +212,8 @@ Settings:
 
 - `autofix_settings:read` reads the settings.
 - `autofix_settings:update` connects and disconnects repositories, sets their coding agent, lets notes go
-  with fixes or stops them, and turns a coding agent on or off. `colliedesk_coding_agent_enable` carries
-  the consent to what the coding agent receives.
+  with fixes or stops them, and turns a coding agent on or off. `colliedesk_coding_agent_set` with `enabled`
+  true carries the consent to what the coding agent receives.
 - `autofix_settings:update` also starts installing or uninstalling the GitHub App. Installing happens on
   GitHub: the agent gets the address, and the person behind the token opens it and installs the App as
   themselves.

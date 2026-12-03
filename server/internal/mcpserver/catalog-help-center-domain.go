@@ -45,13 +45,14 @@ func helpCenterDomainSetSpec() Spec {
 	return Spec{
 		Name:  "colliedesk_help_center_domain_set",
 		Title: "Set the help center's custom domain",
-		Description: `Set or replace the custom domain the public help center serves on. A new host name is pending with a new token and CNAME target; sending the current one again changes nothing. ` +
+		Description: `Set or replace the custom domain the public help center serves on, or remove it with hostname null: the help center stops serving on it at once and its slug address serves again ` +
+			`(setting it again then needs a new check; removing when there is none changes nothing). A new host name is pending with a new token and CNAME target; sending the current one again changes nothing. ` +
 			helpCenterDomainRule + `Then set the records it returns and call colliedesk_help_center_domain_check. ` +
 			`Refused: an IP address, a single label, the app's own host and names below the server's help center domain (validation_failed), ` +
 			`A host name another workspace's help center serves on can be claimed: it waits, pending, until DNS proves this claim and no longer proves the other one. `,
 		Idempotent: true,
-		REST:       []string{"PUT " + helpCenterDomainPath},
-		Input:      `{"type":"object","additionalProperties":false,"required":["hostname"],"properties":{"hostname":{"type":"string","minLength":1,"maxLength":253,"description":"A host name such as help.example.com; Unicode names are stored in punycode."},` + helpCenterIDProperty + `}}`,
+		REST:       []string{"PUT " + helpCenterDomainPath, "DELETE " + helpCenterDomainPath},
+		Input:      `{"type":"object","additionalProperties":false,"required":["hostname"],"properties":{"hostname":{"type":["string","null"],"minLength":1,"maxLength":253,"description":"A host name such as help.example.com; Unicode names are stored in punycode. null removes the custom domain."},` + helpCenterIDProperty + `}}`,
 		Output:     helpCenterDomainOutput,
 		run:        helpCenterDomainSet,
 	}
@@ -73,20 +74,6 @@ func helpCenterDomainCheckSpec() Spec {
 	}
 }
 
-func helpCenterDomainRemoveSpec() Spec {
-	return Spec{
-		Name:  "colliedesk_help_center_domain_remove",
-		Title: "Remove the help center's custom domain",
-		Description: `Remove the custom domain: the help center stops serving on it at once and its slug address serves again. ` +
-			`Setting it again needs a new check with a new CNAME target and TXT token. Removing when there is none changes nothing. `,
-		Idempotent: true,
-		REST:       []string{"DELETE " + helpCenterDomainPath},
-		Input:      helpCenterOnlyInput,
-		Output:     helpCenterDomainOutput,
-		run:        helpCenterDomainRemove,
-	}
-}
-
 func helpCenterDomainGet(c *call, arguments map[string]any) (any, error) {
 	path, _ := c.atHelpCenter(helpCenterDomainPath, arguments)
 	var current map[string]any
@@ -97,6 +84,9 @@ func helpCenterDomainGet(c *call, arguments map[string]any) (any, error) {
 }
 
 func helpCenterDomainSet(c *call, arguments map[string]any) (any, error) {
+	if arguments["hostname"] == nil {
+		return helpCenterDomainRemove(c, arguments)
+	}
 	return helpCenterDomainSend(c, http.MethodPut, helpCenterDomainPath, arguments)
 }
 

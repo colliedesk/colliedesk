@@ -2,6 +2,7 @@ package mcpserver_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 )
 
@@ -33,7 +34,7 @@ func TestDraftTokenAcceptsATriageSuggestion(t *testing.T) {
 	if at(t, got, "suggestion", "id") != suggestion {
 		t.Fatalf("get = %v", got)
 	}
-	accepted := e.ok(session, "colliedesk_ai_triage_accept", map[string]any{"conversation_id": conversation, "suggestion_id": suggestion})
+	accepted := e.ok(session, "colliedesk_ai_triage_decide", map[string]any{"action": "accept", "conversation_id": conversation, "suggestion_id": suggestion})
 	if at(t, accepted, "suggestion", "outcome") != "accepted" {
 		t.Fatalf("accept with ids alone = %v", accepted)
 	}
@@ -47,9 +48,21 @@ func TestDraftTokenAcceptsATriageSuggestion(t *testing.T) {
 	}
 
 	next := insert("low")
-	part := e.ok(session, "colliedesk_ai_triage_accept", map[string]any{"conversation_id": conversation, "suggestion_id": next, "priority": "low"})
+	part := e.ok(session, "colliedesk_ai_triage_decide", map[string]any{"action": "accept", "conversation_id": conversation, "suggestion_id": next, "priority": "low"})
 	if at(t, part, "suggestion", "outcome") != nil || at(t, part, "suggestion", "applied", "priority") != "low" {
 		t.Fatalf("accept one part = %v", part)
+	}
+
+	third := insert("high")
+	if message := e.fails(session, "colliedesk_ai_triage_decide", map[string]any{"action": "dismiss", "conversation_id": conversation, "suggestion_id": third, "priority": "high"}); !strings.Contains(message, "accept") {
+		t.Errorf("dismiss with a part to apply: %q", message)
+	}
+	dismissed := e.ok(session, "colliedesk_ai_triage_decide", map[string]any{"action": "dismiss", "conversation_id": conversation, "suggestion_id": third})
+	if at(t, dismissed, "suggestion", "outcome") != "dismissed" {
+		t.Fatalf("dismiss = %v", dismissed)
+	}
+	if err := e.pool.QueryRow(ctx, `SELECT priority FROM conversations WHERE id=$1`, conversation).Scan(&priority); err != nil || priority != "low" {
+		t.Fatalf("a dismissed suggestion changed the priority: %s %v", priority, err)
 	}
 }
 
@@ -76,10 +89,10 @@ func TestDraftTokenUndoesWhatAIApplied(t *testing.T) {
 		w.id, conversation, tag, set).Scan(&suggestion); err != nil {
 		t.Fatal(err)
 	}
-	if message := e.fails(e.connect(other.draft, ""), "colliedesk_ai_triage_undo", map[string]any{"conversation_id": conversation, "suggestion_id": suggestion}); message == "" {
+	if message := e.fails(e.connect(other.draft, ""), "colliedesk_ai_triage_decide", map[string]any{"action": "undo", "conversation_id": conversation, "suggestion_id": suggestion}); message == "" {
 		t.Fatal("another workspace undid it")
 	}
-	undone := e.ok(e.connect(w.draft, ""), "colliedesk_ai_triage_undo", map[string]any{"conversation_id": conversation, "suggestion_id": suggestion})
+	undone := e.ok(e.connect(w.draft, ""), "colliedesk_ai_triage_decide", map[string]any{"action": "undo", "conversation_id": conversation, "suggestion_id": suggestion})
 	if at(t, undone, "suggestion", "outcome") != "undone" {
 		t.Fatalf("undo = %v", undone)
 	}

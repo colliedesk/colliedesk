@@ -173,9 +173,15 @@ func importPersonChange(c *call, arguments map[string]any, method string, link b
 }
 
 func importPersonLink(c *call, arguments map[string]any) (any, error) {
+	if id, _ := arguments["agent_id"].(string); id == "" {
+		return nil, &toolError{"link needs agent_id: the Colliedesk agent (colliedesk_agents_list) who becomes the author."}
+	}
 	return importPersonChange(c, arguments, http.MethodPut, true)
 }
 
 func importPersonUnlink(c *call, arguments map[string]any) (any, error) {
+	if _, given := arguments["agent_id"]; given {
+		return nil, &toolError{"agent_id goes with action link; unlink takes only the import and the Freshdesk agent."}
+	}
 	return importPersonChange(c, arguments, http.MethodDelete, false)
 }

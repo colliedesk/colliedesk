@@ -15,7 +15,7 @@ func liveChatsSpec() Spec {
 		Title: "List website visitors chatting live",
 		Description: `Lists website visitors waiting for a person or chatting live, with their newest lines; wait_seconds (up to 20) waits for the next. ` +
 			`Answer with colliedesk_reply_send and latest_reply_number (into the chat while visitor.here). Pass now as the next cursor; lines repeat, drop by id. Each call marks you as around, so new visitors wait for a person. ` +
-			`live_on false: colliedesk_channels_update with live: true.` +
+			`live_on false: colliedesk_channels_save with live: true.` +
 			"\n\n" + untrustedNotice,
 		REST: []string{"GET /api/v1/live-chats"},
 		Input: `{"type":"object","additionalProperties":false,"properties":{` +
@@ -63,7 +63,7 @@ type restLiveChats struct {
 }
 
 // liveChatsOff is the fix a call gets while no help chat answers live.
-const liveChatsOff = "Live chat is off. Turn it on with colliedesk_channels_update (live: true) on a help chat channel (colliedesk_channels_list)."
+const liveChatsOff = "Live chat is off. Turn it on with colliedesk_channels_save (live: true) on a help chat channel (colliedesk_channels_list)."
 
 func liveChats(c *call, arguments map[string]any) (any, error) {
 	args, err := decodeArguments[struct {

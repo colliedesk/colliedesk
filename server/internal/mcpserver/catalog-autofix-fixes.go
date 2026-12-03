@@ -82,56 +82,20 @@ func fixCancelSpec() Spec {
 	}
 }
 
-func fixDeployedSpec() Spec {
+func fixUpdateSpec() Spec {
 	return Spec{
-		Name:        "colliedesk_fix_mark_deployed",
-		Title:       "Mark an Autofix fix released",
-		Description: `Say a merged fix is released (deployed), so the team can tell the customer. Take it back with colliedesk_fix_unmark_deployed. ` + untrustedNotice,
-		Idempotent:  true,
-		REST:        []string{"PUT /api/v1/autofix/fixes/{id}/deployed"},
-		Input:       `{"type":"object","additionalProperties":false,"required":["fix_id"],"properties":{` + fixIDProperty + `,` + fixRowVersionProperty + `}}`,
-		Output:      `{"type":"object","required":["fix"],"properties":{"fix":` + fixSchema + `}}`,
-		run:         fixMarkDeployed,
-	}
-}
-
-func fixUndeployedSpec() Spec {
-	return Spec{
-		Name:        "colliedesk_fix_unmark_deployed",
-		Title:       "Take back an Autofix fix's release",
-		Description: `Take back a release (merged again): it was rolled back, or marked by mistake. ` + untrustedNotice,
-		Idempotent:  true,
-		REST:        []string{"DELETE /api/v1/autofix/fixes/{id}/deployed"},
-		Input:       `{"type":"object","additionalProperties":false,"required":["fix_id"],"properties":{` + fixIDProperty + `}}`,
-		Output:      `{"type":"object","required":["fix"],"properties":{"fix":` + fixSchema + `}}`,
-		run:         fixUnmarkDeployed,
-	}
-}
-
-func fixPRLinkSpec() Spec {
-	return Spec{
-		Name:  "colliedesk_fix_pr_link",
-		Title: "Link a pull request to an Autofix fix",
-		Description: `Link a pull request Colliedesk did not find by itself (pr_open), from sent, working, or failed with pr_closed. The address must be a pull request of the fix's ` +
-			`repository: https://github.com/<owner>/<repo>/pull/<number>. Unlink with colliedesk_fix_pr_unlink. ` + untrustedNotice,
-
-		REST: []string{"PUT /api/v1/autofix/fixes/{id}/pull-request"},
-		Input: `{"type":"object","additionalProperties":false,"required":["fix_id","url"],"properties":{` + fixIDProperty + `,"url":{"type":"string","maxLength":500},` +
+		Name:  "colliedesk_fix_update",
+		Title: "Mark an Autofix fix released, or link its pull request",
+		Description: `A person's change to a fix. mark_deployed says a merged fix is released (deployed), so the team can tell the customer; unmark_deployed takes that back ` +
+			`(merged again: it was rolled back, or marked by mistake). link_pr links a pull request Colliedesk did not find by itself (pr_open), from sent, working, or failed with pr_closed; ` +
+			`url must be a pull request of the fix's repository: https://github.com/<owner>/<repo>/pull/<number>. unlink_pr unlinks one a person linked (back to the stop it was at: ` +
+			`working or sent); one Colliedesk found by itself stays. ` + untrustedNotice,
+		REST: []string{"PUT /api/v1/autofix/fixes/{id}/deployed", "DELETE /api/v1/autofix/fixes/{id}/deployed", "PUT /api/v1/autofix/fixes/{id}/pull-request", "DELETE /api/v1/autofix/fixes/{id}/pull-request"},
+		Input: `{"type":"object","additionalProperties":false,"required":["fix_id","action"],"properties":{` + fixIDProperty + `,` +
+			actionProperty("mark_deployed", "unmark_deployed", "link_pr", "unlink_pr") + `,"url":{"type":"string","maxLength":500,"description":"link_pr only: the pull request's address."},` +
 			fixRowVersionProperty + `}}`,
 		Output: `{"type":"object","required":["fix"],"properties":{"fix":` + fixSchema + `}}`,
-		run:    fixPRLink,
-	}
-}
-
-func fixPRUnlinkSpec() Spec {
-	return Spec{
-		Name:        "colliedesk_fix_pr_unlink",
-		Title:       "Unlink an Autofix fix's pull request",
-		Description: `Unlink a pull request a person linked (back to the stop it was at when the pull request was linked: working or sent); one Colliedesk found by itself stays. ` + untrustedNotice,
-
-		REST:   []string{"DELETE /api/v1/autofix/fixes/{id}/pull-request"},
-		Input:  `{"type":"object","additionalProperties":false,"required":["fix_id"],"properties":{` + fixIDProperty + `}}`,
-		Output: `{"type":"object","required":["fix"],"properties":{"fix":` + fixSchema + `}}`,
-		run:    fixPRUnlink,
+		run: byAction(map[string]handler{"mark_deployed": fixMarkDeployed, "unmark_deployed": fixUnmarkDeployed,
+			"link_pr": fixPRLink, "unlink_pr": fixPRUnlink}),
 	}
 }

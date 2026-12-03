@@ -73,7 +73,7 @@ func TestHelpCenterSettingsToolsActOnTheHelpCenterTheyName(t *testing.T) {
 	if got := e.ok(admin, "colliedesk_help_center_domain_get", onDevices(map[string]any{})); at(t, got, "domain", "hostname") != host || at(t, got, "domain", "status") != "active" {
 		t.Errorf("domain of the second help center = %v", got)
 	}
-	if removed := e.ok(admin, "colliedesk_help_center_domain_remove", onDevices(map[string]any{})); at(t, removed, "domain", "status") != "none" {
+	if removed := e.ok(admin, "colliedesk_help_center_domain_set", onDevices(map[string]any{"hostname": nil})); at(t, removed, "domain", "status") != "none" {
 		t.Errorf("remove on the second help center = %v", removed)
 	}
 
@@ -83,7 +83,6 @@ func TestHelpCenterSettingsToolsActOnTheHelpCenterTheyName(t *testing.T) {
 		"colliedesk_help_center_languages_set":         {"languages": []any{map[string]any{"locale": "de", "visible": true}}},
 		"colliedesk_help_center_domain_set":            {"hostname": "help.refused-by-id.example"},
 		"colliedesk_help_center_domain_check":          {},
-		"colliedesk_help_center_domain_remove":         {},
 		"colliedesk_help_center_search_console_update": {"google_site_verification": "refused-token-0123"},
 		"colliedesk_help_center_analytics_set":         {"provider": "plausible", "enabled": false},
 		"colliedesk_help_center_update":                {"enabled": true, "title": "Refused", "locale": "en"},
@@ -91,6 +90,7 @@ func TestHelpCenterSettingsToolsActOnTheHelpCenterTheyName(t *testing.T) {
 	} {
 		e.refused(read, tool, onDevices(arguments))
 	}
+	e.refused(read, "colliedesk_help_center_domain_set", onDevices(map[string]any{"hostname": nil}))
 	if got := e.ok(read, "colliedesk_help_center_theme_get", onDevices(map[string]any{})); at(t, got, "theme", "colors", "primary") != "#7a1f5c" {
 		t.Errorf("theme of the second help center after the refused writes = %v", got)
 	}

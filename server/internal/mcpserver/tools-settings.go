@@ -127,7 +127,7 @@ func workspaceSettingsUpdate(c *call, arguments map[string]any) (any, error) {
 	_, timezone := arguments["timezone"]
 	ratings, rated := arguments["ratings"]
 	if !named && !timezone && !rated {
-		return nil, &toolError{"Nothing to change. Give name, timezone (an IANA name such as Europe/Berlin), ratings (true or false), or several."}
+		return nil, &toolError{"Nothing to change. Give timezone (an IANA name such as Europe/Berlin), ratings (true or false), name, or several."}
 	}
 	out := map[string]any{}
 	if named {

@@ -167,27 +167,15 @@ func importPeopleListSpec() Spec {
 func importPersonLinkSpec() Spec {
 	return Spec{
 		Name:  "colliedesk_import_person_link",
-		Title: "Link a Freshdesk agent to a Colliedesk agent",
-		Description: `Make an active Colliedesk agent the author of a Freshdesk agent's imported replies and the assignee of the imported tickets they held (unless someone reassigned them). ` +
-			`It replaces an earlier link; timestamps do not change. colliedesk_import_person_unlink takes it back.`,
+		Title: "Link or unlink a Freshdesk agent",
+		Description: `link makes an active Colliedesk agent (agent_id) the author of a Freshdesk agent's imported replies and the assignee of the imported tickets they held (unless someone reassigned them); ` +
+			`it replaces an earlier link, and timestamps do not change. unlink takes a link back: the imported replies show the Freshdesk name again and the tickets the link assigned lose that assignee, ` +
+			`unless someone reassigned them.`,
 		Idempotent: true,
-		REST:       []string{"PUT /api/v1/imports/{id}/people/{externalId}/link"},
-		Input: strings.Replace(importPersonInput, `"required":["import_id","freshdesk_agent_id"]`, `"required":["import_id","freshdesk_agent_id","agent_id"]`, 1) +
-			`,"agent_id":{"type":"string",` + uuid + `,"description":"From colliedesk_agents_list."}}}`,
+		REST:       []string{"PUT /api/v1/imports/{id}/people/{externalId}/link", "DELETE /api/v1/imports/{id}/people/{externalId}/link"},
+		Input: strings.Replace(importPersonInput, `"required":["import_id","freshdesk_agent_id"]`, `"required":["import_id","freshdesk_agent_id","action"]`, 1) +
+			`,` + actionProperty("link", "unlink") + `,"agent_id":{"type":"string",` + uuid + `,"description":"link only: from colliedesk_agents_list."}}}`,
 		Output: `{"type":"object","required":["person"],"properties":{"person":` + importPersonSchema + `}}`,
-		run:    importPersonLink,
-	}
-}
-
-func importPersonUnlinkSpec() Spec {
-	return Spec{
-		Name:        "colliedesk_import_person_unlink",
-		Title:       "Unlink a Freshdesk agent",
-		Description: `Take a link back: the imported replies show the Freshdesk name again and the tickets the link assigned lose that assignee, unless someone reassigned them.`,
-		Idempotent:  true,
-		REST:        []string{"DELETE /api/v1/imports/{id}/people/{externalId}/link"},
-		Input:       importPersonInput + `}}`,
-		Output:      `{"type":"object","required":["person"],"properties":{"person":` + importPersonSchema + `}}`,
-		run:         importPersonUnlink,
+		run:    byAction(map[string]handler{"link": importPersonLink, "unlink": importPersonUnlink}),
 	}
 }

@@ -74,7 +74,7 @@ func TestTheLiveChatsToolSaysHowToTurnLiveChatOn(t *testing.T) {
 	other := e.newWorkspace("Live Other Desk", "admin@live-other.example.com")
 	seedLiveChat(t, e, other, "Someone Else")
 	list := e.ok(e.connect(w.read, ""), "colliedesk_live_chats", nil)
-	if list["live_on"] != false || len(list["chats"].([]any)) != 0 || !strings.Contains(list["fix"].(string), "colliedesk_channels_update (live: true)") {
+	if list["live_on"] != false || len(list["chats"].([]any)) != 0 || !strings.Contains(list["fix"].(string), "colliedesk_channels_save (live: true)") {
 		t.Fatalf("live chats while off = %v", list)
 	}
 }

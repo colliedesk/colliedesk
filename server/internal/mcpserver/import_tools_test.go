@@ -60,3 +60,35 @@ func TestImportToolsNameTheHelpCenterOfEachFreshdeskPortal(t *testing.T) {
 		t.Fatalf("import report = %s", report)
 	}
 }
+
+// Linking a Freshdesk agent and taking the link back are one tool with action link or unlink.
+func TestImportPersonLinkLinksAndUnlinksAFreshdeskAgent(t *testing.T) {
+	e := newEnv(t)
+	w := e.newWorkspace("Import People Desk", "admin@import-people.example.com")
+	admin := e.connect(w.adminTier, "")
+	job := e.ok(admin, "colliedesk_import_preview", map[string]any{"domain": "acme.freshdesk.com", "api_key": "fd-key"})
+	id, _ := at(t, job, "import", "id").(string)
+	if _, err := e.pool.Exec(context.Background(), `UPDATE import_jobs SET state='finished', phase='full', status='OK', account_source='freshdesk:account:777',
+		started_at=now(), finished_at=now() WHERE workspace_id=$1 AND id=$2`, w.id, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(context.Background(), `INSERT INTO import_people(workspace_id,source,external_id,name,email,active)
+		VALUES($1,'freshdesk:account:777','101','Alice','alice@acme.example',true)`, w.id); err != nil {
+		t.Fatal(err)
+	}
+	_, agents := e.rest(http.MethodGet, "/api/v1/agents", nil, w.admin)
+	agentID := at(t, agents["items"].([]any)[0], "id").(string)
+
+	if message := e.fails(admin, "colliedesk_import_person_link", map[string]any{"import_id": id, "freshdesk_agent_id": "101", "action": "link"}); !strings.Contains(message, "agent_id") {
+		t.Errorf("link without agent_id: %q", message)
+	}
+	linked := e.ok(admin, "colliedesk_import_person_link", map[string]any{"import_id": id, "freshdesk_agent_id": "101", "action": "link", "agent_id": agentID})
+	if at(t, linked, "person", "linked_agent_id") != agentID {
+		t.Fatalf("linked = %v", linked)
+	}
+	unlinked := e.ok(admin, "colliedesk_import_person_link", map[string]any{"import_id": id, "freshdesk_agent_id": "101", "action": "unlink"})
+	if at(t, unlinked, "person", "linked_agent_id") != nil {
+		t.Fatalf("unlinked = %v", unlinked)
+	}
+	refusedWithoutPermission(t, e, w.read, "colliedesk_import_person_link", map[string]any{"import_id": id, "freshdesk_agent_id": "101", "action": "unlink"})
+}

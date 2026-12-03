@@ -266,9 +266,9 @@ Addresses:
 - The URL prefix to verify in Zalo is the server's address followed by `/api/v1/channels/zalo/`. The
   channel's `config.verification_prefix_path` holds that path.
 - On MCP, the channel's configuration (`colliedesk_channels_get`, or the answer of
-  `colliedesk_channels_create` and `colliedesk_channels_update`) has `verification_prefix_url`, the URL
+  `colliedesk_channels_save`) has `verification_prefix_url`, the URL
   prefix to give the person for Zalo, and `webhook_url`, the Webhook URL for after.
-- The agent sets the code the person reads in Zalo with `colliedesk_channels_update`
+- The agent sets the code the person reads in Zalo with `colliedesk_channels_save`
   (`config.site_verification`). Until anything arrives on a channel with no code, its state
   (`colliedesk_channels_check`) says so.
 
