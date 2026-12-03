@@ -9,6 +9,9 @@ From 0.0.2, the notes of each release are on the
 [releases page](https://github.com/colliedesk/colliedesk/releases), generated from the merged pull
 requests. This file keeps the first release.
 
+What changed for people who use Colliedesk, one entry per change, is at
+[colliedesk.com/changelog](https://colliedesk.com/changelog), written in [docs/changelog](docs/changelog/README.md).
+
 ## Unreleased
 
 **Breaking for MCP clients: 53 tools merged into the tools they belonged with.** Tools on one
