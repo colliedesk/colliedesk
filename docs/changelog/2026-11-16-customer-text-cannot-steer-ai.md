@@ -5,3 +5,5 @@ areas: [ai]
 docs: [../user/ai.md]
 prs: [590, 627]
 ---
+
+Self-hosted: fixed in v1.1.0.
