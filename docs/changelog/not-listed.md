@@ -88,3 +88,4 @@ Pull requests merged from 2026-11-09 to 2026-12-03 that have no changelog entry,
 | [#853](https://github.com/colliedesk/colliedesk/pull/853) | fix(clawhub): put customer support inbox in the listing name | listing on ClawHub |
 | [#856](https://github.com/colliedesk/colliedesk/pull/856) | Inbox docs: the Send and resolve line no longer links to a missing anchor | docs only |
 | [#859](https://github.com/colliedesk/colliedesk/pull/859) | Measure knowledge base writing in the MCP task eval | internal: eval |
+| [#863](https://github.com/colliedesk/colliedesk/pull/863) | Changelog: one entry per change, 50 entries since 1.0.0 | the changelog itself |

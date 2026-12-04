@@ -11,3 +11,5 @@ Before, an app could register itself with any website as the place the sign-in a
 Now the sign-in page refuses those apps. When the answer goes to a program on your computer, such as Claude Code or Codex, the page says so: choose **Allow** only if you just started connecting from that computer.
 
 If you build your own app, publish a client ID metadata document for any other website. See [Connect an AI agent](../user/mcp.md#endpoint-and-sign-in).
+
+Self-hosted: fixed in v1.1.0.

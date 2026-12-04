@@ -8,7 +8,7 @@ stay in [CHANGELOG.md](../../CHANGELOG.md) too.
 
 ## File
 
-`docs/changelog/YYYY-MM-DD-<slug>.md`. The date is the day (UTC) the change went live on Colliedesk Cloud: the merge day of its last pull request, since Cloud runs `main`.
+`docs/changelog/YYYY-MM-DD-<slug>.md`. The date is the day (UTC) the change went live on Colliedesk Cloud: the merge day of its last pull request, since Cloud runs `main`. A security fix is dated the day its release was tagged (see Security fixes).
 The slug is lowercase words and hyphens, unique across all entries, and becomes the URL.
 
 ```markdown
@@ -42,3 +42,31 @@ Every value fits on one line. Lists are written `[a, b]`.
   the business.
 - Say who gets it when it is not everyone (admins, Team plan, self-hosted servers).
 - An entry describes what is live. Merged code that is not running on Colliedesk Cloud waits.
+
+## Nothing falls through
+
+[`not-listed.md`](not-listed.md) opens with the range it covers ("merged from 2026-11-09 to
+YYYY-MM-DD", UTC days). Every pull request merged on `main` in that range is either in the `prs` of
+an entry or a row of that file with the reason it has no entry. A weekly run writes the entries for
+the pull requests merged since, moves the end date and opens one pull request for a maintainer to
+review; while that pull request is open, the next run adds to it.
+
+`.github/scripts/changelog-check.py check` (CI: the `build` job of `docs-site.yml`) fails on a
+pull request missing from both, a pull request in both, an entry naming a pull request that never
+merged, and numbers about the business. `changelog-check.py stale` fails when a pull request has
+waited more than 8 days for an entry.
+
+## Security fixes
+
+An entry whose words describe a hole someone could use (the check lists the words) goes public only
+once a release has the fix, so self-hosted servers can update before the hole is described. It ends
+with the first release that contains every one of its pull requests:
+
+```markdown
+Self-hosted: fixed in v1.1.0.
+```
+
+Until a release has it, its pull requests stay in `not-listed.md` with a reason that starts
+`held until release`, and a maintainer is asked to cut a release. Once a release tag contains such a
+pull request the check fails until the row becomes an entry, dated the day the release was tagged.
+`stale` fails when a fix has been held more than 14 days.
