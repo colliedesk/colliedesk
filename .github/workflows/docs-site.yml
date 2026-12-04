@@ -21,6 +21,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: product
+          # Full history and tags: changelog-check.py reads merge commits and release tags.
+          fetch-depth: 0
+          fetch-tags: true
           sparse-checkout: |
             docs/user
             docs/self-host
@@ -28,6 +31,7 @@ jobs:
             ROADMAP.md
             .github/scripts
             tests/user-docs-check-test.sh
+            tests/changelog-check-test.py
           sparse-checkout-cone-mode: false
       - name: User guides check rules (fixture guides)
         working-directory: product
@@ -35,6 +39,14 @@ jobs:
       - name: User guides hold no server operation and keep API detail in their closing section
         working-directory: product
         run: sh .github/scripts/user-docs-check.sh
+      - name: Changelog ledger rules (throwaway repositories)
+        working-directory: product
+        run: python3 -I tests/changelog-check-test.py
+      # Every pull request merged on main is in a changelog entry or in docs/changelog/not-listed.md up to
+      # the ledger date, and a security fix is public only once a release has it.
+      - name: No merged pull request falls out of the changelog
+        working-directory: product
+        run: python3 -I .github/scripts/changelog-check.py check
       # A pull request whose branch also exists in colliedesk/colliedesk.com builds that branch of
       # the site, so a docs change that spans both repos can be checked before either side merges.
       - id: site
@@ -62,19 +74,3 @@ jobs:
         env:
           PRODUCT_DIR: ${{ github.workspace }}/product
         run: corepack pnpm install --frozen-lockfile && corepack pnpm run build && corepack pnpm run check
-
-  # Every pull request merged on main is in a changelog entry or in docs/changelog/not-listed.md up to the
-  # ledger date, and a security fix is public only once a release has it. Reads merge commits and tags,
-  # so it needs the whole history.
-  changelog-ledger:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Changelog ledger rules (throwaway repositories)
-        run: python3 -I tests/changelog-check-test.py
-      - name: No merged pull request falls out of the changelog
-        run: python3 -I .github/scripts/changelog-check.py check

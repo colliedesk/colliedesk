@@ -51,7 +51,7 @@ an entry or a row of that file with the reason it has no entry. A weekly run wri
 the pull requests merged since, moves the end date and opens one pull request for a maintainer to
 review; while that pull request is open, the next run adds to it.
 
-`.github/scripts/changelog-check.py check` (CI job `changelog-ledger` in `docs-site.yml`) fails on a
+`.github/scripts/changelog-check.py check` (CI: the `build` job of `docs-site.yml`) fails on a
 pull request missing from both, a pull request in both, an entry naming a pull request that never
 merged, and numbers about the business. `changelog-check.py stale` fails when a pull request has
 waited more than 8 days for an entry.
