@@ -783,7 +783,7 @@ func (s *Site) search(response http.ResponseWriter, request *http.Request, v vie
 		switch len(data.Results) {
 		case 0:
 			data.ResultsLabel = fmt.Sprintf(v.text.NoResults, query)
-			data.SearchContact = searchContactOf(data, v.site.Name, query, v.locale())
+			data.SearchContact = searchContactOf(data, query, v.locale())
 		case 1:
 			data.ResultsLabel = fmt.Sprintf(v.text.ResultOne, 1, query)
 		default:

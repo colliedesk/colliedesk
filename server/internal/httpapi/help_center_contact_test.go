@@ -10,7 +10,8 @@ import (
 
 // A search that finds nothing offers the team's contact link under "No results": a mailto: link starts
 // an email about the words searched for, a contact page opens as it is, and with no contact link set up
-// there is no block. Every page with the header, a missing one included, keeps the contact link in its
+// there is no block. The link reads "Contact us" in the page's language, never the workspace's name,
+// which readers of the help center may not know. Every page with the header, a missing one included, keeps the contact link in its
 // footer.
 func TestASearchWithNoResultsOffersTheTeamsContactLink(t *testing.T) {
 	api, service, _, _ := testAPIWithStorage(t)
@@ -42,11 +43,14 @@ func TestASearchWithNoResultsOffersTheTeamsContactLink(t *testing.T) {
 	for _, want := range []string{
 		`<section class="search-contact" aria-labelledby="search-contact-title">`,
 		`<h2 id="search-contact-title" class="search-contact-title">Can’t find it?</h2>`,
-		`<a class="search-contact-link" href="mailto:help@contact.example?subject=Can%E2%80%99t%20find%3A%20refund%20%26%20%22caf%C3%A9%22%20order">Contact Contact Desk</a>`,
+		`<a class="search-contact-link" href="mailto:help@contact.example?subject=Can%E2%80%99t%20find%3A%20refund%20%26%20%22caf%C3%A9%22%20order">Contact us</a>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("empty search lacks %q:\n%s", want, body)
 		}
+	}
+	if strings.Contains(searchContactLink(body), "Contact Desk") {
+		t.Errorf("the empty-search link names the workspace: %s", searchContactLink(body))
 	}
 	// A search with results needs no block.
 	if body := read(base+"/search?q=password", http.StatusOK); strings.Contains(body, "search-contact") {
@@ -54,8 +58,12 @@ func TestASearchWithNoResultsOffersTheTeamsContactLink(t *testing.T) {
 	}
 
 	kbCall(t, api, http.MethodPut, "/api/v1/help-center/theme", map[string]any{"contact_url": "https://contact.example/support", "custom_css": nil}, admin, http.StatusOK, nil)
-	if body := read(empty, http.StatusOK); !strings.Contains(body, `<a class="search-contact-link" href="https://contact.example/support">Contact Contact Desk</a>`) {
+	if body := read(empty, http.StatusOK); !strings.Contains(body, `<a class="search-contact-link" href="https://contact.example/support">Contact us</a>`) {
 		t.Fatalf("empty search lacks the contact page:\n%s", body)
+	}
+	kbCall(t, api, http.MethodPut, "/api/v1/help-center/languages", map[string]any{"languages": []map[string]any{{"locale": "de", "visible": true}}}, admin, http.StatusOK, nil)
+	if body := read(base+"/de/search?q="+url.QueryEscape(words), http.StatusOK); !strings.Contains(body, `<a class="search-contact-link" href="https://contact.example/support">Kontakt</a>`) {
+		t.Fatalf("German empty search lacks its contact link:\n%s", searchContactLink(body))
 	}
 
 	// The footer of every page carries the contact link.
@@ -68,4 +76,17 @@ func TestASearchWithNoResultsOffersTheTeamsContactLink(t *testing.T) {
 			t.Errorf("%s has no contact link in its footer:\n%s", page.path, body)
 		}
 	}
+}
+
+// searchContactLink is the empty-search contact anchor of body, "" when it has none.
+func searchContactLink(body string) string {
+	start := strings.Index(body, `<a class="search-contact-link"`)
+	if start < 0 {
+		return ""
+	}
+	end := strings.Index(body[start:], "</a>")
+	if end < 0 {
+		return body[start:]
+	}
+	return body[start : start+end+len("</a>")]
 }
