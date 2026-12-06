@@ -126,6 +126,12 @@ export function ReplyComposer({ disabled, noReplies = false, onSubmit, attachmen
     if (next === 'note') replyPickersPart.preload();
     setKindAsked(next === 'outgoing' && !mayReply ? 'note' : next);
   }, [mayReply]);
+  // Replies may stop after the box opened (the conversation's detail says Freshdesk still answers it): it turns to a note.
+  const [locked, setLocked] = useState(noReplies);
+  if (locked !== noReplies) {
+    setLocked(noReplies);
+    if (noReplies) setKindAsked('note');
+  }
   const [body, setBody] = useState(stored?.body ?? '');
   // undefined until the agent edits the list, so suggestions that load later still show up. Kept with the text, so
   // an address the agent removed is not copied after a reload or a trip to another conversation.

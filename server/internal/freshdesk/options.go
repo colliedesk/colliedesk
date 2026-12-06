@@ -21,6 +21,21 @@ const (
 	// the id probe and the totals. Its report is interim, never OK. The in-app import runs it first so
 	// a team can work on recent tickets while the rest arrives.
 	ModeRecent
+	// ModeSync is one pass of keeping a workspace in sync with Freshdesk after its import (#98): the
+	// tickets updated since Options.Since, oldest first, plus the tickets of the account that failed
+	// before, at most SyncMaxTickets changed tickets or SyncMaxDuration a pass. It lists nothing
+	// account-wide but the agents: a new contact's company and a ticket's time entries are read by id.
+	// Report.ListedUpTo is where the next pass lists from; Report.More says the pass stopped early.
+	// Its report is interim, never OK.
+	ModeSync
+)
+
+// Sync pass limits (ModeSync): what one pass does at most before it ends and the next starts.
+const (
+	DefaultSyncMaxTickets  = 200
+	DefaultSyncMaxDuration = 5 * time.Minute
+	// syncFailedRetries is how many failed tickets of the account a pass tries again.
+	syncFailedRetries = 100
 )
 
 // Options configures one import run.
@@ -32,6 +47,9 @@ type Options struct {
 	APIKey  string
 	// Since limits tickets to those updated at or after this instant.
 	Since *time.Time
+	// SyncMaxTickets and SyncMaxDuration bound a ModeSync pass; zero means the defaults.
+	SyncMaxTickets  int
+	SyncMaxDuration time.Duration
 	// LastTicketID is the highest ticket number the operator sees in
 	// Freshdesk; the id probe always covers at least this far.
 	LastTicketID int64

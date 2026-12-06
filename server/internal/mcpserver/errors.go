@@ -40,6 +40,10 @@ func (c *call) refuse(err error, notFound string) error {
 		return c.refusal("not_found", notFound)
 	case failure.Status == 404:
 		return c.refusal("not_found", "Colliedesk could not find that.")
+	case failure.Status == 409 && failure.Code == "synced_from_freshdesk":
+		return c.refusal("conflict", "Nothing was sent: this conversation is kept in sync with Freshdesk, which is still where the team answers customers. "+
+			"Write a note instead with colliedesk_note_add, or answer in Freshdesk. Once the support email reaches Colliedesk, an admin switches with "+
+			"colliedesk_import_switch (import_id "+failure.ImportID+"), and replies work here.")
 	case failure.Status == 409 && failure.Code == "conversation_spam":
 		return c.refusal("conflict", "A conversation in Spam keeps its status, so nothing was changed. Take it out with colliedesk_conversations_spam (spam: false), "+
 			"which puts it back in the status it had; then change it.")

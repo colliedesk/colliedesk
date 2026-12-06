@@ -406,6 +406,10 @@ func (s *Store) sendSurvey(ctx context.Context, tx pgx.Tx, workspaceID, surveyID
 	}
 	message, err := s.createMessage(ctx, tx, workspaceID, conversationID, Actor{NoticeKind: SatisfactionNotice}, "outgoing",
 		SatisfactionRequestText(locale, subject), nil, nil)
+	if errors.Is(err, domain.ErrSyncedFromFreshdesk) {
+		// Freshdesk is where the customer is answered until the team switches: it asks for ratings there.
+		return cancel(SatisfactionCancelNotAsked)
+	}
 	if err != nil {
 		return false, err
 	}

@@ -16,7 +16,8 @@ agent. The full steps are in [Import from Freshdesk](import-freshdesk.md#import-
 
 1. Open **Settings > Data > Import from Freshdesk**.
 2. Enter your `<account>.freshdesk.com` address and the API key of a Freshdesk admin, then choose
-   **Read account**. Colliedesk shows what it found. Nothing is written yet.
+   **Read account**. Colliedesk shows what it found. Nothing is written yet. Leave **Keep Colliedesk
+   in sync with Freshdesk until you switch** ticked if your team keeps answering in Freshdesk meanwhile.
 3. Choose **Start import** within the hour. The last 90 days come first; **Open the inbox** works
    from the first minute, and your team can answer while the rest follows.
 4. At the end the page shows **In Freshdesk** next to **In Colliedesk** for each kind of data, with
@@ -54,6 +55,14 @@ It does not call `colliedesk_import_start` or `colliedesk_import_undo`: the toke
 `imports:run` or `imports:undo`, so such a call is refused with the permission it lacks.
 
 ## 5. Before you close Freshdesk
+
+Kept in sync, Colliedesk brings over what changes in Freshdesk every 5 minutes, and replies to those
+conversations wait in Freshdesk. When the team is ready: forward your support email to Colliedesk first,
+then select **I have switched** on **Settings > Data**. A last catch-up and check run, and the page says
+**Switched to Colliedesk** or lists what is missing, with **Try again**
+([Keep in sync until you switch](import-freshdesk.md#keep-in-sync-until-you-switch)). An agent with
+`imports:run` can do the same with `colliedesk_import_switch`, then read the result with
+`colliedesk_import_get`.
 
 Do not close the Freshdesk account until the last report says `OK`. With `UNVERIFIED`, open the
 tickets the report names in Freshdesk, or run the import again once the reason is fixed: finished

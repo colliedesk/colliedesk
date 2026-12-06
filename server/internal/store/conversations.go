@@ -247,6 +247,12 @@ func (s *Store) GetConversation(ctx context.Context, workspaceID, id string) (do
 		if item.ArrivalRules, item.TimeRules, err = arrivalRuleRuns(ctx, tx, workspaceID, item.ID); err != nil {
 			return item, err
 		}
+		if importID, err := SyncedFromFreshdesk(ctx, tx, workspaceID, item.ID); err != nil {
+			return item, err
+		} else if importID != "" {
+			freshdesk := "freshdesk"
+			item.SyncedFrom = &freshdesk
+		}
 		return item, s.attachStatusNotices(ctx, tx, workspaceID, &item)
 	})
 }

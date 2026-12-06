@@ -22,6 +22,10 @@ const (
 	StateRunning    = "running"
 	StateRetryWait  = "retry_wait"
 	StateWaitingKey = "waiting_key"
+	// StateSyncing: the import is in and the job keeps the workspace in sync with Freshdesk; it waits for
+	// its next pass with the key kept (#98). StateSyncPaused keeps the key and runs nothing.
+	StateSyncing    = "syncing"
+	StateSyncPaused = "sync_paused"
 	StateFinished   = "finished"
 	StateFailed     = "failed"
 	StateCancelled  = "cancelled"
@@ -33,7 +37,10 @@ const (
 	PhasePreview = "preview"
 	PhaseRecent  = "recent"
 	PhaseFull    = "full"
-	PhaseUndo    = "undo"
+	// PhaseSync is a pass of the sync; PhaseSwitch the last catch-up and reconcile of I have switched.
+	PhaseSync   = "sync"
+	PhaseSwitch = "switch"
+	PhaseUndo   = "undo"
 )
 
 // Job kinds.
@@ -55,7 +62,32 @@ const (
 	CodeNoProgress       = "no_progress"
 	CodeRetryingFailures = "retrying_failed_items"
 	CodeImportError      = "import_error"
+	// CodeSwitchIncomplete: the reconcile of I have switched found something missing; the key is kept.
+	CodeSwitchIncomplete = "switch_incomplete"
 )
+
+// Sync states (Job.Sync.State), derived from the job's state and phase.
+const (
+	SyncImporting        = "importing"
+	SyncOn               = "on"
+	SyncRunning          = "running"
+	SyncPaused           = "paused"
+	SyncWaitingKey       = "waiting_key"
+	SyncSwitching        = "switching"
+	SyncSwitchIncomplete = "switch_incomplete"
+	// SyncSwitchPaused: the last catch-up of a switch stopped before its reconcile (Freshdesk has no API
+	// calls, the plan's storage or the knowledge base limit); error_code says which.
+	SyncSwitchPaused = "switch_paused"
+	SyncSwitched     = "switched"
+	SyncStopped      = "stopped"
+)
+
+// DefaultSyncInterval is the time between two sync passes; WorkerOptions.SyncInterval changes it in tests.
+const DefaultSyncInterval = 5 * time.Minute
+
+// syncOverlap is how far before the watermark a pass lists again: Freshdesk's list may show a change
+// late, and a ticket listed twice is skipped by the ledger.
+const syncOverlap = 10 * time.Minute
 
 // DefaultRecentDays is how far back the recent pass reaches; Options.RecentDays changes it (0 skips it).
 const DefaultRecentDays = 90
@@ -89,6 +121,8 @@ type Options struct {
 	// OldHelpCenterDomain is the old Freshdesk help center's own custom domain, stored as its host
 	// (freshdesk.OldHelpCenterHost); its links are pointed at the new help center too.
 	OldHelpCenterDomain string `json:"old_help_center_domain,omitempty"`
+	// KeepInSync keeps the workspace in sync with Freshdesk after the import until the team switches (#98).
+	KeepInSync bool `json:"keep_in_sync,omitempty"`
 }
 
 func (o Options) recentDays() int {
@@ -142,11 +176,117 @@ type Job struct {
 	HasReport        bool       `json:"has_report"`
 	CancelRequested  bool       `json:"cancel_requested"`
 	NextRunAt        *time.Time `json:"next_run_at"`
-	CreatedBy        *string    `json:"created_by"`
-	CreatedAt        time.Time  `json:"created_at"`
-	StartedAt        *time.Time `json:"started_at"`
-	FinishedAt       *time.Time `json:"finished_at"`
-	UpdatedAt        time.Time  `json:"updated_at"`
+	// Sync is where the sync with Freshdesk stands; nil unless the import keeps in sync.
+	Sync       *Sync      `json:"sync"`
+	CreatedBy  *string    `json:"created_by"`
+	CreatedAt  time.Time  `json:"created_at"`
+	StartedAt  *time.Time `json:"started_at"`
+	FinishedAt *time.Time `json:"finished_at"`
+	UpdatedAt  time.Time  `json:"updated_at"`
+
+	sync syncColumns
+}
+
+// Sync is what a job shows of its sync with Freshdesk (ImportSync in the contract).
+type Sync struct {
+	State              string     `json:"state"`
+	LastSyncedAt       *time.Time `json:"last_synced_at"`
+	NextSyncAt         *time.Time `json:"next_sync_at"`
+	ChangedLastPass    *int       `json:"changed_last_pass"`
+	Behind             *int       `json:"behind"`
+	LastErrorCode      *string    `json:"last_error_code"`
+	LastErrorMessage   *string    `json:"last_error_message"`
+	LastErrorAt        *time.Time `json:"last_error_at"`
+	KeyKeptSince       *time.Time `json:"key_kept_since"`
+	SwitchedAt         *time.Time `json:"switched_at"`
+	AcceptedIncomplete bool       `json:"accepted_incomplete"`
+}
+
+// syncColumns are the sync columns of a job row, read with it.
+type syncColumns struct {
+	lastSyncedAt, nextRunAt, errorAt, keySavedAt, stoppedAt, switchedAt *time.Time
+	changed, behind                                                     *int
+	errorCode, errorMessage                                             *string
+	acceptedIncomplete                                                  bool
+}
+
+// syncState names where the sync of a job stands; "" when the job keeps nothing in sync.
+// Done reports whether the job is an import whose full pass ended: finished, or kept in sync with
+// Freshdesk and gone on to its passes or its switch (domain.ImportDoneSQL says the same in SQL).
+func (j Job) Done() bool {
+	return j.Kind == KindImport && (j.State == StateFinished || j.Phase == PhaseSync || j.Phase == PhaseSwitch)
+}
+
+func (j Job) syncState() string {
+	if !j.Options.KeepInSync || j.Kind != KindImport || j.StartedAt == nil {
+		return ""
+	}
+	if j.State == StateWaitingKey {
+		return SyncWaitingKey
+	}
+	switch j.Phase {
+	case PhaseSync:
+		switch j.State {
+		case StateSyncing:
+			return SyncOn
+		case StateQueued, StateRunning, StateRetryWait:
+			return SyncRunning
+		case StateSyncPaused:
+			return SyncPaused
+		}
+		return SyncStopped
+	case PhaseSwitch:
+		switch j.State {
+		case StateQueued, StateRunning, StateRetryWait:
+			return SyncSwitching
+		case StateSyncPaused:
+			if j.ErrorCode != nil && *j.ErrorCode == CodeSwitchIncomplete {
+				return SyncSwitchIncomplete
+			}
+			return SyncSwitchPaused
+		case StateFinished:
+			if j.sync.stoppedAt == nil && j.sync.switchedAt != nil {
+				return SyncSwitched
+			}
+		}
+		return SyncStopped
+	}
+	switch j.State {
+	case StateQueued, StateRunning, StateRetryWait:
+		return SyncImporting
+	}
+	return SyncStopped
+}
+
+// withSync fills Job.Sync from its columns once HasKey is final.
+func (j Job) withSync() Job {
+	state := j.syncState()
+	if state == "" {
+		j.Sync = nil
+		return j
+	}
+	c := j.sync
+	out := &Sync{State: state, LastSyncedAt: c.lastSyncedAt, ChangedLastPass: c.changed, Behind: c.behind, LastErrorCode: c.errorCode,
+		LastErrorMessage: c.errorMessage, LastErrorAt: c.errorAt, SwitchedAt: c.switchedAt, AcceptedIncomplete: c.acceptedIncomplete}
+	if state == SyncOn {
+		out.NextSyncAt = c.nextRunAt
+	}
+	if state == SyncRunning && j.Progress != nil && j.Progress.Step == "importing tickets" && j.Progress.Total > j.Progress.Done {
+		behind := j.Progress.Total - j.Progress.Done
+		if c.behind != nil {
+			behind += *c.behind
+		}
+		out.Behind = &behind
+	}
+	if j.HasKey {
+		since := j.CreatedAt
+		if c.keySavedAt != nil {
+			since = *c.keySavedAt
+		}
+		out.KeyKeptSince = &since
+	}
+	j.Sync = out
+	return j
 }
 
 // Keys keeps the Freshdesk API keys of jobs: sealed with the server's key ring (MAILBOX_TOKEN_KEYS)

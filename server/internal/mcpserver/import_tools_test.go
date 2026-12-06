@@ -92,3 +92,50 @@ func TestImportPersonLinkLinksAndUnlinksAFreshdeskAgent(t *testing.T) {
 	}
 	refusedWithoutPermission(t, e, w.read, "colliedesk_import_person_link", map[string]any{"import_id": id, "freshdesk_agent_id": "101", "action": "unlink"})
 }
+
+// An agent pauses, resumes and runs the sync of an import kept in sync, then switches, in one call each;
+// another workspace's agent reaches none of it (#98).
+func TestImportSyncAndSwitchToolsWorkAndStayInTheirWorkspace(t *testing.T) {
+	e := newEnv(t)
+	w := e.newWorkspace("Import Sync Desk", "admin@import-sync.example.com")
+	other := e.newWorkspace("Import Sync Other", "admin@import-sync-other.example.com")
+	admin, stranger := e.connect(w.adminTier, ""), e.connect(other.adminTier, "")
+	job := e.ok(admin, "colliedesk_import_preview", map[string]any{"domain": "acme.freshdesk.com", "api_key": "fd-key", "keep_in_sync": true})
+	id, _ := at(t, job, "import", "id").(string)
+	if at(t, job, "import", "options", "keep_in_sync") != true {
+		t.Fatalf("preview options = %v", job)
+	}
+	// The worker is not running here: the job is written as its full pass leaves it.
+	if _, err := e.pool.Exec(context.Background(), `UPDATE import_jobs SET state='syncing', phase='sync', status='OK', report='{"status":"OK"}', account_source='freshdesk:account:777',
+		started_at=now(), full_pass_finished_at=now(), last_synced_at=now(), next_run_at=now()+interval '5 minutes' WHERE workspace_id=$1 AND id=$2`, w.id, id); err != nil {
+		t.Fatal(err)
+	}
+	for _, call := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"colliedesk_import_sync", map[string]any{"import_id": id, "action": "pause"}},
+		{"colliedesk_import_sync", map[string]any{"import_id": id, "action": "now"}},
+		{"colliedesk_import_switch", map[string]any{"import_id": id}},
+	} {
+		if message := e.fails(stranger, call.tool, call.args); !strings.Contains(message, "No import with that id") {
+			t.Fatalf("%s %v from another workspace: %q", call.tool, call.args, message)
+		}
+	}
+	for _, step := range []struct {
+		action, want string
+	}{{"pause", "paused"}, {"resume", "on"}, {"now", "on"}} {
+		got := e.ok(admin, "colliedesk_import_sync", map[string]any{"import_id": id, "action": step.action})
+		if at(t, got, "import", "sync", "state") != step.want {
+			t.Fatalf("%s = %v", step.action, got)
+		}
+	}
+	if message := e.fails(admin, "colliedesk_import_switch", map[string]any{"import_id": id, "accept_incomplete": true}); !strings.Contains(message, "accept_incomplete") {
+		t.Fatalf("accept_incomplete without an incomplete switch: %q", message)
+	}
+	switched := e.ok(admin, "colliedesk_import_switch", map[string]any{"import_id": id})
+	if at(t, switched, "import", "sync", "state") != "switching" {
+		t.Fatalf("switch = %v", switched)
+	}
+	refusedWithoutPermission(t, e, w.read, "colliedesk_import_sync", map[string]any{"import_id": id, "action": "now"})
+}

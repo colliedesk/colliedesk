@@ -32,6 +32,9 @@ import { ports, scratchDir } from './checkout';
 //     (resolved) and 3 (closed) resolved at 40 minutes, closed ones closed at 45
 //   canned responses: folder 801 "General" holds 2 (ids 9101, 9102), personal folder 802 "My drafts" holds 1 (id 9103)
 //   tags: every 3rd ticket "billing"; ticket ids 1, 4, 7, ... "shipping" and "vip"
+// Between two steps of a test, changeTicket answers in Freshdesk after the import (#98, the sync until the
+// team switches): the ticket gets a newer updated_at, a new status, the tag "followup" and one more customer
+// reply with an attachment (id 920_000 + ticket id), as a ticket a team still works in Freshdesk does.
 export const fixture = {
   tickets: 300, archivedTicket: 150, contacts: 120, inactiveContacts: 12, messages: 960, attachments: 40, timeEntries: 15,
   searchableTicket: 42, searchableWord: 'Rotterdam', savedReplies: 2, personalCanned: 1,
@@ -68,6 +71,8 @@ export class FakeFreshdesk {
   private api?: Server;
   private files?: Server;
   private throttled = false;
+  // The tickets changed in Freshdesk since the import, and their new status.
+  private readonly changed = new Map<number, { status: number; at: number }>();
   apiURL = '';
   filesURL = '';
   caPath = '';
@@ -105,6 +110,15 @@ export class FakeFreshdesk {
   }
 
   count(path: string): number { return this.requests.get(path) ?? 0; }
+
+  // changeTicket is a reply the customer wrote in Freshdesk after the import, with an attachment, and the
+  // status the team set there (2 open, 3 pending, 4 resolved, 5 closed). It is later than every ticket of the fixture.
+  changeTicket(id: number, status: number): void {
+    this.changed.set(id, { status, at: epoch + (fixture.tickets + 2 + this.changed.size) * 3_600_000 });
+  }
+
+  static changedReply(id: number): string { return `Customer wrote again in Freshdesk on ${id}`; }
+  static changedAttachment(id: number): string { return `followup-${id}.png`; }
 
   private serveAPI(request: IncomingMessage, response: ServerResponse) {
     const url = new URL(request.url ?? '/', this.apiURL);
@@ -260,9 +274,11 @@ export class FakeFreshdesk {
       due_by: null, fr_due_by: null, cc_emails: [], fwd_emails: [], to_emails: null,
       created_at: iso(created), updated_at: iso(created + 30 * 60_000),
     };
+    const change = this.changed.get(id);
+    if (change) Object.assign(ticket, { status: change.status, updated_at: iso(change.at), tags: [...(ticket.tags as string[]), 'followup'] });
     if (stats) {
       // Resolved (4) and closed (5) tickets were resolved 40 minutes after they were created, closed ones closed at 45.
-      const status = [2, 3, 4, 5][id % 4];
+      const status = Number(ticket.status);
       ticket.stats = {
         first_responded_at: iso(created + 20 * 60_000),
         resolved_at: status >= 4 ? iso(created + 40 * 60_000) : null,
@@ -289,6 +305,13 @@ export class FakeFreshdesk {
         user_id: 101, support_email: 'support@acme.example', source: 0, ticket_id: id, from_email: null, to_emails: [customer.email].filter(Boolean),
         cc_emails: [], bcc_emails: [], attachments: [], created_at: iso(created + 20 * 60_000), updated_at: iso(created + 20 * 60_000) },
     ];
+    const change = this.changed.get(id);
+    if (change) {
+      items.push({ id: 100_000 + id * 10 + 4, body: `<div>${FakeFreshdesk.changedReply(id)}</div>`, body_text: FakeFreshdesk.changedReply(id), incoming: true, private: false,
+        user_id: customer.id, support_email: null, source: 0, ticket_id: id, from_email: customer.email, to_emails: ['support@acme.example'],
+        cc_emails: [], bcc_emails: [], attachments: [{ ...this.attachment(920_000 + id, FakeFreshdesk.changedAttachment(id), change.at), content_type: 'image/png' }],
+        created_at: iso(change.at), updated_at: iso(change.at) });
+    }
     if (id % 5 === 0) {
       items.push({ id: 100_000 + id * 10 + 3, body: `<div>Internal note on ${id}</div>`, body_text: `Internal note on ${id}`, incoming: false, private: true,
         user_id: 102, support_email: null, source: 2, ticket_id: id, from_email: null, to_emails: [], cc_emails: [], bcc_emails: [], attachments: [],

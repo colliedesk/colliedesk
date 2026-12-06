@@ -153,7 +153,7 @@ func (r *run) importContact(ctx context.Context, contact fdContact) (string, err
 	}
 	var organization *string
 	if contact.CompanyID != nil {
-		if company, ok := r.companies[*contact.CompanyID]; ok {
+		if company, ok := r.companyName(ctx, *contact.CompanyID); ok {
 			organization = &company
 		}
 	}

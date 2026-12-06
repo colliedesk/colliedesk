@@ -76,6 +76,15 @@ func writeStoreError(response http.ResponseWriter, err error) {
 	case errors.Is(err, domain.ErrResultsRefreshed):
 		writeError(response, http.StatusGone, "results_refreshed", "These numbers were refreshed. Open Results again.")
 		return
+	case errors.Is(err, domain.ErrSyncedFromFreshdesk):
+		var synced *domain.SyncedFromFreshdeskError
+		if errors.As(err, &synced) {
+			writeErrorWith(response, http.StatusConflict, "synced_from_freshdesk", domain.SyncedFromFreshdeskMessage(synced.ImportID),
+				map[string]any{"import_id": synced.ImportID})
+			return
+		}
+		writeError(response, http.StatusConflict, "synced_from_freshdesk", domain.SyncedFromFreshdeskMessage("{id}"))
+		return
 	case errors.Is(err, domain.ErrAIDraftNotReady):
 		writeError(response, http.StatusConflict, "ai_draft_not_ready", "That AI draft is not ready to send from this conversation: it is still being written, or it was already sent, discarded or replaced. Send the reply without ai_draft_id, or ask for a new draft.")
 		return

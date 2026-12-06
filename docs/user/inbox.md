@@ -408,6 +408,9 @@ the list's title names the view on screen.
   says so. To resolve quietly, send the reply, then choose **Resolve without telling the customer**.
 - A private note has no **Send and resolve**, because a note is often written while the work goes on. Add
   the note, then press **Resolve** above the thread.
+- A conversation an import keeps in sync with Freshdesk says **Synced from Freshdesk ticket #<number>: reply
+  there until your team switches.** Its box opens on **Private note** and **Send reply** stays off until an
+  admin selects **I have switched** ([Keep in sync until you switch](import-freshdesk.md#keep-in-sync-until-you-switch)).
 - Messages support Markdown.
 - **An unsent reply is kept.** What you type stays in this browser for you and that conversation, so a
   reload, the browser's Back or a trip to Settings finds it in the box again. It is removed as soon as you

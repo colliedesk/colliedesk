@@ -108,12 +108,12 @@ func readSnapshots(ctx context.Context, tx pgx.Tx, now time.Time, emailState ema
 	if err != nil {
 		return nil, fmt.Errorf("read imports: %w", err)
 	}
-	// Time to first result: from sign-up to the first in-app import whose reconcile report is ready
+	// Time to first result: from sign-up to the first in-app import whose reconcile report is ready (an import kept in sync: its full pass)
 	// (OK, FAILED or UNVERIFIED). A report still being retried is not final; an undo keeps the time.
 	firstResults, err := countsByWorkspace(ctx, tx, 1, `SELECT j.workspace_id::text,
-		floor(extract(epoch FROM min(j.finished_at) - w.created_at))::bigint
+		floor(extract(epoch FROM min(`+domain.ImportDoneAtSQL("j")+`) - w.created_at))::bigint
 		FROM import_jobs j JOIN workspaces w ON w.id = j.workspace_id
-		WHERE j.kind = 'import' AND j.state = 'finished' AND j.status IS NOT NULL
+		WHERE `+domain.ImportDoneSQL("j")+` AND j.status IS NOT NULL
 		GROUP BY j.workspace_id, w.created_at`)
 	if err != nil {
 		return nil, fmt.Errorf("read first results: %w", err)
@@ -133,8 +133,8 @@ func readSnapshots(ctx context.Context, tx pgx.Tx, now time.Time, emailState ema
 	// email that needed a reply), how many AI resolved, confirmed (helped, or quiet 7 days), never one the
 	// customer said did not help. Only once the window has passed.
 	autoAnswer, err := countsByWorkspace(ctx, tx, 6, `WITH i AS (
-			SELECT j.workspace_id,max(j.finished_at) AS at FROM import_jobs j
-			WHERE j.kind='import' AND j.state='finished'
+			SELECT j.workspace_id,max(`+domain.ImportDoneAtSQL("j")+`) AS at FROM import_jobs j
+			WHERE `+domain.ImportDoneSQL("j")+`
 				AND NOT EXISTS (SELECT 1 FROM import_jobs u WHERE u.workspace_id=j.workspace_id AND u.undo_of=j.id AND u.state='finished')
 			GROUP BY j.workspace_id),
 		q AS (

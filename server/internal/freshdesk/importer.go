@@ -95,6 +95,14 @@ type run struct {
 	links         *LinksReport
 	// searchConsole is the report of the old portal's Search Console tokens (search-console.go).
 	searchConsole *SearchConsoleReport
+
+	// listedUpTo, changed and more are what Report.ListedUpTo, Changed and More say.
+	listedUpTo *time.Time
+	changed    int
+	more       bool
+	// companiesByID: companies are read one at a time (ModeSync), not listed; companyRead marks those asked.
+	companiesByID bool
+	companyRead   map[int64]bool
 }
 
 // Run imports (or, with DryRun, only counts) a Freshdesk account. Item-level
@@ -105,7 +113,7 @@ func Run(ctx context.Context, pool *pgxpool.Pool, options Options) (*Report, err
 	if err != nil {
 		return nil, err
 	}
-	report := &Report{Domain: r.client.base.Host, Workspace: options.WorkspaceSlug, DryRun: options.DryRun, Interim: options.Mode == ModeRecent,
+	report := &Report{Domain: r.client.base.Host, Workspace: options.WorkspaceSlug, DryRun: options.DryRun, Interim: options.Mode != ModeFull,
 		Since: options.Since, StartedAt: time.Now().UTC(), NotImported: notImported}
 	if r.ledger.source, err = r.accountSource(ctx); err != nil {
 		return nil, err
@@ -122,6 +130,12 @@ func Run(ctx context.Context, pool *pgxpool.Pool, options Options) (*Report, err
 	}
 	if options.Mode == ModeRecent {
 		if err := r.importRecent(ctx); err != nil {
+			return nil, err
+		}
+		return r.finish(ctx, report)
+	}
+	if options.Mode == ModeSync {
+		if err := r.importSync(ctx); err != nil {
 			return nil, err
 		}
 		return r.finish(ctx, report)
@@ -211,7 +225,7 @@ func (r *run) finish(ctx context.Context, report *Report) (*Report, error) {
 	// this fails. An OK run is also the workspace's import_finished milestone. The in-app job writes that with
 	// the end of its own record (MilestoneByCaller); from the command line the failure is returned, with the
 	// report, because the operator can run it again.
-	if options.Mode != ModeRecent {
+	if options.Mode == ModeFull {
 		if err := r.markResults(ctx, report.Status, report.UnverifiedCause()); err != nil {
 			log.Printf("freshdesk import: results baseline not marked for workspace %s: %v", options.WorkspaceSlug, err)
 		}
@@ -220,6 +234,11 @@ func (r *run) finish(ctx context.Context, report *Report) (*Report, error) {
 				return report, fmt.Errorf("record the finished import: %w", err)
 			}
 		}
+	}
+	report.ListedUpTo, report.Changed, report.More = r.listedUpTo, r.changed, r.more
+	if options.Mode == ModeSync {
+		// A sync pass every few minutes is not an import of the account: it leaves the trial alone.
+		return report, nil
 	}
 	// The import is already committed; a failed extension must not hide its report. A rerun retries.
 	extendedTo, err := r.extendTrial(ctx)
@@ -255,8 +274,14 @@ func newRun(ctx context.Context, db *database.DB, options Options) (*run, error)
 	if err != nil {
 		return nil, err
 	}
-	if options.Mode == ModeRecent && (options.Since == nil || options.DryRun) {
-		return nil, errors.New("a recent-tickets run needs a since date and is never a dry run")
+	if (options.Mode == ModeRecent || options.Mode == ModeSync) && (options.Since == nil || options.DryRun) {
+		return nil, errors.New("a recent-tickets or sync run needs a since date and is never a dry run")
+	}
+	if options.SyncMaxTickets <= 0 {
+		options.SyncMaxTickets = DefaultSyncMaxTickets
+	}
+	if options.SyncMaxDuration <= 0 {
+		options.SyncMaxDuration = DefaultSyncMaxDuration
 	}
 	if options.Storage == nil && !options.DryRun {
 		return nil, errors.New("attachment storage is required")

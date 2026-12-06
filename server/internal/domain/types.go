@@ -199,6 +199,9 @@ type Conversation struct {
 	StatusNotices []string `json:"status_notices,omitempty"`
 	// RatingOn are the statuses of StatusNotices that would ask its customer for a rating by email (#120).
 	RatingOn []string `json:"rating_on,omitempty"`
+	// SyncedFrom is "freshdesk" while an import kept in sync with Freshdesk holds it and the team has not
+	// switched (#98): replies to the customer are refused. Read with one conversation only.
+	SyncedFrom *string `json:"synced_from,omitempty"`
 	// ChatNotices are the statuses of StatusNotices its chat channel tells.
 	ChatNotices []string `json:"chat_notices,omitempty"`
 	// ArrivalRules are the arrival rules that ran as it opened; read with one conversation only.

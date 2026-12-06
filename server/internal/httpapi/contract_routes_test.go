@@ -454,6 +454,11 @@ func successfulContractCases(f contractFixture) map[string]contractCase {
 		"GET /api/v1/imports/{id}/people":                      {path: "/api/v1/imports/" + f.imports.finished + "/people", token: admin, status: 200},
 		"PUT /api/v1/imports/{id}/people/{externalId}/link":    {path: "/api/v1/imports/" + f.imports.finished + "/people/102/link", body: map[string]any{"agent_id": f.agentID}, token: admin, status: 200},
 		"DELETE /api/v1/imports/{id}/people/{externalId}/link": {path: "/api/v1/imports/" + f.imports.finished + "/people/102/link", token: admin, status: 200},
+		// An import not kept in sync is not paused, synced or switched (409 import_state); the answers of a
+		// sync are checked against the contract in import_sync_api_test.go.
+		"PUT /api/v1/imports/{id}/sync":        {path: "/api/v1/imports/" + f.imports.finished + "/sync", body: map[string]any{"paused": true}, token: admin, status: 409},
+		"POST /api/v1/imports/{id}/sync":       {path: "/api/v1/imports/" + f.imports.finished + "/sync", token: admin, status: 409},
+		"POST /api/v1/imports/{id}/switch":     {path: "/api/v1/imports/" + f.imports.finished + "/switch", token: admin, status: 409},
 		"GET /api/v1/ai":                       {path: "/api/v1/ai", token: admin, status: 200},
 		"POST /api/v1/ai/providers":            {path: "/api/v1/ai/providers", body: map[string]any{"kind": "openai_compatible", "label": "Contract router", "base_url": "https://openrouter.ai/api/v1", "api_key": "sk-contract-0002", "models": []string{"openai/gpt-5"}}, token: admin, status: 201},
 		"POST /api/v1/ai/models":               {path: "/api/v1/ai/models", body: map[string]any{"kind": "openai_compatible", "base_url": "https://openrouter.ai/api/v1", "api_key": "sk-contract-0004"}, token: admin, status: 200},

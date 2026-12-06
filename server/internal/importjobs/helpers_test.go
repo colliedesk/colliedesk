@@ -46,7 +46,18 @@ func ringWithID(t *testing.T, id string) tokenseal.Keys {
 // newEnv makes two workspaces; sealed chooses a server with a key ring.
 func newEnv(t *testing.T, sealed bool) *env {
 	t.Helper()
-	pool := testPool(t)
+	return newEnvOn(t, sealed, testPool(t))
+}
+
+// newEnvOneConnection is newEnv on a pool of one connection (pool_max_conns=1): code that borrows a second
+// connection while it holds a transaction hangs there instead of passing by luck.
+func newEnvOneConnection(t *testing.T, sealed bool) *env {
+	t.Helper()
+	return newEnvOn(t, sealed, databasetest.PoolWith(t, func(config *pgxpool.Config) { config.MaxConns = 1 }))
+}
+
+func newEnvOn(t *testing.T, sealed bool, pool *pgxpool.Pool) *env {
+	t.Helper()
 	if err := database.Migrate(context.Background(), pool); err != nil {
 		t.Fatal(err)
 	}

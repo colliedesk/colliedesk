@@ -31,7 +31,7 @@ export const aiDraftSchema = z.object({
   // AI sends by itself: when the held reply goes unless someone stops it, and why and by whom it stopped.
   auto_send_at: nullableDate, auto_send_stopped_at: nullableDate,
   auto_send_stopped_reason: z.enum(['stopped', 'used_or_discarded', 'agent_replied', 'customer_wrote', 'switched_off', 'gate_closed', 'not_open', 'sender_unaligned',
-    'not_public', 'trial_limit', 'send_failed', 'workspace_not_ready']).nullable().catch(null),
+    'not_public', 'trial_limit', 'send_failed', 'workspace_not_ready', 'synced_from_freshdesk']).nullable().catch(null),
   auto_send_stopped_by_name: z.string().nullable(),
 }) satisfies z.ZodType<Generated<'AIDraft'>>;
 const aiDraftListSchema = z.object({ items: z.array(aiDraftSchema), next_before: z.string().uuid().nullable() }) satisfies z.ZodType<JsonResponse<'listAIDrafts', 200>>;

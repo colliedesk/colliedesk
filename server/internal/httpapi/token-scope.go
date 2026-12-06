@@ -413,6 +413,11 @@ var routeAccess = map[string]TokenAccess{
 	"GET /api/v1/imports/{id}/people":                      need(auth.PermImportsRead),
 	"PUT /api/v1/imports/{id}/people/{externalId}/link":    need(auth.PermImportsRun),
 	"DELETE /api/v1/imports/{id}/people/{externalId}/link": need(auth.PermImportsRun),
+	// The sync with Freshdesk (#98): pause, resume, sync now and I have switched run the import's own key,
+	// given at the preview with manage_credentials.
+	"PUT /api/v1/imports/{id}/sync":    need(auth.PermImportsRun),
+	"POST /api/v1/imports/{id}/sync":   need(auth.PermImportsRun),
+	"POST /api/v1/imports/{id}/switch": need(auth.PermImportsRun),
 	// AI settings show no key, so reading them is read. The routes that carry a provider key need
 	// manage_credentials; setting a feature decides whether ticket data leaves for a provider.
 	"GET /api/v1/ai":                       need(auth.PermAISettingsRead),

@@ -133,11 +133,11 @@ https://<your-colliedesk>/mcp?toolsets=kb,help_center
 | `ai` | 38 | Colliedesk's own AI: providers and models, AI drafts and triage, automatic answers and their checks, backtests, the help chat AI and its usage |
 | `channels` | 32 | Channels and routing: chat and messaging channels and their intake queue, the web form, the help chat, rules, and disconnecting a mailbox |
 | `library` | 7 | Keeping saved replies and saved views: write, change, delete, restore and their history |
-| `imports` | 10 | Moving data in from another helpdesk: preview, run, report and undo an import |
+| `imports` | 12 | Moving data in from another helpdesk: preview, run, report and undo an import |
 | `autofix` | 19 | Autofix: fixes a coding agent writes from conversations, the GitHub repositories and coding agents they use |
 | `team` | 11 | The team: invites, roles and members, sign-in sessions and tokens |
 | `workspace` | 17 | The workspace and your account: settings, name and address, reply targets, numbering, results and team reports, billing, export and your own preferences |
-| `all` | 278 | Every tool |
+| `all` | 280 | Every tool |
 <!-- /generated -->
 
 - **Claude and ChatGPT (custom connector):** put the URL with `?toolsets=…` in the connector's URL
@@ -349,6 +349,8 @@ which toolset a task needs.
 | `colliedesk_import_undo` | imports | Removes what an import brought in. Cannot be undone | `imports:undo` |
 | `colliedesk_import_people_list` | imports | Lists the agents of an import's Freshdesk account and who each is linked to | `imports:read` |
 | `colliedesk_import_person_link` | imports | Makes a Colliedesk agent the author and assignee of a Freshdesk agent's imported work, or takes that link back | `imports:run` |
+| `colliedesk_import_sync` | imports | Pauses, resumes or runs now the sync of an import kept in sync with Freshdesk | `imports:run` |
+| `colliedesk_import_switch` | imports | I have switched: opens replies on the synced conversations and runs a last full catch-up with its report | `imports:run` |
 | `colliedesk_ai_settings_get` | ai | Shows the [AI settings](ai.md): providers (never a key), each feature's provider and model, and the change history | `ai_settings:read` |
 | `colliedesk_ai_models_list` | ai | Lists the models a key may use, before adding the provider; saves and bills nothing | `ai_settings:manage_credentials` |
 | `colliedesk_ai_provider_add` | ai | Adds an AI provider after a billed check of the first model. The key passes through the conversation | `ai_settings:manage_credentials` |

@@ -119,7 +119,7 @@ func (s *Service) facts(ctx context.Context, workspaceID string, now time.Time) 
 			EXISTS (SELECT 1 FROM workspace_events WHERE workspace_id=$1 AND kind='activated'),
 			EXISTS (SELECT 1 FROM import_jobs WHERE workspace_id=$1 AND kind='import'),
 			EXISTS (SELECT 1 FROM workspace_migration_requests WHERE workspace_id=$1),
-			EXISTS (SELECT 1 FROM import_jobs WHERE workspace_id=$1 AND kind='import' AND state='finished'),
+			EXISTS (SELECT 1 FROM import_jobs j WHERE j.workspace_id=$1 AND `+domain.ImportDoneSQL("j")+`),
 			(SELECT count(*) FROM kb_public_articles WHERE workspace_id=$1),
 			EXISTS (SELECT 1 FROM sessions WHERE workspace_id=$1 AND scope IS NULL AND last_seen_at > $3),
 			(SELECT count(DISTINCT conversation_id) FROM messages WHERE workspace_id=$1 AND kind='outgoing' AND origin IS NULL AND notice_kind IS NULL

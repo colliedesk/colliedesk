@@ -473,6 +473,13 @@ func messageInputFingerprint(cc []string, files []fileIdentity) string {
 
 // createMessage writes a message, its files and its outbox row inside tx; see CreateMessageWithCC.
 func (s *Store) createMessage(ctx context.Context, tx pgx.Tx, workspaceID, conversationID string, actor Actor, kind, body string, cc []string, files []NewAttachment) (domain.Message, error) {
+	if kind == "outgoing" {
+		if importID, err := SyncedFromFreshdesk(ctx, tx, workspaceID, conversationID); err != nil {
+			return domain.Message{}, err
+		} else if importID != "" {
+			return domain.Message{}, &domain.SyncedFromFreshdeskError{ImportID: importID}
+		}
+	}
 	cc, err := withoutContact(ctx, tx, workspaceID, conversationID, cc)
 	if err != nil {
 		return domain.Message{}, err

@@ -63,7 +63,8 @@ the 20 ms.
 and `GET /api/v1/imports` to 100 ms p95. The import screen polls the status every few seconds while an
 import runs for hours. The fixture is two workspaces with 300 finished imports each, every preview
 naming 50 agents, and the newest import with a 4 MB report: the status and the list never read a
-report (`/report` does), so its size must not show. Same method as the inbox activity budget: 10
+report (`/report` does), so its size must not show. That newest import is kept in sync with Freshdesk
+(#98): its `sync` is read from columns of the same row, never from the report or the ledger. Same method as the inbox activity budget: 10
 warm-up calls, then 200 timed calls of the store call. No handler talks to Freshdesk; the worker does.
 Do not widen either budget.
 

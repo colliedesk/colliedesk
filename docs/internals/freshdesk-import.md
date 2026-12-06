@@ -256,11 +256,13 @@ Code: `server/internal/importjobs`. A row of `import_jobs` is the durable state 
 | `running` | A worker holds the lease; `phase` is `recent`, `full` or `undo` | `finished`, `failed`, `cancelled`, `retry_wait`, `waiting_key` |
 | `retry_wait` | Freshdesk unavailable, another import holds the lock, or failed items are retried; runs again at `next_run_at` | `running`, `failed`, `cancelled` |
 | `waiting_key` | The key cannot be opened (server restarted without `MAILBOX_TOKEN_KEYS`, or its key left the ring) | `queued` (new key), `cancelled` |
+| `syncing` | Kept in sync with Freshdesk (#98): waits for its next pass (`next_run_at`), key kept | `running` (phase `sync`), `queued` (switch), `waiting_key`, `sync_paused`, `finished` (stop) |
+| `sync_paused` | Sync paused by a person or by the plan, or a switch that found something missing (phase `switch`); key kept | `syncing` (resume), `queued` (switch), `finished` (stop, accept_incomplete) |
 | `finished` | The full pass returned a report (`status` OK, UNVERIFIED or FAILED), or an undo finished | |
 | `failed` | The run stopped; `error_code` says why. Imported data stays | |
 | `cancelled`, `discarded` | Stopped by a person; imported data stays | |
 
-One job per workspace is `queued`, `running`, `retry_wait` or `waiting_key` (partial unique index):
+One job per workspace is `queued`, `running`, `retry_wait`, `waiting_key`, `syncing` or `sync_paused` (partial unique index):
 a second start answers "an import is running". The worker also takes the importer's advisory lock,
 so the CLI and a job never run together; a job that finds it taken waits in `retry_wait`.
 
@@ -322,6 +324,72 @@ workspace, one transaction moves the replies (`origin.author_external_id`) and t
 nobody to the linked agent. A ticket someone reassigned keeps its assignee; `author_name` and the
 timestamps never change. The end of a full pass marks every link of the account pending again, for the
 rows written while nobody matched. Messages imported before author ids existed are not relinked.
+
+## Sync until the team switches (#98)
+
+Code: `freshdesk/sync.go` (`ModeSync`), `importjobs/sync.go` (pause, sync now, switch),
+`importjobs/worker-sync.go` (a pass, its errors), `store/synced-from.go` (the reply guard). An import
+started with `options.keep_in_sync` does not end after its full pass: `startSync` saves the report,
+the links and the milestone as an end would, and the job waits in state `syncing`, phase `sync`, with
+its key. The admins get the usual "import complete" mail, with a paragraph on the sync.
+
+**A pass.** Every `SyncInterval` (5 minutes; `next_run_at`) a worker claims the job like any other
+and runs `ModeSync` from `sync_watermark` less 10 minutes of overlap: the tickets Freshdesk changed
+since, oldest first, then up to 100 tickets the ledger holds as failed (so a ticket that failed is
+tried again after the watermark passed it). A pass stops after 200 changed tickets or 5 minutes and
+says `More`; the next pass then runs at once. The watermark is the newest `updated_at` Freshdesk listed
+and the pass processed (Freshdesk's clock, never ours), and only moves forward (`GREATEST`). The
+ledger skips a ticket whose `updated_at` did not change, so two passes never write a row twice. A
+pass never extends the trial and never lists companies or time entries account-wide: a new requester's
+company is read by id (`GET /companies/{id}`), time entries per changed ticket.
+
+**Cost.** An idle pass makes 3 calls: `/account` (kept on purpose: it proves the key still belongs to
+the same account before anything is written), `/agents` and one page of `/tickets`. A changed ticket
+adds about 1 to 2 (its conversations, its time entries; attachments are downloads). The pass keeps the
+20 % reserve of the import. The API limits of each Freshdesk plan are not verified (below).
+
+**Errors never fail the job.** 401 or a non-admin key: `waiting_key`, key erased, one mail; the new key
+(`PUT /key`) goes on from the same watermark. A plan without API calls, a full storage or the knowledge
+base limit: `sync_paused` with the key, one mail; resume runs a pass. Anything else (5xx, 429, network,
+the lock held by another import): `syncing` again at the backoff of `retry_wait` (1 minute for the lock),
+`sync_error_*` set; after 24 hours of failures one mail (`sync_error_notified_at`), and it keeps trying.
+A pass that ends clears the error columns and the crash counter.
+
+**Switch.** `POST /switch` sets `switched_at`, phase `switch` and `queued`: the reply guard lets replies
+through from that moment. The worker runs one last `ModeFull` with its reconcile. OK: `finished`, key
+erased. FAILED or UNVERIFIED: `sync_paused`, phase
+`switch`, `error_code switch_incomplete`, key kept, no pass runs; `POST /switch` again tries again,
+`accept_incomplete` ends it with that report (`switch_accepted_incomplete`). A catch-up that stops
+before its reconcile (no API calls, storage cap, knowledge base limit) is `sync_paused`, phase `switch`
+too, but `error_code` is that cause (`sync.state switch_paused`): there is no report to accept, so
+`accept_incomplete` needs `error_code switch_incomplete` and only `POST /switch` again goes on.
+
+**A person's action on a running pass takes the claim.** Stop (cancel), pause, switch and undo null
+`claim_token` in their own update: the running pass gets a lost lease at its next heartbeat (every 30
+seconds) and writes nothing more, so a stopped sync never comes back. A switch or an undo queued
+behind it waits for the workspace's import lock the pass still holds (`import_running_elsewhere`, 1
+minute). Cancel while switching, or at `switch_incomplete`, ends the job as stopped (`sync_stopped_at`),
+key erased; there is no way back to syncing but a new import with `keep_in_sync` (the ledger skips what
+is there). An undo stops the sync in the transaction that queues it.
+
+**Claim order.** `claimDue` orders `state='syncing'` last: a preview, an import or an undo a person
+waits for goes first when the worker's slots are full.
+
+**The reply guard (D2).** `createMessage` refuses an outgoing message (`ErrSyncedFromFreshdesk`, 409
+`synced_from_freshdesk`) on a conversation the import ledger of an active `keep_in_sync` job wrote, until
+`switched_at` is set or the job ends: one query in the same transaction (the job by the active index,
+the ledger row by its primary key and `origin->>'external_id'`). Notes and drafts pass. The automated
+senders skip instead of failing: auto-send records `send_failed`, a rating request is cancelled as not
+asked, a chat status notice and a received notice are not sent. `GET /conversations/{id}` says
+`synced_from: freshdesk`; lists do not read it.
+
+**A conversation deleted in Colliedesk.** When its ticket changes in Freshdesk, the pass makes a new
+conversation for it with what is new only: the old replies stay deleted, since their ledger rows are
+done. This is the behaviour of a re-run too.
+
+**Migration down** (`20261206122801-import-jobs-sync.down.sql`) ends every job in `syncing` or
+`sync_paused`, or active in phase `sync` or `switch`, as `finished` with its key erased, before it
+restores the old constraints: an older server cannot run a sync.
 
 ## Knowledge base (solutions)
 
@@ -592,3 +660,13 @@ For the in-app import, also check (each is handled the safe way until then):
 5. Whether the archive lookup of a ticket that is not archived answers 404 (the preview counts a 404
    as "archive readable").
 6. How long an `attachment_url` stays valid (an expired one is read again, as for the CLI).
+
+For the sync (#98), also check:
+
+1. The API limit of each plan against a pass every 5 minutes (3 calls idle, about 2 more a changed
+   ticket), and that `updated_at` of a ticket changes when only a reply, a note or an attachment is
+   added.
+2. That `updated_since` with an overlap of 10 minutes covers Freshdesk's own lag between a change and
+   its listing.
+3. Whether a ticket deleted or marked spam in Freshdesk still lists with `updated_since` (the sync
+   does not delete anything in Colliedesk).

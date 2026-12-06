@@ -1412,6 +1412,62 @@ test('a conversation whose channel was removed takes private notes but no reply'
   navigate.mockRestore();
 });
 
+// A conversation kept in sync with Freshdesk is answered there until the team switches (#98): opened from the list,
+// its detail says so, and the composer takes notes only, with the Freshdesk ticket to look up.
+test('a conversation synced from Freshdesk, opened from the list, takes private notes but no reply', async () => {
+  const navigate = vi.spyOn(testRouter, 'navigate');
+  const origin = { system: 'freshdesk', external_id: '10482', type: null, source: 'email', due_at: null, first_response_due_at: null, cc: [], forwarded_to: [] };
+  const row = { ...conversation('11111111-1111-4111-8111-111111111111', 'Refund never arrived'), channel: 'imported' as const, origin };
+  api.me.mockResolvedValue({ timezone: 'UTC', agent: { id: '66666666-6666-4666-8666-666666666666', email: 'sam@example.com', display_name: 'Sam', roles: rolesOf('agent'), timezone_override: null }, permissions: permissionsOf('agent'), workspace: { id: '77777777-7777-4777-8777-777777777777', slug: 'beta', name: 'Beta', timezone: 'UTC' } });
+  api.conversations.mockReset();
+  api.conversations.mockResolvedValue({ items: [row], page: 1, page_size: 50 });
+  api.conversation.mockReset();
+  api.conversation.mockResolvedValue({ ...row, synced_from: 'freshdesk' });
+  api.agents.mockResolvedValue({ items: [] });
+  api.tags.mockResolvedValue({ items: [] });
+  api.messages.mockReset();
+  api.messages.mockResolvedValue({ items: [] });
+  api.timeEntries.mockResolvedValue({ items: [] });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><InboxRoute /></QueryClientProvider>);
+  expect(await screen.findByText('Synced from Freshdesk ticket #10482: reply there until your team switches.')).toBeInTheDocument();
+  // An agent who may not run imports gets the words without the link to Settings.
+  expect(screen.queryByRole('link', { name: 'Open Settings' })).toBeNull();
+  const box = screen.getAllByLabelText('Message body').at(-1)!;
+  fireEvent.change(box, { target: { value: 'Hello' } });
+  expect(screen.getAllByRole('button', { name: 'Add private note' }).at(-1)).toBeEnabled();
+  fireEvent.click(screen.getAllByRole('button', { name: /^Reply/ }).at(-1)!);
+  expect(box).toHaveAttribute('placeholder', 'Replies to this conversation cannot be sent. Write a private note instead (N).');
+  expect(screen.getAllByRole('button', { name: 'Send reply' }).at(-1)).toBeDisabled();
+  navigate.mockRestore();
+});
+
+test('an admin is led from a synced conversation to Settings > Data, and a conversation no longer synced replies again', async () => {
+  const navigate = vi.spyOn(testRouter, 'navigate');
+  const row = { ...conversation('11111111-1111-4111-8111-111111111111', 'Refund never arrived'), channel: 'imported' as const };
+  api.me.mockResolvedValue({ timezone: 'UTC', agent: { id: '66666666-6666-4666-8666-666666666666', email: 'sam@example.com', display_name: 'Sam', roles: rolesOf('admin'), timezone_override: null }, permissions: permissionsOf('admin'), workspace: { id: '77777777-7777-4777-8777-777777777777', slug: 'beta', name: 'Beta', timezone: 'UTC' } });
+  api.conversations.mockReset();
+  api.conversations.mockResolvedValue({ items: [row], page: 1, page_size: 50 });
+  api.conversation.mockReset();
+  api.conversation.mockResolvedValue({ ...row, synced_from: 'freshdesk' });
+  api.agents.mockResolvedValue({ items: [] });
+  api.tags.mockResolvedValue({ items: [] });
+  api.messages.mockReset();
+  api.messages.mockResolvedValue({ items: [] });
+  api.timeEntries.mockResolvedValue({ items: [] });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const view = render(<QueryClientProvider client={client}><InboxRoute /></QueryClientProvider>);
+  // Without a Freshdesk ticket number it still names Freshdesk.
+  expect(await screen.findByText('Synced from Freshdesk: reply there until your team switches.')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Open Settings' })).toHaveAttribute('href', '/settings/data');
+  // Once the team switched, the same conversation answers without synced_from: the notice goes and a reply can be sent.
+  api.conversation.mockResolvedValue({ ...row, synced_from: null });
+  await act(async () => { await client.invalidateQueries({ queryKey: ['conversations', 'one'] }); });
+  await waitFor(() => expect(screen.queryByText(/Synced from Freshdesk/)).toBeNull());
+  view.unmount();
+  navigate.mockRestore();
+});
+
 // With two mailboxes the composer says which one a reply leaves from, and why when the one it was pinned to is gone.
 test('with two mailboxes the composer names the one a reply leaves from', async () => {
   const sales = { id: '55555555-5555-4555-8555-555555555555', name: 'Sales', enabled: true };

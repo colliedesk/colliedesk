@@ -61,6 +61,8 @@ const (
 	kbBulkUndoOperation                  = "kb_articles_bulk_undo"
 	importKBImageOperation               = "kb_image_import"
 	startAIBacktestOperation             = "ai_backtest"
+	syncImportNowOperation               = "import_sync_now"
+	switchImportOperation                = "import_switch"
 )
 
 // shownOnce is a create's answer that holds a secret shown once (an invite link, a token): the first

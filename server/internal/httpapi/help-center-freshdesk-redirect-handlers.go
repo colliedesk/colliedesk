@@ -37,7 +37,7 @@ func (a *API) getFreshdeskRedirect(response http.ResponseWriter, request *http.R
 	}
 	var job *importjobs.Job
 	for index := range jobs {
-		if jobs[index].Kind == importjobs.KindImport && jobs[index].State == importjobs.StateFinished {
+		if jobs[index].Done() {
 			job = &jobs[index]
 			break
 		}

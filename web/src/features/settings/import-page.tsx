@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
+import { lazy, Suspense, useId, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { MoveSteps } from '../onboarding/move-steps';
 import type { ImportJob, ImportPreview, ImportReport, UndoReport } from '../../api/imports';
@@ -10,8 +10,11 @@ import { estimateRange } from './import-estimate';
 import { ImportHelpCenters } from './import-help-centers';
 import { ImportLinksSummary } from './import-links';
 import { importMessages as m } from './import-messages';
+import { Heading, KeyForm, Ledger, ReportLedger, UndoButton } from './import-parts';
 import { ImportSteps } from './import-steps';
 import { onlyArchiveRefused } from './import-verdict';
+import { Sync } from './import-sync';
+import type { SyncProps, SwitchMail } from './import-sync';
 import './settings-v2.css';
 
 const defaultRecentDays = 90;
@@ -43,15 +46,29 @@ export interface ImportPageProps {
   busy?: boolean;
   // connecting shows the form even when a job ended, for a new import.
   connecting?: boolean;
-  // oldHelpCenterDomain is the old help center's own domain, only when one was typed.
-  onPreview: (domain: string, apiKey: string, oldHelpCenterDomain?: string) => void;
+  // connectDomain fills the form's address, for Sync again of an account whose sync stopped.
+  connectDomain?: string;
+  // switchMail is what the email channels say, for the I have switched question of an import kept in sync.
+  switchMail?: SwitchMail;
+  // oldHelpCenterDomain is the old help center's own domain, only when one was typed; keepInSync keeps the
+  // workspace in sync with Freshdesk after the import, until the team switches.
+  onPreview: (domain: string, apiKey: string, oldHelpCenterDomain: string | undefined, keepInSync: boolean) => void;
   onStart: (id: string) => void;
   onCancel: (id: string) => void;
   onSetKey: (id: string, apiKey: string) => void;
   onUndo: (id: string) => void;
-  // onNewImport opens the form again, with the address of a preview that failed.
-  onNewImport: () => void;
+  // onNewImport opens the form again, with the address of a preview that failed, or the one given (Sync again).
+  onNewImport: (domain?: string) => void;
+  onSyncNow: SyncProps['onSyncNow'];
+  onPauseSync: SyncProps['onPauseSync'];
+  onSwitch: SyncProps['onSwitch'];
 }
+
+// syncShown is an import kept in sync once its first pass ended: the sync block takes the page.
+const syncShown = (job?: ImportJob): job is ImportJob & { sync: NonNullable<ImportJob['sync']> } =>
+  Boolean(job && job.kind === 'import' && job.sync && (job.phase === 'sync' || job.phase === 'switch'));
+// While the sync goes on, the first import's report stays below it in its own card.
+const firstReportShown = (job?: ImportJob) => syncShown(job) && ['on', 'running', 'paused', 'waiting_key', 'switching', 'switch_paused'].includes(job.sync.state);
 
 const recentDays = (job: ImportJob) => job.options.recent_days ?? defaultRecentDays;
 // A preview that never started is not an earlier import.
@@ -68,7 +85,10 @@ export function ImportPage(props: ImportPageProps) {
       <section className="settings-card" aria-labelledby="import-current-heading">
         <Current {...props} />
       </section>
-      <MoveSteps />
+      {!props.connecting && job && firstReportShown(job) && <section className="settings-card" aria-labelledby="import-first-heading">
+        <Finished {...props} job={job} syncing />
+      </section>}
+      <MoveSteps syncing={!props.connecting && syncShown(job) && !['switched', 'stopped'].includes(job.sync.state)} />
       {props.peopleSection}
       {shownHistory(history, job).length > 0 && <History {...props} />}
     </>}
@@ -80,8 +100,9 @@ export function ImportPage(props: ImportPageProps) {
 function Current(props: ImportPageProps) {
   const { job, connecting } = props;
   // A preview that failed or was discarded opens the form again with its address.
-  const again = job && job.phase === 'preview' && (job.state === 'discarded' || connecting) ? job.domain : '';
+  const again = props.connectDomain ?? (job && job.phase === 'preview' && (job.state === 'discarded' || connecting) ? job.domain : '');
   if (!job || connecting || job.state === 'discarded') return <ConnectForm {...props} initialDomain={again} />;
+  if (syncShown(job)) return <Sync {...props} job={job} onSyncAgain={props.onNewImport} />;
   if (job.kind === 'undo') return <UndoState job={job} report={props.undoReport} onUndo={props.onUndo} onNewImport={props.onNewImport} busy={props.busy} />;
   switch (job.state) {
     case 'previewing':
@@ -92,7 +113,10 @@ function Current(props: ImportPageProps) {
     case 'queued': case 'running': case 'retry_wait':
       return <Running {...props} job={job} />;
     case 'waiting_key':
-      return <KeyAgain {...props} job={job} />;
+      return <Heading title={m.keyHeading} help={m.keyHelpAgain} tip={{ label: m.keyHeading, text: m.keyAgainWhy }}>
+        <KeyForm onSubmit={(key) => props.onSetKey(job.id, key)} busy={props.busy} submit={m.continueImport}
+          extra={<button type="button" onClick={() => props.onCancel(job.id)} disabled={props.busy}>{m.stopImport}</button>} />
+      </Heading>;
     case 'finished':
       return <Finished {...props} job={job} />;
     default:
@@ -100,22 +124,15 @@ function Current(props: ImportPageProps) {
   }
 }
 
-// Heading is the title of the page's current step and one short line under it; tip is the how or why the step no longer shows.
-function Heading({ title, help, tip, children }: { title: ReactNode; help?: string; tip?: { label: string; text: string }; children: ReactNode }) {
-  const name = <h2 id="import-current-heading">{title}</h2>;
-  return <>
-    <div className="section-heading">{tip ? <div className="heading-with-tip">{name}<HelpTip label={tip.label} text={tip.text} /></div> : name}{help && <p>{help}</p>}</div>
-    <div className="settings-body">{children}</div>
-  </>;
-}
-
 function ConnectForm({ onPreview, busy, initialDomain = '' }: ImportPageProps & { initialDomain?: string }) {
   const [domain, setDomain] = useState(initialDomain);
   const [key, setKey] = useState('');
   const [oldHelpCenter, setOldHelpCenter] = useState('');
+  // Most teams answer in Freshdesk while they try Colliedesk: the sync is on unless they untick it.
+  const [keepInSync, setKeepInSync] = useState(true);
   // problem names the field that is wrong and says why, next to it.
   const [problem, setProblem] = useState<{ field: 'domain' | 'key'; text: string }>();
-  const ids = { domain: useId(), key: useId(), keyHelp: useId(), keyTip: useId(), problem: useId(), oldHelpCenter: useId(), oldHelpCenterHelp: useId(), oldHelpCenterTip: useId() };
+  const ids = { domain: useId(), key: useId(), keyHelp: useId(), keyTip: useId(), problem: useId(), oldHelpCenter: useId(), oldHelpCenterHelp: useId(), oldHelpCenterTip: useId(), keep: useId(), keepHelp: useId(), keepTip: useId() };
   const fields = { domain: useRef<HTMLInputElement>(null), key: useRef<HTMLInputElement>(null) };
   const refuse = (field: 'domain' | 'key', text: string) => { setProblem({ field, text }); fields[field].current?.focus(); };
   const submit = (event: FormEvent) => {
@@ -127,8 +144,7 @@ function ConnectForm({ onPreview, busy, initialDomain = '' }: ImportPageProps & 
     setProblem(undefined);
     // The server checks it is a host name and says why when it is not.
     const old = oldHelpCenter.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/$/, '');
-    if (old) onPreview(host, key.trim(), old);
-    else onPreview(host, key.trim());
+    onPreview(host, key.trim(), old || undefined, keepInSync);
   };
   const invalid = (field: 'domain' | 'key') => (problem?.field === field ? { 'aria-invalid': true as const } : {});
   const describedBy = (field: 'domain' | 'key', ...more: string[]) => [...(problem?.field === field ? [ids.problem] : []), ...more].join(' ') || undefined;
@@ -147,24 +163,15 @@ function ConnectForm({ onPreview, busy, initialDomain = '' }: ImportPageProps & 
       <input id={ids.oldHelpCenter} name="old_help_center_domain" autoComplete="off" spellCheck={false} placeholder={m.oldHelpCenterPlaceholder}
         value={oldHelpCenter} onChange={(event) => setOldHelpCenter(event.target.value)} aria-describedby={`${ids.oldHelpCenterHelp} ${ids.oldHelpCenterTip}`} />
       <small id={ids.oldHelpCenterHelp} className="muted-copy">{m.oldHelpCenterHelp}</small>
+      <div className="heading-with-tip sync-keep">
+        <label className="field-inline"><input id={ids.keep} type="checkbox" name="keep_in_sync" checked={keepInSync} onChange={(event) => setKeepInSync(event.target.checked)}
+          aria-describedby={`${ids.keepHelp} ${ids.keepTip}`} /> <span>{m.keepInSync}</span></label>
+        <HelpTip label={m.keepInSync} text={m.keepInSyncWhy} id={ids.keepTip} />
+      </div>
+      <small id={ids.keepHelp} className="muted-copy">{m.keepInSyncHelp}</small>
       <div className="button-row import-actions"><button type="submit" className="primary-action" disabled={busy}>{m.readAccount}</button></div>
     </form>
   </Heading>;
-}
-
-// Ledger is the page's one table: what Freshdesk holds against what Colliedesk holds, the way the
-// reconcile report compares them. Before the import only the Freshdesk column is known.
-function Ledger({ rows, imported }: { rows: { label: string; source: ReactNode; imported?: number; failed?: number }[]; imported: boolean }) {
-  return (
-    <table className="import-ledger">
-      <thead><tr><th scope="col"><span className="sr-only">{m.rowData}</span></th><th scope="col">{m.inFreshdesk}</th>
-        {imported && <><th scope="col">{m.inColliedesk}</th><th scope="col">{m.failedColumn}</th></>}</tr></thead>
-      <tbody>{rows.map((row) => <tr key={row.label} data-short={imported && row.failed ? true : undefined}>
-        <th scope="row">{row.label}</th><td>{row.source}</td>
-        {imported && <><td>{(row.imported ?? 0).toLocaleString('en')}</td><td>{row.failed ? row.failed.toLocaleString('en') : '—'}</td></>}
-      </tr>)}</tbody>
-    </table>
-  );
 }
 
 const count = (value: number | null | undefined) => (value === null || value === undefined ? m.unknownCount : value.toLocaleString('en'));
@@ -188,6 +195,7 @@ function Found({ job, preview, onStart, onCancel, busy }: ImportPageProps & { jo
     {recentDays(job) > 0 && <p>{m.recentFirst(recentDays(job))}</p>}
     {time && <p>{m.estimate(time)}</p>}
     <p>{m.whileItRuns}</p>
+    {job.options.keep_in_sync && <p data-quiet="state">{m.staysInSync}</p>}
     <div className="button-row import-actions">
       <button type="button" className="primary-action" onClick={() => onStart(job.id)} disabled={busy}>{m.startImport}</button>
       <button type="button" onClick={() => onCancel(job.id)} disabled={busy}>{m.discard}</button>
@@ -213,6 +221,7 @@ function Running({ job, onCancel, busy, timezone, report }: ImportPageProps & { 
     {job.state === 'queued' && <p role="status">{m.queued}</p>}
     {retry && <p className="warning-note">{retry}</p>}
     {progress && job.state === 'running' && progress.eta_seconds !== undefined && !waitingUntil && <p aria-live="polite">{m.eta(formatWait(progress.eta_seconds))}</p>}
+    {job.options.keep_in_sync && <p data-quiet="state">{m.syncStartsAfter}</p>}
     <p className="muted-copy">{m.closeNote}</p>
     {report && <ReportLedger report={report} />}
     <div className="button-row import-actions">
@@ -225,44 +234,17 @@ function Running({ job, onCancel, busy, timezone, report }: ImportPageProps & { 
   </Heading>;
 }
 
-function KeyAgain({ job, onSetKey, onCancel, busy }: ImportPageProps & { job: ImportJob }) {
-  const [key, setKey] = useState('');
-  const id = useId();
-  return <Heading title={m.keyHeading} help={m.keyHelpAgain} tip={{ label: m.keyHeading, text: m.keyAgainWhy }}>
-    <form className="import-connect" onSubmit={(event) => { event.preventDefault(); if (key.trim()) onSetKey(job.id, key.trim()); }}>
-      <label htmlFor={id}>{m.keyLabel}</label>
-      <input id={id} name="api_key" type="password" autoComplete="off" value={key} onChange={(event) => setKey(event.target.value)} />
-      <div className="button-row import-actions">
-        <button type="submit" className="primary-action" disabled={busy || !key.trim()}>{m.continueImport}</button>
-        <button type="button" onClick={() => onCancel(job.id)} disabled={busy}>{m.stopImport}</button>
-      </div>
-    </form>
-  </Heading>;
-}
-
-function ReportLedger({ report }: { report: ImportReport }) {
-  const rows = ([
-    [m.rowTickets, report.tickets], [m.rowMessages, report.messages], [m.rowAttachments, report.attachments], [m.rowContacts, report.contacts],
-    [m.rowTimeEntries, report.time_entries], [m.rowSavedReplies, report.saved_replies], [m.rowArticles, report.knowledge_base?.articles],
-  ] as const).filter(([, value]) => value && (value.source ?? 0) + (value.imported ?? 0) > 0)
-    .map(([label, value]) => ({ label, source: (value?.source ?? 0).toLocaleString('en'), imported: value?.imported, failed: value?.failed }));
-  if (rows.length === 0) return null;
-  return <figure className="import-report">
-    {report.interim && <figcaption className="settings-group-label">{m.interimReport}</figcaption>}
-    <Ledger imported rows={rows} />
-  </figure>;
-}
-
-function Finished({ job, report, onUndo, onNewImport, busy, backtest }: ImportPageProps & { job: ImportJob }) {
-  const status = job.status ?? 'FAILED';
+// Finished is an import that ended; syncing shows it below the sync that went on after it, with only its report and undo.
+function Finished({ job, report, onUndo, onNewImport, busy, backtest, syncing }: ImportPageProps & { job: ImportJob; syncing?: boolean }) {
+  const status = job.status ?? (report?.status === 'OK' || report?.status === 'UNVERIFIED' ? report.status : 'FAILED');
   // An archive the plan refuses is not the customer's to fix: the import is done, and the report names what to check.
   const archiveOnly = status === 'UNVERIFIED' && onlyArchiveRefused(report);
   const done = status === 'OK' || archiveOnly;
   const title = archiveOnly ? m.statusDone : m[`status${status}`];
   const note = archiveOnly ? m.archiveNote(report?.tickets?.unresolved_ids?.length ?? 0) : undefined;
-  return <Heading title={done ? <><span className="import-check" aria-hidden="true">✓</span>{title}</> : title} help={job.domain}>
+  return <Heading id={syncing ? 'import-first-heading' : undefined} title={done ? <><span className="import-check" aria-hidden="true">✓</span>{title}</> : title} help={job.domain}>
     {note ? <p className="import-status info-note" data-status="OK">{note.before}<a href={reportDownloadPath(job.id)} download>{note.link}</a>{note.after}</p>
-      : <p className="import-status" data-status={status}>{m[`explain${status}`]}</p>}
+      : <p className="import-status" data-status={status}>{syncing && status === 'FAILED' ? m.explainFAILEDSyncing : m[`explain${status}`]}</p>}
     {report && <ReportLedger report={report} />}
     {backtest}
     <ImportHelpCenters portals={report?.knowledge_base?.help_centers} />
@@ -273,11 +255,11 @@ function Finished({ job, report, onUndo, onNewImport, busy, backtest }: ImportPa
       <a className="link-action" href={`/api/v1/imports/${job.id}/report`} download={`freshdesk-import-${job.id}.json`}>{m.downloadReportJSON}</a>
     </div>
     {/* Only the way on stays at the bottom of a phone screen; the report and the undo scroll with the page. */}
-    <div className="button-row import-actions">
+    {!syncing && <div className="button-row import-actions">
       <a className="button primary-action" href="/">{m.openInbox}</a>
-      <button type="button" onClick={onNewImport}>{m.newImport}</button>
-    </div>
-    <div className="import-undo"><UndoButton quiet onUndo={() => onUndo(job.id)} busy={busy} /></div>
+      <button type="button" onClick={() => onNewImport()}>{m.newImport}</button>
+    </div>}
+    <div className="import-undo"><UndoButton quiet syncing={syncing} onUndo={() => onUndo(job.id)} busy={busy} /></div>
   </Heading>;
 }
 
@@ -299,41 +281,22 @@ function Stopped({ job, report, onUndo, onNewImport, showBilling, busy }: Import
     {report && <ReportLedger report={report} />}
     <div className="button-row import-actions">
       {job.error_code === 'storage_cap' && showBilling && <a className="button primary-action" href="/settings/billing">{m.planAndBilling}</a>}
-      <button type="button" className={job.error_code === 'storage_cap' && showBilling ? undefined : 'primary-action'} onClick={onNewImport}>{preview ? m.tryAgain : m.newImport}</button>
+      <button type="button" className={job.error_code === 'storage_cap' && showBilling ? undefined : 'primary-action'} onClick={() => onNewImport()}>{preview ? m.tryAgain : m.newImport}</button>
       {imported && job.account_source && <UndoButton onUndo={() => onUndo(job.id)} busy={busy} />}
     </div>
   </Heading>;
 }
 
-function UndoButton({ onUndo, busy, quiet }: { onUndo: () => void; busy?: boolean; quiet?: boolean }) {
-  const [asking, setAsking] = useState(false);
-  const keep = useRef<HTMLButtonElement>(null);
-  // The question appears below the fold on a phone: it is brought into view and the safe answer focused.
-  useEffect(() => {
-    if (!asking) return;
-    keep.current?.scrollIntoView?.({ block: 'nearest' });
-    keep.current?.focus();
-  }, [asking]);
-  if (!asking) return <button type="button" className={quiet ? 'link-action quiet-danger' : 'danger-action'} onClick={() => setAsking(true)} disabled={busy}>{m.undoImport}</button>;
-  return <div className="import-confirm" role="group" aria-label={m.undoImport}>
-    <p>{m.undoConfirm}</p>
-    <div className="button-row import-actions">
-      <button type="button" className="danger-action" onClick={() => { setAsking(false); onUndo(); }} disabled={busy}>{m.undoConfirmAction}</button>
-      <button type="button" ref={keep} onClick={() => setAsking(false)}>{m.keepImport}</button>
-    </div>
-  </div>;
-}
-
 function UndoState({ job, report, onUndo, onNewImport, busy }: { job: ImportJob; report?: UndoReport } & Pick<ImportPageProps, 'onUndo' | 'onNewImport' | 'busy'>) {
   if (job.state === 'finished' && report) return <Heading title={m.undoImport} help={job.domain}>
     <p role="status">{m.undone(report.conversations, report.contacts)}</p>
-    <div className="button-row import-actions"><button type="button" className="primary-action" onClick={onNewImport}>{m.newImport}</button></div>
+    <div className="button-row import-actions"><button type="button" className="primary-action" onClick={() => onNewImport()}>{m.newImport}</button></div>
   </Heading>;
   if (job.state === 'failed') return <Heading title={m.undoImport} help={job.domain}>
     <p role="alert" className="error-copy">{m.undoFailed}</p>
     <div className="button-row import-actions">
       {job.undo_of && <button type="button" className="primary-action" onClick={() => onUndo(job.undo_of ?? '')} disabled={busy}>{m.tryUndoAgain}</button>}
-      <button type="button" onClick={onNewImport}>{m.newImport}</button>
+      <button type="button" onClick={() => onNewImport()}>{m.newImport}</button>
     </div>
   </Heading>;
   return <Heading title={m.undoImport} help={job.domain}><p role="status">{m.undoing}</p></Heading>;
@@ -348,7 +311,7 @@ function History({ history, job, timezone }: ImportPageProps) {
       <ul className="import-history">
         {shownHistory(history, job).map((item) => <li key={item.id}>
           <span>{item.kind === 'undo' ? m.kindUndo(item.domain) : item.domain}</span>
-          <span className="muted-copy">{undone.has(item.id) ? m.removed : item.status ?? m.states[item.state]}</span>
+          <span className="muted-copy">{undone.has(item.id) ? m.removed : (item.sync && m.syncStates[item.sync.state]) || item.status || m.states[item.state]}</span>
           <time className="muted-copy" dateTime={item.created_at}>{formatDate(item.created_at, timezone)}</time>
         </li>)}
       </ul>

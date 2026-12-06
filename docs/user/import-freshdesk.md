@@ -303,7 +303,11 @@ and keeps what it imported.
    gets a calm note, not a warning: those archived tickets are listed in the report to check. The page
    also gives a time range for the import, from the ticket count and the API limit of your plan. The ⓘ beside the API key
    says how the server keeps it, and the one beside the old help center address says what it changes.
-   The key is encrypted on the server and erased when the import ends.
+   **Keep Colliedesk in sync with Freshdesk until you switch** is ticked: after the import, Colliedesk
+   keeps bringing over what changes in Freshdesk until you select **I have switched** (see "Keep in sync
+   until you switch"). Untick it to import once.
+   The key is encrypted on the server and erased when the import ends, or, kept in sync, when you
+   switch or stop the sync.
 3. Select **Start import** within the hour. The tickets updated in the last 90 days come first, newest
    first: once they are in, the page says so and your team can work on them while older and archived
    tickets, contacts, saved replies and the knowledge base follow. The page lists the steps (done, in
@@ -357,12 +361,98 @@ You do not have to switch in one day. Under the import, on **Settings > Data** a
    written in Freshdesk since the last run come over. Run it once more just before you switch.
 3. Forward your support email here to switch ([Email channel](email-channel.md)).
 
+While an import keeps Colliedesk in sync, step 2 reads **Colliedesk stays in sync every 5 minutes** and step 3
+**Forward your support email here, then switch**: there is nothing to import again.
+
 Above the import, a line says what your plan gives the move, on Colliedesk Cloud and for an admin who sees
 **Plan and billing**: during a trial no import has extended yet, **Your first import extends your trial to 30
 days.**; while Founding has places, **On Founding, we do the move for you.** with **See Founding**. On a paid
 Founding plan, **Request the move** opens the same form as **Plan and billing**, with the address of your last
 import filled in; once sent, the line says **Move requested** and the day, in your timezone. Team 25's line is
 **Plan it**. A self-hosted server shows no such line.
+
+## Keep in sync until you switch
+
+With **Keep Colliedesk in sync with Freshdesk until you switch** ticked (the default in the app), the
+import does not end when its report is ready: every 5 minutes Colliedesk asks Freshdesk what changed
+and brings it over, so the team can keep answering in Freshdesk and compare the two side by side, with
+no freeze day. The sync works the same on Colliedesk Cloud and on your own server.
+
+What comes over on each pass:
+
+| Changed in Freshdesk | In Colliedesk |
+|---|---|
+| A new ticket | A new conversation, with its requester (a new contact when needed) |
+| A new reply, note or forward, with its attachments and inline images | Added |
+| Status, priority, assignee, subject | Replaced by Freshdesk's: Freshdesk is where the team answers until the switch |
+| A tag added | Added. A tag removed in Freshdesk stays here |
+| A time entry added | Added |
+| A reply or a description edited | Not changed: what came over stays as it was |
+| A ticket deleted, spammed or archived | Nothing is removed here; the last check of the switch reports them |
+| Contacts, companies, saved replies, the knowledge base | Brought over again by the last catch-up of the switch |
+
+A pass never copies anything twice. Notes, replies and tags written in Colliedesk are never removed by a
+pass. A conversation you deleted for good in Colliedesk comes back when its Freshdesk ticket changes,
+because Freshdesk is the source until you switch.
+
+**Replies wait for the switch.** On a conversation the sync brought over, a reply to the customer
+from Colliedesk is refused, whoever sends it (a person, an AI agent, an automatic notice): the
+conversation says **Synced from Freshdesk ticket #<number>: reply there until your team switches.** and the
+reply box opens on **Private note**. Notes, AI drafts, status, assignee and tags work as usual (a change
+made in Freshdesk later replaces status, priority, assignee and subject). Conversations that did not
+come from this Freshdesk account are answered as usual. A reply sent from Colliedesk would start a
+thread Freshdesk never sees, so the customer could get two answers; the refusal ends the moment you
+switch, or when you stop the sync.
+
+On **Settings > Data**, **Sync with Freshdesk** shows where it stands:
+
+- **In sync**, with the last and the next sync, the tickets the last sync changed, how many are
+  **Behind** (still to do, or failed and tried again on every pass), and since when the Freshdesk key
+  is kept. **Sync now** runs a pass at once.
+- **Syncing now**, with the count of changed tickets done.
+- **Paused**: **Pause sync** stops calling Freshdesk and keeps the key; replies stay in Freshdesk.
+  **Resume sync** runs a pass at once. A sync also pauses by itself when your Freshdesk plan no longer
+  has API calls, or when what changed does not fit your attachment storage: the page says why; resume
+  once it is fixed.
+- **Needs the API key**: Freshdesk refused the key (it was changed or revoked), or the server restarted
+  without a key ring ([environment variables](../self-host/environment-variables.md)). Enter a
+  Freshdesk admin's key and select **Continue sync**: it goes on where it stopped, and what changed
+  meanwhile comes over.
+- **Can't reach Freshdesk, retrying**: Freshdesk did not answer. Colliedesk tries again by itself
+  (**Try now** to try at once); nothing is lost meanwhile. The admins get one email when it lasts a day.
+- **Stop sync** (a quiet link, it asks first) ends the sync without a last check: what came over stays,
+  the key is erased and the team can reply here. **Sync again** starts a new import of the same account
+  with the sync on; what is already here is not copied twice.
+
+Each pass is a handful of requests to Freshdesk (about two when nothing changed, three or four per
+changed ticket) and leaves a fifth of your Freshdesk API limit to your other apps, like the import.
+
+### I have switched
+
+When your team is ready to answer in Colliedesk:
+
+1. Forward your support email to Colliedesk ([Email channel](email-channel.md)), so new mail stops
+   arriving in Freshdesk.
+2. Select **I have switched** and confirm. The question says whether email has reached Colliedesk yet;
+   it reminds you, it does not stop you.
+
+From that moment your team can reply here. A last catch-up brings over everything that changed in
+Freshdesk, contacts, saved replies and the knowledge base included, then every ticket is checked as at
+the end of an import (see "How completeness is checked"). The page shows **Switching to Colliedesk**
+with its steps; you can close it.
+
+- When the check is OK: **Switched to Colliedesk**. The sync stops, the Freshdesk key is erased and the
+  admins get an email.
+- When something is missing: **Switch not finished** lists the Freshdesk tickets with a missing item and
+  keeps the key. **Try again** runs the last catch-up and check again; **Switch anyway** (it asks first)
+  ends the switch with that report, and the key is erased. When the only open point is archived tickets
+  your Freshdesk plan does not let Colliedesk read, the note is calm and names them to check in Freshdesk.
+- When the last catch-up stops on an error before the check (your Freshdesk plan has no API calls left, or what
+  changed does not fit your attachment storage): **Switch not finished** says why, keeps the key and offers only
+  **Try again**, once it is fixed. **Switch anyway** is not offered, since nothing was checked.
+
+**Undo import** stays available after the switch. During the sync, undo stops the sync first, in the
+same step.
 
 ## Run the import
 
@@ -558,6 +648,10 @@ Do not close the Freshdesk account until the last report says `OK`.
 - Contacts without an email get an address of the form `freshdesk-contact-<id>@import.invalid`.
 - A catch-up import with `--since` updates status, priority, subject and assignee from Freshdesk
   and adds new replies and tags. It does not remove tags.
+- The sync is one way, from Freshdesk to Colliedesk, every 5 minutes (not configurable), for one
+  Freshdesk account at a time per workspace. To keep an import that ended in sync, start a new import of
+  the same account with the sync on: its first pass checks the whole account again, and nothing already
+  here is copied twice.
 - The import stops before a download when less than 256 MB would stay free on the attachments
   volume.
 - Freshdesk automations (dispatch'r, observer and supervisor rules) are not imported. Recreate the
@@ -594,6 +688,14 @@ then the whole account, and the same reconcile report at the end.
 - After a restart without `MAILBOX_TOKEN_KEYS`, the import waits in `waiting_key` until the key is
   sent again with `PUT /api/v1/imports/{id}/key`.
 - An import that stops because the Freshdesk trial ended reports `freshdesk_plan_no_api`.
+- To keep the workspace in sync, send `"options": {"keep_in_sync": true}` with the preview (the API's
+  default is false: one import). `sync` on the import then says where it stands (`state`, last and next
+  sync, `behind`, the last error). `PUT /api/v1/imports/{id}/sync` with `{"paused": true}` or `false`
+  pauses or resumes it, `POST /api/v1/imports/{id}/sync` runs a pass now (MCP: `colliedesk_import_sync`),
+  and `POST /api/v1/imports/{id}/switch` is **I have switched** (`colliedesk_import_switch`; with
+  `{"accept_incomplete": true}` after a switch that found something missing, it ends with that report).
+  `cancel` stops the sync. A reply on a synced conversation answers 409 `synced_from_freshdesk`, and
+  `GET /api/v1/conversations/{id}` has `synced_from: "freshdesk"` until the switch.
 - The snippet for old help center links is also returned by
   `GET /api/v1/help-center/freshdesk-redirect?plan=pro`, or the MCP tool
   `colliedesk_help_center_freshdesk_redirect_get`.

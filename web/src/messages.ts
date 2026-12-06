@@ -409,6 +409,7 @@ export const messages = {
   cameThrough: (helpCenter: string) => `via ${helpCenter}`,
   sendsFrom: (name: string) => `Replies send from ${name}.`,
   sendsInsteadOf: (removed: string, name: string) => `${removed} was removed; replies send from ${name}.`,
+  syncedFromFreshdesk: (ticket?: string) => `Synced from Freshdesk${ticket ? ` ticket #${ticket}` : ''}: reply there until your team switches.`,
   channelRemoved: (name: string) => `Replies to this conversation cannot be sent: ${name} was removed.`,
   repliesNotConnected: 'Replies to this conversation are not emailed until you connect your support email.',
   // Before customer mail arrives through the support mailbox: after an import it may still forward to the old

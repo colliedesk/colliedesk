@@ -18,6 +18,7 @@ Customers leaving Freshdesk judge Colliedesk in their first hour. Tag `@onboardi
 - `freshdesk import: a wrong API key stops before writing anything and says why` (`web/e2e/onboarding-freshdesk-import.spec.ts`)
 - `freshdesk import: an archive refused with 403 is reported UNVERIFIED, never OK` (`web/e2e/onboarding-freshdesk-import.spec.ts`)
 - `in-app freshdesk import: an admin reads the account, imports it in the background, reconcile OK with exact counts, and undoes it` (`web/e2e/onboarding-in-app-import.spec.ts`)
+- `in-app freshdesk sync: changes made in Freshdesk come over, replies wait for I have switched, then the switch ends with reconcile OK` (`web/e2e/onboarding-in-app-import.spec.ts`)
 - `cloud sign-in: a verified identity of an existing agent gets a Colliedesk session; every other token is refused` (`web/e2e/onboarding-cloud-sign-in.spec.ts`)
 - `cloud signup: a verified identity starts a trial, the same email cannot start a second one, the expired trial is locked and still exports` (`web/e2e/onboarding-cloud-signup.spec.ts`)
 - `golden path: a new team signs up on the cloud, imports Freshdesk in the app, reconcile OK, answers its first conversation by email` (`web/e2e/onboarding-golden-path.spec.ts`; after the baseline, the first AI backtest of #99: drafts were off at the import, so it is run from Results, then its report and one conversation side by side)

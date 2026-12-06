@@ -182,10 +182,20 @@ func TestReplyPausesFor48Hours(t *testing.T) {
 }
 
 func TestE3OnlyDrafts(t *testing.T) {
+	testE3OnlyDrafts(t, `INSERT INTO import_jobs(workspace_id,kind,source,domain,account_source,state,phase,options,status,started_at,finished_at)
+		VALUES($1,'import','freshdesk','help.freshdesk.com','freshdesk:account:1','finished','full','{}'::jsonb,'OK',$2,$2)`)
+}
+
+// An import kept in sync with Freshdesk (#98) is done once its full pass ended, though it goes on syncing.
+func TestE3OnlyDraftsAfterAnImportKeptInSync(t *testing.T) {
+	testE3OnlyDrafts(t, `INSERT INTO import_jobs(workspace_id,kind,source,domain,account_source,state,phase,options,status,started_at,full_pass_finished_at,report)
+		VALUES($1,'import','freshdesk','help.freshdesk.com','freshdesk:account:1','syncing','sync','{"keep_in_sync":true}'::jsonb,'OK',$2,$2,'{}')`)
+}
+
+func testE3OnlyDrafts(t *testing.T, insertImport string) {
 	e := newEnv(t)
 	w := e.workspace(t, "Help Desk")
-	e.exec(t, `INSERT INTO import_jobs(workspace_id,kind,source,domain,account_source,state,phase,options,status,started_at,finished_at)
-		VALUES($1,'import','freshdesk','help.freshdesk.com','freshdesk:account:1','finished','full','{}'::jsonb,'OK',$2,$2)`, w.ID, day(0.2))
+	e.exec(t, insertImport, w.ID, day(0.2))
 	collection := e.value(t, `INSERT INTO kb_collections(workspace_id,name,slug) VALUES($1,'General','general') RETURNING id::text`, w.ID)
 	for i, a := range []struct{ title, slug, body string }{
 		{"Refunds", "refunds", "Refunds take five working days. See https://help.freshdesk.com/support/solutions/articles/123-shipping-times for delivery."},

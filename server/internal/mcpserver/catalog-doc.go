@@ -221,6 +221,8 @@ var toolDocs = map[string]string{
 	"colliedesk_import_key_set":                      "Gives an import waiting for its Freshdesk key the key again",
 	"colliedesk_import_report":                       "Reads the reconcile report of an import (JSON or Markdown)",
 	"colliedesk_import_undo":                         "Removes what an import brought in",
+	"colliedesk_import_sync":                         "Pauses, resumes or runs now the sync of an import kept in sync with Freshdesk",
+	"colliedesk_import_switch":                       "I have switched: opens replies on the synced conversations and runs a last full catch-up with its report",
 	"colliedesk_import_people_list":                  "Lists the agents of an import's Freshdesk account and who each is linked to",
 	"colliedesk_import_person_link":                  "Makes a Colliedesk agent the author and assignee of a Freshdesk agent's imported work, or takes that link back",
 	"colliedesk_ai_settings_get":                     "Shows the [AI settings](ai.md): providers (never a key), each feature's provider and model, and the change history",

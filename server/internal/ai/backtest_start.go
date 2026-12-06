@@ -4,12 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/colliedesk/colliedesk/server/internal/autoanswer"
 	"log/slog"
 	"math"
 	"strings"
 	"time"
 
+	"github.com/colliedesk/colliedesk/server/internal/autoanswer"
+	"github.com/colliedesk/colliedesk/server/internal/domain"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -722,7 +723,7 @@ func (s *Service) BacktestFirstRunState(ctx context.Context, workspaceID string)
 		var any bool
 		var finished *time.Time
 		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM ai_backtest_runs WHERE workspace_id=$1),
-				(SELECT min(finished_at) FROM import_jobs WHERE workspace_id=$1 AND kind='import' AND state='finished')`, workspaceID).Scan(&any, &finished); err != nil {
+				(SELECT min(`+domain.ImportDoneAtSQL("j")+`) FROM import_jobs j WHERE j.workspace_id=$1 AND `+domain.ImportDoneSQL("j")+`)`, workspaceID).Scan(&any, &finished); err != nil {
 			return err
 		}
 		if any || finished == nil {

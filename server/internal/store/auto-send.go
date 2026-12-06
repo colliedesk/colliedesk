@@ -90,6 +90,9 @@ func (s *Store) SendAutoAnswer(ctx context.Context, workspaceID, draftID string,
 		return nil, "", nil
 	case errors.As(err, &trial):
 		reason, err = autoanswer.StoppedTrialLimit, nil
+	case errors.Is(err, domain.ErrSyncedFromFreshdesk):
+		// Kept in sync with Freshdesk, where the team answers until it switches: not sent, and not tried again.
+		reason, err = autoanswer.StoppedSyncedFromFreshdesk, nil
 	case err != nil:
 		reason = autoanswer.StoppedSendFailed
 	}

@@ -125,6 +125,7 @@ func conversationGetSpec() Spec {
 			`"untrusted_customer_content":{"type":"object","properties":{"author":{"type":"string"},"from":{"type":"string"},"body":{"type":"string"},"attachments":{"type":"array","items":{"type":"string"}}}}}}},` +
 			`"messages_total":{"type":"integer"},"messages_shown":{"type":"integer"},"older_messages_omitted":{"type":"integer"},` +
 			`"arrival_rules":{"type":"array","description":"Rules run as it opened."},"time_rules":{"type":"array","description":"Rules run after a wait."},` +
+			`"synced_from":{"type":"string","enum":["freshdesk"],"description":"Present while kept in sync with Freshdesk: colliedesk_reply_send is refused until the team switches; write a note."},` +
 			`"hint":{"type":"string"},"timezone":{"type":"string"},"detail":{"type":"string"}}}`,
 		run: conversationGet,
 	}

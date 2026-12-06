@@ -13,6 +13,13 @@ export const moveStepsMessages = {
     'Forward your support email here to switch',
   ],
   tip: 'An import never copies a ticket twice. Run it again just before you switch: new replies since the last run come over.',
+  // While an import keeps Colliedesk in sync (#98), the passes every 5 minutes replace importing again.
+  syncingSteps: [
+    'Keep answering in Freshdesk while you try Colliedesk',
+    'Colliedesk stays in sync every 5 minutes',
+    'Forward your support email here, then switch',
+  ],
+  syncingTip: 'Colliedesk brings over Freshdesk changes until you switch. Forward your support email first, then select I have switched.',
   learnMore: 'Learn more',
   learnMoreURL: 'https://colliedesk.com/docs/import-freshdesk#move-at-your-own-pace',
   planLines: {

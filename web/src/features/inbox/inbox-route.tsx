@@ -186,9 +186,10 @@ export function InboxRoute({ list }: { list?: 'mentions' } = {}) {
   // A conversation the agent opened stays on screen after it leaves the list, e.g. once resolved. It is
   // fetched alongside the list for a deep link, and seeded from every change so the panes never swap.
   // A chat conversation is read too when listed: only the conversation itself says which statuses would tell
-  // its customer (status_notices), which the header and the details offer a quiet way for.
+  // its customer (status_notices), which the header and the details offer a quiet way for; so is an imported
+  // one, whose detail says whether Freshdesk still answers it (synced_from).
   const opened = useQuery({ queryKey: ['conversations', 'one', shownID], queryFn: () => api.conversation(shownID!),
-    enabled: Boolean(shownID && (!listed || (mayTell(listed) && listed.status_notices === undefined))) });
+    enabled: Boolean(shownID && (!listed || listed.channel === 'imported' || (mayTell(listed) && listed.status_notices === undefined))) });
   // Header, composer and timeline all belong to one ticket. With an address in the URL that is the ticket the
   // address names, once its row or its detail has loaded; until then nothing is shown for it, never the first
   // row of the list, whose composer would send a reply to the wrong customer.
@@ -302,7 +303,9 @@ export function InboxRoute({ list }: { list?: 'mentions' } = {}) {
   const removed = via?.deleted === true && via.replies_via === null;
   const channelNotice = via && (removed ? messages.channelRemoved(via.name) : via.replies_via === null ? messages.repliesNotConnected
     : via.replies_via.enabled ? undefined : messages.channelOff(via.replies_via.name));
-  const outbound = channelNotice ?? outboundNotice(emailChannel.data, can(me.data, 'channels:update'));
+  // While an import keeps it in sync with Freshdesk, replies are written there (#98); notes still go.
+  const synced = detail?.synced_from === 'freshdesk';
+  const outbound = synced ? messages.syncedFromFreshdesk(selected?.origin?.external_id) : channelNotice ?? outboundNotice(emailChannel.data, can(me.data, 'channels:update'));
   // Which mailbox a reply leaves from, once there are two; and why, when the one it was pinned to is gone.
   const sender = via?.replies_via;
   const sendsFrom = !sender || outbound ? undefined : sender.instead_of ? messages.sendsInsteadOf(sender.instead_of.name, sender.name)
@@ -404,8 +407,12 @@ export function InboxRoute({ list }: { list?: 'mentions' } = {}) {
       if (kind === 'outgoing') settleTargets();
       return client.invalidateQueries({ queryKey: ['messages', conversationId] });
     },
-    // A reply refused for a newer one: the timeline shows it at once.
-    onError: (error, { conversationId }) => { if (error instanceof ReplyConflictError) void client.invalidateQueries({ queryKey: ['messages', conversationId] }); } });
+    // A reply refused for a newer one: the timeline shows it at once. One refused because a sync with Freshdesk
+    // started meanwhile reads the conversation again, so its notice and the locked reply show.
+    onError: (error, { conversationId }) => {
+      if (error instanceof ReplyConflictError) void client.invalidateQueries({ queryKey: ['messages', conversationId] });
+      else if ((error as { detail?: { code?: unknown } }).detail?.code === 'synced_from_freshdesk') void client.invalidateQueries({ queryKey: ['conversations', 'one', conversationId] });
+    } });
   const retryDelivery = useMutation({ mutationFn: ({ conversationId, messageId }: { conversationId: string; messageId: string }) => api.retryDelivery(conversationId, messageId),
     onSuccess: (retried) => client.invalidateQueries({ queryKey: ['messages', retried.conversation_id] }) });
   // The others see that this tab has the conversation open and whether a reply is being written; the first
@@ -452,7 +459,7 @@ export function InboxRoute({ list }: { list?: 'mentions' } = {}) {
     onManageSavedReplies={() => { window.open('/settings/saved-replies', '_blank', 'noopener'); }}
     attachmentLimits={limits ? { bytes: limits.outgoing_attachments_bytes, files: limits.outgoing_attachments_files, warn: largeAttachmentWarning(emailChannel.data) } : undefined}
     defaultMailbox={defaultMailbox} replyMailbox={selected && (!repliesVia || repliesVia.type === 'email') ? emailChannel.data : undefined}
-    outboundNotice={outbound} sendsFrom={sendsFrom} channelLabel={channelLabel} rowChannelLabel={rowChannelLabel} helpCenterLabel={helpCenterLabel} noReplies={removed} outboundLink={via?.replies_via ? (channelNotice ? `/settings/channels/${via.replies_via.id}` : `/settings/channels/${via.replies_via.id}?tab=replies`) : undefined} deliveryNotice={retryError ? retryRefusalText(retryError) : draftNotice?.conversationId === selected?.id ? draftNotice?.text : undefined} filtered={filtered} nothingOpen={nothingOpen} loading={conversations.isPending || (checkAny && anyConversation.isPending)} refreshing={conversations.isFetching && !conversations.isPending}
+    outboundNotice={outbound} sendsFrom={sendsFrom} channelLabel={channelLabel} rowChannelLabel={rowChannelLabel} helpCenterLabel={helpCenterLabel} noReplies={removed || synced} outboundManage={synced ? can(me.data, 'imports:run') : undefined} outboundLink={synced ? '/settings/data' : via?.replies_via ? (channelNotice ? `/settings/channels/${via.replies_via.id}` : `/settings/channels/${via.replies_via.id}?tab=replies`) : undefined} deliveryNotice={retryError ? retryRefusalText(retryError) : draftNotice?.conversationId === selected?.id ? draftNotice?.text : undefined} filtered={filtered} nothingOpen={nothingOpen} loading={conversations.isPending || (checkAny && anyConversation.isPending)} refreshing={conversations.isFetching && !conversations.isPending}
     timelineLoading={Boolean(selected) && reads('messages:read') && timeline.isPending}
     conversationFailed={Boolean(activeID && !selected && opened.isError)} onRetryConversation={() => void opened.refetch()} onRetryTimeline={() => void restartQuery(client, ['messages', openID])}
     failed={conversations.isError && (conversations.error.message === 'API 410' ? 'results_refreshed' : true)} onRetry={() => void restartQuery(client, ['conversations', query])}

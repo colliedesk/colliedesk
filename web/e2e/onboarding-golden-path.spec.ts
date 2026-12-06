@@ -14,6 +14,8 @@ import { signUp } from './support/signup';
 // SMTP relay. Later steps extend this test, never a copy of it:
 //   #99: the AI backtest, after the baseline: drafts were turned on after the import, so it did not start by itself;
 //   Results offers it, its report says how close the drafts came, and one conversation opens side by side.
+//   #98: the import keeps Colliedesk in sync with Freshdesk; once the support email is connected, the admin
+//   selects I have switched, and the first answer goes to an imported customer.
 const baseURL = servers.cloud;
 const apiKey = 'fd-e2e-golden-path-key-never-shown';
 const provider = new IdentityProvider();
@@ -178,7 +180,14 @@ test('golden path: a new team signs up on the cloud, imports Freshdesk in the ap
     const customer = requesterEmail(296)!;
     // Back to app returns to Reports, where the team was before Settings; the inbox is one place over.
     await page.getByRole('link', { name: 'Back to app' }).click();
-    await page.getByRole('link', { name: 'Inbox' }).click();
+    // The import keeps Colliedesk in sync with Freshdesk (on by default, #98), so replies to imported tickets wait
+    // in Freshdesk until the team switches: with the support email connected, the admin selects I have switched.
+    // Replies are allowed from that moment, while the last catch-up runs.
+    await page.goto(`${baseURL}/settings/data`);
+    await page.getByRole('button', { name: 'I have switched' }).click();
+    await page.getByRole('alertdialog', { name: 'Switch to Colliedesk?' }).getByRole('button', { name: 'I have switched' }).click();
+    await expect(page.getByRole('heading', { name: /Switching to Colliedesk|Switched to Colliedesk/ })).toBeVisible();
+    await page.goto(`${baseURL}/`);
     await page.getByRole('button', { name: new RegExp(subject) }).click();
     const reply = `Thanks for your patience, this is Golden Desk (${suffix}).`;
     await page.getByLabel('Message body').last().fill(reply);

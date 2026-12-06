@@ -114,9 +114,9 @@ var importFinished = importFinishedAfter("")
 func importFinishedAfter(since string) string {
 	when := ""
 	if since != "" {
-		when = ` AND i.finished_at>=` + since
+		when = ` AND ` + domain.ImportDoneAtSQL("i") + `>=` + since
 	}
-	return `EXISTS (SELECT 1 FROM import_jobs i WHERE i.workspace_id=$1 AND i.kind='import' AND i.state='finished'` + when + `
+	return `EXISTS (SELECT 1 FROM import_jobs i WHERE i.workspace_id=$1 AND ` + domain.ImportDoneSQL("i") + when + `
 	AND NOT EXISTS (SELECT 1 FROM import_jobs u WHERE u.workspace_id=$1 AND u.kind='undo' AND u.undo_of=i.id AND u.state='finished'))`
 }
 
@@ -145,7 +145,7 @@ func (s *Store) SetupProgress(ctx context.Context, workspaceID string, now time.
 		err := tx.QueryRow(ctx, `SELECT
 			CASE
 				WHEN `+importFinished+` THEN 'done'
-				WHEN EXISTS (SELECT 1 FROM import_jobs WHERE workspace_id=$1 AND kind='import' AND state IN ('previewing','previewed','queued','running','retry_wait','waiting_key')) THEN 'running'
+				WHEN EXISTS (SELECT 1 FROM import_jobs j WHERE j.workspace_id=$1 AND `+domain.ImportUnderwaySQL("j")+`) THEN 'running'
 				ELSE 'none' END,
 			CASE
 				WHEN (SELECT count(*) FROM agents WHERE workspace_id=$1 AND deactivated_at IS NULL) > 1 THEN 'joined'

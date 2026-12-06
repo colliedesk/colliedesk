@@ -56,8 +56,8 @@ func CheckWanted(draftID string, workspaceChecked, fewestArticleSent int) bool {
 // Why a reply waiting to be sent by AI did not go: Stop, a person used or discarded the draft, someone
 // replied or the customer wrote, drafts left auto, a cited article's gate closed, the workspace's check
 // closed (another model, or a newer replay with a wrong answer), the conversation is no longer open, the
-// mail did not pass an aligned DMARC check, a cited article is no longer public, the trial's limit, or the
-// reply could not be written.
+// mail did not pass an aligned DMARC check, a cited article is no longer public, the trial's limit, the
+// reply could not be written, or the conversation is kept in sync with Freshdesk.
 const (
 	StoppedByPerson          = "stopped"
 	StoppedUsed              = "used_or_discarded"
@@ -71,6 +71,9 @@ const (
 	StoppedNotPublic         = "not_public"
 	StoppedTrialLimit        = "trial_limit"
 	StoppedSendFailed        = "send_failed"
+	// StoppedSyncedFromFreshdesk: the conversation is kept in sync with Freshdesk, where the team answers
+	// until it switches (#98); nothing failed.
+	StoppedSyncedFromFreshdesk = "synced_from_freshdesk"
 )
 
 // Why an automatic draft would not have been sent: the first rule it failed, in this order. A draft
