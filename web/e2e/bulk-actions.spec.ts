@@ -65,6 +65,19 @@ test('selects conversations with the keyboard and resolves them in one action', 
   expect(byStatus).toEqual(['resolved', 'open', 'resolved']);
 });
 
+// whatSticksOut names what reaches past the right edge of a pane, and the pane's own sizes, so a failure says what to fix.
+function whatSticksOut(pane: Element): string {
+  const edge = pane.getBoundingClientRect();
+  const name = (element: Element) => `${element.tagName.toLowerCase()}${typeof element.className === 'string' && element.className ? `.${element.className.trim().split(/\s+/).join('.')}` : ''}`;
+  const past = Array.from(pane.querySelectorAll('*')).map((element) => ({ element, box: element.getBoundingClientRect() }))
+    .filter(({ box }) => box.width > 0 && box.right > edge.right - 0.5)
+    .map(({ element, box }) => `${name(element)} right ${box.right.toFixed(2)}${element.scrollWidth > element.clientWidth ? ` scrolls ${element.scrollWidth - element.clientWidth}` : ''}`);
+  const bars = Array.from(pane.querySelectorAll('*')).filter((element) => element instanceof HTMLElement && element.offsetWidth - element.clientWidth > 2 && element.clientWidth > 0)
+    .map((element) => `${name(element)} bar ${(element as HTMLElement).offsetWidth - element.clientWidth}`);
+  const own = pane as HTMLElement;
+  return `pane right ${edge.right.toFixed(2)} width ${edge.width.toFixed(2)} client ${own.clientWidth} scroll ${own.scrollWidth} offset-client ${own.offsetWidth - own.clientWidth}; past the edge: ${past.join(', ') || 'none'}; bars: ${bars.join(', ') || 'none'}`;
+}
+
 interface Box { name: string; left: number; right: number; top: number; bottom: number }
 const overlaps = (a: Box, b: Box) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
 
@@ -120,7 +133,7 @@ test('bulk select at 1280, 1024, 768 and 390 px, with a mouse and a fingertip: n
       await expect(bar.getByText(/^2 of \d+ selected$/)).toBeVisible();
       const sideways = (selector: string) => p.locator(selector).evaluate((element) => element.scrollWidth - element.clientWidth);
       expect.soft(await sideways('.bulk-bar'), `${where}: bulk bar scrolls sideways`).toBe(0);
-      expect.soft(await sideways('.list-pane'), `${where}: list scrolls sideways`).toBe(0);
+      expect.soft(await sideways('.list-pane'), `${where}: list scrolls sideways; ${await p.locator('.list-pane').evaluate(whatSticksOut)}`).toBe(0);
       const clear = bar.getByRole('button', { name: 'Clear selection' });
       await clear.focus();
       expect.soft(await p.locator('.list-pane').evaluate((pane) => pane.scrollLeft), `${where}: focus scrolled the list`).toBe(0);
