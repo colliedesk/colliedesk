@@ -71,7 +71,7 @@ function whatSticksOut(pane: Element): string {
   const name = (element: Element) => `${element.tagName.toLowerCase()}${typeof element.className === 'string' && element.className ? `.${element.className.trim().split(/\s+/).join('.')}` : ''}`;
   const past = Array.from(pane.querySelectorAll('*')).map((element) => ({ element, box: element.getBoundingClientRect() }))
     .filter(({ box }) => box.width > 0 && box.right > edge.right - 0.5)
-    .map(({ element, box }) => `${name(element)} right ${box.right.toFixed(2)}${element.scrollWidth > element.clientWidth ? ` scrolls ${element.scrollWidth - element.clientWidth}` : ''}`);
+    .map(({ element, box }) => `${name(element)} right ${box.right.toFixed(2)}${element.scrollWidth > element.clientWidth ? ` scrolls ${element.scrollWidth - element.clientWidth}` : ''}`).slice(0, 8);
   const bars = Array.from(pane.querySelectorAll('*')).filter((element) => element instanceof HTMLElement && element.offsetWidth - element.clientWidth > 2 && element.clientWidth > 0)
     .map((element) => `${name(element)} bar ${(element as HTMLElement).offsetWidth - element.clientWidth}`);
   const own = pane as HTMLElement;

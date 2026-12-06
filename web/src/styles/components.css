@@ -95,6 +95,9 @@
 /* The Filter menu holds every filter; it scrolls inside itself so the page never moves, and stops above the bottom of the
    screen (the list header is above it). A shadow at an edge says more rows wait there, as overlay scrollbars hide. */
 .filter-menu > .filter-popover { max-height: min(34rem, calc(100dvh - 10rem)); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; scrollbar-width: thin; background: linear-gradient(var(--surface-1) 30%, transparent) center top / 100% 2rem no-repeat local, linear-gradient(transparent, var(--surface-1) 70%) center bottom / 100% 2rem no-repeat local, radial-gradient(farthest-side at 50% 0, rgb(0 0 0 / 0.16), transparent) center top / 100% 0.75rem no-repeat scroll, radial-gradient(farthest-side at 50% 100%, rgb(0 0 0 / 0.16), transparent) center bottom / 100% 0.75rem no-repeat scroll, var(--surface-1); }
+/* A closed menu's choices take no room. Laid out while closed, its scrollbar gutter (a classic scrollbar, as on
+   Linux with a mouse) pushed the list header 1 px wider than the list, which then scrolled sideways. */
+.filter-menu:not([open]) > .filter-popover { display: none; }
 .filter-popover fieldset { display: grid; gap: 0; margin: 0; border: 0; padding: 0; min-width: 0; }
 /* A floated legend is laid out like any other child, so it never sits in the fieldset's top border. */
 .filter-popover legend { float: left; width: 100%; margin: 0; padding: var(--space-2) var(--space-2) var(--space-1); color: var(--text-3); font-size: var(--fs-label); font-weight: 500; }
