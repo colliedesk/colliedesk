@@ -152,6 +152,8 @@ export type SLAClock = z.infer<typeof slaClockSchema>;
 export const satisfactionSchema = z.any() as z.ZodType<Generated<'Satisfaction'> | null | undefined>;
 const settableList = z.array(statusSchema.exclude(['spam'])).optional();
 export type Satisfaction = Generated<'Satisfaction'>;
+export type MessageList = z.infer<typeof messageListSchema>;
+const ruleRuns = z.custom<Generated<'ArrivalRuleRun'>[]>((value) => Array.isArray(value)).optional().catch(undefined);
 export const conversationSchema = z.object({
   id: z.string().uuid(), contact_id: z.string().uuid(), contact_name: z.string(),
   // An older server sends none.
@@ -168,7 +170,9 @@ export const conversationSchema = z.object({
     .catch(null),
   // The arrival rules that ran when the customer opened it (only on the conversation itself). Read only where the timeline
   // draws them, which skips what it does not know, so a newer server's action fails nothing here.
-  arrival_rules: z.custom<Generated<'ArrivalRuleRun'>[]>((value) => Array.isArray(value)).optional().catch(undefined),
+  arrival_rules: ruleRuns,
+  // The rules after a wait that ran on it, each with its wait; read the same way.
+  time_rules: ruleRuns,
   // The statuses that, set now, would tell the customer in its chat (only on the conversation itself).
   status_notices: settableList,
   // Whether a status the team sets now may tell its customer (any status); on every conversation, lists too.
@@ -447,7 +451,9 @@ export const inboxActivitySchema = z.object({
   // A help chat channel answers live: the app holds a wait for live chats (an older server sends none).
   live_chat: z.boolean().catch(false),
 }) satisfies z.ZodType<Generated<'InboxActivity'>>;
-export const messageListSchema = z.object({ items: z.array(messageSchema) }) satisfies z.ZodType<JsonResponse<'listMessages', 200>>;
+// The messages read carries the rules that ran on the conversation too, so a ticket opened from its list row (which has
+// none, and makes no detail read) shows their lines with its messages.
+export const messageListSchema = z.object({ items: z.array(messageSchema), arrival_rules: ruleRuns, time_rules: ruleRuns }) satisfies z.ZodType<JsonResponse<'listMessages', 200>>;
 export const contactListSchema = z.object({ items: z.array(contactSchema), has_more: z.boolean().optional() }) satisfies z.ZodType<JsonResponse<'listContacts', 200>>;
 export const agentListSchema = z.object({ items: z.array(teamMemberSchema) }) satisfies z.ZodType<JsonResponse<'listAgents', 200>>;
 export const timeEntryListSchema = z.object({ items: z.array(timeEntrySchema) }) satisfies z.ZodType<JsonResponse<'listTimeEntries', 200>>;

@@ -15,7 +15,8 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/store"
 )
 
-// Arrival rules (#103, docs/user/rules.md): the routes of Settings → Rules and colliedesk_rule_*.
+// Rules (#103, docs/user/rules.md): the routes of Settings → Rules and colliedesk_rule_*. A rule runs as
+// a conversation opens (arrival) or after a conversation waited (time, #867).
 
 type arrivalRuleActionsBody struct {
 	AssigneeID *string  `json:"assignee_id"`
@@ -116,6 +117,8 @@ func (a *API) createArrivalRule(response http.ResponseWriter, request *http.Requ
 	var body struct {
 		Name       string                        `json:"name"`
 		Enabled    *bool                         `json:"enabled"`
+		Trigger    *string                       `json:"trigger"`
+		Wait       *domain.RuleWait              `json:"wait"`
 		Match      *string                       `json:"match"`
 		Conditions []domain.ArrivalRuleCondition `json:"conditions"`
 		Actions    *arrivalRuleActionsBody       `json:"actions"`
@@ -126,7 +129,10 @@ func (a *API) createArrivalRule(response http.ResponseWriter, request *http.Requ
 		return
 	}
 	problems := map[string]string{}
-	input := store.ArrivalRuleInput{Enabled: true, Match: "all"}
+	input := store.ArrivalRuleInput{Enabled: true, Match: "all", Trigger: domain.RuleTriggerArrival, Wait: body.Wait}
+	if body.Trigger != nil {
+		input.Trigger = *body.Trigger
+	}
 	var message string
 	if input.Name, message = arrivalrules.CheckName(body.Name); message != "" {
 		problems["name"] = message
@@ -140,7 +146,8 @@ func (a *API) createArrivalRule(response http.ResponseWriter, request *http.Requ
 			problems["match"] = message
 		}
 	}
-	input.Conditions = arrivalrules.CheckConditions(body.Conditions, problems)
+	arrivalrules.CheckTimeShape(input.Trigger, input.Wait, input.Match, problems)
+	input.Conditions = arrivalrules.CheckConditions(body.Conditions, input.Trigger, problems)
 	if body.Actions == nil {
 		problems["actions"] = "Give the rule at least one action: an assignee, tags, a priority or a status."
 	} else {
@@ -159,7 +166,9 @@ func (a *API) createArrivalRule(response http.ResponseWriter, request *http.Requ
 	who := principal(request)
 	conditions, _ := json.Marshal(input.Conditions)
 	actions, _ := json.Marshal(input.Actions)
-	key := []string{input.Name, strconv.FormatBool(input.Enabled), input.Match, string(conditions), string(actions), strconv.Itoa(input.Position)}
+	wait, _ := json.Marshal(input.Wait)
+	key := []string{input.Name, strconv.FormatBool(input.Enabled), input.Match, string(conditions), string(actions), strconv.Itoa(input.Position),
+		input.Trigger, string(wait)}
 	a.createOnce(response, request, createArrivalRuleOperation, key, func(ctx context.Context) (any, error) {
 		rule, err := a.store.CreateArrivalRule(ctx, who.Workspace.ID, who.Agent.ID, input)
 		if err != nil {
@@ -182,15 +191,21 @@ func (a *API) updateArrivalRule(response http.ResponseWriter, request *http.Requ
 		Match      *string                       `json:"match"`
 		Conditions []domain.ArrivalRuleCondition `json:"conditions"`
 		Actions    json.RawMessage               `json:"actions"`
+		Wait       *domain.RuleWait              `json:"wait"`
+		Trigger    json.RawMessage               `json:"trigger"`
 		Position   *int                          `json:"position"`
 	}
 	if err := decodeJSON(request, &body); err != nil || body.UpdatedAt == nil ||
-		(body.Name == nil && body.Enabled == nil && body.Match == nil && body.Conditions == nil && body.Actions == nil && body.Position == nil) {
-		writeError(response, http.StatusBadRequest, "invalid_request", "Send the updated_at you last read, and what to change: name, enabled, match, conditions, actions or position.")
+		(body.Name == nil && body.Enabled == nil && body.Match == nil && body.Conditions == nil && body.Actions == nil && body.Wait == nil &&
+			body.Trigger == nil && body.Position == nil) {
+		writeError(response, http.StatusBadRequest, "invalid_request", "Send the updated_at you last read, and what to change: name, enabled, match, conditions, actions, wait or position.")
 		return
 	}
 	problems := map[string]string{}
-	change := store.ArrivalRuleChange{Seen: *body.UpdatedAt, Enabled: body.Enabled, Position: body.Position}
+	if body.Trigger != nil {
+		problems["trigger"] = "A rule keeps when it runs; add a new rule instead."
+	}
+	change := store.ArrivalRuleChange{Seen: *body.UpdatedAt, Enabled: body.Enabled, Position: body.Position, Wait: body.Wait}
 	if body.Name != nil {
 		name, message := arrivalrules.CheckName(*body.Name)
 		if message != "" {
@@ -205,7 +220,8 @@ func (a *API) updateArrivalRule(response http.ResponseWriter, request *http.Requ
 		change.Match = body.Match
 	}
 	if body.Conditions != nil {
-		change.Conditions = arrivalrules.CheckConditions(body.Conditions, problems)
+		// The store checks what the rule's kind takes once it has read the rule.
+		change.Conditions = arrivalrules.CheckConditions(body.Conditions, "", problems)
 	}
 	if body.Actions != nil {
 		// Only the actions named change; a null or an empty list clears one.

@@ -60,7 +60,7 @@ export function settingsNavGroups(shown: Shown, page: SettingsPath, dots: Dots =
       ...item(messages.aiAndAgents, '/settings/ai', Boolean(shown.ai) || Boolean(shown.agents)),
       ...item(messages.savedReplies, '/settings/saved-replies', shown.savedReplies),
       ...item(messages.tags, '/settings/tags', Boolean(shown.tags)),
-      // Arrival rules route new conversations as channels do, so whoever reads channels reads them (#103).
+      // Rules route conversations as channels do, so whoever reads channels reads them (#103).
       ...item(messages.rules, '/settings/rules', shown.channels),
       // Reserved: the page says what is coming, so the place is in the menu before the feature is.
       ...item(settingsMessages.conversationFields, '/settings/fields', shown.conversations ?? shown.channels, page === '/settings/fields', { tag: settingsMessages.coming }),

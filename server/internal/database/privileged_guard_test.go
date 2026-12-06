@@ -87,6 +87,7 @@ var privilegedCallSites = []string{
 	"internal/store/sla-alerts.go: PrivilegeSLAClaim",
 	"internal/store/sla.go: PrivilegeSLAClaim",
 	"internal/store/status-notices.go: PrivilegeStatusNoticeClaim",
+	"internal/store/time-rules-run.go: PrivilegeTimeRuleClaim",
 	"internal/store/trial-offers.go: PrivilegeTrialOffer",
 	"internal/telemetry/usage.go: PrivilegeTelemetry",
 	"internal/trialreminder/trialreminder.go: PrivilegeTrialReminder",

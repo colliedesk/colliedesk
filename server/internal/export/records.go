@@ -1613,25 +1613,32 @@ type Sink interface {
 // its conditions, what it does, its place in the order, and when it went to the trash. A rule in the
 // trash keeps the place it returns to.
 type ArrivalRule struct {
-	ID               string          `json:"id"`
-	Name             string          `json:"name"`
-	Enabled          bool            `json:"enabled"`
-	Position         int             `json:"position"`
-	Match            string          `json:"match"`
-	Conditions       json.RawMessage `json:"conditions"`
-	AssigneeID       *string         `json:"assignee_id"`
-	TagIDs           []string        `json:"tag_ids"`
-	Priority         *string         `json:"priority"`
-	Status           *string         `json:"status"`
-	CreatedByAgentID *string         `json:"created_by_agent_id"`
-	CreatedAt        time.Time       `json:"created_at"`
-	UpdatedAt        time.Time       `json:"updated_at"`
-	DeletedAt        *time.Time      `json:"deleted_at"`
-	DeletedByAgentID *string         `json:"deleted_by_agent_id"`
+	ID         string          `json:"id"`
+	Name       string          `json:"name"`
+	Enabled    bool            `json:"enabled"`
+	Position   int             `json:"position"`
+	Match      string          `json:"match"`
+	Conditions json.RawMessage `json:"conditions"`
+	// Trigger is arrival or time; a rule after a wait (time) has WaitState and WaitHours, and counts
+	// its hours from ActiveSince at the earliest (#867).
+	Trigger          string     `json:"trigger"`
+	WaitState        *string    `json:"wait_state"`
+	WaitHours        *int       `json:"wait_hours"`
+	ActiveSince      *time.Time `json:"active_since"`
+	AssigneeID       *string    `json:"assignee_id"`
+	TagIDs           []string   `json:"tag_ids"`
+	Priority         *string    `json:"priority"`
+	Status           *string    `json:"status"`
+	CreatedByAgentID *string    `json:"created_by_agent_id"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
+	DeletedAt        *time.Time `json:"deleted_at"`
+	DeletedByAgentID *string    `json:"deleted_by_agent_id"`
 }
 
-// ConversationRuleRun is a rule that ran on a new conversation: what it applied and skipped, or the
-// error it failed with. RuleID is null once the rule is deleted for good; RuleName is its name then.
+// ConversationRuleRun is a rule that ran on a conversation: what it applied and skipped, or the error it
+// failed with. RuleID is null once the rule is deleted for good; RuleName is its name then. A rule
+// after a wait names the wait it ran for (WaitStartedAt) and its wait then; an arrival rule has none.
 type ConversationRuleRun struct {
 	ID             string          `json:"id"`
 	ConversationID string          `json:"conversation_id"`
@@ -1642,4 +1649,7 @@ type ConversationRuleRun struct {
 	Applied        json.RawMessage `json:"applied"`
 	Skipped        json.RawMessage `json:"skipped"`
 	Error          *string         `json:"error"`
+	WaitState      *string         `json:"wait_state"`
+	WaitHours      *int            `json:"wait_hours"`
+	WaitStartedAt  *time.Time      `json:"wait_started_at"`
 }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/colliedesk/colliedesk/server/internal/arrivalrules"
 	"github.com/colliedesk/colliedesk/server/internal/domain"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -27,8 +28,11 @@ func (a ArrivalRuleActionsInput) empty() bool {
 
 // ArrivalRuleInput is a new rule, already checked for shape (arrivalrules.Check*). Position 0 puts it last.
 type ArrivalRuleInput struct {
-	Name       string
-	Enabled    bool
+	Name    string
+	Enabled bool
+	// Trigger is arrival or time; a rule after a wait (time) has Wait and matches all.
+	Trigger    string
+	Wait       *domain.RuleWait
 	Match      string
 	Conditions []domain.ArrivalRuleCondition
 	Actions    ArrivalRuleActionsInput
@@ -42,7 +46,9 @@ type ArrivalRuleChange struct {
 	Enabled    *bool
 	Match      *string
 	Conditions []domain.ArrivalRuleCondition
-	Actions    *ArrivalRuleActionsInput
+	// Wait replaces the wait of a rule after a wait; refused on an arrival rule.
+	Wait    *domain.RuleWait
+	Actions *ArrivalRuleActionsInput
 	// ActionKeys are the actions the change names (assignee_id, tag_ids, priority, status): only those
 	// change, a nil or empty value clears one, and the others stay.
 	ActionKeys map[string]bool
@@ -50,8 +56,9 @@ type ArrivalRuleChange struct {
 }
 
 // arrivalRuleSelect reads rules with their assignee and tags by name and what they did in the stats
-// window ($2): matches, the newest match, and the newest run when it failed.
-const arrivalRuleSelect = `SELECT r.id::text,r.name,r.enabled,r.position,r.match,r.conditions,
+// window ($2): the conversations it acted on (a rule after a wait may act on one in each of its
+// waits), the newest match, and the newest run when it failed.
+const arrivalRuleSelect = `SELECT r.id::text,r.name,r.enabled,r.trigger,r.wait_state,r.wait_hours,r.active_since,r.position,r.match,r.conditions,
 	r.assignee_id::text,COALESCE(NULLIF(a.display_name,''),a.email,''),a.deactivated_at IS NULL,r.priority,r.status,
 	COALESCE((SELECT jsonb_agg(jsonb_build_object('id',t.id,'name',t.name) ORDER BY lower(t.name),t.id) FROM arrival_rule_tags rt
 		JOIN tags t ON t.workspace_id=rt.workspace_id AND t.id=rt.tag_id WHERE rt.workspace_id=r.workspace_id AND rt.rule_id=r.id),'[]'),
@@ -60,7 +67,7 @@ const arrivalRuleSelect = `SELECT r.id::text,r.name,r.enabled,r.position,r.match
 	FROM arrival_rules r
 	LEFT JOIN agents a ON a.workspace_id=r.workspace_id AND a.id=r.assignee_id
 	LEFT JOIN agents d ON d.workspace_id=r.workspace_id AND d.id=r.deleted_by_agent_id
-	LEFT JOIN LATERAL (SELECT count(*) AS matched,max(x.ran_at) AS last_matched FROM conversation_rule_runs x
+	LEFT JOIN LATERAL (SELECT count(DISTINCT x.conversation_id) AS matched,max(x.ran_at) AS last_matched FROM conversation_rule_runs x
 		WHERE x.workspace_id=r.workspace_id AND x.rule_id=r.id AND x.ran_at>$2 AND x.outcome='applied') s ON true
 	LEFT JOIN LATERAL (SELECT x.outcome,x.error,x.ran_at FROM conversation_rule_runs x
 		WHERE x.workspace_id=r.workspace_id AND x.rule_id=r.id AND x.ran_at>$2 ORDER BY x.ran_at DESC,x.id DESC LIMIT 1) e ON true
@@ -73,7 +80,9 @@ func scanArrivalRule(row pgx.Row) (domain.ArrivalRule, error) {
 	var assigneeName string
 	var assigneeActive bool
 	var deleterID, deleterName *string
-	if err := row.Scan(&rule.ID, &rule.Name, &rule.Enabled, &rule.Position, &rule.Match, &conditions, &assigneeID, &assigneeName, &assigneeActive,
+	var waitState *string
+	var waitHours *int
+	if err := row.Scan(&rule.ID, &rule.Name, &rule.Enabled, &rule.Trigger, &waitState, &waitHours, &rule.ActiveSince, &rule.Position, &rule.Match, &conditions, &assigneeID, &assigneeName, &assigneeActive,
 		&rule.Actions.Priority, &rule.Actions.Status, &tags, &rule.MatchedCount, &rule.LastMatchedAt, &rule.LastError, &rule.LastErrorAt,
 		&rule.CreatedAt, &rule.UpdatedAt, &rule.DeletedAt, &deleterID, &deleterName); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -83,6 +92,10 @@ func scanArrivalRule(row pgx.Row) (domain.ArrivalRule, error) {
 	}
 	if err := json.Unmarshal(conditions, &rule.Conditions); err != nil {
 		return domain.ArrivalRule{}, fmt.Errorf("read arrival rule conditions: %w", err)
+	}
+	rule.Conditions = arrivalrules.ShownConditions(rule.Conditions)
+	if waitState != nil && waitHours != nil {
+		rule.Wait = &domain.RuleWait{State: *waitState, Hours: *waitHours}
 	}
 	if err := json.Unmarshal(tags, &rule.Actions.Tags); err != nil {
 		return domain.ArrivalRule{}, fmt.Errorf("read arrival rule tags: %w", err)
@@ -98,7 +111,7 @@ func scanArrivalRule(row pgx.Row) (domain.ArrivalRule, error) {
 		rule.Warnings = append(rule.Warnings, domain.RuleWarningNoActions)
 	}
 	rule.CreatedAt, rule.UpdatedAt = domain.UTC(rule.CreatedAt), domain.UTC(rule.UpdatedAt)
-	for _, at := range []**time.Time{&rule.LastMatchedAt, &rule.LastErrorAt} {
+	for _, at := range []**time.Time{&rule.LastMatchedAt, &rule.LastErrorAt, &rule.ActiveSince} {
 		if *at != nil {
 			utc := domain.UTC(**at)
 			*at = &utc
@@ -275,16 +288,28 @@ func (s *Store) CreateArrivalRule(ctx context.Context, workspaceID, agentID stri
 		if _, err := tx.Exec(ctx, `UPDATE arrival_rules SET position=position+1 WHERE workspace_id=$1 AND deleted_at IS NULL AND position>=$2`, workspaceID, position); err != nil {
 			return domain.ArrivalRule{}, fmt.Errorf("make room for the arrival rule: %w", err)
 		}
-		conditions, err := json.Marshal(input.Conditions)
+		now := s.now()
+		trigger, stored, match := domain.RuleTriggerArrival, input.Conditions, input.Match
+		var waitState *string
+		var waitHours *int
+		var activeSince *time.Time
+		if input.Trigger == domain.RuleTriggerTime && input.Wait != nil {
+			trigger, stored, match = domain.RuleTriggerTime, arrivalrules.StoredConditions(*input.Wait, input.Conditions), "all"
+			waitState, waitHours = &input.Wait.State, &input.Wait.Hours
+			if input.Enabled {
+				activeSince = &now
+			}
+		}
+		conditions, err := json.Marshal(stored)
 		if err != nil {
 			return domain.ArrivalRule{}, err
 		}
-		now := s.now()
 		var id string
-		err = tx.QueryRow(ctx, `INSERT INTO arrival_rules(workspace_id,name,enabled,position,match,conditions,assignee_id,priority,status,created_by_agent_id,created_at,updated_at)
-			VALUES($1,$2,$3,$4,$5,$6,$7::uuid,$8,$9,NULLIF($10,'')::uuid,$11,$11) RETURNING id::text`,
-			workspaceID, input.Name, input.Enabled, position, input.Match, conditions, input.Actions.AssigneeID, input.Actions.Priority, input.Actions.Status,
-			agentID, now).Scan(&id)
+		err = tx.QueryRow(ctx, `INSERT INTO arrival_rules(workspace_id,name,enabled,position,match,conditions,assignee_id,priority,status,created_by_agent_id,created_at,updated_at,
+				trigger,wait_state,wait_hours,active_since)
+			VALUES($1,$2,$3,$4,$5,$6,$7::uuid,$8,$9,NULLIF($10,'')::uuid,$11,$11,$12,$13,$14,$15) RETURNING id::text`,
+			workspaceID, input.Name, input.Enabled, position, match, conditions, input.Actions.AssigneeID, input.Actions.Priority, input.Actions.Status,
+			agentID, now, trigger, waitState, waitHours, activeSince).Scan(&id)
 		if err != nil {
 			return domain.ArrivalRule{}, arrivalRuleWriteError(err)
 		}
@@ -344,8 +369,14 @@ func (s *Store) UpdateArrivalRule(ctx context.Context, workspaceID, id string, c
 		}
 		var position int
 		var updatedAt time.Time
-		err := tx.QueryRow(ctx, `SELECT position,updated_at FROM arrival_rules WHERE workspace_id=$1 AND id::text=$2 AND deleted_at IS NULL FOR UPDATE`,
-			workspaceID, id).Scan(&position, &updatedAt)
+		var trigger string
+		var enabled bool
+		var waitState *string
+		var waitHours *int
+		var storedJSON []byte
+		err := tx.QueryRow(ctx, `SELECT position,updated_at,trigger,enabled,wait_state,wait_hours,conditions FROM arrival_rules
+			WHERE workspace_id=$1 AND id::text=$2 AND deleted_at IS NULL FOR UPDATE`,
+			workspaceID, id).Scan(&position, &updatedAt, &trigger, &enabled, &waitState, &waitHours, &storedJSON)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.ArrivalRule{}, domain.ErrArrivalRuleNotFound
 		}
@@ -355,6 +386,46 @@ func (s *Store) UpdateArrivalRule(ctx context.Context, workspaceID, id string, c
 		if !updatedAt.Equal(change.Seen) {
 			return domain.ArrivalRule{}, domain.ErrArrivalRuleChanged
 		}
+		// What each kind takes: the handler checked the shape before it knew the rule's trigger.
+		problems := map[string]string{}
+		if change.Conditions != nil {
+			change.Conditions = arrivalrules.CheckConditions(change.Conditions, trigger, problems)
+		}
+		var wait *domain.RuleWait
+		if trigger == domain.RuleTriggerTime && waitState != nil && waitHours != nil {
+			wait = &domain.RuleWait{State: *waitState, Hours: *waitHours}
+			if change.Wait != nil {
+				wait = change.Wait
+			}
+			match := ""
+			if change.Match != nil {
+				match = *change.Match
+			}
+			arrivalrules.CheckTimeShape(trigger, wait, match, problems)
+		} else if change.Wait != nil {
+			arrivalrules.CheckTimeShape(trigger, change.Wait, "", problems)
+		}
+		if len(problems) > 0 {
+			return domain.ArrivalRule{}, &domain.InvalidArrivalRuleError{Fields: problems}
+		}
+		if wait != nil && (change.Conditions != nil || change.Wait != nil) {
+			shown := change.Conditions
+			if shown == nil {
+				var stored []domain.ArrivalRuleCondition
+				if err := json.Unmarshal(storedJSON, &stored); err != nil {
+					return domain.ArrivalRule{}, fmt.Errorf("read arrival rule conditions: %w", err)
+				}
+				shown = arrivalrules.ShownConditions(stored)
+			}
+			change.Conditions = arrivalrules.StoredConditions(*wait, shown)
+		}
+		var setWaitState *string
+		var setWaitHours *int
+		if wait != nil && change.Wait != nil {
+			setWaitState, setWaitHours = &wait.State, &wait.Hours
+		}
+		// A rule after a wait turned on again counts its hours from now.
+		activate := trigger == domain.RuleTriggerTime && !enabled && change.Enabled != nil && *change.Enabled
 		if change.Actions != nil {
 			merged, err := mergeArrivalRuleActions(ctx, tx, workspaceID, id, *change.Actions, change.ActionKeys)
 			if err != nil {
@@ -387,9 +458,11 @@ func (s *Store) UpdateArrivalRule(ctx context.Context, workspaceID, id string, c
 		if _, err := tx.Exec(ctx, `UPDATE arrival_rules SET name=COALESCE($3,name),enabled=COALESCE($4,enabled),match=COALESCE($5,match),
 			conditions=COALESCE($6,conditions),
 			assignee_id=CASE WHEN $7 THEN $8::uuid ELSE assignee_id END,priority=CASE WHEN $7 THEN $9 ELSE priority END,
-			status=CASE WHEN $7 THEN $10 ELSE status END,updated_at=$11
+			status=CASE WHEN $7 THEN $10 ELSE status END,updated_at=$11,
+			wait_state=COALESCE($12,wait_state),wait_hours=COALESCE($13,wait_hours),
+			active_since=CASE WHEN $14 THEN $11 ELSE active_since END,due_scanned_until=NULL
 			WHERE workspace_id=$1 AND id=$2::uuid`, workspaceID, id, change.Name, change.Enabled, change.Match, conditions,
-			change.Actions != nil, assignee, priority, status, s.now()); err != nil {
+			change.Actions != nil, assignee, priority, status, s.now(), setWaitState, setWaitHours, activate); err != nil {
 			return domain.ArrivalRule{}, arrivalRuleWriteError(err)
 		}
 		if change.Actions != nil {
@@ -465,7 +538,10 @@ func (s *Store) RestoreArrivalRule(ctx context.Context, workspaceID, id string) 
 				return domain.ArrivalRule{}, domain.ErrArrivalRuleLimit
 			}
 			position = placeArrivalRule(position, count+1)
-			if _, err := tx.Exec(ctx, `UPDATE arrival_rules SET deleted_at=NULL,deleted_by_agent_id=NULL,position=$3,updated_at=$4 WHERE workspace_id=$1 AND id=$2::uuid`,
+			// A rule after a wait counts its hours from the restore.
+			if _, err := tx.Exec(ctx, `UPDATE arrival_rules SET deleted_at=NULL,deleted_by_agent_id=NULL,position=$3,updated_at=$4,due_scanned_until=NULL,
+					active_since=CASE WHEN trigger='time' AND enabled THEN $4 ELSE active_since END
+				WHERE workspace_id=$1 AND id=$2::uuid`,
 				workspaceID, id, position, s.now()); err != nil {
 				return domain.ArrivalRule{}, arrivalRuleWriteError(err)
 			}

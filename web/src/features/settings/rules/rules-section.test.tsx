@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 import { ConflictError, InvalidRequestError } from '../../../api/client';
 import type { ArrivalRule } from '../../../api/arrival-rules';
@@ -10,13 +10,15 @@ const billingTag = { id: '66666666-6666-4666-8666-666666666661', name: 'billing'
 let n = 0;
 function rule(change: Partial<ArrivalRule> = {}): ArrivalRule {
   n += 1;
-  return { id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, name: `Rule ${n}`, enabled: true, position: n, match: 'all',
+  return { id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, name: `Rule ${n}`, enabled: true, position: n, match: 'all', trigger: 'arrival', wait: null, active_since: null,
     conditions: [{ field: 'subject', value: 'invoice' }], actions: { assignee: null, tags: [], priority: 'high', status: null },
     matched_count: 0, last_matched_at: null, last_error: null, last_error_at: null, warnings: [], created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T00:00:00Z',
     deleted_at: null, purges_at: null, deleted_by: null, ...change };
 }
 
-const statusLine = () => document.querySelector('.rules-settings p[tabindex="-1"]') as HTMLElement;
+// The status line of a group (On arrival first).
+const statusLine = (group = 0) => document.querySelectorAll<HTMLElement>('.rules-group p[tabindex="-1"]')[group]!;
+const groupOf = (name: 'On arrival' | 'After a wait') => screen.getByRole('region', { name });
 const handlers = () => ({ onCreate: vi.fn(), onUpdate: vi.fn(), onDelete: vi.fn(), onRestore: vi.fn(), loadTrash: vi.fn(async (): Promise<ArrivalRule[]> => []), onReload: vi.fn(async (): Promise<ArrivalRule[]> => []) });
 
 test('each rule says when it runs, what it does, how often it matched and what needs the admin, in the order they are checked', () => {
@@ -43,11 +45,15 @@ test('each rule says when it runs, what it does, how often it matched and what n
   expect(within(rows[2]).getByRole('switch', { name: 'Run Old campaign' })).not.toBeChecked();
 });
 
-test('no rules: one line saying what rules do and the first step', () => {
+test('no rules: each group says what it is for and has its own first step; the head links the docs and has no New rule', () => {
   render(<RulesSection rules={[]} canEdit agents={[]} tags={[]} timezone="UTC" {...handlers()} />);
-  expect(screen.getByText('No rules yet')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'New rule' })).toBeEnabled();
+  expect(document.querySelector('.rules-head')).toHaveTextContent('No rules yet · Learn more');
   expect(screen.getByRole('link', { name: 'Learn more' })).toHaveAttribute('href', 'https://colliedesk.com/docs/rules');
+  expect(screen.queryByRole('button', { name: 'New rule' })).toBeNull();
+  expect(groupOf('On arrival')).toHaveTextContent('Assign, tag or prioritize new mail by sender or words.');
+  expect(within(groupOf('On arrival')).getByRole('button', { name: 'New rule on arrival' })).toBeEnabled();
+  expect(groupOf('After a wait')).toHaveTextContent('Escalate a conversation that waited too long.');
+  expect(within(groupOf('After a wait')).getByRole('button', { name: 'New rule after a wait' })).toBeEnabled();
 });
 
 test('someone who may not change rules reads them: no switch, no order, no menu, a rule opens to view', () => {
@@ -70,11 +76,13 @@ test('at 100 rules New rule is locked and says why', () => {
   render(<RulesSection rules={many} canEdit agents={[]} tags={[]} timezone="UTC" {...handlers()} />);
   expect(screen.getByText('100 of 100 rules')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'New rule' })).toBeDisabled();
-  expect(screen.getByRole('button', { name: 'Why New rule is locked' })).toBeInTheDocument();
+  // The empty group's own button is locked too, for the same reason.
+  expect(within(groupOf('After a wait')).getByRole('button', { name: 'New rule after a wait' })).toBeDisabled();
+  expect(screen.getAllByRole('button', { name: 'Why New rule is locked' })).toHaveLength(2);
 });
 
 test('a new rule is checked before it is sent, then added at the end with Move to top', async () => {
-  const first = rule({ name: 'First' });
+  const first = rule({ name: 'First', position: 1 });
   const h = handlers();
   const added = rule({ name: 'Refunds → Ana', position: 2 });
   h.onCreate.mockResolvedValue(added);
@@ -99,11 +107,11 @@ test('a new rule is checked before it is sent, then added at the end with Move t
   fireEvent.click(within(sheet).getByRole('button', { name: 'Add tag' }));
   fireEvent.click(within(sheet).getByRole('checkbox', { name: 'billing' }));
   await act(async () => { fireEvent.click(within(sheet).getByRole('button', { name: 'Add rule' })); });
-  expect(h.onCreate).toHaveBeenCalledWith({ name: 'Refunds → Ana', match: 'any', conditions: [{ field: 'subject', value: 'refund' }, { field: 'from_domain', value: 'globex.com' }],
+  expect(h.onCreate).toHaveBeenCalledWith({ trigger: 'arrival', waitState: 'waiting_on_team', waitHours: '24', name: 'Refunds → Ana', match: 'any', conditions: [{ field: 'subject', value: 'refund' }, { field: 'from_domain', value: 'globex.com' }],
     assigneeId: ana.id, tagIds: [billingTag.id], priority: '', status: '' });
   rerender(<RulesSection rules={[first, added]} canEdit agents={[ana]} tags={[billingTag]} timezone="UTC" {...h} />);
   expect(screen.queryByRole('dialog')).toBeNull();
-  expect(statusLine()).toHaveTextContent('Added as rule 2 of 2. A rule above it is checked first.');
+  expect(statusLine()).toHaveTextContent('Added as rule 2 of 2 on arrival. A rule above it is checked first.');
   h.onUpdate.mockResolvedValue({ ...added, position: 1 });
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Move to top' })); });
   expect(h.onUpdate).toHaveBeenCalledWith(added, { position: 1 });
@@ -141,7 +149,7 @@ test('a switch saves at once; a refusal says so and leaves it as it was', async 
 });
 
 test('Move to trash needs no confirm: the status line has Undo, which brings the rule back to its place', async () => {
-  const first = rule({ name: 'First' });
+  const first = rule({ name: 'First', position: 1 });
   const second = rule({ name: 'Second', position: 2 });
   const h = handlers();
   h.onDelete.mockResolvedValue({ ...second, deleted_at: now.toISOString() });
@@ -156,7 +164,7 @@ test('Move to trash needs no confirm: the status line has Undo, which brings the
   await waitFor(() => expect(line).toHaveFocus());
   await act(async () => { fireEvent.click(within(line).getByRole('button', { name: 'Undo' })); });
   expect(h.onRestore).toHaveBeenCalledWith(second.id);
-  expect(statusLine()).toHaveTextContent('“Second” is back as rule 2.');
+  expect(statusLine()).toHaveTextContent('“Second” is back as rule 2 on arrival.');
 });
 
 test('the trash lists deleted rules with what they did and the days left, and restores one', async () => {
@@ -168,9 +176,122 @@ test('the trash lists deleted rules with what they did and the days left, and re
   fireEvent.click(screen.getByRole('button', { name: 'Trash' }));
   const panel = await screen.findByRole('region', { name: 'Trash' });
   await waitFor(() => expect(panel).toHaveTextContent('Spring sale'));
-  expect(panel).toHaveTextContent('When subject contains invoice · Then priority ↑ High');
+  expect(panel).toHaveTextContent('On arrival · When subject contains invoice · Then priority ↑ High');
   expect(panel).toHaveTextContent('Deleted by Ana Lima');
   expect(panel).toHaveTextContent('29 days left');
   await act(async () => { fireEvent.click(within(panel).getByRole('button', { name: /Restore Spring sale/ })); });
   expect(h.onRestore).toHaveBeenCalledWith(gone.id);
+});
+
+// Rules after a wait (#867).
+const waitRule = (change: Partial<ArrivalRule> = {}) => rule({ trigger: 'time', wait: { state: 'waiting_on_team', hours: 24 }, active_since: '2026-11-01T00:00:00Z', conditions: [], ...change });
+
+test('two groups, each in its own order: positions are one order for both kinds, so a move takes the neighbour’s place in the group', async () => {
+  const billing = rule({ name: 'Billing', position: 1 });
+  const escalate = waitRule({ name: 'Escalate', position: 2, actions: { assignee: { ...ana, active: true }, tags: [], priority: 'urgent', status: null }, matched_count: 7, last_matched_at: '2026-12-02T09:15:00Z' });
+  const vip = rule({ name: 'VIP', position: 3 });
+  const nudge = waitRule({ name: 'Nudge', position: 4, wait: { state: 'pending', hours: 72 }, conditions: [{ field: 'from_domain', value: 'acme.com' }], active_since: '2026-12-01T14:15:00Z',
+    actions: { assignee: null, tags: [], priority: null, status: 'open' } });
+  const sweep = waitRule({ name: 'Sweep', position: 5, enabled: false, wait: { state: 'open_unassigned', hours: 4 } });
+  const h = handlers();
+  h.onUpdate.mockImplementation(async (changed: ArrivalRule) => changed);
+  render(<RulesSection rules={[billing, escalate, vip, nudge, sweep]} canEdit agents={[ana]} tags={[]} timezone="UTC" now={now} {...h} />);
+  expect(screen.getByText('5 rules · 1 off')).toBeInTheDocument();
+  const arrival = within(groupOf('On arrival')).getAllByRole('listitem');
+  const time = within(groupOf('After a wait')).getAllByRole('listitem');
+  expect(arrival.map((row) => row.querySelector('.rule-name')?.textContent)).toEqual(['1. Billing', '2. VIP']);
+  expect(time.map((row) => row.querySelector('.rule-name')?.textContent)).toEqual(['1. Escalate', '2. Nudge', '3. Sweep']);
+  expect(groupOf('On arrival')).toHaveTextContent('Checked in order as a conversation opens. First match wins.');
+  expect(groupOf('After a wait')).toHaveTextContent('Acts once per wait. Response targets only warn.');
+  expect(time[0]).toHaveTextContent('After 24 h waiting on the team');
+  expect(time[0]).toHaveTextContent(/Then assign Ana Lima, priority\s↑\sUrgent/);
+  expect(time[0]).toHaveTextContent(/Acted on 7 conversations in 30 days · last 9:15/);
+  expect(time[1]).toHaveTextContent('After 72 h in Pending, and from anyone at acme.com');
+  // Turned on Dec 1, 2:15 PM with 72 hours: it cannot act before Dec 4.
+  expect(time[1]).toHaveTextContent(/Acts from Dec 4.* at the earliest/);
+  expect(time[2]).toHaveTextContent('After 4 h open and unassigned');
+  expect(time[2]).toHaveTextContent('Off: waiting conversations are left as they are');
+  // The arrows stop at the edge of the group.
+  expect(within(time[0]!).queryByRole('button', { name: 'Move Escalate up' })).toBeNull();
+  await act(async () => { fireEvent.click(within(time[0]!).getByRole('button', { name: 'Move Escalate down' })); });
+  expect(h.onUpdate).toHaveBeenLastCalledWith(escalate, { position: 4 });
+  await act(async () => { fireEvent.click(within(arrival[1]!).getByRole('button', { name: 'Move VIP up' })); });
+  expect(h.onUpdate).toHaveBeenLastCalledWith(vip, { position: 1 });
+  // Move to top is the top of its own group.
+  fireEvent.click(screen.getByRole('button', { name: 'Actions for Sweep' }));
+  await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'Move to top' })); });
+  expect(h.onUpdate).toHaveBeenLastCalledWith(sweep, { position: 2 });
+  expect(statusLine(1)).toHaveTextContent('Moved “Sweep” to the top of After a wait.');
+  expect(statusLine(0)).toHaveTextContent('');
+});
+
+test('New rule after a wait opens the form on that kind, waiting on the team for 24 hours, with no condition; added, it says when it can first act', async () => {
+  const billing = rule({ name: 'Billing', position: 1 });
+  const h = handlers();
+  const added = waitRule({ name: 'Escalate', position: 2, active_since: '2026-12-02T12:00:00Z', actions: { assignee: { ...ana, active: true }, tags: [], priority: 'urgent', status: null } });
+  h.onCreate.mockResolvedValue(added);
+  const { rerender } = render(<RulesSection rules={[billing]} canEdit agents={[ana]} tags={[]} timezone="UTC" now={now} {...h} />);
+  fireEvent.click(within(groupOf('After a wait')).getByRole('button', { name: 'New rule after a wait' }));
+  const sheet = screen.getByRole('dialog', { name: 'New rule' });
+  expect(within(sheet).getByRole('radio', { name: 'After a wait' })).toBeChecked();
+  expect(sheet).toHaveTextContent('Acts on a conversation that waited too long.');
+  expect(within(sheet).getByLabelText('A conversation is')).toHaveValue('waiting_on_team');
+  expect(within(sheet).getByLabelText('For more than, hours')).toHaveValue('24');
+  expect(within(sheet).queryByLabelText('Condition 1: what to check')).toBeNull();
+  expect(within(sheet).queryByRole('radio', { name: 'any' })).toBeNull();
+  expect(sheet).toHaveTextContent('Added at the end of After a wait');
+  await waitFor(() => expect(within(sheet).getByLabelText('Name')).toHaveFocus());
+  fireEvent.change(within(sheet).getByLabelText('Name'), { target: { value: 'Escalate' } });
+  fireEvent.change(within(sheet).getByLabelText('Assign to'), { target: { value: ana.id } });
+  fireEvent.change(within(sheet).getByLabelText('Priority'), { target: { value: 'urgent' } });
+  await act(async () => { fireEvent.click(within(sheet).getByRole('button', { name: 'Add rule' })); });
+  expect(h.onCreate).toHaveBeenCalledWith({ trigger: 'time', waitState: 'waiting_on_team', waitHours: '24', name: 'Escalate', match: 'all', conditions: [],
+    assigneeId: ana.id, tagIds: [], priority: 'urgent', status: '' });
+  rerender(<RulesSection rules={[billing, added]} canEdit agents={[ana]} tags={[]} timezone="UTC" now={now} {...h} />);
+  expect(statusLine(1)).toHaveTextContent(/^Added as rule 1 of 1 after a wait\. It acts from (Dec 3, )?12:00( PM)? at the earliest\.$/);
+  expect(within(statusLine(1)).queryByRole('button', { name: 'Move to top' })).toBeNull();
+});
+
+test('New rule in the head opens on Runs (On arrival), its checked option focused', async () => {
+  render(<RulesSection rules={[rule({ name: 'Billing' })]} canEdit agents={[]} tags={[]} timezone="UTC" {...handlers()} />);
+  fireEvent.click(screen.getByRole('button', { name: 'New rule' }));
+  const sheet = screen.getByRole('dialog', { name: 'New rule' });
+  await waitFor(() => expect(within(sheet).getByRole('radio', { name: 'On arrival' })).toHaveFocus());
+  expect(within(sheet).getByRole('radio', { name: 'On arrival' })).toBeChecked();
+});
+
+test('turning a rule after a wait on says when it can first act; the trash says the kind of each rule; read only, a group says it has none', async () => {
+  const off = waitRule({ name: 'Escalate', enabled: false, position: 1 });
+  const h = handlers();
+  h.onUpdate.mockResolvedValue({ ...off, enabled: true, active_since: '2026-12-02T12:00:00Z' });
+  h.loadTrash.mockResolvedValue([waitRule({ name: 'Old wait', deleted_at: '2026-11-30T14:20:00Z', purges_at: '2026-12-30T14:20:00Z' })]);
+  render(<RulesSection rules={[off]} canEdit agents={[]} tags={[]} timezone="UTC" now={now} {...h} />);
+  await act(async () => { fireEvent.click(screen.getByRole('switch', { name: 'Run Escalate' })); });
+  expect(statusLine(1)).toHaveTextContent(/^“Escalate” is on\. It acts from .+ at the earliest\.$/);
+  fireEvent.click(screen.getByRole('button', { name: 'Trash' }));
+  const panel = await screen.findByRole('region', { name: 'Trash' });
+  await waitFor(() => expect(panel).toHaveTextContent('After a wait · After 24 h waiting on the team · Then priority ↑ High'));
+  cleanup();
+  render(<RulesSection rules={[off]} canEdit={false} agents={[]} tags={[]} timezone="UTC" now={now} {...handlers()} />);
+  expect(groupOf('On arrival')).toHaveTextContent('No rules on arrival.');
+  expect(within(groupOf('On arrival')).queryByRole('button', { name: /New rule/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Escalate' }));
+  const view = screen.getByRole('dialog', { name: 'Escalate' });
+  expect(view).toHaveTextContent('RunsAfter a wait');
+  expect(view).toHaveTextContent('WhenAfter 24 h waiting on the team');
+  expect(view).toHaveTextContent('Off · rule 1 of 1 after a wait · acted on 0 conversations in 30 days');
+});
+
+test('a rule after a wait restored while off says it is back and nothing about when it acts: its count starts when it is turned on', async () => {
+  const sweep = waitRule({ name: 'Sweep', position: 1, enabled: false, active_since: '2026-11-01T00:00:00Z' });
+  const h = handlers();
+  h.onDelete.mockResolvedValue({ ...sweep, deleted_at: now.toISOString() });
+  h.onRestore.mockResolvedValue(sweep);
+  const { rerender } = render(<RulesSection rules={[sweep]} canEdit agents={[]} tags={[]} timezone="UTC" now={now} {...h} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Actions for Sweep' }));
+  await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'Move to trash' })); });
+  rerender(<RulesSection rules={[]} canEdit agents={[]} tags={[]} timezone="UTC" now={now} {...h} />);
+  await act(async () => { fireEvent.click(within(statusLine(1)).getByRole('button', { name: 'Undo' })); });
+  expect(statusLine(1)).toHaveTextContent('“Sweep” is back as rule 1 after a wait.');
+  expect(statusLine(1)).not.toHaveTextContent('acts from');
 });

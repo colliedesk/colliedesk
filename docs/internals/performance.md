@@ -337,6 +337,24 @@ The rule list (`GET /api/v1/rules`) counts each rule's matches over 30 days thro
 `conversation_rule_runs (workspace_id, rule_id, ran_at DESC)`; the same test holds it to 200 ms with 100
 rules and 50,000 runs (measured 8 to 16 ms).
 
+## Rules after a wait
+
+The time rule worker (`internal/timerules`, every minute on every server) lists, across every workspace,
+the pairs of an enabled rule after a wait and a conversation that are due (`TimeRulesDue` in
+`store/time-rules-run.go`), then runs each in its own workspace. Joining every rule with every waiting
+conversation and checking each pair for a run costs rules × conversations: 3.3 s for 100 rules and 50,000
+conversations already handled (#867). So each rule keeps a scan mark (`arrival_rules.due_scanned_until`):
+a round that went through everything due without an error moves it to the database's time as the round
+began, and the next round looks only at waits (and unassignments) that began after the mark less the
+rule's hours and a two-minute overlap, through `conversations_waiting_idx` and
+`conversations_unassigned_idx`. A save, turning the rule on or a restore clears the mark. A wait is
+always stamped with the time of the write, never earlier, so nothing becomes due before a mark. A miss
+(other conditions that did not match) is recorded in `time_rule_misses`, and a run claims its row in the
+unique index `conversation_rule_runs_wait_idx`, so the overlap never acts twice.
+`TestTimeRulesDueLatencyBudget` (package `store`) holds one listing to 100 ms with 50,000 open and
+pending conversations whose waits span 30 days, 100 rules of 1 to 48 hours with a body condition, each
+scanned a minute ago, and what came due since already run. Measured 4.6 to 12.5 ms. Do not widen it.
+
 ## Conversation presence budget
 
 `TestConversationPresenceLatencyBudget` holds the store call behind

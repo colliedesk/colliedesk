@@ -36,6 +36,41 @@ const (
 	RuleActionStatus   = "status"
 )
 
+// When a rule runs (#867): as a customer's message opens a conversation, or after a conversation waited.
+const (
+	RuleTriggerArrival = "arrival"
+	RuleTriggerTime    = "time"
+)
+
+// The states a rule after a wait waits on (docs/user/rules.md).
+const (
+	// RuleWaitWaitingOnTeam: open, and the customer wrote last.
+	RuleWaitWaitingOnTeam = "waiting_on_team"
+	RuleWaitPending       = "pending"
+	// RuleWaitOpenUnassigned: open and assigned to no one, counted from when it was last unassigned.
+	RuleWaitOpenUnassigned = "open_unassigned"
+	// MaxRuleWaitHours is a year, like response targets.
+	MaxRuleWaitHours = 8760
+	// MaxTimeRuleConditions leaves room in the stored conditions for the waited condition.
+	MaxTimeRuleConditions = MaxArrivalRuleConditions - 1
+	// RuleFieldWaited is the first stored condition of a rule after a wait: an older image does not know
+	// it and never matches it, so it never runs the rule. The API never shows it.
+	RuleFieldWaited = "waited"
+)
+
+// RuleWait is when a rule after a wait acts: once a conversation has been in State for more than Hours.
+type RuleWait struct {
+	State string `json:"state"`
+	Hours int    `json:"hours"`
+}
+
+// RuleRunWait is the wait a rule after a wait ran for, as the rule was then.
+type RuleRunWait struct {
+	State string    `json:"state"`
+	Hours int       `json:"hours"`
+	Since time.Time `json:"since"`
+}
+
 // Warnings on a rule that no longer works as written.
 const (
 	RuleWarningAgentInactive = "agent_inactive"
@@ -71,6 +106,9 @@ type ArrivalRule struct {
 	ID            string                 `json:"id"`
 	Name          string                 `json:"name"`
 	Enabled       bool                   `json:"enabled"`
+	Trigger       string                 `json:"trigger"`
+	Wait          *RuleWait              `json:"wait"`
+	ActiveSince   *time.Time             `json:"active_since"`
 	Position      int                    `json:"position"`
 	Match         string                 `json:"match"`
 	Conditions    []ArrivalRuleCondition `json:"conditions"`
@@ -104,7 +142,8 @@ type ArrivalRuleSkipped struct {
 	Agent  *NamedRef `json:"agent,omitempty"`
 }
 
-// ArrivalRuleRun is one rule that ran as a conversation opened, named as it was then.
+// ArrivalRuleRun is one rule that ran on a conversation, named as it was then: as it opened, or after a
+// wait (Wait set).
 type ArrivalRuleRun struct {
 	RuleID  *string              `json:"rule_id"`
 	Name    string               `json:"name"`
@@ -112,6 +151,7 @@ type ArrivalRuleRun struct {
 	Outcome string               `json:"outcome"`
 	Applied []ArrivalRuleApplied `json:"applied"`
 	Skipped []ArrivalRuleSkipped `json:"skipped"`
+	Wait    *RuleRunWait         `json:"wait,omitempty"`
 }
 
 var (

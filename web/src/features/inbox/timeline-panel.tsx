@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
-import type { Conversation, ConversationViewer, Message, SettableStatus, TimeEntry } from '../../api/schemas';
+import type { Conversation, ConversationViewer, Message, MessageList, SettableStatus, TimeEntry } from '../../api/schemas';
 import { messages } from '../../messages';
 import { BanIcon, CheckCircleIcon, CheckIcon, ChevronLeftIcon, CircleDotIcon, ClockIcon, CopyIcon, PanelRightIcon, RotateCcwIcon } from '../../ui/icons';
 import { formatDate, stampTitle, zoneSuffix } from '../../lib/format-date';
@@ -29,6 +29,8 @@ import { RuleEventSlot, ruleEventPlaces } from './rule-events';
 
 interface TimelinePanelProps {
   conversation?: Conversation;
+  // The rules that ran on it as the messages read says them; the conversation's own (its detail) when that has none.
+  rules?: Pick<MessageList, 'arrival_rules' | 'time_rules'>;
   // The conversation's channel, named where the workspace has two of its type.
   channelLabel?: string;
   // The help center it came through ("via Hardware"), where the workspace has two.
@@ -151,7 +153,7 @@ function SpamButton({ spam, onSpam }: { spam: boolean; onSpam: (spam: boolean) =
     {spam ? <BanIcon /> : <RotateCcwIcon />}<span className={spam ? 'spam-button-label' : undefined}>{spam ? messages.spam : messages.notSpam}</span></button>;
 }
 
-export function TimelinePanel({ conversation, channelLabel, helpCenterLabel, items, afterFirstCustomerMessage, timeEntries = [], loading = false, loadFailed = false, onRetryLoad, onRetryTimeline, emptyText, timezone, onRetryDelivery, detailsOpen = false, suggestionWaiting = false, onToggleDetails, detailsToggleRef, agentNames, viewers = [], onSetStatus, resolveTip, onSpam, headerActions, noticesFailed = false, canManageChannels = false, onBack, autofix = false, before, messageLabel, messageMenu, messageNote, shadowDrafts, checkNext, currentAgentId }: TimelinePanelProps) {
+export function TimelinePanel({ conversation, rules, channelLabel, helpCenterLabel, items, afterFirstCustomerMessage, timeEntries = [], loading = false, loadFailed = false, onRetryLoad, onRetryTimeline, emptyText, timezone, onRetryDelivery, detailsOpen = false, suggestionWaiting = false, onToggleDetails, detailsToggleRef, agentNames, viewers = [], onSetStatus, resolveTip, onSpam, headerActions, noticesFailed = false, canManageChannels = false, onBack, autofix = false, before, messageLabel, messageMenu, messageNote, shadowDrafts, checkNext, currentAgentId }: TimelinePanelProps) {
   // A role that reads conversations but not their messages is told so instead of waiting for them.
   const readsMessages = useHolds()('messages:read');
   const firstCustomer = items.findIndex((item) => item.kind === 'incoming');
@@ -168,9 +170,10 @@ export function TimelinePanel({ conversation, channelLabel, helpCenterLabel, ite
     return sent ? <>{note}<AutoAnswerSlot render={(marks) => <marks.ShadowMark draft={sent} />} /></> : note;
   };
   const autoEvents = useMemo(() => autoAnswerPlaces(items), [items]);
-  // The arrival rules that ran as the customer opened it, after the message that opened it; a reader of rules opens the rule.
-  const ruleRuns = conversation?.arrival_rules;
-  const ruleEvents = useMemo(() => ruleEventPlaces(items, ruleRuns), [items, ruleRuns]);
+  // The rules that ran: on arrival after the message that opened it, after a wait where it ran; a reader of rules opens the rule.
+  const ruleRuns = rules?.arrival_rules ?? conversation?.arrival_rules;
+  const waitRuns = rules?.time_rules ?? conversation?.time_rules;
+  const ruleEvents = useMemo(() => ruleEventPlaces(items, ruleRuns, waitRuns), [items, ruleRuns, waitRuns]);
   const linkRules = useHolds()('channels:read');
   // A conversation asked for a rating loads its lines (and the header's rating) from their own chunk.
   const latest = conversation?.satisfaction ?? undefined;
@@ -275,7 +278,7 @@ export function TimelinePanel({ conversation, channelLabel, helpCenterLabel, ite
 function StatusEvent({ conversation, timezone, canManageChannels }: { conversation: Conversation; timezone: string; canManageChannels: boolean }) {
   const change = conversation.last_status_change;
   // A change auto-answer made has its own line at its time (auto-answer-marks), from the reply AI sent.
-  // A status an arrival rule set is said by the rule's own line (rule-events.tsx).
+  // A status a rule set (on arrival or after a wait) is said by the rule's own line (rule-events.tsx).
   if (!change || change.by === 'agent' || change.by === 'auto_answer' || change.by === 'auto_answer_silent' || change.by === 'customer_feedback' || change.by === 'rule') return null;
   const channel = conversation.channel_ref;
   const words = change.by === 'token' ? messages.statusEvent.token(change.name || messages.statusEvent.aiAgent, change.to)

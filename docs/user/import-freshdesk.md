@@ -561,8 +561,8 @@ Do not close the Freshdesk account until the last report says `OK`.
 - The import stops before a download when less than 256 MB would stay free on the attachments
   volume.
 - Freshdesk automations (dispatch'r, observer and supervisor rules) are not imported. Recreate the
-  ones that route new tickets in **Settings → Rules** ([Rules](rules.md)); the report lists this under
-  what is not imported.
+  ones that route new tickets, and the supervisor rules that act on tickets that waited, in **Settings →
+  Rules** ([Rules](rules.md)); the report lists this under what is not imported.
 
 If a ticket's Freshdesk responder matches a deactivated Colliedesk agent, the conversation is imported unassigned and the report lists it under the warning `assignee_deactivated`. Reactivate the agent and re-run to assign it.
 

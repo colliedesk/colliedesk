@@ -66,6 +66,8 @@ type conversationGetOut struct {
 	Detail            string `json:"detail"`
 	// ArrivalRules name the arrival rules that ran as it opened, as the API shows them; left out when none ran.
 	ArrivalRules json.RawMessage `json:"arrival_rules,omitempty"`
+	// TimeRules name the rules after a wait that ran on it, with their wait; left out when none ran.
+	TimeRules json.RawMessage `json:"time_rules,omitempty"`
 }
 
 func conversationGet(c *call, arguments map[string]any) (any, error) {
@@ -128,6 +130,7 @@ func conversationGet(c *call, arguments map[string]any) (any, error) {
 	}
 	out.Viewers = viewers
 	out.ArrivalRules = conversation.ArrivalRules
+	out.TimeRules = conversation.TimeRules
 	var hints []string
 	if anyCut || out.OlderMessagesOmitted > 0 {
 		hints = append(hints, `Part of this conversation was left out or cut short. Call colliedesk_conversation_get again with detail=full to read every message in full.`)

@@ -1,8 +1,13 @@
 package mcpserver_test
 
 import (
+	"context"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/colliedesk/colliedesk/server/internal/store"
+	"github.com/colliedesk/colliedesk/server/internal/timerules"
 )
 
 // An AI agent manages arrival rules as a person does: adds one naming the assignee and tag by id and
@@ -66,11 +71,55 @@ func TestAnAgentManagesArrivalRules(t *testing.T) {
 	if trash := at(t, e.ok(admin, "colliedesk_rules_list", map[string]any{"trash": true}), "rules").([]any); len(trash) != 1 {
 		t.Fatalf("trash = %v", trash)
 	}
-	if message := e.fails(e.connect(other.adminTier, ""), "colliedesk_rule_trash", map[string]any{"rule_id": id, "action": "restore"}); !strings.Contains(message, "No arrival rule") {
+	if message := e.fails(e.connect(other.adminTier, ""), "colliedesk_rule_trash", map[string]any{"rule_id": id, "action": "restore"}); !strings.Contains(message, "No rule with that id") {
 		t.Errorf("another workspace restoring: %q", message)
 	}
 	restored := e.ok(admin, "colliedesk_rule_trash", map[string]any{"rule_id": id, "action": "restore"})
 	if at(t, restored, "rule", "deleted_at") != nil || at(t, restored, "rule", "position") != float64(1) {
 		t.Fatalf("restored = %v", restored)
+	}
+}
+
+// An AI agent adds a rule after a wait in one call (trigger time, wait {state, hours}), is told how to
+// fix one without a wait or with Sent to, cannot turn it into an arrival rule, changes its wait, and
+// reads on the conversation what the rule did once it ran.
+func TestAnAgentManagesARuleAfterAWait(t *testing.T) {
+	e := newEnv(t)
+	w := e.newWorkspace("Wait Rules Desk", "admin@wait-rules-mcp.example.com")
+	admin := e.connect(w.adminTier, "")
+	if message := e.fails(admin, "colliedesk_rule_save", map[string]any{"name": "No wait", "trigger": "time", "actions": map[string]any{"priority": "high"}}); !strings.Contains(message, "wait {state, hours}") {
+		t.Errorf("a time rule without a wait: %q", message)
+	}
+	if message := e.fails(admin, "colliedesk_rule_save", map[string]any{"name": "Sent to", "trigger": "time", "wait": map[string]any{"state": "pending", "hours": 2},
+		"conditions": []any{map[string]any{"field": "to", "value": "help@wait.example"}}, "actions": map[string]any{"priority": "high"}}); !strings.Contains(message, "conditions.0.field") {
+		t.Errorf("a time rule with Sent to: %q", message)
+	}
+	saved := e.ok(admin, "colliedesk_rule_save", map[string]any{"name": "Late", "trigger": "time", "wait": map[string]any{"state": "waiting_on_team", "hours": 4},
+		"actions": map[string]any{"priority": "urgent"}})
+	rule := at(t, saved, "rule").(map[string]any)
+	if rule["trigger"] != "time" || at(t, rule, "wait", "hours") != float64(4) || len(rule["conditions"].([]any)) != 0 {
+		t.Fatalf("saved = %v", rule)
+	}
+	if message := e.fails(admin, "colliedesk_rule_save", map[string]any{"rule_id": rule["id"], "updated_at": rule["updated_at"], "trigger": "arrival"}); !strings.Contains(message, "keeps when it runs") {
+		t.Errorf("changing the trigger: %q", message)
+	}
+	changed := e.ok(admin, "colliedesk_rule_save", map[string]any{"rule_id": rule["id"], "updated_at": rule["updated_at"], "wait": map[string]any{"state": "waiting_on_team", "hours": 1}})
+	if at(t, changed, "rule", "wait", "hours") != float64(1) {
+		t.Fatalf("changed = %v", changed)
+	}
+	listed := at(t, e.ok(admin, "colliedesk_rules_list", nil), "rules").([]any)
+	if len(listed) != 1 || at(t, listed[0], "trigger") != "time" || at(t, listed[0], "wait", "state") != "waiting_on_team" {
+		t.Fatalf("listed = %v", listed)
+	}
+
+	contact := e.created("/api/v1/contacts", map[string]any{"name": "Ada", "email": "ada@wait.example"}, w.admin)
+	conversation := e.created("/api/v1/conversations", map[string]any{"contact_id": contact, "subject": "Late order"}, w.admin)
+	e.incoming(w, conversation, "Where is it?")
+	if ran, err := (timerules.Worker{Store: store.New(e.pool)}).RunOnce(context.Background(), time.Now().Add(2*time.Hour)); err != nil || ran != 1 {
+		t.Fatalf("ran %d: %v", ran, err)
+	}
+	got := e.ok(admin, "colliedesk_conversation_get", map[string]any{"conversation_id": conversation})
+	if at(t, got, "time_rules", 0, "name") != "Late" || at(t, got, "time_rules", 0, "wait", "state") != "waiting_on_team" || at(t, got, "conversation", "priority") != "urgent" {
+		t.Fatalf("conversation_get = %v", got["time_rules"])
 	}
 }

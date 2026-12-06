@@ -170,10 +170,19 @@ func CheckMatch(match string) string {
 }
 
 // CheckConditions returns the conditions trimmed, with one message per bad field, keyed as
-// conditions.<index>.field or conditions.<index>.value (from 0).
-func CheckConditions(conditions []domain.ArrivalRuleCondition, problems map[string]string) []domain.ArrivalRuleCondition {
-	if len(conditions) == 0 || len(conditions) > domain.MaxArrivalRuleConditions {
+// conditions.<index>.field or conditions.<index>.value (from 0). An arrival rule takes 1 to 10; a rule
+// after a wait (trigger time) 0 to 9 and no to; an empty trigger (a change that has not read the rule
+// yet) checks only what both kinds allow and leaves the rest to the store.
+func CheckConditions(conditions []domain.ArrivalRuleCondition, trigger string, problems map[string]string) []domain.ArrivalRuleCondition {
+	switch {
+	case trigger == domain.RuleTriggerArrival && (len(conditions) == 0 || len(conditions) > domain.MaxArrivalRuleConditions):
 		problems["conditions"] = "A rule needs 1 to 10 conditions."
+		return nil
+	case trigger == domain.RuleTriggerTime && len(conditions) > domain.MaxTimeRuleConditions:
+		problems["conditions"] = "A rule after a wait takes 0 to 9 conditions."
+		return nil
+	case len(conditions) > domain.MaxArrivalRuleConditions:
+		problems["conditions"] = "A rule takes at most 10 conditions."
 		return nil
 	}
 	out := make([]domain.ArrivalRuleCondition, len(conditions))
@@ -181,6 +190,8 @@ func CheckConditions(conditions []domain.ArrivalRuleCondition, problems map[stri
 		key := "conditions." + itoa(i)
 		if !fields[condition.Field] {
 			problems[key+".field"] = "field is from, from_domain, to, subject or body."
+		} else if condition.Field == domain.RuleFieldTo && trigger == domain.RuleTriggerTime {
+			problems[key+".field"] = ToOnTimeRule
 		}
 		value := condition.Value
 		if condition.Field != domain.RuleFieldBody {
@@ -199,6 +210,58 @@ func CheckConditions(conditions []domain.ArrivalRuleCondition, problems map[stri
 		out[i] = domain.ArrivalRuleCondition{Field: condition.Field, Value: value}
 	}
 	return out
+}
+
+// ToOnTimeRule says why a rule after a wait cannot read the addresses a message was sent to.
+const ToOnTimeRule = "Sent to reads the mail as it arrives; a rule after a wait cannot use it."
+
+// CheckTimeShape says what a trigger, a wait and a match cannot be together, keyed by field.
+func CheckTimeShape(trigger string, wait *domain.RuleWait, match string, problems map[string]string) {
+	switch trigger {
+	case domain.RuleTriggerArrival:
+		if wait != nil {
+			problems["wait"] = "Only a rule after a wait (trigger time) has a wait; leave it out, or add a rule with trigger time."
+		}
+	case domain.RuleTriggerTime:
+		if wait == nil {
+			problems["wait"] = "A rule after a wait needs wait {state, hours}: state waiting_on_team, pending or open_unassigned, hours 1 to 8760."
+		} else {
+			CheckWait(*wait, problems)
+		}
+		if match == "any" {
+			problems["match"] = "A rule after a wait matches every condition; send match all or leave it out."
+		}
+	default:
+		problems["trigger"] = "trigger is arrival (as a conversation opens) or time (after it waited)."
+	}
+}
+
+// CheckWait says how to fix a wait's state or hours.
+func CheckWait(wait domain.RuleWait, problems map[string]string) {
+	switch wait.State {
+	case domain.RuleWaitWaitingOnTeam, domain.RuleWaitPending, domain.RuleWaitOpenUnassigned:
+	default:
+		problems["wait.state"] = "state is waiting_on_team, pending or open_unassigned."
+	}
+	if wait.Hours < 1 || wait.Hours > domain.MaxRuleWaitHours {
+		problems["wait.hours"] = "hours is a whole number from 1 to 8760 (a year)."
+	}
+}
+
+// StoredConditions are the conditions a rule after a wait keeps: the waited condition first, so an
+// older image never matches it (migration 20261206011114-time-rules), then the ones the API shows.
+func StoredConditions(wait domain.RuleWait, conditions []domain.ArrivalRuleCondition) []domain.ArrivalRuleCondition {
+	out := make([]domain.ArrivalRuleCondition, 0, len(conditions)+1)
+	out = append(out, domain.ArrivalRuleCondition{Field: domain.RuleFieldWaited, Value: wait.State + ":" + itoa(wait.Hours)})
+	return append(out, conditions...)
+}
+
+// ShownConditions are the stored conditions without the waited one.
+func ShownConditions(conditions []domain.ArrivalRuleCondition) []domain.ArrivalRuleCondition {
+	if len(conditions) > 0 && conditions[0].Field == domain.RuleFieldWaited {
+		return conditions[1:]
+	}
+	return conditions
 }
 
 func itoa(i int) string {

@@ -4,8 +4,9 @@ import { messages } from '../../messages';
 import { RuleIcon, TriangleAlertIcon } from '../../ui/icons';
 import './rule-event-line.css';
 
-// The timeline's line for an arrival rule that ran as the customer opened the conversation (#103). It is a chunk of its
-// own (rule-events.tsx), loaded only by a conversation a rule ran on: the first bundle carries none of it.
+// The timeline's line for a rule that ran: an arrival rule as the customer opened the conversation (#103), or a rule
+// after a wait (#867), which says its wait. It is a chunk of its own (rule-events.tsx), loaded only by a conversation a
+// rule ran on: the first bundle carries none of it.
 
 type RuleRun = Generated<'ArrivalRuleRun'>;
 const m = {
@@ -18,6 +19,9 @@ const m = {
   movedToSpam: 'moved it to Spam',
   nothing: 'matched and changed nothing',
   failed: 'failed and was skipped',
+  // after 24 h waiting on the team
+  wait: (hours: number, state: string) => `after ${hours.toLocaleString('en')} h ${state}`,
+  states: { waiting_on_team: 'waiting on the team', pending: 'in Pending', open_unassigned: 'open and unassigned' } as Record<string, string>,
   skippedAssign: (name: string) => `Skipped: assign to ${name}, who is deactivated`,
 };
 const words = new Intl.ListFormat('en-GB', { style: 'long', type: 'conjunction' });
@@ -41,15 +45,16 @@ export function ruleDid(run: RuleRun): string {
   return parts.length > 0 ? parts.join(', ') : m.nothing;
 }
 
-// RuleEvent is the timeline's line for one rule that ran as the conversation opened. The rule's name is the one it had
-// then; it links to the rule in Settings for someone who reads rules, while the rule is still there.
+// RuleEvent is the timeline's line for one rule that ran. The rule's name is the one it had then; it links to the rule
+// in Settings for someone who reads rules, while the rule is still there. A rule after a wait says the wait it acted on:
+// "Rule Escalate after 24 h waiting on the team: assigned Ana"; failed, "… waiting on the team failed and was skipped".
 export function RuleEvent({ run, timezone, linkRules }: { run: RuleRun; timezone: string; linkRules: boolean }) {
   const name = linkRules && run.rule_id
     ? <a href={`/settings/rules?rule=${encodeURIComponent(run.rule_id)}`}>{run.name}</a>
     : <span className="rule-event-name">{run.name}</span>;
   const skipped = run.outcome === 'applied' ? run.skipped.filter((item) => item.action === 'assign' && item.reason === 'agent_inactive') : [];
   return <p className="status-event rule-event"><RuleIcon />
-    <span>{m.rule} {name} {run.outcome === 'failed' ? m.failed : ruleDid(run)}</span>
+    <span>{m.rule} {name} {run.wait && `${m.wait(run.wait.hours, m.states[run.wait.state] ?? '')}${run.outcome === 'failed' ? ' ' : ': '}`}{run.outcome === 'failed' ? m.failed : ruleDid(run)}</span>
     <time dateTime={run.at} title={stampTitle(run.at, timezone)}>{formatDate(run.at, timezone)}{zoneSuffix(run.at, timezone)}</time>
     {skipped.map((item, index) => <span key={index} className="rule-event-sub"><TriangleAlertIcon />{m.skippedAssign(item.agent?.name ?? messages.someone)}</span>)}
   </p>;

@@ -1259,7 +1259,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** @description The conversation's timeline. With `idempotency_key`, only the message a send with that Idempotency-Key stored in this conversation, or no item when none did: a page reloaded while a send was in flight asks whether it arrived before offering the text again. A send under that key still running is waited for, so the answer is final. */
+        /** @description The conversation's timeline. With `idempotency_key`, only the message a send with that Idempotency-Key stored in this conversation, or no item when none did: a page reloaded while a send was in flight asks whether it arrived before offering the text again. A send under that key still running is waited for, so the answer is final. The timeline is one page, with every message, and with the rules that ran on the conversation (`arrival_rules`, `time_rules`, as on GET /conversations/{id}), so a conversation opened from a list shows what they did without another request; with `idempotency_key` they are left out. */
         get: operations["listMessages"];
         put?: never;
         /**
@@ -2730,10 +2730,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The workspace's arrival rules in the order they are tried (position 1 first). When a customer's message opens a new conversation (email, web form, help chat, live chat, a held message opened, a card split into a new request, a problem report), the first enabled rule whose conditions match sets its assignee, adds its tags and sets its priority and status; later rules are not tried. Each rule says how often it matched in the last 30 days, when it last did, its newest failure and what no longer works in it (`warnings`). A deleted rule is not listed here (see `GET /api/v1/rules/trash`). */
+        /** @description The workspace's rules in the order they are tried (position 1 first), both kinds. An arrival rule (`trigger` arrival) runs when a customer's message opens a new conversation (email, web form, help chat, live chat, a held message opened, a card split into a new request, a problem report): the first enabled one whose conditions match sets its assignee, adds its tags and sets its priority and status; later ones are not tried. A rule after a wait (`trigger` time) acts on an open or pending conversation that has been in its `wait.state` for more than `wait.hours` clock hours, counted from when the rule was turned on at the earliest; every one that is due runs, in order, at most once per wait (a reply, a new customer message or a status change starts a new wait). Each rule says how often it acted in the last 30 days, when it last did, its newest failure and what no longer works in it (`warnings`). A deleted rule is not listed here (see `GET /api/v1/rules/trash`). */
         get: operations["listArrivalRules"];
         put?: never;
-        /** @description Adds an arrival rule, last unless `position` places it (the rules from that position move down one). A rule needs 1 to 10 conditions and at least one action. Names are unique ignoring case among the rules not deleted (409 `rule_name_taken`); a workspace keeps at most 100 (409 `rule_limit`). A bad field answers 422 `validation_failed` with `fields` naming it and how to fix it. Delete it to undo. */
+        /** @description Adds a rule, last unless `position` places it (the rules from that position move down one). An arrival rule needs 1 to 10 conditions; a rule after a wait (`trigger` time, with `wait`) takes 0 to 9, all of which must match, and no `to`. Every rule needs at least one action. Names are unique ignoring case among the rules not deleted (409 `rule_name_taken`); a workspace keeps at most 100 (409 `rule_limit`). A bad field answers 422 `validation_failed` with `fields` naming it and how to fix it. Delete it to undo. */
         post: operations["createArrivalRule"];
         delete?: never;
         options?: never;
@@ -2770,11 +2770,11 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** @description Moves the rule to the trash for 30 days: it stops running at once, and `POST /api/v1/rules/{id}/restore` brings it back to its place. No conversation changes. Deleting a rule already in the trash answers it unchanged. */
+        /** @description Moves the rule to the trash for 30 days: it stops running at once, and `POST /api/v1/rules/{id}/restore` brings it back to its place (a rule after a wait counts its hours from the restore). No conversation changes. Deleting a rule already in the trash answers it unchanged. */
         delete: operations["deleteArrivalRule"];
         options?: never;
         head?: never;
-        /** @description Changes a rule: its name, whether it is on, its conditions (the whole list), its actions (the whole object) or its position (the rules between move by one). Send the `updated_at` you last read: if someone saved the rule since, nothing changes and the answer is 409 `changed_elsewhere`. Conversations it already set stay as they are. Change it back to undo. */
+        /** @description Changes a rule: its name, whether it is on, its conditions (the whole list), its actions (the whole object), the wait of a rule after a wait (the whole object) or its position (the rules between move by one). Its `trigger` stays; add a new rule instead. Turning a rule after a wait on again counts its hours from then. Send the `updated_at` you last read: if someone saved the rule since, nothing changes and the answer is 409 `changed_elsewhere`. Conversations it already set stay as they are. Change it back to undo. */
         patch: operations["updateArrivalRule"];
         trace?: never;
     };
@@ -9673,14 +9673,29 @@ export interface components {
             purges_at: string | null;
         };
         /**
-         * @description all: every condition must match; any: one is enough.
+         * @description all: every condition must match; any: one is enough. A rule after a wait is always all.
          * @default all
          * @enum {string}
          */
         ArrivalRuleMatch: "all" | "any";
+        /**
+         * @description arrival: runs when a customer's message opens a new conversation. time: runs on a conversation that waited longer than its wait.
+         * @enum {string}
+         */
+        RuleTrigger: "arrival" | "time";
+        /**
+         * @description waiting_on_team: open, and the customer wrote last. pending: status pending. open_unassigned: open and assigned to no one, counted from when it was last unassigned.
+         * @enum {string}
+         */
+        RuleWaitState: "waiting_on_team" | "pending" | "open_unassigned";
+        /** @description When a rule after a wait acts: once the conversation has been in state for more than hours clock hours (nights and weekends count). A reply, a new customer message or a status change starts a new wait. */
+        RuleWait: {
+            state: components["schemas"]["RuleWaitState"];
+            hours: number;
+        };
         ArrivalRuleCondition: {
             /**
-             * @description from: the sender's address, equal ignoring case. from_domain: the sender's domain or one under it (example.com matches eu.example.com, not badexample.com). to: an address the message was sent to, the channel's support address, To and Cc included; only email has one. subject, body: contains the value, ignoring case (the first 64 KB of the text of the opening message).
+             * @description from: the sender's address, equal ignoring case. from_domain: the sender's domain or one under it (example.com matches eu.example.com, not badexample.com). to: an address the message was sent to, the channel's support address, To and Cc included; only email has one, and a rule after a wait cannot use it. subject, body: contains the value, ignoring case (the first 64 KB of the text of the opening message). A rule after a wait reads the contact's address, the conversation's subject and the customer's first message, once, when it is due.
              * @enum {string}
              */
             field: "from" | "from_domain" | "to" | "subject" | "body";
@@ -9703,7 +9718,12 @@ export interface components {
             name: string;
             /** @default true */
             enabled: boolean;
+            /** @default arrival */
+            trigger: components["schemas"]["RuleTrigger"];
+            /** @description Required with trigger time; not sent with arrival. */
+            wait?: components["schemas"]["RuleWait"];
             match?: components["schemas"]["ArrivalRuleMatch"];
+            /** @description An arrival rule needs 1 to 10; a rule after a wait takes 0 to 9, all must match, no to. */
             conditions: components["schemas"]["ArrivalRuleCondition"][];
             actions: components["schemas"]["ArrivalRuleActionsInput"];
             /** @description Where it goes in the order, 1 first; past the end or missing is last. */
@@ -9719,8 +9739,11 @@ export interface components {
             name?: string;
             enabled?: boolean;
             match?: components["schemas"]["ArrivalRuleMatch"];
+            /** @description An arrival rule needs 1 to 10; a rule after a wait takes 0 to 9. */
             conditions?: components["schemas"]["ArrivalRuleCondition"][];
             actions?: components["schemas"]["ArrivalRuleActionsInput"];
+            /** @description Only on a rule after a wait: the whole wait. */
+            wait?: components["schemas"]["RuleWait"];
             /** @description Its new place in the order, 1 first; past the end is last. */
             position?: number;
         };
@@ -9746,12 +9769,20 @@ export interface components {
             id: string;
             name: string;
             enabled: boolean;
+            trigger: components["schemas"]["RuleTrigger"];
+            /** @description When a rule after a wait acts; null on an arrival rule. */
+            wait: null | components["schemas"]["RuleWait"];
+            /**
+             * Format: date-time
+             * @description A rule after a wait counts hours from here at the earliest: when it was created on, turned on again or restored. null on an arrival rule and while it never was on.
+             */
+            active_since: string | null;
             /** @description Its place in the order, 1 first; in the trash, the place it returns to. */
             position: number;
             match: components["schemas"]["ArrivalRuleMatch"];
             conditions: components["schemas"]["ArrivalRuleCondition"][];
             actions: components["schemas"]["ArrivalRuleActions"];
-            /** @description Conversations it matched in the last 30 days. */
+            /** @description Conversations it acted on in the last 30 days. */
             matched_count: number;
             /** Format: date-time */
             last_matched_at: string | null;
@@ -9775,8 +9806,15 @@ export interface components {
              */
             purges_at: string | null;
         };
-        /** @description One arrival rule that ran on the conversation when it opened, named as it was then. */
+        /** @description One rule that ran on the conversation, named as it was then. */
         ArrivalRuleRun: {
+            /** @description Only on a rule after a wait, as it was when it ran; since is when the wait began. */
+            wait?: {
+                state: components["schemas"]["RuleWaitState"];
+                hours: number;
+                /** Format: date-time */
+                since: string;
+            };
             /**
              * Format: uuid
              * @description null once the rule is removed for good.
@@ -9786,7 +9824,7 @@ export interface components {
             /** Format: date-time */
             at: string;
             /**
-             * @description failed: the rule could not run and was skipped; the next rule was tried.
+             * @description failed: the rule could not run and was skipped; the next rule was tried. applied with nothing in applied: it matched and changed nothing.
              * @enum {string}
              */
             outcome: "applied" | "failed";
@@ -12235,6 +12273,8 @@ export interface components {
             status_notices?: components["schemas"]["SettableConversationStatus"][];
             /** @description The arrival rules that ran when the customer's message opened it, oldest first: the one that matched, after any that failed and were skipped. Only on GET /conversations/{id}; missing when none ran. */
             arrival_rules?: components["schemas"]["ArrivalRuleRun"][];
+            /** @description The rules after a wait that ran on it, oldest first, each with its wait. Only on GET /conversations/{id}; missing when none ran. */
+            time_rules?: components["schemas"]["ArrivalRuleRun"][];
             /** @description The statuses of status_notices that would tell its customer in its chat (its live chat channel has a notice for them). Only on GET /conversations/{id}; missing when none would. */
             chat_notices?: components["schemas"]["SettableConversationStatus"][];
             /** @description The statuses that, set by the team now, would ask its customer for a rating by email an hour later (resolved and closed, for an open or pending conversation the workspace asks ratings for); the rest of status_notices tell it in its chat. Only on GET /conversations/{id}; missing when none would ask. */
@@ -17593,6 +17633,10 @@ export interface operations {
                 content: {
                     "application/json": {
                         items: components["schemas"]["Message"][];
+                        /** @description The arrival rules that ran when the customer's message opened it, oldest first; empty when none ran. Missing with `idempotency_key`. */
+                        arrival_rules?: components["schemas"]["ArrivalRuleRun"][];
+                        /** @description The rules after a wait that ran on it, oldest first, each with its wait; empty when none ran. Missing with `idempotency_key`. */
+                        time_rules?: components["schemas"]["ArrivalRuleRun"][];
                     };
                 };
             };

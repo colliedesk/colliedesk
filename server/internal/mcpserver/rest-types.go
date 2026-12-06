@@ -101,6 +101,8 @@ type restConversation struct {
 	Satisfaction *domain.Satisfaction `json:"satisfaction"`
 	// ArrivalRules are the arrival rules that ran as it opened (GET one conversation only).
 	ArrivalRules json.RawMessage `json:"arrival_rules"`
+	// TimeRules are the rules after a wait that ran on it (GET one conversation only).
+	TimeRules json.RawMessage `json:"time_rules"`
 }
 
 type restDelivery struct {

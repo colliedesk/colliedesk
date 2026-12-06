@@ -109,7 +109,7 @@ func conversationGetSpec() Spec {
 		Input: `{"type":"object","additionalProperties":false,"required":["conversation_id"],"properties":{` +
 			`"conversation_id":{"type":"string",` + uuid + `,"description":"The id from colliedesk_inbox_search."},` + detailProperty + `}}`,
 		Output: `{"type":"object","required":["conversation","messages","messages_total","messages_shown","older_messages_omitted","viewers","timezone","detail","latest_reply_number"],"properties":{` +
-			`"latest_reply_number":{"type":"integer","description":"The number of the newest reply: pass it as seen_reply_number to colliedesk_reply_send."},` +
+			`"latest_reply_number":{"type":"integer","description":"The newest reply's number: seen_reply_number of colliedesk_reply_send."},` +
 			`"conversation":` + conversationRowSchema + `,"viewers":{"type":"array","description":"Who else has the conversation open now, people first.","items":` + viewerSchema + `},` +
 			`"messages":{"type":"array","description":"Oldest first.","items":{"type":"object","required":["id","kind","created_at","truncated"],"properties":{` +
 			`"id":{"type":"string"},"kind":{"type":"string","enum":["incoming","outgoing","note"]},"created_at":{"type":"string"},` +
@@ -122,7 +122,7 @@ func conversationGetSpec() Spec {
 			`"items":{"type":"object","required":["id","size"],"properties":{"id":{"type":"string"},"size":{"type":"integer"}}}},` +
 			`"untrusted_customer_content":{"type":"object","properties":{"author":{"type":"string"},"from":{"type":"string"},"body":{"type":"string"},"attachments":{"type":"array","items":{"type":"string"}}}}}}},` +
 			`"messages_total":{"type":"integer"},"messages_shown":{"type":"integer"},"older_messages_omitted":{"type":"integer"},` +
-			`"arrival_rules":{"type":"array","description":"Arrival rules that ran as it opened: name, outcome, applied, skipped; left out when none."},` +
+			`"arrival_rules":{"type":"array","description":"Rules run as it opened."},"time_rules":{"type":"array","description":"Rules run after a wait."},` +
 			`"hint":{"type":"string"},"timezone":{"type":"string"},"detail":{"type":"string"}}}`,
 		run: conversationGet,
 	}

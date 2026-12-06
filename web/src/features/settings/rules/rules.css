@@ -1,9 +1,18 @@
 /* Settings → Rules (#103), loaded with the page's chunk. Tokens only, no hex. The timeline's line for a rule that ran is
    in styles/components.css, with the inbox. Scroll regions take the app's scrollbar (styles/base-plain.css). */
 
-/* The heading line of the section: how the list runs (one quiet line + tip), and New rule at its end. */
-.rules-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); }
-.rules-head .heading-with-tip { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--text-2); font-size: var(--fs-ui); line-height: 20px; }
+/* The toolbar above the two groups (On arrival, After a wait): the count, then New rule (the one primary of the page). */
+.rules-settings-groups { display: grid; gap: var(--space-6); }
+.rules-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); min-height: var(--control); }
+/* A group: its sans h2 and one line (+ tip), then the card of rows. */
+.rules-group .section-heading { display: grid; }
+.rules-group .section-heading .heading-with-tip { display: flex; align-items: center; gap: var(--space-1); }
+.rules-group .section-heading .heading-with-tip > span { flex: 0 1 auto; min-width: 0; }
+/* A group with no rule: one line saying what it is for, and its own (secondary) New rule. */
+.settings-v2 .settings-rows > p.rules-group-empty { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4);
+  min-height: 56px; border-bottom: 0; color: var(--text-2); font-size: var(--fs-ui); }
+.rules-group-empty > span:first-child { flex: 1 1 14rem; min-width: 0; }
+.rules-group-empty > .rules-group-new { display: inline-flex; align-items: center; gap: var(--space-1); }
 .rules-head-end { display: inline-flex; align-items: center; gap: var(--space-2); }
 .rules-count { color: var(--text-3); font-size: var(--fs-label); font-variant-numeric: tabular-nums; }
 .rules-locked { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--text-3); font-size: var(--fs-small); }
@@ -62,12 +71,6 @@
 /* Below the card: Trash, like Saved replies. */
 .rules-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 
-/* The empty card: what rules do in one line, the first step, the docs. */
-.rules-empty { display: grid; justify-items: center; gap: var(--space-2); padding: var(--space-10) var(--space-6); text-align: center; }
-.rules-empty h3 { color: var(--text-1); font-size: var(--fs-body); font-weight: 600; line-height: 24px; }
-.rules-empty p { color: var(--text-2); font-size: var(--fs-ui); }
-.rules-empty .button-row { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); margin-top: var(--space-2); }
-
 /* ---- The editor: a Sheet (ui/sheet.tsx); a phone gives it the whole screen. ---- */
 .rule-form { display: grid; gap: var(--space-5); }
 .rule-form fieldset { display: grid; gap: var(--space-3); min-width: 0; margin: 0; border: 0; padding: 0; }
@@ -101,6 +104,26 @@
 .rule-form .field-note.warn-copy { display: flex; gap: var(--space-1); color: var(--text-1); }
 .rule-form .field-note.warn-copy svg { flex: none; width: 13px; height: 13px; margin-top: 1px; }
 .rule-form .field.field-bad input, .rule-form .rule-cond.field-bad > input { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger); }
+/* A condition whose check is wrong (Sent to on a rule after a wait): the select is the field at fault, not the value. */
+.rule-form .rule-cond > select[aria-invalid="true"] { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger); }
+/* Runs: the Choice, then one quiet line saying what the picked kind does. Editing, the kind is words and a lock. */
+.rule-runs { display: grid; gap: var(--space-1); }
+.rule-runs-head { display: flex; align-items: center; gap: var(--space-1); color: var(--text-1); font-size: var(--fs-ui); font-weight: 600; }
+.rule-runs .seg-choice-track { justify-self: start; }
+.rule-runs .seg-choice-option { min-width: 6.5rem; justify-content: center; }
+.rule-runs-fixed { display: flex; align-items: center; gap: var(--space-1); margin: 0; color: var(--text-1); font-size: var(--fs-ui); }
+@media (pointer: coarse) { .rule-runs .seg-choice-option { min-width: var(--touch); } }
+/* The wait, two lines on purpose at every width: what the conversation is, then how long. */
+.rule-wait { display: grid; gap: var(--space-2); color: var(--text-2); font-size: var(--fs-ui); }
+.rule-wait-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
+.rule-wait select { width: auto; min-width: 12rem; max-width: 100%; }
+.rule-wait .rule-hours { width: 5rem; text-align: right; font-variant-numeric: tabular-nums; }
+.rule-form .rule-wait .rule-hours[aria-invalid="true"], .rule-form .rule-wait select[aria-invalid="true"] { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger); }
+.rule-wait-note { display: flex; align-items: center; gap: var(--space-1); }
+.rule-form legend .legend-optional { color: var(--text-3); font-weight: 400; }
+/* A rule after a wait may have no condition: the list is empty and Add condition stands alone. */
+.rule-conds:empty { display: none; }
+@media (max-width: 30rem) { .rule-wait-line:first-child > select { flex: 1 1 100%; } }
 .rule-form-alert { margin: 0; }
 .rule-form-alert button { margin-left: var(--space-2); }
 /* The tag picker under Add tag: the menu recipe (radius 10, 4 px inside, 30 px rows, trailing check). */
@@ -124,6 +147,8 @@
   .rule-name { min-height: var(--touch); margin-bottom: calc(-1 * var(--space-2)); padding-block: 12px 0; }
   .rule-main { padding-top: 0; }
   .rule-pos, .rule-state { padding-top: 12px; }
+  /* A name of two lines or more: the 8 px it gives up below as padding keeps the When line off its last line. */
+  .rule-name { padding-bottom: var(--space-2); }
 }
 @media (max-width: 40rem) {
   /* A phone: the switch, the rule (its place before its name), then ⋯; Move up/down under ⋯, a fingertip each. */
@@ -131,12 +156,12 @@
   .rule-pos { display: none; }
   .rule-main { padding-top: 0; }
   .rule-name { min-height: var(--touch); margin-bottom: calc(-1 * var(--space-2)); padding-block: 12px 0; }
+  .rule-name { padding-bottom: var(--space-2); }
   .rule-name .rule-pos-inline { display: inline; }
   .rule-row > .kb-order { flex-direction: row; align-self: end; }
   .rule-row > .switch { min-height: var(--touch); }
   .rule-row > .row-menu-wrap .row-menu-button, .rule-row .kb-order .icon-button, .rule-row .kb-order-gap { width: var(--touch); min-height: var(--touch); height: var(--touch); }
   .rule-row > .row-menu-wrap { justify-self: end; }
-  .rules-empty { padding: var(--space-8) var(--space-4); }
   /* Each condition is a quiet inset box, so its two fields read as one. */
   .rule-cond { grid-template-columns: minmax(0, 1fr) var(--touch); border-radius: var(--radius); background: var(--surface-0); box-shadow: inset 0 0 0 1px var(--line); padding: var(--space-2); }
   .rule-cond > select { grid-column: 1 / 2; }

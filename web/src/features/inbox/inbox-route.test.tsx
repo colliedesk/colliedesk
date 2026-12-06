@@ -188,6 +188,32 @@ test('opening a listed ticket renders its header and asks for its messages witho
   expect(api.conversation).not.toHaveBeenCalled();
 });
 
+// The list row has no rules that ran and a listed email ticket makes no detail read: the messages read brings them (#867).
+test('a listed email ticket opened from the list names the rules that ran on it from its messages read, still without a detail request', async () => {
+  const alpha = conversation('11111111-1111-4111-8111-111111111111', 'Alpha conversation');
+  const bravo = { ...conversation('33333333-3333-4333-8333-333333333333', 'Bravo conversation'), may_tell_customer: false };
+  api.me.mockResolvedValue({ timezone: 'UTC', permissions: permissionsOf('agent') });
+  api.conversations.mockReset();
+  api.conversations.mockResolvedValue({ items: [alpha, bravo], page: 1, page_size: 50 });
+  api.conversation.mockReset();
+  api.conversation.mockReturnValue(new Promise(() => {}));
+  api.agents.mockResolvedValue({ items: [] });
+  api.tags.mockResolvedValue({ items: [] });
+  api.messages.mockReset();
+  api.messages.mockImplementation(async (id: string) => (id === bravo.id ? { items: [],
+    arrival_rules: [{ rule_id: null, name: 'Billing → Ana', at: '2026-12-01T10:24:01Z', outcome: 'applied', skipped: [], applied: [{ action: 'priority', priority: 'urgent' }] }],
+    time_rules: [{ rule_id: null, name: 'Escalate', at: '2026-12-02T10:24:01Z', outcome: 'applied', skipped: [], applied: [{ action: 'priority', priority: 'high' }],
+      wait: { state: 'waiting_on_team', hours: 24, since: '2026-12-01T10:24:01Z' } }] } : { items: [], arrival_rules: [], time_rules: [] }));
+  api.timeEntries.mockResolvedValue({ items: [] });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><InboxRoute /></QueryClientProvider>);
+  await screen.findByRole('button', { name: /bravo conversation/i });
+  fireEvent.click(screen.getByRole('button', { name: /bravo conversation/i }));
+  expect(await screen.findByText((_, el) => el?.tagName === "P" && /Rule Billing → Ana.*set priority Urgent/.test(el.textContent ?? ""))).toBeInTheDocument();
+  expect(await screen.findByText((_, el) => el?.tagName === "P" && /Escalate after 24 h waiting on the team/.test(el.textContent ?? ""))).toBeInTheDocument();
+  expect(api.conversation).not.toHaveBeenCalled();
+});
+
 test('a ticket opened by an address that is in the list renders from its row while the detail is still pending', async () => {
   const alpha = conversation('11111111-1111-4111-8111-111111111111', 'Alpha conversation');
   const bravo = conversation('33333333-3333-4333-8333-333333333333', 'Bravo conversation');

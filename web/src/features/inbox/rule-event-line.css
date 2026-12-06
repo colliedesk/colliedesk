@@ -1,4 +1,4 @@
-/* An arrival rule that ran as the conversation opened (#103), loaded with its line (rule-event-line.tsx): its name, what it did, and a second line for what it skipped. */
+/* A rule that ran, on arrival (#103) or after a wait (#867), loaded with its line (rule-event-line.tsx): its name, what it did, and a second line for what it skipped. */
 .status-event.rule-event { flex-wrap: wrap; align-items: flex-start; column-gap: var(--space-2); row-gap: 0; }
 .status-event.rule-event > svg { margin-top: 2px; }
 .status-event.rule-event > span { flex: 1 1 16rem; min-width: 0; overflow-wrap: anywhere; line-height: 17px; }
