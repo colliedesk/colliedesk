@@ -44,6 +44,7 @@ work together, keep the knowledge base. Tag `@journey`; CI job `e2e`.
 - `on a phone, Send and resolve opens the next conversation, the toast sits above the reply box, and Back returns to the list` (`web/e2e/send-and-next.spec.ts`)
 - `an unsent reply survives a reload and the browser Back, and is gone once sent` (`web/e2e/reply-draft-persists.spec.ts`)
 - `selects conversations with the keyboard and resolves them in one action` (`web/e2e/bulk-actions.spec.ts`)
+- `bulk select at 1280, 1024, 768 and 390 px, with a mouse and a fingertip: nothing in the top bar overlaps, the workspace stays readable and the bulk bar never scrolls sideways` (`web/e2e/bulk-actions.spec.ts`)
 - `two people on one conversation: who is writing, a warning before a second reply, and leaving` (`web/e2e/collision.spec.ts`)
 - `a private note asks a teammate with @: Mentions counts it, opening it marks it read, the writer sees it was seen` (`web/e2e/mentions.spec.ts`)
 - `review: the rail counts the cards, a person opens one as a conversation, sets one aside and puts it back` (`web/e2e/review.spec.ts`)
