@@ -3427,7 +3427,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The team report (docs/user/results.md "Team report"): for a period of calendar days in the workspace's timezone, how many customer conversations were created and resolved, and the median and p90 first response time and time to resolve, in total, per team member (the conversation's assignee now) and per tag (the tags it has now; a conversation with several tags counts under each, so tag rows do not add up to the total). The conversations counted are those of the results page: started by a customer, not imported, not a problem report, not in Spam, not merged into another. First response counts conversations created in the period; resolved counts conversations whose last resolution (an entry into resolved or closed, not moved by a later close) falls in the period and that are still resolved or closed now. Times are calendar seconds. The numbers are read from facts a background worker refreshes every minute (`updated_at`, at most about 2 minutes behind); `ready` is false until the worker has counted the workspace's history once. Every count opens the conversations behind it with the `report` filter of `GET /conversations`. `results:read` reads it. */
+        /** @description The team report (docs/user/results.md "Team report"): for a period of calendar days in the workspace's timezone, how many customer conversations were created and resolved, and the median and p90 first response time and time to resolve, in total, per team member (the conversation's assignee now) and per tag (the tags it has now; a conversation with several tags counts under each, so tag rows do not add up to the total). The conversations counted are those of the results page: started by a customer, not imported, not a problem report, not in Spam, not merged into another. First response counts conversations created in the period; resolved counts conversations whose last resolution (an entry into resolved or closed, not moved by a later close) falls in the period and that are still resolved or closed now. Times are calendar seconds. The numbers are read from facts a background worker refreshes every minute (`updated_at`, at most about 2 minutes behind); `ready` is false until the worker has counted the workspace's history once. Every count opens the conversations behind it with the `report` filter of `GET /conversations`. One call answers one group: `group=agent` (the default) the total and the team members, `group=tag` the tags; each stays within the 100 ms budget of a year (docs/internals/performance.md "Team report budget"). The CSV holds both. `results:read` reads it. */
         get: operations["getResultsReport"];
         put?: never;
         post?: never;
@@ -8089,7 +8089,13 @@ export interface components {
             /** @description All the articles viewed or used in the window. */
             articles_total: number;
         };
+        /** @description One group of the team report: group agent carries total and by_agent, group tag carries by_tag and tags_total; the other group's fields are left out, never sent empty. */
         ResultsReport: {
+            /**
+             * @description The group asked for.
+             * @enum {string}
+             */
+            group: "agent" | "tag";
             /**
              * Format: date
              * @description The period's first day in timezone.
@@ -8124,13 +8130,13 @@ export interface components {
             updated_at: string | null;
             /** @description False while the workspace's history is being counted the first time; the numbers are then empty. */
             ready: boolean;
-            total: components["schemas"]["ResultsReportNumbers"];
-            /** @description Every active team member (with zeros too) and every one who left with a number in the period, then Unassigned (agent null) when it counts anything; by created, most first, then by name. They add up to total. */
-            by_agent: components["schemas"]["ResultsReportAgent"][];
-            /** @description Tags with a conversation in the period, by created, most first, then by name, at most tag_limit; then No tag (tag null) when it counts anything. A conversation with several tags counts under each. */
-            by_tag: components["schemas"]["ResultsReportTag"][];
-            /** @description Tags with a conversation in the period (No tag not included). */
-            tags_total: number;
+            total?: components["schemas"]["ResultsReportNumbers"];
+            /** @description With group agent: every active team member (with zeros too) and every one who left with a number in the period, then Unassigned (agent null) when it counts anything; by created, most first, then by name. They add up to total. */
+            by_agent?: components["schemas"]["ResultsReportAgent"][];
+            /** @description With group tag: tags with a conversation in the period, by created, most first, then by name, at most tag_limit; then No tag (tag null) when it counts anything. A conversation with several tags counts under each. */
+            by_tag?: components["schemas"]["ResultsReportTag"][];
+            /** @description With group tag: tags with a conversation in the period (No tag not included). */
+            tags_total?: number;
         };
         ResultsReportNumbers: {
             /** @description Conversations created in the period (report metric created). */
@@ -22269,7 +22275,9 @@ export interface operations {
                 from?: components["parameters"]["ResultsReportFrom"];
                 /** @description The period's last day (YYYY-MM-DD) in the workspace's timezone, included; no later than today there. Left out, today. */
                 to?: components["parameters"]["ResultsReportTo"];
-                /** @description The most tag rows, those with the most conversations created first (default and most 200); `tags_total` counts them all and the CSV holds every one. */
+                /** @description agent (default) answers total and by_agent; tag answers by_tag and tags_total. */
+                group?: "agent" | "tag";
+                /** @description With group=tag only (refused otherwise), the most tag rows, those with the most conversations created first (left out and at most 200); `tags_total` counts them all and the CSV holds every one. */
                 tag_limit?: number;
             };
             header?: never;

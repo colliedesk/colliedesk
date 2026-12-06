@@ -48,12 +48,17 @@ export function ResultsRoute({ window = '30d', onWindow, team = {}, onTeam }: { 
   }, []);
   // The Team report's days are whole days in the workspace's timezone; it is its own query, so it shows while the
   // rolling numbers load, and it keeps the days shown while other days load. Counting the history the first time, it
-  // asks again every 5 seconds.
+  // asks again every 5 seconds. Each group is its own call (each stays within its budget): the tags load next to the
+  // team members, so the By tag tab is ready when opened, and a slow or failed tags call leaves the rest as it is.
   const workspaceZone = me.data?.workspace.timezone ?? 'UTC';
   const today = zonedDay(now.toISOString(), workspaceZone);
   const days = daysOf(team, today);
   const report = useQuery({
-    queryKey: ['results-report', days.from, days.to], queryFn: () => resultsApi.report(days.from, days.to), enabled: Boolean(me.data),
+    queryKey: ['results-report', days.from, days.to, 'agent'], queryFn: () => resultsApi.report(days.from, days.to, 'agent'), enabled: Boolean(me.data),
+    placeholderData: keepPreviousData, refetchInterval: (query) => (query.state.data?.ready === false ? 5_000 : false),
+  });
+  const tags = useQuery({
+    queryKey: ['results-report', days.from, days.to, 'tag'], queryFn: () => resultsApi.report(days.from, days.to, 'tag'), enabled: Boolean(me.data),
     placeholderData: keepPreviousData, refetchInterval: (query) => (query.state.data?.ready === false ? 5_000 : false),
   });
   const isAdmin = can(me.data, 'results:share');
@@ -78,6 +83,7 @@ export function ResultsRoute({ window = '30d', onWindow, team = {}, onTeam }: { 
     ? { ...results.data.weekly_email, subscribed: weekly.variables } : results.data?.weekly_email;
   const timezone = me.data?.timezone ?? 'UTC';
   const teamCard = <ResultsTeam report={report.data} busy={report.isPlaceholderData} failed={report.isError} onRetry={() => void report.refetch()}
+    tags={tags.data} tagsBusy={tags.isPlaceholderData} tagsFailed={tags.isError} onRetryTags={() => void tags.refetch()}
     days={days} onDays={(next) => onTeam(searchOf(next, today))} today={today} workspaceTimezone={workspaceZone} viewerTimezone={timezone} link={reportLink}
     daysRefused={report.error instanceof InvalidRequestError ? report.error.message : undefined}
     connect={can(me.data, 'channels:update') ? <Link to="/settings/channels/$" params={{ _splat: '' }} className="button">{m.team.connect}</Link> : undefined} />;

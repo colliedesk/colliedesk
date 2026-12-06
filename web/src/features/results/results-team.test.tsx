@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import type { ResultsReport } from '../../api/results';
-import { reportSchema } from '../../api/results';
+import type { ResultsReport, TagReport } from '../../api/results';
+import { reportSchema, tagReportSchema } from '../../api/results';
 import { ResultsTeam } from './results-team';
 import type { ResultsTeamProps } from './results-team';
 import { checkDays, daysOf, presetDays, presetOf, searchOf, teamRange } from './results-team-period';
@@ -21,10 +21,14 @@ const numbers = (created: number, answered: number, waiting: number, frt: [numbe
   resolution: { median_seconds: ttr?.[0] ?? null, p90_seconds: ttr?.[1] ?? null },
 });
 
+const period = {
+  from: '2026-11-07', to: '2026-12-06', timezone: 'Europe/Berlin', starts_at: '2026-11-06T23:00:00Z', ends_at: '2026-12-06T23:00:00Z',
+  resolved_from: '2026-11-06T23:00:00Z', updated_at: '2026-12-06T09:42:00Z', ready: true,
+};
+
 function report(overrides: Partial<ResultsReport> = {}): ResultsReport {
   return reportSchema.parse({
-    from: '2026-11-07', to: '2026-12-06', timezone: 'Europe/Berlin', starts_at: '2026-11-06T23:00:00Z', ends_at: '2026-12-06T23:00:00Z',
-    resolved_from: '2026-11-06T23:00:00Z', updated_at: '2026-12-06T09:42:00Z', ready: true,
+    ...period, group: 'agent',
     total: numbers(127, 101, 22, [58 * 60, 6 * H], 98, [16 * H, 3 * 24 * H]),
     by_agent: [
       { ...numbers(96, 92, 4, [38 * 60, 4 * H], 88, [9 * H, 2 * 24 * H]), agent: { id: linh, name: 'Linh Trần' }, active: true },
@@ -32,6 +36,13 @@ function report(overrides: Partial<ResultsReport> = {}): ResultsReport {
       { ...numbers(0, 0, 0, null, 0, null), agent: { id: grace, name: 'Grace Okafor' }, active: true },
       { ...numbers(28, 6, 18, [5 * H, 19 * H], 8, [2 * 24 * H, 5 * 24 * H]), agent: null, active: true },
     ],
+    ...overrides,
+  });
+}
+
+function tags(overrides: Partial<TagReport> = {}): TagReport {
+  return tagReportSchema.parse({
+    ...period, group: 'tag',
     by_tag: [
       { ...numbers(40, 38, 2, [H, 3 * H], 30, [10 * H, 30 * H]), tag: { id: billing, name: 'billing' } },
       { ...numbers(12, 12, 0, [2 * H, 4 * H], 11, [20 * H, 40 * H]), tag: { id: refund, name: '=SUM(1)' } },
@@ -47,9 +58,10 @@ const link: ResultsTeamProps['link'] = ({ report: filter, className, children })
 function renderTeam(props: Partial<ResultsTeamProps> = {}) {
   const onDays = vi.fn();
   const onRetry = vi.fn();
-  const view = render(<ResultsTeam report={report()} onRetry={onRetry} days={presetDays('30d', today)} onDays={onDays} today={today}
+  const onRetryTags = vi.fn();
+  const view = render(<ResultsTeam report={report()} tags={tags()} onRetry={onRetry} onRetryTags={onRetryTags} days={presetDays('30d', today)} onDays={onDays} today={today}
     workspaceTimezone="Europe/Berlin" viewerTimezone="Europe/Berlin" link={link} {...props} />);
-  return { onDays, onRetry, ...view };
+  return { onDays, onRetry, onRetryTags, ...view };
 }
 
 const card = () => screen.getByRole('region', { name: 'Team report' });
@@ -144,7 +156,7 @@ describe('ResultsTeam', () => {
     // Before the workspace's timezone is known, today may be another day: those days are no preset yet.
     const { rerender, onRetry } = renderTeam({ days: { from: '2026-11-30', to: today }, today: '2026-12-07' });
     expect(within(card()).getByRole('combobox', { name: 'Team report days' })).toHaveValue('custom');
-    rerender(<ResultsTeam report={report()} onRetry={onRetry} days={{ from: '2026-11-30', to: today }} onDays={() => {}} today={today}
+    rerender(<ResultsTeam report={report()} tags={tags()} onRetry={onRetry} onRetryTags={() => {}} days={{ from: '2026-11-30', to: today }} onDays={() => {}} today={today}
       workspaceTimezone="Europe/Berlin" viewerTimezone="Europe/Berlin" link={link} />);
     expect(within(card()).getByRole('combobox', { name: 'Team report days' })).toHaveValue('7d');
     expect(within(card()).queryByLabelText('From')).toBeNull();
@@ -213,7 +225,7 @@ describe('ResultsTeam', () => {
   });
 
   it('switches to tags: No tag last, a note that tags do not add up, and the rest in the CSV past the cap', () => {
-    renderTeam({ report: report({ tags_total: 340 }) });
+    renderTeam({ tags: tags({ tags_total: 340 }) });
     fireEvent.click(within(card()).getByRole('tab', { name: 'By tag 340' }));
     const table = within(card()).getByRole('table', { name: 'Team report by tag, Nov 7 – Dec 6' });
     expect(within(table).getAllByRole('rowheader').map((cell) => cell.textContent)).toEqual(['#billing', '#=SUM(1)', 'No tag']);
@@ -265,7 +277,7 @@ describe('ResultsTeam', () => {
     const { rerender, onRetry } = renderTeam({ report: undefined });
     expect(within(card()).getByRole('status')).toHaveTextContent('Loading the team report…');
     expect(within(card()).getByRole('combobox', { name: 'Team report days' })).toBeEnabled();
-    rerender(<ResultsTeam onRetry={onRetry} failed days={presetDays('30d', today)} onDays={() => {}} today={today} workspaceTimezone="UTC" viewerTimezone="UTC" link={link} />);
+    rerender(<ResultsTeam onRetry={onRetry} onRetryTags={() => {}} failed days={presetDays('30d', today)} onDays={() => {}} today={today} workspaceTimezone="UTC" viewerTimezone="UTC" link={link} />);
     expect(within(card()).getByRole('alert')).toHaveTextContent('The team report did not load');
     fireEvent.click(within(card()).getByRole('button', { name: 'Try again' }));
     expect(onRetry).toHaveBeenCalled();
@@ -275,5 +287,45 @@ describe('ResultsTeam', () => {
     renderTeam({ busy: true });
     expect(card()).toHaveAttribute('aria-busy', 'true');
     expect(href('127')).toContain('created');
+  });
+  it('shows the team members while the tags still load, then the tags in their own tab', () => {
+    const { rerender, onRetry, onRetryTags } = renderTeam({ tags: undefined });
+    expect(within(card()).getByRole('table', { name: /^Team report by agent/ })).toBeInTheDocument();
+    expect(card()).not.toHaveAttribute('aria-busy');
+    fireEvent.click(within(card()).getByRole('tab', { name: 'By tag' }));
+    const panel = within(card()).getByRole('tabpanel', { name: 'By tag' });
+    expect(within(panel).getByRole('status')).toHaveTextContent('Loading the tags…');
+    expect(within(card()).queryByRole('table')).toBeNull();
+    expect(href('127')).toContain('created');
+    rerender(<ResultsTeam report={report()} tags={tags()} onRetry={onRetry} onRetryTags={onRetryTags} days={presetDays('30d', today)} onDays={() => {}} today={today}
+      workspaceTimezone="Europe/Berlin" viewerTimezone="Europe/Berlin" link={link} />);
+    expect(within(card()).getByRole('tab', { name: 'By tag 2', selected: true })).toBeInTheDocument();
+    expect(within(card()).getByRole('table', { name: /^Team report by tag/ })).toBeInTheDocument();
+  });
+
+  it('when only the tags fail, keeps the team members and tries the tags again on their own', () => {
+    const { onRetry, onRetryTags } = renderTeam({ tags: undefined, tagsFailed: true });
+    expect(within(card()).getByRole('table', { name: /^Team report by agent/ })).toBeInTheDocument();
+    expect(within(card()).queryByRole('alert')).toBeNull();
+    fireEvent.click(within(card()).getByRole('tab', { name: 'By tag' }));
+    const panel = within(card()).getByRole('tabpanel', { name: 'By tag' });
+    expect(within(panel).getByRole('alert')).toHaveTextContent('The tags did not load');
+    fireEvent.click(within(panel).getByRole('button', { name: 'Try again' }));
+    expect(onRetryTags).toHaveBeenCalled();
+    expect(onRetry).not.toHaveBeenCalled();
+  });
+
+  it('keeps the last tags shown while other days load, each opening the days it counts', () => {
+    renderTeam({ report: report({ from: '2026-11-30' }), tags: tags(), tagsBusy: true, days: presetDays('7d', today) });
+    fireEvent.click(within(card()).getByRole('tab', { name: 'By tag 2' }));
+    expect(card()).toHaveAttribute('aria-busy', 'true');
+    const table = within(card()).getByRole('table', { name: /^Team report by tag/ });
+    expect(href('Created 40', within(table).getByRole('row', { name: /billing/ }))).toBe(`/?status=all&report=created:2026-11-07:2026-12-06:tag:${billing}`);
+  });
+
+  it('counts the tags as still loading while their history is counted', () => {
+    renderTeam({ tags: tags({ ready: false, updated_at: null }) });
+    fireEvent.click(within(card()).getByRole('tab', { name: 'By tag' }));
+    expect(within(within(card()).getByRole('tabpanel', { name: 'By tag' })).getByRole('status')).toHaveTextContent('Loading the tags…');
   });
 });

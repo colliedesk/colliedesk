@@ -84,15 +84,26 @@ export const sharedResultsSchema = z.object({
 const reportDuration = z.object({ median_seconds: seconds, p90_seconds: seconds });
 const reportNumbers = { created: count, answered: count, waiting: count, first_response: reportDuration, resolved: count, resolution: reportDuration };
 const named = z.object({ id: z.string().uuid(), name: z.string() });
-export const reportSchema = z.object({
+// One call answers one group (group=agent: total and by_agent; group=tag: by_tag and tags_total), so each stays fast.
+const reportPeriod = {
   from: day, to: day, timezone: z.string(), starts_at: date, ends_at: date, resolved_from: date, updated_at: date.nullable(), ready: z.boolean(),
+};
+export const reportSchema = z.object({
+  ...reportPeriod, group: z.literal('agent'),
   total: z.object(reportNumbers),
   by_agent: z.array(z.object({ ...reportNumbers, agent: named.nullable(), active: z.boolean() })),
+}) satisfies z.ZodType<JsonResponse<'getResultsReport', 200>>;
+export const tagReportSchema = z.object({
+  ...reportPeriod, group: z.literal('tag'),
   by_tag: z.array(z.object({ ...reportNumbers, tag: named.nullable() })),
   tags_total: count,
 }) satisfies z.ZodType<JsonResponse<'getResultsReport', 200>>;
 export type ResultsReport = z.infer<typeof reportSchema>;
-export type ReportRow = ResultsReport['by_agent'][number] | ResultsReport['by_tag'][number];
+export type TagReport = z.infer<typeof tagReportSchema>;
+export type ReportRow = ResultsReport['by_agent'][number] | TagReport['by_tag'][number];
+export type ReportGroup = 'agent' | 'tag';
+type ReportOf<G extends ReportGroup> = G extends 'agent' ? ResultsReport : TagReport;
+const reportSchemas: { [G in ReportGroup]: z.ZodType<ReportOf<G>> } = { agent: reportSchema, tag: tagReportSchema };
 // reportCSV is the address of the report's CSV for the same days: a link the browser downloads with the session.
 export const reportCSV = (from: string, to: string) => `/api/v1/results/report/export.csv?from=${from}&to=${to}`;
 const weeklySchema = z.object({ weekly: z.boolean() }) satisfies z.ZodType<JsonResponse<'setResultsEmail', 200>>;
@@ -111,7 +122,9 @@ export const resultsApi = {
   shareLink: () => request('/api/v1/results/share-link', shareLinkStateSchema),
   createShareLink: () => request('/api/v1/results/share-link', shareLinkCreatedSchema, { method: 'POST' }),
   revokeShareLink: () => request('/api/v1/results/share-link', shareLinkStateSchema, { method: 'DELETE' }),
-  report: (from: string, to: string) => request(`/api/v1/results/report?from=${from}&to=${to}`, reportSchema),
+  // The team report's days in one group: agent (total and the team members) or tag (the first 200 tags and how many in all).
+  report: <G extends ReportGroup>(from: string, to: string, group: G) =>
+    request(`/api/v1/results/report?from=${from}&to=${to}&group=${group}`, reportSchemas[group]),
   setWeekly: (weekly: boolean) => request('/api/v1/agents/me/results-email', weeklySchema, { method: 'PATCH', body: JSON.stringify({ weekly }) }),
 };
 

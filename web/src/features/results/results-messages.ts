@@ -242,6 +242,8 @@ export const resultsMessages = {
     allInCSV: 'Download CSV for all',
     historyFrom: (day: string) => `Resolutions counted from ${day}: status history starts then.`,
     loading: 'Loading the team report…',
+    tagsLoading: 'Loading the tags…',
+    tagsFailed: 'The tags did not load',
     backfill: 'Counting your history',
     backfillBody: 'Numbers appear within a few minutes.',
     backfillAuto: 'This page updates by itself.',

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
-import type { ReportRow, ResultsReport } from '../../api/results';
+import type { ReportRow, ResultsReport, TagReport } from '../../api/results';
 import { reportCSV } from '../../api/results';
 import { HelpTip } from '../../ui/help-tip';
 import { DownloadIcon } from '../../ui/icons';
@@ -21,11 +21,16 @@ const s = resultsMessages.satisfaction;
 export type ReportLink = (props: { report: string; className: string; children: ReactNode }) => ReactNode;
 
 export interface ResultsTeamProps {
-  // report is the period's numbers; while other days load it is the last ones shown (busy).
+  // report is the period's totals and team members; while other days load it is the last ones shown (busy).
   report?: ResultsReport;
   busy?: boolean;
   failed?: boolean;
   onRetry: () => void;
+  // tags is the By tag tab, its own call: it loads, fails and is tried again without touching the rest.
+  tags?: TagReport;
+  tagsBusy?: boolean;
+  tagsFailed?: boolean;
+  onRetryTags: () => void;
   days: TeamDays;
   onDays: (days: TeamDays) => void;
   // today is the day it is in the workspace's timezone (YYYY-MM-DD): the presets and the latest To.
@@ -116,7 +121,7 @@ function timeCell(value: number | null, n: number, what: string) {
 // ResultsTeam is the Team report card at the top of Reports: a period of whole days, four totals, then a table per team
 // member or per tag. Every count opens its conversations; the CSV holds the same numbers with every tag.
 export function ResultsTeam(props: ResultsTeamProps) {
-  const { report, busy = false, failed = false, onRetry, days, onDays, today, workspaceTimezone, viewerTimezone, link, connect, daysRefused } = props;
+  const { report, busy = false, failed = false, onRetry, tags, tagsBusy = false, tagsFailed = false, onRetryTags, days, onDays, today, workspaceTimezone, viewerTimezone, link, connect, daysRefused } = props;
   const preset = presetOf(days, today);
   // customOpen is the person picking Custom days…; days that are no preset show as Custom by themselves.
   const [customOpen, setCustomOpen] = useState(false);
@@ -182,7 +187,11 @@ export function ResultsTeam(props: ResultsTeamProps) {
     {errorText && <p className="error-copy" id={errorID} role="alert">{errorText}</p>}
     <button type="button" onClick={show}>{t.show}</button>
   </fieldset>;
-  const card = (body: ReactNode) => <section className="results-card results-team" aria-labelledby="results-team" aria-busy={busy || undefined}>{head}{customRow}{body}</section>;
+  // The tags shown are their own period's: while other days load they are the last ones (busy), or none yet.
+  const tagsReady = tags?.ready === true ? tags : undefined;
+  const tagsStale = tagsBusy || (tagsReady !== undefined && report !== undefined && (tagsReady.from !== report.from || tagsReady.to !== report.to));
+  const cardBusy = busy || (tab === 'tag' && tagsReady !== undefined && tagsStale);
+  const card = (body: ReactNode) => <section className="results-card results-team" aria-labelledby="results-team" aria-busy={cardBusy || undefined}>{head}{customRow}{body}</section>;
 
   if (failed && !report) {
     return card(<div className="results-team-state" role="alert"><h3>{t.failed}</h3><p>{t.failedBody}</p>
@@ -205,8 +214,9 @@ export function ResultsTeam(props: ResultsTeamProps) {
     return card(<div className="results-team-state"><h3>{t.empty}</h3><p>{t.emptyBody(formatDay(report.from), formatDay(report.to))}</p>
       <div className="button-row"><button type="button" onClick={() => { setCustomOpen(false); onDays(next); }}>{preset === '30d' ? t.showLastMonth : t.show30}</button>{connect}</div></div>);
   }
-  const span = `${report.from}:${report.to}`;
-  const open = (metric: string, children: ReactNode, className = 'results-sublink', who = '') => link({ report: `${metric}:${span}${who}`, className, children });
+  const opener = (from: string, to: string) => (metric: string, children: ReactNode, className = 'results-sublink', who = '') =>
+    link({ report: `${metric}:${from}:${to}${who}`, className, children });
+  const open = opener(report.from, report.to);
   const historyFrom = Date.parse(report.resolved_from) > Date.parse(report.starts_at)
     ? <p className="results-notice" data-quiet="state">{t.historyFrom(day(report.resolved_from, workspaceTimezone))}</p> : null;
   const none = <p className="results-value"><span aria-hidden="true">–</span><span className="sr-only">{m.noValue}</span></p>;
@@ -228,7 +238,7 @@ export function ResultsTeam(props: ResultsTeamProps) {
   </div>;
 
   const agentCount = report.by_agent.filter((row) => row.agent !== null).length;
-  const namedTags = report.by_tag.filter((row) => row.tag !== null).length;
+  const namedTags = tagsReady ? tagsReady.by_tag.filter((row) => row.tag !== null).length : 0;
   const pick = (key: SortKey) => {
     const next: Sort = sort.key === key ? { key, dir: sort.dir === 'desc' ? 'asc' : 'desc' } : { key, dir: key === 'name' ? 'asc' : 'desc' };
     setSort(next);
@@ -239,16 +249,25 @@ export function ResultsTeam(props: ResultsTeamProps) {
     {totals}
     <div className="results-team-bar">
       <Tabs label={t.rows} prefix="results-team" value={tab} onChange={(id) => setTab(id)}
-        tabs={[{ id: 'agent', label: t.byAgent, count: agentCount }, { id: 'tag', label: t.byTag, count: report.tags_total }]} />
+        tabs={[{ id: 'agent', label: t.byAgent, count: agentCount }, { id: 'tag', label: t.byTag, count: tagsReady?.tags_total }]} />
       <label className="results-team-sort">{t.sort}
         <select aria-label={t.sortLabel} value={sort.key in t.sortOptions ? sort.key : 'created'} onChange={(event) => pick(event.target.value as SortKey)}>
           {Object.entries(t.sortOptions).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select></label>
     </div>
-    <TeamTable kind={tab} rows={tab === 'agent' ? report.by_agent : report.by_tag} sort={sort} onSort={pick} range={range} open={open} />
-    {tab === 'agent' ? <p className="results-team-foot results-muted">{t.agentFoot}</p>
-      : <p className="results-team-foot results-muted"><span>{t.tagFoot}</span>
-        {report.tags_total > namedTags && <span>{t.tagsShown(namedTags, report.tags_total)}<a className="results-sublink" href={reportCSV(days.from, days.to)} download>{t.allInCSV}</a></span>}</p>}
+    {tab === 'agent' ? <>
+      <TeamTable kind="agent" rows={report.by_agent} sort={sort} onSort={pick} range={range} open={open} />
+      <p className="results-team-foot results-muted">{t.agentFoot}</p>
+    </> : tagsReady ? <>
+      <TeamTable kind="tag" rows={tagsReady.by_tag} sort={sort} onSort={pick} range={teamRange(tagsReady.from, tagsReady.to)} open={opener(tagsReady.from, tagsReady.to)} />
+      <p className="results-team-foot results-muted"><span>{t.tagFoot}</span>
+        {tagsReady.tags_total > namedTags && <span>{t.tagsShown(namedTags, tagsReady.tags_total)}<a className="results-sublink" href={reportCSV(tagsReady.from, tagsReady.to)} download>{t.allInCSV}</a></span>}</p>
+    </> : <div className="results-team-tag-state" id={panelID('results-team', 'tag')} role="tabpanel" aria-labelledby={tabID('results-team', 'tag')}>
+      {tagsFailed ? <div className="results-team-state" role="alert"><h3>{t.tagsFailed}</h3><p>{t.failedBody}</p>
+        <button type="button" onClick={onRetryTags}>{m.tryAgain}</button></div>
+        : <><div className="results-team-skeleton" aria-hidden="true">{[90, 76, 84, 70, 80].map((width) => <SkeletonLine key={width} width={`${width}%`} />)}</div>
+          <p role="status" className="sr-only">{t.tagsLoading}</p></>}
+    </div>}
     <p className="sr-only" role="status">{sortedText}</p>
   </>);
 }
