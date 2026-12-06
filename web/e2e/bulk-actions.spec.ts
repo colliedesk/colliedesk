@@ -65,6 +65,20 @@ test('selects conversations with the keyboard and resolves them in one action', 
   expect(byStatus).toEqual(['resolved', 'open', 'resolved']);
 });
 
+// tipsPastTheEdge names the tooltips that would reach past the right edge of a pane. A tip is always laid out, only
+// transparent, so one that reaches past the edge makes the pane scroll sideways even while hidden.
+function tipsPastTheEdge(pane: Element): string[] {
+  const edge = pane.getBoundingClientRect();
+  return Array.from(pane.querySelectorAll('[data-tip]')).map((element) => {
+    const box = element.getBoundingClientRect();
+    const tip = getComputedStyle(element, '::after');
+    const width = parseFloat(tip.width);
+    const shift = tip.translate.split(' ')[0] ?? '0';
+    const right = box.left + parseFloat(tip.left) + (shift.endsWith('%') ? parseFloat(shift) / 100 * width : parseFloat(shift) || 0) + width;
+    return { tip: element.getAttribute('data-tip'), right, width };
+  }).filter(({ right, width }) => width > 0 && right > edge.right).map(({ tip, right }) => `${tip} tip right ${right.toFixed(2)}`);
+}
+
 // whatSticksOut names what reaches past the right edge of a pane, and the pane's own sizes, so a failure says what to fix.
 function whatSticksOut(pane: Element): string {
   const edge = pane.getBoundingClientRect();
@@ -133,6 +147,7 @@ test('bulk select at 1280, 1024, 768 and 390 px, with a mouse and a fingertip: n
       await expect(bar.getByText(/^2 of \d+ selected$/)).toBeVisible();
       const sideways = (selector: string) => p.locator(selector).evaluate((element) => element.scrollWidth - element.clientWidth);
       expect.soft(await sideways('.bulk-bar'), `${where}: bulk bar scrolls sideways`).toBe(0);
+      expect.soft(await p.locator('.list-pane').evaluate(tipsPastTheEdge), `${where}: a tip reaches past the list's edge`).toEqual([]);
       expect.soft(await sideways('.list-pane'), `${where}: list scrolls sideways; ${await p.locator('.list-pane').evaluate(whatSticksOut)}`).toBe(0);
       const clear = bar.getByRole('button', { name: 'Clear selection' });
       await clear.focus();

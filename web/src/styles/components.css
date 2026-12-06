@@ -11,6 +11,9 @@
 .list-title-row .icon-button svg, .list-title-row .filter-menu summary svg { width: 15px; height: 15px; color: var(--text-2); }
 .list-title-row .icon-button:hover:not(:disabled) { background: var(--surface-2); color: var(--text-1); }
 .list-title-row .filter-popover { left: auto; right: 0; }
+/* Filter and Saved views end the row at the list's right edge: their tips hang from that edge, as a centred tip
+   (always laid out, only transparent) reached past it on a 28 px button and the list scrolled sideways. */
+.list-title-row .filter-menu > summary[data-tip]::after { left: auto; right: 0; translate: 0 0; }
 /* With picks on, Filter's icon turns the accent colour and says how many beside it: no fill, no badge over the icon. */
 .list-title-row .filter-menu summary[data-active], .list-title-row .filter-menu-pending[data-active] { padding-inline: 6px; }
 .list-title-row .filter-menu summary[data-active] svg, .list-title-row .filter-menu-pending[data-active] svg { color: var(--accent); }
