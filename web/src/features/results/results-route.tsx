@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { api } from '../../api/client';
+import { api, InvalidRequestError } from '../../api/client';
 import { resultsApi } from '../../api/results';
 import type { WindowKey } from '../../api/results';
 import { resultsMessages as m } from './results-messages';
@@ -11,11 +11,17 @@ import type { HelpCenterLinks } from './results-help-center';
 import { ResultsPage } from './results-page';
 import type { NumberLink } from './results-page';
 import { can } from '../../lib/can';
+import { zonedDay } from '../../lib/zoned-day';
+import { ResultsTeam } from './results-team';
+import type { ReportLink } from './results-team';
+import { daysOf, searchOf } from './results-team-period';
+import type { TeamSearch } from './results-team-period';
 import { BacktestResultsCard } from '../backtest/backtest-entry';
 import './results.css';
 
 // A number opens the inbox on the conversations it counts, in any status.
 const numberLink: NumberLink = ({ result, className, children }) => <Link to="/" search={{ status: 'all', result }} className={className}>{children}</Link>;
+const reportLink: ReportLink = ({ report, className, children }) => <Link to="/" search={{ status: 'all', report }} className={className}>{children}</Link>;
 // Requests opened are the conversations customers started in the period; an article and a reply open themselves.
 const helpLinks: HelpCenterLinks = {
   requests: (range, children, search) => <Link to="/" search={{ status: 'all', source: 'native', created_after: range.from, created_before: range.to, ...(search ? { search } : {}) }}>{children}</Link>,
@@ -23,8 +29,9 @@ const helpLinks: HelpCenterLinks = {
   conversation: (conversationId, children) => <Link to="/conversations/$conversationId" params={{ conversationId }}>{children}</Link>,
 };
 
-// The period is in the address (?window=7d), so a number opened from it comes back to the same period.
-export function ResultsRoute({ window = '30d', onWindow }: { window?: WindowKey; onWindow: (window: WindowKey) => void }) {
+// The periods are in the address (?window=7d for the rolling cards, ?days= or ?from=&to= for the Team report), so a
+// number opened from the page comes back to the same days.
+export function ResultsRoute({ window = '30d', onWindow, team = {}, onTeam }: { window?: WindowKey; onWindow: (window: WindowKey) => void; team?: TeamSearch; onTeam: (team: TeamSearch) => void }) {
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
   // The numbers are computed in the background (the worker looks every 15 seconds); while the first ones
   // or the baseline are being worked out, the page asks again every 3 seconds so it updates by itself.
@@ -39,6 +46,16 @@ export function ResultsRoute({ window = '30d', onWindow }: { window?: WindowKey;
     const timer = setInterval(() => setNow(new Date()), 60_000);
     return () => clearInterval(timer);
   }, []);
+  // The Team report's days are whole days in the workspace's timezone; it is its own query, so it shows while the
+  // rolling numbers load, and it keeps the days shown while other days load. Counting the history the first time, it
+  // asks again every 5 seconds.
+  const workspaceZone = me.data?.workspace.timezone ?? 'UTC';
+  const today = zonedDay(now.toISOString(), workspaceZone);
+  const days = daysOf(team, today);
+  const report = useQuery({
+    queryKey: ['results-report', days.from, days.to], queryFn: () => resultsApi.report(days.from, days.to), enabled: Boolean(me.data),
+    placeholderData: keepPreviousData, refetchInterval: (query) => (query.state.data?.ready === false ? 5_000 : false),
+  });
   const isAdmin = can(me.data, 'results:share');
   const client = useQueryClient();
   const shareLink = useQuery({ queryKey: ['results-share-link'], queryFn: resultsApi.shareLink, enabled: isAdmin });
@@ -60,7 +77,11 @@ export function ResultsRoute({ window = '30d', onWindow }: { window?: WindowKey;
   const weeklyState = results.data?.weekly_email && weekly.isPending && weekly.variables !== undefined
     ? { ...results.data.weekly_email, subscribed: weekly.variables } : results.data?.weekly_email;
   const timezone = me.data?.timezone ?? 'UTC';
-  return <ResultsPage results={results.data} loading={results.isPending || me.isPending} failed={results.isError || me.isError}
+  const teamCard = <ResultsTeam report={report.data} busy={report.isPlaceholderData} failed={report.isError} onRetry={() => void report.refetch()}
+    days={days} onDays={(next) => onTeam(searchOf(next, today))} today={today} workspaceTimezone={workspaceZone} viewerTimezone={timezone} link={reportLink}
+    daysRefused={report.error instanceof InvalidRequestError ? report.error.message : undefined}
+    connect={can(me.data, 'channels:update') ? <Link to="/settings/channels/$" params={{ _splat: '' }} className="button">{m.team.connect}</Link> : undefined} />;
+  return <ResultsPage team={teamCard} results={results.data} loading={results.isPending || me.isPending} failed={results.isError || me.isError}
     onRetry={() => void results.refetch()} window={window} onWindow={onWindow}
     timezone={timezone} isAdmin={isAdmin} now={now} link={numberLink}
     backtest={<BacktestResultsCard isAdmin={can(me.data, 'ai_settings:update')} timezone={timezone} />}

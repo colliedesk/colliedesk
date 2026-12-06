@@ -14,6 +14,7 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/attachments"
 	"github.com/colliedesk/colliedesk/server/internal/channels"
 	"github.com/colliedesk/colliedesk/server/internal/domain"
+	"github.com/colliedesk/colliedesk/server/internal/results"
 	"github.com/colliedesk/colliedesk/server/internal/store"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -64,6 +65,13 @@ func writeStoreError(response http.ResponseWriter, err error) {
 	switch {
 	case errors.As(err, &database) && (database.Code == "40P01" || database.Code == "40001"):
 		writeError(response, http.StatusConflict, "conflict", "Another change was in progress at the same time. Nothing was changed; try again.")
+		return
+	case errors.Is(err, results.ErrReportNotReady):
+		writeError(response, http.StatusConflict, "report_not_ready", "The team report is still counting your history; it takes a few minutes after an upgrade. Try again shortly.")
+		return
+	case isReportPeriodError(err):
+		message, _ := results.IsPeriodError(err)
+		writeError(response, http.StatusBadRequest, "invalid_request", message)
 		return
 	case errors.Is(err, domain.ErrResultsRefreshed):
 		writeError(response, http.StatusGone, "results_refreshed", "These numbers were refreshed. Open Results again.")
@@ -193,4 +201,10 @@ func readJSONBody(request *http.Request, target any) ([]byte, error) {
 		return nil, fmt.Errorf("decode JSON: %w", err)
 	}
 	return body, nil
+}
+
+// isReportPeriodError is a team report period the store refused (the report, its CSV, the report filter).
+func isReportPeriodError(err error) bool {
+	_, ok := results.IsPeriodError(err)
+	return ok
 }

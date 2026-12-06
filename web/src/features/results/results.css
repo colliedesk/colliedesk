@@ -214,3 +214,136 @@
 /* Its Settings links: as tall as a sublink with a mouse, 44 px on phones and touch tablets. */
 .results-satisfaction .results-muted a { padding-block: 8px; }
 @media (max-width: 44rem), (pointer: coarse) { .results-satisfaction :is(.results-notice, .results-muted) a { display: inline-flex; align-items: center; min-height: var(--touch); } }
+
+/* Team report (docs/user/results.md "Team report"): tokens only, nothing new beyond the card's own layout. */
+
+/* Team report card: head (title, period, CSV), optional custom days, an optional state line, four totals, the
+   By agent / By tag table. */
+.results-team { display: grid; gap: var(--space-4); padding: var(--space-5); min-width: 0; }
+.results-team-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3) var(--space-4); flex-wrap: wrap; }
+.results-team-title { display: grid; gap: 2px; min-width: 0; flex: 1 1 16rem; }
+.results-team-title h2 { margin: 0; font-size: 16px; font-weight: 600; line-height: 24px; }
+.results-team-title .results-muted { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); line-height: 20px; }
+.results-team-actions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; min-width: 0; }
+/* The period is one select: its options carry their days, so it never reads like the rolling 30d / 7d buttons. */
+.results-team-period { width: 15.5rem; max-width: 100%; }
+.results-team-actions .button svg { width: 14px; height: 14px; stroke-width: 1.75; }
+/* Custom days: two native date fields and Show, on one line under the head. */
+.results-team-custom { display: flex; align-items: flex-end; gap: var(--space-2) var(--space-3); flex-wrap: wrap; margin: 0; padding: 0; border: 0; }
+.results-team-custom label { display: grid; gap: var(--space-1); color: var(--text-2); font-size: var(--fs-small); font-weight: 500; }
+.results-team-custom input { width: 10.5rem; font-variant-numeric: tabular-nums; }
+.results-team-custom .error-copy { flex-basis: 100%; order: 3; margin: 0; color: var(--danger); font-size: var(--fs-small); }
+.results-team-custom input[aria-invalid="true"] { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger); }
+
+/* Totals: the same order as the table's column groups below (Created, First response, Resolved, Time to resolve). */
+.results-team-totals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-4); border-bottom: 1px solid var(--line); padding-bottom: var(--space-4); }
+.results-team-totals > div { display: grid; gap: 2px; align-content: start; min-width: 0; }
+.results-team-totals .results-cell-title { display: flex; align-items: center; gap: var(--space-1); margin: 0; }
+
+/* The table's bar: By agent / By tag on the left; on a phone, Sort under it. */
+.results-team-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); flex-wrap: wrap; }
+.results-team-sort { display: none; }
+
+/* Where the columns do not fit (a 768 px tablet, a long name), the table slides sideways: no scrollbar, the name
+   column stays put, and an edge with hidden columns fades (data-more-start / data-more-end, measured as ui/tabs.tsx
+   measures its strip). It is a focusable region, so arrow keys scroll it. */
+.results-team-scroll { position: relative; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+/* #269 trap: an .sr-only text in a cell ("No value", "Needs 5 … so far", " within") is absolutely placed; positioned
+   scroll box and a 0/0 corner keep it inside, so it never widens the page while the table scrolls. */
+.results-team-table .sr-only { left: 0; top: 0; }
+.results-team-scroll::-webkit-scrollbar { display: none; }
+.results-team-scroll[data-more-end] { mask-image: linear-gradient(to right, #000 calc(100% - var(--space-8)), transparent); }
+.results-team-scroll[data-more-start][data-more-end] { mask-image: linear-gradient(to right, #000 0, #000 calc(100% - var(--space-8)), transparent); }
+.results-team-table tbody th, .results-team-table thead th[rowspan]:first-child { position: sticky; left: 0; z-index: 1; background: var(--surface-1); min-width: 8rem; overflow-wrap: break-word; }
+.results-team-scroll[data-more-start] :is(tbody th, thead th[rowspan]:first-child) { box-shadow: 1px 0 0 var(--line); }
+.results-team-scroll:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* The table extends .results-agent-table (Customer satisfaction): two header rows, the second sortable. */
+.results-team-table thead tr:first-child th { padding-top: 0; padding-bottom: 0; border-bottom: 0; color: var(--text-3); font-weight: 500; }
+.results-team-table thead th[scope="colgroup"] { text-align: center; }
+.results-team-table thead th[scope="colgroup"] > span { display: block; border-bottom: 1px solid var(--line); padding-bottom: var(--space-1); }
+.results-team-table thead th { vertical-align: bottom; }
+/* .results-agent-table aligns its first cell of every row left at full width: in the second header row that cell is
+   "Median", a number column, so it goes back to the right at its own width. */
+.results-team-table thead tr:last-child th:first-child { width: auto; text-align: right; }
+/* A sortable head is a button the width of its words; the arrow is ink, never orange (colour means status here). */
+.results-sort { --control: 28px; min-height: var(--control); gap: var(--space-1); margin: 0 calc(-1 * var(--space-1)); padding: 0 var(--space-1);
+  border: 0; background: none; box-shadow: none; color: var(--text-2); font-size: var(--fs-small); font-weight: 600; }
+.results-sort:hover:not(:disabled) { border: 0; background: var(--surface-2); color: var(--text-1); }
+.results-sort .results-sort-mark { width: 1ch; color: var(--text-3); }
+/* A number column's head ends on the numbers' right edge: its arrow goes before the words, and the button's padding
+   is taken back by an equal negative margin. */
+.results-team-table thead tr:last-child .results-sort, .results-team-table thead th[rowspan]:not(:first-child) .results-sort { flex-direction: row-reverse; }
+th[aria-sort] .results-sort { color: var(--text-1); }
+th[aria-sort] .results-sort .results-sort-mark { color: var(--text-1); }
+.results-team-table td { min-width: 6.5ch; }
+.results-team-table :is(td, th).results-gap { padding-left: var(--space-5); }   /* a little air before each group */
+.results-team-table tbody tr[data-rest] th { color: var(--text-2); font-weight: 400; }   /* Unassigned, No tag */
+.results-team-table .results-dash { color: var(--text-3); }
+.results-team-table tbody th .results-tag-hash { color: var(--text-3); }
+/* A count's link carries its column's name ("Created 96"): read by screen readers at every width, seen on a phone.
+   Positioned inside its own link, so the hidden label never sizes the scrolling table (#269 trap). */
+.results-team-table td .results-sublink { position: relative; }
+.results-team-table td .results-sublink .results-narrow { display: block; position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.results-team-foot { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); align-items: baseline; margin: 0; }
+.results-team-foot .results-sublink { color: var(--text-2); }
+
+/* States inside the card: loading, first count, no conversations, failed. */
+.results-team-state { display: grid; gap: var(--space-2); justify-items: start; padding: var(--space-4) 0 var(--space-1); }
+.results-team-state h3 { margin: 0; font-size: var(--fs-ui); font-weight: 600; line-height: 20px; }
+.results-team-state p { margin: 0; color: var(--text-2); }
+.results-team-skeleton { display: grid; gap: var(--space-3); }
+.results-team-skeleton .skeleton-line { height: 20px; }
+.results-team-skeleton-big .skeleton-line { height: 32px; }
+
+@media (max-width: 64rem) {
+  /* A 768 px tablet fits the seven columns beside a typical name: tighter cell padding, smaller group gap. */
+  .results-team-table :is(td, th) { padding-right: var(--space-2); }
+  .results-team-table tbody th, .results-team-table thead th[rowspan]:first-child { min-width: 7rem; }
+  .results-team-table :is(td, th).results-gap { padding-left: var(--space-2); }
+  .results-team-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* Phone: each row is a card of three lines (the satisfaction table's pattern, tightened): the counts, then the two
+   first-response times, then the two resolve times; Sort is a select because the column heads are hidden. */
+@media (max-width: 44rem) {
+  .results-team { padding: var(--space-4); gap: var(--space-3); }
+  .results-team-actions { width: 100%; }
+  .results-team-period { flex: 1 1 12rem; width: auto; }
+  .results-team-custom { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .results-team-custom input { width: 100%; }
+  .results-team-custom button { grid-column: 1 / -1; }
+  .results-team-custom .error-copy { grid-column: 1 / -1; order: 0; }
+  .results-team-totals { gap: var(--space-3); }
+  .results-team-bar { align-items: stretch; }
+  .results-team-bar .seg-tabs { flex: 1 1 100%; }
+  .results-team-bar .seg-tabs button { flex: 1; }
+  .results-team-sort { display: flex; align-items: center; gap: var(--space-2); flex: 1 1 100%; color: var(--text-2); font-size: var(--fs-small); font-weight: 500; }
+  .results-team-sort select { flex: 1; min-width: 0; }
+  .results-team-scroll { overflow: visible; mask-image: none; }
+  .results-team-table tbody tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2) var(--space-3);
+    grid-template-areas: "name name name" "created resolved waiting" "frt frt90 ." "ttr ttr90 ."; padding: var(--space-3) 0; }
+  .results-team-table tbody th { grid-area: name; position: static; padding: 0 0 var(--space-1); background: none; box-shadow: none; min-width: 0; }
+  .results-team-table td, .results-team-table td.results-gap { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; min-width: 0; min-height: 36px; padding: 0; white-space: normal; }
+  .results-team-table td .results-narrow { display: block; color: var(--text-3); font-size: var(--fs-small); line-height: 16px; }
+  .results-team-table td .results-sublink .results-narrow { position: static; width: auto; height: auto; overflow: visible; clip: auto; white-space: normal; }
+  /* A count's link holds its label and its number, so the whole 44 px cell is the target and its name reads
+     "Created 96"; only the number is underlined. */
+  .results-team-table td .results-sublink { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; min-height: var(--touch); min-width: 0; width: 100%;
+    padding-block: 0; text-decoration: none; }
+  .results-team-table td .results-sublink .results-count { text-decoration: underline; text-decoration-color: var(--line-strong); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+  .results-team-table td[data-col="created"] { grid-area: created; }
+  .results-team-table td[data-col="resolved"] { grid-area: resolved; }
+  .results-team-table td[data-col="waiting"] { grid-area: waiting; }
+  .results-team-table td[data-col="frt"] { grid-area: frt; }
+  .results-team-table td[data-col="frt90"] { grid-area: frt90; }
+  .results-team-table td[data-col="ttr"] { grid-area: ttr; }
+  .results-team-table td[data-col="ttr90"] { grid-area: ttr90; }
+}
+@media (pointer: coarse) { .results-sort { --control: var(--touch); min-height: var(--touch); } }
+
+/* The heading of the blocks the rolling 30d / 7d buttons drive (comparison, ratings, AI drafts, help center): the
+   page header's Updated and timezone lines and the buttons move here, so they never sit over the Team report. */
+.results-page > header.results-rolling-head { margin-top: var(--space-2); }
+.results-rolling-title { margin: 0; font-size: 16px; font-weight: 600; line-height: 24px; }
+.results-rolling-head .results-title p:not(.results-muted) { margin-top: 2px; }

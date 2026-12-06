@@ -40,6 +40,16 @@ export function resultLabel(result: string, results: Results | undefined, timeZo
   return text.countedInSide(metricName, name, `${day(span.from)} – ${day(span.to)}`);
 }
 
+// A count of the team report: `<metric>:<from>:<to>` and maybe its row. The days are the workspace's calendar days, written as they are.
+export function reportLabel(report: string, agentName: (id: string) => string, tagName: (id: string) => string): string {
+  const [metric, from, to, kind, id] = report.split(':');
+  const row = kind === 'agent' ? agentName(id) : kind === 'tag' ? `#${tagName(id)}` : kind === 'unassigned' ? text.unassignedAgent : kind === 'untagged' ? text.noTag : undefined;
+  const day = (value: string, year: boolean) => new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC', ...(year ? { year: 'numeric' } : {}) })
+    .format(new Date(`${value}T00:00:00Z`));
+  const range = from === to ? day(to, true) : `${day(from, from.slice(0, 4) !== to.slice(0, 4))} – ${day(to, true)}`;
+  return text.countedIn(`${text.reportMetrics[metric] ?? metric}${row ? ` · ${row}` : ''}`, range);
+}
+
 function zonedDayLabel(value: string, timeZone: string): string {
   try {
     return new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', year: 'numeric', timeZone }).format(new Date(value));
@@ -100,6 +110,7 @@ export function FilterChips(props: FilterPartProps) {
     ...(query.organization ? [{ key: 'organization' as const, field: text.organization, text: query.organization }] : []),
     ...(query.ref ? [{ key: 'ref' as const, field: text.reference, text: query.ref }] : []),
     ...(query.result ? [{ key: 'result' as const, text: resultLabel(query.result, results, timezone, agentName) }] : []),
+    ...(query.report ? [{ key: 'report' as const, text: reportLabel(query.report, agentName, tagName) }] : []),
     ...listOf(query, 'satisfaction').map((value) => ({ key: 'satisfaction' as const, value, field: text.rating, text: text.ratings[value] ?? value })),
     ...(query.rated_after ? [{ key: 'rated_after' as const, field: text.rated, text: text.ratedAfter(formatMonthDay(query.rated_after, timezone)) }] : []),
     ...(query.rated_before ? [{ key: 'rated_before' as const, field: text.rated, text: text.ratedBefore(formatMonthDay(query.rated_before, timezone)) }] : []),
@@ -128,7 +139,9 @@ export function FilterChips(props: FilterPartProps) {
       {/* Clear goes back to Open in the same place: the channel the title names is where the list is, not a filter. */}
       <button type="button" className="link-button chips-clear" onClick={() => onChange?.(scopeChannel ? { channel_id: scopeChannel } : {})}>{text.clearAll}</button>
       {query.result && <a href={query.result.includes(':7d.') ? '/results?window=7d' : '/results'} className="link-button">{text.backToResults}</a>}
-      {query.result && <p className="filter-chips-note">{text.anyStatus}</p>}
+      {/* Back to the same days of the Team report: the page names them by their preset again. */}
+      {query.report && <a href={`/results?from=${query.report.split(':')[1]}&to=${query.report.split(':')[2]}`} className="link-button">{text.backToResults}</a>}
+      {(query.result || query.report) && <p className="filter-chips-note">{text.anyStatus}</p>}
     </div>
   );
 }

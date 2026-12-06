@@ -21,7 +21,7 @@ type Article = HelpCenterWindow['articles'][number];
 type Range = { from: string; to: string };
 
 // Days are calendar days in the workspace's timezone (YYYY-MM-DD): written as they are, never shifted.
-const formatDay = (value: string, weekday = false) => new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC', ...(weekday ? { weekday: 'short' } : {}) })
+export const formatDay = (value: string, weekday = false) => new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC', ...(weekday ? { weekday: 'short' } : {}) })
   .format(new Date(`${value}T00:00:00Z`));
 const dayRange = (first: string, last: string) => `${formatDay(first)} – ${formatDay(last)}`;
 const nextDay = (value: string) => new Date(Date.parse(`${value}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);

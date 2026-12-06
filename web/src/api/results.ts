@@ -79,6 +79,22 @@ export const sharedResultsSchema = z.object({
   current: sharedSideSchema.nullable(), baseline: sharedSideSchema.nullable(),
   hours_saved: z.object({ '30d': hoursSavedSchema.optional(), '7d': hoursSavedSchema.optional() }),
 }) satisfies z.ZodType<JsonResponse<'getSharedResults', 200>>;
+// The team report (docs/user/results.md "Team report"): a period of whole days in the workspace's timezone, its totals,
+// one row per team member and one per tag. Read from facts refreshed every minute; ready is false until counted once.
+const reportDuration = z.object({ median_seconds: seconds, p90_seconds: seconds });
+const reportNumbers = { created: count, answered: count, waiting: count, first_response: reportDuration, resolved: count, resolution: reportDuration };
+const named = z.object({ id: z.string().uuid(), name: z.string() });
+export const reportSchema = z.object({
+  from: day, to: day, timezone: z.string(), starts_at: date, ends_at: date, resolved_from: date, updated_at: date.nullable(), ready: z.boolean(),
+  total: z.object(reportNumbers),
+  by_agent: z.array(z.object({ ...reportNumbers, agent: named.nullable(), active: z.boolean() })),
+  by_tag: z.array(z.object({ ...reportNumbers, tag: named.nullable() })),
+  tags_total: count,
+}) satisfies z.ZodType<JsonResponse<'getResultsReport', 200>>;
+export type ResultsReport = z.infer<typeof reportSchema>;
+export type ReportRow = ResultsReport['by_agent'][number] | ResultsReport['by_tag'][number];
+// reportCSV is the address of the report's CSV for the same days: a link the browser downloads with the session.
+export const reportCSV = (from: string, to: string) => `/api/v1/results/report/export.csv?from=${from}&to=${to}`;
 const weeklySchema = z.object({ weekly: z.boolean() }) satisfies z.ZodType<JsonResponse<'setResultsEmail', 200>>;
 
 export type Results = z.infer<typeof resultsSchema>;
@@ -95,6 +111,7 @@ export const resultsApi = {
   shareLink: () => request('/api/v1/results/share-link', shareLinkStateSchema),
   createShareLink: () => request('/api/v1/results/share-link', shareLinkCreatedSchema, { method: 'POST' }),
   revokeShareLink: () => request('/api/v1/results/share-link', shareLinkStateSchema, { method: 'DELETE' }),
+  report: (from: string, to: string) => request(`/api/v1/results/report?from=${from}&to=${to}`, reportSchema),
   setWeekly: (weekly: boolean) => request('/api/v1/agents/me/results-email', weeklySchema, { method: 'PATCH', body: JSON.stringify({ weekly }) }),
 };
 

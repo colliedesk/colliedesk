@@ -1,8 +1,13 @@
 package mcpserver
 
 import (
+	"bytes"
+	"encoding/csv"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"net/url"
+	"strconv"
 )
 
 func resultsGet(c *call, arguments map[string]any) (any, error) {
@@ -37,4 +42,51 @@ func resultsShareLinkRevoke(c *call, _ map[string]any) (any, error) {
 		return nil, err
 	}
 	return state, nil
+}
+
+func resultsReport(c *call, arguments map[string]any) (any, error) {
+	args, err := decodeArguments[struct {
+		From     string `json:"from"`
+		To       string `json:"to"`
+		CSV      bool   `json:"csv"`
+		TagLimit int    `json:"tag_limit"`
+	}](arguments)
+	if err != nil {
+		return nil, err
+	}
+	values := url.Values{}
+	for key, value := range map[string]string{"from": args.From, "to": args.To} {
+		if value != "" {
+			values.Set(key, value)
+		}
+	}
+	if !args.CSV {
+		if args.TagLimit > 0 {
+			values.Set("tag_limit", strconv.Itoa(args.TagLimit))
+		}
+		var report json.RawMessage
+		if err := c.get(resultsReportPath, values, &report); err != nil {
+			return nil, err
+		}
+		return map[string]any{"report": report,
+			"next": `To list the conversations behind a count, call colliedesk_inbox_search with report "<metric>:<from>:<to>" and :agent:<id>, :unassigned, :tag:<id> or :untagged for a row.`}, nil
+	}
+	path := resultsReportCSVPath
+	if encoded := values.Encode(); encoded != "" {
+		path += "?" + encoded
+	}
+	_, body, err := c.download(path, inlineFilesLimit+1)
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > inlineFilesLimit {
+		return nil, &toolError{"This report fills more than " + inlineFilesLimitWords + " of CSV, too large for one answer. Call it without csv (at most 200 tags), or give the person you work for the path " + path + " on this Colliedesk to download it."}
+	}
+	text := bytes.TrimPrefix(body, []byte("\xEF\xBB\xBF"))
+	records, err := csv.NewReader(bytes.NewReader(text)).ReadAll()
+	if err != nil || len(records) == 0 {
+		return nil, fmt.Errorf("read the team report export: %w", err)
+	}
+	return map[string]any{"csv": string(text), "rows": len(records) - 1, "download_path": path,
+		"next": "download_path is a path on this Colliedesk: put the address the person opens Colliedesk at in front of it; it downloads the file while they are signed in."}, nil
 }

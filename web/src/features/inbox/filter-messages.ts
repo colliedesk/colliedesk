@@ -52,6 +52,9 @@ export const filterMessages = {
     ai_shadow_unlabelled: 'AI would have sent: no label', ai_shadow_would_send: 'AI would have sent by itself', ai_shadow_eligible: 'Automatic drafts for emails that needed a reply',
   } as Record<string, string>,
   backToResults: 'Back to Reports',
+  // A count of the team report (`report=<metric>:<from>:<to>[:row]`): its column, its row and its days.
+  reportMetrics: { created: 'Team report, created', answered: 'Team report, answered', waiting: 'Team report, waiting', resolved: 'Team report, resolved' } as Record<string, string>,
+  noTag: 'No tag',
   // What the customer said when last asked for a rating (Reports links and saved views; no control in the menu).
   rating: 'Rating',
   ratings: { good: 'Good', bad: 'Bad', unrated: 'No answer yet', asked: 'Asked', none: 'Not asked' } as Record<string, string>,

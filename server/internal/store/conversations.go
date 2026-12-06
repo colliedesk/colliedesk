@@ -10,6 +10,7 @@ import (
 
 	"github.com/colliedesk/colliedesk/server/internal/channels"
 	"github.com/colliedesk/colliedesk/server/internal/domain"
+	"github.com/colliedesk/colliedesk/server/internal/results"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -72,6 +73,8 @@ type ConversationFilter struct {
 	PageSize         int
 	// Counts asks for StatusCounts with the page.
 	Counts bool
+	// Report keeps the conversations one count of the team report counts; nil for none.
+	Report *ReportFilter
 }
 
 // Orders of the inbox list. Every order ends with the id, so a page never repeats or skips a row.
@@ -502,7 +505,52 @@ func conversationConditions(workspaceID string, filter ConversationFilter, now t
 		q.and(`EXISTS(SELECT 1 FROM results_members rm WHERE rm.workspace_id=c.workspace_id AND rm.snapshot_id=` + q.arg(filter.ResultSnapshotID) +
 			`::uuid AND rm.metric=` + q.arg(filter.ResultMetric) + ` AND rm.conversation_id=c.id)`)
 	}
+	if filter.Report != nil {
+		reportCondition(q, filter.Report)
+	}
 	return q
+}
+
+// ReportFilter names one count of the team report: its metric (results.ReportMetrics), its period's days
+// (From, To in the workspace's timezone), and at most one row: a team member, Unassigned, a tag or No tag.
+type ReportFilter struct {
+	Metric, From, To string
+	AgentID, TagID   string
+	Unassigned       bool
+	Untagged         bool
+	// start, end and resolvedFrom are the period as instants, read before the list.
+	start, end, resolvedFrom time.Time
+}
+
+// reportCondition keeps what one count of the team report counts, from the same facts and by the same
+// conditions as results.ReadReport, so the list holds exactly the conversations counted.
+func reportCondition(q *conversationQuery, report *ReportFilter) {
+	facts := `SELECT 1 FROM report_conversations r WHERE r.workspace_id=c.workspace_id AND r.conversation_id=c.id AND `
+	switch report.Metric {
+	case results.ReportResolved:
+		facts += `r.resolved_at>=` + q.arg(report.resolvedFrom) + ` AND r.resolved_at<` + q.arg(report.end)
+	default:
+		facts += `r.created_at>=` + q.arg(report.start) + ` AND r.created_at<` + q.arg(report.end)
+		switch report.Metric {
+		case results.ReportAnswered:
+			facts += ` AND r.first_reply_at IS NOT NULL`
+		case results.ReportWaiting:
+			facts += ` AND r.first_reply_at IS NULL AND NOT r.ai_answered`
+		}
+	}
+	// The assignee and tags are the facts' (as the counts read them), not the conversation's now, so the
+	// list holds exactly what was counted until the next refresh.
+	switch {
+	case report.AgentID != "":
+		facts += ` AND r.assignee_id=` + q.arg(report.AgentID) + `::uuid`
+	case report.Unassigned:
+		facts += ` AND r.assignee_id IS NULL`
+	case report.TagID != "":
+		facts += ` AND r.tag_ids @> ARRAY[` + q.arg(report.TagID) + `::uuid]`
+	case report.Untagged:
+		facts += ` AND r.tag_ids='{}'`
+	}
+	q.and(`EXISTS(` + facts + `)`)
 }
 
 // conversationsByCode are the conversations whose code is the one a person typed: read by every format
@@ -548,6 +596,24 @@ func listConversations(ctx context.Context, tx pgx.Tx, workspaceID string, filte
 		if !kept {
 			return ConversationPage{}, domain.ErrResultsRefreshed
 		}
+	}
+	if filter.Report != nil {
+		// The period is days in the workspace's timezone, as the report reads them.
+		setting, err := results.ReadReportSetting(ctx, tx, workspaceID)
+		if err != nil {
+			return ConversationPage{}, err
+		}
+		period, err := results.ParseReportPeriod(now, results.Location(setting.Timezone), filter.Report.From, filter.Report.To)
+		if err != nil {
+			return ConversationPage{}, err
+		}
+		if setting.UpdatedAt == nil {
+			// An empty list would read as "none counted".
+			return ConversationPage{}, results.ErrReportNotReady
+		}
+		report := *filter.Report
+		report.start, report.end, report.resolvedFrom = period.Start, period.End, setting.ResolvedFrom(period)
+		filter.Report = &report
 	}
 	if len(filter.SLA) > 0 || filter.Sort == ConversationSortDue {
 		if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT enabled FROM response_targets WHERE workspace_id=$1),false)`, workspaceID).Scan(&filter.slaOn); err != nil {

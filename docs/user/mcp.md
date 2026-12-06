@@ -136,8 +136,8 @@ https://<your-colliedesk>/mcp?toolsets=kb,help_center
 | `imports` | 10 | Moving data in from another helpdesk: preview, run, report and undo an import |
 | `autofix` | 19 | Autofix: fixes a coding agent writes from conversations, the GitHub repositories and coding agents they use |
 | `team` | 11 | The team: invites, roles and members, sign-in sessions and tokens |
-| `workspace` | 16 | The workspace and your account: settings, name and address, reply targets, numbering, results, billing, export and your own preferences |
-| `all` | 277 | Every tool |
+| `workspace` | 17 | The workspace and your account: settings, name and address, reply targets, numbering, results and team reports, billing, export and your own preferences |
+| `all` | 278 | Every tool |
 <!-- /generated -->
 
 - **Claude and ChatGPT (custom connector):** put the URL with `?toolsets=…` in the connector's URL
@@ -405,6 +405,7 @@ which toolset a task needs.
 | `colliedesk_ai_triage_create` | ai | Asks for a triage suggestion again | `ai_assist:create` |
 | `colliedesk_ai_triage_decide` | ai | Applies a triage suggestion or parts of it, dismisses it, or takes back what AI applied by itself | `ai_assist:create` |
 | `colliedesk_results_get` | workspace | Shows the [results page](results.md): your numbers for the last 30 and 7 days next to the history you imported | `results:read` |
+| `colliedesk_results_report` | workspace | Shows the [team report](results.md#team-report): conversations created and resolved, first response and resolve times per team member and tag for the days you choose, or as CSV | `results:read` |
 | `colliedesk_results_share_link_get` | workspace | Shows whether the results page has an active share link, who made it and when it was last opened; never the link itself | `results:share` |
 | `colliedesk_results_share_link_create` | workspace | Creates a share link of the results page; the old link stops working | `results:share` |
 | `colliedesk_results_share_link_revoke` | workspace | Turns off the results page's share link. Cannot be undone | `results:share` |

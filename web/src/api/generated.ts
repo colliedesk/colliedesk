@@ -3420,6 +3420,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/results/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The team report (docs/user/results.md "Team report"): for a period of calendar days in the workspace's timezone, how many customer conversations were created and resolved, and the median and p90 first response time and time to resolve, in total, per team member (the conversation's assignee now) and per tag (the tags it has now; a conversation with several tags counts under each, so tag rows do not add up to the total). The conversations counted are those of the results page: started by a customer, not imported, not a problem report, not in Spam, not merged into another. First response counts conversations created in the period; resolved counts conversations whose last resolution (an entry into resolved or closed, not moved by a later close) falls in the period and that are still resolved or closed now. Times are calendar seconds. The numbers are read from facts a background worker refreshes every minute (`updated_at`, at most about 2 minutes behind); `ready` is false until the worker has counted the workspace's history once. Every count opens the conversations behind it with the `report` filter of `GET /conversations`. `results:read` reads it. */
+        get: operations["getResultsReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/results/report/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The team report of `GET /results/report` for the same period as one CSV file to download: UTF-8 with a byte order mark, a header row, then the total, every team member (Unassigned named "Unassigned") and every tag (No tag named "No tag"), not only the first 200. Columns: group (total, agent or tag), name, active (false for a team member who left; empty for the total and tags), created, answered, waiting, first_response_median_seconds, first_response_p90_seconds, resolved, resolution_median_seconds, resolution_p90_seconds, from, to, timezone and resolved_from (when resolutions start being counted, RFC 3339 in UTC). A median or p90 below 5 values is an empty cell. A cell that starts with =, +, -, @, a tab or a carriage return starts with ' instead, so a spreadsheet never reads it as a formula. A failure after the file started breaks the download instead of ending the file early. */
+        get: operations["exportResultsReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/results/share-link": {
         parameters: {
             query?: never;
@@ -8054,6 +8088,81 @@ export interface components {
             }[];
             /** @description All the articles viewed or used in the window. */
             articles_total: number;
+        };
+        ResultsReport: {
+            /**
+             * Format: date
+             * @description The period's first day in timezone.
+             */
+            from: string;
+            /**
+             * Format: date
+             * @description The period's last day in timezone, included.
+             */
+            to: string;
+            /** @description The workspace's timezone (IANA) that cuts the days. */
+            timezone: string;
+            /**
+             * Format: date-time
+             * @description The period as instants: from 00:00 in timezone.
+             */
+            starts_at: string;
+            /**
+             * Format: date-time
+             * @description The day after to at 00:00 in timezone (excluded).
+             */
+            ends_at: string;
+            /**
+             * Format: date-time
+             * @description Resolutions are counted from here: starts_at, or later when the workspace's status history starts after it (resolved and time to resolve then cover only part of the period; created and first response the whole of it).
+             */
+            resolved_from: string;
+            /**
+             * Format: date-time
+             * @description When the facts were last refreshed; null until they have been counted once.
+             */
+            updated_at: string | null;
+            /** @description False while the workspace's history is being counted the first time; the numbers are then empty. */
+            ready: boolean;
+            total: components["schemas"]["ResultsReportNumbers"];
+            /** @description Every active team member (with zeros too) and every one who left with a number in the period, then Unassigned (agent null) when it counts anything; by created, most first, then by name. They add up to total. */
+            by_agent: components["schemas"]["ResultsReportAgent"][];
+            /** @description Tags with a conversation in the period, by created, most first, then by name, at most tag_limit; then No tag (tag null) when it counts anything. A conversation with several tags counts under each. */
+            by_tag: components["schemas"]["ResultsReportTag"][];
+            /** @description Tags with a conversation in the period (No tag not included). */
+            tags_total: number;
+        };
+        ResultsReportNumbers: {
+            /** @description Conversations created in the period (report metric created). */
+            created: number;
+            /** @description Of them, those the team replied to (answered); a reply AI sent by itself does not count. */
+            answered: number;
+            /** @description Of them, those still without a first reply (waiting). One AI answered that the customer did not write to again is in neither. */
+            waiting: number;
+            first_response: components["schemas"]["ResultsReportDuration"];
+            /** @description Conversations whose last resolution falls in the period and that are still resolved or closed (resolved). */
+            resolved: number;
+            resolution: components["schemas"]["ResultsReportDuration"];
+        };
+        ResultsReportDuration: {
+            /** @description Null below 5 values. */
+            median_seconds: number | null;
+            /** @description Nearest-rank 90th percentile; null below 5 values. */
+            p90_seconds: number | null;
+        };
+        ResultsReportAgent: components["schemas"]["ResultsReportNumbers"] & {
+            /** @description The team member the conversations are assigned to now; null for Unassigned. */
+            agent: null | components["schemas"]["SatisfactionAgent"];
+            /** @description False for a team member deactivated or removed since (their name stays); true for Unassigned. */
+            active: boolean;
+        };
+        ResultsReportTag: components["schemas"]["ResultsReportNumbers"] & {
+            /** @description The tag; null for No tag. */
+            tag: null | {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            };
         };
         ResultsShareLink: {
             /** Format: date-time */
@@ -14749,6 +14858,10 @@ export interface components {
         };
     };
     parameters: {
+        /** @description The period's first day (YYYY-MM-DD) in the workspace's timezone, included. Left out with `to`: the last 30 days, today included. from is on or before to, and the period is at most 366 days. */
+        ResultsReportFrom: string;
+        /** @description The period's last day (YYYY-MM-DD) in the workspace's timezone, included; no later than today there. Left out, today. */
+        ResultsReportTo: string;
         /** @description The help center to act on (GET /api/v1/help-centers). Left out, the primary help center, as before a workspace could have several. Not a uuid is 400; a help center that is not this workspace's, or was deleted, is 404 and nothing changes. */
         HelpCenterIDQuery: string;
         KBListQ: string;
@@ -17355,6 +17468,8 @@ export interface operations {
                 rated_before?: string;
                 /** @description Only the conversations one number of the results page counts: `<snapshot id>:<window>.<metric>`, as `GET /results` names them (for example `…:30d.first_response`; a number of one team member adds `.<agent id>` or `.unassigned`, for example `…:30d.satisfaction_bad.unassigned`). Send it without a status filter: a number counts conversations in any status. A snapshot that is no longer kept (numbers are worked out again every hour or so; a replaced one stays 24 hours) answers 410 `results_refreshed`. */
                 result?: string;
+                /** @description Only the conversations one count of the team report counts (`GET /results/report`): `<metric>:<from>:<to>` with metric created, answered, waiting or resolved and the period's days, then optionally `:agent:<agent id>`, `:unassigned`, `:tag:<tag id>` or `:untagged` for one row. Send it without a status filter: a count holds conversations in any status. An id of another workspace matches nothing. Not a saved view filter. */
+                report?: string;
                 page?: number;
                 page_size?: number;
             };
@@ -17375,6 +17490,15 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            /** @description report_not_ready, a report filter while the team report's first count of the workspace's history is still running (a few minutes); try again shortly */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             /** @description The results snapshot the `result` filter names is no longer kept (`results_refreshed`) */
             410: {
                 headers: {
@@ -22136,6 +22260,74 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    getResultsReport: {
+        parameters: {
+            query?: {
+                /** @description The period's first day (YYYY-MM-DD) in the workspace's timezone, included. Left out with `to`: the last 30 days, today included. from is on or before to, and the period is at most 366 days. */
+                from?: components["parameters"]["ResultsReportFrom"];
+                /** @description The period's last day (YYYY-MM-DD) in the workspace's timezone, included; no later than today there. Left out, today. */
+                to?: components["parameters"]["ResultsReportTo"];
+                /** @description The most tag rows, those with the most conversations created first (default and most 200); `tags_total` counts them all and the CSV holds every one. */
+                tag_limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The team report of the period */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResultsReport"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    exportResultsReport: {
+        parameters: {
+            query?: {
+                /** @description The period's first day (YYYY-MM-DD) in the workspace's timezone, included. Left out with `to`: the last 30 days, today included. from is on or before to, and the period is at most 366 days. */
+                from?: components["parameters"]["ResultsReportFrom"];
+                /** @description The period's last day (YYYY-MM-DD) in the workspace's timezone, included; no later than today there. Left out, today. */
+                to?: components["parameters"]["ResultsReportTo"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The report as CSV, sent as an attachment named colliedesk-report-<from>-<to>.csv */
+            200: {
+                headers: {
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description report_not_ready, the first count of the workspace's history is still running (a few minutes); try again shortly */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     getResultsShareLink: {

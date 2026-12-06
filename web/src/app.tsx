@@ -652,16 +652,21 @@ const setupAboutRoute = createRoute({
   loader: ({ context: { queryClient }, ...navigation }) => setupLoader(navigation, queryClient),
   component: function SetupAbout() { return <SetupFlow step="about" about={setupAboutRoute.useParams().question} edit={setupAboutRoute.useSearch().edit} />; },
 });
+type ResultsSearch = { window?: '7d'; days?: '7d' | 'month' | 'last'; from?: string; to?: string };
+const resultsSearch: Record<string, RegExp | undefined> = { window: /^7d$/, days: /^(7d|month|last)$/, from: /^\d{4}-\d\d-\d\d$/, to: /^\d{4}-\d\d-\d\d$/ };
 const resultsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/results',
   loader: pageChunk(resultsRoutePart),
-  validateSearch: (search: Record<string, unknown>): { window?: '7d' } => (search.window === '7d' ? { window: '7d' } : {}),
+  // window is the rolling cards' 7 days; days, or from and to, the Team report's (its chunk checks the days).
+  validateSearch: (search: Record<string, unknown>): ResultsSearch => Object.fromEntries(Object.entries(search).filter(([key, value]) => resultsSearch[key]?.test(String(value)))),
   component: function Results() {
-    const { window } = resultsRoute.useSearch();
+    const { window, ...team } = resultsRoute.useSearch();
     const navigate = useNavigate();
-    return <Part part={resultsRoutePart} failed={<main className="settings-page"><PartUnavailable /></main>} render={({ ResultsRoute }) => <ResultsRoute window={window ?? '30d'}
-      onWindow={(value) => void navigate({ to: '/results', search: value === '7d' ? { window: '7d' } : {}, replace: true })} />} />;
+    // Each period keeps the other: changing one never resets the other card's days.
+    return <Part part={resultsRoutePart} failed={<main className="settings-page"><PartUnavailable /></main>} render={({ ResultsRoute }) => <ResultsRoute window={window ?? '30d'} team={team}
+      onWindow={(value) => void navigate({ to: '/results', search: { ...team, ...(value === '7d' ? { window: '7d' } : {}) }, replace: true })}
+      onTeam={(next) => void navigate({ to: '/results', search: { ...next, ...(window ? { window } : {}) }, replace: true })} />} />;
   },
 });
 // Fixes and Settings → Autofix are in the Autofix chunk (features/autofix/autofix-chunk.ts), shown only where this

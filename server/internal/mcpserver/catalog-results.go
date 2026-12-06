@@ -79,3 +79,35 @@ func resultsShareLinkRevokeSpec() Spec {
 		run:        resultsShareLinkRevoke,
 	}
 }
+
+const (
+	resultsReportPath    = "/api/v1/results/report"
+	resultsReportCSVPath = "/api/v1/results/report/export.csv"
+	reportDay            = `{"type":"string","format":"date","pattern":"^\\d{4}-\\d{2}-\\d{2}$"`
+	reportNumbersOutput  = `"created":{"type":"integer"},"answered":{"type":"integer"},"waiting":{"type":"integer"},"resolved":{"type":"integer"},` +
+		`"first_response":{"type":"object","description":"median_seconds, p90_seconds"},"resolution":{"type":"object"}`
+)
+
+func resultsReportSpec() Spec {
+	return Spec{
+		Name:  "colliedesk_results_report",
+		Title: "Show the team report",
+		Description: `Show, for days in the workspace's timezone (from and to, at most 366; left out: the last 30), conversations created and resolved and the median and p90 first response time and time to resolve, ` +
+			`in total, per team member (the assignee now; agent null: Unassigned) and per tag (tag null: No tag; a conversation counts under each of its tags). ` +
+			`colliedesk_results_get compares the last 30 or 7 days with the Freshdesk history instead. A median below 5 values is null; resolved_from says when resolutions start being counted. ` +
+			`To list the conversations behind a count, call colliedesk_inbox_search with report "<metric>:<from>:<to>[:agent:<id>|:unassigned|:tag:<id>|:untagged]", metric created, answered, waiting or resolved. ` +
+			`csv true gives a CSV with every tag. How each number is counted: colliedesk_docs_search "team report".`,
+		REST: []string{"GET " + resultsReportPath, "GET " + resultsReportCSVPath},
+		Input: `{"type":"object","additionalProperties":false,"properties":{"from":` + reportDay + `,"description":"First day, included."},"to":` + reportDay + `,"description":"Last day, included; today at the latest."},` +
+			`"csv":{"type":"boolean","default":false},"tag_limit":{"type":"integer","minimum":1,"maximum":200,"default":200,"description":"The most tag rows (JSON only)."}}}`,
+		Output: `{"type":"object","properties":{"report":{"type":"object","required":["from","to","timezone","resolved_from","updated_at","ready","total","by_agent","by_tag","tags_total"],"properties":{` +
+			`"from":{"type":"string"},"to":{"type":"string"},"timezone":{"type":"string"},"resolved_from":{"type":"string"},` +
+			`"updated_at":{"type":["string","null"],"description":"When the numbers were last refreshed (about every minute)."},"ready":{"type":"boolean","description":"False while the history is first counted."},` +
+			`"total":{"type":"object","properties":{` + reportNumbersOutput + `}},` +
+			`"by_agent":{"type":"array","items":{"type":"object","description":"agent ({id, name} or null), active, and the numbers of total."}},` +
+			`"by_tag":{"type":"array","items":{"type":"object","description":"tag ({id, name} or null) and the numbers of total."}},` +
+			`"tags_total":{"type":"integer"}}},` +
+			`"csv":{"type":"string","description":"With csv true: the UTF-8 CSV."},"rows":{"type":"integer"},"download_path":{"type":"string"},"next":{"type":"string"}}}`,
+		run: resultsReport,
+	}
+}

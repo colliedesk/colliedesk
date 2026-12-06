@@ -829,6 +829,8 @@ func Routes() []Route {
 		{http.MethodPost, "/api/v1/conversations/{id}/ai-triage/{suggestionId}/dismiss", auth.PermissionSession},
 		{http.MethodPost, "/api/v1/conversations/{id}/ai-triage/{suggestionId}/undo", auth.PermissionSession},
 		{http.MethodGet, "/api/v1/results", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/results/report", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/results/report/export.csv", auth.PermissionSession},
 		{http.MethodGet, "/api/v1/results/share-link", auth.PermissionSession},
 		{http.MethodPost, "/api/v1/results/share-link", auth.PermissionSession},
 		{http.MethodDelete, "/api/v1/results/share-link", auth.PermissionSession},

@@ -37,6 +37,48 @@ const aiAnswered = `
 		WHERE ai.at IS NOT NULL AND i.workspace_id=c.workspace_id AND i.conversation_id=c.id AND i.kind='incoming'
 			AND i.created_at>ai.at AND i.created_at<=COALESCE(r.created_at,$2)) again ON true`
 
+// liveFacts selects, for each conversation c a WHERE clause keeps, what the rules read of it measured
+// at $2 (scanConversations with live): it keeps only conversations a customer started. The results page
+// and the team report read conversations through it, so both count by the same definition.
+const liveFacts = `SELECT c.id::text,c.created_at,
+			CASE WHEN ai.at IS NULL THEN f.created_at ELSE COALESCE(again.at,f.created_at) END,r.created_at,
+			ai.at IS NOT NULL AND again.at IS NULL
+		FROM conversations c ` + customerStarted + aiAnswered
+
+// liveCohort keeps, of a workspace's conversations, those Colliedesk's numbers count: not created by an
+// import or a problem report, and not in Spam.
+const liveCohort = `c.channel NOT IN ('imported','problem_report') AND c.status<>'spam'`
+
+// loadChanges reads the status history of conversations up to m, without the stretches in Spam (a
+// conversation back from Spam is where it was before), into each one's Changes, in order.
+func loadChanges(ctx context.Context, tx pgx.Tx, workspaceID string, conversations []Conversation, m time.Time) error {
+	index := make(map[string]int, len(conversations))
+	ids := make([]string, len(conversations))
+	for i, c := range conversations {
+		index[c.ID], ids[i] = i, c.ID
+	}
+	changes, err := tx.Query(ctx, `SELECT conversation_id::text,from_status,to_status,changed_at FROM conversation_status_changes
+		WHERE workspace_id=$1 AND conversation_id=ANY($2::uuid[]) AND source='colliedesk' AND changed_at<=$3 AND 'spam'<>ALL(ARRAY[from_status,to_status])
+		ORDER BY conversation_id,changed_at,id`, workspaceID, ids, m)
+	if err != nil {
+		return fmt.Errorf("read status history: %w", err)
+	}
+	defer changes.Close()
+	for changes.Next() {
+		var id string
+		var change StatusChange
+		if err := changes.Scan(&id, &change.From, &change.To, &change.At); err != nil {
+			return fmt.Errorf("read status history: %w", err)
+		}
+		change.At = change.At.UTC()
+		conversations[index[id]].Changes = append(conversations[index[id]].Changes, change)
+	}
+	if err := changes.Err(); err != nil {
+		return fmt.Errorf("read status history: %w", err)
+	}
+	return nil
+}
+
 // LoadLive reads the Colliedesk side measured at m: customer-started conversations not created by an
 // import or a problem report and not in Spam, their status history without the stretches in Spam (a
 // conversation back from Spam is where it was before), and the AI drafts decided in the last 30 days.
@@ -52,11 +94,8 @@ func LoadLive(ctx context.Context, tx pgx.Tx, workspaceID string, m time.Time) (
 		return in, fmt.Errorf("read the first conversation: %w", err)
 	}
 	in.HistorySince, in.First = in.HistorySince.UTC(), utc(in.First)
-	rows, err := tx.Query(ctx, `SELECT c.id::text,c.created_at,
-			CASE WHEN ai.at IS NULL THEN f.created_at ELSE COALESCE(again.at,f.created_at) END,r.created_at,
-			ai.at IS NOT NULL AND again.at IS NULL
-		FROM conversations c `+customerStarted+aiAnswered+`
-		WHERE c.workspace_id=$1 AND c.channel NOT IN ('imported','problem_report') AND c.status<>'spam' AND c.created_at>$3 AND c.created_at<=$2`,
+	rows, err := tx.Query(ctx, liveFacts+`
+		WHERE c.workspace_id=$1 AND `+liveCohort+` AND c.created_at>$3 AND c.created_at<=$2`,
 		workspaceID, m, m.Add(-lookback))
 	if err != nil {
 		return in, fmt.Errorf("read conversations: %w", err)
@@ -65,30 +104,8 @@ func LoadLive(ctx context.Context, tx pgx.Tx, workspaceID string, m time.Time) (
 	if err != nil {
 		return in, err
 	}
-	index := make(map[string]int, len(conversations))
-	ids := make([]string, len(conversations))
-	for i, c := range conversations {
-		index[c.ID], ids[i] = i, c.ID
-	}
-	changes, err := tx.Query(ctx, `SELECT conversation_id::text,from_status,to_status,changed_at FROM conversation_status_changes
-		WHERE workspace_id=$1 AND conversation_id=ANY($2::uuid[]) AND source='colliedesk' AND changed_at<=$3 AND 'spam'<>ALL(ARRAY[from_status,to_status])
-		ORDER BY conversation_id,changed_at,id`, workspaceID, ids, m)
-	if err != nil {
-		return in, fmt.Errorf("read status history: %w", err)
-	}
-	for changes.Next() {
-		var id string
-		var change StatusChange
-		if err := changes.Scan(&id, &change.From, &change.To, &change.At); err != nil {
-			changes.Close()
-			return in, fmt.Errorf("read status history: %w", err)
-		}
-		change.At = change.At.UTC()
-		conversations[index[id]].Changes = append(conversations[index[id]].Changes, change)
-	}
-	changes.Close()
-	if err := changes.Err(); err != nil {
-		return in, fmt.Errorf("read status history: %w", err)
+	if err := loadChanges(ctx, tx, workspaceID, conversations, m); err != nil {
+		return in, err
 	}
 	in.Conversations = conversations
 	drafts, err := tx.Query(ctx, `SELECT conversation_id::text,outcome,decided_at FROM ai_drafts

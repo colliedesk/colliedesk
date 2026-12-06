@@ -66,6 +66,7 @@ type inboxArgs struct {
 	Q               string     `json:"q"`
 	Query           string     `json:"query"`
 	Result          string     `json:"result"`
+	Report          string     `json:"report"`
 	Limit           int        `json:"limit"`
 	Cursor          string     `json:"cursor"`
 	Detail          string     `json:"detail"`
@@ -182,7 +183,7 @@ func (c *call) inboxQuery(args inboxArgs) (url.Values, error) {
 	}
 	for key, value := range map[string]string{"tag_match": args.TagMatch, "contact": args.ContactID, "ref": args.Ref, "organization": args.Organization,
 		"awaiting": args.Awaiting, "source": args.Source, "created_after": args.CreatedAfter, "created_before": args.CreatedBefore,
-		"updated_after": args.UpdatedAfter, "updated_before": args.UpdatedBefore, "sort": args.Sort, "search": args.Q, "result": args.Result,
+		"updated_after": args.UpdatedAfter, "updated_before": args.UpdatedBefore, "sort": args.Sort, "search": args.Q, "result": args.Result, "report": args.Report,
 		"rated_after": args.RatedAfter, "rated_before": args.RatedBefore} {
 		set(key, value)
 	}

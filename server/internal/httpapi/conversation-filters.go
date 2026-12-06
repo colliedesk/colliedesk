@@ -3,6 +3,7 @@ package httpapi
 import (
 	"errors"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -155,9 +156,13 @@ func conversationFilterFromQuery(query url.Values, channels []string) (store.Con
 	return filter, nil
 }
 
-// resultFilterFromQuery reads the result filter of GET /conversations: `<snapshot id>:<window>.<metric>`.
-// It is not a saved view filter: a snapshot is replaced every hour or so.
+// resultFilterFromQuery reads the result filter of GET /conversations: `<snapshot id>:<window>.<metric>`,
+// and the team report's report filter. Neither is a saved view filter: a snapshot is replaced every hour
+// or so, and a report count names its period.
 func resultFilterFromQuery(query url.Values, filter *store.ConversationFilter) error {
+	if err := reportFilterFromQuery(query, filter); err != nil {
+		return err
+	}
 	value := query.Get("result")
 	if value == "" {
 		return nil
@@ -174,6 +179,33 @@ func resultFilterFromQuery(query url.Values, filter *store.ConversationFilter) e
 		return filterError("result must name a number of the results page: <snapshot id>:<window>.<metric>, as GET /results gives them.")
 	}
 	filter.ResultSnapshotID, filter.ResultMetric = snapshot, metric
+	return nil
+}
+
+// reportFilterPattern is the report filter of GET /conversations: one count of the team report.
+var reportFilterPattern = regexp.MustCompile(`^(created|answered|waiting|resolved):(\d{4}-\d{2}-\d{2}):(\d{4}-\d{2}-\d{2})(?::(agent|tag):([0-9a-f-]{36})|:(unassigned|untagged))?$`)
+
+// reportFilterFromQuery reads the report filter: `<metric>:<from>:<to>[:agent:<id>|:unassigned|:tag:<id>|:untagged]`.
+// Like result it is not a saved view filter. The period is checked against the workspace's timezone by
+// the store.
+func reportFilterFromQuery(query url.Values, filter *store.ConversationFilter) error {
+	value := query.Get("report")
+	if value == "" {
+		return nil
+	}
+	parts := reportFilterPattern.FindStringSubmatch(value)
+	if parts == nil || (parts[5] != "" && !contactIDPattern.MatchString(parts[5])) {
+		return filterError("report must name a count of the team report: <metric>:<from>:<to>, metric created, answered, waiting or resolved and days YYYY-MM-DD, " +
+			"then optionally :agent:<id>, :unassigned, :tag:<id> or :untagged, as GET /results/report counts them.")
+	}
+	report := &store.ReportFilter{Metric: parts[1], From: parts[2], To: parts[3], Unassigned: parts[6] == "unassigned", Untagged: parts[6] == "untagged"}
+	switch parts[4] {
+	case "agent":
+		report.AgentID = parts[5]
+	case "tag":
+		report.TagID = parts[5]
+	}
+	filter.Report = report
 	return nil
 }
 

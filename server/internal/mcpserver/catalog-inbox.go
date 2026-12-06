@@ -50,6 +50,8 @@ func inboxSearchSpec() Spec {
 			`"q":{"type":"string","maxLength":200,"description":"Words to find in the subject, in any message text, or in the customer's name or email. The word help_center:<handle> (help_center:primary for the primary help center) keeps the conversations that came through that help center; the handle is in colliedesk_help_centers_list."},` +
 			`"query":{"type":"string","maxLength":200,"description":"The same as q, the name the other search tools use. Give one of them."},` +
 			`"result":{"type":"string","maxLength":160,"pattern":"^[0-9a-f-]{36}:(30d|7d)\\.[a-z_]+(\\.([0-9a-f-]{36}|unassigned))?$","description":"Only the conversations one number of colliedesk_results_get counts: <snapshot id>:<window>.<metric>[.<agent id>|.unassigned], for example <current id>:30d.first_response. Leave status out: a number counts any status."},` +
+			`"report":{"type":"string","pattern":"^(created|answered|waiting|resolved)(:[0-9-]{10}){2}(:(agent|tag):[0-9a-f-]{36}|:unassigned|:untagged)?$",` +
+			`"description":"Only what one count of colliedesk_results_report counts (its description says how). Leave status out."},` +
 			`"limit":{"type":"integer","minimum":1,"maximum":50,"default":20,"description":"Rows per page."},` +
 			`"cursor":{"type":"string","maxLength":200,"description":"The next_cursor of the previous page. Keep every other argument the same."},` +
 			detailProperty + `}}`,
