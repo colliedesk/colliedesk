@@ -70,7 +70,6 @@ uptime and self-hosted installs.
 - Procedures: tell the AI how to handle each kind of request and which tools it may use; actions wait for a person's approval ([#825](https://github.com/colliedesk/colliedesk/issues/825)).
 - Macros: a saved reply plus actions in one step ([#117](https://github.com/colliedesk/colliedesk/issues/117)).
 - Log time on conversations and export it per company ([#119](https://github.com/colliedesk/colliedesk/issues/119)).
-- Reports: volume, first response and resolution time per agent and tag ([#121](https://github.com/colliedesk/colliedesk/issues/121)).
 - Importer for Zendesk ([#122](https://github.com/colliedesk/colliedesk/issues/122)).
 - A sandbox workspace for testing an AI agent safely ([#116](https://github.com/colliedesk/colliedesk/issues/116)).
 - No Colliedesk branding on anything your customers see ([#125](https://github.com/colliedesk/colliedesk/issues/125)).

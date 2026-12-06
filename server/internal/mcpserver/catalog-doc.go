@@ -270,6 +270,7 @@ var toolDocs = map[string]string{
 	"colliedesk_ai_triage_create":                    "Asks for a triage suggestion again",
 	"colliedesk_ai_triage_decide":                    "Applies a triage suggestion or parts of it, dismisses it, or takes back what AI applied by itself",
 	"colliedesk_results_get":                         "Shows the [results page](results.md): your numbers for the last 30 and 7 days next to the history you imported",
+	"colliedesk_results_report":                      "Shows the [team report](results.md#team-report): conversations created and resolved, first response and resolve times per team member and tag for the days you choose, or as CSV",
 	"colliedesk_results_share_link_get":              "Shows whether the results page has an active share link, who made it and when it was last opened; never the link itself",
 	"colliedesk_results_share_link_create":           "Creates a share link of the results page; the old link stops working",
 	"colliedesk_results_share_link_revoke":           "Turns off the results page's share link",

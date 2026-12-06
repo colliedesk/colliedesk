@@ -268,6 +268,8 @@ func successfulContractCases(f contractFixture) map[string]contractCase {
 		"PATCH /api/v1/agents/{id}":                                  {"/api/v1/agents/" + f.agentID, map[string]any{"display_name": "Contract Agent"}, admin, 200, ""},
 		"GET /api/v1/tags":                                           {"/api/v1/tags", nil, admin, 200, ""},
 		"GET /api/v1/results":                                        {"/api/v1/results", nil, admin, 200, ""},
+		"GET /api/v1/results/report":                                 {"/api/v1/results/report", nil, admin, 200, ""},
+		"GET /api/v1/results/report/export.csv":                      {"/api/v1/results/report/export.csv", nil, admin, 409, ""}, // before the first count of the history; the 200 is TestTeamReportCSV
 		"GET /api/v1/autofix/status":                                 {"/api/v1/autofix/status", nil, admin, 200, ""},
 		"GET /api/v1/autofix/fixes":                                  {"/api/v1/autofix/fixes", nil, admin, 200, ""},
 		"GET /api/v1/autofix/fixes/{id}":                             {"/api/v1/autofix/fixes/" + f.fixID, nil, admin, 200, ""},

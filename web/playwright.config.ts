@@ -78,7 +78,9 @@ export default defineConfig({
       // Zalo's API for a Zalo channel is the stand-in a test starts (e2e/support/zalo.ts); nothing calls Zalo.
       COLLIEDESK_E2E_ZALO_URL: `http://127.0.0.1:${ports.zalo}`,
       // Help center article views are written every half second, so Results shows a view at once.
-      COLLIEDESK_E2E_VIEW_FLUSH_MS: '500' }, 'e2e'),
+      COLLIEDESK_E2E_VIEW_FLUSH_MS: '500',
+      // The team report's facts are refreshed every second (a minute shipped), so team-report.spec.ts waits for numbers, not the clock.
+      COLLIEDESK_E2E_REPORT_EVERY_SECONDS: '1' }, 'e2e'),
     // A live chat's visitor counts as gone 6 s after their chat last asked (40 s shipped) and a reply the chat did
     // not show goes by email after 10 s (2 minutes shipped), so the live chat journey never waits minutes (e2e_chat.go).
     server(servers.mail, { SMTP_HOST: '127.0.0.1', SMTP_PORT: mailpit.smtpPort, SMTP_STARTTLS: 'false', EMAIL_FROM_POLICY: 'any', AI_ALLOW_PRIVATE_BASE_URLS: '1', ...liveWindows }, 'e2e'),

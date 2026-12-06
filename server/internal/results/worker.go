@@ -21,17 +21,20 @@ type Worker struct {
 	mail  *Mail
 	// weeklyAt is when the weekly email was last looked at; it is looked at every few minutes.
 	weeklyAt time.Time
+	// ReportEvery is how often a workspace's team report facts are refreshed (a minute; end-to-end
+	// builds shorten it).
+	ReportEvery time.Duration
 }
 
 // NewWorker returns a worker that looks every 15 seconds: a look that finds nothing due is one small
 // query, and a finished import's baseline then shows within seconds, not minutes.
 func NewWorker(db *database.DB) *Worker {
-	return &Worker{db: db, now: time.Now, Every: 15 * time.Second, Batch: 20}
+	return &Worker{db: db, now: time.Now, Every: 15 * time.Second, Batch: 20, ReportEvery: time.Minute}
 }
 
 // Run computes due workspaces until ctx ends.
 func (w *Worker) Run(ctx context.Context) {
-	ticker := time.NewTicker(w.Every)
+	ticker := time.NewTicker(min(w.Every, w.reportEvery()))
 	defer ticker.Stop()
 	for {
 		if _, err := w.RunOnce(ctx); err != nil && ctx.Err() == nil {
@@ -61,6 +64,9 @@ func (w *Worker) RunOnce(ctx context.Context) (int, error) {
 			return computed, err
 		}
 		if claimed < w.Batch {
+			if err := w.refreshReports(ctx); err != nil {
+				return computed, err
+			}
 			// The weekly email reads the numbers just computed; looking every 5 minutes is enough for 8:00.
 			now := w.now().UTC()
 			if now.Sub(w.weeklyAt) < weeklyLook && !w.weeklyAt.After(now) {
@@ -204,4 +210,80 @@ func backfillBaseline(ctx context.Context, tx pgx.Tx, workspaceID string) (bool,
 		return false, fmt.Errorf("find the baseline of an earlier import: %w", err)
 	}
 	return tag.RowsAffected() == 1, nil
+}
+
+// reportLease is how long a workspace's report refresh stays with one server; a failed one waits as long.
+const reportLease = 2 * time.Minute
+
+func (w *Worker) reportEvery() time.Duration {
+	if w.ReportEvery <= 0 {
+		return time.Minute
+	}
+	return w.ReportEvery
+}
+
+// refreshReports refreshes the team report facts of every workspace whose last refresh is ReportEvery
+// old, a batch at a time (docs/internals/results.md "Team report"). Its lease is its own: an hourly
+// compute in progress never holds it back, and it never touches what the compute reads or writes.
+func (w *Worker) refreshReports(ctx context.Context) error {
+	// One moment for the whole run: a workspace refreshed in it is not due again in it, however short
+	// ReportEvery is.
+	now := w.now().UTC()
+	for {
+		var due []string
+		err := w.db.Privileged(ctx, database.PrivilegeResultsClaim, func(tx pgx.Tx) error {
+			rows, err := tx.Query(ctx, `UPDATE results_state SET report_claimed_until=$1::timestamptz + $3::interval WHERE workspace_id IN (
+					SELECT workspace_id FROM results_state
+					WHERE (report_claimed_until IS NULL OR report_claimed_until<$1) AND (report_until IS NULL OR report_until<=$1::timestamptz - $4 * interval '1 second')
+					ORDER BY report_until NULLS FIRST LIMIT $2 FOR UPDATE SKIP LOCKED)
+				RETURNING workspace_id::text`, now, w.Batch, reportLease.String(), w.reportEvery().Seconds())
+			if err != nil {
+				return fmt.Errorf("claim team reports: %w", err)
+			}
+			due, err = pgx.CollectRows(rows, pgx.RowTo[string])
+			return err
+		})
+		if err != nil {
+			return err
+		}
+		for _, workspaceID := range due {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if err := w.refreshReport(ctx, workspaceID); err != nil {
+				// The lease makes the next try wait; the other workspaces go on.
+				slog.Error("refresh team report", "workspace_id", workspaceID, "error", err)
+			}
+		}
+		if len(due) < w.Batch {
+			return nil
+		}
+	}
+}
+
+// refreshReport refreshes one workspace, a transaction per batch of its first backfill, then lets the
+// lease go.
+func (w *Worker) refreshReport(ctx context.Context, workspaceID string) error {
+	for {
+		var more bool
+		err := w.db.InWorkspace(ctx, workspaceID, func(tx pgx.Tx) error {
+			var err error
+			if more, err = RefreshReport(ctx, tx, workspaceID); err != nil {
+				return err
+			}
+			if more {
+				// A long backfill keeps its lease, a batch at a time.
+				_, err = tx.Exec(ctx, `UPDATE results_state SET report_claimed_until=now() + $2::interval WHERE workspace_id=$1`, workspaceID, reportLease.String())
+				return err
+			}
+			_, err = tx.Exec(ctx, `UPDATE results_state SET report_claimed_until=NULL WHERE workspace_id=$1`, workspaceID)
+			return err
+		})
+		if err != nil || !more {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+	}
 }

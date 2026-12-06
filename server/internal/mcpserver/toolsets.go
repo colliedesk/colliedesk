@@ -116,11 +116,11 @@ var toolsets = []Toolset{
 		"colliedesk_roles_list", "colliedesk_role_save", "colliedesk_role_delete", "colliedesk_role_reset",
 		"colliedesk_role_restore", "colliedesk_team_member_update",
 	}},
-	{Name: "workspace", Doc: "the workspace and your account: settings, name and address, reply targets, numbering, results, billing, export and your own preferences", Tools: []string{
+	{Name: "workspace", Doc: "the workspace and your account: settings, name and address, reply targets, numbering, results and team reports, billing, export and your own preferences", Tools: []string{
 		"colliedesk_workspace_settings_get", "colliedesk_workspace_settings_update", "colliedesk_workspace_slug_change",
 		"colliedesk_workspace_export", "colliedesk_billing_get", "colliedesk_billing_action", "colliedesk_trial_offer_accept",
 		"colliedesk_number_series_list", "colliedesk_number_series_set", "colliedesk_response_targets_get", "colliedesk_response_targets_set",
-		"colliedesk_results_get", "colliedesk_results_share_link_get", "colliedesk_results_share_link_create", "colliedesk_results_share_link_revoke",
+		"colliedesk_results_get", "colliedesk_results_report", "colliedesk_results_share_link_get", "colliedesk_results_share_link_create", "colliedesk_results_share_link_revoke",
 		"colliedesk_my_settings_set",
 	}},
 }

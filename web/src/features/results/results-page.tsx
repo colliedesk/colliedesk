@@ -35,6 +35,8 @@ export interface ResultsPageProps {
   shared?: { workspace: string };
   // helpCenter is the help center section (the team's page only).
   helpCenter?: ReactNode;
+  // team is the Team report card at the top (the team's page only, never a share link: it names people).
+  team?: ReactNode;
   // backtest is the AI backtest's card after the AI drafts (the team's page only, never a share link's).
   backtest?: ReactNode;
   // turnOnDrafts opens Settings → AI & agents, for an admin with no automatic drafts yet.
@@ -54,26 +56,41 @@ function ChangeCell({ change }: { change?: Change }) {
 }
 
 export function ResultsPage(props: ResultsPageProps) {
-  const { results, loading, failed, onRetry, window: key, onWindow, timezone, isAdmin, now, link, importLink, admin, shared, helpCenter, backtest, turnOnDrafts, ratings, ratingsLink } = props;
-  const header = <header className="results-header">
+  const { results, loading, failed, onRetry, window: key, onWindow, timezone, isAdmin, now, link, importLink, admin, shared, helpCenter, backtest, turnOnDrafts, ratings, ratingsLink, team } = props;
+  const updated = results?.current && <span>{shared ? m.share.updated(day(results.current.computed_at, timezone, true)) : m.updated(ago(results.current.computed_at, now))}</span>;
+  const windows = <div className="results-windows" role="group" aria-label={m.windows}>
+    {(['30d', '7d'] as const).map((value) => <button key={value} type="button" aria-pressed={key === value} onClick={() => onWindow(value)}>
+      {value === '30d' ? m.last30 : m.last7}</button>)}
+  </div>;
+  // The share page keeps one header. The team's page opens with the Team report, so the header only names the page;
+  // the updated line, the timezone and the rolling 30 / 7 day buttons go under a "Results" heading over the cards they drive.
+  const header = shared ? <header className="results-header">
     <div className="results-title">
-      <h1>{shared ? m.share.title(shared.workspace) : m.heading}</h1>
-      <p>{shared ? m.share.about(shared.workspace) : results?.baseline_state === 'none' ? m.descriptionAlone : m.description}</p>
-      <p className="results-muted">{results?.current && <span>{shared ? m.share.updated(day(results.current.computed_at, timezone, true)) : m.updated(ago(results.current.computed_at, now))}</span>}
-        <span>{shared ? m.share.timezone : m.timezone(timezone)}</span></p>
+      <h1>{m.share.title(shared.workspace)}</h1>
+      <p>{m.share.about(shared.workspace)}</p>
+      <p className="results-muted">{updated}<span>{m.share.timezone}</span></p>
     </div>
-    <div className="results-windows" role="group" aria-label={m.windows}>
-      {(['30d', '7d'] as const).map((value) => <button key={value} type="button" aria-pressed={key === value} onClick={() => onWindow(value)}>
-        {value === '30d' ? m.last30 : m.last7}</button>)}
-    </div>
-  </header>;
+    {windows}
+  </header> : <>
+    <header className="results-header"><div className="results-title"><h1>{m.heading}</h1><p>{m.descriptionAlone}</p></div></header>
+    {team}
+    <header className="results-header results-rolling-head">
+      <div className="results-title">
+        <div className="heading-with-tip"><h2 className="results-rolling-title">{m.rolling.heading}</h2>
+          <HelpTip label={m.rolling.heading} text={m.rolling.how(results?.baseline_state === 'none' ? null : results?.baseline?.source?.startsWith('helpscout:') ? 'Help Scout' : 'Freshdesk')} /></div>
+        {results && results.baseline_state !== 'none' && <p>{results.baseline?.source?.startsWith('helpscout:') ? m.rolling.leadHelpScout : m.rolling.lead}</p>}
+        <p className="results-muted">{updated}<span>{m.timezone(timezone)}</span></p>
+      </div>
+      {windows}
+    </header>
+  </>;
   if (failed) {
     return <main className="settings-page results-page">{header}
       <section className="results-card results-state" role="alert"><h2>{m.loadFailed}</h2><p>{m.loadFailedBody}</p>
         <button type="button" onClick={onRetry}>{m.tryAgain}</button></section></main>;
   }
   if (loading || !results) {
-    return <main className="settings-page results-page" aria-busy="true">{header}<p role="status" className="results-muted">{m.loading}</p></main>;
+    return <main className="settings-page results-page">{header}<p role="status" className="results-muted">{m.loading}</p></main>;
   }
   const current = results.current ?? undefined;
   const baseline = results.baseline ?? undefined;

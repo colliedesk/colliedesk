@@ -15,7 +15,7 @@ import './filter-panel.css';
 // The Filter menu, the Sort menu and the chips of the active filters. They load on their own chunk, right
 // after the first screen (inbox-filters.tsx).
 export type { FilterPartProps } from './filter-part';
-export { FilterChips, resultLabel } from './filter-chips';
+export { FilterChips, reportLabel, resultLabel } from './filter-chips';
 
 const priorities = ['urgent', 'high', 'normal', 'low'] as const;
 // The known values of the contract's ConversationChannel, named by the registry or as an origin; a chat

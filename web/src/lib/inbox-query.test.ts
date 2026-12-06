@@ -104,3 +104,15 @@ test('a saved view keeps the rating filter and the rated range', () => {
   expect(filters).toEqual({ satisfaction: ['bad', 'unrated'], rated_after: '2026-11-22T00:00:00Z', rated_before: '2026-11-29T00:00:00Z' });
   expect(queryOf(filters)).toEqual(query);
 });
+
+test('a team report count opens its conversations in any status, and is never saved in a view', () => {
+  const report = 'resolved:2026-11-01:2026-11-30:agent:11111111-1111-4111-8111-111111111111';
+  const query = inboxQueryFromSearch({ status: 'all', report });
+  expect(query).toEqual({ status: 'all', report });
+  expect(apiQuery(query, 1)).toBe(`sort=due&report=${encodeURIComponent(report)}&page=1&page_size=50`);
+  expect(inboxQueryFromSearch({ report: 'created:2026-11-01:2026-11-30:untagged' }).report).toBe('created:2026-11-01:2026-11-30:untagged');
+  expect(inboxQueryFromSearch({ report: 'opened:2026-11-01:2026-11-30' })).toEqual({});
+  expect(inboxQueryFromSearch({ report: 'created:2026-11-01:2026-11-30:agent:someone' })).toEqual({});
+  expect(filtersOf(query)).toEqual({});
+  expect(queryOf({ report } as never)).toEqual({ status: 'all' });
+});

@@ -270,6 +270,10 @@ timezone, see [Timezones](timezones.md)). The customer's last rating
 Nov 29**); a number of Reports' Customer satisfaction card opens its conversations the same way, and a saved
 view keeps them.
 
+A number of Reports' [Team report](results.md#team-report) opens its conversations with `report=`, in any status.
+The chip says what it counts (**Counted in: Team report, resolved · Linh Trần, Nov 1 – Nov 30, 2026**), and
+**Back to Reports** returns to the same days. A saved view does not keep it.
+
 The order (at the right of the status, the arrows icon and the order in use in words, such as **Due first**) opens
 the **Sort** menu. It orders the list by **Due first** (the default:
 the earliest [reply target](response-targets.md) first; while reply targets are off nothing is due, so the list is ordered

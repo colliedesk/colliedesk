@@ -166,6 +166,63 @@ The table below has the same numbers per team member, the one assigned when the 
 resolved, most requests first and **Unassigned** last; a member deactivated since keeps their name.
 Every number opens its conversations. Every role sees this block; a share link shows the totals only.
 
+## Team report
+
+**Team report** answers "how did we do this week, and who and what was it": for a period you pick,
+how many conversations came in, how fast the team replied and how fast it resolved them, for the
+whole team, per team member and per tag. Every role can read it.
+
+**Period.** 7 days, 30 days (the default), This month, Last month, or **Custom days…**: two days of
+your choice, both included, today the latest and at most 366 days. Days are cut in the workspace's
+timezone (Settings → General), which the report names when yours differs ("Days in …"): "7 days"
+here is seven whole days, not the rolling 7 days of the comparison above.
+
+**What each number counts.** The same conversations as the rest of the page: ones a customer
+started, not imported, not problem reports, not in Spam. A conversation merged into another is
+left out too, since its messages now count in the one it was merged into.
+
+- **Created**: conversations created in the period.
+- **First response**: for those, the median and 90th percentile of the time from the customer's
+  first message to the team's first reply, as above (notes, automatic notices, forwards and a reply
+  AI sent by itself are not replies). Under it, how many were answered and how many still wait. A
+  conversation AI answered by itself and the customer did not write again is in neither.
+- **Resolved**: conversations whose last resolve (into resolved or closed) fell in the period and
+  that are still resolved or closed now. **Time to resolve** is the median and 90th percentile from
+  when the conversation came in to that resolve. A resolved conversation that is closed later keeps
+  its resolve time.
+
+Unlike the comparison above, a resolve counts at once, without waiting 7 days to settle: a daily
+report cannot wait a week. So a reopened conversation leaves **Resolved**, even in a period already
+past, and counts again in the period it is resolved again. Each conversation counts once.
+
+**Per team member.** Every number goes to the conversation's assignee **now**: reassigning a
+conversation moves its numbers, past periods included, and the rows add up to the total, with
+**Unassigned** last when it has conversations. Every active member has a row, even with nothing in
+the period; a deactivated member keeps a row, marked "(left)", while they have numbers in it. The
+satisfaction table above goes to the member assigned when the conversation was resolved, so the two
+tables can differ.
+
+**Per tag.** A conversation counts under each tag it has now, so tag rows do not add up to the
+total; **No tag** comes last when some conversations have none. The page lists the 200 tags with
+the most conversations and says how many there are; the CSV has every tag.
+
+**Small samples.** A median or 90th percentile needs at least 5 conversations; with fewer the
+report shows "Needs 5" and how many there are so far.
+
+**Up to date.** The numbers are counted again within 2 minutes of a change and the report says when
+("Updated 10:42"). Right after a server update, the first count of your history takes a few minutes;
+until then the report says "Counting your history", and the CSV and the lists behind its counts are
+refused with "try again shortly" rather than showing zeros.
+
+**Status history.** Resolutions count from the day Colliedesk started recording status changes (see
+above). A period that starts earlier says "Resolutions counted from …"; Created and First response
+are not affected.
+
+**Open and download.** Every number opens the inbox on the conversations it counts, as below.
+**Download CSV** saves the period's report: one row for the total, one per team member and one per
+tag, with each number in seconds and the period, its timezone and the day resolutions count from.
+The file is UTF-8 and opens in any spreadsheet.
+
 ## Open the conversations behind a number
 
 Click a number (or a count under it, such as "8 waiting for a first reply"). The inbox opens with
@@ -214,3 +271,12 @@ the numbers leave sign-in: with it, a token reads, creates and turns off the lin
 `colliedesk_results_share_link_revoke`), and creating one returns the link to the agent at once. A
 token created before roles cannot. `colliedesk_my_settings_set` with `results_email` turns the token owner's weekly email
 on or off.
+
+The team report is `GET /api/v1/results/report?from=YYYY-MM-DD&to=YYYY-MM-DD`: the total and the team,
+or the tags with `group=tag` (one group a call, as the By team and By tag tabs load them), and its CSV
+`GET /api/v1/results/report/export.csv` with the same days and both groups (`results:read`); a period
+it cannot read is refused with how to fix it. Names come with every id. `colliedesk_results_report`
+returns both groups in one call, or the CSV with `csv: true`, and the `report` argument of
+`colliedesk_inbox_search` (for example `resolved:2026-11-01:2026-11-30:agent:<id>`) lists the
+conversations behind one of its counts. The report's facts are worked out from your conversations
+and are not in the [workspace export](export.md): the export has everything they come from.

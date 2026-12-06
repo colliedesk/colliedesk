@@ -2,7 +2,7 @@ package results
 
 import (
 	"math"
-	"sort"
+	"slices"
 	"time"
 )
 
@@ -383,11 +383,26 @@ func liveResolution(changes []StatusChange, settledBy time.Time) (*time.Time, in
 
 // median is the middle value (the mean of the two middle ones for an even count), nil below MinSample.
 func median(values []int64) *int64 {
-	if len(values) < MinSample {
+	return medianSorted(sortedCopy(values))
+}
+
+// p90 is the nearest-rank 90th percentile: the smallest value at least 90% of the values are at or
+// below; nil below MinSample.
+func p90(values []int64) *int64 {
+	return p90Sorted(sortedCopy(values))
+}
+
+func sortedCopy(values []int64) []int64 {
+	sorted := append([]int64(nil), values...)
+	slices.Sort(sorted)
+	return sorted
+}
+
+// medianSorted is median of values already in order.
+func medianSorted(sorted []int64) *int64 {
+	if len(sorted) < MinSample {
 		return nil
 	}
-	sorted := append([]int64(nil), values...)
-	sort.Slice(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
 	middle := len(sorted) / 2
 	value := sorted[middle]
 	if len(sorted)%2 == 0 {
@@ -396,17 +411,75 @@ func median(values []int64) *int64 {
 	return &value
 }
 
-// p90 is the nearest-rank 90th percentile: the smallest value at least 90% of the values are at or
-// below. Nil below MinSample.
-func p90(values []int64) *int64 {
-	if len(values) < MinSample {
+// p90Sorted is p90 of values already in order.
+func p90Sorted(sorted []int64) *int64 {
+	if len(sorted) < MinSample {
 		return nil
 	}
-	sorted := append([]int64(nil), values...)
-	sort.Slice(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
 	rank := int(math.Ceil(0.9 * float64(len(sorted))))
 	value := sorted[rank-1]
 	return &value
+}
+
+// medianAndP90 are median and p90 of values, worked out by selection instead of a sort (a year of a busy
+// team is 100,000 values a group); values is reordered.
+func medianAndP90(values []int64) (*int64, *int64) {
+	n := len(values)
+	if n < MinSample {
+		return nil, nil
+	}
+	middle := n / 2
+	value := selectNth(values, middle)
+	if n%2 == 0 {
+		// After the selection every value before middle is at most values[middle].
+		value = (slices.Max(values[:middle]) + value) / 2
+	}
+	rank := int(math.Ceil(0.9*float64(n))) - 1
+	high := selectNth(values[middle:], rank-middle)
+	return &value, &high
+}
+
+// selectNth reorders values so values[k] is the value a sort would put there, every value before it at
+// most it and every one after at least it, and returns it.
+func selectNth(values []int64, k int) int64 {
+	low, high := 0, len(values)-1
+	for low < high {
+		// The median of three as the pivot: sorted or reversed values stay linear.
+		middle := low + (high-low)/2
+		if values[middle] < values[low] {
+			values[middle], values[low] = values[low], values[middle]
+		}
+		if values[high] < values[low] {
+			values[high], values[low] = values[low], values[high]
+		}
+		if values[high] < values[middle] {
+			values[high], values[middle] = values[middle], values[high]
+		}
+		pivot := values[middle]
+		i, j := low, high
+		for i <= j {
+			for values[i] < pivot {
+				i++
+			}
+			for values[j] > pivot {
+				j--
+			}
+			if i <= j {
+				values[i], values[j] = values[j], values[i]
+				i++
+				j--
+			}
+		}
+		switch {
+		case k <= j:
+			high = j
+		case k >= i:
+			low = i
+		default:
+			return values[k]
+		}
+	}
+	return values[k]
 }
 
 // Members are the conversations each number counts, keyed "<window>.<metric>".

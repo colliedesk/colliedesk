@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { resultLabel } from './filter-panel';
+import { reportLabel, resultLabel } from './filter-panel';
 import type { Results } from '../../api/results';
 
 const window = {
@@ -25,4 +25,16 @@ test('a rating number of one team member names them, and the unassigned one says
   expect(resultLabel(`live:30d.satisfaction_bad.${agent}`, rated, 'UTC')).toBe('Counted in: Bad ratings · Linh Nguyễn, Colliedesk, Sep 23, 2026 – Oct 23, 2026');
   expect(resultLabel('live:30d.satisfaction_good.unassigned', rated, 'UTC')).toBe('Counted in: Good ratings · Unassigned, Colliedesk, Sep 23, 2026 – Oct 23, 2026');
   expect(resultLabel(`gone:7d.satisfaction_rated.${agent}`, undefined, 'UTC', () => 'Bo')).toBe('Counted in: Ratings · Bo, last 7 days');
+});
+
+test('a team report count names its column, its row and its days, as the workspace counts them', () => {
+  const agent = '99999999-9999-4999-8999-999999999999';
+  const tag = '88888888-8888-4888-8888-888888888888';
+  const agentName = (id: string) => (id === agent ? 'Linh Trần' : 'Former teammate');
+  const tagName = (id: string) => (id === tag ? 'billing' : 'Deleted tag');
+  expect(reportLabel('created:2026-11-07:2026-12-06', agentName, tagName)).toBe('Counted in: Team report, created, Nov 7 – Dec 6, 2026');
+  expect(reportLabel(`resolved:2026-11-01:2026-11-30:agent:${agent}`, agentName, tagName)).toBe('Counted in: Team report, resolved · Linh Trần, Nov 1 – Nov 30, 2026');
+  expect(reportLabel('waiting:2026-12-06:2026-12-06:unassigned', agentName, tagName)).toBe('Counted in: Team report, waiting · Unassigned, Dec 6, 2026');
+  expect(reportLabel(`answered:2025-12-20:2026-01-05:tag:${tag}`, agentName, tagName)).toBe('Counted in: Team report, answered · #billing, Dec 20, 2025 – Jan 5, 2026');
+  expect(reportLabel('created:2026-11-07:2026-12-06:untagged', agentName, tagName)).toBe('Counted in: Team report, created · No tag, Nov 7 – Dec 6, 2026');
 });

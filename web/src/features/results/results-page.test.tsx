@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { Results, ResultsWindow } from '../../api/results';
 import { resultsSchema } from '../../api/results';
@@ -253,8 +253,25 @@ describe('ResultsPage', () => {
     expect(screen.getByText('How your team is doing in Colliedesk. Every number opens the conversations it counts.')).toBeVisible();
     expect(screen.queryByText(/How your team did in Freshdesk/)).toBeNull();
     unmount();
-    renderPage();
-    expect(screen.getByText('How your team did in Freshdesk, next to how it does in Colliedesk. Every number opens the conversations it counts.')).toBeVisible();
+    renderPage({ team: <section aria-label="Team report" /> });
+    // The page header names the page; the comparison is said under the Results heading, after the Team report.
+    expect(screen.getByText('How your team is doing in Colliedesk. Every number opens the conversations it counts.')).toBeVisible();
+    const rolling = screen.getByRole('heading', { level: 2, name: 'Results' }).closest('header')!;
+    expect(within(rolling).getByText('How your team did in Freshdesk, next to how it does in Colliedesk.')).toBeVisible();
+    expect(within(rolling).getByRole('group', { name: 'Period' })).toBeVisible();
+    expect(within(rolling).getByText('Dates in your timezone, Europe/Berlin')).toBeVisible();
+    expect(screen.getByRole('region', { name: 'Team report' }).compareDocumentPosition(rolling) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('keeps the Team report on screen while the rolling numbers load or fail', () => {
+    const team = <section aria-label="Team report" />;
+    renderPage({ results: undefined, loading: true, team });
+    expect(screen.getByRole('region', { name: 'Team report' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Loading results…');
+    cleanup();
+    renderPage({ failed: true, team });
+    expect(screen.getByRole('region', { name: 'Team report' })).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Reports did not load');
   });
 
   it('does not announce a comparison that is not coming when nothing was imported', () => {

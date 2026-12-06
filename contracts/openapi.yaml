@@ -1946,6 +1946,15 @@ paths:
             number counts conversations in any status. A snapshot that is no longer kept (numbers are worked out
             again every hour or so; a replaced one stays 24 hours) answers 410 `results_refreshed`.
           schema: {type: string, maxLength: 160, pattern: '^[0-9a-f-]{36}:(30d|7d)\.[a-z_]+(\.([0-9a-f-]{36}|unassigned))?$'}
+        - name: report
+          in: query
+          description: >-
+            Only the conversations one count of the team report counts (`GET /results/report`):
+            `<metric>:<from>:<to>` with metric created, answered, waiting or resolved and the period's days,
+            then optionally `:agent:<agent id>`, `:unassigned`, `:tag:<tag id>` or `:untagged` for one row.
+            Send it without a status filter: a count holds conversations in any status. An id of another
+            workspace matches nothing. Not a saved view filter.
+          schema: {type: string, maxLength: 120, pattern: '^(created|answered|waiting|resolved):\d{4}-\d{2}-\d{2}:\d{4}-\d{2}-\d{2}(:agent:[0-9a-f-]{36}|:unassigned|:tag:[0-9a-f-]{36}|:untagged)?$'}
         - {name: page, in: query, schema: {type: integer, minimum: 1, default: 1}}
         - {name: page_size, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
       responses:
@@ -1956,6 +1965,9 @@ paths:
               schema: {$ref: '#/components/schemas/ConversationPage'}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
+        '409':
+          description: report_not_ready, a report filter while the team report's first count of the workspace's history is still running (a few minutes); try again shortly
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
         '410':
           description: The results snapshot the `result` filter names is no longer kept (`results_refreshed`)
           content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
@@ -5767,6 +5779,77 @@ paths:
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/results/report:
+    get:
+      operationId: getResultsReport
+      x-permission: results:read
+      description: >-
+        The team report (docs/user/results.md "Team report"): for a period of calendar days in the
+        workspace's timezone, how many customer conversations were created and resolved, and the median
+        and p90 first response time and time to resolve, in total, per team member (the conversation's
+        assignee now) and per tag (the tags it has now; a conversation with several tags counts under each,
+        so tag rows do not add up to the total). The conversations counted are those of the results page:
+        started by a customer, not imported, not a problem report, not in Spam, not merged into another.
+        First response counts conversations created in the period; resolved counts conversations whose
+        last resolution (an entry into resolved or closed, not moved by a later close) falls in the period
+        and that are still resolved or closed now. Times are calendar seconds. The numbers are read from
+        facts a background worker refreshes every minute (`updated_at`, at most about 2 minutes behind);
+        `ready` is false until the worker has counted the workspace's history once. Every count opens the
+        conversations behind it with the `report` filter of `GET /conversations`. One call answers one
+        group: `group=agent` (the default) the total and the team members, `group=tag` the tags; each stays
+        within the 100 ms budget of a year (docs/internals/performance.md "Team report budget"). The CSV
+        holds both. `results:read` reads it.
+      parameters:
+        - $ref: '#/components/parameters/ResultsReportFrom'
+        - $ref: '#/components/parameters/ResultsReportTo'
+        - name: group
+          in: query
+          required: false
+          description: agent (default) answers total and by_agent; tag answers by_tag and tags_total.
+          schema: {type: string, enum: [agent, tag], default: agent}
+        - name: tag_limit
+          in: query
+          required: false
+          description: With group=tag only (refused otherwise), the most tag rows, those with the most conversations created first (left out and at most 200); `tags_total` counts them all and the CSV holds every one.
+          schema: {type: integer, minimum: 1, maximum: 200}
+      responses:
+        '200':
+          description: The team report of the period
+          content: {application/json: {schema: {$ref: '#/components/schemas/ResultsReport'}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /api/v1/results/report/export.csv:
+    get:
+      operationId: exportResultsReport
+      x-permission: results:read
+      description: >
+        The team report of `GET /results/report` for the same period as one CSV file to download: UTF-8
+        with a byte order mark, a header row, then the total, every team member (Unassigned named
+        "Unassigned") and every tag (No tag named "No tag"), not only the first 200. Columns: group (total,
+        agent or tag), name, active (false for a team member who left; empty for the total and tags),
+        created, answered, waiting, first_response_median_seconds, first_response_p90_seconds, resolved,
+        resolution_median_seconds, resolution_p90_seconds, from, to, timezone and resolved_from (when
+        resolutions start being counted, RFC 3339 in UTC). A median or p90 below 5 values is an empty cell.
+        A cell that starts with =, +, -, @, a tab or a carriage return starts with ' instead, so a
+        spreadsheet never reads it as a formula. A failure after the file started breaks the download
+        instead of ending the file early.
+      parameters:
+        - $ref: '#/components/parameters/ResultsReportFrom'
+        - $ref: '#/components/parameters/ResultsReportTo'
+      responses:
+        '200':
+          description: The report as CSV, sent as an attachment named colliedesk-report-<from>-<to>.csv
+          headers:
+            Content-Disposition: {schema: {type: string}}
+          content:
+            text/csv: {schema: {type: string}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409':
+          description: report_not_ready, the first count of the workspace's history is still running (a few minutes); try again shortly
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
   /api/v1/results/share-link:
     get:
       operationId: getResultsShareLink
@@ -11656,6 +11739,20 @@ components:
     resendWebhook: {type: apiKey, in: header, name: svix-signature}
     githubWebhook: {type: apiKey, in: header, name: X-Hub-Signature-256}
   parameters:
+    ResultsReportFrom:
+      name: from
+      in: query
+      required: false
+      description: >-
+        The period's first day (YYYY-MM-DD) in the workspace's timezone, included. Left out with `to`: the
+        last 30 days, today included. from is on or before to, and the period is at most 366 days.
+      schema: {type: string, format: date}
+    ResultsReportTo:
+      name: to
+      in: query
+      required: false
+      description: "The period's last day (YYYY-MM-DD) in the workspace's timezone, included; no later than today there. Left out, today."
+      schema: {type: string, format: date}
     HelpCenterIDQuery:
       name: help_center_id
       in: query
@@ -13280,6 +13377,88 @@ components:
               helpful_percent: {type: [integer, 'null'], minimum: 0, maximum: 100, description: Null without votes.}
               uses: {type: integer, minimum: 0, description: Sent replies in the window that linked it or were an AI draft quoting it.}
         articles_total: {type: integer, minimum: 0, description: All the articles viewed or used in the window.}
+    ResultsReport:
+      type: object
+      additionalProperties: false
+      required: [from, to, timezone, starts_at, ends_at, resolved_from, updated_at, ready, group]
+      description: >-
+        One group of the team report: group agent carries total and by_agent, group tag carries by_tag and
+        tags_total; the other group's fields are left out, never sent empty.
+      properties:
+        group: {type: string, enum: [agent, tag], description: 'The group asked for.'}
+        from: {type: string, format: date, description: 'The period''s first day in timezone.'}
+        to: {type: string, format: date, description: 'The period''s last day in timezone, included.'}
+        timezone: {type: string, description: 'The workspace''s timezone (IANA) that cuts the days.'}
+        starts_at: {type: string, format: date-time, description: 'The period as instants: from 00:00 in timezone.'}
+        ends_at: {type: string, format: date-time, description: 'The day after to at 00:00 in timezone (excluded).'}
+        resolved_from:
+          type: string
+          format: date-time
+          description: >-
+            Resolutions are counted from here: starts_at, or later when the workspace's status history starts
+            after it (resolved and time to resolve then cover only part of the period; created and first
+            response the whole of it).
+        updated_at:
+          type: [string, 'null']
+          format: date-time
+          description: When the facts were last refreshed; null until they have been counted once.
+        ready: {type: boolean, description: 'False while the workspace''s history is being counted the first time; the numbers are then empty.'}
+        total: {$ref: '#/components/schemas/ResultsReportNumbers'}
+        by_agent:
+          type: array
+          description: >-
+            With group agent: every active team member (with zeros too) and every one who left with a number in the period, then
+            Unassigned (agent null) when it counts anything; by created, most first, then by name. They add up
+            to total.
+          items: {$ref: '#/components/schemas/ResultsReportAgent'}
+        by_tag:
+          type: array
+          description: >-
+            With group tag: tags with a conversation in the period, by created, most first, then by name, at most tag_limit;
+            then No tag (tag null) when it counts anything. A conversation with several tags counts under each.
+          items: {$ref: '#/components/schemas/ResultsReportTag'}
+        tags_total: {type: integer, minimum: 0, description: 'With group tag: tags with a conversation in the period (No tag not included).'}
+    ResultsReportNumbers:
+      type: object
+      required: [created, answered, waiting, first_response, resolved, resolution]
+      properties:
+        created: {type: integer, minimum: 0, description: 'Conversations created in the period (report metric created).'}
+        answered: {type: integer, minimum: 0, description: 'Of them, those the team replied to (answered); a reply AI sent by itself does not count.'}
+        waiting: {type: integer, minimum: 0, description: 'Of them, those still without a first reply (waiting). One AI answered that the customer did not write to again is in neither.'}
+        first_response: {$ref: '#/components/schemas/ResultsReportDuration'}
+        resolved: {type: integer, minimum: 0, description: 'Conversations whose last resolution falls in the period and that are still resolved or closed (resolved).'}
+        resolution: {$ref: '#/components/schemas/ResultsReportDuration'}
+    ResultsReportDuration:
+      type: object
+      required: [median_seconds, p90_seconds]
+      properties:
+        median_seconds: {type: [integer, 'null'], minimum: 0, description: 'Null below 5 values.'}
+        p90_seconds: {type: [integer, 'null'], minimum: 0, description: 'Nearest-rank 90th percentile; null below 5 values.'}
+    ResultsReportAgent:
+      allOf:
+        - {$ref: '#/components/schemas/ResultsReportNumbers'}
+        - type: object
+          required: [agent, active]
+          properties:
+            agent:
+              description: The team member the conversations are assigned to now; null for Unassigned.
+              oneOf: [{type: 'null'}, {$ref: '#/components/schemas/SatisfactionAgent'}]
+            active: {type: boolean, description: 'False for a team member deactivated or removed since (their name stays); true for Unassigned.'}
+    ResultsReportTag:
+      allOf:
+        - {$ref: '#/components/schemas/ResultsReportNumbers'}
+        - type: object
+          required: [tag]
+          properties:
+            tag:
+              description: The tag; null for No tag.
+              oneOf:
+                - {type: 'null'}
+                - type: object
+                  required: [id, name]
+                  properties:
+                    id: {type: string, format: uuid}
+                    name: {type: string}
     ResultsShareLink:
       type: object
       required: [created_at, created_by_name, last_viewed_at]

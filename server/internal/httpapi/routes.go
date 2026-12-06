@@ -55,7 +55,7 @@ func (a *API) routeSpecs() []routeSpec {
 		a.listAIBacktestSorted,
 		a.createAIDraft, a.listAIDrafts, a.getAIDraft, a.discardAIDraft,
 		a.getAITriage, a.createAITriage, a.acceptAITriage, a.dismissAITriage, a.undoAITriage,
-		a.getResults, a.getResultsShareLink, a.createResultsShareLink, a.revokeResultsShareLink, a.getSharedResults, a.setResultsEmail,
+		a.getResults, a.getResultsReport, a.exportResultsReport, a.getResultsShareLink, a.createResultsShareLink, a.revokeResultsShareLink, a.getSharedResults, a.setResultsEmail,
 		a.getSetupProgress, a.setSetupGuideHidden, a.setOnboardingAnswers, a.dismissSetupStep, a.restoreSetupStep, a.setTrialEmails, a.setKBListColumns, a.setKBEditor,
 		a.listChannels, a.createChannel, a.listChannelEvents, a.getChannel, a.updateChannel, a.removeChannel, a.setChannelCredential, a.checkChannel,
 		a.replayHeldChannelMessages, a.discardHeldChannelMessages,

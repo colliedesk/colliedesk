@@ -82,6 +82,10 @@ type process struct {
 	wait      sync.WaitGroup
 }
 
+// reportEvery, when set, is how often the team report facts are refreshed (a minute otherwise);
+// only end-to-end builds set it (e2e_report.go).
+var reportEvery time.Duration
+
 // Go runs a loop that does not depend on the configuration for the life of the process.
 func (p *process) Go(ctx context.Context, run func(context.Context)) {
 	p.wait.Add(1)
@@ -304,6 +308,9 @@ func newGeneration(p *process, loaded serverconfig.Loaded, config builtConfig, l
 	// The results page only reads numbers this worker computes (docs/internals/results.md). It also sends
 	// the weekly email to admins, from the platform address, when the server can send mail.
 	resultsWorker := results.NewWorker(db)
+	if reportEvery > 0 {
+		resultsWorker.ReportEvery = reportEvery
+	}
 	if emailConfig.SMTP.Configured() && emailConfig.MailFromDomain != "" {
 		resultsWorker.WithMail(results.Mail{Mailer: email.SMTPSender{Config: emailConfig.SMTP}, From: "noreply@" + emailConfig.MailFromDomain, Origin: origin, HelpCenterDomain: helpCenterDomain,
 			Locked: func(ctx context.Context, tx pgx.Tx, workspaceID string, now time.Time) (bool, error) {
