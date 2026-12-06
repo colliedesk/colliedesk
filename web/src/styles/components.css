@@ -11,6 +11,9 @@
 .list-title-row .icon-button svg, .list-title-row .filter-menu summary svg { width: 15px; height: 15px; color: var(--text-2); }
 .list-title-row .icon-button:hover:not(:disabled) { background: var(--surface-2); color: var(--text-1); }
 .list-title-row .filter-popover { left: auto; right: 0; }
+/* Filter and Saved views end the row at the list's right edge: their tips hang from that edge, as a centred tip
+   (always laid out, only transparent) reached past it on a 28 px button and the list scrolled sideways. */
+.list-title-row .filter-menu > summary[data-tip]::after { left: auto; right: 0; translate: 0 0; }
 /* With picks on, Filter's icon turns the accent colour and says how many beside it: no fill, no badge over the icon. */
 .list-title-row .filter-menu summary[data-active], .list-title-row .filter-menu-pending[data-active] { padding-inline: 6px; }
 .list-title-row .filter-menu summary[data-active] svg, .list-title-row .filter-menu-pending[data-active] svg { color: var(--accent); }
@@ -95,6 +98,9 @@
 /* The Filter menu holds every filter; it scrolls inside itself so the page never moves, and stops above the bottom of the
    screen (the list header is above it). A shadow at an edge says more rows wait there, as overlay scrollbars hide. */
 .filter-menu > .filter-popover { max-height: min(34rem, calc(100dvh - 10rem)); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; scrollbar-width: thin; background: linear-gradient(var(--surface-1) 30%, transparent) center top / 100% 2rem no-repeat local, linear-gradient(transparent, var(--surface-1) 70%) center bottom / 100% 2rem no-repeat local, radial-gradient(farthest-side at 50% 0, rgb(0 0 0 / 0.16), transparent) center top / 100% 0.75rem no-repeat scroll, radial-gradient(farthest-side at 50% 100%, rgb(0 0 0 / 0.16), transparent) center bottom / 100% 0.75rem no-repeat scroll, var(--surface-1); }
+/* A closed menu's choices take no room. Laid out while closed, its scrollbar gutter (a classic scrollbar, as on
+   Linux with a mouse) pushed the list header 1 px wider than the list, which then scrolled sideways. */
+.filter-menu:not([open]) > .filter-popover { display: none; }
 .filter-popover fieldset { display: grid; gap: 0; margin: 0; border: 0; padding: 0; min-width: 0; }
 /* A floated legend is laid out like any other child, so it never sits in the fieldset's top border. */
 .filter-popover legend { float: left; width: 100%; margin: 0; padding: var(--space-2) var(--space-2) var(--space-1); color: var(--text-3); font-size: var(--fs-label); font-weight: 500; }
@@ -892,9 +898,10 @@ fieldset:disabled .tag-check { opacity: 0.5; cursor: not-allowed; }
 .bulk-tell[data-tip]::after { left: auto; right: 0; translate: 0 0; width: max-content; max-width: min(18rem, calc(100vw - 2 * var(--space-4))); white-space: normal; }
 .bulk-tell + .bulk-actions { margin-left: 0; }
 @media (pointer: coarse), (max-width: 30rem) { .bulk-tell { min-height: var(--touch); } }
-/* The list column (at most 380 px) has no room for all three: the count and Tell customers on the first line,
-   the icons on the second, right-aligned, at every width. */
-.bulk-bar:has(.bulk-tell) { flex-wrap: wrap; row-gap: 0; }
+/* The list column (at most 380 px) is narrow: when the count and the icons do not fit on one line, the icons take
+   a second line, right-aligned, and wrap again rather than leave the column. With Tell customers they always do:
+   the count and Tell customers on the first line, the icons on the second, at every width. */
+.inbox-filters > .select-all .bulk-bar { position: relative; flex-wrap: wrap; row-gap: 0; }
 .bulk-bar .bulk-tell + .bulk-actions { flex-basis: 100%; justify-content: flex-end; }
 .action-menu { position: relative; }
 .action-menu summary {
@@ -1527,9 +1534,16 @@ fieldset:disabled .tag-check { opacity: 0.5; cursor: not-allowed; }
   .inbox-shell :is(.link-button, .link-action, .details-panel a, .message-envelope a, .timeline-panel .message a[download], .targets-foot a), .timeline-contact { padding-block: 14px; margin-block: -14px; }
 }
 /* In the tabs' row the actions fit the list column: no gap, and a menu's arrow gives way (its tip names it). */
-.inbox-filters > .select-all .bulk-actions { gap: 0; }
+.inbox-filters > .select-all .bulk-actions { flex-wrap: wrap; justify-content: flex-end; min-width: 0; gap: 0; }
 .inbox-filters > .select-all .action-menu summary > svg + svg { display: none; }
-.inbox-filters > .select-all .bulk-count { margin-right: var(--space-1); }
+/* The count's line is a control tall and select all sits on it, also when the icons take a second line. */
+.inbox-filters > .select-all .bulk-count { display: inline-flex; align-items: center; min-height: var(--control); margin-right: var(--space-1); }
+.inbox-filters > .select-all > label { align-self: flex-start; min-height: var(--control); }
+/* A menu hangs from the right edge of the bar, not from its icon, and is never wider than the bar: the list clips
+   sideways, so a menu hung from an icon on the second line would lose its left side. Below the bar's lines it is
+   also shorter on a low window, so its last choice stays inside the list. */
+.inbox-filters > .select-all .action-menu { position: static; }
+.inbox-filters > .select-all .action-popover { max-width: min(18rem, 100%); max-height: min(20rem, calc(100dvh - 16rem)); }
 /* Properties (I1-a, I7-b): Tags and Due read as values on one row each and open their menu in place. */
 .property-row:has(.property-menu) { position: relative; }
 .property-menu { position: static; min-width: 0; }

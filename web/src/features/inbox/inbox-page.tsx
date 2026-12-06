@@ -252,7 +252,8 @@ export function InboxPage({ hosted = false, workspaceId, conversations = [], sel
   useEffect(() => {
     if (selectAll.current) selectAll.current.indeterminate = checkedIds.length > 0 && !allChecked;
   });
-  // While rows are ticked, select all and the actions take the place of the status and the order, so the list never moves.
+  // While rows are ticked, select all and the actions take the place of the status and the order; when the count and the
+  // actions do not fit on one line, the actions take a second line.
   const selection = checkedIds.length > 0 && <div className="select-all" data-active>
     <label><input type="checkbox" ref={selectAll} checked={allChecked} onChange={(event) => toggleAll(event.target.checked)} />
       <span className="sr-only">{messages.selectAllOnPage}</span></label>

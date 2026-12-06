@@ -38,6 +38,11 @@
 .topbar-help { flex: none; display: inline-flex; align-items: center; min-height: var(--control); padding: 0 var(--space-1); border-radius: var(--radius);
   color: var(--text-3); font-size: var(--fs-small); font-weight: 500; text-decoration: none; }
 .topbar-help:hover { color: var(--text-1); }
+/* Beside the field, the workspace, the person and Help keep the width they need, at most half the bar (the
+   identity then ends in an ellipsis); the page's name and the field give up width first. With a basis of 0 they
+   had none below about 1000 px: Help slid over the field's key cap and the identity shrank to nothing. The
+   auto margin keeps Help at the right edge once the half is reached on a very wide screen. */
+@media (min-width: 44.01rem) { .topbar-end { flex: 1 0 auto; max-width: 50%; margin-left: auto; } }
 /* Where the sidebar does not name them, the top bar does: always visible, never a tooltip, it is what tells a person
    which workspace this browser acts in. */
 .identity-bar { flex: 0 1 auto; display: flex; align-items: center; gap: var(--space-2); min-width: 0; font-size: var(--fs-label); }
