@@ -58,9 +58,11 @@ type conversationGetOut struct {
 	MessagesShown        int             `json:"messages_shown"`
 	OlderMessagesOmitted int             `json:"older_messages_omitted"`
 	// Viewers are the people and other agents who have the conversation open now.
-	Viewers  []viewerOut `json:"viewers"`
-	Hint     string      `json:"hint,omitempty"`
-	Timezone string      `json:"timezone"`
+	Viewers []viewerOut `json:"viewers"`
+	Hint    string      `json:"hint,omitempty"`
+	// SyncedFrom is "freshdesk" while the team still answers this conversation in Freshdesk.
+	SyncedFrom *string `json:"synced_from,omitempty"`
+	Timezone   string  `json:"timezone"`
 	// LatestReplyNumber is what colliedesk_reply_send takes as seen_reply_number.
 	LatestReplyNumber int    `json:"latest_reply_number"`
 	Detail            string `json:"detail"`
@@ -131,7 +133,11 @@ func conversationGet(c *call, arguments map[string]any) (any, error) {
 	out.Viewers = viewers
 	out.ArrivalRules = conversation.ArrivalRules
 	out.TimeRules = conversation.TimeRules
+	out.SyncedFrom = conversation.SyncedFrom
 	var hints []string
+	if out.SyncedFrom != nil {
+		hints = append(hints, `This conversation is kept in sync with Freshdesk: the team still answers it there, so colliedesk_reply_send is refused until an admin switches (colliedesk_import_switch). Write a note with colliedesk_note_add instead.`)
+	}
 	if anyCut || out.OlderMessagesOmitted > 0 {
 		hints = append(hints, `Part of this conversation was left out or cut short. Call colliedesk_conversation_get again with detail=full to read every message in full.`)
 	}

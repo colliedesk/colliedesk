@@ -905,7 +905,9 @@ func (s *Store) ingestInbound(ctx context.Context, request IngestRequest) (chann
 			return result, fmt.Errorf("read the conversation's code: %w", err)
 		}
 		text := channels.RenderNotice(notice, map[string]string{"ref": ref, "old_ref": legacyRef})
-		if _, err := s.createMessage(ctx, tx, workspaceID, conversationID, Actor{NoticeKind: kind}, "outgoing", text, nil, nil); err != nil {
+		// A conversation kept in sync with Freshdesk sends nothing until the team switches; the message is kept.
+		if _, err := s.createMessage(ctx, tx, workspaceID, conversationID, Actor{NoticeKind: kind}, "outgoing", text, nil, nil); err != nil &&
+			!errors.Is(err, domain.ErrSyncedFromFreshdesk) {
 			return result, fmt.Errorf("send received notice: %w", err)
 		}
 	}

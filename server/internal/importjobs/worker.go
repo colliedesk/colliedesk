@@ -62,6 +62,10 @@ type WorkerOptions struct {
 	// Origin is the address of the app, for the link in the notice; with HelpCenterDomain it also gives
 	// the importer the help center's address, which old Freshdesk help center links are pointed at.
 	Origin, HelpCenterDomain string
+	// SyncInterval is the time between two passes of a sync with Freshdesk; default DefaultSyncInterval.
+	// SyncMaxTickets bounds a pass (freshdesk.Options.SyncMaxTickets); 0 is the importer's default.
+	SyncInterval   time.Duration
+	SyncMaxTickets int
 	// Workers is how many jobs run at once in this process; default 2.
 	Workers                           int
 	Interval, Lease, Heartbeat, Flush time.Duration
@@ -90,7 +94,8 @@ func NewWorker(options WorkerOptions) *Worker {
 	for _, d := range []struct {
 		value *time.Duration
 		def   time.Duration
-	}{{&options.Interval, defaultInterval}, {&options.Lease, defaultLease}, {&options.Heartbeat, defaultHeartbeat}, {&options.Flush, defaultFlush}} {
+	}{{&options.Interval, defaultInterval}, {&options.Lease, defaultLease}, {&options.Heartbeat, defaultHeartbeat}, {&options.Flush, defaultFlush},
+		{&options.SyncInterval, DefaultSyncInterval}} {
 		if *d.value <= 0 {
 			*d.value = d.def
 		}
@@ -202,13 +207,17 @@ func (w *Worker) process(parent context.Context, item claimed) error {
 	key, err := w.options.Keys.open(item.workspaceID, item.id, job.sealedKey, job.sealedKeyID)
 	if err != nil {
 		message := "The server cannot read the Freshdesk API key any more (it restarted, or its key ring changed). Enter the key again to go on."
-		return run.update(ctx, `state='waiting_key', error_code=$4, error_message=$5, sealed_key=NULL, sealed_key_id=NULL, claim_token=NULL, lease_until=NULL, updated_at=$6`,
+		return run.update(ctx, `state='waiting_key', error_code=$4, error_message=$5, sealed_key=NULL, sealed_key_id=NULL, claim_token=NULL, lease_until=NULL, updated_at=$6,
+			sync_error_code=CASE WHEN phase IN ('sync','switch') THEN $4 END, sync_error_message=CASE WHEN phase IN ('sync','switch') THEN $5 END,
+			sync_error_at=CASE WHEN phase IN ('sync','switch') THEN $6::timestamptz END`,
 			CodeKeyUnavailable, message, now)
 	}
 	options := w.importOptions(job, key, run.onProgress)
 	switch job.Phase {
 	case PhasePreview:
 		return run.preview(ctx, options)
+	case PhaseSync:
+		return run.syncPass(ctx, options)
 	case PhaseRecent:
 		if err := run.recent(ctx, options); err != nil || run.ended || ctx.Err() != nil {
 			return err
@@ -432,6 +441,9 @@ func (r *jobRun) recent(ctx context.Context, options freshdesk.Options) error {
 
 func (r *jobRun) full(ctx context.Context, options freshdesk.Options) error {
 	report, err := r.worker.runImport(ctx, r.worker.options.Pool, options)
+	if err != nil && r.job.Phase == PhaseSwitch {
+		return r.syncFail(ctx, err)
+	}
 	if err != nil {
 		var capErr *freshdesk.StorageCapError
 		if errors.As(err, &capErr) && r.job.HasInterimReport {
@@ -451,6 +463,12 @@ func (r *jobRun) full(ctx context.Context, options freshdesk.Options) error {
 		return r.update(ctx, `state='retry_wait', report=$4, report_markdown=$5, error_code=$6, error_message=$7, next_run_at=$8, full_retries=full_retries+1,
 			claim_token=NULL, lease_until=NULL, updated_at=$9`, encoded, report.Markdown(), CodeRetryingFailures,
 			fmt.Sprintf("%d item(s) failed; the import tries them again.", len(report.Failures)), r.now().Add(time.Minute), r.now())
+	}
+	if r.job.Phase == PhaseSwitch && report.Status != freshdesk.StatusOK {
+		return r.switchIncomplete(ctx, report, encoded)
+	}
+	if r.job.Phase != PhaseSwitch && r.job.Options.KeepInSync {
+		return r.startSync(ctx, report, encoded)
 	}
 	// Replies and tickets of people no agent matched while importing get their link, with the end, and an OK run
 	// is the workspace's import_finished milestone in the same transaction: both commit with the end of the job

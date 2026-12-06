@@ -103,7 +103,9 @@ func (s *Store) sendStatusNotices(ctx context.Context, tx pgx.Tx, workspaceID st
 			continue
 		}
 		if _, err := s.createMessage(ctx, tx, workspaceID, item.conversation, Actor{NoticeKind: kind, Via: &channel}, "outgoing",
-			channels.RenderNotice(text, map[string]string{"ref": item.ref, "subject": item.subject}), nil, nil); err != nil {
+			channels.RenderNotice(text, map[string]string{"ref": item.ref, "subject": item.subject}), nil, nil); errors.Is(err, domain.ErrSyncedFromFreshdesk) {
+			continue // Freshdesk tells the customer until the team switches
+		} else if err != nil {
 			return fmt.Errorf("send a status notice: %w", err)
 		}
 	}

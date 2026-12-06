@@ -102,7 +102,7 @@ var toolsets = []Toolset{
 	{Name: "imports", Doc: "moving data in from another helpdesk: preview, run, report and undo an import", Tools: []string{
 		"colliedesk_imports_list", "colliedesk_import_get", "colliedesk_import_preview", "colliedesk_import_start", "colliedesk_import_cancel",
 		"colliedesk_import_key_set", "colliedesk_import_report", "colliedesk_import_undo", "colliedesk_import_people_list",
-		"colliedesk_import_person_link",
+		"colliedesk_import_person_link", "colliedesk_import_sync", "colliedesk_import_switch",
 	}},
 	{Name: "autofix", Doc: "Autofix: fixes a coding agent writes from conversations, the GitHub repositories and coding agents they use", Tools: []string{
 		"colliedesk_autofix_status", "colliedesk_fixes_list", "colliedesk_fix_get",

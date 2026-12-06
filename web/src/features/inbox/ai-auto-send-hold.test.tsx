@@ -98,6 +98,13 @@ test('a reply that did not go says why: Auto turned off, an article no longer re
   expect(await screen.findByText(/an article it cites is no longer ready\./)).toBeVisible();
 });
 
+test('a reply held back because the conversation is kept in sync with Freshdesk says so calmly, with no link', async () => {
+  serve([[draft({ auto_send_stopped_at: now.toISOString(), auto_send_stopped_reason: 'synced_from_freshdesk' })]]);
+  show();
+  expect(await screen.findByText(/kept in sync with Freshdesk, so replies go out from Freshdesk until your team switches\./)).toBeVisible();
+  expect(screen.queryByRole('link', { name: 'See readiness' })).not.toBeInTheDocument();
+});
+
 test('a reply that did not go because the workspace check no longer passes says so, with the way to readiness', async () => {
   serve([[draft({ auto_send_stopped_at: now.toISOString(), auto_send_stopped_reason: 'workspace_not_ready' })]]);
   show();

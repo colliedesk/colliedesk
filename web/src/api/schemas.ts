@@ -192,6 +192,8 @@ export const conversationSchema = z.object({
   // The help center it came in through (a web form or help chat); null for one that came through none. An
   // older server sends none.
   help_center: z.object({ id: z.string().uuid(), name: z.string(), handle: z.string(), primary: z.boolean() }).nullable().default(null),
+  // freshdesk while an import keeps it in sync and the team answers there (#98): only on the conversation itself.
+  synced_from: z.enum(['freshdesk']).nullable().optional(),
 }) satisfies z.ZodType<Generated<'Conversation'>>;
 export const deliveryStatusSchema = z.enum(['queued', 'sent', 'failed']);
 export const messageDeliverySchema = z.object({

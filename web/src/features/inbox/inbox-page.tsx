@@ -134,6 +134,8 @@ interface InboxPageProps {
   canManage?: boolean;
   // canManageChannels: the person may change channels (channels:update): the links into a channel's settings.
   canManageChannels?: boolean;
+  // outboundManage: the person may open outboundLink, when it is not a channel's settings (canManageChannels otherwise).
+  outboundManage?: boolean;
   currentAgentId?: string;
   // onBulkUpdate resolves when every listed conversation changed, and rejects when none did.
   onBulkUpdate?: (ids: string[], changes: BulkConversationChanges) => Promise<unknown>;
@@ -194,7 +196,7 @@ function bulkSaid(count: number, changes: BulkConversationChanges, rows: Convers
   return told === undefined ? `${messages.bulkUpdated(count)}.${messages.bulkMayHaveTold}` : messages.customersTold(count, changes.status, told, ratings);
 }
 
-export function InboxPage({ hosted = false, workspaceId, conversations = [], selected, threadOpen = false, onBack, timeline = [], timelineRules, timeEntries = [], agents = [], tags = [], timezone = 'UTC', attachmentLimits, savedReplies, customerName, agentName, onManageSavedReplies, savedRepliesState, onSelect, query = {}, onQuery, viewsMenu, channels, savedViews, onMessage, onUpdate, onSetStatus, onSpam, noticesFailed = false, onAddTag, onRemoveTag, onCreateTag, statusCounts, dueSort, page = 1, hasNextPage = false, pageSize = 50, onPage, onRetryDelivery, outboundNotice, sendsFrom, channelLabel, rowChannelLabel = channelLabel, helpCenterLabel, outboundLink = '/settings/channels/type/email?tab=replies', noReplies, deliveryNotice, filtered, nothingOpen, loading, refreshing, timelineLoading, conversationFailed, onRetryConversation, onRetryTimeline, failed, onRetry, canManage, canManageChannels = false, currentAgentId, onBulkUpdate, replyDrafts = [], earlierDrafts = [], shadowDrafts, earlierDraftsNext, onLoadOlderDrafts, draftConversationIds, viewers, openViewers, onReplyDraft, onReplyEdited, onSendDraft, onDiscardDraft, onRestoreDraft, contactMatches, searchSignal = 0, onTestMessage, start, defaultMailbox, onAdvance, rowsNow, onPrefetch, replyMailbox, aiDrafts, aiTriage = false, onTriageApplied, onFindSent, autofix = false, otherList, ratings = false }: InboxPageProps) {
+export function InboxPage({ hosted = false, workspaceId, conversations = [], selected, threadOpen = false, onBack, timeline = [], timelineRules, timeEntries = [], agents = [], tags = [], timezone = 'UTC', attachmentLimits, savedReplies, customerName, agentName, onManageSavedReplies, savedRepliesState, onSelect, query = {}, onQuery, viewsMenu, channels, savedViews, onMessage, onUpdate, onSetStatus, onSpam, noticesFailed = false, onAddTag, onRemoveTag, onCreateTag, statusCounts, dueSort, page = 1, hasNextPage = false, pageSize = 50, onPage, onRetryDelivery, outboundNotice, sendsFrom, channelLabel, rowChannelLabel = channelLabel, helpCenterLabel, outboundLink = '/settings/channels/type/email?tab=replies', noReplies, deliveryNotice, filtered, nothingOpen, loading, refreshing, timelineLoading, conversationFailed, onRetryConversation, onRetryTimeline, failed, onRetry, canManage, canManageChannels = false, outboundManage = canManageChannels, currentAgentId, onBulkUpdate, replyDrafts = [], earlierDrafts = [], shadowDrafts, earlierDraftsNext, onLoadOlderDrafts, draftConversationIds, viewers, openViewers, onReplyDraft, onReplyEdited, onSendDraft, onDiscardDraft, onRestoreDraft, contactMatches, searchSignal = 0, onTestMessage, start, defaultMailbox, onAdvance, rowsNow, onPrefetch, replyMailbox, aiDrafts, aiTriage = false, onTriageApplied, onFindSent, autofix = false, otherList, ratings = false }: InboxPageProps) {
   // Below the three-pane width the details panel opens as a drawer instead of a column.
   // Where this browser keeps the unsent text: known once the workspace and agent load, which may be after
   // the conversation on a reload. The composer is remounted when it arrives, so it reads the kept draft.
@@ -447,7 +449,7 @@ export function InboxPage({ hosted = false, workspaceId, conversations = [], sel
         <div className="toast-slot">{phone && resolveToast}</div>
         {selected && <>
           {outboundNotice && <p role="status" className="composer-notice"><span className="composer-notice-text" title={outboundNotice}>{outboundNotice}</span>
-            {canManageChannels && <> <a className="link-action" href={outboundLink}>{messages.openSettings}</a></>}</p>}
+            {outboundManage && <> <a className="link-action" href={outboundLink}>{messages.openSettings}</a></>}</p>}
           {sendsFrom && <p className="composer-from">{sendsFrom}</p>}
           {/* A visitor in the live chat answers in the chat, not by email: the line waits until they leave (#124). */}
           {answerGoesToMailbox(replyMailbox) && <Part part={presenceViewPart} render={(view) => <view.UnlessInLiveChat conversationId={selected.id}><p className="composer-from">{messages.answerGoesToMailbox}</p></view.UnlessInLiveChat>} />}

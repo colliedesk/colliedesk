@@ -59,11 +59,12 @@ func importPreview(c *call, arguments map[string]any) (any, error) {
 		RecentDays                     *int   `json:"recent_days"`
 		IncludePersonalCannedResponses bool   `json:"include_personal_canned_responses"`
 		OldHelpCenterDomain            string `json:"old_help_center_domain"`
+		KeepInSync                     bool   `json:"keep_in_sync"`
 	}](arguments)
 	if err != nil {
 		return nil, err
 	}
-	options := map[string]any{"include_personal_canned_responses": args.IncludePersonalCannedResponses}
+	options := map[string]any{"include_personal_canned_responses": args.IncludePersonalCannedResponses, "keep_in_sync": args.KeepInSync}
 	if args.RecentDays != nil {
 		options["recent_days"] = *args.RecentDays
 	}
@@ -87,6 +88,51 @@ func importCancel(c *call, arguments map[string]any) (any, error) {
 		return nil, err
 	}
 	return importAnswer(c, http.MethodPost, importPath(args.ID, "/cancel"), nil)
+}
+
+func importSyncPause(c *call, arguments map[string]any) (any, error) {
+	return importSyncPaused(c, arguments, true)
+}
+
+func importSyncResume(c *call, arguments map[string]any) (any, error) {
+	return importSyncPaused(c, arguments, false)
+}
+
+func importSyncPaused(c *call, arguments map[string]any, paused bool) (any, error) {
+	args, err := decodeArguments[struct {
+		ID     string `json:"import_id"`
+		Action string `json:"action"`
+	}](arguments)
+	if err != nil {
+		return nil, err
+	}
+	return importAnswer(c, http.MethodPut, importPath(args.ID, "/sync"), map[string]any{"paused": paused})
+}
+
+func importSyncNow(c *call, arguments map[string]any) (any, error) {
+	args, err := decodeArguments[struct {
+		ID     string `json:"import_id"`
+		Action string `json:"action"`
+	}](arguments)
+	if err != nil {
+		return nil, err
+	}
+	return importAnswer(c, http.MethodPost, importPath(args.ID, "/sync"), nil)
+}
+
+func importSwitch(c *call, arguments map[string]any) (any, error) {
+	args, err := decodeArguments[struct {
+		ID               string `json:"import_id"`
+		AcceptIncomplete bool   `json:"accept_incomplete"`
+	}](arguments)
+	if err != nil {
+		return nil, err
+	}
+	var body any
+	if args.AcceptIncomplete {
+		body = map[string]any{"accept_incomplete": true}
+	}
+	return importAnswer(c, http.MethodPost, importPath(args.ID, "/switch"), body)
 }
 
 func importKeySet(c *call, arguments map[string]any) (any, error) {

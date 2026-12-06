@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 import type { ImportJob, ImportPreview, ImportReport, PortalHelpCenter } from '../../api/imports';
 import { ImportPage } from './import-page';
@@ -17,12 +17,13 @@ function job(change: Partial<ImportJob> = {}): ImportJob {
     id: '11111111-1111-4111-8111-111111111111', kind: 'import', source: 'freshdesk', domain: 'acme.freshdesk.com', account_source: 'freshdesk:account:777',
     undo_of: null, state: 'previewed', phase: 'preview', options: {}, preview, progress: null, status: null, error_code: null, error_message: null, imported_conversations: null,
     has_key: true, has_interim_report: false, has_report: false, cancel_requested: false, next_run_at: null, created_by: null,
-    created_at: '2026-10-22T08:00:00Z', started_at: null, finished_at: null, updated_at: '2026-10-22T08:00:00Z', ...change,
+    created_at: '2026-10-22T08:00:00Z', started_at: null, finished_at: null, updated_at: '2026-10-22T08:00:00Z', sync: null, ...change,
   };
 }
 
 function page(props: Partial<ImportPageProps> = {}) {
-  const handlers = { onPreview: vi.fn(), onStart: vi.fn(), onCancel: vi.fn(), onSetKey: vi.fn(), onUndo: vi.fn(), onNewImport: vi.fn() };
+  const handlers = { onPreview: vi.fn(), onStart: vi.fn(), onCancel: vi.fn(), onSetKey: vi.fn(), onUndo: vi.fn(), onNewImport: vi.fn(),
+    onSyncNow: vi.fn(), onPauseSync: vi.fn(), onSwitch: vi.fn() };
   render(<ImportPage isAdmin history={[]} timezone="UTC" {...handlers} {...props} />);
   return handlers;
 }
@@ -45,7 +46,7 @@ test('the account is read only from a Freshdesk address and a key, and the key i
   expect(onPreview).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText('Freshdesk address'), { target: { value: 'https://Acme.freshdesk.com/' } });
   fireEvent.click(screen.getByRole('button', { name: 'Read account' }));
-  expect(onPreview).toHaveBeenCalledWith('acme.freshdesk.com', 'secret');
+  expect(onPreview).toHaveBeenCalledWith('acme.freshdesk.com', 'secret', undefined, true);
 });
 
 test('the old help center address is optional and goes with the preview as a host', () => {
@@ -54,7 +55,7 @@ test('the old help center address is optional and goes with the preview as a hos
   fireEvent.change(screen.getByLabelText('API key of a Freshdesk admin'), { target: { value: 'secret' } });
   fireEvent.change(screen.getByLabelText('Old help center address (optional)'), { target: { value: ' https://Support.Acme.com/ ' } });
   fireEvent.click(screen.getByRole('button', { name: 'Read account' }));
-  expect(onPreview).toHaveBeenCalledWith('acme.freshdesk.com', 'secret', 'support.acme.com');
+  expect(onPreview).toHaveBeenCalledWith('acme.freshdesk.com', 'secret', 'support.acme.com', true);
 });
 
 test('the preview shows what Freshdesk holds before anything is written', () => {
@@ -474,4 +475,279 @@ test('someone who cannot import sees neither the plan lines nor the path off Fre
   page({ isAdmin: false, planLines: <p>Plan line</p> });
   expect(screen.queryByText('Plan line')).not.toBeInTheDocument();
   expect(screen.queryByRole('region', { name: 'Move at your own pace' })).not.toBeInTheDocument();
+});
+
+// #98: an import kept in sync with Freshdesk until the team switches.
+const sync = (change: Partial<NonNullable<ImportJob['sync']>> = {}): NonNullable<ImportJob['sync']> => ({
+  state: 'on', last_synced_at: '2026-10-22T09:41:00Z', next_sync_at: '2026-10-22T09:46:00Z', changed_last_pass: 3, behind: 0,
+  last_error_code: null, last_error_message: null, last_error_at: null, key_kept_since: '2026-10-22T08:00:00Z', switched_at: null, accepted_incomplete: false, ...change,
+});
+const syncing = (change: Partial<NonNullable<ImportJob['sync']>> = {}, jobChange: Partial<ImportJob> = {}) => job({
+  state: 'syncing', phase: 'sync', options: { keep_in_sync: true }, status: 'OK', has_report: true, started_at: '2026-10-22T08:00:00Z', sync: sync(change), ...jobChange,
+});
+const okReport: ImportReport = { status: 'OK', tickets: { source: 10, imported: 10, failed: 0 } };
+
+test('the form keeps Colliedesk in sync until the team switches, unless unticked', () => {
+  const { onPreview } = page();
+  const keep = screen.getByRole('checkbox', { name: 'Keep Colliedesk in sync with Freshdesk until you switch' });
+  expect(keep).toBeChecked();
+  expect(keep).toHaveAccessibleDescription(/Your team keeps replying in Freshdesk until then\./);
+  fireEvent.change(screen.getByLabelText('Freshdesk address'), { target: { value: 'acme.freshdesk.com' } });
+  fireEvent.change(screen.getByLabelText('API key of a Freshdesk admin'), { target: { value: 'secret' } });
+  fireEvent.click(keep);
+  fireEvent.click(screen.getByRole('button', { name: 'Read account' }));
+  expect(onPreview).toHaveBeenCalledWith('acme.freshdesk.com', 'secret', undefined, false);
+});
+
+test('the preview and the first passes say the sync comes after the import', () => {
+  page({ job: job({ options: { keep_in_sync: true } }) });
+  expect(screen.getByText('Stays in sync with Freshdesk until you switch.')).toBeInTheDocument();
+  cleanup();
+  page({ job: job({ state: 'running', phase: 'full', options: { keep_in_sync: true }, sync: sync({ state: 'importing' }) }) });
+  expect(screen.getByText('Sync with Freshdesk starts when the import ends.')).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Sync with Freshdesk' })).toBeNull();
+  cleanup();
+  page({ job: job({ options: {} }) });
+  expect(screen.queryByText('Stays in sync with Freshdesk until you switch.')).toBeNull();
+});
+
+test('in sync, the page says when it last synced and what comes next, with the first import below', () => {
+  const { onSyncNow, onPauseSync } = page({ job: syncing(), report: okReport });
+  expect(screen.getByRole('heading', { name: 'Sync with Freshdesk' })).toBeInTheDocument();
+  expect(screen.getByRole('status')).toHaveTextContent('In sync');
+  expect(screen.getByText(/last synced Oct 22, 9:41 AM/)).toBeInTheDocument();
+  const facts = screen.getByRole('row', { name: /Next sync/ });
+  expect(facts).toHaveTextContent('Oct 22, 9:46 AM');
+  expect(screen.getByRole('row', { name: /Changed in the last sync/ })).toHaveTextContent('3 tickets');
+  expect(screen.getByRole('row', { name: /Behind/ })).toHaveTextContent('None');
+  expect(screen.getByRole('row', { name: /Freshdesk key/ })).toHaveTextContent('Kept since Oct 22, 8:00 AM');
+  fireEvent.click(screen.getByRole('button', { name: 'Sync now' }));
+  expect(onSyncNow).toHaveBeenCalledWith(job().id);
+  fireEvent.click(screen.getByRole('button', { name: 'Pause sync' }));
+  expect(onPauseSync).toHaveBeenCalledWith(job().id, true);
+  // The first import's report stays below, with its undo, without a second way on.
+  expect(screen.getByRole('heading', { name: /Import complete/ })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Undo import' })).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Open the inbox' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'New import' })).toBeNull();
+  // The steps off Freshdesk say the sync replaces importing again.
+  expect(screen.getByText('Colliedesk stays in sync every 5 minutes')).toBeInTheDocument();
+  // Undo while syncing stops the sync first, in the same step.
+  fireEvent.click(screen.getByRole('button', { name: 'Undo import' }));
+  expect(screen.getByRole('group', { name: 'Undo import' })).toHaveTextContent('Sync stops first.');
+});
+
+test('while a pass runs, I have switched is still there and Sync now waits', () => {
+  page({ job: syncing({ state: 'running', behind: 2 }, { state: 'running', progress: { step: 'importing tickets', done: 12, total: 40, api_calls: 20, updated_at: '2026-10-22T09:41:00Z' } }) });
+  expect(screen.getByRole('status')).toHaveTextContent('Syncing now');
+  expect(screen.getByText(/12 of 40 changed tickets/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Syncing…' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'I have switched' })).toBeEnabled();
+  expect(screen.getByRole('row', { name: /Behind/ })).toHaveTextContent('2 tickets');
+});
+
+test('a paused sync resumes, and keeps replies in Freshdesk meanwhile', () => {
+  const { onPauseSync } = page({ job: syncing({ state: 'paused' }, { state: 'sync_paused' }) });
+  expect(screen.getByText('Replies stay in Freshdesk while sync is paused.')).toBeInTheDocument();
+  expect(screen.getByRole('row', { name: /Behind/ })).toHaveTextContent('Not counted while paused');
+  fireEvent.click(screen.getByRole('button', { name: 'Resume sync' }));
+  expect(onPauseSync).toHaveBeenCalledWith(job().id, false);
+});
+
+test('a sync paused because the storage is full says how to go on', () => {
+  page({ job: syncing({ state: 'paused', last_error_code: 'storage_cap' }, { state: 'sync_paused' }), showBilling: true });
+  expect(screen.getByRole('alert')).toHaveTextContent('does not fit the attachment storage of your plan');
+  expect(screen.getByRole('link', { name: 'Plan and billing' })).toHaveAttribute('href', '/settings/billing');
+  expect(screen.getByRole('button', { name: 'Resume sync' })).toHaveClass('primary-action');
+});
+
+test('a key Freshdesk refused during the sync is asked for again', () => {
+  const { onSetKey } = page({ job: syncing({ state: 'waiting_key', last_error_code: 'freshdesk_key_rejected' }, { state: 'waiting_key', has_key: false }) });
+  expect(screen.getByRole('alert')).toHaveTextContent('Freshdesk refused the API key: it was changed or revoked.');
+  const submit = screen.getByRole('button', { name: 'Continue sync' });
+  expect(submit).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('API key of a Freshdesk admin'), { target: { value: 'new-key' } });
+  fireEvent.click(submit);
+  expect(onSetKey).toHaveBeenCalledWith(job().id, 'new-key');
+  expect(screen.getByText('Replies stay in Freshdesk while sync waits.')).toBeInTheDocument();
+});
+
+test('a Freshdesk that does not answer is retried, and Try now runs a pass', () => {
+  const { onSyncNow } = page({ job: syncing({ last_error_code: 'freshdesk_unavailable', last_error_message: 'GET /api/v2/tickets: 503 Service Unavailable', last_error_at: '2026-10-22T09:30:00Z', behind: null }) });
+  expect(screen.getByRole('status')).toHaveTextContent('Can’t reach Freshdesk, retrying');
+  expect(screen.getByText(/Freshdesk has not answered since Oct 22, 9:30 AM\. Colliedesk tries again at Oct 22, 9:46 AM; nothing is lost meanwhile\./)).toBeInTheDocument();
+  expect(screen.getByText('GET /api/v2/tickets: 503 Service Unavailable')).toBeInTheDocument();
+  expect(screen.getByRole('row', { name: /Behind/ })).toHaveTextContent('Not known until Freshdesk answers');
+  fireEvent.click(screen.getByRole('button', { name: 'Try now' }));
+  expect(onSyncNow).toHaveBeenCalled();
+});
+
+test('Stop sync asks first and keeps the safe answer focused', () => {
+  const { onCancel } = page({ job: syncing() });
+  fireEvent.click(screen.getByRole('button', { name: 'Stop sync' }));
+  const ask = screen.getByRole('group', { name: 'Stop sync' });
+  expect(ask).toHaveTextContent('Stop syncing? What came over stays, the Freshdesk key is erased and your team can reply here.');
+  expect(within(ask).getByRole('button', { name: 'Keep syncing' })).toHaveFocus();
+  fireEvent.click(within(ask).getByRole('button', { name: 'Stop sync' }));
+  expect(onCancel).toHaveBeenCalledWith(job().id);
+});
+
+test('I have switched asks in order, says whether mail reaches Colliedesk, and stays open on a failure', async () => {
+  const onSwitch = vi.fn().mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce(undefined);
+  page({ job: syncing(), switchMail: { lastInboundAt: null, address: 'support@acme.example' }, onSwitch });
+  fireEvent.click(screen.getByRole('button', { name: 'I have switched' }));
+  const dialog = screen.getByRole('alertdialog', { name: 'Switch to Colliedesk?' });
+  expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+  expect(dialog).toHaveTextContent('Forward your support email to Colliedesk.');
+  expect(dialog).toHaveTextContent('No email has reached Colliedesk yet');
+  expect(within(dialog).getByRole('link', { name: 'Email settings' })).toHaveAttribute('href', '/settings/channels/type/email');
+  expect(dialog).toHaveTextContent('Mail sent to support@acme.example still arrives in Freshdesk.');
+  expect(dialog).toHaveTextContent('Your team can reply here at once.');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'I have switched' }));
+  expect(await within(dialog).findByRole('alert')).toHaveTextContent('That did not work. Try again.');
+  expect(onSwitch).toHaveBeenCalledWith(job().id, false, true);
+  fireEvent.click(within(dialog).getByRole('button', { name: 'I have switched' }));
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+});
+
+test('the question says when mail last reached Colliedesk, and warns of nothing then', () => {
+  page({ job: syncing(), switchMail: { lastInboundAt: '2026-10-22T09:58:00Z', address: 'support@acme.example' } });
+  fireEvent.click(screen.getByRole('button', { name: 'I have switched' }));
+  const dialog = screen.getByRole('alertdialog');
+  expect(dialog).toHaveTextContent('Email reaches Colliedesk · last at Oct 22, 9:58 AM');
+  expect(dialog).not.toHaveTextContent('still arrives in Freshdesk');
+});
+
+test('while switching, the team replies here and the switch can still be stopped', () => {
+  const { onCancel } = page({ job: syncing({ state: 'switching' }, { state: 'running', phase: 'switch', progress: { step: 'listing tickets', done: 820, total: 1248, api_calls: 9, updated_at: '2026-10-22T09:41:00Z' } }) });
+  expect(screen.getByRole('heading', { name: 'Switching to Colliedesk' })).toBeInTheDocument();
+  expect(screen.getByRole('status')).toHaveTextContent('Your team can reply here now');
+  expect(screen.getByRole('list', { name: 'Import steps' })).toHaveTextContent('Finding older tickets');
+  expect(screen.getByRole('link', { name: 'Open the inbox' })).toHaveAttribute('href', '/');
+  fireEvent.click(screen.getByRole('button', { name: 'Stop sync' }));
+  const ask = screen.getByRole('group', { name: 'Stop sync' });
+  expect(ask).toHaveTextContent('Stop the switch?');
+  fireEvent.click(within(ask).getByRole('button', { name: 'Stop sync' }));
+  expect(onCancel).toHaveBeenCalled();
+});
+
+test('a switch that found items missing lists them, and tries again or ends with them', () => {
+  const report: ImportReport = { status: 'FAILED', tickets: { source: 12, imported: 9, failed: 3, unresolved_ids: ['10482', '10519'] },
+    failures: [1, 2, 3, 4, 5, 6, 7].map((n) => ({ entity: 'attachment', freshdesk_id: `a${n}`, ticket_id: `1100${n}`, error: 'download failed' })) };
+  const { onSwitch } = page({ job: syncing({ state: 'switch_incomplete' }, { state: 'sync_paused', phase: 'switch', status: 'FAILED', error_code: 'switch_incomplete' }), report });
+  expect(screen.getByRole('heading', { name: 'Switch not finished' })).toBeInTheDocument();
+  const missing = screen.getByRole('list', { name: 'Freshdesk tickets with a missing item' });
+  expect(within(missing).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['#10482', '#10519', '#11001', '#11002', '#11003', '#11004', '#11005', 'and 2 more in the report']);
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(onSwitch).toHaveBeenCalledWith(job().id);
+  fireEvent.click(screen.getByRole('button', { name: 'Switch anyway' }));
+  const ask = screen.getByRole('group', { name: 'Switch anyway' });
+  expect(within(ask).getByRole('button', { name: 'Keep trying' })).toHaveFocus();
+  fireEvent.click(within(ask).getByRole('button', { name: 'Switch anyway' }));
+  expect(onSwitch).toHaveBeenLastCalledWith(job().id, true);
+});
+
+test('a report with failed items under a sync or a switch never sends the team to a new import', () => {
+  const failed: ImportReport = { status: 'FAILED', tickets: { source: 41, imported: 40, failed: 1 } };
+  page({ job: syncing({ state: 'switching' }, { state: 'running', phase: 'switch', status: 'FAILED' }), report: failed });
+  const first = screen.getByRole('region', { name: 'Import incomplete' });
+  expect(first).toHaveTextContent('The sync tries failed tickets again on every pass, and I have switched checks everything once more.');
+  expect(first).not.toHaveTextContent(/Start a new import/);
+});
+
+test('a switch whose last catch-up stopped on an error says why and only tries again, never Switch anyway', () => {
+  const { onSwitch, onCancel } = page({ job: syncing({ state: 'switch_paused', last_error_code: 'freshdesk_plan_no_api', last_error_message: 'plan has no API' },
+    { state: 'sync_paused', phase: 'switch', status: 'OK', error_code: 'freshdesk_plan_no_api', error_message: 'plan has no API' }), report: okReport });
+  expect(screen.getByRole('heading', { name: 'Switch not finished' })).toBeInTheDocument();
+  expect(screen.getByText('Last catch-up stopped')).toBeInTheDocument();
+  expect(screen.getByRole('alert')).toHaveTextContent(/Your Freshdesk plan has no API calls, so the last catch-up stopped before the check/);
+  expect(screen.queryByRole('button', { name: 'Switch anyway' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('list', { name: 'Freshdesk tickets with a missing item' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(onSwitch).toHaveBeenCalledWith(job().id);
+  fireEvent.click(screen.getByRole('button', { name: 'Stop sync' }));
+  fireEvent.click(within(screen.getByRole('group', { name: 'Stop sync' })).getByRole('button', { name: 'Stop sync' }));
+  expect(onCancel).toHaveBeenCalled();
+});
+
+test('a switch stopped by the knowledge base limit says what the server says', () => {
+  page({ job: syncing({ state: 'switch_paused', last_error_code: 'knowledge_base_limit' },
+    { state: 'sync_paused', phase: 'switch', status: 'OK', error_code: 'knowledge_base_limit', error_message: 'The knowledge base holds more articles than your plan allows.' }), report: okReport });
+  expect(screen.getByRole('alert')).toHaveTextContent('The knowledge base holds more articles than your plan allows.');
+  expect(screen.queryByRole('button', { name: 'Switch anyway' })).not.toBeInTheDocument();
+});
+
+test('a switch whose storage is full on the last catch-up offers Plan and billing', () => {
+  page({ job: syncing({ state: 'switch_paused', last_error_code: 'storage_cap' }, { state: 'sync_paused', phase: 'switch', status: 'OK', error_code: 'storage_cap' }),
+    report: okReport, showBilling: true });
+  expect(screen.getByRole('alert')).toHaveTextContent(/does not fit the attachment storage of your plan/);
+  expect(screen.getByRole('link', { name: 'Plan and billing' })).toHaveAttribute('href', '/settings/billing');
+  expect(screen.queryByRole('button', { name: 'Switch anyway' })).not.toBeInTheDocument();
+});
+
+test('a check that found items missing after a retried error still lists them with Switch anyway', () => {
+  const report: ImportReport = { status: 'FAILED', tickets: { source: 12, imported: 11, failed: 1, unresolved_ids: ['10482'] } };
+  page({ job: syncing({ state: 'switch_incomplete', last_error_code: 'freshdesk_unreachable' },
+    { state: 'sync_paused', phase: 'switch', status: 'FAILED', error_code: 'switch_incomplete' }), report });
+  expect(screen.getByRole('list', { name: 'Freshdesk tickets with a missing item' })).toHaveTextContent('#10482');
+  expect(screen.getByRole('button', { name: 'Switch anyway' })).toBeInTheDocument();
+});
+
+test('a switch held back only by archived tickets the plan refuses ends calmly', () => {
+  const report: ImportReport = { status: 'UNVERIFIED', tickets: { source: 12, imported: 12, failed: 0, unresolved_ids: ['1', '2'] },
+    verification: { tickets: { verified: false, cause: 'archive_refused' }, contacts: { verified: true }, saved_replies: { verified: true }, knowledge_base: { verified: true } } };
+  const { onSwitch } = page({ job: syncing({ state: 'switch_incomplete' }, { state: 'sync_paused', phase: 'switch', status: 'UNVERIFIED' }), report });
+  expect(screen.getByText(/Everything else came over and was checked\./)).toBeInTheDocument();
+  expect(screen.getByText('Switch anyway stops sync and erases the Freshdesk key.')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Switch anyway' }));
+  expect(onSwitch).toHaveBeenCalledWith(job().id, true);
+});
+
+test('a switch that ended says so, with the report and its undo', () => {
+  page({ job: syncing({ state: 'switched', switched_at: '2026-10-22T10:04:00Z' }, { state: 'finished', phase: 'switch' }), report: okReport });
+  expect(screen.getByRole('heading', { name: /Switched to Colliedesk/ })).toBeInTheDocument();
+  expect(screen.getByText(/Sync stopped and the Freshdesk key was erased\./)).toBeInTheDocument();
+  expect(screen.getByRole('row', { name: /Switched/ })).toHaveTextContent('Oct 22, 10:04 AM');
+  expect(screen.getByRole('button', { name: 'Undo import' })).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: /Import complete/ })).toBeNull();
+  // The steps off Freshdesk are back to what they say without a sync.
+  expect(screen.queryByText('Colliedesk stays in sync every 5 minutes')).toBeNull();
+  cleanup();
+  page({ job: syncing({ state: 'switched', accepted_incomplete: true }, { state: 'finished', phase: 'switch' }),
+    report: { status: 'FAILED', failures: [{ entity: 'attachment', freshdesk_id: '9', error: 'x' }], tickets: { unresolved_ids: ['3'] } } });
+  expect(screen.getByRole('heading', { name: 'Switched, items missing' })).toBeInTheDocument();
+  expect(screen.getByText(/Switched with 2 items missing\./)).toBeInTheDocument();
+});
+
+test('a stopped sync offers to sync again with the same account', () => {
+  const { onNewImport } = page({ job: syncing({ state: 'stopped' }, { state: 'finished', finished_at: '2026-10-22T10:10:00Z' }) });
+  expect(screen.getByRole('heading', { name: 'Sync stopped' })).toBeInTheDocument();
+  expect(screen.getByText('Stopped Oct 22, 10:10 AM')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Sync again' }));
+  expect(onNewImport).toHaveBeenCalledWith('acme.freshdesk.com');
+  cleanup();
+  // The form opens with that address.
+  page({ job: syncing({ state: 'stopped' }, { state: 'finished' }), connecting: true, connectDomain: 'acme.freshdesk.com' });
+  expect(screen.getByLabelText('Freshdesk address')).toHaveValue('acme.freshdesk.com');
+  expect(screen.getByRole('checkbox', { name: /Keep Colliedesk in sync/ })).toBeChecked();
+});
+
+test('earlier imports name where their sync stands', () => {
+  const older = (id: string, state: NonNullable<ImportJob['sync']>['state']) => syncing({ state }, { id, state: 'finished' });
+  page({ job: job({ state: 'discarded' }), history: [older('22222222-2222-4222-8222-222222222222', 'switched'), older('33333333-3333-4333-8333-333333333333', 'stopped')] });
+  const rows = within(screen.getByRole('region', { name: 'Earlier imports' })).getAllByRole('listitem');
+  expect(rows[0]).toHaveTextContent('Switched');
+  expect(rows[1]).toHaveTextContent('Sync stopped');
+});
+
+test('a time of today reads as the time only', () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-10-22T12:00:00Z'));
+  try {
+    page({ job: syncing() });
+    expect(screen.getByText(/last synced 9:41 AM/)).toBeInTheDocument();
+    expect(screen.getByRole('row', { name: /Next sync/ })).toHaveTextContent('9:46 AM');
+  } finally {
+    vi.useRealTimers();
+  }
 });

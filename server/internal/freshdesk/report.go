@@ -234,8 +234,16 @@ type Report struct {
 	Domain    string `json:"domain"`
 	Workspace string `json:"workspace"`
 	DryRun    bool   `json:"dry_run"`
-	// Interim is true for a ModeRecent run (status INTERIM, or FAILED when an item failed).
-	Interim      bool             `json:"interim"`
+	// Interim is true for a ModeRecent or ModeSync run (status INTERIM, or FAILED when an item failed).
+	Interim bool `json:"interim"`
+	// ListedUpTo is the newest Freshdesk updated_at of the listed tickets the run went through (a
+	// ModeSync pass that stopped early: up to where it stopped); nil when it listed none. It is
+	// Freshdesk's clock, where the next sync pass lists from.
+	ListedUpTo *time.Time `json:"listed_up_to,omitempty"`
+	// Changed counts the tickets the run wrote (new or changed in Freshdesk since the last run).
+	Changed int `json:"changed"`
+	// More is set when a ModeSync pass stopped at its limits with tickets still to do.
+	More         bool             `json:"more,omitempty"`
 	Since        *time.Time       `json:"since"`
 	StartedAt    time.Time        `json:"started_at"`
 	FinishedAt   time.Time        `json:"finished_at"`

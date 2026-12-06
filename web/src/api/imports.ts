@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { request } from './client';
 import type { RequestBody } from './client';
 import type { Generated, JsonResponse } from './schemas';
+import type { operations } from './generated';
 
 // Imports load with their settings page, a lazy part, so their schemas and calls are not in the first bundle.
 
@@ -11,6 +12,7 @@ export const importOptionsSchema = z.object({
   recent_days: z.number().int().optional(),
   include_personal_canned_responses: z.boolean().optional(),
   old_help_center_domain: z.string().optional(),
+  keep_in_sync: z.boolean().optional(),
 }) satisfies z.ZodType<Generated<'ImportOptions'>>;
 // A Freshdesk portal and the help center its categories go to (server/internal/freshdesk/solutions-portals.go).
 export const portalHelpCenterSchema = z.object({
@@ -31,17 +33,26 @@ export const importProgressSchema = z.object({
   step: z.string(), done: z.number().int(), total: z.number().int(), rate_limit_until: z.string().datetime().optional(),
   api_calls: z.number().int(), eta_seconds: z.number().int().optional(), updated_at: z.string().datetime(),
 }) satisfies z.ZodType<Generated<'ImportProgress'>>;
+// The sync with Freshdesk of an import started with keep_in_sync (#98); null on any other import.
+export const importSyncSchema = z.object({
+  state: z.enum(['importing', 'on', 'running', 'paused', 'waiting_key', 'switching', 'switch_incomplete', 'switch_paused', 'switched', 'stopped']),
+  last_synced_at: nullableDate, next_sync_at: nullableDate, changed_last_pass: z.number().int().nullable(), behind: z.number().int().nullable(),
+  last_error_code: z.string().nullable(), last_error_message: z.string().nullable(), last_error_at: nullableDate,
+  key_kept_since: nullableDate, switched_at: nullableDate, accepted_incomplete: z.boolean(),
+}) satisfies z.ZodType<Generated<'ImportSync'>>;
+export type ImportSync = z.infer<typeof importSyncSchema>;
 export const importJobSchema = z.object({
   id: z.string().uuid(), kind: z.enum(['import', 'undo']), source: z.enum(['freshdesk']), domain: z.string(),
   account_source: z.string().nullable(), undo_of: z.string().uuid().nullable(),
-  state: z.enum(['previewing', 'previewed', 'queued', 'running', 'retry_wait', 'waiting_key', 'finished', 'failed', 'cancelled', 'discarded']),
-  phase: z.enum(['preview', 'recent', 'full', 'undo']), options: importOptionsSchema,
+  state: z.enum(['previewing', 'previewed', 'queued', 'running', 'retry_wait', 'waiting_key', 'syncing', 'sync_paused', 'finished', 'failed', 'cancelled', 'discarded']),
+  phase: z.enum(['preview', 'recent', 'full', 'sync', 'switch', 'undo']), options: importOptionsSchema,
   preview: importPreviewSchema.nullable(), progress: importProgressSchema.nullable(),
   status: z.enum(['OK', 'FAILED', 'UNVERIFIED']).nullable(), error_code: z.string().nullable(), error_message: z.string().nullable(),
   imported_conversations: z.number().int().nullable(),
   has_key: z.boolean(), has_interim_report: z.boolean(), has_report: z.boolean(), cancel_requested: z.boolean(),
   next_run_at: nullableDate, created_by: z.string().uuid().nullable(), created_at: z.string().datetime(),
   started_at: nullableDate, finished_at: nullableDate, updated_at: z.string().datetime(),
+  sync: importSyncSchema.nullable(),
 }) satisfies z.ZodType<Generated<'ImportJob'>>;
 export const importPersonSchema = z.object({
   external_id: z.string(), name: z.string(), email: z.string(), active: z.boolean(), linked_agent_id: z.string().uuid().nullable(),
@@ -73,7 +84,7 @@ export const importReportSchema = z.object({
   messages: countSchema.optional(), attachments: countSchema.optional(), time_entries: countSchema.optional(), saved_replies: countSchema.optional(),
   knowledge_base: z.object({ articles: countSchema.optional(), help_centers: z.array(portalHelpCenterSchema).nullable().optional() }).partial().optional(),
   missing: z.array(z.string()).nullable().optional(),
-  failures: z.array(z.object({ entity: z.string(), freshdesk_id: z.string(), error: z.string() })).nullable().optional(),
+  failures: z.array(z.object({ entity: z.string(), freshdesk_id: z.string(), ticket_id: z.string().optional(), error: z.string() })).nullable().optional(),
   links: linksSchema.optional(),
 }).passthrough();
 // An undo's report says what it removed, with counts, not the import's report.
@@ -87,20 +98,29 @@ export type ImportReport = z.infer<typeof importReportSchema>;
 export type UndoReport = z.infer<typeof undoReportSchema>;
 export type ImportLinks = z.infer<typeof linksSchema>;
 
-const json = <Operation extends 'previewImport' | 'setImportKey' | 'linkImportPerson'>(value: RequestBody<Operation>): string => JSON.stringify(value);
+// The switch's body is optional, so RequestBody does not name it.
+type SwitchBody = NonNullable<operations['switchImport']['requestBody']>['content']['application/json'];
+const json = <Operation extends 'previewImport' | 'setImportKey' | 'linkImportPerson' | 'setImportSyncPaused'>(value: RequestBody<Operation>): string => JSON.stringify(value);
 
 export const importsApi = {
   list: () => request('/api/v1/imports', importListSchema),
   get: (id: string) => request(`/api/v1/imports/${id}`, importJobSchema),
-  // submitKey names the press; oldHelpCenterDomain identifies the previous public host.
-  preview: (domain: string, apiKey: string, submitKey: string, oldHelpCenterDomain?: string) =>
+  // submitKey names the press; oldHelpCenterDomain identifies the previous public host; keepInSync keeps the
+  // workspace in sync with Freshdesk after the import, until the team switches.
+  preview: (domain: string, apiKey: string, submitKey: string, oldHelpCenterDomain?: string, keepInSync = false) =>
     request('/api/v1/imports', importJobSchema, { method: 'POST', headers: { 'Idempotency-Key': submitKey }, body: json<'previewImport'>({ source: 'freshdesk', domain, api_key: apiKey,
-      ...(oldHelpCenterDomain ? { options: { old_help_center_domain: oldHelpCenterDomain } } : {}) }) }),
+      options: { keep_in_sync: keepInSync, ...(oldHelpCenterDomain ? { old_help_center_domain: oldHelpCenterDomain } : {}) } }) }),
   start: (id: string) => request(`/api/v1/imports/${id}/start`, importJobSchema, { method: 'POST' }),
   cancel: (id: string) => request(`/api/v1/imports/${id}/cancel`, importJobSchema, { method: 'POST' }),
   setKey: (id: string, apiKey: string) => request(`/api/v1/imports/${id}/key`, importJobSchema, { method: 'PUT', body: json<'setImportKey'>({ api_key: apiKey }) }),
   report: (id: string) => request(`/api/v1/imports/${id}/report`, anyReportSchema),
   undo: (id: string) => request(`/api/v1/imports/${id}/undo`, importJobSchema, { method: 'POST' }),
+  // The sync with Freshdesk: pause or resume it, run a pass now, and end it when the team has switched.
+  pauseSync: (id: string, paused: boolean) => request(`/api/v1/imports/${id}/sync`, importJobSchema, { method: 'PUT', body: json<'setImportSyncPaused'>({ paused }) }),
+  // submitKey names the press, so a retried press runs one pass or one switch.
+  syncNow: (id: string, submitKey: string) => request(`/api/v1/imports/${id}/sync`, importJobSchema, { method: 'POST', headers: { 'Idempotency-Key': submitKey } }),
+  switch: (id: string, submitKey: string, acceptIncomplete = false) => request(`/api/v1/imports/${id}/switch`, importJobSchema,
+    { method: 'POST', headers: { 'Idempotency-Key': submitKey }, body: JSON.stringify({ accept_incomplete: acceptIncomplete } satisfies SwitchBody) }),
   people: (id: string) => request(`/api/v1/imports/${id}/people`, importPeopleSchema),
   link: (id: string, externalId: string, agentId: string) =>
     request(`/api/v1/imports/${id}/people/${externalId}/link`, importPersonSchema, { method: 'PUT', body: json<'linkImportPerson'>({ agent_id: agentId }) }),

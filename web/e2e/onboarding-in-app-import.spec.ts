@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { servers, uniqueSuffix } from './support/cli';
 import { openQuickStart, redeemLink } from './support/browser';
-import { FakeFreshdesk, fixture } from './support/fake-freshdesk';
+import { FakeFreshdesk, fileBody, fixture } from './support/fake-freshdesk';
 import { createWorkspaceWithSlug } from './support/workspace';
 
 // Journey: docs/user/import-freshdesk.md, "Import in the app". The real server runs the import in the
@@ -32,8 +32,11 @@ test('in-app freshdesk import: an admin reads the account, imports it in the bac
 
     await page.getByLabel('Freshdesk address').fill('acme.freshdesk.com');
     await page.getByLabel('API key of a Freshdesk admin', { exact: true }).fill(apiKey);
+    // An import run once: the sync with Freshdesk (on by default) is unticked; the next journey keeps it.
+    await page.getByRole('checkbox', { name: 'Keep Colliedesk in sync with Freshdesk until you switch' }).uncheck();
     await page.getByRole('button', { name: 'Read account' }).click();
     await expect(page.getByRole('heading', { name: 'Found in acme.freshdesk.com' })).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText('Stays in sync with Freshdesk until you switch.')).toHaveCount(0);
     await expect(page.getByRole('row', { name: /Tickets/ })).toContainText(`at least ${fixture.tickets - 1}`);
     await expect(page.getByRole('row', { name: /Contacts/ })).toContainText(String(fixture.contacts));
     // The Freshdesk agents come along: the admin is linked by email, the former agent can be invited.
@@ -66,6 +69,87 @@ test('in-app freshdesk import: an admin reads the account, imports it in the bac
     await expect(page.getByRole('button', { name: 'New import' })).toBeVisible();
     const after = await (await page.request.get(`${baseURL}/api/v1/conversations`)).json() as { items: unknown[] };
     expect(after.items).toHaveLength(0);
+  } finally {
+    await fake.stop();
+  }
+});
+
+// Journey: docs/user/import-freshdesk.md, "Keep in sync until you switch" (#98). The team keeps answering in Freshdesk
+// while it tries Colliedesk: a reply and a status set there come over on the next pass, replies here are refused
+// until the admin says I have switched, and from that moment the team replies in Colliedesk.
+test('in-app freshdesk sync: changes made in Freshdesk come over, replies wait for I have switched, then the switch ends with reconcile OK', { tag: '@onboarding' }, async ({ page }) => {
+  test.setTimeout(300_000);
+  const suffix = uniqueSuffix();
+  const adminEmail = `alice-${suffix}@acme.example`;
+  const workspace = createWorkspaceWithSlug(`In-app Sync ${suffix}`, adminEmail);
+  const fake = new FakeFreshdesk({ apiKey, agentEmail: adminEmail, fixed: true });
+  await fake.start();
+  try {
+    await redeemLink(page, workspace.url);
+    await page.goto(`${baseURL}/settings/data`);
+    await page.getByLabel('Freshdesk address').fill('acme.freshdesk.com');
+    await page.getByLabel('API key of a Freshdesk admin', { exact: true }).fill(apiKey);
+    await expect(page.getByRole('checkbox', { name: 'Keep Colliedesk in sync with Freshdesk until you switch' })).toBeChecked();
+    await page.getByRole('button', { name: 'Read account' }).click();
+    await expect(page.getByText('Stays in sync with Freshdesk until you switch.')).toBeVisible({ timeout: 60_000 });
+    await page.getByRole('button', { name: 'Start import' }).click();
+
+    // The import ends in the sync: the first import's report below, reconciled as in the one-time import.
+    const sync = page.getByRole('region', { name: 'Sync with Freshdesk' });
+    await expect(sync.getByRole('status')).toHaveText('In sync', { timeout: 180_000 });
+    await expect(page.getByRole('row', { name: /^Tickets/ }).getByRole('cell')).toHaveText(['300', '300', '—']);
+    await expect(sync.getByRole('row', { name: /Freshdesk key/ })).toContainText('Kept since');
+    expect(await page.content()).not.toContain(apiKey);
+
+    // Ticket 42 is answered in Freshdesk: the customer writes again with a photo, and the team opens it there.
+    fake.changeTicket(fixture.searchableTicket, 2);
+    await sync.getByRole('button', { name: 'Sync now' }).click();
+    await expect(sync.getByRole('row', { name: /Changed in the last sync/ })).toContainText('1 ticket', { timeout: 60_000 });
+    await expect(sync.getByRole('status')).toHaveText('In sync');
+
+    // Opened from the list, the conversation has the reply, the photo and the status Freshdesk set; replies wait.
+    await page.goto(`${baseURL}/?search=${encodeURIComponent(fixture.searchableWord)}&status=all`);
+    await page.getByRole('button', { name: /Fixture ticket 42: parcel stuck in Rotterdam/ }).click();
+    await expect(page.frameLocator('iframe.email-frame').last().getByText(FakeFreshdesk.changedReply(fixture.searchableTicket))).toBeVisible();
+    const photo = page.getByRole('link', { name: FakeFreshdesk.changedAttachment(fixture.searchableTicket) });
+    expect(Buffer.from(await (await page.request.get(`${baseURL}${await photo.getAttribute('href')}`)).body())).toEqual(fileBody(920_000 + fixture.searchableTicket));
+    await expect(page.getByRole('button', { name: 'Resolve' })).toBeVisible();
+    await expect(page.getByText(`Synced from Freshdesk ticket #${fixture.searchableTicket}: reply there until your team switches.`)).toBeVisible();
+    const box = page.getByLabel('Message body').last();
+    await expect(page.getByRole('button', { name: 'Add private note' }).last()).toBeVisible();
+    await page.getByRole('button', { name: /^Reply/ }).last().click();
+    await expect(box).toHaveAttribute('placeholder', 'Replies to this conversation cannot be sent. Write a private note instead (N).');
+    await expect(page.getByRole('button', { name: 'Send reply' })).toBeDisabled();
+    // An agent's MCP or API reply is refused the same way, and says how to go on.
+    const id = new URL(page.url()).pathname.split('/').pop();
+    const refused = await page.request.post(`${baseURL}/api/v1/conversations/${id}/messages`, { headers: { Origin: baseURL }, data: { kind: 'outgoing', body: 'Hi from Colliedesk' } });
+    expect(refused.status()).toBe(409);
+    expect((await refused.json() as { error: { code: string } }).error.code).toBe('synced_from_freshdesk');
+
+    // I have switched: the question says the order, then the team can reply here at once.
+    await page.goto(`${baseURL}/settings/data`);
+    await sync.getByRole('button', { name: 'I have switched' }).click();
+    const question = page.getByRole('alertdialog', { name: 'Switch to Colliedesk?' });
+    await expect(question).toContainText('Forward your support email to Colliedesk.');
+    await question.getByRole('button', { name: 'I have switched' }).click();
+    await expect(question).toHaveCount(0);
+    await page.goto(`${baseURL}/?search=${encodeURIComponent(fixture.searchableWord)}&status=all`);
+    await page.getByRole('button', { name: /Fixture ticket 42: parcel stuck in Rotterdam/ }).click();
+    await expect(page.getByText(/Synced from Freshdesk/)).toHaveCount(0);
+    await page.getByRole('button', { name: /^Reply/ }).last().click();
+    await page.getByLabel('Message body').last().fill('Answered in Colliedesk after the switch.');
+    await page.getByRole('button', { name: 'Send reply' }).click();
+    await expect(page.getByText('Answered in Colliedesk after the switch.')).toBeVisible();
+    await expect(page.getByLabel('Message body').last()).toHaveValue('');
+    const thread = await (await page.request.get(`${baseURL}/api/v1/conversations/${id}/messages`)).json() as { items: Array<{ kind: string; body: string }> };
+    expect(thread.items.filter((item) => item.kind === 'outgoing').map((item) => item.body)).toContain('Answered in Colliedesk after the switch.');
+
+    // The last check finds everything: the sync stops and the key is erased.
+    await page.goto(`${baseURL}/settings/data`);
+    await expect(page.getByRole('heading', { name: /Switched to Colliedesk/ })).toBeVisible({ timeout: 180_000 });
+    await expect(page.getByText(/Sync stopped and the Freshdesk key was erased\./)).toBeVisible();
+    const jobs = await (await page.request.get(`${baseURL}/api/v1/imports`)).json() as { items: Array<{ has_key: boolean; sync: { state: string } | null }> };
+    expect(jobs.items[0]).toMatchObject({ has_key: false, sync: { state: 'switched' } });
   } finally {
     await fake.stop();
   }

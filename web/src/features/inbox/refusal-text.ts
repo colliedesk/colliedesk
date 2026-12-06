@@ -15,7 +15,8 @@ export function replyRefusalText(error: unknown): string {
     // URL, failed sender verification): the server's words name the real reason and the way out.
     return (error.replyTo || error.reason) && error.message ? `${error.message} ${messages.textStillHere}` : messages.trialReplyRestricted;
   }
-  if (error instanceof AttachmentsTooLargeError || error instanceof AttachmentStorageError) return error.message;
+  // A conversation kept in sync with Freshdesk (#98): the server says where to reply and until when.
+  if (error instanceof AttachmentsTooLargeError || error instanceof AttachmentStorageError || (error instanceof InvalidRequestError && error.detail?.code === 'synced_from_freshdesk')) return error.message;
   return messages.replyNotSent;
 }
 

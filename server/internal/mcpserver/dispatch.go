@@ -38,6 +38,8 @@ type restError struct {
 	MissingPermissions []string
 	MissingFrom        string
 	Ask                []string
+	// ImportID is the import that keeps a conversation in sync with Freshdesk (synced_from_freshdesk).
+	ImportID string
 	// Where is the place in the web app where a person does what a token may not (person_only).
 	Where string
 	// Body is the whole answer, for a tool that reads more of a refusal than its error (a backtest's
@@ -182,12 +184,14 @@ func parseRESTError(r *recorder) *restError {
 			MissingFrom        string            `json:"missing_from"`
 			Ask                []string          `json:"ask"`
 			Where              string            `json:"where"`
+			ImportID           string            `json:"import_id"`
 		} `json:"error"`
 	}
 	if json.Unmarshal(r.body.Bytes(), &envelope) == nil {
 		e := envelope.Error
 		failure.Code, failure.Message, failure.Fields = e.Code, strings.TrimSpace(e.Message), e.Fields
 		failure.MissingPermissions, failure.MissingFrom, failure.Ask, failure.Where = e.MissingPermissions, e.MissingFrom, e.Ask, e.Where
+		failure.ImportID = e.ImportID
 	}
 	return failure
 }

@@ -101,6 +101,65 @@ type fakeFreshdesk struct {
 	// answers 404. portalAuth records the Authorization header of its requests.
 	portalPage string
 	portalAuth []string
+	// changed is what changed in Freshdesk since the fixtures (sync tests): ticket fields by id, new
+	// tickets, new conversations by ticket id, and contacts and companies read by id.
+	changed fakeChanges
+}
+
+type fakeChanges struct {
+	tickets       map[string]map[string]any
+	newTickets    []map[string]any
+	conversations map[string][]map[string]any
+	contacts      map[string]map[string]any
+	companies     map[string]map[string]any
+}
+
+// change edits the account under the fake's lock; sync tests call it between passes.
+func (f *fakeFreshdesk) change(edit func(c *fakeChanges)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.changed.tickets == nil {
+		f.changed = fakeChanges{tickets: map[string]map[string]any{}, conversations: map[string][]map[string]any{},
+			contacts: map[string]map[string]any{}, companies: map[string]map[string]any{}}
+	}
+	edit(&f.changed)
+}
+
+// tickets are the fixture's tickets with the changes applied.
+func (f *fakeFreshdesk) tickets() []map[string]any {
+	items := f.list("tickets.json")
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, item := range items {
+		for key, value := range f.changed.tickets[fmt.Sprint(item["id"])] {
+			item[key] = value
+		}
+	}
+	for _, item := range f.changed.newTickets {
+		copied := map[string]any{}
+		for key, value := range item {
+			copied[key] = value
+		}
+		items = append(items, copied)
+	}
+	return items
+}
+
+// changedObject answers a contact or company the changes hold; false when they hold none.
+func (f *fakeFreshdesk) changedObject(w http.ResponseWriter, kind, id string) bool {
+	f.mu.Lock()
+	var item map[string]any
+	if kind == "contacts" {
+		item = f.changed.contacts[id]
+	} else {
+		item = f.changed.companies[id]
+	}
+	f.mu.Unlock()
+	if item == nil {
+		return false
+	}
+	writeJSON(w, http.StatusOK, item)
+	return true
 }
 
 func newFakeFreshdesk(t *testing.T) *fakeFreshdesk {
@@ -261,7 +320,13 @@ func (f *fakeFreshdesk) serveAPI(w http.ResponseWriter, r *http.Request) {
 		}
 		f.page(w, r, f.list("contacts.json"))
 	case len(parts) == 2 && parts[0] == "contacts":
-		f.object(w, "contact-"+parts[1]+".json")
+		if !f.changedObject(w, "contacts", parts[1]) {
+			f.object(w, "contact-"+parts[1]+".json")
+		}
+	case len(parts) == 2 && parts[0] == "companies":
+		if !f.changedObject(w, "companies", parts[1]) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"message": "not found"})
+		}
 	case r.URL.Path == "/api/v2/tickets":
 		if f.allArchived || f.noTickets {
 			writeJSON(w, http.StatusOK, []any{})
@@ -302,6 +367,9 @@ func (f *fakeFreshdesk) serveAPI(w http.ResponseWriter, r *http.Request) {
 		f.ticket(w, parts[1], n)
 	case len(parts) == 3 && parts[2] == "conversations":
 		items := f.list("conversations-" + parts[1] + ".json")
+		f.mu.Lock()
+		items = append(items, f.changed.conversations[parts[1]]...)
+		f.mu.Unlock()
 		if parts[1] == "6" && f.extraReplyOnTicket6 {
 			items = append(items, map[string]any{"id": 7007, "body": "<p>Any news?</p>", "body_text": "Any news?", "incoming": true, "private": false,
 				"user_id": 299, "source": 0, "ticket_id": 6, "attachments": []any{}, "created_at": "2025-04-05T10:00:00Z", "updated_at": "2025-04-05T10:00:00Z"})
@@ -465,7 +533,7 @@ func (f *fakeFreshdesk) archived(w http.ResponseWriter, id string, n int) {
 }
 
 func (f *fakeFreshdesk) listedTicket(id string) map[string]any {
-	for _, item := range f.list("tickets.json") {
+	for _, item := range f.tickets() {
 		if fmt.Sprint(item["id"]) == id {
 			if config, ok := f.ticketEmailConfig[id]; ok {
 				item["email_config_id"] = config
@@ -497,7 +565,7 @@ func (f *fakeFreshdesk) ticketList(since string) []map[string]any {
 		f.t.Errorf("tickets listed without a valid updated_since: %q", since)
 	}
 	var items []map[string]any
-	for _, item := range f.list("tickets.json") {
+	for _, item := range f.tickets() {
 		if (fmt.Sprint(item["id"]) == "6" && f.extraReplyOnTicket6) || (fmt.Sprint(item["id"]) == "1" && f.ticket1Updated) {
 			item["updated_at"] = "2025-04-05T10:00:00Z"
 		}

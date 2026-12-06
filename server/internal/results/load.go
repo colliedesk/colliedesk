@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/colliedesk/colliedesk/server/internal/autoanswer"
+	"github.com/colliedesk/colliedesk/server/internal/domain"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -149,10 +150,10 @@ func loadShadow(ctx context.Context, tx pgx.Tx, workspaceID string, m time.Time,
 	}
 	// The start is the newest import that finished and was not undone (an undo is a job of its own), else
 	// the workspace's creation.
-	const imports = `FROM import_jobs j WHERE j.workspace_id=$1 AND j.kind='import' AND j.state='finished' AND j.finished_at<=$2
+	imports := `FROM import_jobs j WHERE j.workspace_id=$1 AND ` + domain.ImportDoneSQL("j") + ` AND ` + domain.ImportDoneAtSQL("j") + `<=$2
 		AND NOT EXISTS (SELECT 1 FROM import_jobs u WHERE u.workspace_id=j.workspace_id AND u.undo_of=j.id AND u.state='finished' AND u.finished_at<=$2)`
 	var imported bool
-	if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT max(j.finished_at) `+imports+`),created_at),EXISTS (SELECT 1 `+imports+`)
+	if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT max(`+domain.ImportDoneAtSQL("j")+`) `+imports+`),created_at),EXISTS (SELECT 1 `+imports+`)
 		FROM workspaces WHERE id=$1`, workspaceID, m).Scan(&in.StartedAt, &imported); err != nil {
 		return fmt.Errorf("read when the workspace started: %w", err)
 	}

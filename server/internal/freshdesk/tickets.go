@@ -34,6 +34,7 @@ func (r *run) importTicket(ctx context.Context, ref ticketRef) error {
 		}
 		return nil
 	}
+	r.changed++
 	ticket, err := r.fetchTicket(ctx, ref)
 	if errors.Is(err, errNotFound) {
 		r.deleted = append(r.deleted, key)

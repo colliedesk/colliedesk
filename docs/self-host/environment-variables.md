@@ -17,7 +17,7 @@ console. With the installer, add a variable to `.env` next to `compose.yaml`, th
 | `OPERATOR_ORIGIN` | empty | The operator console's own address, such as `https://ops.example.com` (https; http only for localhost). Empty serves the console at `APP_ORIGIN/operator/`. See [operator console](operator-console.md#its-own-address). |
 | `LISTEN_ADDR` | `:8080` | Address the HTTP server listens on inside the container. The compose files set `:8080` and map the port; `collie serve --listen` overrides it. |
 | `ATTACHMENTS_DIR` | `data/attachments`, relative to the working directory; the compose files set `/data/attachments` | Where attachment files are stored. Keep it on a volume, and give `collie serve` and `collie import` the same one. |
-| `MAILBOX_TOKEN_KEYS` | set by the installer on new installs; empty on older ones | Key ring that encrypts what the server stores for later: the secrets among the settings (SMTP password, API keys, client secrets), the Gmail and Microsoft 365 access, the Freshdesk API key of an import running in the app, the API keys of the AI providers a workspace adds, the secrets and tokens of a Zalo OA channel, and the GA4 API secret of a help center's analytics. `k1:` followed by 32 random bytes in base64 (`k1:$(openssl rand -base64 32)`). Keep a copy; to change it, put the new key first (`k2:<new>,k1:<old>`), run `collie config reseal`, and never drop a key something is still sealed with. Without it, secret settings stay in the environment (see [no key ring](#no-key-ring)), an import keeps its key in memory only, and no workspace can add an AI provider or store a Zalo OA's secrets. |
+| `MAILBOX_TOKEN_KEYS` | set by the installer on new installs; empty on older ones | Key ring that encrypts what the server stores for later: the secrets among the settings (SMTP password, API keys, client secrets), the Gmail and Microsoft 365 access, the Freshdesk API key of an import running in the app (kept until the team switches when the import keeps in sync with Freshdesk), the API keys of the AI providers a workspace adds, the secrets and tokens of a Zalo OA channel, and the GA4 API secret of a help center's analytics. `k1:` followed by 32 random bytes in base64 (`k1:$(openssl rand -base64 32)`). Keep a copy; to change it, put the new key first (`k2:<new>,k1:<old>`), run `collie config reseal`, and never drop a key something is still sealed with. Without it, secret settings stay in the environment (see [no key ring](#no-key-ring)), an import keeps its key in memory only, and no workspace can add an AI provider or store a Zalo OA's secrets. |
 | `DISABLE_TELEMETRY`, `DO_NOT_TRACK` | empty | Turn off the usage report and product analytics. See [usage report](#usage-report). |
 | `COLLIE_DESK_IMAGE` | set by the installer | Image the installer's `compose.yaml` runs. See [upgrading](README.md#upgrading). |
 
@@ -115,6 +115,10 @@ An install made before the installer generated `MAILBOX_TOKEN_KEYS` has none. Se
 be sealed then: they stay in the environment and are read from it, `collie config set-secret` refuses,
 and the operator console locks their fields. Add a key ring to `.env` (above) and restart: the first
 start with it imports the secrets from the environment, and you can remove them from `.env`.
+
+An import that keeps in sync with Freshdesk holds its API key in memory without a key ring: after a
+restart it waits for the key (`waiting_key`), and an admin enters it again on the import page to go on
+syncing. With a key ring the sync goes on by itself.
 
 ## Usage report
 

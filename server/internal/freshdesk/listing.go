@@ -43,6 +43,10 @@ func (r *run) listTickets(ctx context.Context) error {
 				if ticket.UpdatedAt.After(last) {
 					last = ticket.UpdatedAt.UTC()
 				}
+				if r.listedUpTo == nil || ticket.UpdatedAt.After(*r.listedUpTo) {
+					at := ticket.UpdatedAt.UTC()
+					r.listedUpTo = &at
+				}
 			}
 			target = next
 		}

@@ -2364,8 +2364,17 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
-          description: A reply with `seen_reply_number` older than the conversation's latest reply (`reply_conflict`); nothing was stored or sent
-          content: {application/json: {schema: {$ref: '#/components/schemas/ReplyConflict'}}}
+          description: >-
+            A reply with `seen_reply_number` older than the conversation's latest reply (`reply_conflict`); or
+            a reply on a conversation kept in sync with Freshdesk (`synced_from_freshdesk`: reply in Freshdesk
+            until an admin chooses I have switched, `POST /api/v1/imports/{id}/switch`; a note works). Nothing
+            was stored or sent.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - {$ref: '#/components/schemas/ReplyConflict'}
+                  - {$ref: '#/components/schemas/Error'}
         '413': {$ref: '#/components/responses/AttachmentsTooLarge'}
         '422':
           description: The Idempotency-Key already names another message (`idempotency_key_reused`); nothing was stored
@@ -5365,7 +5374,11 @@ paths:
       description: >
         Stops a job. A preview is discarded; a running import stops within a minute (`cancel_requested`
         until then). What was imported stays: `POST /api/v1/imports/{id}/undo` removes it. The key is
-        erased.
+        erased. On an import kept in sync it stops the sync at once (`sync.state` stopped, state finished)
+        without a last reconcile, and replies on its conversations are allowed again; while switching or
+        after a switch that found something missing it stops the same way, with no way back to the sync.
+        To sync again, start a new import of the account with `keep_in_sync` (what is already in is
+        skipped).
       responses:
         '200':
           description: The job
@@ -5380,8 +5393,9 @@ paths:
       operationId: setImportKey
       x-permission: imports:manage_credentials
       description: >
-        Gives a job in `waiting_key` (the server restarted without a key ring, or its keys changed) the
-        Freshdesk API key again; it goes on where it stopped. It needs `imports:manage_credentials`.
+        Gives a job in `waiting_key` (the server restarted without a key ring, or its keys changed, or
+        Freshdesk refused the key of a sync) the Freshdesk API key again; it goes on where it stopped, a sync
+        from where its last pass ended. It needs `imports:manage_credentials`.
       requestBody:
         required: true
         content:
@@ -5401,6 +5415,97 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
+  /api/v1/imports/{id}/sync:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    put:
+      operationId: setImportSyncPaused
+      x-permission: imports:run
+      description: >
+        Pauses (`paused` true) or resumes (`paused` false) the sync of an import started with
+        `keep_in_sync`. A paused sync calls Freshdesk no more and keeps the key; replies on its
+        conversations stay refused, since Freshdesk is still where the team answers. Resuming runs a
+        pass now. 409 `import_state` when the import is not kept in sync, or is switching.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [paused]
+              properties:
+                paused: {type: boolean}
+      responses:
+        '200':
+          description: The import
+          content: {application/json: {schema: {$ref: '#/components/schemas/ImportJob'}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+    post:
+      operationId: syncImportNow
+      x-permission: imports:run
+      description: >
+        Runs a sync pass of an import kept in sync now, instead of at `sync.next_sync_at` (a paused sync
+        resumes). A pass already running is left to end. 409 `import_state` when the import is not kept in
+        sync, is switching, or waits for its key (`PUT /api/v1/imports/{id}/key`).
+      parameters:
+        - {$ref: '#/components/parameters/CreateIdempotencyKey'}
+      responses:
+        '200':
+          description: >-
+            The import. A repeat with the same Idempotency-Key answers the import as the first request left it
+            and asks for no other pass; read it now with `GET /api/v1/imports/{id}`.
+          content: {application/json: {schema: {$ref: '#/components/schemas/ImportJob'}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/IdempotencyKeyReused'}
+  /api/v1/imports/{id}/switch:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    post:
+      operationId: switchImport
+      x-permission: imports:run
+      description: >
+        I have switched: Colliedesk becomes where the team answers. Forward the support email to Colliedesk
+        first, so no mail lands in Freshdesk after this. Replies on the synced conversations are allowed at
+        once; the sync stops (a pass running now ends at its next checkpoint), and a last catch-up of the
+        whole account runs with its reconcile report (`sync.state` switching). When the report is OK the key is erased and `sync.state` is switched.
+        When it finds something missing the key is kept and `sync.state` is switch_incomplete
+        (`error_code` switch_incomplete, the report lists what): call this again to try again, or with
+        `accept_incomplete` true to end with that report (the key is erased). When the catch-up stops before
+        its reconcile (Freshdesk has no API calls, the plan's storage or the knowledge base limit) `sync.state`
+        is switch_paused and `error_code` says why: fix it, then call this again. 409 `import_state` when the
+        import is not kept in sync, is already switching, or `accept_incomplete` is sent without a switch
+        that found something missing.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                accept_incomplete:
+                  type: boolean
+                  description: End a switch whose reconcile found something missing, with that report.
+      parameters:
+        - {$ref: '#/components/parameters/CreateIdempotencyKey'}
+      responses:
+        '200':
+          description: >-
+            The import. A repeat with the same Idempotency-Key (a double click) answers the import as the first
+            request left it and switches nothing again; read it now with `GET /api/v1/imports/{id}`.
+          content: {application/json: {schema: {$ref: '#/components/schemas/ImportJob'}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/IdempotencyKeyReused'}
   /api/v1/imports/{id}/report:
     parameters:
       - {$ref: '#/components/parameters/ID'}
@@ -5435,9 +5540,10 @@ paths:
       operationId: undoImport
       x-permission: imports:undo
       description: >
-        Queues an undo of an import that ended (finished, failed or cancelled): it removes what that
-        Freshdesk account brought into the workspace, as `collie import undo` does, and keeps what the
-        team changed since. It needs `imports:undo`.
+        Queues an undo of an import that ended (finished, failed or cancelled) or is kept in sync: it
+        removes what that Freshdesk account brought into the workspace, as `collie import undo` does, and
+        keeps what the team changed since. An import kept in sync stops syncing first, in the same step
+        (its key is erased). It needs `imports:undo`.
       responses:
         '202':
           description: The undo job, queued
@@ -12118,6 +12224,15 @@ components:
             prefix and a trailing slash are dropped; stored as the host). Its /support/ links in imported articles
             and saved replies are pointed at the new help center like the account domain's. Answers 400 when it
             is not a host name.
+        keep_in_sync:
+          type: boolean
+          description: >-
+            Keep the workspace in sync with Freshdesk after the import, until the team switches: every five
+            minutes the tickets Freshdesk changed come over (new tickets, replies, notes, attachments, status,
+            priority, assignee, subject, added tags), and replies to customers from Colliedesk on the synced
+            conversations are refused (409 `synced_from_freshdesk`) while Freshdesk is where the team answers.
+            The key is kept, sealed, until `POST /api/v1/imports/{id}/switch` or a cancel. Default false: the
+            import runs once.
     ImportInput:
       type: object
       additionalProperties: false
@@ -12207,7 +12322,7 @@ components:
         archive means the report can be UNVERIFIED at best.
     ImportJob:
       type: object
-      required: [id, kind, source, domain, account_source, undo_of, state, phase, options, preview, progress, status, error_code, error_message, imported_conversations, has_key, has_interim_report, has_report, cancel_requested, next_run_at, created_by, created_at, started_at, finished_at, updated_at]
+      required: [id, kind, source, domain, account_source, undo_of, state, phase, options, preview, progress, status, error_code, error_message, imported_conversations, has_key, has_interim_report, has_report, cancel_requested, next_run_at, sync, created_by, created_at, started_at, finished_at, updated_at]
       properties:
         id: {type: string, format: uuid}
         kind: {type: string, enum: [import, undo]}
@@ -12217,8 +12332,12 @@ components:
         undo_of: {type: [string, 'null'], format: uuid, description: The import an undo removes}
         state:
           type: string
-          enum: [previewing, previewed, queued, running, retry_wait, waiting_key, finished, failed, cancelled, discarded]
-        phase: {type: string, enum: [preview, recent, full, undo]}
+          enum: [previewing, previewed, queued, running, retry_wait, waiting_key, syncing, sync_paused, finished, failed, cancelled, discarded]
+          description: >-
+            syncing: the import is in and the job keeps the workspace in sync with Freshdesk (`sync` says when
+            next). sync_paused: the sync is paused, by a person or because it needs one (`sync.last_error_code`),
+            or the switch found something missing (`sync.state` switch_incomplete).
+        phase: {type: string, enum: [preview, recent, full, sync, switch, undo]}
         options: {$ref: '#/components/schemas/ImportOptions'}
         preview:
           oneOf:
@@ -12235,7 +12354,9 @@ components:
             Why a job failed or waits: freshdesk_key_rejected, freshdesk_needs_admin_key,
             freshdesk_plan_no_api (the Freshdesk Free plan, or an ended trial of a higher plan, has no
             API calls), freshdesk_unavailable, import_running_elsewhere, retrying_failed_items,
-            storage_cap, knowledge_base_limit, key_unavailable, no_progress or import_error.
+            storage_cap, knowledge_base_limit, key_unavailable, no_progress, import_error, or
+            switch_incomplete (the last reconcile of `POST /api/v1/imports/{id}/switch` found something
+            missing; the report lists it).
         error_message: {type: [string, 'null']}
         imported_conversations:
           type: [integer, 'null']
@@ -12247,11 +12368,55 @@ components:
         has_report: {type: boolean}
         cancel_requested: {type: boolean}
         next_run_at: {type: [string, 'null'], format: date-time, description: When a job in retry_wait runs again}
+        sync:
+          description: The sync with Freshdesk of an import started with `keep_in_sync`; null otherwise.
+          oneOf:
+            - {type: 'null'}
+            - {$ref: '#/components/schemas/ImportSync'}
         created_by: {type: [string, 'null'], format: uuid}
         created_at: {type: string, format: date-time}
         started_at: {type: [string, 'null'], format: date-time}
         finished_at: {type: [string, 'null'], format: date-time}
         updated_at: {type: string, format: date-time}
+    ImportSync:
+      type: object
+      description: >-
+        Where the sync with Freshdesk stands. Times are UTC. Replies to customers on the synced conversations
+        are refused while `state` is importing, on, running, paused or waiting_key.
+      required: [state, last_synced_at, next_sync_at, changed_last_pass, behind, last_error_code, last_error_message, last_error_at, key_kept_since, switched_at, accepted_incomplete]
+      properties:
+        state:
+          type: string
+          enum: [importing, 'on', running, paused, waiting_key, switching, switch_incomplete, switch_paused, switched, stopped]
+          description: >-
+            importing: the first import still runs; the sync starts when it ends. on: in sync, waiting for the
+            next pass. running: a pass runs now. paused: no pass runs (`last_error_code` says when it paused by
+            itself; `POST /api/v1/imports/{id}/sync` goes on). waiting_key: Freshdesk refused the key, or the
+            server lost it; `PUT /api/v1/imports/{id}/key` goes on. switching: the team chose I have switched
+            and the last catch-up and reconcile run. switch_incomplete: that reconcile found something missing
+            (the report lists it); switch again to try again, or with `accept_incomplete`. switch_paused: the last
+            catch-up stopped before its reconcile (`error_code` plan_no_api, storage_cap or knowledge_base_limit,
+            `error_message` says what to do); fix that and switch again, `accept_incomplete` is refused. switched: done, the
+            key is erased. stopped: the sync was cancelled; the key is erased.
+        last_synced_at: {type: [string, 'null'], format: date-time, description: When the last pass ended without an error}
+        next_sync_at: {type: [string, 'null'], format: date-time, description: When the next pass runs; null when none is planned}
+        changed_last_pass: {type: [integer, 'null'], description: Freshdesk tickets the last pass brought over}
+        behind:
+          type: [integer, 'null']
+          description: >-
+            Freshdesk tickets not in sync yet: those a running pass has still to do, and those that failed
+            and are tried again on every pass.
+        last_error_code:
+          type: [string, 'null']
+          description: >-
+            Why the last pass did not end, or why the sync paused: freshdesk_key_rejected,
+            freshdesk_needs_admin_key, freshdesk_plan_no_api, storage_cap, freshdesk_unavailable,
+            import_running_elsewhere, key_unavailable or import_error. Cleared by a pass that ends.
+        last_error_message: {type: [string, 'null']}
+        last_error_at: {type: [string, 'null'], format: date-time}
+        key_kept_since: {type: [string, 'null'], format: date-time, description: Since when the server keeps the Freshdesk API key for the sync; null once it is erased}
+        switched_at: {type: [string, 'null'], format: date-time, description: When the team chose I have switched}
+        accepted_incomplete: {type: boolean, description: The switch ended with something missing because the team chose to (accept_incomplete)}
     PublicConfig:
       type: object
       required: [app_origin, workspace_hosts, cloud_sign_in, billing, signup, limits, product_analytics, ai, autofix, features]
@@ -14261,15 +14426,16 @@ components:
         auto_send_stopped_at: {type: [string, 'null'], format: date-time, description: 'When the reply AI would send was stopped; null while it waits, once sent, and for other drafts.'}
         auto_send_stopped_reason:
           type: [string, 'null']
-          enum: [stopped, used_or_discarded, agent_replied, customer_wrote, switched_off, gate_closed, workspace_not_ready, not_open, sender_unaligned, not_public, trial_limit, send_failed, null]
+          enum: [stopped, used_or_discarded, agent_replied, customer_wrote, switched_off, gate_closed, workspace_not_ready, not_open, sender_unaligned, not_public, trial_limit, send_failed, synced_from_freshdesk, null]
           description: >-
             Why AI did not send it: stopped (Stop), used_or_discarded (a person pressed Use draft or Discard),
             agent_replied (another reply went out), customer_wrote (the customer wrote again), switched_off (drafts
             left auto), gate_closed (an article it cites is no longer ready), workspace_not_ready (the workspace's check
             closed: drafts now use another model, or a newer replay had a wrong answer), not_open, sender_unaligned (the mail
             did not pass an aligned DMARC check), not_public (an article it cites is no longer one customers may
-            read), trial_limit (the trial's reply limit), send_failed (the reply could not be written). The draft
-            stays for a person.
+            read), trial_limit (the trial's reply limit), send_failed (the reply could not be written),
+            synced_from_freshdesk (the conversation is kept in sync with Freshdesk, where the team answers until
+            it switches: nothing failed). The draft stays for a person.
         auto_send_stopped_by_name: {type: [string, 'null'], description: 'Who pressed Stop, Use draft or Discard; null for the other reasons.'}
     AutoAnswerCheck:
       type: object
@@ -17695,6 +17861,14 @@ components:
             a notice for, other than its status, and resolved and closed when they would ask the customer for a
             rating by email (an open or pending conversation the workspace asks ratings for). Only on GET
             /conversations/{id}; missing in lists and for a conversation neither tells.
+        synced_from:
+          type: [string, 'null']
+          enum: [freshdesk, null]
+          description: >-
+            freshdesk while an import kept in sync with Freshdesk brought it and the team has not switched:
+            Freshdesk changes its status, priority, assignee and subject and adds its messages, and replies to
+            the customer are refused (409 `synced_from_freshdesk`); notes and drafts work. Only on GET
+            /conversations/{id}; missing in lists and on a conversation no sync holds.
         arrival_rules:
           type: array
           items: {$ref: '#/components/schemas/ArrivalRuleRun'}
@@ -19883,6 +20057,7 @@ components:
             ask: {type: array, items: {type: string}, description: 'Only on permission_missing from the person: names of active members who can change roles (team:manage_roles).'}
             trial_ends_at: {type: string, format: date-time, description: 'Only on trial_offer_accepted, trial_offer_expired, trial_offer_revoked and trial_offer_has_plan: when the workspace''s trial ends or ended.'}
             where: {type: string, description: 'Only on person_only: the page of the web app where a person does it, for example /settings#agents-heading.'}
+            import_id: {type: string, format: uuid, description: 'Only on synced_from_freshdesk: the import that keeps the conversation in sync; POST /api/v1/imports/{id}/switch with it once the team answers here.'}
             in_use:
               type: object
               description: 'Only on role_in_use: what still uses the role.'

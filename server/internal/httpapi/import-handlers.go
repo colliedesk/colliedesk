@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/colliedesk/colliedesk/server/internal/freshdesk"
@@ -71,6 +72,57 @@ func (a *API) startImport(response http.ResponseWriter, request *http.Request) {
 
 func (a *API) cancelImport(response http.ResponseWriter, request *http.Request) {
 	a.importTransition(response, request, a.imports.Cancel)
+}
+
+// setImportSyncPaused pauses or resumes the sync of an import with Freshdesk (#98).
+func (a *API) setImportSyncPaused(response http.ResponseWriter, request *http.Request) {
+	var input struct {
+		Paused *bool `json:"paused"`
+	}
+	if err := decodeJSON(request, &input); err != nil || input.Paused == nil {
+		writeError(response, http.StatusBadRequest, "invalid_request", "Send paused: true to pause the sync with Freshdesk, false to resume it.")
+		return
+	}
+	a.importTransition(response, request, func(ctx context.Context, workspaceID, id string) (importjobs.Job, error) {
+		return a.imports.SetSyncPaused(ctx, workspaceID, id, *input.Paused)
+	})
+}
+
+// syncImportNow runs a pass of the sync with Freshdesk now.
+func (a *API) syncImportNow(response http.ResponseWriter, request *http.Request) {
+	a.importOnce(response, request, syncImportNowOperation, nil, a.imports.SyncNow)
+}
+
+// switchImport is I have switched: replies open at once, and one last full pass with its reconcile runs.
+func (a *API) switchImport(response http.ResponseWriter, request *http.Request) {
+	var input struct {
+		AcceptIncomplete bool `json:"accept_incomplete"`
+	}
+	if request.ContentLength != 0 {
+		if err := decodeJSON(request, &input); err != nil {
+			writeError(response, http.StatusBadRequest, "invalid_request", "Send no body, or accept_incomplete: true to end a switch whose last check found something missing.")
+			return
+		}
+	}
+	a.importOnce(response, request, switchImportOperation, []string{strconv.FormatBool(input.AcceptIncomplete)},
+		func(ctx context.Context, workspaceID, id string) (importjobs.Job, error) {
+			return a.imports.Switch(ctx, workspaceID, id, input.AcceptIncomplete)
+		})
+}
+
+// importOnce runs a change of one import named by the request's Idempotency-Key: a repeat answers what
+// the first request answered and changes nothing again.
+func (a *API) importOnce(response http.ResponseWriter, request *http.Request, operation string, input []string,
+	change func(ctx context.Context, workspaceID, id string) (importjobs.Job, error)) {
+	id := request.PathValue("id")
+	a.runOnce(response, request, http.StatusOK, operation, append([]string{id}, input...), func(ctx context.Context) (any, error) {
+		job, err := change(ctx, principal(request).Workspace.ID, id)
+		if err != nil {
+			writeImportError(response, err)
+			return nil, errAnswered
+		}
+		return job, nil
+	})
 }
 
 func (a *API) importTransition(response http.ResponseWriter, request *http.Request, change func(ctx context.Context, workspaceID, id string) (importjobs.Job, error)) {
@@ -178,7 +230,8 @@ func writeImportError(response http.ResponseWriter, err error) {
 	case errors.Is(err, importjobs.ErrActive):
 		writeError(response, http.StatusConflict, "import_running", "An import or undo is already queued, running or waiting in this workspace. Wait for it, or cancel it.")
 	case errors.Is(err, importjobs.ErrState):
-		writeError(response, http.StatusConflict, "import_state", "The import is not in a state that allows this (a preview starts within an hour; only an ended import can be undone; only a job waiting for its key takes one).")
+		writeError(response, http.StatusConflict, "import_state", "The import is not in a state that allows this (a preview starts within an hour; only an ended import can be undone; only a job waiting for its key takes one; "+
+			"only an import kept in sync with Freshdesk is paused, synced now or switched, a switch already running is not asked again, and accept_incomplete needs a switch whose last check found something missing).")
 	case errors.Is(err, importjobs.ErrOptions):
 		writeError(response, http.StatusBadRequest, "invalid_request", err.Error()+".")
 	case errors.Is(err, freshdesk.ErrOldHelpCenterHost):

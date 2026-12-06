@@ -67,7 +67,7 @@ func Catalog() []Spec {
 		rolesListSpec(), roleSaveSpec(), roleDeleteSpec(), roleResetSpec(), roleRestoreSpec(),
 		helpCenterCreateSpec(), helpCenterUpdateSpec(), helpCenterDeleteSpec(), helpCenterThemeUpdateSpec(), helpCenterSearchConsoleUpdateSpec(), helpCenterAnalyticsSetSpec(), helpCenterAnalyticsTestSpec(), helpCenterDomainSetSpec(), helpCenterDomainCheckSpec(), webFormGetSpec(), webFormUpdateSpec(), emailChannelGetSpec(), emailChannelUpdateSpec(), emailDomainVerifySpec(), emailTestMessageSendSpec(), emailForwardingConfirmationGetSpec(), billingGetSpec(),
 		importsListSpec(), importGetSpec(), importPreviewSpec(), importStartSpec(), importCancelSpec(), importKeySetSpec(), importReportSpec(), importUndoSpec(),
-		importPeopleListSpec(), importPersonLinkSpec(),
+		importPeopleListSpec(), importPersonLinkSpec(), importSyncSpec(), importSwitchSpec(),
 		aiSettingsGetSpec(), aiModelsListSpec(), aiProviderAddSpec(), aiProviderUpdateSpec(), aiProviderKeySetSpec(), aiProviderCheckSpec(), aiProviderRemoveSpec(), aiSlotSetSpec(), aiUsageGetSpec(), aiAutomaticLimitsSetSpec(),
 		aiBacktestStartSpec(), aiBacktestGetSpec(), aiBacktestRowsListSpec(), aiBacktestCancelSpec(), aiBacktestDeleteSpec(),
 		aiChatUsageGetSpec(), aiChatSessionsListSpec(), aiChatSessionGetSpec(), aiChatSessionDeleteSpec(), aiChatPreviewSpec(), helpChatGetSpec(), helpChatLiveSetSpec(),

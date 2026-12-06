@@ -242,6 +242,39 @@ func TestAnEarlierImportBecomesTheBaselineOnTheFirstCompute(t *testing.T) {
 	}
 }
 
+// An import kept in sync with Freshdesk (#98) is done once its full pass ended: a sync pass running, or
+// the job waiting for its next pass, never holds the baseline back, which is anchored at that end.
+func TestAnImportKeptInSyncIsTheBaselineFromItsFullPass(t *testing.T) {
+	for _, state := range []string{"running", "syncing", "sync_paused", "waiting_key"} {
+		t.Run(state, func(t *testing.T) {
+			pool := databasetest.Pool(t)
+			if err := database.Migrate(context.Background(), pool); err != nil {
+				t.Fatal(err)
+			}
+			f := newFixture(t, pool, "syncing")
+			conversation := f.conversation("imported", ago(40), []byte(`{"system":"freshdesk","external_id":"1"}`), in(0), out(time.Hour))
+			f.exec(`INSERT INTO import_items(workspace_id,source,entity,source_id,target_id,status,updated_at) VALUES($1,'freshdesk:account:5','ticket','1',$2,'done',$3)`,
+				f.workspace, conversation, ago(35))
+			f.exec(`INSERT INTO import_jobs(workspace_id,kind,source,domain,account_source,state,phase,options,status,started_at,full_pass_finished_at)
+				VALUES($1,'import','freshdesk','acme.freshdesk.com','freshdesk:account:5',$2,'sync','{"keep_in_sync":true}','OK',$3,$4)`,
+				f.workspace, state, ago(36), ago(30))
+			worker := NewWorker(database.New(pool))
+			worker.now = func() time.Time { return measured }
+			if _, err := worker.RunOnce(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			var source *string
+			var anchor *time.Time
+			if err := pool.QueryRow(context.Background(), `SELECT baseline_source,baseline_anchor_at FROM results_state WHERE workspace_id=$1`, f.workspace).Scan(&source, &anchor); err != nil {
+				t.Fatal(err)
+			}
+			if source == nil || *source != "freshdesk:account:5" || anchor == nil || !anchor.Equal(ago(30)) {
+				t.Fatalf("baseline = %v at %v while the import is %s, want its full pass", source, anchor, state)
+			}
+		})
+	}
+}
+
 // An import still running is not an earlier import: the first compute of a workspace that is importing
 // leaves the baseline alone, so it is never measured from half the tickets (the finished run names it).
 func TestAnImportStillRunningIsNotTakenAsTheBaseline(t *testing.T) {

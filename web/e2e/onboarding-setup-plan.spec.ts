@@ -131,6 +131,15 @@ test('setup plan: sign-up answers shape the plan, import, invite, a saved reply 
     await expect((await openQuickStart(page)).getByRole('link', { name: 'Open your setup plan' })).toHaveAttribute('href', '/setup');
     await page.keyboard.press('Escape');
 
+    // The import keeps Colliedesk in sync with Freshdesk (on by default, #98), so replies to imported tickets wait
+    // in Freshdesk until the team switches: with the support email connected, the admin selects I have switched.
+    // Replies are allowed from that moment, while the last catch-up runs.
+    await page.goto(`${baseURL}/settings/data`);
+    await page.getByRole('button', { name: 'I have switched' }).click();
+    await page.getByRole('alertdialog', { name: 'Switch to Colliedesk?' }).getByRole('button', { name: 'I have switched' }).click();
+    await expect(page.getByRole('heading', { name: /Switching to Colliedesk|Switched to Colliedesk/ })).toBeVisible();
+    await page.goto(`${baseURL}/`);
+
     // The first answer: an imported customer gets the reply by SMTP.
     await page.getByRole('button', { name: new RegExp(ticketSubject(296)) }).click();
     await page.getByLabel('Message body').last().fill(`Thanks for your patience, this is Plan Desk (${suffix}).`);

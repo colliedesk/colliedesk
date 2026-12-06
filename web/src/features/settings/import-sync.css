@@ -1,0 +1,18 @@
+/* The sync with Freshdesk until the team switches (#98), in the import chunk: never in the first bundle.
+   Tokens only; the mark reuses .status-dot (components.css). */
+.sync-state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); margin: 0; color: var(--text-1); font-weight: 500; }
+.sync-state[data-tone="ok"] > .status-dot { --dot: var(--ok); }
+.sync-state[data-tone="busy"] > .status-dot { --dot: var(--open); }
+.sync-state[data-tone="warn"] > .status-dot { --dot: var(--warn); }
+.sync-state > .sync-when { color: var(--text-2); font-weight: 400; }
+/* The facts reuse .import-ledger; its value column is plain text, not a bold count. */
+.settings-v2 .import-ledger.sync-facts td:last-child { font-weight: 400; color: var(--text-1); overflow-wrap: anywhere; }
+.sync-missing { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); margin: 0; padding: 0; list-style: none; font-family: var(--font-mono); font-size: var(--fs-small); color: var(--text-2); }
+.sync-confirm-steps { display: grid; gap: var(--space-3); margin: 0; padding-left: var(--space-5); }
+.sync-confirm-steps > li > .sync-state { margin-top: var(--space-1); font-size: var(--fs-small); }
+.sync-confirm-what { display: grid; gap: var(--space-1); margin: 0; padding-left: var(--space-5); color: var(--text-2); font-size: var(--fs-small); }
+.sync-missing > .sync-missing-more { font-family: var(--font-sans); }
+.sync-facts .heading-with-tip { display: inline-flex; align-items: center; }
+/* The dialog's Email settings link is a 44 px target on touch. */
+@media (pointer: coarse) { .sync-state a { display: inline-flex; align-items: center; min-height: var(--touch); } }
+.sync-error-detail { overflow-wrap: anywhere; white-space: pre-wrap; }

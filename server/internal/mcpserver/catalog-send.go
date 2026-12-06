@@ -18,6 +18,7 @@ func replySendSpec() Spec {
 			`The reply is recorded as written by you through your token (written_by_agent_token). delivery says whether the email is queued. ` +
 			`Pass seen_reply_number, the latest_reply_number of the colliedesk_conversation_get you read: when someone replied since, nothing is sent and the error shows their reply; read the conversation again before you send. ` +
 			`When a team member has a reply to this customer open and not sent yet, the result carries a warning; say so to the user. ` +
+			`synced_from_freshdesk: the team still answers this conversation in Freshdesk; nothing is sent, write a note instead. ` +
 			`files attaches up to 10 files, ` + inlineFilesLimitWords + ` in total per call (base64); they are emailed with the reply. ` +
 			`Pass ai_draft_id when the reply is written from a draft (colliedesk_ai_draft_get, colliedesk_ai_drafts_list), so the draft records how close the reply stayed to it; a draft that is not this conversation's ready one is refused and nothing is sent. ` +
 			`Without ai_draft_file_ids, every file of that draft is sent with the reply; ai_draft_file_ids names the ones to send (an empty list sends none). The draft's files and files count together toward 10 files and 10 MiB. ` +
