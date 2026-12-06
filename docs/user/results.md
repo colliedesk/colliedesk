@@ -272,10 +272,11 @@ the numbers leave sign-in: with it, a token reads, creates and turns off the lin
 token created before roles cannot. `colliedesk_my_settings_set` with `results_email` turns the token owner's weekly email
 on or off.
 
-The team report is `GET /api/v1/results/report?from=YYYY-MM-DD&to=YYYY-MM-DD` and its CSV
-`GET /api/v1/results/report/export.csv` with the same days (`results:read`); a period it cannot read
-is refused with how to fix it. Names come with every id. `colliedesk_results_report` returns the same
-report in one call, or the CSV with `csv: true`, and the `report` argument of
+The team report is `GET /api/v1/results/report?from=YYYY-MM-DD&to=YYYY-MM-DD`: the total and the team,
+or the tags with `group=tag` (one group a call, as the By team and By tag tabs load them), and its CSV
+`GET /api/v1/results/report/export.csv` with the same days and both groups (`results:read`); a period
+it cannot read is refused with how to fix it. Names come with every id. `colliedesk_results_report`
+returns both groups in one call, or the CSV with `csv: true`, and the `report` argument of
 `colliedesk_inbox_search` (for example `resolved:2026-11-01:2026-11-30:agent:<id>`) lists the
 conversations behind one of its counts. The report's facts are worked out from your conversations
 and are not in the [workspace export](export.md): the export has everything they come from.

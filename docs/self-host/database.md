@@ -55,10 +55,6 @@ The server opens at most 20 database connections per pool. To change that, add
 `...?sslmode=disable&pool_max_conns=40`. Keep it well above 2, the number of workspace exports the
 server runs at once.
 
-Keep PostgreSQL's `max_parallel_workers_per_gather` at 1 or more (the default is 2): a year of the
-team report reads its per-member and per-tag numbers in parallel, and takes about half as long
-again with parallel queries turned off.
-
 When you remove an install from a shared PostgreSQL server, also remove its roles. Dropping
 the database does not remove them. As a superuser, after dropping the database:
 

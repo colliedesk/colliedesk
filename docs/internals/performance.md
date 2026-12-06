@@ -308,27 +308,29 @@ one seed serves all four. Do not widen any of them.
 ## Team report budget
 
 `TestReportStaysInBudget` (in `internal/httpapi`) holds the team report (#121) to: the last 30 days
-50 ms p95, 366 days 100 ms p95, the list a count opens (a year's resolved conversations of one member,
-a page of 50) the inbox's 100 ms p95, and a refresh after 5,000 conversations changed 2 s, best of
-three. The fixture is a busy team's year: 100,000 conversations over 366 days, 8 members (one left),
-30 tags with one or two on each; the newest 5,000 have messages and status history for the refresh,
-the facts of the rest are written directly (seeding takes about 15 s: the conversation number trigger
-makes one statement per 2,000 conversations necessary). Measured on the dev host, also with
-`pool_max_conns=1`: 30 days 12 ms, 366 days 75 ms, the list 8 ms, the refresh 150 ms.
+50 ms p95, 366 days 100 ms p95 for each group (`group=agent`, the total and the team; `group=tag`, the
+tags), the list a count opens (a year's resolved conversations of one member, a page of 50) the inbox's
+100 ms p95, and a refresh after 5,000 conversations changed 2 s, best of three. The fixture is a busy
+team's year: 100,000 conversations over 366 days, 8 members (one left), 30 tags with one or two on each;
+the newest 5,000 have messages and status history for the refresh, the facts of the rest are written
+directly. The conversations are inserted in one statement with their numbers, the numbering trigger
+off for it in the test's own database (on, it bumps one counter row per insert: 15 s locally, 38 s in
+CI). Measured on the dev host with `max_parallel_workers_per_gather=0`, also with `pool_max_conns=1`:
+30 days 5 ms (by tag 6), 366 days 30 ms (by tag 37), the list 8 ms, the refresh 150 ms, the seed 6 s.
+CI ran the same reads about 2.2 times slower (run 47617208538).
 
 How it fits: the report reads only its fact tables, never conversations or messages. Live counting from
 messages was ruled out (a year is seconds). The assignee and tags are kept in the facts
 (`report_conversations.assignee_id`, `tag_ids`) instead of joined (the join alone cost 35 ms on a year);
 the per-tag numbers read `report_conversation_tags`, the facts once per tag, instead of unnesting every
-conversation's tags (45 ms). Durations are generated whole-second columns, so the medians sort integers
-(`extract(epoch …)` is numeric and slow). One statement reads every number; the read sets
-`work_mem` to 32 MB for its transaction, because a year's sorts (about 9 MB by member and 15 MB by tag,
-per sort node) spill to disk in the default 4 MB and cost 40 ms more.
-
-The 366-day figure needs PostgreSQL's parallel query: the per-member and per-tag halves run in two
-workers (`max_parallel_workers_per_gather` ≥ 1, the default is 2; `docs/self-host/database.md` says so).
-With it off the same read takes about 120 ms. The test runs on the default configuration and sets no
-parallel parameter; never force one to pass, and never widen a budget.
+conversation's tags (45 ms). Durations are generated whole-second columns. Each group is one statement
+that only gathers: a hash aggregate collects each row's seconds into an `int` array, and Go takes the
+median and p90 by selection (`medianAndP90`, the results page's own numbers, checked against its sort).
+Ordered-set aggregates (`percentile_cont`/`percentile_disc`) sorted each group: 211 ms for a year, 170
+with `work_mem` raised, 120 with both groups in one statement; only parallel workers brought them under
+the budget, and CI does not promise them (168 ms there). Both groups in one call stay above it without
+parallel workers (about 60 ms locally, so 130 in CI): one call answers one group, and the By tag tab
+asks for its own. The CSV reads both, outside the budget.
 
 ## Milestone checks on the message path
 

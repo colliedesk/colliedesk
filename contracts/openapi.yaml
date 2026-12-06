@@ -5795,15 +5795,23 @@ paths:
         and that are still resolved or closed now. Times are calendar seconds. The numbers are read from
         facts a background worker refreshes every minute (`updated_at`, at most about 2 minutes behind);
         `ready` is false until the worker has counted the workspace's history once. Every count opens the
-        conversations behind it with the `report` filter of `GET /conversations`. `results:read` reads it.
+        conversations behind it with the `report` filter of `GET /conversations`. One call answers one
+        group: `group=agent` (the default) the total and the team members, `group=tag` the tags; each stays
+        within the 100 ms budget of a year (docs/internals/performance.md "Team report budget"). The CSV
+        holds both. `results:read` reads it.
       parameters:
         - $ref: '#/components/parameters/ResultsReportFrom'
         - $ref: '#/components/parameters/ResultsReportTo'
+        - name: group
+          in: query
+          required: false
+          description: agent (default) answers total and by_agent; tag answers by_tag and tags_total.
+          schema: {type: string, enum: [agent, tag], default: agent}
         - name: tag_limit
           in: query
           required: false
-          description: The most tag rows, those with the most conversations created first (default and most 200); `tags_total` counts them all and the CSV holds every one.
-          schema: {type: integer, minimum: 1, maximum: 200, default: 200}
+          description: With group=tag only (refused otherwise), the most tag rows, those with the most conversations created first (left out and at most 200); `tags_total` counts them all and the CSV holds every one.
+          schema: {type: integer, minimum: 1, maximum: 200}
       responses:
         '200':
           description: The team report of the period
@@ -13372,8 +13380,12 @@ components:
     ResultsReport:
       type: object
       additionalProperties: false
-      required: [from, to, timezone, starts_at, ends_at, resolved_from, updated_at, ready, total, by_agent, by_tag, tags_total]
+      required: [from, to, timezone, starts_at, ends_at, resolved_from, updated_at, ready, group]
+      description: >-
+        One group of the team report: group agent carries total and by_agent, group tag carries by_tag and
+        tags_total; the other group's fields are left out, never sent empty.
       properties:
+        group: {type: string, enum: [agent, tag], description: 'The group asked for.'}
         from: {type: string, format: date, description: 'The period''s first day in timezone.'}
         to: {type: string, format: date, description: 'The period''s last day in timezone, included.'}
         timezone: {type: string, description: 'The workspace''s timezone (IANA) that cuts the days.'}
@@ -13395,17 +13407,17 @@ components:
         by_agent:
           type: array
           description: >-
-            Every active team member (with zeros too) and every one who left with a number in the period, then
+            With group agent: every active team member (with zeros too) and every one who left with a number in the period, then
             Unassigned (agent null) when it counts anything; by created, most first, then by name. They add up
             to total.
           items: {$ref: '#/components/schemas/ResultsReportAgent'}
         by_tag:
           type: array
           description: >-
-            Tags with a conversation in the period, by created, most first, then by name, at most tag_limit;
+            With group tag: tags with a conversation in the period, by created, most first, then by name, at most tag_limit;
             then No tag (tag null) when it counts anything. A conversation with several tags counts under each.
           items: {$ref: '#/components/schemas/ResultsReportTag'}
-        tags_total: {type: integer, minimum: 0, description: 'Tags with a conversation in the period (No tag not included).'}
+        tags_total: {type: integer, minimum: 0, description: 'With group tag: tags with a conversation in the period (No tag not included).'}
     ResultsReportNumbers:
       type: object
       required: [created, answered, waiting, first_response, resolved, resolution]

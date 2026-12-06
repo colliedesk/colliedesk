@@ -22,7 +22,8 @@ const (
 // TestReportStaysInBudget holds the team report to docs/internals/performance.md ("Team report budget").
 // The fixture is a busy team's year: 100,000 conversations over 366 days (a customer message each, a
 // reply on nine in ten, half resolved), 8 agents (one left), the admin and Unassigned, 30 tags with one or two on
-// each. The report of the last 30 days is held to 50 ms p95, of 366 days to 100 ms p95, and the list a
+// each. The report of the last 30 days is held to 50 ms p95, of 366 days to 100 ms p95 (each group: the
+// total and the team, then the tags; with or without parallel workers), and the list a
 // count opens (a year's resolved conversations of one agent, a page of 50) to the inbox's 100 ms p95.
 // A refresh after 5,000 conversations changed (the worker's busiest minute) is held to 2 s, best of 3.
 func TestReportStaysInBudget(t *testing.T) {
@@ -44,16 +45,20 @@ func TestReportStaysInBudget(t *testing.T) {
 		SELECT $1,'agent'||g||'@report-budget.example.com','Agent '||g,'agent',CASE WHEN g=8 THEN $2::timestamptz END FROM generate_series(1,8) g`, workspace, now)
 	exec(`INSERT INTO tags(workspace_id,name) SELECT $1,'tag '||g FROM generate_series(1,30) g`, workspace)
 	// One conversation every ~316 seconds for 366 days, its agent by turn (one turn in nine unassigned).
-	// A statement per 2,000: the number each conversation gets is a counter, slow to bump 100,000 times
-	// in one transaction.
-	for first := 1; first <= 100000; first += 2000 {
-		exec(`WITH a AS (SELECT array_agg(id ORDER BY email) ids FROM agents WHERE workspace_id=$1 AND role='agent'),
-				p AS (SELECT id FROM contacts WHERE workspace_id=$1)
-			INSERT INTO conversations(workspace_id,contact_id,subject,channel,status,assignee_id,created_at,updated_at)
-			SELECT $1,p.id,'Year '||g,'email',CASE WHEN g%2=0 THEN 'resolved' ELSE 'open' END,a.ids[g%9+1],
-				$2::timestamptz - g*interval '316 seconds',$2::timestamptz - g*interval '316 seconds'
-			FROM generate_series($3::int,$3::int+1999) g, a, p`, workspace, now, first)
-	}
+	// Numbered here, in one statement: the trigger that numbers each conversation bumps one counter row
+	// per insert, slow 100,000 times over. The test's own database is the only one it holds.
+	exec(`INSERT INTO conversation_number_series(workspace_id,series,format,next) VALUES($1,'default','#{n}',1100001)
+		ON CONFLICT (workspace_id,series) DO UPDATE SET next=excluded.next`, workspace)
+	exec(`ALTER TABLE conversations DISABLE TRIGGER conversations_number`)
+	exec(`WITH a AS (SELECT array_agg(id ORDER BY email) ids FROM agents WHERE workspace_id=$1 AND role='agent'),
+			p AS (SELECT id FROM contacts WHERE workspace_id=$1)
+		INSERT INTO conversations(workspace_id,contact_id,subject,channel,status,assignee_id,created_at,updated_at,
+			number_series,number,number_year,number_format,display_ref)
+		SELECT $1,p.id,'Year '||g,'email',CASE WHEN g%2=0 THEN 'resolved' ELSE 'open' END,a.ids[g%9+1],
+			$2::timestamptz - g*interval '316 seconds',$2::timestamptz - g*interval '316 seconds',
+			'default',1000000+g,2026,'#{n}','#'||(1000000+g)
+		FROM generate_series(1,100000) g, a, p`, workspace, now)
+	exec(`ALTER TABLE conversations ENABLE TRIGGER conversations_number`)
 	exec(`INSERT INTO conversation_tags(workspace_id,conversation_id,tag_id)
 		SELECT c.workspace_id,c.id,t.id FROM conversations c JOIN LATERAL (SELECT id FROM tags WHERE workspace_id=c.workspace_id ORDER BY name
 			OFFSET abs(hashtext(c.id::text))%30 LIMIT 1 + abs(hashtext(c.id::text))%2) t ON true WHERE c.workspace_id=$1`, workspace)
@@ -96,7 +101,7 @@ func TestReportStaysInBudget(t *testing.T) {
 		}
 	}
 	refresh()
-	exec(`ANALYZE`)
+	exec(`ANALYZE conversations, report_conversations, report_conversation_tags, conversation_tags, agents, tags`)
 	t.Logf("seed of 100,000 conversations: %s", time.Since(seeded))
 
 	var fastest time.Duration
@@ -133,17 +138,26 @@ func TestReportStaysInBudget(t *testing.T) {
 	location := time.UTC
 	today := now.In(location).Format(time.DateOnly)
 	yearAgo := now.In(location).AddDate(0, 0, -results.ReportMaxDays+1).Format(time.DateOnly)
-	var month, year results.Report
+	// The report answers one group a call (the By tag tab asks for its own), each held to the budget.
+	var month, year, yearTags results.Report
 	p95("30 days", reportReadMonthBudget, 60, func() (err error) {
-		month, err = data.ReadReport(ctx, workspace, "", "", results.MaxReportTags, now)
+		month, err = data.ReadReport(ctx, workspace, "", "", results.ReportByAgent, 0, now)
+		return err
+	})
+	p95("30 days by tag", reportReadMonthBudget, 60, func() (err error) {
+		_, err = data.ReadReport(ctx, workspace, "", "", results.ReportByTag, results.MaxReportTags, now)
 		return err
 	})
 	p95("366 days", reportReadYearBudget, 60, func() (err error) {
-		year, err = data.ReadReport(ctx, workspace, yearAgo, today, results.MaxReportTags, now)
+		year, err = data.ReadReport(ctx, workspace, yearAgo, today, results.ReportByAgent, 0, now)
 		return err
 	})
-	if !year.Ready || year.Total.Created < 99000 || year.Total.Resolved < 45000 || len(year.ByAgent) != 10 || year.Total.Waiting < 9000 || year.TagsTotal != 30 || month.Total.Created < 7500 {
-		t.Fatalf("fixture is not realistic: year %+v (%d agents, %d tags), month %+v", year.Total, len(year.ByAgent), year.TagsTotal, month.Total)
+	p95("366 days by tag", reportReadYearBudget, 60, func() (err error) {
+		yearTags, err = data.ReadReport(ctx, workspace, yearAgo, today, results.ReportByTag, results.MaxReportTags, now)
+		return err
+	})
+	if !year.Ready || year.Total.Created < 99000 || year.Total.Resolved < 45000 || len(year.ByAgent) != 10 || year.Total.Waiting < 9000 || yearTags.TagsTotal != 30 || month.Total.Created < 7500 {
+		t.Fatalf("fixture is not realistic: year %+v (%d agents, %d tags), month %+v", year.Total, len(year.ByAgent), yearTags.TagsTotal, month.Total)
 	}
 	agent := year.ByAgent[0].Agent.ID
 	var listed store.ConversationPage

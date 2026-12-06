@@ -18,8 +18,20 @@ var reportCSVColumns = []string{"group", "name", "active", "created", "answered"
 // getResultsReport answers the team report of a period (docs/user/results.md "Team report").
 func (a *API) getResultsReport(response http.ResponseWriter, request *http.Request) {
 	query := request.URL.Query()
+	group := results.ReportByAgent
+	switch query.Get("group") {
+	case "", "agent":
+	case "tag":
+		group = results.ReportByTag
+	default:
+		writeError(response, http.StatusBadRequest, "invalid_request", "group is agent (the total and the team, the default) or tag (the tags).")
+		return
+	}
 	tagLimit := results.MaxReportTags
-	if raw := query.Get("tag_limit"); raw != "" {
+	if raw := query.Get("tag_limit"); raw != "" && group != results.ReportByTag {
+		writeError(response, http.StatusBadRequest, "invalid_request", "tag_limit bounds the tag rows: send it with group=tag, or leave it out.")
+		return
+	} else if raw != "" {
 		value, err := strconv.Atoi(raw)
 		if err != nil || value < 1 || value > results.MaxReportTags {
 			writeError(response, http.StatusBadRequest, "invalid_request", "tag_limit is a whole number from 1 to 200; leave it out for 200.")
@@ -27,7 +39,7 @@ func (a *API) getResultsReport(response http.ResponseWriter, request *http.Reque
 		}
 		tagLimit = value
 	}
-	report, err := a.store.ReadReport(request.Context(), principal(request).Workspace.ID, query.Get("from"), query.Get("to"), tagLimit, a.now())
+	report, err := a.store.ReadReport(request.Context(), principal(request).Workspace.ID, query.Get("from"), query.Get("to"), group, tagLimit, a.now())
 	if err != nil {
 		writeStoreError(response, err)
 		return
@@ -41,7 +53,7 @@ func (a *API) getResultsReport(response http.ResponseWriter, request *http.Reque
 func (a *API) exportResultsReport(response http.ResponseWriter, request *http.Request) {
 	query := request.URL.Query()
 	who := principal(request)
-	report, err := a.store.ReadReport(request.Context(), who.Workspace.ID, query.Get("from"), query.Get("to"), 0, a.now())
+	report, err := a.store.ReadReport(request.Context(), who.Workspace.ID, query.Get("from"), query.Get("to"), results.ReportWhole, 0, a.now())
 	if err == nil && !report.Ready {
 		// A file of zeros would read as a real report.
 		err = results.ErrReportNotReady

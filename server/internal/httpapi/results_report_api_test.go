@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/csv"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -199,14 +200,45 @@ func runReportWorker(t *testing.T, pool *pgxpool.Pool) {
 	}
 }
 
+// readTeamReport reads both groups of the report (group=agent without tag_limit, group=tag with it) and
+// checks each answer leaves out the other group's fields.
 func readTeamReport(t *testing.T, api http.Handler, token, query string) teamReport {
 	t.Helper()
-	response := request(t, api, http.MethodGet, "/api/v1/results/report?"+query, nil, token, nil)
-	if response.Code != http.StatusOK {
-		t.Fatalf("GET /results/report?%s = %d %s", query, response.Code, response.Body.String())
+	values, err := url.ParseQuery(query)
+	if err != nil {
+		t.Fatal(err)
 	}
-	var report teamReport
-	decode(t, response, &report)
+	read := func(group string, values url.Values, absent ...string) teamReport {
+		t.Helper()
+		values.Set("group", group)
+		response := request(t, api, http.MethodGet, "/api/v1/results/report?"+values.Encode(), nil, token, nil)
+		if response.Code != http.StatusOK {
+			t.Fatalf("GET /results/report?%s = %d %s", values.Encode(), response.Code, response.Body.String())
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(response.Body.Bytes(), &fields); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range absent {
+			if _, ok := fields[name]; ok {
+				t.Errorf("group=%s sends %s", group, name)
+			}
+		}
+		if got := string(fields["group"]); got != `"`+group+`"` {
+			t.Errorf("group=%s answers group %s", group, got)
+		}
+		var report teamReport
+		decode(t, response, &report)
+		return report
+	}
+	tags := url.Values{}
+	for key, value := range values {
+		tags[key] = value
+	}
+	values.Del("tag_limit")
+	report := read("agent", values, "by_tag", "tags_total")
+	byTag := read("tag", tags, "total", "by_agent")
+	report.ByTag, report.TagsTotal = byTag.ByTag, byTag.TagsTotal
 	return report
 }
 
@@ -390,8 +422,15 @@ func TestTeamReportRefusesABadPeriodAndSaysHowToFixIt(t *testing.T) {
 	if response := request(t, api, http.MethodGet, "/api/v1/results/report?from="+day(-365)+"&to="+day(0), nil, admin, nil); response.Code != http.StatusOK {
 		t.Errorf("366 days = %d %s", response.Code, response.Body.String())
 	}
-	if response := request(t, api, http.MethodGet, "/api/v1/results/report?tag_limit=0", nil, admin, nil); response.Code != http.StatusBadRequest {
-		t.Errorf("tag_limit 0 = %d", response.Code)
+	for query, says := range map[string]string{
+		"group=tag&tag_limit=0":   "tag_limit is a whole number",
+		"tag_limit=5":             "send it with group=tag",
+		"group=agent&tag_limit=5": "send it with group=tag",
+		"group=team":              "group is agent",
+	} {
+		if response := request(t, api, http.MethodGet, "/api/v1/results/report?"+query, nil, admin, nil); response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), says) {
+			t.Errorf("%s = %d %s", query, response.Code, response.Body.String())
+		}
 	}
 	for _, report := range []string{"created:" + day(-1) + ":" + day(-3), "volume:" + day(-3) + ":" + day(0), "created:" + day(-3) + ":" + day(0) + ":agent:x"} {
 		response := request(t, api, http.MethodGet, "/api/v1/conversations?report="+url.QueryEscape(report), nil, admin, nil)

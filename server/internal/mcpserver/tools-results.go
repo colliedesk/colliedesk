@@ -61,13 +61,21 @@ func resultsReport(c *call, arguments map[string]any) (any, error) {
 		}
 	}
 	if !args.CSV {
-		if args.TagLimit > 0 {
-			values.Set("tag_limit", strconv.Itoa(args.TagLimit))
-		}
-		var report json.RawMessage
+		// The API answers one group a call: the total and the team, then the tags.
+		var report, tags map[string]json.RawMessage
+		values.Set("group", "agent")
 		if err := c.get(resultsReportPath, values, &report); err != nil {
 			return nil, err
 		}
+		values.Set("group", "tag")
+		if args.TagLimit > 0 {
+			values.Set("tag_limit", strconv.Itoa(args.TagLimit))
+		}
+		if err := c.get(resultsReportPath, values, &tags); err != nil {
+			return nil, err
+		}
+		report["by_tag"], report["tags_total"] = tags["by_tag"], tags["tags_total"]
+		delete(report, "group")
 		return map[string]any{"report": report,
 			"next": `To list the conversations behind a count, call colliedesk_inbox_search with report "<metric>:<from>:<to>" and :agent:<id>, :unassigned, :tag:<id> or :untagged for a row.`}, nil
 	}

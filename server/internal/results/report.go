@@ -2,6 +2,7 @@ package results
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -344,6 +345,7 @@ type ReportTagName struct {
 
 // Report is the team report of a period (contracts/openapi.yaml ResultsReport).
 type Report struct {
+	Group        ReportGroup   `json:"group"`
 	From         string        `json:"from"`
 	To           string        `json:"to"`
 	Timezone     string        `json:"timezone"`
@@ -356,6 +358,26 @@ type Report struct {
 	ByAgent      []ReportAgent `json:"by_agent"`
 	ByTag        []ReportTag   `json:"by_tag"`
 	TagsTotal    int           `json:"tags_total"`
+}
+
+// MarshalJSON leaves out the fields of the group not read, so an answer never shows them as zeros.
+func (r Report) MarshalJSON() ([]byte, error) {
+	type fields Report
+	out := struct {
+		fields
+		Group     ReportGroup    `json:"group,omitempty"`
+		Total     *ReportNumbers `json:"total,omitempty"`
+		ByAgent   *[]ReportAgent `json:"by_agent,omitempty"`
+		ByTag     *[]ReportTag   `json:"by_tag,omitempty"`
+		TagsTotal *int           `json:"tags_total,omitempty"`
+	}{fields: fields(r), Group: r.Group}
+	if r.Group != ReportByTag {
+		out.Total, out.ByAgent = &r.Total, &r.ByAgent
+	}
+	if r.Group != ReportByAgent {
+		out.ByTag, out.TagsTotal = &r.ByTag, &r.TagsTotal
+	}
+	return json.Marshal(out)
 }
 
 // ReportSetting is what a report reads of the workspace before its period: its timezone, when its status
@@ -396,15 +418,12 @@ const reportFacts = `SELECT r.assignee_id,
 	FROM report_conversations r
 	WHERE r.workspace_id=$1 AND ((r.created_at>=$2 AND r.created_at<$3) OR (r.resolved_at>=$4 AND r.resolved_at<$3))`
 
-// reportAggregates: of the created, the count, the answered, the waiting, the median (floor of the
-// continuous median, the mean of the two middle values for an even count) and the nearest-rank p90 of
-// the first reply; of the resolved, the count, the median and the p90 of the resolve.
-const reportAggregates = `count(*) FILTER (WHERE f.created),count(f.reply) FILTER (WHERE f.created),count(*) FILTER (WHERE f.created AND f.waiting),
-	floor(percentile_cont(0.5) WITHIN GROUP (ORDER BY f.reply) FILTER (WHERE f.created))::bigint,
-	percentile_disc(0.9) WITHIN GROUP (ORDER BY f.reply) FILTER (WHERE f.created),
-	count(*) FILTER (WHERE f.resolved),
-	floor(percentile_cont(0.5) WITHIN GROUP (ORDER BY f.resolve) FILTER (WHERE f.resolved))::bigint,
-	percentile_disc(0.9) WITHIN GROUP (ORDER BY f.resolve) FILTER (WHERE f.resolved)`
+// reportArrays: of the created, the count, the waiting and the whole seconds of each first reply; of the
+// resolved, the whole seconds of each resolve (as int: 366 days is 31,622,400 seconds, half the bytes of a
+// bigint to send). The database only gathers them (a hash aggregate, no
+// sort); the median and p90 are taken in Go by the results page's own median and p90.
+const reportArrays = `count(*) FILTER (WHERE f.created),count(*) FILTER (WHERE f.created AND f.waiting),
+	array_agg(f.reply::int) FILTER (WHERE f.created AND f.reply IS NOT NULL),array_agg(f.resolve::int) FILTER (WHERE f.resolved)`
 
 const (
 	// reportTotalKey keys the total in the rows by assignee.
@@ -418,58 +437,72 @@ type reportGroup struct {
 	median, p90           *int64
 }
 
-// reportGroups are the created and resolved numbers of each assignee (and the total) and each tag.
+// reportGroups are the created and resolved numbers of each assignee (and the total), or of each tag.
 type reportGroups struct {
-	createdByAgent, resolvedByAgent, createdByTag, resolvedByTag map[string]reportGroup
+	created, resolved map[string]reportGroup
 }
 
-const reportGroupsQuery = `WITH f AS (` + reportFacts + `),
-	ft AS (SELECT r.tag_id,r.created_at>=$2 AND r.created_at<$3 AS created,r.first_reply_seconds AS reply,
+// reportAgentsQuery and reportTagsQuery are the two groups of the report: each is one pass over its facts
+// with a hash aggregate, so a year of a busy team stays within the budget without parallel workers
+// (docs/internals/performance.md "Team report budget").
+const (
+	reportAgentsQuery = `SELECT COALESCE(f.assignee_id::text,''),` + reportArrays + ` FROM (` + reportFacts + `) f GROUP BY f.assignee_id`
+	reportTagsQuery   = `SELECT COALESCE(f.tag_id::text,''),` + reportArrays + ` FROM (SELECT r.tag_id,
+			r.created_at>=$2 AND r.created_at<$3 AS created,r.first_reply_seconds AS reply,
 			r.first_reply_seconds IS NULL AND NOT r.ai_answered AS waiting,r.resolved_at>=$4 AND r.resolved_at<$3 AS resolved,r.resolve_seconds AS resolve
 		FROM report_conversation_tags r
-		WHERE r.workspace_id=$1 AND ((r.created_at>=$2 AND r.created_at<$3) OR (r.resolved_at>=$4 AND r.resolved_at<$3)))
-	SELECT false,COALESCE(f.assignee_id::text,''),GROUPING(f.assignee_id)=1,` + reportAggregates + ` FROM f GROUP BY GROUPING SETS ((f.assignee_id),())
-	UNION ALL
-	SELECT true,COALESCE(f.tag_id::text,''),false,` + reportAggregates + ` FROM ft f GROUP BY f.tag_id`
+		WHERE r.workspace_id=$1 AND ((r.created_at>=$2 AND r.created_at<$3) OR (r.resolved_at>=$4 AND r.resolved_at<$3))) f GROUP BY f.tag_id`
+)
 
-// readReportGroups reads every number of the report in one statement: the facts once, grouped by
-// assignee with the total, and by tag.
-func readReportGroups(ctx context.Context, tx pgx.Tx, workspaceID string, start, end, resolvedFrom time.Time) (reportGroups, error) {
-	groups := reportGroups{map[string]reportGroup{}, map[string]reportGroup{}, map[string]reportGroup{}, map[string]reportGroup{}}
-	// A year of a busy team is 100,000 facts sorted for each median: in the default work_mem (4 MB) the
-	// sorts spill to disk and take twice the budget (docs/internals/performance.md "Team report budget").
-	if _, err := tx.Exec(ctx, `SET LOCAL work_mem='32MB'`); err != nil {
-		return groups, fmt.Errorf("read the team report: %w", err)
-	}
-	rows, err := tx.Query(ctx, reportGroupsQuery, workspaceID, start, end, resolvedFrom)
+// readReportGroups reads the numbers of one group (reportAgentsQuery or reportTagsQuery); with total, the
+// numbers of every row together go under reportTotalKey.
+func readReportGroups(ctx context.Context, tx pgx.Tx, query string, total bool, workspaceID string, start, end, resolvedFrom time.Time) (reportGroups, error) {
+	groups := reportGroups{map[string]reportGroup{}, map[string]reportGroup{}}
+	rows, err := tx.Query(ctx, query, workspaceID, start, end, resolvedFrom)
 	if err != nil {
 		return groups, fmt.Errorf("read the team report: %w", err)
 	}
 	defer rows.Close()
+	var allReplies, allResolves []int64
+	var allCreated, allWaiting int
 	for rows.Next() {
-		var byTag, total bool
 		var key string
-		var created, resolved reportGroup
-		if err := rows.Scan(&byTag, &key, &total, &created.count, &created.timed, &created.waiting, &created.median, &created.p90,
-			&resolved.count, &resolved.median, &resolved.p90); err != nil {
+		var count, waiting int
+		var replies32, resolves32 []int32
+		if err := rows.Scan(&key, &count, &waiting, &replies32, &resolves32); err != nil {
 			return groups, fmt.Errorf("read the team report: %w", err)
 		}
-		resolved.timed = resolved.count
-		for _, group := range []*reportGroup{&created, &resolved} {
-			if group.timed < MinSample {
-				group.median, group.p90 = nil, nil
-			}
-		}
+		replies, resolves := widen(replies32), widen(resolves32)
+		groups.created[key], groups.resolved[key] = reportGroupOf(count, waiting, replies), reportGroupOf(len(resolves), 0, resolves)
 		if total {
-			key = reportTotalKey
-		}
-		if byTag {
-			groups.createdByTag[key], groups.resolvedByTag[key] = created, resolved
-		} else {
-			groups.createdByAgent[key], groups.resolvedByAgent[key] = created, resolved
+			allCreated, allWaiting = allCreated+count, allWaiting+waiting
+			allReplies, allResolves = append(allReplies, replies...), append(allResolves, resolves...)
 		}
 	}
-	return groups, rows.Err()
+	if err := rows.Err(); err != nil {
+		return groups, fmt.Errorf("read the team report: %w", err)
+	}
+	if total {
+		groups.created[reportTotalKey] = reportGroupOf(allCreated, allWaiting, allReplies)
+		groups.resolved[reportTotalKey] = reportGroupOf(len(allResolves), 0, allResolves)
+	}
+	return groups, nil
+}
+
+// widen is values as int64, the type of the results page's median and p90.
+func widen(values []int32) []int64 {
+	out := make([]int64, len(values))
+	for i, value := range values {
+		out[i] = int64(value)
+	}
+	return out
+}
+
+// reportGroupOf is a count, its waiting and its durations: the median and p90 of the durations (nil below
+// MinSample), worked out as the results page does.
+func reportGroupOf(count, waiting int, seconds []int64) reportGroup {
+	median, high := medianAndP90(seconds)
+	return reportGroup{count: count, timed: len(seconds), waiting: waiting, median: median, p90: high}
 }
 
 func reportNumbers(created, resolved reportGroup) ReportNumbers {
@@ -478,32 +511,57 @@ func reportNumbers(created, resolved reportGroup) ReportNumbers {
 		Resolved:      resolved.count, Resolution: ReportDuration{MedianSeconds: resolved.median, P90Seconds: resolved.p90}}
 }
 
-// ReadReport reads the team report of period in tx; tagLimit bounds the tag rows (0: every tag).
-func ReadReport(ctx context.Context, tx pgx.Tx, workspaceID string, setting ReportSetting, period ReportPeriod, tagLimit int) (Report, error) {
-	report := Report{From: period.From, To: period.To, Timezone: setting.Timezone, StartsAt: period.Start, EndsAt: period.End,
+// ReportGroup says which numbers a report reads: ReportByAgent the total and each team member,
+// ReportByTag each tag, ReportWhole both (the CSV).
+type ReportGroup string
+
+const (
+	ReportByAgent ReportGroup = "agent"
+	ReportByTag   ReportGroup = "tag"
+	ReportWhole   ReportGroup = ""
+)
+
+// ReadReport reads the group of the team report of period in tx; tagLimit bounds the tag rows (0: every
+// tag).
+func ReadReport(ctx context.Context, tx pgx.Tx, workspaceID string, setting ReportSetting, period ReportPeriod, group ReportGroup, tagLimit int) (Report, error) {
+	report := Report{Group: group, From: period.From, To: period.To, Timezone: setting.Timezone, StartsAt: period.Start, EndsAt: period.End,
 		ResolvedFrom: setting.ResolvedFrom(period), UpdatedAt: setting.UpdatedAt, Ready: setting.UpdatedAt != nil,
 		ByAgent: []ReportAgent{}, ByTag: []ReportTag{}}
 	if !report.Ready {
 		return report, nil
 	}
-	groups, err := readReportGroups(ctx, tx, workspaceID, period.Start, period.End, report.ResolvedFrom)
-	if err != nil {
-		return report, err
+	if group != ReportByTag {
+		if err := readReportAgents(ctx, tx, workspaceID, &report); err != nil {
+			return report, err
+		}
 	}
-	createdByAgent, resolvedByAgent, createdByTag, resolvedByTag := groups.createdByAgent, groups.resolvedByAgent, groups.createdByTag, groups.resolvedByTag
-	report.Total = reportNumbers(createdByAgent[reportTotalKey], resolvedByAgent[reportTotalKey])
+	if group != ReportByAgent {
+		if err := readReportTags(ctx, tx, workspaceID, &report, tagLimit); err != nil {
+			return report, err
+		}
+	}
+	return report, nil
+}
 
-	// Every person on the team: the active ones always, one who left with a number in the period.
+// readReportAgents reads the total and every person on the team: the active ones always, one who left
+// with a number in the period; then Unassigned.
+func readReportAgents(ctx context.Context, tx pgx.Tx, workspaceID string, report *Report) error {
+	groups, err := readReportGroups(ctx, tx, reportAgentsQuery, true, workspaceID, report.StartsAt, report.EndsAt, report.ResolvedFrom)
+	if err != nil {
+		return err
+	}
+	createdByAgent, resolvedByAgent := groups.created, groups.resolved
+	report.Total = reportNumbers(createdByAgent[reportTotalKey], resolvedByAgent[reportTotalKey])
 	rows, err := tx.Query(ctx, `SELECT id::text,COALESCE(NULLIF(display_name,''),email),deactivated_at IS NULL FROM agents WHERE workspace_id=$1`, workspaceID)
 	if err != nil {
-		return report, fmt.Errorf("read the team: %w", err)
+		return fmt.Errorf("read the team: %w", err)
 	}
 	for rows.Next() {
 		var row ReportAgent
 		var name AgentName
 		if err := rows.Scan(&name.ID, &name.Name, &row.Active); err != nil {
 			rows.Close()
-			return report, fmt.Errorf("read the team: %w", err)
+			return fmt.Errorf("read the team: %w", err)
 		}
 		row.Agent, row.ReportNumbers = &name, reportNumbers(createdByAgent[name.ID], resolvedByAgent[name.ID])
 		if row.Active || !row.empty() {
@@ -512,7 +570,7 @@ func ReadReport(ctx context.Context, tx pgx.Tx, workspaceID string, setting Repo
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return report, fmt.Errorf("read the team: %w", err)
+		return fmt.Errorf("read the team: %w", err)
 	}
 	sortReportRows(report.ByAgent, func(row ReportAgent) (ReportNumbers, string, string) {
 		return row.ReportNumbers, row.Agent.Name, row.Agent.ID
@@ -520,7 +578,16 @@ func ReadReport(ctx context.Context, tx pgx.Tx, workspaceID string, setting Repo
 	if unassigned := reportNumbers(createdByAgent[reportNoneKey], resolvedByAgent[reportNoneKey]); !unassigned.empty() {
 		report.ByAgent = append(report.ByAgent, ReportAgent{Active: true, ReportNumbers: unassigned})
 	}
+	return nil
+}
 
+// readReportTags reads every tag with a number in the period, at most tagLimit (0: every one), then No tag.
+func readReportTags(ctx context.Context, tx pgx.Tx, workspaceID string, report *Report, tagLimit int) error {
+	groups, err := readReportGroups(ctx, tx, reportTagsQuery, false, workspaceID, report.StartsAt, report.EndsAt, report.ResolvedFrom)
+	if err != nil {
+		return err
+	}
+	createdByTag, resolvedByTag := groups.created, groups.resolved
 	tagIDs, seen := []string{}, map[string]bool{}
 	for _, groups := range []map[string]reportGroup{createdByTag, resolvedByTag} {
 		for id := range groups {
@@ -532,19 +599,19 @@ func ReadReport(ctx context.Context, tx pgx.Tx, workspaceID string, setting Repo
 	}
 	tags, err := tx.Query(ctx, `SELECT id::text,name FROM tags WHERE workspace_id=$1 AND id=ANY($2::uuid[])`, workspaceID, tagIDs)
 	if err != nil {
-		return report, fmt.Errorf("read tags: %w", err)
+		return fmt.Errorf("read tags: %w", err)
 	}
 	for tags.Next() {
 		var name ReportTagName
 		if err := tags.Scan(&name.ID, &name.Name); err != nil {
 			tags.Close()
-			return report, fmt.Errorf("read tags: %w", err)
+			return fmt.Errorf("read tags: %w", err)
 		}
 		report.ByTag = append(report.ByTag, ReportTag{Tag: &name, ReportNumbers: reportNumbers(createdByTag[name.ID], resolvedByTag[name.ID])})
 	}
 	tags.Close()
 	if err := tags.Err(); err != nil {
-		return report, fmt.Errorf("read tags: %w", err)
+		return fmt.Errorf("read tags: %w", err)
 	}
 	sortReportRows(report.ByTag, func(row ReportTag) (ReportNumbers, string, string) {
 		return row.ReportNumbers, row.Tag.Name, row.Tag.ID
@@ -556,7 +623,7 @@ func ReadReport(ctx context.Context, tx pgx.Tx, workspaceID string, setting Repo
 	if untagged := reportNumbers(createdByTag[reportNoneKey], resolvedByTag[reportNoneKey]); !untagged.empty() {
 		report.ByTag = append(report.ByTag, ReportTag{ReportNumbers: untagged})
 	}
-	return report, nil
+	return nil
 }
 
 // sortReportRows orders rows by created, most first, then by name and id.

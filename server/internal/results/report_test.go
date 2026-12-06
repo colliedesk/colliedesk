@@ -3,6 +3,8 @@ package results
 import (
 	"context"
 	"fmt"
+	"math/rand/v2"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -52,7 +54,7 @@ func readReportTotal(t *testing.T, db *database.DB, workspace string, now time.T
 		if err != nil {
 			return err
 		}
-		report, err = ReadReport(context.Background(), tx, workspace, setting, period, 0)
+		report, err = ReadReport(context.Background(), tx, workspace, setting, period, ReportWhole, 0)
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -330,6 +332,35 @@ func TestLastResolution(t *testing.T) {
 		got := lastResolution(c.changes)
 		if (got == nil) != (c.want == nil) || (got != nil && !got.Equal(*c.want)) {
 			t.Errorf("%s = %v, want %v", name, got, c.want)
+		}
+	}
+}
+
+// The report's selection gives the median and p90 the results page's sort gives, for any values:
+// repeated ones, sorted, reversed, every length from below MinSample up.
+func TestReportSelectionMatchesTheSortedMedianAndP90(t *testing.T) {
+	random := rand.New(rand.NewPCG(7, 11))
+	for n := range 400 {
+		for _, shape := range []string{"random", "repeated", "sorted", "reversed"} {
+			values := make([]int64, n)
+			for i := range values {
+				switch shape {
+				case "random":
+					values[i] = random.Int64N(100000)
+				case "repeated":
+					values[i] = random.Int64N(3)
+				case "sorted":
+					values[i] = int64(i)
+				case "reversed":
+					values[i] = int64(n - i)
+				}
+			}
+			wantMedian, wantP90 := median(values), p90(values)
+			gotMedian, gotP90 := medianAndP90(slices.Clone(values))
+			equal := func(a, b *int64) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }
+			if !equal(gotMedian, wantMedian) || !equal(gotP90, wantP90) {
+				t.Fatalf("%s n=%d: got %v %v, want %v %v", shape, n, gotMedian, gotP90, wantMedian, wantP90)
+			}
 		}
 	}
 }
