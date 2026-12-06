@@ -8,22 +8,22 @@ import { can } from '../../../lib/can';
 import { useBillingShown } from '../../billing/billing-shown';
 import { everyPage, SettingsFrame } from '../settings-frame';
 import { ruleMessages as m } from './rule-messages';
-import { inputOf } from './rule-sheet';
+import { draftOf, inputOf } from './rule-sheet';
 import type { RuleDraft } from './rule-sheet';
 import { RulesSection } from './rules-section';
 
 type Change = Partial<RuleDraft> & { enabled?: boolean; position?: number };
 
-// The request body of a change: what the form or the row changed, with the version of the rule it was made on.
+// The request body of a change: what the form or the row changed, with the version of the rule it was made on. The
+// kind of a rule never changes, so it is never sent; a rule after a wait sends its whole wait with the form.
 function changeOf(rule: ArrivalRule, change: Change) {
   const { enabled, position, ...draft } = change;
-  const form = Object.keys(draft).length > 0 ? inputOf({ name: rule.name, match: rule.match, conditions: rule.conditions, assigneeId: rule.actions.assignee?.id ?? '',
-    tagIds: rule.actions.tags.map((tag) => tag.id), priority: rule.actions.priority ?? '', status: rule.actions.status ?? '', ...draft }) : undefined;
+  const form = Object.keys(draft).length > 0 ? inputOf({ ...draftOf(rule), ...draft, trigger: rule.trigger }) : undefined;
   return { updated_at: rule.updated_at, ...(enabled === undefined ? {} : { enabled }), ...(position === undefined ? {} : { position }),
-    ...(form ? { name: form.name, match: form.match, conditions: form.conditions, actions: form.actions } : {}) };
+    ...(form ? { name: form.name, match: form.match, conditions: form.conditions, actions: form.actions, ...(form.wait ? { wait: form.wait } : {}) } : {}) };
 }
 
-// Settings → Rules: the arrival rules of the workspace. Whoever reads channels reads them; changing them takes the
+// Settings → Rules: the rules of the workspace, on arrival and after a wait. Whoever reads channels reads them; changing them takes the
 // right to update channels (Admin).
 export function RulesRoute({ focus }: { focus?: string }) {
   const client = useQueryClient();

@@ -34,10 +34,13 @@ test('arrival rules: an admin adds a rule, mail from that domain arrives assigne
   // The inbox already holds a conversation from before the rule: it stays as it was.
   const before = await mail(page.request, secret, support, `Kim <kim-${suffix}@${domain}>`, `Before the rule ${suffix}`, `before-${suffix}`);
 
-  // Settings → Rules: empty, then one rule from the sheet.
+  // Settings → Rules: empty (each group says what it is for, with its own first step), then one rule from the sheet.
   await page.goto(`${baseURL}/settings/rules`);
-  await expect(page.getByRole('heading', { name: 'No rules yet' })).toBeVisible();
-  await page.getByRole('button', { name: 'New rule' }).click();
+  await expect(page.getByText('No rules yet')).toBeVisible();
+  const arrivalGroup = page.getByRole('region', { name: 'On arrival' });
+  await expect(arrivalGroup).toContainText('Assign, tag or prioritize new mail by sender or words.');
+  await expect(page.getByRole('region', { name: 'After a wait' })).toContainText('Escalate a conversation that waited too long.');
+  await arrivalGroup.getByRole('button', { name: 'New rule on arrival' }).click();
   const sheet = page.getByRole('dialog', { name: 'New rule' });
   await sheet.getByLabel('Name').fill(ruleName);
   await sheet.getByLabel('Condition 1: what to check').selectOption('from_domain');
@@ -64,6 +67,12 @@ test('arrival rules: an admin adds a rule, mail from that domain arrives assigne
   await expect(details(page).getByRole('combobox', { name: 'Priority' })).toHaveValue('urgent');
   await expect(details(page).getByLabel('Assignee')).toHaveValue(me.agent.id);
   await expect(details(page)).toContainText('billing');
+  // Opened from the inbox list, not by its address, the timeline names the rule too (the list's row has no rule runs;
+  // the messages read brings them).
+  await page.goto(`${baseURL}/`);
+  await page.getByRole('button', { name: new RegExp(`Charged twice ${suffix}`) }).click();
+  await expect(page.getByRole('heading', { name: `Charged twice ${suffix}` })).toBeVisible();
+  await expect(page.locator('.rule-event')).toContainText(`Rule ${ruleName} assigned ${assigneeName}`);
 
   // The conversation from before is untouched: no rule line, its priority as it came.
   await page.goto(`${baseURL}/conversations/${before}`);
@@ -85,3 +94,59 @@ test('arrival rules: an admin adds a rule, mail from that domain arrives assigne
   await expect(page.getByRole('article').first()).toContainText('charged twice');
   await expect(page.locator('.rule-event')).toHaveCount(0);
 });
+
+// A rule after a wait (#867): when it acts is checked by the server's tests (a browser cannot move the clock); here the
+// admin adds one from its group's own button, sees it in that group with when it can first act, turns it off and on,
+// and moves it to the trash and back, on a desk and on a phone.
+for (const width of [1280, 390]) {
+  test(`rules after a wait: an admin adds one, it shows in its group, off and on, trashed and restored (${width} px)`, async ({ page }) => {
+    const suffix = uniqueSuffix();
+    const ruleName = `Escalate after a day ${suffix}`;
+    const workspace = createWorkspaceWithSlug(`E2E Time Rules ${suffix}`, `admin-${suffix}@acme.example`);
+    await page.setViewportSize({ width, height: 900 });
+    await redeemLink(page, workspace.url);
+    const me = await (await page.request.get(`${baseURL}/api/v1/auth/me`)).json() as { agent: { id: string } };
+
+    await page.goto(`${baseURL}/settings/rules`);
+    const waitGroup = page.getByRole('region', { name: 'After a wait' });
+    await waitGroup.getByRole('button', { name: 'New rule after a wait' }).click();
+    const sheet = page.getByRole('dialog', { name: 'New rule' });
+    await expect(sheet.getByRole('radio', { name: 'After a wait' })).toBeChecked();
+    await expect(sheet.getByLabel('A conversation is')).toHaveValue('waiting_on_team');
+    await expect(sheet.getByLabel('For more than, hours')).toHaveValue('24');
+    await expect(sheet.getByLabel('Condition 1: what to check')).toHaveCount(0);
+    await sheet.getByLabel('Name').fill(ruleName);
+    await sheet.getByLabel('Assign to').selectOption(me.agent.id);
+    await sheet.getByLabel('Priority').selectOption('urgent');
+    await sheet.getByRole('button', { name: 'Add rule' }).click();
+    await expect(sheet).toBeHidden();
+
+    const row = waitGroup.getByRole('listitem').filter({ has: page.getByRole('button', { name: ruleName }) });
+    await expect(row).toContainText('After 24 h waiting on the team');
+    await expect(row).toContainText(/Then assign .+, priority\s↑\sUrgent/);
+    await expect(row).toContainText(/Acts from .+ at the earliest/);
+    await expect(waitGroup.getByRole('status')).toContainText(/Added as rule 1 of 1 after a wait\. It acts from .+ at the earliest\./);
+    await expect(page.getByRole('region', { name: 'On arrival' }).getByRole('listitem')).toHaveCount(0);
+    const saved = (await (await page.request.get(`${baseURL}/api/v1/rules`)).json() as { items: { trigger: string; wait: unknown }[] }).items;
+    expect(saved).toEqual([expect.objectContaining({ trigger: 'time', wait: { state: 'waiting_on_team', hours: 24 } })]);
+    // No row may push the page sideways.
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+    // Off, then on again: on says when it can first act, counted from now.
+    const toggle = row.getByRole('switch', { name: `Run ${ruleName}` });
+    await toggle.click();
+    await expect(toggle).not.toBeChecked();
+    await expect(row).toContainText('Off: waiting conversations are left as they are');
+    await toggle.click();
+    await expect(toggle).toBeChecked();
+    await expect(waitGroup.getByRole('status')).toContainText(`“${ruleName}” is on. It acts from`);
+
+    // To the trash and back with Undo.
+    await row.getByRole('button', { name: `Actions for ${ruleName}` }).click();
+    await page.getByRole('menuitem', { name: 'Move to trash' }).click();
+    await expect(waitGroup).toContainText('Escalate a conversation that waited too long.');
+    await waitGroup.getByRole('button', { name: 'Undo' }).click();
+    await expect(row).toBeVisible();
+    await expect(waitGroup.getByRole('status')).toContainText(`“${ruleName}” is back as rule 1 after a wait.`);
+  });
+}

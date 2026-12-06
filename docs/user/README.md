@@ -21,7 +21,7 @@ Running Colliedesk on your own server? Install, email delivery, configuration an
 - [Tags](tags.md)
 - [Customers (contacts)](contacts.md)
 - [Response targets](response-targets.md)
-- [Rules: route new conversations as they arrive](rules.md)
+- [Rules: route new conversations, and act on ones that waited](rules.md)
 - [Customer satisfaction ratings](satisfaction.md)
 - [Review: chat messages that wait for a person](review.md)
 

@@ -12,7 +12,7 @@ import (
 
 // attachStatusChanges gives each conversation its last status change and who made it, in one query: a
 // team member by name (their email when they set none), a token by its label (and the person who approved its request, when another than
-// its owner did), an arrival rule by its name as it ran, the customer, the channel and an import by none.
+// its owner did), a rule by its name as it ran (the run that set this status, nearest the change), the customer, the channel and an import by none.
 func attachStatusChanges(ctx context.Context, tx pgx.Tx, workspaceID string, items []domain.Conversation) error {
 	if len(items) == 0 {
 		return nil
@@ -28,7 +28,9 @@ func attachStatusChanges(ctx context.Context, tx pgx.Tx, workspaceID string, ite
 					WHEN h.actor_agent_id IS DISTINCT FROM s.agent_id AND a.id IS NOT NULL THEN s.label||' · approved by '||COALESCE(NULLIF(a.display_name,''),a.email)
 					ELSE s.label END
 				WHEN 'rule' THEN (SELECT r.rule_name FROM conversation_rule_runs r WHERE r.workspace_id=h.workspace_id
-					AND r.conversation_id=h.conversation_id AND r.outcome='applied' ORDER BY r.ran_at DESC,r.id DESC LIMIT 1) END
+					AND r.conversation_id=h.conversation_id AND r.outcome='applied'
+					AND r.applied @> jsonb_build_array(jsonb_build_object('action','status','status',h.to_status))
+					ORDER BY abs(extract(epoch FROM r.ran_at-h.changed_at)),r.id DESC LIMIT 1) END
 		FROM conversation_status_changes h
 		LEFT JOIN agents a ON a.workspace_id=h.workspace_id AND a.id=h.actor_agent_id
 		LEFT JOIN sessions s ON s.workspace_id=h.workspace_id AND s.id=h.actor_token_id

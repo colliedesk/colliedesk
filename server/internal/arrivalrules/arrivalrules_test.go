@@ -79,7 +79,7 @@ func TestTheBodyIsReadUpTo64KB(t *testing.T) {
 func TestConditionsAreCheckedFieldByField(t *testing.T) {
 	problems := map[string]string{}
 	out := arrivalrules.CheckConditions([]domain.ArrivalRuleCondition{cond("from", " A@B.com "), cond("from_domain", "@acme.com"), cond("to", "nobody"),
-		cond("from_domain", "localhost"), cond("subject", " "), cond("sender", "x"), cond("body", strings.Repeat("x", 201)), cond("body", " keep spaces ")}, problems)
+		cond("from_domain", "localhost"), cond("subject", " "), cond("sender", "x"), cond("body", strings.Repeat("x", 201)), cond("body", " keep spaces ")}, domain.RuleTriggerArrival, problems)
 	if out[0].Value != "A@B.com" || out[1].Value != "acme.com" || out[7].Value != " keep spaces " {
 		t.Fatalf("trimmed = %+v", out)
 	}
@@ -92,7 +92,7 @@ func TestConditionsAreCheckedFieldByField(t *testing.T) {
 		t.Errorf("problems = %v", problems)
 	}
 	none := map[string]string{}
-	if arrivalrules.CheckConditions(nil, none); none["conditions"] == "" {
+	if arrivalrules.CheckConditions(nil, domain.RuleTriggerArrival, none); none["conditions"] == "" {
 		t.Error("no conditions passed")
 	}
 	if _, problem := arrivalrules.CheckName(strings.Repeat("é", 81)); problem == "" {
@@ -126,6 +126,59 @@ func TestTheBodySearchAgreesWithContains(t *testing.T) {
 			if want := strings.Contains(cut, needle); got != want {
 				t.Errorf("body of %d bytes, needle %.20q: %v, want %v", len(body), needle, got, want)
 			}
+		}
+	}
+}
+
+// A rule after a wait takes 0 to 9 conditions and no to; what it stores starts with a condition an
+// older image never matches, so an older image never runs it (migration 20261206011114-time-rules).
+func TestARuleAfterAWaitIsCheckedAndStoredSoAnOlderImageNeverRunsIt(t *testing.T) {
+	none := map[string]string{}
+	if out := arrivalrules.CheckConditions(nil, domain.RuleTriggerTime, none); len(none) != 0 || len(out) != 0 {
+		t.Fatalf("no conditions on a rule after a wait: %v %v", out, none)
+	}
+	problems := map[string]string{}
+	arrivalrules.CheckConditions([]domain.ArrivalRuleCondition{cond("subject", "x"), cond("to", "help@acme.example")}, domain.RuleTriggerTime, problems)
+	if problems["conditions.1.field"] != arrivalrules.ToOnTimeRule || len(problems) != 1 {
+		t.Fatalf("to on a rule after a wait: %v", problems)
+	}
+	ten := make([]domain.ArrivalRuleCondition, 10)
+	for i := range ten {
+		ten[i] = cond("subject", "x")
+	}
+	problems = map[string]string{}
+	if arrivalrules.CheckConditions(ten, domain.RuleTriggerTime, problems); problems["conditions"] == "" {
+		t.Fatal("ten conditions on a rule after a wait passed")
+	}
+	problems = map[string]string{}
+	arrivalrules.CheckTimeShape(domain.RuleTriggerTime, &domain.RuleWait{State: "late", Hours: 8761}, "any", problems)
+	for _, key := range []string{"wait.state", "wait.hours", "match"} {
+		if problems[key] == "" {
+			t.Errorf("no problem for %s: %v", key, problems)
+		}
+	}
+	problems = map[string]string{}
+	arrivalrules.CheckTimeShape(domain.RuleTriggerTime, nil, "all", problems)
+	arrivalrules.CheckTimeShape(domain.RuleTriggerArrival, &domain.RuleWait{State: "pending", Hours: 1}, "any", map[string]string{"x": ""})
+	if problems["wait"] == "" {
+		t.Error("a rule after a wait without a wait passed")
+	}
+
+	wait := domain.RuleWait{State: domain.RuleWaitWaitingOnTeam, Hours: 24}
+	stored := arrivalrules.StoredConditions(wait, []domain.ArrivalRuleCondition{cond("subject", "refund")})
+	if stored[0].Field != domain.RuleFieldWaited || stored[0].Value != "waiting_on_team:24" || len(stored) != 2 {
+		t.Fatalf("stored = %+v", stored)
+	}
+	if shown := arrivalrules.ShownConditions(stored); len(shown) != 1 || shown[0].Value != "refund" {
+		t.Fatalf("shown = %+v", shown)
+	}
+	// What an older image does: every enabled rule is an arrival rule, matched with match all.
+	for _, message := range []arrivalrules.Message{{Subject: "refund"}, {Subject: "waiting_on_team:24", Body: "waited", From: "a@b.c"}} {
+		if arrivalrules.Matches(arrivalrules.Rule{Match: "all", Conditions: stored}, arrivalrules.Prepare(message)) {
+			t.Fatalf("an older image would run a rule after a wait on %+v", message)
+		}
+		if arrivalrules.Matches(arrivalrules.Rule{Match: "all", Conditions: arrivalrules.StoredConditions(wait, nil)}, arrivalrules.Prepare(message)) {
+			t.Fatalf("an older image would run a rule after a wait with no conditions on %+v", message)
 		}
 	}
 }

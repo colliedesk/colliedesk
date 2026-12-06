@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/colliedesk/colliedesk/server/internal/arrivalrules"
 	"github.com/colliedesk/colliedesk/server/internal/channels"
 	"github.com/colliedesk/colliedesk/server/internal/domain"
 	"github.com/colliedesk/colliedesk/server/internal/export"
@@ -293,7 +294,8 @@ func exportSavedReplies(ctx context.Context, tx pgx.Tx, workspaceID string, sink
 func exportArrivalRules(ctx context.Context, tx pgx.Tx, workspaceID string, sink export.Sink) error {
 	rows, err := tx.Query(ctx, `SELECT r.id::text,r.name,r.enabled,r.position,r.match,r.conditions,r.assignee_id::text,
 		COALESCE((SELECT array_agg(t.tag_id::text ORDER BY t.tag_id) FROM arrival_rule_tags t WHERE t.workspace_id=r.workspace_id AND t.rule_id=r.id),'{}'),
-		r.priority,r.status,r.created_by_agent_id::text,r.created_at,r.updated_at,r.deleted_at,r.deleted_by_agent_id::text
+		r.priority,r.status,r.created_by_agent_id::text,r.created_at,r.updated_at,r.deleted_at,r.deleted_by_agent_id::text,
+		r.trigger,r.wait_state,r.wait_hours,r.active_since
 		FROM arrival_rules r WHERE r.workspace_id=$1 ORDER BY r.id`, workspaceID)
 	if err != nil {
 		return fmt.Errorf("export arrival rules: %w", err)
@@ -303,10 +305,20 @@ func exportArrivalRules(ctx context.Context, tx pgx.Tx, workspaceID string, sink
 		var record export.ArrivalRule
 		var conditions []byte
 		if err := rows.Scan(&record.ID, &record.Name, &record.Enabled, &record.Position, &record.Match, &conditions, &record.AssigneeID, &record.TagIDs,
-			&record.Priority, &record.Status, &record.CreatedByAgentID, &record.CreatedAt, &record.UpdatedAt, &record.DeletedAt, &record.DeletedByAgentID); err != nil {
+			&record.Priority, &record.Status, &record.CreatedByAgentID, &record.CreatedAt, &record.UpdatedAt, &record.DeletedAt, &record.DeletedByAgentID,
+			&record.Trigger, &record.WaitState, &record.WaitHours, &record.ActiveSince); err != nil {
 			return fmt.Errorf("export arrival rules: %w", err)
 		}
+		// The waited condition of a rule after a wait is left out, as the API leaves it out.
+		var stored []domain.ArrivalRuleCondition
+		if err := json.Unmarshal(conditions, &stored); err != nil {
+			return fmt.Errorf("export arrival rules: %w", err)
+		}
+		if conditions, err = json.Marshal(arrivalrules.ShownConditions(stored)); err != nil {
+			return err
+		}
 		record.Conditions = conditions
+		record.ActiveSince = domain.UTCOptional(record.ActiveSince)
 		record.CreatedAt, record.UpdatedAt, record.DeletedAt = domain.UTC(record.CreatedAt), domain.UTC(record.UpdatedAt), domain.UTCOptional(record.DeletedAt)
 		if err := sink.ArrivalRule(record); err != nil {
 			return err
@@ -315,8 +327,8 @@ func exportArrivalRules(ctx context.Context, tx pgx.Tx, workspaceID string, sink
 	if err := rowsError("export arrival rules", rows); err != nil {
 		return err
 	}
-	runs, err := tx.Query(ctx, `SELECT id::text,conversation_id::text,rule_id::text,rule_name,ran_at,outcome,applied,skipped,error
-		FROM conversation_rule_runs WHERE workspace_id=$1 ORDER BY ran_at,id`, workspaceID)
+	runs, err := tx.Query(ctx, `SELECT id::text,conversation_id::text,rule_id::text,rule_name,ran_at,outcome,applied,skipped,error,
+		wait_state,wait_hours,wait_started_at FROM conversation_rule_runs WHERE workspace_id=$1 ORDER BY ran_at,id`, workspaceID)
 	if err != nil {
 		return fmt.Errorf("export arrival rule runs: %w", err)
 	}
@@ -324,10 +336,12 @@ func exportArrivalRules(ctx context.Context, tx pgx.Tx, workspaceID string, sink
 	for runs.Next() {
 		var record export.ConversationRuleRun
 		var applied, skipped []byte
-		if err := runs.Scan(&record.ID, &record.ConversationID, &record.RuleID, &record.RuleName, &record.RanAt, &record.Outcome, &applied, &skipped, &record.Error); err != nil {
+		if err := runs.Scan(&record.ID, &record.ConversationID, &record.RuleID, &record.RuleName, &record.RanAt, &record.Outcome, &applied, &skipped, &record.Error,
+			&record.WaitState, &record.WaitHours, &record.WaitStartedAt); err != nil {
 			return fmt.Errorf("export arrival rule runs: %w", err)
 		}
 		record.Applied, record.Skipped, record.RanAt = applied, skipped, domain.UTC(record.RanAt)
+		record.WaitStartedAt = domain.UTCOptional(record.WaitStartedAt)
 		if err := sink.ConversationRuleRun(record); err != nil {
 			return err
 		}

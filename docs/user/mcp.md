@@ -202,9 +202,9 @@ which toolset a task needs.
 | `colliedesk_saved_view_create` | library | Saves inbox or knowledge base article filters as a personal or shared view | `saved_views:create` |
 | `colliedesk_saved_view_update` | library | Changes the name, the filters or who sees a view | `saved_views:update` |
 | `colliedesk_saved_view_trash` | library | Moves a view to the trash for 30 days, or takes it back out; changes no conversation | `saved_views:delete` |
-| `colliedesk_rules_list` | channels | Lists the [arrival rules](rules.md) in the order they are tried, with their matches, failures and warnings, or the ones in the trash | `channels:read` |
-| `colliedesk_rule_save` | channels | Adds an arrival rule, or changes one: conditions, actions, on or off, its place in the order | `channels:update` |
-| `colliedesk_rule_trash` | channels | Moves an arrival rule to the trash for 30 days, or puts it back in its place; changes no conversation | `channels:update` |
+| `colliedesk_rules_list` | channels | Lists the [rules](rules.md), on arrival and after a wait, in order, with what they did, failures and warnings, or the ones in the trash | `channels:read` |
+| `colliedesk_rule_save` | channels | Adds a rule on arrival or after a wait, or changes one: conditions, actions, wait, on or off, its place in the order | `channels:update` |
+| `colliedesk_rule_trash` | channels | Moves a rule to the trash for 30 days, or puts it back in its place; changes no conversation | `channels:update` |
 | `colliedesk_kb_collections_list` | inbox | Lists the knowledge base collections (at most six levels deep) with how many articles each holds, or those in the trash | `kb_articles:read` |
 | `colliedesk_kb_collection_create` | kb | Adds a collection, at the top or inside another | `kb_articles:create` |
 | `colliedesk_kb_collection_update` | kb | Renames, reorders or moves a collection | `kb_articles:update` |

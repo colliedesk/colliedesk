@@ -138,6 +138,35 @@ func (s *Store) ListMessages(ctx context.Context, workspaceID, conversationID st
 	})
 }
 
+// Timeline is a conversation's timeline as a person opens it: its messages and the rules that ran on it.
+type Timeline struct {
+	Messages     []domain.Message
+	ArrivalRules []domain.ArrivalRuleRun
+	TimeRules    []domain.ArrivalRuleRun
+}
+
+// ListTimeline reads the messages and the rule runs of a conversation in one transaction, so a
+// conversation opened from a list shows what its rules did without another request.
+func (s *Store) ListTimeline(ctx context.Context, workspaceID, conversationID string) (Timeline, error) {
+	return scoped(ctx, s, workspaceID, func(tx pgx.Tx) (Timeline, error) {
+		messages, err := listMessages(ctx, tx, workspaceID, conversationID)
+		if err != nil {
+			return Timeline{}, err
+		}
+		arrival, waited, err := arrivalRuleRuns(ctx, tx, workspaceID, conversationID)
+		if err != nil {
+			return Timeline{}, err
+		}
+		if arrival == nil {
+			arrival = []domain.ArrivalRuleRun{}
+		}
+		if waited == nil {
+			waited = []domain.ArrivalRuleRun{}
+		}
+		return Timeline{Messages: messages, ArrivalRules: arrival, TimeRules: waited}, nil
+	})
+}
+
 func listMessages(ctx context.Context, tx pgx.Tx, workspaceID, conversationID string) ([]domain.Message, error) {
 	// A chat message taken back to the intake queue is out of the timeline until it is decided again.
 	rows, err := tx.Query(ctx, messageSelect+` WHERE m.workspace_id=$1 AND m.conversation_id=$2 AND m.detached_at IS NULL ORDER BY m.created_at,m.id`, workspaceID, conversationID)

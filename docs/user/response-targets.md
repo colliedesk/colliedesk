@@ -63,6 +63,13 @@ inbox left open reads again when a mark is due to change. Filter them with Targe
 longest while targets are off), and you can save that as a [view](inbox.md#saved-views). A conversation
 changed in the last seconds may reach the filter a few seconds later; it always shows its own clocks right.
 
+### Targets warn; rules act
+
+Targets only mark a conversation that is late; they never change it. To act on a conversation that
+waited too long (assign it, raise its priority, change its status), add a
+[rule after a wait](rules.md#rules-after-a-wait). Rules count clock hours, nights and weekends
+included; targets count business hours.
+
 ## Reminder and overdue emails
 
 When a running clock is due soon, and again when it is overdue, Colliedesk emails the person the

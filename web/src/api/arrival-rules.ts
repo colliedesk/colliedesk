@@ -4,13 +4,17 @@ import type { RequestBody } from './client';
 import { prioritySchema, statusSchema } from './schemas';
 import type { Generated, JsonResponse } from './schemas';
 
-// Arrival rules load with Settings → Rules, a chunk of its own, so their schemas and calls are not in the first bundle.
+// Rules (on arrival and after a wait) load with Settings → Rules, a chunk of its own, so their schemas and calls are not in the first bundle.
 
 const nullableDate = z.string().datetime().nullable();
 const named = z.object({ id: z.string().uuid(), name: z.string() });
 export const arrivalRuleConditionSchema = z.object({ field: z.enum(['from', 'from_domain', 'to', 'subject', 'body']), value: z.string() }) satisfies z.ZodType<Generated<'ArrivalRuleCondition'>>;
+export const ruleWaitStates = ['waiting_on_team', 'pending', 'open_unassigned'] as const;
+export const ruleWaitSchema = z.object({ state: z.enum(ruleWaitStates), hours: z.number().int() }) satisfies z.ZodType<Generated<'RuleWait'>>;
 export const arrivalRuleSchema = z.object({
   id: z.string().uuid(), name: z.string(), enabled: z.boolean(), position: z.number().int(), match: z.enum(['all', 'any']),
+  // trigger: arrival runs as a conversation opens; time acts on one that waited (wait), counted from active_since at the earliest.
+  trigger: z.enum(['arrival', 'time']), wait: ruleWaitSchema.nullable(), active_since: nullableDate,
   conditions: z.array(arrivalRuleConditionSchema),
   actions: z.object({
     assignee: z.object({ id: z.string().uuid(), name: z.string(), active: z.boolean() }).nullable(),
@@ -25,6 +29,8 @@ export const arrivalRuleSchema = z.object({
 export const arrivalRuleListSchema = z.object({ items: z.array(arrivalRuleSchema) }) satisfies z.ZodType<JsonResponse<'listArrivalRules', 200>>;
 export type ArrivalRule = z.infer<typeof arrivalRuleSchema>;
 export type ArrivalRuleCondition = Generated<'ArrivalRuleCondition'>;
+export type RuleWait = Generated<'RuleWait'>;
+export type RuleWaitState = Generated<'RuleWaitState'>;
 export type ArrivalRuleInput = RequestBody<'createArrivalRule'>;
 export type ArrivalRuleChange = RequestBody<'updateArrivalRule'>;
 

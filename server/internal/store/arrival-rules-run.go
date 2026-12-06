@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/colliedesk/colliedesk/server/internal/arrivalrules"
@@ -25,7 +26,7 @@ var failingArrivalRules sync.Map
 // tests that run at once never see each other's.
 func FailArrivalRuleForTest(ruleID string) { failingArrivalRules.Store(ruleID, true) }
 
-// loadedArrivalRule is an enabled rule as the message path reads it.
+// loadedArrivalRule is an enabled rule as the message path and the time rule worker read it.
 type loadedArrivalRule struct {
 	id, name, match string
 	conditions      []domain.ArrivalRuleCondition
@@ -33,6 +34,10 @@ type loadedArrivalRule struct {
 	tags            []domain.NamedRef
 	priority        *string
 	status          *string
+	// wait is set on a rule after a wait, with the run's wait once it is known; its conditions are
+	// the shown ones, without the waited condition.
+	wait        *domain.RuleRunWait
+	activeSince *time.Time
 }
 
 // applyArrivalRules runs the workspace's arrival rules on a conversation a customer's message just
@@ -102,12 +107,17 @@ func inArrivalRuleSavepoint(ctx context.Context, tx pgx.Tx, queue func(*pgx.Batc
 	return err
 }
 
-// loadArrivalRules reads the enabled rules in order, inside a savepoint so a failure leaves the
-// transaction usable. The conditions come as two arrays, which read faster than JSON.
+// loadArrivalRules reads the enabled arrival rules in order, inside a savepoint so a failure leaves
+// the transaction usable. The conditions come as two arrays, which read faster than JSON.
 func loadArrivalRules(ctx context.Context, tx pgx.Tx, workspaceID string) ([]loadedArrivalRule, error) {
+	return loadRules(ctx, tx, workspaceID, `AND r.trigger='arrival'`)
+}
+
+// loadRules reads the enabled rules that filter (on r, from $2 on) keeps, in order.
+func loadRules(ctx context.Context, tx pgx.Tx, workspaceID, filter string, args ...any) ([]loadedArrivalRule, error) {
 	var rules []loadedArrivalRule
 	err := inArrivalRuleSavepoint(ctx, tx, func(batch *pgx.Batch) {
-		batch.Queue(`SELECT r.id::text,r.name,r.match,
+		batch.Queue(`SELECT r.id::text,r.name,r.match,r.wait_state,r.wait_hours,r.active_since,
 				ARRAY(SELECT c->>'field' FROM jsonb_array_elements(r.conditions) WITH ORDINALITY e(c,n) ORDER BY n),
 				ARRAY(SELECT c->>'value' FROM jsonb_array_elements(r.conditions) WITH ORDINALITY e(c,n) ORDER BY n),
 				r.assignee_id::text,COALESCE(NULLIF(a.display_name,''),a.email,''),a.deactivated_at IS NULL,r.priority,r.status,
@@ -116,7 +126,7 @@ func loadArrivalRules(ctx context.Context, tx pgx.Tx, workspaceID string) ([]loa
 				ARRAY(SELECT t.name FROM arrival_rule_tags rt JOIN tags t ON t.workspace_id=rt.workspace_id AND t.id=rt.tag_id
 					WHERE rt.workspace_id=r.workspace_id AND rt.rule_id=r.id ORDER BY lower(t.name),t.id)
 			FROM arrival_rules r LEFT JOIN agents a ON a.workspace_id=r.workspace_id AND a.id=r.assignee_id
-			WHERE r.workspace_id=$1 AND r.deleted_at IS NULL AND r.enabled ORDER BY r.position,r.id`, workspaceID)
+			WHERE r.workspace_id=$1 AND r.deleted_at IS NULL AND r.enabled `+filter+` ORDER BY r.position,r.id`, append([]any{workspaceID}, args...)...)
 	}, func(results pgx.BatchResults) error {
 		rows, err := results.Query()
 		if err != nil {
@@ -129,7 +139,9 @@ func loadArrivalRules(ctx context.Context, tx pgx.Tx, workspaceID string) ([]loa
 			var assigneeID *string
 			var assigneeName string
 			var active bool
-			if err := rows.Scan(&rule.id, &rule.name, &rule.match, &fields, &values, &assigneeID, &assigneeName, &active, &rule.priority, &rule.status,
+			var waitState *string
+			var waitHours *int
+			if err := rows.Scan(&rule.id, &rule.name, &rule.match, &waitState, &waitHours, &rule.activeSince, &fields, &values, &assigneeID, &assigneeName, &active, &rule.priority, &rule.status,
 				&tagIDs, &tagNames); err != nil {
 				return fmt.Errorf("scan arrival rule: %w", err)
 			}
@@ -139,6 +151,10 @@ func loadArrivalRules(ctx context.Context, tx pgx.Tx, workspaceID string) ([]loa
 			rule.conditions = make([]domain.ArrivalRuleCondition, len(fields))
 			for i := range fields {
 				rule.conditions[i] = domain.ArrivalRuleCondition{Field: fields[i], Value: values[i]}
+			}
+			if waitState != nil && waitHours != nil {
+				rule.conditions = arrivalrules.ShownConditions(rule.conditions)
+				rule.wait = &domain.RuleRunWait{State: *waitState, Hours: *waitHours}
 			}
 			for i := range tagIDs {
 				rule.tags = append(rule.tags, domain.NamedRef{ID: tagIDs[i], Name: tagNames[i]})
@@ -159,16 +175,23 @@ func loadArrivalRules(ctx context.Context, tx pgx.Tx, workspaceID string) ([]loa
 	return rules, nil
 }
 
-// applyArrivalRule takes a rule's actions and records its run in one savepoint, sent in one round
-// trip. It returns the status it set, if any. On an error everything it did is rolled back.
-func applyArrivalRule(ctx context.Context, tx pgx.Tx, workspaceID, conversationID string, rule loadedArrivalRule) (string, error) {
+// ruleTarget is what a conversation has now, so a rule after a wait leaves alone what it already has.
+type ruleTarget struct {
+	assigneeID, priority, status string
+	tagIDs                       map[string]bool
+}
+
+// ruleSteps are the statements that take a rule's actions, with what they apply and skip and the status
+// they set. Given what the conversation has (a rule after a wait), an action that changes nothing is
+// left out, and a change also moves the conversation's updated_at.
+func ruleSteps(workspaceID, conversationID string, rule loadedArrivalRule, has *ruleTarget) ([]func(*pgx.Batch), []domain.ArrivalRuleApplied, []domain.ArrivalRuleSkipped, string) {
 	applied, skipped := []domain.ArrivalRuleApplied{}, []domain.ArrivalRuleSkipped{}
 	var steps []func(*pgx.Batch)
 	step := func(sql string, args ...any) { steps = append(steps, func(b *pgx.Batch) { b.Queue(sql, args...) }) }
 	if _, failing := failingArrivalRules.Load(rule.id); failing {
 		step(`SELECT 1/0`)
 	}
-	if rule.assignee != nil {
+	if rule.assignee != nil && (has == nil || has.assigneeID != rule.assignee.ID) {
 		agent := &domain.NamedRef{ID: rule.assignee.ID, Name: rule.assignee.Name}
 		if rule.assignee.Active {
 			// Like AI's assignment, by no person: the assignee sees it under "assigned to you".
@@ -179,21 +202,30 @@ func applyArrivalRule(ctx context.Context, tx pgx.Tx, workspaceID, conversationI
 			skipped = append(skipped, domain.ArrivalRuleSkipped{Action: domain.RuleActionAssign, Reason: domain.RuleWarningAgentInactive, Agent: agent})
 		}
 	}
-	if len(rule.tags) > 0 {
-		ids := make([]string, len(rule.tags))
-		for i, tag := range rule.tags {
+	tags := rule.tags
+	if has != nil {
+		tags = nil
+		for _, tag := range rule.tags {
+			if !has.tagIDs[tag.ID] {
+				tags = append(tags, tag)
+			}
+		}
+	}
+	if len(tags) > 0 {
+		ids := make([]string, len(tags))
+		for i, tag := range tags {
 			ids[i] = tag.ID
 		}
 		step(`INSERT INTO conversation_tags(workspace_id,conversation_id,tag_id) SELECT $1,$2,t.id FROM tags t
 			WHERE t.workspace_id=$1 AND t.id::text=ANY($3) ON CONFLICT DO NOTHING`, workspaceID, conversationID, ids)
-		applied = append(applied, domain.ArrivalRuleApplied{Action: domain.RuleActionAddTags, Tags: rule.tags})
+		applied = append(applied, domain.ArrivalRuleApplied{Action: domain.RuleActionAddTags, Tags: tags})
 	}
-	if rule.priority != nil {
+	if rule.priority != nil && (has == nil || has.priority != *rule.priority) {
 		step(`UPDATE conversations SET priority=$3 WHERE workspace_id=$1 AND id=$2`, workspaceID, conversationID, *rule.priority)
 		applied = append(applied, domain.ArrivalRuleApplied{Action: domain.RuleActionPriority, Priority: *rule.priority})
 	}
 	set := ""
-	if rule.status != nil {
+	if rule.status != nil && (has == nil || has.status != *rule.status) {
 		// Quiet: a status a rule sets tells the customer nothing and asks no rating. The cause is set
 		// for this one change and cleared after it (setStatusCause).
 		step(statusCauseSQL, "", "", CauseRule, "on")
@@ -202,11 +234,21 @@ func applyArrivalRule(ctx context.Context, tx pgx.Tx, workspaceID, conversationI
 		applied = append(applied, domain.ArrivalRuleApplied{Action: domain.RuleActionStatus, Status: *rule.status})
 		set = *rule.status
 	}
+	if has != nil && len(applied) > 0 {
+		step(`UPDATE conversations SET updated_at=now() WHERE workspace_id=$1 AND id=$2`, workspaceID, conversationID)
+	}
+	return steps, applied, skipped, set
+}
+
+// applyArrivalRule takes a rule's actions and records its run in one savepoint, sent in one round
+// trip. It returns the status it set, if any. On an error everything it did is rolled back.
+func applyArrivalRule(ctx context.Context, tx pgx.Tx, workspaceID, conversationID string, rule loadedArrivalRule) (string, error) {
+	steps, applied, skipped, set := ruleSteps(workspaceID, conversationID, rule, nil)
 	run, err := arrivalRuleRunArgs(workspaceID, conversationID, rule, "applied", applied, skipped, "")
 	if err != nil {
 		return "", err
 	}
-	step(insertArrivalRuleRun, run...)
+	steps = append(steps, func(b *pgx.Batch) { b.Queue(insertArrivalRuleRun, run...) })
 	err = inArrivalRuleSavepoint(ctx, tx, func(batch *pgx.Batch) {
 		for _, queue := range steps {
 			queue(batch)
@@ -269,29 +311,37 @@ func recordArrivalRuleRun(ctx context.Context, tx pgx.Tx, workspaceID, conversat
 	return nil
 }
 
-// arrivalRuleRuns reads the rules that ran as a conversation opened, oldest first.
-func arrivalRuleRuns(ctx context.Context, tx pgx.Tx, workspaceID, conversationID string) ([]domain.ArrivalRuleRun, error) {
-	rows, err := tx.Query(ctx, `SELECT rule_id::text,rule_name,ran_at,outcome,applied,skipped FROM conversation_rule_runs
+// arrivalRuleRuns reads the rules that ran on a conversation, oldest first: as it opened, and after a
+// wait (with their wait).
+func arrivalRuleRuns(ctx context.Context, tx pgx.Tx, workspaceID, conversationID string) (arrival, waited []domain.ArrivalRuleRun, err error) {
+	rows, err := tx.Query(ctx, `SELECT rule_id::text,rule_name,ran_at,outcome,applied,skipped,wait_state,wait_hours,wait_started_at FROM conversation_rule_runs
 		WHERE workspace_id=$1 AND conversation_id=$2 ORDER BY ran_at,id`, workspaceID, conversationID)
 	if err != nil {
-		return nil, fmt.Errorf("read arrival rule runs: %w", err)
+		return nil, nil, fmt.Errorf("read arrival rule runs: %w", err)
 	}
 	defer rows.Close()
-	var runs []domain.ArrivalRuleRun
 	for rows.Next() {
 		var run domain.ArrivalRuleRun
 		var applied, skipped []byte
-		if err := rows.Scan(&run.RuleID, &run.Name, &run.At, &run.Outcome, &applied, &skipped); err != nil {
-			return nil, fmt.Errorf("scan arrival rule run: %w", err)
+		var waitState *string
+		var waitHours *int
+		var waitSince *time.Time
+		if err := rows.Scan(&run.RuleID, &run.Name, &run.At, &run.Outcome, &applied, &skipped, &waitState, &waitHours, &waitSince); err != nil {
+			return nil, nil, fmt.Errorf("scan arrival rule run: %w", err)
 		}
 		if err := json.Unmarshal(applied, &run.Applied); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if err := json.Unmarshal(skipped, &run.Skipped); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		run.At = domain.UTC(run.At)
-		runs = append(runs, run)
+		if waitState != nil && waitHours != nil && waitSince != nil {
+			run.Wait = &domain.RuleRunWait{State: *waitState, Hours: *waitHours, Since: domain.UTC(*waitSince)}
+			waited = append(waited, run)
+		} else {
+			arrival = append(arrival, run)
+		}
 	}
-	return runs, rows.Err()
+	return arrival, waited, rows.Err()
 }

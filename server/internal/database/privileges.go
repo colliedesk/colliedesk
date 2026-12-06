@@ -70,6 +70,10 @@ const (
 	// them by itself and whose time came, for the auto-close worker; each is then closed in its own
 	// workspace.
 	PrivilegeAutoCloseClaim Privilege = "auto-close-claim"
+	// PrivilegeTimeRuleClaim lists the pairs of an enabled rule after a wait and a conversation of the
+	// same workspace that are due (#867), for the time rule worker; each pair then runs in its own
+	// workspace. Only ids and the wait leave the transaction.
+	PrivilegeTimeRuleClaim Privilege = "time-rule-claim"
 	// PrivilegeStatusNoticeClaim lists the conversations of every workspace a bulk status change marked to
 	// tell their customers, for the status notice worker; each is then told in its own workspace.
 	PrivilegeStatusNoticeClaim Privilege = "status-notice-claim"

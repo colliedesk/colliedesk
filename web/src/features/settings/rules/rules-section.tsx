@@ -8,7 +8,7 @@ import { OrderAnnouncement, OrderButtons } from '../../kb/order-buttons';
 import { RowMenu } from '../row-menu';
 import { ruleMessages as m } from './rule-messages';
 import { RuleEditor, RuleView } from './rule-sheet';
-import type { Person, RuleDraft, TagChoice } from './rule-sheet';
+import type { Person, RuleDraft, TagChoice, Trigger } from './rule-sheet';
 import { ruleSummary } from './rule-summary';
 import '../../../ui/controls.css';
 import '../saved-replies.css';
@@ -41,12 +41,23 @@ interface RulesSectionProps {
   now?: Date;
 }
 
-interface Status { text: string; alert?: boolean; action?: { label: string; run: () => void } }
-type Sheet = { kind: 'new' } | { kind: 'edit' | 'view'; id: string };
+interface Status { kind: Trigger; text: string; alert?: boolean; action?: { label: string; run: () => void } }
+type Sheet = { kind: 'new'; trigger: Trigger; preset: boolean } | { kind: 'edit' | 'view'; id: string };
+const kinds: Trigger[] = ['arrival', 'time'];
+const hour = 60 * 60 * 1000;
+const docs = 'https://colliedesk.com/docs/rules';
 
-// RulesSection is Settings → Rules: the rules in the order they are checked, each with its switch, what it does, how
-// often it matched and what needs the admin's eye. A change saves at once and the card's status line says what it did,
-// with Undo where there is one; the editor is a sheet. Someone who reads rules without changing them sees the list.
+// actsFrom is when a rule after a wait can first act: its hours after it was turned on (or restored while on).
+// A rule that is off acts from nothing: its count starts when it is turned on.
+export function actsFrom(rule: ArrivalRule): string | undefined {
+  if (rule.trigger !== 'time' || !rule.enabled || !rule.wait || !rule.active_since) return undefined;
+  return new Date(Date.parse(rule.active_since) + rule.wait.hours * hour).toISOString();
+}
+
+// RulesSection is Settings → Rules: the rules in two groups, On arrival (checked in order as a conversation opens) and
+// After a wait (each acts once per wait), each in its own order, each rule with its switch, what it does, how often it
+// acted and what needs the admin's eye. A change saves at once and the group's status line says what it did, with
+// Undo where there is one; the editor is a sheet. Someone who reads rules without changing them sees the lists.
 export function RulesSection({ rules, canEdit, agents, tags, timezone, focus, onCreate, onUpdate, onDelete, onRestore, loadTrash, onReload, now }: RulesSectionProps) {
   const [status, setStatus] = useState<Status>();
   const [sheet, setSheet] = useState<Sheet>();
@@ -54,22 +65,26 @@ export function RulesSection({ rules, canEdit, agents, tags, timezone, focus, on
   const [busy, setBusy] = useState<string>();
   const [fresh, setFresh] = useState<string | undefined>(focus);
   const [announcement, setAnnouncement] = useState('');
-  const statusLine = useRef<HTMLParagraphElement>(null);
-  const list = useRef<HTMLOListElement>(null);
+  const statusLines = useRef<Record<Trigger, HTMLParagraphElement | null>>({ arrival: null, time: null });
+  const root = useRef<HTMLDivElement>(null);
   const trashButton = useRef<HTMLButtonElement>(null);
   const newButton = useRef<HTMLButtonElement>(null);
+  const presetButtons = useRef<Record<Trigger, HTMLButtonElement | null>>({ arrival: null, time: null });
+  // The list as last drawn, for a change that resolves after the list was read again (Move to top from a status line).
+  const latest = useRef(rules);
+  useEffect(() => { latest.current = rules; }, [rules]);
   // Where the focus goes once the list is drawn again: the status line, or a rule's name.
-  const [refocus, setRefocus] = useState<{ to: 'status' } | { to: 'rule'; id: string }>();
+  const [refocus, setRefocus] = useState<{ to: 'status'; kind: Trigger } | { to: 'rule'; id: string }>();
   useEffect(() => {
     if (!refocus) return;
-    if (refocus.to === 'status') statusLine.current?.focus();
-    else list.current?.querySelector<HTMLElement>(`[data-rule="${refocus.id}"] .rule-name`)?.focus();
+    if (refocus.to === 'status') statusLines.current[refocus.kind]?.focus();
+    else root.current?.querySelector<HTMLElement>(`[data-rule="${refocus.id}"] .rule-name`)?.focus();
     setRefocus(undefined);
   }, [refocus, rules]);
   // A rule named by the address is brought into view once the list shows it.
   const focusShown = Boolean(focus && rules.some((rule) => rule.id === focus));
   useLayoutEffect(() => {
-    if (focusShown) list.current?.querySelector(`[data-rule="${focus}"]`)?.scrollIntoView?.({ block: 'center' });
+    if (focusShown) root.current?.querySelector(`[data-rule="${focus}"]`)?.scrollIntoView?.({ block: 'center' });
   }, [focusShown, focus]);
   // The fill of a row just added or opened fades on its own.
   useEffect(() => {
@@ -81,48 +96,61 @@ export function RulesSection({ rules, canEdit, agents, tags, timezone, focus, on
   const total = rules.length;
   const off = rules.filter((rule) => !rule.enabled).length;
   const full = total >= maxRules;
-  const ids = rules.map((rule) => rule.id);
+  const groups: Record<Trigger, ArrivalRule[]> = { arrival: rules.filter((rule) => rule.trigger !== 'time'), time: rules.filter((rule) => rule.trigger === 'time') };
   const editing = sheet && sheet.kind !== 'new' ? rules.find((rule) => rule.id === sheet.id) : undefined;
   const reason = (error: unknown) => (error instanceof InvalidRequestError ? error.message : m.actionFailed);
+  const when = (iso: string) => formatListTime(iso, timezone, now);
+  // The rules of a kind as last drawn, the rule itself left out.
+  const sameKind = (rule: ArrivalRule) => latest.current.filter((other) => other.trigger === rule.trigger && other.id !== rule.id);
+  // The place of a rule in its own group, from where the server put it: the positions are one order for both kinds.
+  const placeOf = (rule: ArrivalRule) => sameKind(rule).filter((other) => other.position < rule.position).length + 1;
 
   // run sends one change at a time; the rows hold their controls meanwhile.
-  const run = async (id: string, action: () => Promise<void>, failed: (error: unknown) => Status) => {
+  const run = async (rule: ArrivalRule, action: () => Promise<void>, failed: (error: unknown) => Omit<Status, 'kind'>) => {
     if (busy) return;
-    setBusy(id);
+    setBusy(rule.id);
     setStatus(undefined);
     try {
       await action();
     } catch (error) {
-      setStatus(failed(error));
+      setStatus({ kind: rule.trigger, ...failed(error) });
       if (error instanceof NotFoundError || (error instanceof InvalidRequestError && error.detail?.code === 'changed_elsewhere')) await onReload().catch(() => undefined);
     } finally {
       setBusy(undefined);
     }
   };
 
-  const toggle = (rule: ArrivalRule) => run(rule.id, async () => { await onUpdate(rule, { enabled: !rule.enabled }); },
-    () => ({ text: m.toggleFailed(rule.name, !rule.enabled), alert: true }));
-  const restore = (id: string, name: string) => run(id, async () => {
-    const back = await onRestore(id);
-    setStatus({ text: m.back(name, back.position) });
-    setRefocus({ to: 'status' });
+  // Turning a rule after a wait on says when it can first act; the rest says nothing (the switch shows it).
+  const toggle = (rule: ArrivalRule) => run(rule, async () => {
+    const saved = await onUpdate(rule, { enabled: !rule.enabled });
+    const from = saved.enabled ? actsFrom(saved) : undefined;
+    if (from) setStatus({ kind: 'time', text: m.turnedOn(saved.name, when(from)) });
+  }, () => ({ text: m.toggleFailed(rule.name, !rule.enabled), alert: true }));
+  const restore = (rule: ArrivalRule) => run(rule, async () => {
+    const back = await onRestore(rule.id);
+    const from = actsFrom(back);
+    setStatus({ kind: back.trigger, text: from ? m.backTime(rule.name, placeOf(back), when(from)) : m.back(rule.name, placeOf(back), back.trigger) });
+    setRefocus({ to: 'status', kind: back.trigger });
   }, (error) => ({ text: reason(error), alert: true }));
-  const trash = (rule: ArrivalRule) => run(rule.id, async () => {
+  const trash = (rule: ArrivalRule) => run(rule, async () => {
     await onDelete(rule);
-    setStatus({ text: m.trashed(rule.name), action: { label: m.undo, run: () => void restore(rule.id, rule.name) } });
-    setRefocus({ to: 'status' });
+    setStatus({ kind: rule.trigger, text: m.trashed(rule.name), action: { label: m.undo, run: () => void restore(rule) } });
+    setRefocus({ to: 'status', kind: rule.trigger });
   }, (error) => ({ text: reason(error), alert: true }));
-  const moveToTop = (rule: ArrivalRule) => run(rule.id, async () => {
-    await onUpdate(rule, { position: 1 });
-    setStatus({ text: m.movedTop(rule.name) });
+  // To the top of its own group: the place of the group's first rule.
+  const moveToTop = (rule: ArrivalRule) => run(rule, async () => {
+    const first = sameKind(rule)[0];
+    await onUpdate(rule, { position: first && first.position < rule.position ? first.position : rule.position });
+    setStatus({ kind: rule.trigger, text: m.movedTop(rule.name, rule.trigger) });
     setRefocus({ to: 'rule', id: rule.id });
   }, (error) => ({ text: reason(error), alert: true }));
-  // A move of one place, from the arrows: OrderButtons reads where it went out and keeps the focus on the row.
-  const move = async (rule: ArrivalRule, next: string[]) => {
+  // A move of one place, from the arrows: the rule takes the place of its neighbour in the group. OrderButtons reads
+  // where it went out and keeps the focus on the row.
+  const move = async (rule: ArrivalRule, group: ArrivalRule[], next: string[]) => {
     setStatus(undefined);
     setBusy(rule.id);
     try {
-      await onUpdate(rule, { position: next.indexOf(rule.id) + 1 });
+      await onUpdate(rule, { position: group[next.indexOf(rule.id)]?.position ?? rule.position });
     } finally {
       setBusy(undefined);
     }
@@ -133,22 +161,26 @@ export function RulesSection({ rules, canEdit, agents, tags, timezone, focus, on
     if (editing) {
       const saved = await onUpdate(editing, draft);
       setSheet(undefined);
-      setStatus({ text: m.saved(saved.name) });
+      setStatus({ kind: saved.trigger, text: m.saved(saved.name) });
       setRefocus({ to: 'rule', id: saved.id });
       return;
     }
     const added = await onCreate(draft);
+    const place = placeOf(added);
+    const count = sameKind(added).length + 1;
+    const from = actsFrom(added);
     setSheet(undefined);
     setFresh(added.id);
-    setStatus(added.position > 1
-      ? { text: m.added(added.position), action: { label: m.moveToTop, run: () => void moveToTop(added) } }
-      : { text: m.addedFirst });
+    const top = place > 1 ? { action: { label: m.moveToTop, run: () => void moveToTop(added) } } : {};
+    setStatus(added.trigger === 'time' ? { kind: 'time', text: m.addedTime(place, count, from ? when(from) : ''), ...top }
+      : place > 1 ? { kind: 'arrival', text: m.added(place, count), ...top } : { kind: 'arrival', text: m.addedFirst });
     setRefocus({ to: 'rule', id: added.id });
   };
+  const open = (next: Sheet) => { setStatus(undefined); setSheet(next); };
   const closeSheet = () => {
     const opened = sheet;
     setSheet(undefined);
-    if (opened?.kind === 'new') newButton.current?.focus();
+    if (opened?.kind === 'new') (opened.preset ? presetButtons.current[opened.trigger] ?? newButton.current : newButton.current ?? presetButtons.current[opened.trigger])?.focus();
     else if (opened) setRefocus({ to: 'rule', id: opened.id });
   };
   const reloadRule = async () => {
@@ -157,90 +189,97 @@ export function RulesSection({ rules, canEdit, agents, tags, timezone, focus, on
     return fresh.find((rule) => rule.id === id);
   };
 
-  const meta = (rule: ArrivalRule) => (!rule.enabled ? m.offMeta : rule.matched_count === 0 || !rule.last_matched_at ? m.noMatch
-    : m.matched(rule.matched_count, formatListTime(rule.last_matched_at, timezone, now)));
-  const newRule = canEdit && <>
-    <button ref={newButton} type="button" className="primary-action" disabled={full} onClick={() => { setStatus(undefined); setSheet({ kind: 'new' }); }}>{m.newRule}</button>
+  const meta = (rule: ArrivalRule) => {
+    if (rule.trigger !== 'time') {
+      return !rule.enabled ? m.offMeta : rule.matched_count === 0 || !rule.last_matched_at ? m.noMatch : m.matched(rule.matched_count, when(rule.last_matched_at));
+    }
+    const from = actsFrom(rule);
+    if (!rule.enabled) return m.timeOffMeta;
+    if (from && Date.parse(from) > (now ?? new Date()).getTime()) return m.actsFrom(when(from));
+    return rule.matched_count === 0 || !rule.last_matched_at ? m.notActed : m.acted(rule.matched_count, when(rule.last_matched_at));
+  };
+  const locked = <span className="rules-locked">{m.adminsOnly}<LockedReason label={m.adminsOnlyLabel} text={m.adminsOnlyTip} /></span>;
+  // With no rule at all the groups' own buttons are the first step, so the head has none.
+  const headEnd = !canEdit ? locked : total === 0 ? null : <>
+    <button ref={newButton} type="button" className="primary-action" disabled={full} onClick={() => open({ kind: 'new', trigger: 'arrival', preset: false })}>{m.newRule}</button>
     {full && <LockedReason label={m.limitLabel} text={m.limitTip} />}
   </>;
 
-  if (total === 0) {
-    return <section className="settings-card rules-settings" aria-labelledby="rules-heading">
-      <h2 id="rules-heading" className="sr-only">{m.title}</h2>
-      <div className="settings-body">
-        <p ref={statusLine} tabIndex={-1} role="status" className={status ? 'rules-status' : 'sr-only'}>
-          {status && <span className={status.alert ? 'error-copy' : undefined}>{status.text}</span>}
-          {status?.action && <button type="button" onClick={status.action.run}>{status.action.label}</button>}</p>
-        <div className="rules-empty">
-          <h3>{m.emptyTitle}</h3>
-          <p>{m.emptyLine}</p>
-          <div className="button-row">{canEdit ? newRule : <span className="rules-locked">{m.adminsOnly}<LockedReason label={m.adminsOnlyLabel} text={m.adminsOnlyTip} /></span>}
-            <a className="button" href="https://colliedesk.com/docs/rules" target="_blank" rel="noreferrer">{m.learnMore}</a></div>
-        </div>
-        {canEdit && <TrashFoot open={trashOpen} button={trashButton} onToggle={() => setTrashOpen(!trashOpen)} />}
-        {trashOpen && <Trash timezone={timezone} now={now} load={loadTrash} onRestore={(rule) => restore(rule.id, rule.name)} onClose={() => { setTrashOpen(false); trashButton.current?.focus(); }} />}
-      </div>
-      {sheet?.kind === 'new' && <RuleEditor agents={agents} tags={tags} onSave={save} onClose={closeSheet} onReload={reloadRule} />}
-    </section>;
-  }
-
-  return (
-    <section className="settings-card rules-settings" aria-labelledby="rules-heading">
-      <span id="rules-edit-hint" className="sr-only">{m.editHint}</span><span id="rules-view-hint" className="sr-only">{m.viewHint}</span>
-      <div className="section-heading rules-head">
-        <h2 id="rules-heading" className="sr-only">{m.title}</h2>
-        <p className="heading-with-tip"><span>{m.order}</span><HelpTip label={m.orderTipLabel} text={m.orderTip} /></p>
-        <span className="rules-head-end">
-          <span className="rules-count">{m.count(total, off, full)}</span>
-          {canEdit ? newRule : <span className="rules-locked">{m.adminsOnly}<LockedReason label={m.adminsOnlyLabel} text={m.adminsOnlyTip} /></span>}
-        </span>
+  const group = (kind: Trigger) => {
+    const list = groups[kind];
+    const ids = list.map((rule) => rule.id);
+    const heading = `rules-${kind}-heading`;
+    const shown = status?.kind === kind ? status : undefined;
+    return <section key={kind} className="settings-card rules-settings rules-group" aria-labelledby={heading}>
+      <div className="section-heading">
+        <h2 id={heading}>{m.kinds[kind]}</h2>
+        <p className="heading-with-tip"><span>{m.groupLine[kind]}</span>
+          {kind === 'time' ? <HelpTip label={m.groupTipLabel.time} text={m.timeTip} link={{ href: `${docs}#rules-after-a-wait`, label: m.learnMore }} />
+            : <HelpTip label={m.groupTipLabel.arrival} text={m.orderTip} />}</p>
       </div>
       <div className="settings-body settings-rows">
         {/* The live region stays in the page, so a screen reader hears each new line. */}
-        <p ref={statusLine} tabIndex={-1} role={status?.alert ? 'alert' : 'status'} className={status ? 'rules-status' : 'sr-only'}>
-          {status && <span className={status.alert ? 'error-copy' : undefined}>{status.text}</span>}
-          {status?.action && <button type="button" disabled={Boolean(busy)} onClick={status.action.run}>{status.action.label}</button>}</p>
-        <OrderAnnouncement message={announcement} />
-        <ol ref={list} className="rule-list" aria-labelledby="rules-heading">
-          {rules.map((rule, index) => {
-            const summary = ruleSummary(rule);
-            const held = Boolean(busy);
-            const assignee = rule.actions.assignee;
-            const failedRecently = rule.last_error_at && (now ?? new Date()).getTime() - Date.parse(rule.last_error_at) <= 30 * day;
-            return <li key={rule.id} className="rule-row" data-rule={rule.id} data-off={!rule.enabled || undefined} data-fresh={fresh === rule.id || undefined}>
-              <span className="rule-pos" aria-hidden="true">{index + 1}</span>
-              {canEdit
-                ? <label className="switch"><input type="checkbox" role="switch" aria-label={m.run(rule.name)} checked={rule.enabled} disabled={held} onChange={() => void toggle(rule)} /></label>
-                : <span className="rule-state" data-off={!rule.enabled || undefined}>{rule.enabled ? m.on : m.off}</span>}
-              <div className="rule-main">
-                <button type="button" className="rule-name" aria-describedby={canEdit ? 'rules-edit-hint' : 'rules-view-hint'}
-                  onClick={() => { setStatus(undefined); setSheet({ kind: canEdit ? 'edit' : 'view', id: rule.id }); }}>
-                  <span className="rule-pos-inline" aria-hidden="true">{index + 1}. </span>{rule.name}</button>
-                <p className="rule-summary rule-when">{summary.when}</p>
-                <p className="rule-summary rule-acts">{summary.then}</p>
-                <p className="rule-meta">{meta(rule)}</p>
-                {rule.warnings.includes('agent_inactive') && assignee && <p className="rule-flag" data-quiet="state"><TriangleAlertIcon /><span>{m.agentInactive(assignee.name)}</span></p>}
-                {rule.warnings.includes('no_actions') && <p className="rule-flag" data-quiet="state"><TriangleAlertIcon />
-                  <span>{rule.actions.tags.length === 0 && !assignee && !rule.actions.priority && !rule.actions.status ? m.noActions : m.noActionsPlain}</span></p>}
-                {failedRecently && rule.last_error_at && <p className="rule-flag" data-quiet="state"><CircleAlertIcon />
-                  <span>{m.failedAt(formatListTime(rule.last_error_at, timezone, now))}</span><HelpTip label={m.failureLabel} text={m.failureTip} /></p>}
-              </div>
-              {canEdit && <OrderButtons ids={ids} id={rule.id} name={rule.name} busy={held} onAnnounce={setAnnouncement} onMove={(next) => move(rule, next)} />}
-              {canEdit && <RowMenu label={rule.name} items={[
-                { key: 'edit', label: m.edit, onSelect: () => { setStatus(undefined); setSheet({ kind: 'edit', id: rule.id }); } },
-                ...(index > 0 ? [{ key: 'top', label: m.moveToTop, onSelect: () => void moveToTop(rule) }] : []),
-                { key: 'trash', label: m.moveToTrash, danger: true, onSelect: () => void trash(rule) },
-              ]} />}
-            </li>;
-          })}
-        </ol>
+        <p ref={(line) => { statusLines.current[kind] = line; }} tabIndex={-1} role={shown?.alert ? 'alert' : 'status'} className={shown ? 'rules-status' : 'sr-only'}>
+          {shown && <span className={shown.alert ? 'error-copy' : undefined}>{shown.text}</span>}
+          {shown?.action && <button type="button" disabled={Boolean(busy)} onClick={shown.action.run}>{shown.action.label}</button>}</p>
+        {kind === 'arrival' && <OrderAnnouncement message={announcement} />}
+        {list.length === 0
+          ? <p className="rules-group-empty"><span>{canEdit ? m.groupEmpty[kind] : m.groupEmptyReadOnly[kind]}</span>
+            {canEdit && <span className="rules-group-new">
+              <button ref={(button) => { presetButtons.current[kind] = button; }} type="button" disabled={full} onClick={() => open({ kind: 'new', trigger: kind, preset: true })}>{m.newOf[kind]}</button>
+              {full && <LockedReason label={m.limitLabel} text={m.limitTip} />}</span>}</p>
+          : <ol className="rule-list" aria-labelledby={heading}>
+            {list.map((rule, index) => {
+              const summary = ruleSummary(rule);
+              const held = Boolean(busy);
+              const assignee = rule.actions.assignee;
+              const failedRecently = rule.last_error_at && (now ?? new Date()).getTime() - Date.parse(rule.last_error_at) <= 30 * day;
+              return <li key={rule.id} className="rule-row" data-rule={rule.id} data-off={!rule.enabled || undefined} data-fresh={fresh === rule.id || undefined}>
+                <span className="rule-pos" aria-hidden="true">{index + 1}</span>
+                {canEdit
+                  ? <label className="switch"><input type="checkbox" role="switch" aria-label={m.run(rule.name)} checked={rule.enabled} disabled={held} onChange={() => void toggle(rule)} /></label>
+                  : <span className="rule-state" data-off={!rule.enabled || undefined}>{rule.enabled ? m.on : m.off}</span>}
+                <div className="rule-main">
+                  <button type="button" className="rule-name" aria-describedby={canEdit ? 'rules-edit-hint' : 'rules-view-hint'}
+                    onClick={() => open({ kind: canEdit ? 'edit' : 'view', id: rule.id })}>
+                    <span className="rule-pos-inline" aria-hidden="true">{index + 1}. </span>{rule.name}</button>
+                  <p className="rule-summary rule-when">{summary.when}</p>
+                  <p className="rule-summary rule-acts">{summary.then}</p>
+                  <p className="rule-meta">{meta(rule)}</p>
+                  {rule.warnings.includes('agent_inactive') && assignee && <p className="rule-flag" data-quiet="state"><TriangleAlertIcon /><span>{m.agentInactive(assignee.name)}</span></p>}
+                  {rule.warnings.includes('no_actions') && <p className="rule-flag" data-quiet="state"><TriangleAlertIcon />
+                    <span>{rule.actions.tags.length === 0 && !assignee && !rule.actions.priority && !rule.actions.status ? m.noActions : m.noActionsPlain}</span></p>}
+                  {failedRecently && rule.last_error_at && <p className="rule-flag" data-quiet="state"><CircleAlertIcon />
+                    <span>{m.failedAt(when(rule.last_error_at))}</span><HelpTip label={m.failureLabel} text={kind === 'time' ? m.timeFailureTip : m.failureTip} /></p>}
+                </div>
+                {canEdit && <OrderButtons ids={ids} id={rule.id} name={rule.name} busy={held} onAnnounce={setAnnouncement} onMove={(next) => move(rule, list, next)} />}
+                {canEdit && <RowMenu label={rule.name} items={[
+                  { key: 'edit', label: m.edit, onSelect: () => open({ kind: 'edit', id: rule.id }) },
+                  ...(index > 0 ? [{ key: 'top', label: m.moveToTop, onSelect: () => void moveToTop(rule) }] : []),
+                  { key: 'trash', label: m.moveToTrash, danger: true, onSelect: () => void trash(rule) },
+                ]} />}
+              </li>;
+            })}
+          </ol>}
       </div>
+    </section>;
+  };
+
+  const viewed = editing ? groups[editing.trigger] : [];
+  return (
+    <div ref={root} className="rules-settings-groups">
+      <span id="rules-edit-hint" className="sr-only">{m.editHint}</span><span id="rules-view-hint" className="sr-only">{m.viewHint}</span>
+      <div className="rules-head">
+        <span className="rules-count">{total === 0 ? <>{m.noRules} · <a href={docs} target="_blank" rel="noreferrer">{m.learnMore}</a></> : m.count(total, off, full)}</span>
+        {headEnd && <span className="rules-head-end">{headEnd}</span>}
+      </div>
+      {kinds.map(group)}
       {canEdit && <TrashFoot open={trashOpen} button={trashButton} onToggle={() => setTrashOpen(!trashOpen)} />}
-      {trashOpen && <Trash timezone={timezone} now={now} load={loadTrash} onRestore={(rule) => restore(rule.id, rule.name)} onClose={() => { setTrashOpen(false); trashButton.current?.focus(); }} />}
-      {sheet?.kind === 'new' && <RuleEditor agents={agents} tags={tags} onSave={save} onClose={closeSheet} onReload={reloadRule} />}
+      {trashOpen && <Trash timezone={timezone} now={now} load={loadTrash} onRestore={(rule) => restore(rule)} onClose={() => { setTrashOpen(false); trashButton.current?.focus(); }} />}
+      {sheet?.kind === 'new' && <RuleEditor trigger={sheet.trigger} preset={sheet.preset} agents={agents} tags={tags} onSave={save} onClose={closeSheet} onReload={reloadRule} />}
       {sheet?.kind === 'edit' && editing && <RuleEditor key={editing.id} rule={editing} agents={agents} tags={tags} onSave={save} onClose={closeSheet} onReload={reloadRule} />}
-      {sheet?.kind === 'view' && editing && <RuleView rule={editing} place={ids.indexOf(editing.id) + 1} total={total} onClose={closeSheet} />}
-    </section>
+      {sheet?.kind === 'view' && editing && <RuleView rule={editing} place={viewed.indexOf(editing) + 1} total={viewed.length} onClose={closeSheet} />}
+    </div>
   );
 }
 
@@ -259,7 +298,7 @@ function Trash({ timezone, now, load, onRestore, onClose }: { timezone: string; 
         byId.current = new Map(items.map((rule) => [rule.id, rule]));
         return { items: items.flatMap((rule) => (rule.deleted_at && rule.purges_at ? [{ ...rule, title: rule.name, deleted_at: rule.deleted_at, purges_at: rule.purges_at }] : [])) };
       }}
-      text={(item) => { const rule = byId.current.get(item.id); if (!rule) return ''; const summary = ruleSummary(rule); return `${summary.whenText} · ${summary.thenText}`; }}
+      text={(item) => { const rule = byId.current.get(item.id); if (!rule) return ''; const summary = ruleSummary(rule); return `${m.kinds[rule.trigger]} · ${summary.whenText} · ${summary.thenText}`; }}
       onUndelete={async (id) => { const rule = byId.current.get(id); if (rule) await onRestore(rule); }} />
   </Suspense>;
 }

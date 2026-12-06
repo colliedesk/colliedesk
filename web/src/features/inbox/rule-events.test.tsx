@@ -64,3 +64,29 @@ test('no rule ran: no line', () => {
   render(<TimelinePanel conversation={thread} items={[first]} timezone="UTC" />);
   expect(document.querySelector('.rule-event')).toBeNull();
 });
+
+// Rules after a wait (#867): each says the wait it acted on, placed by when it ran among the arrival rules and messages.
+test('a rule after a wait says its wait and what it did, where it ran: after the arrival rule, before the reply that came later', () => {
+  const later: Message = { ...reply, created_at: '2026-12-02T12:00:00Z' };
+  const escalate: Run = { rule_id: '99999999-9999-4999-8999-999999999991', name: 'Escalate after a day', at: '2026-12-02T10:25:00Z', outcome: 'applied', skipped: [],
+    wait: { state: 'waiting_on_team', hours: 24, since: '2026-12-01T10:24:00Z' },
+    applied: [{ action: 'assign', agent: { id: '55555555-5555-4555-8555-555555555555', name: 'Ana Lima' } }, { action: 'priority', priority: 'urgent' }] };
+  const nothing: Run = { rule_id: null, name: 'Tag slow replies', at: '2026-12-03T08:00:00Z', outcome: 'applied', skipped: [], applied: [],
+    wait: { state: 'pending', hours: 48, since: '2026-12-01T08:00:00Z' } };
+  const failed: Run = { rule_id: null, name: 'Weekend sweep', at: '2026-12-03T08:00:01Z', outcome: 'failed', skipped: [], applied: [],
+    wait: { state: 'open_unassigned', hours: 1000, since: '2026-11-01T08:00:00Z' } };
+  render(<TimelinePanel conversation={{ ...thread, arrival_rules: [matched], time_rules: [failed, escalate, nothing] }} items={[first, later]} timezone="UTC" />);
+  const lines = [...document.querySelectorAll('.rule-event')].map((line) => line.querySelector('span')?.textContent);
+  expect(lines).toEqual([
+    'Rule Billing → Ana assigned Ana Lima, added billing and vip, set priority High and status Pending',
+    'Rule Escalate after a day after 24 h waiting on the team: assigned Ana Lima, set priority Urgent',
+    'Rule Tag slow replies after 48 h in Pending: matched and changed nothing',
+    'Rule Weekend sweep after 1,000 h open and unassigned failed and was skipped',
+  ]);
+  expect(screen.getByRole('link', { name: 'Escalate after a day' })).toHaveAttribute('href', '/settings/rules?rule=99999999-9999-4999-8999-999999999991');
+  // The escalation sits before the reply that came after it; the two later ones after it, at the end.
+  const answered = screen.getAllByRole('article')[1]!;
+  const escalation = lineOf(/Escalate after a day/);
+  expect(escalation.compareDocumentPosition(answered) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(answered.compareDocumentPosition(lineOf(/Weekend sweep/)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});

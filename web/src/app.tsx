@@ -572,7 +572,7 @@ const targetsRoute = createRoute({
     return <Part part={targetsRoutePart} failed={<main className="settings-page"><PartUnavailable /></main>} render={({ TargetsRoute }) => <TargetsRoute />} />;
   },
 });
-// Settings → Rules: the arrival rules. ?rule= brings one into view (the link of a timeline's rule line).
+// Settings → Rules: the rules on arrival and after a wait. ?rule= brings one into view (the link of a timeline's rule line).
 const rulesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/settings/rules',
