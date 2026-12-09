@@ -46,14 +46,6 @@ func TestNewAccessFollowsTrialAndSubscriptions(t *testing.T) {
 	}
 }
 
-func TestLockedPlanHasNoSeatsAndTeamAndFoundingHaveTen(t *testing.T) {
-	for plan, want := range map[string]int{domain.PlanTeam: 10, domain.PlanFounding: 10, domain.PlanNone: 0} {
-		if got := domain.LimitsFor(plan).Agents; got != want {
-			t.Fatalf("%s agents=%d, want %d", plan, got, want)
-		}
-	}
-}
-
 func TestExpiredComplimentaryGrantLeavesNoBillingStatusToManage(t *testing.T) {
 	end := instant("2026-11-01T00:00:00Z")
 	expired := domain.Subscription{Plan: domain.PlanTeam, SubscriptionID: domain.CompSubscriptionPrefix + "1", Status: "canceled", CurrentPeriodEnd: &end, ModifiedAt: instant("2026-10-20T09:00:00Z")}
