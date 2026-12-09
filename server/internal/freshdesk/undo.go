@@ -66,6 +66,11 @@ type UndoResult struct {
 	// pointed a help chat or web form at them.
 	KBHelpCenters     int      `json:"kb_help_centers"`
 	KeptKBHelpCenters []string `json:"kept_kb_help_centers"`
+	// KBCollectionsBackOnPrimary counts the collections a run took off the primary help center (Freshdesk
+	// showed their category only on another portal) that undo put back there; KeptKBCollectionsOffPrimary
+	// names those it left off because a person chose where they are shown since.
+	KBCollectionsBackOnPrimary  int      `json:"kb_collections_back_on_primary"`
+	KeptKBCollectionsOffPrimary []string `json:"kept_kb_collections_off_primary"`
 }
 
 // targetExists tells whether the Colliedesk row a ledger row points at still exists.
@@ -131,6 +136,12 @@ func (u UndoResult) Markdown() string {
 	}
 	if len(u.KeptKBHelpCenters) > 0 {
 		fmt.Fprintf(&b, "- Help centers kept because they have a custom domain or a channel serves them: %s; delete them in Settings, Help centers\n", strings.Join(u.KeptKBHelpCenters, ", "))
+	}
+	if u.KBCollectionsBackOnPrimary > 0 {
+		fmt.Fprintf(&b, "- Collections back on the primary help center: %d (the import had taken them off, as Freshdesk showed them only on another portal)\n", u.KBCollectionsBackOnPrimary)
+	}
+	if len(u.KeptKBCollectionsOffPrimary) > 0 {
+		fmt.Fprintf(&b, "- Collections kept off the primary help center because a person chose where they are shown: %s; change their \"Shown on\" setting to show them there\n", strings.Join(u.KeptKBCollectionsOffPrimary, ", "))
 	}
 	if u.KBPrimaryLanguage != "" {
 		fmt.Fprintf(&b, "- Help center primary language given back: %s\n", u.KBPrimaryLanguage)
@@ -223,7 +234,7 @@ func undoSource(ctx context.Context, tx pgx.Tx, workspaceID, requested string) (
 
 func undoRows(ctx context.Context, tx pgx.Tx, workspaceID, source string) (UndoResult, []string, error) {
 	result := UndoResult{Source: source, KeptConversationTickets: []string{}, KeptSavedReplies: []string{}, KeptKBArticles: []string{}, KeptKBTranslations: []string{},
-		KeptKBHelpCenters: []string{}}
+		KeptKBHelpCenters: []string{}, KeptKBCollectionsOffPrimary: []string{}}
 	rows, err := tx.Query(ctx, `SELECT i.source_id FROM import_items i JOIN conversations c ON c.workspace_id=i.workspace_id AND c.id=i.target_id
 		WHERE i.workspace_id=$1 AND i.source=$2 AND i.entity='ticket' AND EXISTS (
 			SELECT 1 FROM messages m WHERE m.workspace_id=c.workspace_id AND m.conversation_id=c.id AND NOT EXISTS (
@@ -420,6 +431,9 @@ func undoKnowledgeBase(ctx context.Context, tx pgx.Tx, workspaceID, source strin
 	}
 	keys = append(keys, fileKeys...)
 	if err := undoKBHelpCenters(ctx, tx, workspaceID, source, result); err != nil {
+		return nil, err
+	}
+	if err := undoKBOffPrimary(ctx, tx, workspaceID, source, result); err != nil {
 		return nil, err
 	}
 	// The languages the import added go once nothing is written in them.

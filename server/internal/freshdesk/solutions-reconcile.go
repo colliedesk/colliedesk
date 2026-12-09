@@ -240,6 +240,7 @@ func (r *run) sizeKnowledgeBase(ctx context.Context) (int64, error) {
 func (r *run) countKnowledgeBase(ctx context.Context, report *Report, _, _ []string) error {
 	kb := r.kb
 	count := KnowledgeBaseCount{Published: []string{}, Drafts: map[string][]string{}, Languages: []string{}, Portals: []int64{}, HelpCenters: []KBPortalHelpCenter{}, Notes: []string{},
+		TakenOffPrimary: []KBPrimaryPlacement{}, KeptOnPrimary: []KBPrimaryPlacement{}, BackOnPrimary: []KBPrimaryPlacement{}, KeptOffPrimary: []KBPrimaryPlacement{},
 		ChangedInBoth: []string{}, TranslationsChangedInBoth: []string{}, LanguagesAdded: []string{}, Unpublished: []string{}, DeletedInColliedesk: []string{}, Refused: r.kbRefused}
 	if count.Refused == nil {
 		count.Refused = []string{}
@@ -268,6 +269,10 @@ func (r *run) countKnowledgeBase(ctx context.Context, report *Report, _, _ []str
 		count.Unpublished = uniqueSorted(state.unpublished)
 		count.TranslationsChangedInBoth = uniqueSorted(state.translationsChangedInBoth)
 		count.LanguagesAdded = append(count.LanguagesAdded, state.languagesAdded...)
+		count.TakenOffPrimary = append(count.TakenOffPrimary, state.takenOffPrimary...)
+		count.KeptOnPrimary = append(count.KeptOnPrimary, state.keptOnPrimary...)
+		count.BackOnPrimary = append(count.BackOnPrimary, state.backOnPrimary...)
+		count.KeptOffPrimary = append(count.KeptOffPrimary, state.keptOffPrimary...)
 	}
 	count.Languages = append(count.Languages, kb.languages...)
 	if portals := kb.portals(); portals != nil {
@@ -276,6 +281,9 @@ func (r *run) countKnowledgeBase(ctx context.Context, report *Report, _, _ []str
 	plan := kb.portalPlan()
 	if state := r.kbState; state != nil && state.helpCenters != nil {
 		count.HelpCenters = state.helpCenters
+	} else if state != nil && state.dryPlan != nil && len(state.dryPlan.helpCenters) > 0 {
+		// A dry run reports the mapping earlier runs made (dryPortalPlan).
+		count.HelpCenters = state.dryPlan.helpCenters
 	} else if len(plan) > 0 {
 		count.HelpCenters = plannedPortalHelpCenters(plan)
 	}
@@ -284,9 +292,6 @@ func (r *run) countKnowledgeBase(ctx context.Context, report *Report, _, _ []str
 	}
 	if kb.portalNamesNote != "" {
 		count.Notes = append(count.Notes, kb.portalNamesNote)
-	}
-	if note := alsoOnPrimaryNote(kb); note != "" {
-		count.Notes = append(count.Notes, note)
 	}
 	count.Products = kb.products
 	if kb.productsNote != "" {

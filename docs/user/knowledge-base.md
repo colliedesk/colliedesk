@@ -27,7 +27,8 @@ one, for example "Getting started". An article can also be listed in more collec
   articles** lists every one. The number next to a collection counts the articles directly in it, drafts included, not those of the collections inside it.
 - **Edit**: select the collection, then **Edit**. You can rename it, change its description, move it
   under another collection (or to the top), change the help centers it is **Shown on** (a top-level
-  collection only; at least one), and change its **Address name**, the part of its help
+  collection only; at least one; a [Freshdesk import](import-freshdesk.md) run again may take a
+  collection it imported off the primary help center, but never one whose **Shown on** you changed), and change its **Address name**, the part of its help
   center address. Changing the address name changes the help center addresses of the collection and
   of the collections inside it; old addresses are not redirected, so the page warns you before you
   save.

@@ -87,21 +87,34 @@ func freeHelpCenterHandle(taken map[string]bool, name, fallback string) string {
 }
 
 // AddImportedKBCollectionHelpCenters also shows top-level collection id on the live help centers ids
-// names, keeping where it is shown already. A nested collection is left as it is.
-func AddImportedKBCollectionHelpCenters(ctx context.Context, tx pgx.Tx, workspaceID, id string, ids []string) error {
-	tag, err := tx.Exec(ctx, `INSERT INTO kb_collection_help_centers(workspace_id,collection_id,help_center_id,position)
-		SELECT c.workspace_id, c.id, h.id, c.position FROM kb_collections c
+// names, keeping where it is shown already, and says how many it added. A placement it adds is the
+// import's (placed_by_import); one a person made stays theirs. A nested collection is left as it is.
+func AddImportedKBCollectionHelpCenters(ctx context.Context, tx pgx.Tx, workspaceID, id string, ids []string) (int, error) {
+	tag, err := tx.Exec(ctx, `INSERT INTO kb_collection_help_centers(workspace_id,collection_id,help_center_id,position,placed_by_import)
+		SELECT c.workspace_id, c.id, h.id, c.position, true FROM kb_collections c
 		JOIN help_centers h ON h.workspace_id=c.workspace_id AND h.id=ANY($3::uuid[]) AND h.deleted_at IS NULL
 		WHERE c.workspace_id=$1 AND c.id=$2 AND c.parent_id IS NULL
 		ON CONFLICT DO NOTHING`, workspaceID, id, ids)
 	if err != nil || tag.RowsAffected() == 0 {
-		return err
+		return 0, err
 	}
-	return bumpKB(ctx, tx, workspaceID)
+	return int(tag.RowsAffected()), bumpKB(ctx, tx, workspaceID)
+}
+
+// TakeImportedKBCollectionOff takes collection id off help center helpCenterID when the import placed it
+// there (placed_by_import), and says whether it did. A placement a person chose stays.
+func TakeImportedKBCollectionOff(ctx context.Context, tx pgx.Tx, workspaceID, id, helpCenterID string) (bool, error) {
+	tag, err := tx.Exec(ctx, `DELETE FROM kb_collection_help_centers WHERE workspace_id=$1 AND collection_id=$2 AND help_center_id=$3 AND placed_by_import`,
+		workspaceID, id, helpCenterID)
+	if err != nil || tag.RowsAffected() == 0 {
+		return false, err
+	}
+	return true, bumpKB(ctx, tx, workspaceID)
 }
 
 // TrashImportedHelpCenter moves help center id, made by an import, to the trash and takes its
-// collections off it; a top-level collection then shown on no help center goes back to the primary.
+// collections off it; a top-level collection then shown on no help center goes back to the primary, a
+// placement of the import's.
 // The primary, a help center with a custom domain and one a live channel serves are kept: trashed is
 // false and nothing changes.
 func TrashImportedHelpCenter(ctx context.Context, tx pgx.Tx, workspaceID, id string) (trashed bool, err error) {
@@ -122,8 +135,8 @@ func TrashImportedHelpCenter(ctx context.Context, tx pgx.Tx, workspaceID, id str
 		return false, err
 	}
 	if _, err := tx.Exec(ctx, `WITH off AS (DELETE FROM kb_collection_help_centers WHERE workspace_id=$1 AND help_center_id=$2 RETURNING collection_id)
-		INSERT INTO kb_collection_help_centers(workspace_id,collection_id,help_center_id,position)
-		SELECT c.workspace_id, c.id, primary_help_center_id(c.workspace_id), c.position FROM kb_collections c
+		INSERT INTO kb_collection_help_centers(workspace_id,collection_id,help_center_id,position,placed_by_import)
+		SELECT c.workspace_id, c.id, primary_help_center_id(c.workspace_id), c.position, true FROM kb_collections c
 		WHERE c.workspace_id=$1 AND c.id IN (SELECT collection_id FROM off) AND NOT EXISTS(
 			SELECT 1 FROM kb_collection_help_centers p JOIN help_centers h ON h.workspace_id=p.workspace_id AND h.id=p.help_center_id AND h.deleted_at IS NULL
 			WHERE p.workspace_id=c.workspace_id AND p.collection_id=c.id AND p.help_center_id<>$2)

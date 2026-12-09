@@ -449,8 +449,8 @@ numbering and versions as the API (`docs/internals/knowledge-base.md`).
   row `kb_help_center` per portal id, the primary's included (not `Created`), so a rerun reuses it
   even when another portal has more categories now. A help center deleted in Colliedesk is not made
   again (`trashed`, its categories on the primary), and a portal past `domain.MaxHelpCenters` goes on
-  the primary (`over_limit`). A dry run cannot read the ledger, so it reports `planned` for every
-  non-primary portal. Undo moves the help centers with a `Created` row to the trash and keeps one
+  the primary (`over_limit`). A dry run reads that mapping without writing (`dryPortalPlan`, below).
+  Undo moves the help centers with a `Created` row to the trash and keeps one
   with a custom domain or a live channel on it (`kept_kb_help_centers`): the domain claim would
   otherwise go with it, and the channel would serve a help center in the trash.
   `help_center_portal` (CLI flag, import option) is accepted from earlier clients and ignored.
@@ -462,8 +462,50 @@ numbering and versions as the API (`docs/internals/knowledge-base.md`).
   (`help_centers`), and a run adds only the ones not listed, so taking it off a portal's help center
   lasts too. A row from before that list gets its portal links once. A collection made again, after
   the trash purged the old one, always writes a new list, even an empty one. A category whose portals no longer include the primary while its
-  collection is still on it stays there too (`kb.alsoOnPrimary`) and a note names it; taking it off
-  is the team's call (#768). No run makes `category_in_another_portal` drafts now; one an earlier
+  collection is still on it leaves the primary (#768, `placeOnPrimary`, after `addCollectionHelpCenters`
+  in one transaction that locks the collection), only when `kb_collection_help_centers.placed_by_import`
+  is true for the primary row (every import writer sets it: `ImportKBCollection` for every row of a new
+  collection, the trigger's primary row too, `AddImportedKBCollectionHelpCenters`, `TrashImportedHelpCenter`;
+  a person's `placeKBCollection` upserts false for every id they save; the default false is a person, so
+  the trigger and an older image are safe) and a help center the category is on, where the collection
+  is placed, serves its address (`store.ServingHelpCenterSQL`: on, and primary, own active domain or
+  primary on; with `Options.Cloud` a trial workspace's custom domain does not count and a locked one
+  serves nothing). Otherwise `kept_on_primary` says `placed_by_person` (the row is not the import's: a person's, a
+  row of a collection changed before the column (the backfill reads any change), or a command line
+  import's from before the column) or `help_center_off`: an imported
+  portal help center starts off, and taking the collection off at once would hide its articles from
+  every public site. Taking it off sets `off_primary` (the primary id) in the category's ledger meta
+  (SQL `meta||`, not `ledger.mark`, so the run's `help_centers` list is not overwritten; `ticketMeta`
+  carries the field so later marks keep it). With the mark, Freshdesk showing the category on the
+  primary portal again puts the row back (`back_on_primary`) unless a person placement exists
+  (`kept_off_primary`), and clears the mark; without it the team took it off and it stays off. Undo
+  (`undoKBOffPrimary`, after `undoKBHelpCenters`) puts each marked collection that stays back on the
+  primary unless it has a person placement (`kept_kb_collections_off_primary`), and clears the mark.
+  A dry run skips the knowledge base, so `planPrimaryPlacements` reads the portal mapping from the
+  ledger (`dryPortalPlan`, which follows `ensurePortalHelpCenters` without writing) and reports what a
+  run would do; `knowledge_base.help_centers` of a dry run is that mapping (the portal an earlier run
+  put on the primary stays there, `existing` with the help center's name and handle, `trashed` on the
+  primary, `planned` for a portal no run mapped, which counts as a help center that is off, or
+  `over_limit` once the workspace would have `domain.MaxHelpCenters`; no portal named, no mapping), and only with no mapping yet the category count
+  order of a first run (`plannedPortalHelpCenters`, also the preview's). The migration that added the column
+  (`20261209700000`) backfills true only where nobody could have chosen the placement: a done
+  `kb_category` target, top-level, `kb_collections.updated_at` before the account's first in-app
+  import job (`min(import_jobs.created_at)` of that workspace and `account_source`; an import writes
+  Freshdesk's older timestamps, a person's save moves `updated_at` to now, `import_items.updated_at`
+  moves on every mark and cannot tell), on the primary or a help center the ledger's `help_centers`
+  lists (so undo can still give it back). A command line import writes no job: its rows stay false and
+  its collections stay on the primary, as before; a restricted collection also moved `updated_at`.
+  Known gap: an account imported from the command line, then placed by a person ("Shown on"), then
+  imported in the app for the first time, has the person's rows backfilled true (nothing records
+  when a placement was made); a run may take it off the primary, lists it in `taken_off_primary`,
+  and undo or "Shown on" puts it back. Old Colliedesk addresses of its articles on the primary
+  (`/a/<n>`) answer 404 after the take-off; old Freshdesk addresses (`/support/...`) redirect to the
+  primary's search (`legacy.go`). Links an earlier run wrote to `<primary>/a/<n>` are written again by
+  the same run's link step (`writtenLinkPattern`, after the knowledge base) to the help center that
+  shows the article. A dry run (`dryPortalPlan`) maps each portal as the run would, so
+  its `taken_off_primary`, `kept_on_primary`, `back_on_primary` and `kept_off_primary` are the run's
+  (`TestADryRunSaysWhatTheRunDoesWithThePortals`); a help center it would make has no id yet: no `help_center_id` or `help_center_name` in
+  `help_centers`, and in the placement lists an empty `help_center_id` with the portal's name. No run makes `category_in_another_portal` drafts now; one an earlier
   import made for that reason alone is imported again, published, on the unchanged-article path
   (`keptForAnotherPortal`). A `kb_help_center` row that failed fails the report; a portal now over
   the limit marks its row `skipped`, so an earlier failure stops counting. Links resolve to the help
@@ -670,8 +712,14 @@ Code: `solutions-links.go`, `solutions-link-targets.go`, `report-links.go`; the 
   the first run writes such a link to the primary; once it is on, the link joins its holder's help
   center): it is written again to the one `lead` picks, fragment kept, under the same
   unchanged-content rule. A link still leading to its article on its holder's help center is not
-  touched or listed, so reruns never move it back and forth, also after that help center is turned off. The item queries pick texts with `/a/` as well as `/support`. Collection
-  links (`/c/<slugs>`, no id) are not re-read. The legacy redirect (`helpcenter/legacy.go`) is
+  touched or listed, so reruns never move it back and forth, also after that help center is turned off. The item queries pick texts with `/a/` and `/c/` as well as `/support`. Collection
+  links (`/c/<slugs>`, no id) are re-read only on the primary's bases (`writtenCollectionPattern`) and
+  only when the path is exactly the one an imported collection of this account has on a help center
+  now (a path names one live collection of the workspace, `kb_collections_slug_idx`) and the primary no
+  longer shows it (#768 took it off): written again to the one `lead` picks, query and fragment kept,
+  listed `help_center_off` when none serves (a path exists only for a collection with a public article,
+  so `not_public` cannot happen). A link the primary still serves, or a path
+  no imported collection has, is not touched. The legacy redirect (`helpcenter/legacy.go`) is
   unchanged: it reads the help center serving the host, so an old portal address redirects to a
   portal help center's article only on that help center's own domain or below its handle.
 - **Translations** (`kb_article_translations`) by their own history: rewritten

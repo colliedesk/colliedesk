@@ -1,0 +1,1 @@
+ALTER TABLE kb_collection_help_centers DROP COLUMN placed_by_import;

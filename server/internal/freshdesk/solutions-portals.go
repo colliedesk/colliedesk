@@ -137,22 +137,6 @@ func (kb *knowledgeBase) portalKeys() []string {
 	return keys
 }
 
-// alsoOnPrimaryNote names the categories still on the primary help center though Freshdesk no longer shows
-// them on its portal, or "".
-func alsoOnPrimaryNote(kb *knowledgeBase) string {
-	var names []string
-	for _, category := range kb.categories {
-		if kb.alsoOnPrimary[category.ID] {
-			names = append(names, fmt.Sprintf("%s (Freshdesk %d)", category.Name, category.ID))
-		}
-	}
-	if len(names) == 0 {
-		return ""
-	}
-	return "Freshdesk now shows these categories only on another portal: " + strings.Join(names, ", ") + ". Each collection is now on its portal's help center and still on the primary help center, where an earlier import put it. " +
-		"To take one off the primary, change that collection's \"Shown on\" setting."
-}
-
 // unnamedPortalsNote says which portals Freshdesk gave no name, or "".
 func unnamedPortalsNote(plan []kbPortal) string {
 	var ids []string
@@ -167,8 +151,8 @@ func unnamedPortalsNote(plan []kbPortal) string {
 	return "Freshdesk gave no name for portal " + strings.Join(ids, ", ") + ", so its help center is named Portal <id>. Rename it in Knowledge base → Settings → Help centers."
 }
 
-// plannedPortalHelpCenters is the mapping a dry run reports: the first portal on the primary, every
-// other one on a help center of its own.
+// plannedPortalHelpCenters is the mapping of a first run, which the preview reports: the first portal on
+// the primary, every other one on a help center of its own. A dry run reads earlier runs' (dryPortalPlan).
 func plannedPortalHelpCenters(plan []kbPortal) []KBPortalHelpCenter {
 	out := make([]KBPortalHelpCenter, 0, len(plan))
 	for index, portal := range plan {

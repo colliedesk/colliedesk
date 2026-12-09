@@ -5527,9 +5527,24 @@ paths:
         recent tickets are in, the interim report (`status` INTERIM, never OK; no Markdown yet). For an
         undo, what it removed. `format=markdown` answers the report as a Markdown file to download.
         404 `report_not_ready` before there is one. `knowledge_base.help_centers` lists each Freshdesk
-        portal and the help center its categories went to (items as in ImportPortalHelpCenter). An undo
+        portal and the help center its categories went to (items as in ImportPortalHelpCenter; a dry run
+        lists the help centers earlier runs mapped, `planned` for a portal no run mapped yet). An undo
         report counts the help centers it removed in `kb_help_centers` and names the ones it kept in
         `kept_kb_help_centers` (they have a custom domain, or a help chat or web form serves them).
+        When Freshdesk shows a category only on other portals, a run takes its collection off the primary
+        help center where an import put it there: `knowledge_base.taken_off_primary` lists them (a dry
+        run: would take off), each with `collection_id`, `name`, `freshdesk_id` and `help_centers`
+        (`help_center_id`, `name`) it stays on; in a dry run a help center not made yet has no
+        `help_center_id` and its `name` is the portal's. `kept_on_primary` lists those left there, with `reason`
+        placed_by_person (not placed by an import: a person chose where it is shown, or changed
+        the collection before this version, or it was imported from the command line before this
+        version) or help_center_off (`help_centers` names
+        those to turn on, a help center without a custom domain also needs the primary on; then run the
+        import again). `back_on_primary` lists those a run took off and put back as Freshdesk shows them
+        on the primary portal again, `kept_off_primary` those it left off because a person placed them
+        since. An undo report counts the collections it put back on the primary in
+        `kb_collections_back_on_primary` and names those it left off in
+        `kept_kb_collections_off_primary` (a person chose where they are shown).
         `portal_home` says what the import carried of the old portal's home page (`/support/home`,
         read once, after `search_console`'s tokens): `status` OK or UNVERIFIED with the reason in
         `detail` (it never changes the import's status), `source` the host read, `tabs.home` and

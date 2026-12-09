@@ -37,6 +37,14 @@ type kbState struct {
 	primaryHelpCenter string
 	portalHelpCenters map[int64]string
 	helpCenters       []KBPortalHelpCenter
+	// takenOffPrimary, keptOnPrimary, backOnPrimary and keptOffPrimary are the collections whose place on
+	// the primary help center this run changed or kept (placeOnPrimary); dryPlan is the portal mapping a
+	// dry run reads instead of making it.
+	takenOffPrimary, keptOnPrimary, backOnPrimary, keptOffPrimary []KBPrimaryPlacement
+	dryPlan                                                       *kbState
+	// plannedNames, in a dry run's plan, names the help centers a run would make for portals, by a
+	// stand-in id (dryPortalPlan).
+	plannedNames map[string]string
 }
 
 func (r *run) kbWriteState() *kbState {
@@ -75,7 +83,7 @@ func (r *run) importKnowledgeBase(ctx context.Context) error {
 			continue
 		}
 		state.collections["c"+key] = id
-		if err := r.noteStillOnPrimary(ctx, category.ID, id, helpCenters); err != nil {
+		if err := r.placeOnPrimary(ctx, category, id, helpCenters, nil); err != nil {
 			return err
 		}
 	}
@@ -207,29 +215,6 @@ func (r *run) ensureCollection(ctx context.Context, entity, key string, parentID
 	return id, nil
 }
 
-// noteStillOnPrimary notes a category Freshdesk shows only on other portals whose collection is still on
-// the primary help center: an earlier run put it there, and taking it off is the team's call.
-func (r *run) noteStillOnPrimary(ctx context.Context, categoryID int64, collectionID string, helpCenters []string) error {
-	state := r.kbWriteState()
-	if helpCenters == nil || state.primaryHelpCenter == "" || slices.Contains(helpCenters, state.primaryHelpCenter) {
-		return nil
-	}
-	var onPrimary bool
-	if err := r.db.InWorkspace(ctx, r.workspaceID, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM kb_collection_help_centers WHERE workspace_id=$1 AND collection_id=$2 AND help_center_id=$3)`,
-			r.workspaceID, collectionID, state.primaryHelpCenter).Scan(&onPrimary)
-	}); err != nil {
-		return fmt.Errorf("read knowledge base collection placement: %w", err)
-	}
-	if onPrimary {
-		if r.kb.alsoOnPrimary == nil {
-			r.kb.alsoOnPrimary = map[int64]bool{}
-		}
-		r.kb.alsoOnPrimary[categoryID] = true
-	}
-	return nil
-}
-
 // addCollectionHelpCenters also shows an imported top-level collection on the help centers ids names that
 // its ledger row does not list yet, and lists them there in the same transaction.
 func (r *run) addCollectionHelpCenters(ctx context.Context, entity, key, collectionID string, placed ticketMeta, ids []string) error {
@@ -239,7 +224,7 @@ func (r *run) addCollectionHelpCenters(ctx context.Context, entity, key, collect
 			pending = append(pending, id)
 		}
 	}
-	if len(pending) == 0 {
+	if len(pending) == 0 || r.opts.DryRun {
 		return nil
 	}
 	tx, err := r.begin(ctx)
@@ -247,7 +232,7 @@ func (r *run) addCollectionHelpCenters(ctx context.Context, entity, key, collect
 		return fmt.Errorf("begin collection placement: %w", err)
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
-	if err := store.AddImportedKBCollectionHelpCenters(ctx, tx, r.workspaceID, collectionID, pending); err != nil {
+	if _, err := store.AddImportedKBCollectionHelpCenters(ctx, tx, r.workspaceID, collectionID, pending); err != nil {
 		return fmt.Errorf("place collection: %w", err)
 	}
 	placed.HelpCenters = append(slices.Clone(placed.HelpCenters), pending...)
