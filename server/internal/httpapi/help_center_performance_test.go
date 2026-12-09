@@ -46,10 +46,14 @@ func TestHelpCenterPagesLatencyBudget(t *testing.T) {
 		!strings.Contains(home, "https://budget.example/footer/10") || !strings.Contains(home, `aria-label="Instagram"`) {
 		t.Fatal("the themed help center shows not all 5 header links, 10 footer links and 6 social icons")
 	}
+	if home := visit(site, base, "198.51.100.3").Body.String(); !strings.Contains(home, `class="topic-count"`) || !strings.Contains(home, "View all ") {
+		t.Fatal("the themed help center shows no article counts")
+	}
 	paths := map[string]string{
 		"brand style sheet":  brand,
 		"logo":               base + "/_/logo/" + logo,
 		"home":               base,
+		"solutions":          base + "/c/",
 		"collection":         base + "/c/budget",
 		"collection last":    base + fmt.Sprintf("/c/budget?page=%d", domain.MaxKBArticles/2/50),
 		"article":            base + "/a/1000-article-1000",
@@ -158,7 +162,7 @@ func budgetLinks(name string, n int) []map[string]any {
 
 // brandColumns are the columns of help_centers brandKBBudget changes and puts back.
 const brandColumns = `logo_media_id, favicon_media_id, logo_alt, linkback_url, contact_url, contact_phone, color_primary, color_header,
-	color_header_text, color_background, color_text, color_link, color_footer, body_font, heading_font, custom_css, header_links, footer_links, social_links, content_version`
+	color_header_text, color_background, color_text, color_link, color_footer, body_font, heading_font, custom_css, header_links, footer_links, social_links, content_version, show_article_counts`
 
 // brandKBBudget gives workspace A of the shared fixture a full theme whose logo and favicon are an
 // image of its own, with about 31 KiB of custom CSS, and returns that image's id. The cleanup removes the image and puts A's help
@@ -191,7 +195,7 @@ func brandKBBudget(t *testing.T, pool *pgxpool.Pool, storage attachments.Storage
 		footer_links=(SELECT jsonb_agg(jsonb_build_object('label', rpad('Footer link '||n, 40, '.'), 'url', 'https://budget.example/footer/'||n)) FROM generate_series(1,10) n),
 		social_links='{"x":"https://x.com/budget","linkedin":"https://www.linkedin.com/company/budget","facebook":"https://www.facebook.com/budget",
 			"youtube":"https://www.youtube.com/@budget","github":"https://github.com/budget","instagram":"https://www.instagram.com/budget"}',
-		content_version=content_version+1 WHERE workspace_id=$1`, workspaceID, logo); err != nil {
+		show_article_counts=true, content_version=content_version+1 WHERE workspace_id=$1`, workspaceID, logo); err != nil {
 		t.Fatal(err)
 	}
 	return logo
@@ -326,7 +330,8 @@ func TestHelpCenterThemePreviewLatencyBudget(t *testing.T) {
 		"body_font": "humanist-sans", "heading_font": "transitional-serif",
 		"header_links": budgetLinks("Header", 5), "footer_links": budgetLinks("Footer", 10),
 		"social_links": map[string]any{"x": "https://x.com/budget", "linkedin": "https://www.linkedin.com/company/budget", "facebook": "https://www.facebook.com/budget",
-			"youtube": "https://www.youtube.com/@budget", "github": "https://github.com/budget", "instagram": "https://www.instagram.com/budget"}}
+			"youtube": "https://www.youtube.com/@budget", "github": "https://github.com/budget", "instagram": "https://www.instagram.com/budget"},
+		"show_article_counts": true}
 	call := func(page string) (time.Duration, string) {
 		t.Helper()
 		started := time.Now()

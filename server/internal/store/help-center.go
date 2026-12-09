@@ -68,7 +68,8 @@ func (s *Store) OpenHelpCenterAt(ctx context.Context, workspaceID, helpCenterID 
 				COALESCE(h.google_site_verification, ''), COALESCE(h.bing_site_verification, ''), COALESCE(kb.feedback_conversations, false),
 				h.home_label, h.solutions_label,
 				COALESCE(h.contact_off, false), COALESCE(`+fmt.Sprintf(helpCenterContactDefault, "w.id")+`, ''),
-				COALESCE(h.header_links, '[]'), COALESCE(h.footer_links, '[]'), COALESCE(h.social_links, '{}')
+				COALESCE(h.header_links, '[]'), COALESCE(h.footer_links, '[]'), COALESCE(h.social_links, '{}'),
+				COALESCE(h.show_article_counts, false)
 			FROM workspaces w LEFT JOIN help_centers h ON h.workspace_id=w.id AND h.id=$H AND h.deleted_at IS NULL
 			LEFT JOIN help_centers kb ON kb.workspace_id=w.id AND kb.primary_help_center
 			LEFT JOIN help_center_domains d ON d.workspace_id=w.id AND d.help_center_id=h.id AND d.status='active'
@@ -83,7 +84,8 @@ func (s *Store) OpenHelpCenterAt(ctx context.Context, workspaceID, helpCenterID 
 				&theme.CustomCSS, &site.CustomHost, &site.PrimaryHost, &site.SearchConsole.Google, &site.SearchConsole.Bing, &site.FeedbackConversations,
 				&theme.HomeLabel, &theme.SolutionsLabel,
 				&theme.ContactOff, &site.ContactDefault,
-				&theme.HeaderLinks, &theme.FooterLinks, &theme.SocialLinks)
+				&theme.HeaderLinks, &theme.FooterLinks, &theme.SocialLinks,
+				&theme.ShowArticleCounts)
 		if logoWidth != nil && logoHeight != nil {
 			site.LogoWidth, site.LogoHeight = *logoWidth, *logoHeight
 		}

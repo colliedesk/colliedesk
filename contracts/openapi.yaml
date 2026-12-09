@@ -5538,6 +5538,12 @@ paths:
         `not_copied`, the links of the old header and footer it did not copy (a page Colliedesk does not
         have, such as Tickets or the request form, a label it cannot hold, a link the help center has no
         place for, or a contact link it did not carry), each with `label`, `url` and `reason`.
+        `article_counts` says whether the help center now shows each topic's number of articles:
+        `state` turned_on (the old home page showed a number beside its folders), already_set (the
+        setting was saved before and is kept), not_shown_on_old_portal, or unverified (the page could
+        not be read), with `detail`, `folders_seen` (the folders the import read that the old home page links; categories
+        and folders it does not know are left out) and
+        `folders_with_count` (those that showed a number).
       responses:
         '200':
           description: The report
@@ -17720,17 +17726,18 @@ components:
           oneOf:
             - {$ref: '#/components/schemas/ThemeSocialLinks'}
             - {type: 'null'}
+        show_article_counts: {type: [boolean, 'null'], description: 'Left out: unchanged. True: home cards and the Solutions page show the number of published articles beside each topic and section, and every home card ends with View all N. False or null: no number shows.'}
     HelpCenterThemeSave:
       description: >-
         The body of a save: the theme with `custom_css` required (null or an empty string for none), so a
         body that leaves it out cannot remove it by accident. Fields added after it (`home_label`,
-        `solutions_label`) are optional: left out, they keep what is saved.
+        `solutions_label`, `show_article_counts`) are optional: left out, they keep what is saved.
       allOf:
         - {$ref: '#/components/schemas/HelpCenterThemeInput'}
       required: [custom_css]
     HelpCenterTheme:
       type: object
-      required: [logo_media_id, favicon_media_id, logo_alt, linkback_url, contact_url, contact_phone, colors, body_font, heading_font, custom_css, home_label, solutions_label, tab_defaults, header_links, footer_links, social_links, content_version, updated_at, checks, contact_off, contact_default]
+      required: [logo_media_id, favicon_media_id, logo_alt, linkback_url, contact_url, contact_phone, colors, body_font, heading_font, custom_css, home_label, solutions_label, tab_defaults, header_links, footer_links, social_links, content_version, updated_at, checks, contact_off, contact_default, show_article_counts]
       properties:
         logo_media_id: {type: [string, 'null'], format: uuid}
         favicon_media_id: {type: [string, 'null'], format: uuid}
@@ -17772,6 +17779,7 @@ components:
           type: array
           description: The contrast of every color pair the pages show, with defaults filled in.
           items: {$ref: '#/components/schemas/ThemeContrastCheck'}
+        show_article_counts: {type: boolean, description: True when home cards and the Solutions page show each topic's and section's number of published articles and every home card ends with View all N.}
     ThemeLink:
       type: object
       additionalProperties: false

@@ -313,6 +313,26 @@ or Freshdesk's own link. Add those by hand in Brand if you need them. An account
 has only its main portal's home page read; the section says so. If the page could not be read, the
 section is `UNVERIFIED` and says why; this does not change the import's status.
 
+### Article counts
+
+A Freshdesk portal can show each folder's number of articles beside its name ("Getting Started 7").
+When the old home page did, for the folders that the import brought over (a number beside at least
+half of the folders it lists; category headings, which Freshdesk shows without a number, do not
+count), the import turns on
+[article counts](knowledge-base.md#article-counts) in **Knowledge base → Settings → Brand → Topics** of
+the primary help center. It reads the same home page as above, once, and only its HTML: a number the
+old portal hid with its own CSS still counts as shown, and one it added with CSS is not seen. A "View
+all 7" link alone never turns it on.
+
+The setting is turned on only while nobody set it. Once someone turns it on, or turns it off after it
+was on, in Brand or through the API, an import or a sync never changes it again. Saving Brand with the
+box left unticked on a help center that never had it on changes nothing, so an import can still turn
+it on. A dry run reads nothing, and `import undo`
+leaves it. The report's section **Old help center home page** (`portal_home.article_counts` in the
+JSON) says whether it was turned on (and for how many of the old page's folders a number showed),
+Brand already had it set, it was left off (the old page showed no number, or lists no folder), or the
+page could not be read.
+
 ### Old `*.freshdesk.com` addresses
 
 If your help center had its own domain, point it at Colliedesk with a 301 at your DNS provider (see

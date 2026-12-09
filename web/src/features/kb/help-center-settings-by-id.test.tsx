@@ -30,7 +30,7 @@ const noColors = { primary: null, header: null, header_text: null, background: n
 const theme = (primary: string | null) => ({
   logo_media_id: null, favicon_media_id: null, logo_alt: '', linkback_url: null, contact_url: null, contact_phone: null,
   colors: { ...noColors, primary }, body_font: null, heading_font: null, custom_css: '', home_label: null, solutions_label: null, tab_defaults: { home: 'Home', solutions: 'Solutions' }, content_version: 1, updated_at: null, checks: [],
-  contact_off: false, contact_default: null,
+  contact_off: false, contact_default: null, show_article_counts: false,
   header_links: [], footer_links: [], social_links: { x: null, linkedin: null, facebook: null, youtube: null, github: null, instagram: null },
 });
 const noDomain = { hostname: null, status: 'none', records: [], created_at: null, verified_at: null, checked_at: null, check_error: null, certificate_requested_at: null,

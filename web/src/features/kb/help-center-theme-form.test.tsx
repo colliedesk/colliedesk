@@ -21,7 +21,7 @@ const saved = {
   colors: { ...noColors, primary: '#0b5cad' }, body_font: 'humanist-sans', heading_font: null, custom_css: '',
   home_label: null, solutions_label: null, tab_defaults: { home: 'Home', solutions: 'Solutions' }, content_version: 4, updated_at: '2026-10-22T00:00:00Z', checks: defaultChecks,
   contact_off: false, contact_default: null,
-  header_links: [], footer_links: [], social_links: noSocial,
+  header_links: [], footer_links: [], social_links: noSocial, show_article_counts: false,
 };
 const preview = {
   html: `<!doctype html><meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="${previewPolicy(window.location.origin)}">\n<h1>Acme help</h1>`,
@@ -66,7 +66,7 @@ test('an admin saves the brand and is told it is live on the next page load', as
     logo_media_id: ids.image, favicon_media_id: null, logo_alt: 'Acme', home_label: null, solutions_label: null,
     linkback_url: 'https://acme.example/help', contact_url: null, contact_phone: '+1 555 0100',
     colors: { ...noColors, primary: '#0b5cad' }, body_font: 'humanist-sans', heading_font: 'system-sans', custom_css: '', contact_off: false,
-    header_links: [], footer_links: [], social_links: noSocial,
+    header_links: [], footer_links: [], social_links: noSocial, show_article_counts: false,
   });
 });
 
@@ -116,7 +116,7 @@ test('each color resets to its default, and the whole brand resets to the defaul
   expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({
     logo_media_id: null, favicon_media_id: null, logo_alt: '', home_label: null, solutions_label: null, linkback_url: null, contact_url: null, contact_phone: null,
     colors: noColors, body_font: null, heading_font: null, custom_css: '', contact_off: false,
-    header_links: [], footer_links: [], social_links: noSocial,
+    header_links: [], footer_links: [], social_links: noSocial, show_article_counts: false,
   });
 });
 
@@ -658,4 +658,63 @@ test('a link label of 40 emoji fits the field and the preview; at 41 the preview
   fireEvent.change(label, { target: { value: '🙂'.repeat(41) } });
   expect(within(row).getByText('Not in the preview: use at most 40 characters.')).toBeInTheDocument();
   expect(within(row).queryByText('Not in the preview: needs a label and an https:// address.')).not.toBeInTheDocument();
+});
+
+test('Topics, after the footer and before the colors, turns on the number of articles beside each topic; the preview and Save send it and Reset turns it off', async () => {
+  const calls = serve({
+    'GET /api/v1/help-center/theme': () => json(200, saved),
+    'POST /api/v1/help-center/theme/preview': () => json(200, preview),
+    'PUT /api/v1/help-center/theme': (call) => json(200, { ...saved, ...(call.body as object) }),
+  });
+  open(true);
+  const counts = await screen.findByRole('checkbox', { name: 'Show the number of articles beside each topic' });
+  expect(counts).not.toBeChecked();
+  expect(counts).toHaveAccessibleDescription('Also beside sections; home cards end with “View all 12”.');
+  expect(within(screen.getByRole('group', { name: 'Topics' })).getByRole('checkbox')).toBe(counts);
+  // In the order of the page: the footer's social accounts, then Topics, then the colors.
+  const order = [screen.getByRole('textbox', { name: 'Instagram' }), counts, screen.getByRole('textbox', { name: 'Primary color' })];
+  order.slice(1).forEach((control, i) => expect(order[i]!.compareDocumentPosition(control) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy());
+
+  fireEvent.click(counts);
+  expect(counts).toBeChecked();
+  await waitFor(() => {
+    const sent = calls.filter((call) => call.method === 'POST').at(-1)?.body as { theme: Record<string, unknown> };
+    expect(sent.theme).toMatchObject({ show_article_counts: true });
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Save brand' }));
+  await screen.findByText('Saved. Live on the next page load.');
+  expect(calls.find((call) => call.method === 'PUT')?.body).toMatchObject({ show_article_counts: true });
+  expect(counts).toBeChecked();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Reset to default look' }));
+  expect(counts).not.toBeChecked();
+});
+
+test('a refusal of the article counts moves the focus to its checkbox and says why under it', async () => {
+  serve({
+    'GET /api/v1/help-center/theme': () => json(200, saved),
+    'POST /api/v1/help-center/theme/preview': () => json(200, preview),
+    'PUT /api/v1/help-center/theme': () => json(422, { error: { code: 'validation_failed', message: 'Check the highlighted fields. Nothing was saved.', fields: { show_article_counts: 'Send true or false.', 'colors.text': 'Use #rrggbb.' } } }),
+  });
+  open(true);
+  const counts = await screen.findByRole('checkbox', { name: 'Show the number of articles beside each topic' });
+  fireEvent.click(screen.getByRole('button', { name: 'Save brand' }));
+  await waitFor(() => expect(counts).toHaveFocus());
+  expect(counts).toHaveAttribute('aria-invalid', 'true');
+  expect(counts).toHaveAccessibleDescription('Send true or false.');
+});
+
+test('someone who cannot change the brand reads whether the pages show article counts', async () => {
+  const value = async (on: boolean) => {
+    serve({ 'GET /api/v1/help-center/theme': () => json(200, { ...saved, show_article_counts: on }), 'POST /api/v1/help-center/theme/preview': () => json(200, preview) });
+    const { unmount } = render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><HelpCenterThemeForm canManage={false} /></QueryClientProvider>);
+    const item = within(await screen.findByRole('list', { name: 'Brand' })).getByText('Article counts');
+    const shown = item.nextElementSibling?.textContent;
+    // Right after the social accounts, as on the form.
+    expect(item.closest('li')?.previousElementSibling?.textContent).toMatch(/^Social accounts/);
+    unmount();
+    return shown;
+  };
+  expect(await value(true)).toBe('On');
+  expect(await value(false)).toBe('Off');
 });

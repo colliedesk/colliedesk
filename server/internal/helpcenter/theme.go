@@ -115,6 +115,10 @@ func newBrand(site domain.HelpCenterSite) brand {
 	b.key = strings.Join([]string{b.sheetName, orEmpty(theme.LogoMediaID), fmt.Sprint(site.LogoWidth, "x", site.LogoHeight), orEmpty(theme.FaviconMediaID),
 		theme.LogoAlt, orEmpty(theme.LinkbackURL), orEmpty(theme.ContactURL), orEmpty(theme.ContactPhone),
 		orEmpty(theme.HomeLabel), orEmpty(theme.SolutionsLabel), b.contact, linksKey(theme)}, "\x00")
+	if theme.ShowArticleCounts {
+		// Only while on, so the ETag of a help center that never turned it on stays as it was.
+		b.key += "\x00counts"
+	}
 	return b
 }
 

@@ -856,6 +856,9 @@ type HelpCenter struct {
 	CustomDomainVerifiedAt *time.Time `json:"custom_domain_verified_at"`
 	// Analytics is where the help center sends its page views (null before the first save).
 	Analytics *HelpCenterAnalytics `json:"analytics"`
+	// ShowArticleCounts: home cards and the Solutions page show each topic's number of articles. Null
+	// is never set, which shows none, like false (an import turns on only a null one).
+	ShowArticleCounts *bool `json:"show_article_counts"`
 }
 
 // HelpCenterAnalytics is the workspace's own GA4 or Plausible target. The GA4 API secret is never

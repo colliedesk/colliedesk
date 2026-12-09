@@ -76,17 +76,28 @@ type articleLink struct {
 	Current    bool
 }
 
+// chip is a section of a home card: its link and, while the help center shows counts, its number.
+type chip struct {
+	Name, URL  string
+	Count      int
+	CountLabel string
+	ShowCount  bool
+}
+
 type collectionCard struct {
 	Name, Description, URL string
 	Count                  int
 	Articles               []articleLink
-	Children               []link
+	Children               []chip
 	More                   bool
 	// Sub is true for a collection inside another, on the Solutions page.
 	Sub bool
 	// The card's words in the page's language: how many articles, the link to all of them (or to the
 	// collection) and the name of its list of sections.
 	CountLabel, MoreLabel, SectionsLabel string
+	// ShowCount shows Count beside the name, with CountLabel for a screen reader, while the theme
+	// turns the article counts on (domain.HelpCenterTheme.ShowArticleCounts).
+	ShowCount bool
 }
 
 // languageLink is one language of the page in the language menu, or a hreflang alternate.
@@ -358,7 +369,7 @@ func (v view) articleLinks(articles []domain.PublicKBArticle, current int64) []a
 func (v view) card(n *node, articles []articleLink) collectionCard {
 	card := collectionCard{Name: n.Name, Description: n.Description, URL: v.collectionURL(n), Count: n.total, Articles: articles}
 	for _, child := range visible(n.children) {
-		card.Children = append(card.Children, link{Name: child.Name, URL: v.collectionURL(child)})
+		card.Children = append(card.Children, chip{Name: child.Name, URL: v.collectionURL(child), Count: child.total, CountLabel: v.count(child.total)})
 	}
 	card.More = n.total > len(articles)
 	card.CountLabel = v.count(n.total)
@@ -427,8 +438,17 @@ func (s *Site) homeOf(v view, t tree, articles []domain.PublicKBArticle) page {
 	data := s.page(v, "", nil)
 	data.HeroSearch, data.Canonical, data.Tab = true, v.homeURL(), tabHome
 	data.StructuredData = []template.JS{v.breadcrumbs(nil, link{Name: v.text.Home, URL: v.home})}
+	counts := v.site.Theme.ShowArticleCounts
 	for _, root := range visible(t.roots) {
-		data.Collections = append(data.Collections, v.card(root, byCollection[root.ID]))
+		card := v.card(root, byCollection[root.ID])
+		if counts {
+			// Every card ends with View all N, even when it lists all of them, as a Freshdesk portal's do.
+			card.ShowCount, card.MoreLabel = true, fmt.Sprintf(v.text.ViewAllN, root.total)
+			for index := range card.Children {
+				card.Children[index].ShowCount = true
+			}
+		}
+		data.Collections = append(data.Collections, card)
 	}
 	// The home of every language with something published in it; the primary one always.
 	paths := pagePaths{"": ""}

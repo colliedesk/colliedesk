@@ -1,6 +1,8 @@
 import { useId } from 'react';
 import { z } from 'zod';
 import { importMessages as m } from './import-messages';
+import { SettingLine, portalSettingSchema } from './import-portal-setting';
+import type { PortalSetting } from './import-portal-setting';
 import './import-portal-home.css';
 
 // The import report's section on the old help center's home page (freshdesk/portal-home.go): what it
@@ -19,6 +21,7 @@ const sectionSchema = z.object({
   contact: z.object({ state: z.string(), kind: z.string().optional() }).optional(),
   links: linksSchema.optional(),
   not_copied: z.array(notCopiedSchema).nullable().optional(), detail: z.array(z.string()).nullable().optional(),
+  article_counts: portalSettingSchema.optional(),
 });
 
 // The list shows this many links not copied; the rest open under "Show n more".
@@ -53,6 +56,17 @@ const text = {
   linkback: 'Your website: carried over from the old logo link.',
   kept: (groups: string[]) => `Brand already had ${list(groups)}, so they were kept.`,
   openBrand: 'Open Brand settings',
+  articleCounts: 'Article counts',
+};
+
+// What the article counts line says for each state. An old home page not read has no line: the card says
+// it was not read already.
+const countSentences = {
+  turned_on: (r: PortalSetting) => `turned on, as on the old home page (${r.folders_with_count ?? 0} of ${r.folders_seen ?? 0} folders).`,
+  already_set: () => 'Brand already had this set, so it was kept.',
+  not_shown_on_old_portal: (r: PortalSetting) => (r.folders_seen
+    ? `left off; the old home page showed a number beside ${r.folders_with_count ?? 0} of ${r.folders_seen} folders.`
+    : 'left off; the old home page lists no folder.'),
 };
 
 type NotCopied = z.infer<typeof notCopiedSchema>;
@@ -73,11 +87,13 @@ export default function ImportPortalHomeSummary({ section }: { section: unknown 
   const heading = useId();
   const parsed = sectionSchema.safeParse(section);
   if (!parsed.success) return null;
-  const { status, tabs, contact, links, detail } = parsed.data;
+  const { status, tabs, contact, links, detail, article_counts: counts } = parsed.data;
   const notCopied = parsed.data.not_copied ?? [];
   const ok = status === 'OK';
   const carried = (tabs !== undefined && (tabs.home === 'carried' || tabs.solutions === 'carried')) || contact?.state === 'carried'
     || (links !== undefined && (linksCarried(links).length > 0 || links.linkback !== undefined));
+  // Article counts turned on, or left off, are a setting the admin may want to change in Brand.
+  const countsToCheck = counts?.state === 'turned_on' || counts?.state === 'not_shown_on_old_portal';
   const kept = (links?.already_set ?? []).map((field) => groupNames[field]).filter((name): name is string => name !== undefined);
   return <section className="import-links import-portal-home" aria-labelledby={heading}>
     <h3 id={heading} className="settings-group-label">{text.heading}</h3>
@@ -93,6 +109,7 @@ export default function ImportPortalHomeSummary({ section }: { section: unknown 
       {links.linkback && <p>{text.linkback}</p>}
       {kept.length > 0 && <p>{text.kept(kept)}</p>}
     </>}
+    <SettingLine label={text.articleCounts} report={counts} sentences={countSentences} />
     {ok && notCopied.length > 0 && <>
       <p><strong>{text.notCopied(notCopied.length)}</strong></p>
       <ul>{notCopied.slice(0, shown).map((item, at) => <NotCopiedItem key={`${at}:${item.url}`} item={item} />)}</ul>
@@ -102,6 +119,6 @@ export default function ImportPortalHomeSummary({ section }: { section: unknown 
       </details>}
     </>}
     {(detail ?? []).length > 0 && <ul>{(detail ?? []).map((line) => <li key={line}>{line}</li>)}</ul>}
-    {(carried || notCopied.length > 0 || !ok) && <a className="link-action" href="/knowledge/settings">{text.openBrand}</a>}
+    {(carried || countsToCheck || notCopied.length > 0 || !ok) && <a className="link-action" href="/knowledge/settings">{text.openBrand}</a>}
   </section>;
 }

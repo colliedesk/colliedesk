@@ -288,6 +288,18 @@ Decisions and traps only. Code: `server/internal/helpcenter` (routing, pages, Ma
   `brand.key`: a changed default address changes the ETag, never a stale 304. The theme API answers it
   as `contact_default`. `contact_off` is a field added after `custom_css`, so a save or preview that
   leaves it out keeps what is saved (`domain.ThemeKept`).
+- **Article counts are `data-count`, shown (#821).** `show_article_counts` adds a badge beside each home
+  card's name and section chip and each Solutions name, and ends every home card with `ViewAllN`. The
+  number is the `Count` the element already carries in `data-count` (home: `node.total`, topic and
+  sections; chip: the section's `total`; Solutions: `Published`, its own), so no query is added and a
+  team's old `attr(data-count)` CSS still matches. A Solutions topic with no article of its own shows no
+  0. The digits are `aria-hidden` and a `.visually-hidden` `ArticlesN` follows the link, so the link's
+  name stays the topic's. Every new class (`has-count`, `topic-count`) is printed only while it is on,
+  so a help center that never turned it on renders byte for byte as before, and its ETag is unchanged:
+  `brand.key` gains `counts` only while on. The column is nullable: NULL (nobody set it) reads false,
+  and the theme save writes a value only when it differs from the one in effect (`keptOrChanged`), so a
+  form or an agent sending `false` back for a box it did not touch keeps NULL for an import to turn on
+  (`store.CarryOverHelpCenterArticleCounts` writes only a NULL one).
 - **A click on the empty search's contact link is counted at `/search/contact`.** It lies below
   `/search`, a reserved handle, so no other help center can shadow it (`/contact` could, since
   `contact` is a valid handle). The route is a 303 with no body, so the CSP is unchanged, and its
