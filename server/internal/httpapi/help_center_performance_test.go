@@ -42,6 +42,10 @@ func TestHelpCenterPagesLatencyBudget(t *testing.T) {
 	if brand == "" {
 		t.Fatal("the themed help center links no brand style sheet")
 	}
+	if home := visit(site, base, "198.51.100.2").Body.String(); !strings.Contains(home, "https://budget.example/header/5") ||
+		!strings.Contains(home, "https://budget.example/footer/10") || !strings.Contains(home, `aria-label="Instagram"`) {
+		t.Fatal("the themed help center shows not all 5 header links, 10 footer links and 6 social icons")
+	}
 	paths := map[string]string{
 		"brand style sheet":  brand,
 		"logo":               base + "/_/logo/" + logo,
@@ -142,9 +146,19 @@ func TestHelpCenterCustomHostLatencyBudget(t *testing.T) {
 	}
 }
 
+// budgetLinks are n links with 40-character labels, the most a theme holds.
+func budgetLinks(name string, n int) []map[string]any {
+	links := make([]map[string]any, n)
+	for i := range links {
+		label := fmt.Sprintf("%s link %d", name, i+1)
+		links[i] = map[string]any{"label": label + strings.Repeat(".", 40-len(label)), "url": fmt.Sprintf("https://budget.example/%s/%d", strings.ToLower(name), i+1)}
+	}
+	return links
+}
+
 // brandColumns are the columns of help_centers brandKBBudget changes and puts back.
 const brandColumns = `logo_media_id, favicon_media_id, logo_alt, linkback_url, contact_url, contact_phone, color_primary, color_header,
-	color_header_text, color_background, color_text, color_link, color_footer, body_font, heading_font, custom_css, content_version`
+	color_header_text, color_background, color_text, color_link, color_footer, body_font, heading_font, custom_css, header_links, footer_links, social_links, content_version`
 
 // brandKBBudget gives workspace A of the shared fixture a full theme whose logo and favicon are an
 // image of its own, with about 31 KiB of custom CSS, and returns that image's id. The cleanup removes the image and puts A's help
@@ -173,6 +187,10 @@ func brandKBBudget(t *testing.T, pool *pgxpool.Pool, storage attachments.Storage
 		contact_url='mailto:help@budget.example', contact_phone='+1 (555) 010-2030', color_primary='#0b5cad', color_header='#0b5cad',
 		color_header_text='#ffffff', color_background='#ffffff', color_text='#1f2328', color_link='#0b5cad', color_footer='#f6f8fa',
 		body_font='humanist-sans', heading_font='transitional-serif', custom_css=repeat(E'.budget-rule a:hover{border-bottom:2px solid #0b5cad}\n', 600),
+		header_links=(SELECT jsonb_agg(jsonb_build_object('label', rpad('Header link '||n, 40, '.'), 'url', 'https://budget.example/header/'||n)) FROM generate_series(1,5) n),
+		footer_links=(SELECT jsonb_agg(jsonb_build_object('label', rpad('Footer link '||n, 40, '.'), 'url', 'https://budget.example/footer/'||n)) FROM generate_series(1,10) n),
+		social_links='{"x":"https://x.com/budget","linkedin":"https://www.linkedin.com/company/budget","facebook":"https://www.facebook.com/budget",
+			"youtube":"https://www.youtube.com/@budget","github":"https://github.com/budget","instagram":"https://www.instagram.com/budget"}',
 		content_version=content_version+1 WHERE workspace_id=$1`, workspaceID, logo); err != nil {
 		t.Fatal(err)
 	}
@@ -305,7 +323,10 @@ func TestHelpCenterThemePreviewLatencyBudget(t *testing.T) {
 	theme := map[string]any{"logo_media_id": logo, "favicon_media_id": logo, "logo_alt": "KB Budget", "linkback_url": "https://budget.example/",
 		"contact_url": "mailto:help@budget.example", "contact_phone": "+1 (555) 010-2030",
 		"colors":    map[string]any{"primary": "#0b5cad", "header": "#0b5cad", "header_text": "#ffffff", "background": "#ffffff", "text": "#1f2328", "link": "#0b5cad", "footer": "#f6f8fa"},
-		"body_font": "humanist-sans", "heading_font": "transitional-serif"}
+		"body_font": "humanist-sans", "heading_font": "transitional-serif",
+		"header_links": budgetLinks("Header", 5), "footer_links": budgetLinks("Footer", 10),
+		"social_links": map[string]any{"x": "https://x.com/budget", "linkedin": "https://www.linkedin.com/company/budget", "facebook": "https://www.facebook.com/budget",
+			"youtube": "https://www.youtube.com/@budget", "github": "https://github.com/budget", "instagram": "https://www.instagram.com/budget"}}
 	call := func(page string) (time.Duration, string) {
 		t.Helper()
 		started := time.Now()

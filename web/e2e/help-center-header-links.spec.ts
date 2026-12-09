@@ -64,7 +64,7 @@ test('help center header: an admin renames Home and Solutions in Brand, and 40-c
     await homeLabel.scrollIntoViewIfNeeded();
     await expect(homeLabel).toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-    await page.getByRole('group', { name: 'Header' }).screenshot({ path: test.info().outputPath(`brand-header-${width}.png`) });
+    await page.getByRole('group', { name: 'Header', exact: true }).screenshot({ path: test.info().outputPath(`brand-header-${width}.png`) });
   }
   await page.setViewportSize({ width: 1280, height: 800 });
 

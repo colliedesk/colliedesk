@@ -300,6 +300,26 @@ Decisions and traps only. Code: `server/internal/helpcenter` (routing, pages, Ma
   to `[A-Za-z0-9_-]{16,100}` in the domain, the SQL check and the template's attribute escaping;
   any one of the three keeps a quote or angle bracket out of the head. A save bumps
   `content_version`, which is in every page's ETag.
+- **Header, footer and social links are theme fields, rendered by the server** (`domain/theme-links.go`,
+  `helpcenter/theme-links.go`, columns `header_links`, `footer_links`, `social_links`). Up to 5 header
+  links join Home and Solutions in the tab row (`page.TabsRow`, so a 40-character label never squeezes
+  the title), up to 10 footer links take a row under the footer's first, and the social accounts are
+  icons at the end of that first row, in the fixed order of `domain.SocialNetworks`. Every address is
+  an absolute `https` one with a host and no user name (`checkThemeURL`), and a social address must be
+  on its network's host or a subdomain of it, so the footer never shows an "X" icon that opens
+  somewhere else; `html/template` escapes them again. The icons are inline SVG paths, constants of
+  `socialIcons` (Simple Icons, CC0; LinkedIn is not in Simple Icons and is drawn here), named by
+  `aria-label` on the link: no sr-only span, which overflowed a wrapping flex row by 1 px (#269).
+  Nothing loads from another origin and the CSP is unchanged. Labels are one string shown as written
+  in every language: no translation exists for them. Like the tab labels, the three fields keep what
+  is saved when a save leaves them out (`ThemeKept`), and an error names the item, 0-based:
+  `header_links.2.url`, `footer_links` (too many), `social_links.x`. The JSON body decoder's
+  `DisallowUnknownFields` does not reach into a custom `UnmarshalJSON`, so `sent[T]` decodes its value
+  with its own strict decoder: an unknown key inside a link or `social_links` is a 400, not dropped.
+  The body decoder does not say which field a custom unmarshaler refused, so the two lists are types
+  of their own (`headerLinkList`, `footerLinkList`) and `themeShapes` maps the refused type to a line
+  that names the field and its shape.
+  The links are in `brand.key` and every save bumps `content_version`, so the ETag follows them.
 - **The Freshdesk head snippet is built from `SiteURL` and the ledger** (`FreshdeskHeadSnippet`,
   `Site.LegacyRedirects`, `GET /api/v1/help-center/freshdesk-redirect`). The script's target is a JSON
   string of the help center address plus either a path from the map (collection and article paths the

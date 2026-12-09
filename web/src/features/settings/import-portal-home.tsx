@@ -9,16 +9,28 @@ import './import-portal-home.css';
 const tabSchema = z.object({
   home: z.string(), solutions: z.string(), home_label: z.string().optional(), solutions_label: z.string().optional(),
 });
+const linksSchema = z.object({
+  header: z.number(), footer: z.number(), social: z.number(), linkback: z.string().optional(), already_set: z.array(z.string()).nullable().optional(),
+});
 const notCopiedSchema = z.object({ label: z.string(), url: z.string(), reason: z.string() });
 const sectionSchema = z.object({
   status: z.string(), source: z.string(),
   tabs: tabSchema.optional(),
   contact: z.object({ state: z.string(), kind: z.string().optional() }).optional(),
+  links: linksSchema.optional(),
   not_copied: z.array(notCopiedSchema).nullable().optional(), detail: z.array(z.string()).nullable().optional(),
 });
 
 // The list shows this many links not copied; the rest open under "Show n more".
 const shown = 5;
+
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+// list joins words the English way: a, b and c.
+const list = (words: string[]) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
+// The groups of Brand the import left as they were, by their field (links.already_set).
+const groupNames: Record<string, string> = {
+  header_links: 'header links', footer_links: 'footer links', social_links: 'social accounts', linkback_url: 'a website link',
+};
 
 const text = {
   heading: 'Old help center home page',
@@ -37,10 +49,21 @@ const text = {
   notCopied: (count: number) => `Not copied (${count})`,
   noLabel: 'No label',
   more: (count: number) => `Show ${count} more`,
+  links: (carried: string[]) => (carried.length ? `Links: ${list(carried)} carried over.` : 'Links: none carried over.'),
+  linkback: 'Your website: carried over from the old logo link.',
+  kept: (groups: string[]) => `Brand already had ${list(groups)}, so they were kept.`,
   openBrand: 'Open Brand settings',
 };
 
 type NotCopied = z.infer<typeof notCopiedSchema>;
+type Links = z.infer<typeof linksSchema>;
+
+// linksCarried names how many of the old header's, footer's and social links Brand took, leaving out none.
+const linksCarried = (links: Links) => [
+  ...(links.header ? [count(links.header, 'header link', 'header links')] : []),
+  ...(links.footer ? [count(links.footer, 'footer link', 'footer links')] : []),
+  ...(links.social ? [count(links.social, 'social account', 'social accounts')] : []),
+];
 
 function NotCopiedItem({ item }: { item: NotCopied }) {
   return <li>{item.label || text.noLabel} <code>{item.url}</code> — {item.reason}</li>;
@@ -50,10 +73,12 @@ export default function ImportPortalHomeSummary({ section }: { section: unknown 
   const heading = useId();
   const parsed = sectionSchema.safeParse(section);
   if (!parsed.success) return null;
-  const { status, tabs, contact, detail } = parsed.data;
+  const { status, tabs, contact, links, detail } = parsed.data;
   const notCopied = parsed.data.not_copied ?? [];
   const ok = status === 'OK';
-  const carried = (tabs !== undefined && (tabs.home === 'carried' || tabs.solutions === 'carried')) || contact?.state === 'carried';
+  const carried = (tabs !== undefined && (tabs.home === 'carried' || tabs.solutions === 'carried')) || contact?.state === 'carried'
+    || (links !== undefined && (linksCarried(links).length > 0 || links.linkback !== undefined));
+  const kept = (links?.already_set ?? []).map((field) => groupNames[field]).filter((name): name is string => name !== undefined);
   return <section className="import-links import-portal-home" aria-labelledby={heading}>
     <h3 id={heading} className="settings-group-label">{text.heading}</h3>
     <p className="import-status" data-status={status}>{ok ? m.linksOK : m.linksUnverified}</p>
@@ -63,6 +88,11 @@ export default function ImportPortalHomeSummary({ section }: { section: unknown 
       <p>{text.tab('Solutions', tabs.solutions, tabs.solutions_label)}</p>
     </>}
     {ok && contact && <p>{text.contact(contact.state, contact.kind)}</p>}
+    {ok && links && <>
+      <p>{text.links(linksCarried(links))}</p>
+      {links.linkback && <p>{text.linkback}</p>}
+      {kept.length > 0 && <p>{text.kept(kept)}</p>}
+    </>}
     {ok && notCopied.length > 0 && <>
       <p><strong>{text.notCopied(notCopied.length)}</strong></p>
       <ul>{notCopied.slice(0, shown).map((item, at) => <NotCopiedItem key={`${at}:${item.url}`} item={item} />)}</ul>

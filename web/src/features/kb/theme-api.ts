@@ -18,11 +18,17 @@ const checkSchema = z.object({
   field: z.string(), foreground: z.string(), background: z.string(), ratio: z.number(), required: z.number(), passes: z.boolean(), suggestion: z.string().nullable(),
 }) satisfies z.ZodType<Generated<'ThemeContrastCheck'>>;
 const colorsSchema = z.object({ primary: color, header: color, header_text: color, background: color, text: color, link: color, footer: color });
+// The header's and footer's links and the social accounts of the footer (theme-links.go).
+export const socialKeys = ['x', 'linkedin', 'facebook', 'youtube', 'github', 'instagram'] as const;
+export type SocialKey = typeof socialKeys[number];
+const linkSchema = z.object({ label: z.string(), url: z.string() }) satisfies z.ZodType<Generated<'ThemeLink'>>;
+const socialSchema = z.object({ x: z.string().nullable(), linkedin: z.string().nullable(), facebook: z.string().nullable(), youtube: z.string().nullable(), github: z.string().nullable(), instagram: z.string().nullable() });
 const themeSchema = z.object({
   logo_media_id: z.string().uuid().nullable(), favicon_media_id: z.string().uuid().nullable(), logo_alt: z.string(),
   linkback_url: z.string().nullable(), contact_url: z.string().nullable(), contact_phone: z.string().nullable(),
   colors: colorsSchema, body_font: font, heading_font: font, custom_css: z.string(),
   home_label: z.string().nullable(), solutions_label: z.string().nullable(), tab_defaults: z.object({ home: z.string(), solutions: z.string() }),
+  header_links: z.array(linkSchema), footer_links: z.array(linkSchema), social_links: socialSchema,
   content_version: z.number().int(), updated_at: z.string().datetime().nullable(),
   checks: z.array(checkSchema),
   // Whether the pages hide the contact link, and the link they show while contact_url is empty (mailto: the default email channel's support address).
@@ -37,6 +43,7 @@ const previewSchema = z.object({
 
 export type HelpCenterTheme = z.infer<typeof themeSchema>;
 export type ThemeCheck = z.infer<typeof checkSchema>;
+export type ThemeLink = z.infer<typeof linkSchema>;
 export type ThemePreview = z.infer<typeof previewSchema>;
 export type ThemeInput = RequestBody<'putHelpCenterTheme'>;
 // A preview saves nothing, so its theme may leave custom_css out; a save may not.

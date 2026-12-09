@@ -126,9 +126,12 @@ func (r *run) carryOverContact(ctx context.Context, page portalPage, readErr err
 			other, otherAddress = anchor, address
 		}
 	}
-	address, kind := mailAddress, ContactMailto
+	address, kind, chosen := mailAddress, ContactMailto, mail
 	if mail == nil {
-		address, kind = otherAddress, ContactHTTPS
+		address, kind, chosen = otherAddress, ContactHTTPS, other
+	}
+	if chosen != nil {
+		section.contactHref = chosen.Href
 	}
 	if address == "" {
 		if refused != nil {
@@ -148,6 +151,9 @@ func (r *run) carryOverContact(ctx context.Context, page portalPage, readErr err
 	contact.State, contact.Kind = ContactAlreadySet, kind
 	if set {
 		contact.State = ContactCarried
+	} else if kind == ContactHTTPS {
+		// The old contact page is no footer link either (contactHref): listed, so it is not lost.
+		section.notCopied(chosen.Text, chosen.Href, "the help center already has a contact link of its own")
 	}
 	return nil
 }

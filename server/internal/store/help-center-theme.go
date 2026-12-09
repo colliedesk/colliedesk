@@ -27,6 +27,21 @@ const helpCenterThemeColumns = `logo_media_id,favicon_media_id,logo_alt,linkback
 const helpCenterContactDefault = `(SELECT e.support_address FROM channels dc JOIN email_channels e ON e.workspace_id=dc.workspace_id AND e.channel_id=dc.id
 	WHERE dc.workspace_id=%s AND dc.type='email' AND dc.is_default AND dc.enabled AND dc.deleted_at IS NULL)`
 
+// helpCenterLinkColumns are the header, footer and social links of a help center (domain.ThemeLink,
+// domain.ThemeSocial), read in this order.
+const helpCenterLinkColumns = `header_links,footer_links,social_links`
+
+// putHelpCenterLinks saves the links of the theme on help center target, in the save's transaction
+// with the row locked; a field the call left out (theme.Kept) keeps what is saved.
+func putHelpCenterLinks(ctx context.Context, tx pgx.Tx, workspaceID, target string, theme domain.HelpCenterTheme) error {
+	_, err := tx.Exec(ctx, `UPDATE help_centers SET header_links=CASE WHEN $3 THEN header_links ELSE $4::jsonb END,
+		footer_links=CASE WHEN $5 THEN footer_links ELSE $6::jsonb END, social_links=CASE WHEN $7 THEN social_links ELSE $8::jsonb END
+		WHERE workspace_id=$1 AND id=$2`, workspaceID, target,
+		theme.Kept.HeaderLinks, domain.ThemeLinksOrNone(theme.HeaderLinks), theme.Kept.FooterLinks, domain.ThemeLinksOrNone(theme.FooterLinks),
+		theme.Kept.SocialLinks, theme.SocialLinks)
+	return err
+}
+
 // GetHelpCenterTheme returns the brand of the primary help center (GetHelpCenterThemeIn).
 func (s *Store) GetHelpCenterTheme(ctx context.Context, workspaceID string) (domain.HelpCenterThemeView, error) {
 	return s.GetHelpCenterThemeIn(ctx, workspaceID, "")
@@ -52,11 +67,11 @@ func readHelpCenterTheme(ctx context.Context, tx pgx.Tx, workspaceID, helpCenter
 	var view domain.HelpCenterThemeView
 	theme, colors := &view.HelpCenterTheme, &view.Colors
 	var contactDefault *string
-	err := tx.QueryRow(ctx, `SELECT logo_media_id::text,favicon_media_id::text,`+strings.TrimPrefix(helpCenterThemeColumns, "logo_media_id,favicon_media_id,")+`,`+helpCenterContentVersion+`,updated_at,locale,
+	err := tx.QueryRow(ctx, `SELECT logo_media_id::text,favicon_media_id::text,`+strings.TrimPrefix(helpCenterThemeColumns, "logo_media_id,favicon_media_id,")+`,`+helpCenterLinkColumns+`,`+helpCenterContentVersion+`,updated_at,locale,
 		contact_off, `+fmt.Sprintf(helpCenterContactDefault, "$1")+` FROM help_centers WHERE workspace_id=$1 AND id=NULLIF($2,'')::uuid`, workspaceID, helpCenterID).Scan(
 		&theme.LogoMediaID, &theme.FaviconMediaID, &theme.LogoAlt, &theme.LinkbackURL, &theme.ContactURL, &theme.ContactPhone,
 		&colors.Primary, &colors.Header, &colors.HeaderText, &colors.Background, &colors.Text, &colors.Link, &colors.Footer,
-		&theme.BodyFont, &theme.HeadingFont, &theme.CustomCSS, &theme.HomeLabel, &theme.SolutionsLabel, &view.ContentVersion, &view.UpdatedAt, &view.Locale,
+		&theme.BodyFont, &theme.HeadingFont, &theme.CustomCSS, &theme.HomeLabel, &theme.SolutionsLabel, &theme.HeaderLinks, &theme.FooterLinks, &theme.SocialLinks, &view.ContentVersion, &view.UpdatedAt, &view.Locale,
 		&theme.ContactOff, &contactDefault)
 	if errors.Is(err, pgx.ErrNoRows) {
 		view.Locale = "en"
@@ -69,6 +84,7 @@ func readHelpCenterTheme(ctx context.Context, tx pgx.Tx, workspaceID, helpCenter
 	if contactDefault != nil {
 		view.ContactDefault = domain.ContactDefaultLink(*contactDefault)
 	}
+	theme.HeaderLinks, theme.FooterLinks = domain.ThemeLinksOrNone(theme.HeaderLinks), domain.ThemeLinksOrNone(theme.FooterLinks)
 	view.UpdatedAt = domain.UTCOptional(view.UpdatedAt)
 	view.Checks, _ = domain.ThemeContrast(view.Colors)
 	return view, nil
@@ -190,6 +206,9 @@ func (s *Store) PutHelpCenterThemeIn(ctx context.Context, workspaceID, helpCente
 			cleaned.BodyFont, cleaned.HeadingFont, cleaned.CustomCSS,
 			kept.HomeLabel, cleaned.HomeLabel, kept.SolutionsLabel, cleaned.SolutionsLabel,
 			kept.ContactOff, cleaned.ContactOff); err != nil {
+			return domain.HelpCenterThemeView{}, err
+		}
+		if err := putHelpCenterLinks(ctx, tx, workspaceID, target, cleaned); err != nil {
 			return domain.HelpCenterThemeView{}, err
 		}
 		if err := bumpKB(ctx, tx, workspaceID); err != nil {

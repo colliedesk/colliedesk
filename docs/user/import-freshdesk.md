@@ -290,6 +290,29 @@ or one was found but not carried over (**Not copied** says why); **Open Brand se
 Without a contact link the pages link your support address anyway (see
 [brand](knowledge-base.md#brand)).
 
+### Header, footer and social links
+
+From the same home page, the import copies the links of the old portal's header and footer to
+[Knowledge base → Settings → Brand](knowledge-base.md#brand) of the primary help center:
+
+- A link in the header to another site becomes a **header link** (up to 5), one in the footer a
+  **footer link** (up to 10), with the text it showed as its label. The old
+  [contact link](#contact-link) is never also a footer link; when Brand already has a contact link,
+  the old contact page is listed under **Not copied**.
+- A link to X (or Twitter), LinkedIn, Facebook, YouTube, GitHub or Instagram becomes that network's
+  **social account**; the first one of each network wins.
+- The website the old logo opened becomes **Your website**.
+- Each group is copied only while Brand has nothing in it: links you set are never replaced. A dry
+  run reads nothing, and `import undo` leaves the links.
+
+The report's section **Old help center home page** (`portal_home` in the JSON) says how many header,
+footer and social links were carried over, and lists each link it did not copy with the reason: an
+`http://` address, no text to use as a label (an icon that is not a social network), a label longer
+than 40 characters, more links than Brand holds, a page of the old portal Colliedesk does not have,
+or Freshdesk's own link. Add those by hand in Brand if you need them. An account with several portals
+has only its main portal's home page read; the section says so. If the page could not be read, the
+section is `UNVERIFIED` and says why; this does not change the import's status.
+
 ### Old `*.freshdesk.com` addresses
 
 If your help center had its own domain, point it at Colliedesk with a 301 at your DNS provider (see

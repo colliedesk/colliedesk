@@ -14,12 +14,14 @@ const defaultChecks = [
   check('header_text_on_header', 'colors.header_text', '#16201c', '#ffffff', 16.7), check('ink_on_primary', 'colors.primary', '#ffffff', '#17675a', 6.72),
   check('footer_ink_on_footer', 'colors.footer', '#16201c', '#ffffff', 16.7), check('primary_on_background', 'colors.primary', '#17675a', '#f5f7f5', 6.24, 3),
 ];
+const noSocial = { x: null, linkedin: null, facebook: null, youtube: null, github: null, instagram: null };
 const noColors = { primary: null, header: null, header_text: null, background: null, text: null, link: null, footer: null };
 const saved = {
   logo_media_id: ids.image, favicon_media_id: null, logo_alt: 'Acme', linkback_url: 'https://acme.example/', contact_url: null, contact_phone: '+1 555 0100',
   colors: { ...noColors, primary: '#0b5cad' }, body_font: 'humanist-sans', heading_font: null, custom_css: '',
   home_label: null, solutions_label: null, tab_defaults: { home: 'Home', solutions: 'Solutions' }, content_version: 4, updated_at: '2026-10-22T00:00:00Z', checks: defaultChecks,
   contact_off: false, contact_default: null,
+  header_links: [], footer_links: [], social_links: noSocial,
 };
 const preview = {
   html: `<!doctype html><meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="${previewPolicy(window.location.origin)}">\n<h1>Acme help</h1>`,
@@ -64,6 +66,7 @@ test('an admin saves the brand and is told it is live on the next page load', as
     logo_media_id: ids.image, favicon_media_id: null, logo_alt: 'Acme', home_label: null, solutions_label: null,
     linkback_url: 'https://acme.example/help', contact_url: null, contact_phone: '+1 555 0100',
     colors: { ...noColors, primary: '#0b5cad' }, body_font: 'humanist-sans', heading_font: 'system-sans', custom_css: '', contact_off: false,
+    header_links: [], footer_links: [], social_links: noSocial,
   });
 });
 
@@ -113,6 +116,7 @@ test('each color resets to its default, and the whole brand resets to the defaul
   expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({
     logo_media_id: null, favicon_media_id: null, logo_alt: '', home_label: null, solutions_label: null, linkback_url: null, contact_url: null, contact_phone: null,
     colors: noColors, body_font: null, heading_font: null, custom_css: '', contact_off: false,
+    header_links: [], footer_links: [], social_links: noSocial,
   });
 });
 
@@ -486,4 +490,172 @@ test('someone who cannot change the brand reads whether the pages show a contact
   expect(await values({ contact_default: 'mailto:help@acme.example', contact_url: 'https://acme.example/contact' })).toBe('https://acme.example/contact');
   expect(await values({ contact_default: 'mailto:help@acme.example', contact_off: true })).toBe('Off');
   expect(await values({})).toBe('None');
+});
+
+test('an admin adds, orders and removes header links; Save sends them in order and leaves out a row with nothing written', async () => {
+  const calls = serve({
+    'GET /api/v1/help-center/theme': () => json(200, { ...saved, header_links: [{ label: 'Pricing', url: 'https://acme.example/pricing' }] }),
+    'POST /api/v1/help-center/theme/preview': () => json(200, preview),
+    'PUT /api/v1/help-center/theme': (call) => json(200, { ...saved, ...(call.body as object) }),
+  });
+  open(true);
+  const list = await screen.findByRole('group', { name: 'Header links' });
+  expect(within(list).getByText('1 of 5')).toBeInTheDocument();
+  fireEvent.click(within(list).getByRole('button', { name: 'Add header link' }));
+  // The new row's label takes the focus, and the list says what happened.
+  const second = within(list).getByRole('group', { name: 'Link 2' });
+  await waitFor(() => expect(within(second).getByRole('textbox', { name: 'Label' })).toHaveFocus());
+  expect(within(list).getByRole('status')).toHaveTextContent('Link 2 added.');
+  fireEvent.change(within(second).getByRole('textbox', { name: 'Label' }), { target: { value: ' Status ' } });
+  fireEvent.change(within(second).getByRole('textbox', { name: 'Address' }), { target: { value: 'https://status.acme.example' } });
+  // Moving the second row up keeps the focus on it and reads out its new place.
+  fireEvent.click(within(second).getByRole('button', { name: 'Move link 2 up' }));
+  await waitFor(() => expect(within(list).getByRole('status')).toHaveTextContent('Moved link 2 to place 1 of 2.'));
+  expect(within(within(list).getByRole('group', { name: 'Link 1' })).getByRole('textbox', { name: 'Label' })).toHaveValue(' Status ');
+  // A third row left empty is not sent.
+  fireEvent.click(within(list).getByRole('button', { name: 'Add header link' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save brand' }));
+  await screen.findByText('Saved. Live on the next page load.');
+  expect(calls.find((call) => call.method === 'PUT')?.body).toMatchObject({
+    header_links: [{ label: 'Status', url: 'https://status.acme.example' }, { label: 'Pricing', url: 'https://acme.example/pricing' }],
+  });
+  // Removing a row moves the focus to the remove button of the row that takes its place.
+  const after = screen.getByRole('group', { name: 'Header links' });
+  fireEvent.click(within(after).getByRole('button', { name: 'Remove link 1' }));
+  expect(within(after).getByRole('button', { name: 'Remove link 1' })).toHaveFocus();
+  expect(within(after).getByRole('status')).toHaveTextContent('Status removed.');
+  fireEvent.click(within(after).getByRole('button', { name: 'Remove link 1' }));
+  expect(within(after).getByRole('button', { name: 'Add header link' })).toHaveFocus();
+  expect(within(after).getByText('None')).toBeInTheDocument();
+});
+
+test('at five header links Add says the limit and adds nothing; a row still being typed stays out of the preview', async () => {
+  const five = Array.from({ length: 5 }, (_, index) => ({ label: `Link ${index}`, url: `https://acme.example/${index}` }));
+  const calls = serve({
+    'GET /api/v1/help-center/theme': () => json(200, { ...saved, header_links: five.slice(0, 4) }),
+    'POST /api/v1/help-center/theme/preview': () => json(200, preview),
+  });
+  open(true);
+  const list = await screen.findByRole('group', { name: 'Header links' });
+  fireEvent.click(within(list).getByRole('button', { name: 'Add header link' }));
+  const fifth = within(list).getByRole('group', { name: 'Link 5' });
+  fireEvent.change(within(fifth).getByRole('textbox', { name: 'Address' }), { target: { value: 'http://acme.example/blog' } });
+  expect(within(fifth).getByText('Not in the preview: needs a label and an https:// address.')).toBeInTheDocument();
+  await waitFor(() => {
+    const last = calls.filter((call) => call.path.endsWith('/theme/preview')).at(-1)?.body as { theme: { header_links: unknown[] } } | undefined;
+    expect(last?.theme.header_links).toEqual(five.slice(0, 4));
+  });
+  const add = within(list).getByRole('button', { name: 'Add header link' });
+  expect(add).toHaveAttribute('aria-disabled', 'true');
+  expect(add).toHaveAccessibleDescription('Up to 5 header links.');
+  expect(within(list).getByText('5 of 5')).toBeInTheDocument();
+  fireEvent.click(add);
+  expect(within(list).queryByRole('group', { name: 'Link 6' })).not.toBeInTheDocument();
+});
+
+test('a refused link names its field; the focus goes to the first, and an edit of the row clears only that message', async () => {
+  serve({
+    'GET /api/v1/help-center/theme': () => json(200, saved),
+    'POST /api/v1/help-center/theme/preview': () => json(200, preview),
+    'PUT /api/v1/help-center/theme': () => json(422, { error: { code: 'validation_failed', message: 'Nothing was saved.', fields: {
+      'footer_links.0.url': 'Send an absolute https address.', 'social_links.x': 'An X address is on x.com or twitter.com.',
+    } } }),
+  });
+  open(true);
+  const footer = await screen.findByRole('group', { name: 'Footer links' });
+  fireEvent.click(within(footer).getByRole('button', { name: 'Add footer link' }));
+  const row = within(footer).getByRole('group', { name: 'Link 1' });
+  fireEvent.change(within(row).getByRole('textbox', { name: 'Label' }), { target: { value: 'Blog' } });
+  fireEvent.change(within(row).getByRole('textbox', { name: 'Address' }), { target: { value: 'http://acme.example/blog' } });
+  const x = screen.getByRole('textbox', { name: 'X' });
+  fireEvent.change(x, { target: { value: 'https://mastodon.example/@acme' } });
+  // Before saving, the social field already says where an X address is.
+  expect(x).toHaveAccessibleDescription('An X address is on x.com or twitter.com.');
+  fireEvent.click(screen.getByRole('button', { name: 'Save brand' }));
+  const address = within(row).getByRole('textbox', { name: 'Address' });
+  await waitFor(() => expect(address).toHaveFocus());
+  expect(address).toHaveAttribute('aria-invalid', 'true');
+  expect(address).toHaveAccessibleDescription('Send an absolute https address.');
+  expect(x).toHaveAttribute('aria-invalid', 'true');
+  fireEvent.change(address, { target: { value: 'https://acme.example/blog' } });
+  expect(address).not.toHaveAttribute('aria-invalid');
+  expect(x).toHaveAttribute('aria-invalid', 'true');
+});
+
+test('social accounts send one address per network, empty as null, and an agent reads the links and accounts set', async () => {
+  const calls = serve({
+    'GET /api/v1/help-center/theme': () => json(200, saved),
+    'POST /api/v1/help-center/theme/preview': () => json(200, preview),
+    'PUT /api/v1/help-center/theme': (call) => json(200, { ...saved, ...(call.body as object) }),
+  });
+  open(true);
+  const github = await screen.findByRole('textbox', { name: 'GitHub' });
+  expect(screen.getAllByRole('textbox').filter((box) => box.id.startsWith('theme-social-links-')).map((box) => box.id))
+    .toEqual(['x', 'linkedin', 'facebook', 'youtube', 'github', 'instagram'].map((key) => `theme-social-links-${key}`));
+  fireEvent.change(github, { target: { value: ' https://github.com/acme ' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save brand' }));
+  await screen.findByText('Saved. Live on the next page load.');
+  expect(calls.find((call) => call.method === 'PUT')?.body).toMatchObject({ social_links: { ...noSocial, github: 'https://github.com/acme' } });
+});
+
+test('someone who cannot change the brand reads its links and social accounts by name', async () => {
+  serve({
+    'GET /api/v1/help-center/theme': () => json(200, {
+      ...saved, header_links: [{ label: 'Pricing', url: 'https://acme.example/pricing' }, { label: 'Status', url: 'https://status.acme.example' }],
+      social_links: { ...noSocial, x: 'https://x.com/acme', linkedin: 'https://linkedin.com/company/acme' },
+    }),
+    'POST /api/v1/help-center/theme/preview': () => json(200, preview),
+  });
+  open(false);
+  const values = await screen.findByRole('list', { name: 'Brand' });
+  expect(within(values).getByText('Header links').nextElementSibling).toHaveTextContent('Pricing, Status');
+  expect(within(values).getByText('Footer links').nextElementSibling).toHaveTextContent('None');
+  expect(within(values).getByText('Social accounts').nextElementSibling).toHaveTextContent('X, LinkedIn');
+});
+
+test('a refusal of a link after an empty row marks the row that was refused, not the empty one', async () => {
+  const calls = serve({
+    'GET /api/v1/help-center/theme': () => json(200, saved),
+    'POST /api/v1/help-center/theme/preview': () => json(200, preview),
+    // The server counts only the links sent: the empty first row is left out, so "Blog" is footer_links.0.
+    'PUT /api/v1/help-center/theme': () => json(422, { error: { code: 'validation_failed', message: 'Nothing was saved.', fields: { 'footer_links.0.url': 'Send an absolute https address.' } } }),
+  });
+  open(true);
+  const footer = await screen.findByRole('group', { name: 'Footer links' });
+  fireEvent.click(within(footer).getByRole('button', { name: 'Add footer link' }));
+  fireEvent.click(within(footer).getByRole('button', { name: 'Add footer link' }));
+  const [empty, blog] = [within(footer).getByRole('group', { name: 'Link 1' }), within(footer).getByRole('group', { name: 'Link 2' })];
+  fireEvent.change(within(blog).getByRole('textbox', { name: 'Label' }), { target: { value: 'Blog' } });
+  fireEvent.change(within(blog).getByRole('textbox', { name: 'Address' }), { target: { value: 'http://acme.example/blog' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save brand' }));
+  const address = within(blog).getByRole('textbox', { name: 'Address' });
+  await waitFor(() => expect(address).toHaveFocus());
+  expect((calls.find((call) => call.method === 'PUT')?.body as { footer_links: unknown[] }).footer_links).toEqual([{ label: 'Blog', url: 'http://acme.example/blog' }]);
+  expect(address).toHaveAttribute('aria-invalid', 'true');
+  expect(address).toHaveAccessibleDescription('Send an absolute https address.');
+  expect(within(empty).getByRole('textbox', { name: 'Address' })).not.toHaveAttribute('aria-invalid');
+});
+
+test('a link label of 40 emoji fits the field and the preview; at 41 the preview leaves it out and says to shorten it', async () => {
+  const calls = serve({
+    'GET /api/v1/help-center/theme': () => json(200, saved),
+    'POST /api/v1/help-center/theme/preview': () => json(200, preview),
+  });
+  open(true);
+  const header = await screen.findByRole('group', { name: 'Header links' });
+  fireEvent.click(within(header).getByRole('button', { name: 'Add header link' }));
+  const row = within(header).getByRole('group', { name: 'Link 1' });
+  const label = within(row).getByRole('textbox', { name: 'Label' });
+  // The field counts UTF-16 units: 40 emoji are 80 of them.
+  expect(label).toHaveAttribute('maxLength', '80');
+  fireEvent.change(label, { target: { value: '🙂'.repeat(40) } });
+  fireEvent.change(within(row).getByRole('textbox', { name: 'Address' }), { target: { value: 'https://acme.example/' } });
+  await waitFor(() => {
+    const last = calls.filter((call) => call.path.endsWith('/theme/preview')).at(-1)?.body as { theme: { header_links: unknown[] } } | undefined;
+    expect(last?.theme.header_links).toEqual([{ label: '🙂'.repeat(40), url: 'https://acme.example/' }]);
+  });
+  expect(within(row).queryByText('Not in the preview: needs a label and an https:// address.')).not.toBeInTheDocument();
+  fireEvent.change(label, { target: { value: '🙂'.repeat(41) } });
+  expect(within(row).getByText('Not in the preview: use at most 40 characters.')).toBeInTheDocument();
+  expect(within(row).queryByText('Not in the preview: needs a label and an https:// address.')).not.toBeInTheDocument();
 });

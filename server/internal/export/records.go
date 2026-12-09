@@ -841,6 +841,11 @@ type HelpCenter struct {
 	SolutionsLabel *string `json:"solutions_label"`
 	// ContactOff: no page shows a contact link, whatever contact_url says.
 	ContactOff bool `json:"contact_off"`
+	// HeaderLinks and FooterLinks are the admin's links ([] when none); SocialLinks one address per
+	// network (null when none).
+	HeaderLinks []domain.ThemeLink `json:"header_links"`
+	FooterLinks []domain.ThemeLink `json:"footer_links"`
+	SocialLinks domain.ThemeSocial `json:"social_links"`
 	// GoogleSiteVerification and BingSiteVerification are the Search Console tokens (null when none).
 	GoogleSiteVerification *string `json:"google_site_verification"`
 	BingSiteVerification   *string `json:"bing_site_verification"`

@@ -1,10 +1,12 @@
 package httpapi
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"maps"
 	"net/http"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,7 +19,7 @@ import (
 // themeFields are the fields a theme call takes; an agent request carrying any other is refused
 // before it is stored (settingsFields).
 var themeFields = []string{"logo_media_id", "favicon_media_id", "logo_alt", "linkback_url", "contact_url", "contact_phone", "colors", "body_font", "heading_font", "custom_css",
-	"home_label", "solutions_label", "contact_off"}
+	"home_label", "solutions_label", "contact_off", "header_links", "footer_links", "social_links"}
 
 // themeColorFields are the keys of the theme's colors object (domain.ThemeColors).
 var themeColorFields = []string{"primary", "header", "header_text", "background", "text", "link", "footer"}
@@ -39,6 +41,10 @@ type themeInput struct {
 	HomeLabel      sent[string]        `json:"home_label"`
 	SolutionsLabel sent[string]        `json:"solutions_label"`
 	ContactOff     sent[bool]          `json:"contact_off"`
+	// Left out keeps what is saved; null or empty removes (domain.ThemeKept).
+	HeaderLinks sent[headerLinkList]     `json:"header_links"`
+	FooterLinks sent[footerLinkList]     `json:"footer_links"`
+	SocialLinks sent[domain.ThemeSocial] `json:"social_links"`
 }
 
 // sent is a field that may be null and knows whether the body named it at all: left out, the theme
@@ -55,7 +61,55 @@ func (field *sent[T]) UnmarshalJSON(data []byte) error {
 		return nil
 	}
 	field.Value = new(T)
-	return json.Unmarshal(data, field.Value)
+	// A custom unmarshaler is outside the body decoder's DisallowUnknownFields: refuse them here too.
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(field.Value); err != nil {
+		// The body decoder does not say which field a custom unmarshaler refused: the value's type does
+		// (themeShapes), so the answer names the field and how to send it.
+		return &themeShapeError{value: reflect.TypeOf(field.Value).Elem(), err: err}
+	}
+	return nil
+}
+
+// headerLinkList and footerLinkList are the two lists of links, as types of their own so that a
+// refused value says which of the two it was (themeShapes).
+type (
+	headerLinkList []domain.ThemeLink
+	footerLinkList []domain.ThemeLink
+)
+
+// themeShapeError is a sent field whose value has the wrong shape: an unknown key, a number for a text.
+type themeShapeError struct {
+	value reflect.Type
+	err   error
+}
+
+func (refused *themeShapeError) Error() string { return refused.err.Error() }
+func (refused *themeShapeError) Unwrap() error { return refused.err }
+
+// themeShapes say how to send each field whose shape is refused with a line of its own.
+var themeShapes = map[reflect.Type]string{
+	reflect.TypeFor[headerLinkList]():     "header_links: each link is an object of label and url, both text.",
+	reflect.TypeFor[footerLinkList]():     "footer_links: each link is an object of label and url, both text.",
+	reflect.TypeFor[domain.ThemeSocial](): "social_links: an object of x, linkedin, facebook, youtube, github and instagram, each an https address or null.",
+}
+
+// themeShapeMessage is the themeShapes line for a decode error inside one of those fields, or "".
+func themeShapeMessage(err error) string {
+	var refused *themeShapeError
+	if !errors.As(err, &refused) {
+		return ""
+	}
+	return themeShapes[refused.value]
+}
+
+// valueOr is the value sent, or none for null or left out.
+func valueOr[T any](field sent[T], none T) T {
+	if field.Value == nil {
+		return none
+	}
+	return *field.Value
 }
 
 // sentText is a string field that may be null and knows whether the body named it at all.
@@ -92,6 +146,9 @@ func (input themeInput) theme() domain.HelpCenterTheme {
 	theme.HomeLabel, theme.Kept.HomeLabel = input.HomeLabel.Value, !input.HomeLabel.Sent
 	theme.SolutionsLabel, theme.Kept.SolutionsLabel = input.SolutionsLabel.Value, !input.SolutionsLabel.Sent
 	theme.ContactOff, theme.Kept.ContactOff = input.ContactOff.Value != nil && *input.ContactOff.Value, !input.ContactOff.Sent
+	theme.HeaderLinks, theme.Kept.HeaderLinks = valueOr(input.HeaderLinks, headerLinkList{}), !input.HeaderLinks.Sent
+	theme.FooterLinks, theme.Kept.FooterLinks = valueOr(input.FooterLinks, footerLinkList{}), !input.FooterLinks.Sent
+	theme.SocialLinks, theme.Kept.SocialLinks = valueOr(input.SocialLinks, domain.ThemeSocial{}), !input.SocialLinks.Sent
 	return theme
 }
 
@@ -111,6 +168,10 @@ func cleanTheme(theme domain.HelpCenterTheme) (domain.HelpCenterTheme, error) {
 func decodeTheme(response http.ResponseWriter, request *http.Request) (themeInput, bool) {
 	var input themeInput
 	if err := decodeJSON(request, &input); err != nil {
+		if message := themeShapeMessage(err); message != "" {
+			writeError(response, http.StatusBadRequest, "invalid_request", message)
+			return themeInput{}, false
+		}
 		writeError(response, http.StatusBadRequest, "invalid_request", "Send the theme as a JSON object with only these fields: "+strings.Join(themeFields, ", ")+".")
 		return themeInput{}, false
 	}
@@ -229,6 +290,10 @@ func (a *API) previewHelpCenterTheme(response http.ResponseWriter, request *http
 		Theme themeInput `json:"theme"`
 	}
 	if err := decodeJSON(request, &input); err != nil {
+		if message := themeShapeMessage(err); message != "" {
+			writeError(response, http.StatusBadRequest, "invalid_request", message)
+			return
+		}
 		writeError(response, http.StatusBadRequest, "invalid_request", "Send page (home or article) and theme, with only the theme's fields: "+strings.Join(themeFields, ", ")+".")
 		return
 	}

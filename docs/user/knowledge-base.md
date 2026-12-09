@@ -1269,6 +1269,14 @@ see the saved brand and its preview, without the controls. A brand has:
   page shows a contact link (the footer, **Still need help?**, a search that found nothing), whatever the
   link says; the phone number still shows. The API and the MCP tool give the address in use as
   `contact_default`. A body or tool call that leaves `contact_off` out keeps it as saved.
+- **Header links** (up to 5, after Home and Solutions) and **footer links** (up to 10, after the
+  contact link and phone number), in the order you set: each has a label of 1 to 40 characters,
+  shown as written in every language, and an `https` address. They open in the same tab.
+- **Social accounts**: one `https` address for each of X, LinkedIn, Facebook, YouTube, GitHub and
+  Instagram, on that network's own site (`x.com` or `twitter.com`, `linkedin.com`, `facebook.com` or
+  `fb.com`, `youtube.com` or `youtu.be`, `github.com`, `instagram.com`, or a subdomain such as
+  `www.`). Each shows as an icon in the footer, in that order, named for screen readers. The icons
+  are drawn in the page itself: nothing loads from the networks.
 - **Colors**: primary, header, header text, background, text, links and footer, each `#rrggbb`. Any
   color set makes the help center light only.
 - **Fonts** for text and headings, from fonts already on the reader's device, so nothing is
@@ -1301,6 +1309,12 @@ In Settings:
   help@acme.com."), or says there is none and links **Open email channels**. Untick **Show a contact
   link** to hide it on every page; the field stays editable and its hint says it is hidden. **Reset to
   default look** ticks it again.
+- **Header links** and **Footer links**: **Add header link** or **Add footer link** adds a row with a
+  **Label** and an **Address**; the arrows move a row up or down and the bin removes it (nothing
+  changes until you save). A row still missing its label or `https://` address stays out of the
+  preview and says so; a row left empty is not saved. At the limit, the add button says so.
+- **Social accounts**: write the full address, such as `https://x.com/acme`. An address on another
+  site says which site it must be on, and stays out of the preview. Empty means no icon.
 - **Advanced** holds **Custom CSS**. It is folded until the brand has some.
 - **Save brand** saves it. A refused save shows each message under its field and moves the focus to
   the first one; editing a field clears its message.

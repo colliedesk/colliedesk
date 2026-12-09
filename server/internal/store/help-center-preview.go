@@ -47,14 +47,16 @@ func (s *Store) HelpCenterPreview(ctx context.Context, workspaceID, helpCenterID
 				COALESCE(h.primary_help_center, true), COALESCE(h.handle, ''),
 				h.logo_media_id::text, logo.kind, logo.deleted_at IS NOT NULL, logo.width, logo.height,
 				h.favicon_media_id::text, icon.kind, icon.deleted_at IS NOT NULL, h.home_label, h.solutions_label,
-				COALESCE(h.contact_off, false), COALESCE(`+fmt.Sprintf(helpCenterContactDefault, "w.id")+`, '')
+				COALESCE(h.contact_off, false), COALESCE(`+fmt.Sprintf(helpCenterContactDefault, "w.id")+`, ''),
+				COALESCE(h.header_links, '[]'), COALESCE(h.footer_links, '[]'), COALESCE(h.social_links, '{}')
 			FROM workspaces w LEFT JOIN help_centers h ON h.workspace_id=w.id AND h.id=NULLIF($4, '')::uuid
 			LEFT JOIN kb_media logo ON logo.workspace_id=w.id AND logo.id=$2::uuid
 			LEFT JOIN kb_media icon ON icon.workspace_id=w.id AND icon.id=$3::uuid
 			WHERE w.id=$1`, workspaceID, theme.LogoMediaID, theme.FaviconMediaID, center).QueryRow(func(row pgx.Row) error {
+			var saved domain.HelpCenterTheme
 			err := row.Scan(&site.Slug, &site.Name, &site.Title, &site.Locale, &site.ContentVersion,
 				&site.Primary, &site.Handle, &logo.stored, &logo.kind, &logo.trashed, &logoWidth, &logoHeight, &icon.stored, &icon.kind, &icon.trashed,
-				&storedHome, &storedSolutions, &savedContactOff, &site.ContactDefault)
+				&storedHome, &storedSolutions, &savedContactOff, &site.ContactDefault, &saved.HeaderLinks, &saved.FooterLinks, &saved.SocialLinks)
 			if err != nil {
 				return err
 			}
@@ -68,6 +70,7 @@ func (s *Store) HelpCenterPreview(ctx context.Context, workspaceID, helpCenterID
 			if theme.Kept.ContactOff {
 				site.Theme.ContactOff = savedContactOff
 			}
+			keepSavedLinks(&site.Theme, saved)
 			fields := map[string]string{}
 			site.Theme.LogoMediaID = logo.shown("logo_media_id", theme.LogoMediaID, fields)
 			site.Theme.FaviconMediaID = icon.shown("favicon_media_id", theme.FaviconMediaID, fields)
@@ -136,6 +139,20 @@ func (s *Store) HelpCenterPreview(ctx context.Context, workspaceID, helpCenterID
 		got.Article.Videos = nil
 	}
 	return got, nil
+}
+
+// keepSavedLinks puts the saved links into a candidate theme for each link field the call left out
+// (theme.Kept), so a preview shows what a save of the same body would.
+func keepSavedLinks(theme *domain.HelpCenterTheme, saved domain.HelpCenterTheme) {
+	if theme.Kept.HeaderLinks {
+		theme.HeaderLinks = saved.HeaderLinks
+	}
+	if theme.Kept.FooterLinks {
+		theme.FooterLinks = saved.FooterLinks
+	}
+	if theme.Kept.SocialLinks {
+		theme.SocialLinks = saved.SocialLinks
+	}
 }
 
 // previewImage is what the preview's query reads of the logo or favicon the candidate names: the id
