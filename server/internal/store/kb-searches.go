@@ -65,6 +65,23 @@ func (s *Store) OpenKBSearch(ctx context.Context, workspaceID string, searchID i
 	return err
 }
 
+// ContactKBSearch records that the reader of search searchID, which found nothing, clicked the contact
+// link under it on help center helpCenterID. It runs as that help center's reader, so a search of
+// another help center or workspace changes nothing; only the first click of a search made in the last
+// 24 hours counts, and any other call changes nothing.
+func (s *Store) ContactKBSearch(ctx context.Context, workspaceID, helpCenterID string, searchID int64) error {
+	_, err := helpCenterScoped(ctx, s, workspaceID, helpCenterID, func(tx pgx.Tx, helpCenterID string) (struct{}, error) {
+		_, err := tx.Exec(ctx, `UPDATE kb_searches SET contacted_at=now()
+			WHERE workspace_id=$1 AND help_center_id=$2 AND id=$3 AND contacted_at IS NULL AND results=0 AND created_at > now() - $4::interval`,
+			workspaceID, helpCenterID, searchID, kbSearchOpenWindow)
+		if err != nil {
+			return struct{}{}, fmt.Errorf("record a contact click from a search: %w", err)
+		}
+		return struct{}{}, nil
+	})
+	return err
+}
+
 // DeleteOldKBSearches deletes, in every workspace, the help center searches older than retention.
 // serve runs it at start and daily, with kb_searches.retention_days.
 func (s *Store) DeleteOldKBSearches(ctx context.Context, retention time.Duration) (int64, error) {

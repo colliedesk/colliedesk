@@ -21,6 +21,7 @@ const (
 		`"linkback_url":{"type":["string","null"],"maxLength":2000,"description":"Your website, absolute http or https."},` +
 		`"contact_url":{"type":["string","null"],"maxLength":2000,"description":"An https address, or mailto: and one plain email address (no name, no ?subject= or ?bcc=, no %-encoding)."},` +
 		`"contact_phone":{"type":["string","null"],"maxLength":40,"description":"Digits, spaces and + - ( )."},` +
+		`"contact_off":{"type":["boolean","null"],"description":"Left out: unchanged. True: no page shows a contact link, whatever contact_url says; null or false: contact_url, else contact_default."},` +
 		themeColors + `,"body_font":` + themeFontSchema + `,"heading_font":` + themeFontSchema +
 		`,"custom_css":{"type":["string","null"],"description":"CSS served after the colors and fonts on every public page; empty or null is none. Required by the update, which would otherwise remove it. ` +
 		`At most 32,768 bytes of UTF-8 (a character outside ASCII takes 2 to 4), stored and served exactly as sent. ` +
@@ -38,6 +39,7 @@ const (
 	themeSchema = `{"type":"object","required":["colors","content_version","checks"],"properties":{` +
 		`"logo_media_id":{"type":["string","null"]},"favicon_media_id":{"type":["string","null"]},"logo_alt":{"type":"string"},` +
 		`"linkback_url":{"type":["string","null"]},"contact_url":{"type":["string","null"]},"contact_phone":{"type":["string","null"]},` +
+		`"contact_off":{"type":"boolean"},"contact_default":{"type":["string","null"],"description":"Read only: mailto: the default email channel's support address, the link shown while contact_url is null."},` +
 		themeColors + `,"body_font":` + themeFontSchema + `,"heading_font":` + themeFontSchema + `,"custom_css":{"type":"string"},` +
 		`"home_label":{"type":["string","null"]},"solutions_label":{"type":["string","null"]},` +
 		`"tab_defaults":{"type":"object","properties":{"home":{"type":"string"},"solutions":{"type":"string"}}},` +
@@ -82,6 +84,7 @@ func helpCenterThemeUpdateSpec() Spec {
 			themeContrastRule + `A failing pair is refused with the nearest passing color; colliedesk_help_center_theme_check tries a theme first. ` +
 			`The logo and favicon must be images of the media library outside its trash; one the theme already has may stay while it is in the trash, so sending the theme back whole still saves. They are kept while the help center names them and kept no more once it names another. Fonts are stacks of the reader's own system fonts. ` +
 			`Custom CSS follows the theme on every page; one that could load anything is refused with its line and column. custom_css is required: send the CSS to keep, or null or "" to clear it. ` +
+			`contact_off left out keeps what is saved; true hides the contact link on every page. ` +
 			`It changes every public page, so it needs kb_articles:publish as well as help_center:update. ` +
 			`It is safe to repeat.`,
 		Idempotent: true,

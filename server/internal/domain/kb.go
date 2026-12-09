@@ -595,6 +595,10 @@ type HelpCenterSite struct {
 	// FeedbackConversations: a "No" on an article asks for an email address, and one left opens a
 	// conversation (HelpCenter.FeedbackConversations of the primary help center).
 	FeedbackConversations bool
+	// ContactDefault is the support address of the workspace's default email channel, on and not
+	// removed, that the pages link while the theme sets no contact_url and the contact link is on; "" when
+	// there is none.
+	ContactDefault string
 }
 
 // PublicKBCollection is a live collection as the help center lists it; Published counts its own

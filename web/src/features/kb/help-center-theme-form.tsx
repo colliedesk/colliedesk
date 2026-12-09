@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { HelpTip } from '../../ui/help-tip';
+import type { HelpTipProps } from '../../ui/help-tip';
 import { ColorRow, Hint, ImageField, controlId, linkShapes, normalize, validHex } from './help-center-theme-fields';
 import { themeMessages as text } from './help-center-theme-messages';
 import { HelpCenterPreview, useThemePreview } from './help-center-preview';
@@ -16,12 +17,13 @@ import './help-center-theme.css';
 type Draft = {
   logo_media_id: string | null; favicon_media_id: string | null; logo_alt: string; home_label: string; solutions_label: string; linkback_url: string; contact_url: string; contact_phone: string;
   colors: Record<ColorField, string>; body_font: string; heading_font: string; custom_css: string;
+  contact_off: boolean;
 };
 type TextField = 'logo_alt' | LinkField;
 type LinkField = keyof typeof linkShapes;
 
 const blankColors = Object.fromEntries(colorFields.map((field) => [field, ''])) as Record<ColorField, string>;
-const defaultLook: Draft = { logo_media_id: null, favicon_media_id: null, logo_alt: '', home_label: '', solutions_label: '', linkback_url: '', contact_url: '', contact_phone: '', colors: blankColors, body_font: '', heading_font: '', custom_css: '' };
+const defaultLook: Draft = { logo_media_id: null, favicon_media_id: null, logo_alt: '', home_label: '', solutions_label: '', linkback_url: '', contact_url: '', contact_phone: '', colors: blankColors, body_font: '', heading_font: '', custom_css: '', contact_off: false };
 
 const draftOf = (theme: HelpCenterTheme): Draft => ({
   logo_media_id: theme.logo_media_id, favicon_media_id: theme.favicon_media_id, logo_alt: theme.logo_alt,
@@ -29,6 +31,7 @@ const draftOf = (theme: HelpCenterTheme): Draft => ({
   linkback_url: theme.linkback_url ?? '', contact_url: theme.contact_url ?? '', contact_phone: theme.contact_phone ?? '',
   colors: Object.fromEntries(colorFields.map((field) => [field, theme.colors[field] ?? ''])) as Record<ColorField, string>,
   body_font: theme.body_font ?? '', heading_font: theme.heading_font ?? '', custom_css: theme.custom_css,
+  contact_off: theme.contact_off,
 });
 
 const orNull = (value: string) => value.trim() || null;
@@ -74,6 +77,7 @@ function inputOf(draft: Draft, forPreview = false): ThemeInput {
     contact_url: forPreview ? previewable(draft, 'contact_url') : orNull(draft.contact_url),
     contact_phone: forPreview ? previewable(draft, 'contact_phone') : orNull(draft.contact_phone),
     colors, body_font: fontOrNull(draft.body_font), heading_font: fontOrNull(draft.heading_font), custom_css: draft.custom_css,
+    contact_off: draft.contact_off,
   };
 }
 
@@ -88,7 +92,7 @@ function effectiveColors(checks: ThemeCheck[]): Partial<Record<ColorField, strin
 }
 
 // The order of the controls on the page: a refused save puts the focus on the first one named.
-const fieldOrder = ['logo_media_id', 'favicon_media_id', 'logo_alt', 'home_label', 'solutions_label', 'linkback_url', 'contact_url', 'contact_phone', ...colorFields.map((field) => `colors.${field}`), 'body_font', 'heading_font', 'custom_css'];
+const fieldOrder = ['logo_media_id', 'favicon_media_id', 'logo_alt', 'home_label', 'solutions_label', 'linkback_url', 'contact_off', 'contact_url', 'contact_phone', ...colorFields.map((field) => `colors.${field}`), 'body_font', 'heading_font', 'custom_css'];
 
 // HelpCenterThemeForm is the brand part of the Help center card: an admin edits it beside a live preview;
 // anyone else sees the saved values and the preview.
@@ -156,13 +160,13 @@ export function HelpCenterThemeForm({ canManage }: { canManage: boolean }) {
   const preview = <HelpCenterPreview html={live.preview?.html} pending={live.pending} error={cssPending ? text.previewCustomCSS : live.error} page={page} onPage={setPage} />;
   if (!canManage) return <div className="theme-layout"><ReadOnly theme={theme.data} />{preview}</div>;
 
-  const textField = (field: TextField, label: string, help: string, type = 'text', maxLength = 2000) => {
+  const textField = (field: TextField, label: string, help: string, type = 'text', maxLength = 2000, extra: { placeholder?: string; tip?: HelpTipProps } = {}) => {
     const id = controlId(field);
     return (
       <div className="field"><label htmlFor={id}>{label}</label>
-        <input id={id} type={type} value={current[field]} maxLength={maxLength} aria-invalid={errors[field] ? true : undefined} aria-describedby={`${id}-hint`}
+        <input id={id} type={type} value={current[field]} maxLength={maxLength} placeholder={extra.placeholder} aria-invalid={errors[field] ? true : undefined} aria-describedby={`${id}-hint`}
           onChange={(event) => change({ [field]: event.target.value })} />
-        <Hint id={`${id}-hint`} help={help} error={errors[field]} warning={field !== 'logo_alt' && incomplete(current, field) ? text.shapeHints[field] : undefined} /></div>
+        <Hint id={`${id}-hint`} help={help} tip={extra.tip} error={errors[field]} warning={field !== 'logo_alt' && incomplete(current, field) ? text.shapeHints[field] : undefined} /></div>
     );
   };
   // A tab label shows the help center's own word as its placeholder; an empty one goes back to that word.
@@ -177,6 +181,13 @@ export function HelpCenterThemeForm({ canManage }: { canManage: boolean }) {
         <Hint id={`${id}-hint`} error={errors[field]} warning={warning} /></div>
     );
   };
+  // The contact link: with none written, the pages link the default email channel's support address; the
+  // checkbox hides the link on every page. The hint says which of these the pages do now.
+  const address = theme.data.contact_default?.replace(/^mailto:/i, '');
+  const contactHelp = current.contact_off ? text.contactOff : current.contact_url.trim() ? text.contactHelp : address ? text.contactDefault(address) : text.contactNoDefault;
+  const contactTip = !current.contact_off && !current.contact_url.trim() && !address
+    ? { label: text.contact, text: text.contactNoDefaultTip, link: { href: '/settings/channels', label: text.openChannels } } : undefined;
+  const offId = controlId('contact_off');
   // The default is stored as no font (''), as before. A font saved from another key stays listed, so the
   // form never changes it without the admin choosing.
   const fontField = (field: 'body_font' | 'heading_font', label: string) => {
@@ -208,7 +219,15 @@ export function HelpCenterThemeForm({ canManage }: { canManage: boolean }) {
         </fieldset>
         <fieldset><legend>{text.links}</legend>
           {textField('linkback_url', text.website, text.websiteHelp, 'url')}
-          {textField('contact_url', text.contact, text.contactHelp)}
+          <div className="field">
+            <label className="field-inline" htmlFor={offId}>
+              <input id={offId} type="checkbox" checked={!current.contact_off} aria-invalid={errors.contact_off ? true : undefined}
+                aria-describedby={errors.contact_off ? `${offId}-hint` : undefined} onChange={(event) => change({ contact_off: !event.target.checked })} />
+              {text.showContact}
+            </label>
+            <Hint id={`${offId}-hint`} error={errors.contact_off} />
+          </div>
+          {textField('contact_url', text.contact, contactHelp, 'text', 2000, { placeholder: theme.data.contact_default ?? undefined, tip: contactTip })}
           {textField('contact_phone', text.phone, text.phoneHelp, 'tel', 40)}
         </fieldset>
         <fieldset><legend>{text.colors}</legend>
@@ -257,7 +276,7 @@ function ReadOnly({ theme }: { theme: HelpCenterTheme }) {
     [text.logo, theme.logo_media_id ? text.isSet : text.none], [text.favicon, theme.favicon_media_id ? text.isSet : text.none],
     [text.homeLabel, theme.home_label ?? text.defaultLabel(theme.tab_defaults.home)],
     [text.solutionsLabel, theme.solutions_label ?? text.defaultLabel(theme.tab_defaults.solutions)],
-    [text.website, theme.linkback_url ?? text.none], [text.contact, theme.contact_url ?? text.none], [text.phone, theme.contact_phone ?? text.none],
+    [text.website, theme.linkback_url ?? text.none], [text.contact, contactValue(theme)], [text.phone, theme.contact_phone ?? text.none],
     ...colorFields.map((field): [string, string] => [text.colorNames[field], theme.colors[field] ?? text.byDefault]),
     [text.bodyFont, font(theme.body_font, 'system-sans')], [text.headingFont, font(theme.heading_font, 'classic-serif')],
     [text.customCSS, theme.custom_css ? text.isSet : text.none],
@@ -270,4 +289,12 @@ function ReadOnly({ theme }: { theme: HelpCenterTheme }) {
       </ul>
     </div>
   );
+}
+
+// contactValue is what the pages link for contact: nothing when turned off, the link written, else the support address.
+function contactValue(theme: HelpCenterTheme): string {
+  if (theme.contact_off) return text.contactOffValue;
+  if (theme.contact_url) return theme.contact_url;
+  const address = theme.contact_default?.replace(/^mailto:/i, '');
+  return address ? text.contactDefaultValue(address) : text.none;
 }

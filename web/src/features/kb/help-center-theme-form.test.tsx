@@ -19,6 +19,7 @@ const saved = {
   logo_media_id: ids.image, favicon_media_id: null, logo_alt: 'Acme', linkback_url: 'https://acme.example/', contact_url: null, contact_phone: '+1 555 0100',
   colors: { ...noColors, primary: '#0b5cad' }, body_font: 'humanist-sans', heading_font: null, custom_css: '',
   home_label: null, solutions_label: null, tab_defaults: { home: 'Home', solutions: 'Solutions' }, content_version: 4, updated_at: '2026-10-22T00:00:00Z', checks: defaultChecks,
+  contact_off: false, contact_default: null,
 };
 const preview = {
   html: `<!doctype html><meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="${previewPolicy(window.location.origin)}">\n<h1>Acme help</h1>`,
@@ -62,7 +63,7 @@ test('an admin saves the brand and is told it is live on the next page load', as
   expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({
     logo_media_id: ids.image, favicon_media_id: null, logo_alt: 'Acme', home_label: null, solutions_label: null,
     linkback_url: 'https://acme.example/help', contact_url: null, contact_phone: '+1 555 0100',
-    colors: { ...noColors, primary: '#0b5cad' }, body_font: 'humanist-sans', heading_font: 'system-sans', custom_css: '',
+    colors: { ...noColors, primary: '#0b5cad' }, body_font: 'humanist-sans', heading_font: 'system-sans', custom_css: '', contact_off: false,
   });
 });
 
@@ -111,7 +112,7 @@ test('each color resets to its default, and the whole brand resets to the defaul
   await screen.findByText('Saved. Live on the next page load.');
   expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({
     logo_media_id: null, favicon_media_id: null, logo_alt: '', home_label: null, solutions_label: null, linkback_url: null, contact_url: null, contact_phone: null,
-    colors: noColors, body_font: null, heading_font: null, custom_css: '',
+    colors: noColors, body_font: null, heading_font: null, custom_css: '', contact_off: false,
   });
 });
 
@@ -408,4 +409,81 @@ test('the custom CSS field, while a refusal shows in place of the help, describe
   await waitFor(() => expect(css).toHaveAttribute('aria-invalid', 'true'));
   const missing = (css.getAttribute('aria-describedby') ?? '').split(/\s+/).filter((part) => part && !document.getElementById(part));
   expect(missing).toEqual([]);
+});
+
+test('the contact link says it falls back to the support address, and unticking Show a contact link hides it on every page once saved', async () => {
+  const calls = serve({
+    'GET /api/v1/help-center/theme': () => json(200, { ...saved, contact_default: 'mailto:help@acme.example' }),
+    'POST /api/v1/help-center/theme/preview': () => json(200, preview),
+    'PUT /api/v1/help-center/theme': (call) => json(200, { ...saved, ...(call.body as object), contact_default: 'mailto:help@acme.example' }),
+  });
+  open(true);
+  const show = await screen.findByRole('checkbox', { name: 'Show a contact link' });
+  const contact = screen.getByRole('textbox', { name: 'Contact link' });
+  expect(show).toBeChecked();
+  expect(contact).toHaveAccessibleDescription('Empty uses help@acme.example.');
+  expect(contact).toHaveAttribute('placeholder', 'mailto:help@acme.example');
+  // The checkbox sits between the website and the contact link, in the order of the page.
+  const order = [screen.getByRole('textbox', { name: 'Your website' }), show, contact];
+  order.slice(1).forEach((control, i) => expect(order[i]!.compareDocumentPosition(control) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy());
+
+  fireEvent.click(show);
+  expect(show).not.toBeChecked();
+  // The link stays editable: only the hint says the state.
+  expect(contact).toBeEnabled();
+  expect(contact).toHaveAccessibleDescription('Hidden on every page. The phone number still shows.');
+  await waitFor(() => {
+    const sent = calls.filter((call) => call.method === 'POST').at(-1)?.body as { theme: Record<string, unknown> };
+    expect(sent.theme).toMatchObject({ contact_off: true });
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Save brand' }));
+  await screen.findByText('Saved. Live on the next page load.');
+  expect(calls.find((call) => call.method === 'PUT')?.body).toMatchObject({ contact_off: true, contact_url: null });
+
+  // A written link says where it shows, and Reset to default look ticks the box again.
+  fireEvent.click(show);
+  fireEvent.change(contact, { target: { value: 'https://acme.example/contact' } });
+  expect(contact).toHaveAccessibleDescription('Shown in the footer: an https:// address, or mailto: and one email address.');
+  fireEvent.click(show);
+  fireEvent.click(screen.getByRole('button', { name: 'Reset to default look' }));
+  expect(show).toBeChecked();
+  expect(contact).toHaveValue('');
+});
+
+test('with no email channel, the empty contact link says there is no link and where to connect one', async () => {
+  serve({ 'GET /api/v1/help-center/theme': () => json(200, saved), 'POST /api/v1/help-center/theme/preview': () => json(200, preview) });
+  open(true);
+  const contact = await screen.findByRole('textbox', { name: 'Contact link' });
+  expect(contact).toHaveAccessibleDescription('Empty: no link. Connect email to use its address.');
+  expect(contact).not.toHaveAttribute('placeholder');
+  fireEvent.click(screen.getByRole('button', { name: 'About Contact link' }));
+  expect(screen.getByRole('link', { name: 'Open email channels' })).toHaveAttribute('href', '/settings/channels');
+});
+
+test('a refusal of the contact switch moves the focus to it', async () => {
+  serve({
+    'GET /api/v1/help-center/theme': () => json(200, saved),
+    'POST /api/v1/help-center/theme/preview': () => json(200, preview),
+    'PUT /api/v1/help-center/theme': () => json(422, { error: { code: 'validation_failed', message: 'Check the highlighted fields. Nothing was saved.', fields: { contact_off: 'Send true or false.', contact_phone: 'Use digits.' } } }),
+  });
+  open(true);
+  const show = await screen.findByRole('checkbox', { name: 'Show a contact link' });
+  fireEvent.click(screen.getByRole('button', { name: 'Save brand' }));
+  await waitFor(() => expect(show).toHaveFocus());
+  expect(show).toHaveAttribute('aria-invalid', 'true');
+  expect(show).toHaveAccessibleDescription('Send true or false.');
+});
+
+test('someone who cannot change the brand reads whether the pages show a contact link and which', async () => {
+  const values = async (theme: object) => {
+    serve({ 'GET /api/v1/help-center/theme': () => json(200, { ...saved, ...theme }), 'POST /api/v1/help-center/theme/preview': () => json(200, preview) });
+    const { unmount } = render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><HelpCenterThemeForm canManage={false} /></QueryClientProvider>);
+    const shown = within(await screen.findByRole('list', { name: 'Brand' })).getByText('Contact link').nextElementSibling?.textContent;
+    unmount();
+    return shown;
+  };
+  expect(await values({ contact_default: 'mailto:help@acme.example' })).toBe('help@acme.example (default)');
+  expect(await values({ contact_default: 'mailto:help@acme.example', contact_url: 'https://acme.example/contact' })).toBe('https://acme.example/contact');
+  expect(await values({ contact_default: 'mailto:help@acme.example', contact_off: true })).toBe('Off');
+  expect(await values({})).toBe('None');
 });

@@ -160,3 +160,30 @@ func TestHelpCenterThemeToolsSetTheTabLabels(t *testing.T) {
 		t.Fatalf("control character: %q", message)
 	}
 }
+
+// An agent turns the help center's contact link off and on again in two calls, and reads the support
+// address the pages link while no contact link is set.
+func TestHelpCenterThemeToolsTurnTheContactLinkOff(t *testing.T) {
+	e := newEnv(t)
+	w := e.newWorkspace("Theme Contact Tools", "admin@theme-contact-tools.example.com")
+	admin := e.connect(w.adminTier, "")
+	if status, body := e.rest("POST", "/api/v1/channels", map[string]any{"type": "email", "config": map[string]any{"support_address": "help@theme-contact-tools.example.com"}}, w.admin); status != 201 {
+		t.Fatalf("create email channel: %d %v", status, body)
+	}
+	theme := e.ok(admin, "colliedesk_help_center_theme_get", nil)
+	e.requireMatchesOutputSchema(admin, "colliedesk_help_center_theme_get", theme)
+	if at(t, theme, "theme", "contact_default") != "mailto:help@theme-contact-tools.example.com" || at(t, theme, "theme", "contact_off") != false {
+		t.Fatalf("theme = %v", theme)
+	}
+	saved := e.ok(admin, "colliedesk_help_center_theme_update", map[string]any{"contact_off": true, "custom_css": nil})
+	if at(t, saved, "theme", "contact_off") != true {
+		t.Fatalf("saved = %v", saved)
+	}
+	// Left out, the switch stays as saved.
+	if kept := e.ok(admin, "colliedesk_help_center_theme_update", map[string]any{"custom_css": nil}); at(t, kept, "theme", "contact_off") != true {
+		t.Fatalf("kept = %v", kept)
+	}
+	if on := e.ok(admin, "colliedesk_help_center_theme_update", map[string]any{"contact_off": false, "custom_css": nil}); at(t, on, "theme", "contact_off") != false {
+		t.Fatalf("on = %v", on)
+	}
+}

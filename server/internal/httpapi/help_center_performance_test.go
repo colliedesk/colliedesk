@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"html"
 	"net/http"
 	"sort"
 	"strings"
@@ -71,6 +72,29 @@ func TestHelpCenterPagesLatencyBudget(t *testing.T) {
 		if p95 > inboxLatencyBudget {
 			t.Errorf("help center %s p95 %s exceeds %s", name, p95, inboxLatencyBudget)
 		}
+	}
+	// A reader's click on the contact link under a search that found nothing: counted once, then a 303
+	// to the contact link.
+	empty := visit(site, base+"/search?q=zzzzqqqq", "198.51.100.250", "User-Agent", browserAgent)
+	match := contactSearchLink.FindStringSubmatch(empty.Body.String())
+	if match == nil {
+		t.Fatalf("the empty search of the budget fixture offers no counted contact link: %.300s", searchContactLink(empty.Body.String()))
+	}
+	click := html.UnescapeString(match[1])
+	durations := make([]time.Duration, 50)
+	for index := range durations {
+		started := time.Now()
+		response := visit(site, click, fmt.Sprintf("198.51.100.%d", index+1), "User-Agent", browserAgent)
+		durations[index] = time.Since(started)
+		if response.Code != http.StatusSeeOther {
+			t.Fatalf("GET %s status=%d", click, response.Code)
+		}
+	}
+	sort.Slice(durations, func(left, right int) bool { return durations[left] < durations[right] })
+	p95 := durations[(len(durations)*95+99)/100-1]
+	t.Logf("help center contact click p95=%s", p95)
+	if p95 > inboxLatencyBudget {
+		t.Errorf("help center contact click p95 %s exceeds %s", p95, inboxLatencyBudget)
 	}
 }
 

@@ -278,6 +278,20 @@ Decisions and traps only. Code: `server/internal/helpcenter` (routing, pages, Ma
   (`page.TabsRow`, template `siteNav`, `.masthead-tabs`): a 40-character label would otherwise squeeze
   the title. The labels are part of `brand.key`, so the ETag changes with them. The API answers
   `tab_defaults`, the words a null label shows.
+- **The contact link defaults to the support address and has an off switch (#804).** `contactOf`
+  (`theme.go`) decides it once per view: `contact_off` hides it on every page (footer, "Still need
+  help?", the empty search; the phone number stays); else `contact_url`; else mailto: the
+  `support_address` of the workspace's default email channel, on and not removed
+  (`helpCenterContactDefault`, read in `OpenHelpCenterAt`'s own query, so no extra transaction), and
+  only when it is one plain address (`domain.ContactDefaultLink`). Email channels belong to no help
+  center, so every help center of a workspace has the same default. The resolved link is part of
+  `brand.key`: a changed default address changes the ETag, never a stale 304. The theme API answers it
+  as `contact_default`. `contact_off` is a field added after `custom_css`, so a save or preview that
+  leaves it out keeps what is saved (`domain.ThemeKept`).
+- **A click on the empty search's contact link is counted at `/search/contact`.** It lies below
+  `/search`, a reserved handle, so no other help center can shadow it (`/contact` could, since
+  `contact` is a valid handle). The route is a 303 with no body, so the CSP is unchanged, and its
+  target is built from the settings only (see `knowledge-base.md`, "Contact clicks").
 - **Search Console tokens are their own resource** (`/api/v1/help-center/search-console`), not theme
   fields. A field left out stays, because two optional tokens in a whole-replace body would let a
   client that knows only one erase the other, and losing a token breaks a verified property. The

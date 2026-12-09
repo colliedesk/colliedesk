@@ -13,6 +13,7 @@ const notCopiedSchema = z.object({ label: z.string(), url: z.string(), reason: z
 const sectionSchema = z.object({
   status: z.string(), source: z.string(),
   tabs: tabSchema.optional(),
+  contact: z.object({ state: z.string(), kind: z.string().optional() }).optional(),
   not_copied: z.array(notCopiedSchema).nullable().optional(), detail: z.array(z.string()).nullable().optional(),
 });
 
@@ -28,6 +29,11 @@ const text = {
     same_as_default: 'same as the default, nothing to change.',
     not_copied: 'not copied; see below.',
   }[state] ?? 'not on the old help center.'}`,
+  contact: (state: string, kind?: string) => `Contact link: ${(state === 'carried' && kind === 'https' ? 'the old contact page carried over to Brand.' : {
+    carried: 'the old email address carried over to Brand.',
+    already_set: 'Brand already had one, so it was kept.',
+    invalid: 'found, but not carried over (see Not copied).',
+  }[state]) ?? 'none on the old help center.'}`,
   notCopied: (count: number) => `Not copied (${count})`,
   noLabel: 'No label',
   more: (count: number) => `Show ${count} more`,
@@ -44,10 +50,10 @@ export default function ImportPortalHomeSummary({ section }: { section: unknown 
   const heading = useId();
   const parsed = sectionSchema.safeParse(section);
   if (!parsed.success) return null;
-  const { status, tabs, detail } = parsed.data;
+  const { status, tabs, contact, detail } = parsed.data;
   const notCopied = parsed.data.not_copied ?? [];
   const ok = status === 'OK';
-  const carried = tabs !== undefined && (tabs.home === 'carried' || tabs.solutions === 'carried');
+  const carried = (tabs !== undefined && (tabs.home === 'carried' || tabs.solutions === 'carried')) || contact?.state === 'carried';
   return <section className="import-links import-portal-home" aria-labelledby={heading}>
     <h3 id={heading} className="settings-group-label">{text.heading}</h3>
     <p className="import-status" data-status={status}>{ok ? m.linksOK : m.linksUnverified}</p>
@@ -56,6 +62,7 @@ export default function ImportPortalHomeSummary({ section }: { section: unknown 
       <p>{text.tab('Home', tabs.home, tabs.home_label)}</p>
       <p>{text.tab('Solutions', tabs.solutions, tabs.solutions_label)}</p>
     </>}
+    {ok && contact && <p>{text.contact(contact.state, contact.kind)}</p>}
     {ok && notCopied.length > 0 && <>
       <p><strong>{text.notCopied(notCopied.length)}</strong></p>
       <ul>{notCopied.slice(0, shown).map((item, at) => <NotCopiedItem key={`${at}:${item.url}`} item={item} />)}</ul>

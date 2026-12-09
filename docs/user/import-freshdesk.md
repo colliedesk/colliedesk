@@ -271,6 +271,25 @@ and link it did not copy (Tickets, Forums, sign-in and sign-up links, a label it
 page could not be read, the section is `UNVERIFIED` and says why; set the labels in Brand by hand. This
 does not change the import's status.
 
+### Contact link
+
+The same read of the old home page also carries its contact link to the help center's
+[brand](knowledge-base.md#brand), when the brand has none yet:
+
+- the first `mailto:` link in the old header or footer (a subject it carries is dropped: the help
+  center writes its own), else
+- a link to a page on another site (not `*.freshdesk.com`, not the portal itself) whose text is
+  **Contact us**, **Submit a ticket** or the word for Contact in a language the help center speaks.
+
+A link to Freshdesk's request form (`/support/tickets/new`) is not copied: Colliedesk has no request
+form yet, so readers write to your support address. A contact link you already set is never
+replaced, and **Show a contact link** is left as it is. `import undo` leaves the link. The report's
+section **Old help center home page** (`portal_home.contact` in the JSON) says whether the link was
+carried over (an email address or a contact page), the brand already had one, the old page had none,
+or one was found but not carried over (**Not copied** says why); **Open Brand settings** goes on from there.
+Without a contact link the pages link your support address anyway (see
+[brand](knowledge-base.md#brand)).
+
 ### Old `*.freshdesk.com` addresses
 
 If your help center had its own domain, point it at Colliedesk with a 301 at your DNS provider (see

@@ -25,6 +25,8 @@ const themeSchema = z.object({
   home_label: z.string().nullable(), solutions_label: z.string().nullable(), tab_defaults: z.object({ home: z.string(), solutions: z.string() }),
   content_version: z.number().int(), updated_at: z.string().datetime().nullable(),
   checks: z.array(checkSchema),
+  // Whether the pages hide the contact link, and the link they show while contact_url is empty (mailto: the default email channel's support address).
+  contact_off: z.boolean(), contact_default: z.string().nullable(),
 }) satisfies z.ZodType<Generated<'HelpCenterTheme'>>;
 // A map of messages by field. catchall rather than z.record: the first bundle, which holds zod, then keeps
 // no code for this part alone.

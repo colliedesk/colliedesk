@@ -256,6 +256,8 @@ type PortalHomeReport struct {
 	Source string `json:"source"`
 	// Tabs is what became of the old portal's Home and Solutions tabs (portal-tabs.go).
 	Tabs *PortalTabsReport `json:"tabs,omitempty"`
+	// Contact is what became of the old portal's contact link (portal-contact.go).
+	Contact *PortalContactReport `json:"contact,omitempty"`
 	// NotCopied lists the links of the old header and footer the help center has no place for.
 	NotCopied []PortalNotCopied `json:"not_copied"`
 	Detail    []string          `json:"detail"`
@@ -300,6 +302,9 @@ func (r *run) carryOverPortal(ctx context.Context) error {
 	if err := r.carryOverTabs(ctx, page, readErr); err != nil {
 		return err
 	}
+	if err := r.carryOverContact(ctx, page, readErr); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -310,6 +315,7 @@ func writePortalHome(b *strings.Builder, s *PortalHomeReport) {
 	fmt.Fprintf(b, "\n## Old help center home page: %s\n\n", s.Status)
 	fmt.Fprintf(b, "Read from %s.\n", s.Source)
 	writePortalTabs(b, s.Tabs)
+	writePortalContact(b, s.Contact)
 	for _, detail := range s.Detail {
 		fmt.Fprintf(b, "- %s\n", detail)
 	}

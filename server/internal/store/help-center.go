@@ -66,7 +66,8 @@ func (s *Store) OpenHelpCenterAt(ctx context.Context, workspaceID, helpCenterID 
 				h.color_primary, h.color_header, h.color_header_text, h.color_background, h.color_text, h.color_link, h.color_footer, h.body_font, h.heading_font,
 				COALESCE(h.custom_css, ''), COALESCE(d.hostname, ''), COALESCE(pd.hostname, ''),
 				COALESCE(h.google_site_verification, ''), COALESCE(h.bing_site_verification, ''), COALESCE(kb.feedback_conversations, false),
-				h.home_label, h.solutions_label
+				h.home_label, h.solutions_label,
+				COALESCE(h.contact_off, false), COALESCE(`+fmt.Sprintf(helpCenterContactDefault, "w.id")+`, '')
 			FROM workspaces w LEFT JOIN help_centers h ON h.workspace_id=w.id AND h.id=$H AND h.deleted_at IS NULL
 			LEFT JOIN help_centers kb ON kb.workspace_id=w.id AND kb.primary_help_center
 			LEFT JOIN help_center_domains d ON d.workspace_id=w.id AND d.help_center_id=h.id AND d.status='active'
@@ -79,7 +80,8 @@ func (s *Store) OpenHelpCenterAt(ctx context.Context, workspaceID, helpCenterID 
 				&theme.LogoMediaID, &logoWidth, &logoHeight, &theme.FaviconMediaID, &theme.LogoAlt, &theme.LinkbackURL, &theme.ContactURL, &theme.ContactPhone,
 				&colors.Primary, &colors.Header, &colors.HeaderText, &colors.Background, &colors.Text, &colors.Link, &colors.Footer, &theme.BodyFont, &theme.HeadingFont,
 				&theme.CustomCSS, &site.CustomHost, &site.PrimaryHost, &site.SearchConsole.Google, &site.SearchConsole.Bing, &site.FeedbackConversations,
-				&theme.HomeLabel, &theme.SolutionsLabel)
+				&theme.HomeLabel, &theme.SolutionsLabel,
+				&theme.ContactOff, &site.ContactDefault)
 		if logoWidth != nil && logoHeight != nil {
 			site.LogoWidth, site.LogoHeight = *logoWidth, *logoHeight
 		}
