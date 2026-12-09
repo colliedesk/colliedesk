@@ -77,6 +77,7 @@ export function HelpCenterSettings({ canManage, workspaceName, timezone = 'UTC' 
       : <p className="muted-copy">{kbMessages.helpCenterAdminsOnly}</p>}
     <HelpCenterApproval settings={settings.data} canManage={canManage} />
     <HelpCenterShowTags settings={settings.data} canManage={canManage} />
+    <HelpCenterShowTags field="show_author" settings={settings.data} canManage={canManage} />
     <HelpCenterFeedbackConversations settings={settings.data} canManage={canManage} />
     <HelpCenterDomainSection canManage={canManage} timezone={timezone} />
     <HelpCenterSearchConsoleSection canManage={canManage} />

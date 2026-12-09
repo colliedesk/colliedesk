@@ -170,6 +170,9 @@ type page struct {
 	Article string
 	// StillHelp is the article's "Still need help?" block (still-help.go).
 	StillHelp *stillHelp
+	// ByAuthor is the meta line's "By <author>" of an article, "" when the help center shows no
+	// author (author.go).
+	ByAuthor string
 
 	Searched bool
 	Results  []searchResult
@@ -740,6 +743,7 @@ func (s *Site) articleOf(v view, t tree, article domain.PublicKBArticle, neighbo
 		data.Files = v.fileLinks(article.Attachments)
 	}
 	data.Tags = article.Tags
+	data.ByAuthor = v.byAuthor(article)
 	paths := pagePaths{}
 	for lang, slug := range article.Alternates {
 		paths[lang] = ArticlePath(article.Number, slug)

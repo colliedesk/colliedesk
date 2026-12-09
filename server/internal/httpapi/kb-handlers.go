@@ -900,6 +900,7 @@ func (a *API) putHelpCenter(response http.ResponseWriter, request *http.Request)
 		ShowTags        *bool   `json:"show_tags"`
 		// FeedbackConversations lets anyone reading an article open a conversation, as a channel does.
 		FeedbackConversations *bool `json:"feedback_conversations"`
+		ShowAuthor            *bool `json:"show_author"`
 	}
 	if err := decodeJSON(request, &input); err != nil || input.Enabled == nil || input.Title == nil || input.Locale == nil {
 		writeError(response, http.StatusBadRequest, "invalid_request", "Send enabled, title and locale.")
@@ -915,7 +916,8 @@ func (a *API) putHelpCenter(response http.ResponseWriter, request *http.Request)
 		return
 	}
 	center, err := a.store.PutHelpCenter(request.Context(), who.Workspace.ID, store.HelpCenterChange{Enabled: *input.Enabled, Title: *input.Title,
-		Locale: *input.Locale, RequireApproval: input.RequireApproval, ShowTags: input.ShowTags, FeedbackConversations: input.FeedbackConversations})
+		Locale: *input.Locale, RequireApproval: input.RequireApproval, ShowTags: input.ShowTags, FeedbackConversations: input.FeedbackConversations,
+		ShowAuthor: input.ShowAuthor})
 	if err != nil {
 		writeKBError(response, err)
 		return

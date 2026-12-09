@@ -11,7 +11,7 @@ afterEach(() => { navigate.mockReset(); vi.unstubAllGlobals(); });
 
 const bea = '99999999-9999-4999-8999-999999999999';
 const member = (id: string, name: string) => ({ id, email: `${name.toLowerCase()}@example.com`, display_name: name, roles: [], manageable: true,
-  timezone_override: null, deactivated_at: null, last_active_at: null, open_conversations: 0 });
+  timezone_override: null, public_name: null, deactivated_at: null, last_active_at: null, open_conversations: 0 });
 const tagged = { ...summary(1, 'Refund rules', 'published'), author_agent_id: bea, author: { agent_id: bea, name: 'Bea', left: true }, tags: ['billing', 'faq'],
   languages: [{ locale: 'de', outdated: true }], votes: { helpful: 3, not_helpful: 1 } };
 const base = {

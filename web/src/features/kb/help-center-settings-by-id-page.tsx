@@ -83,5 +83,6 @@ function General({ center, canManage, workspaceName }: { center: HelpCenterSumma
         </form>
       : <p className="muted-copy">{kbMessages.helpCenterAdminsOnly}</p>}
     <HelpCenterShowTags settings={center} canManage={canManage} saveOn={async (on) => { await helpCentersApi.update(center.id, { show_tags: on }); await refresh(); }} />
+    <HelpCenterShowTags field="show_author" settings={center} canManage={canManage} saveOn={async (on) => { await helpCentersApi.update(center.id, { show_author: on }); await refresh(); }} />
   </>;
 }

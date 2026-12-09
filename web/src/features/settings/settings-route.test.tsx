@@ -30,13 +30,13 @@ const imports = vi.hoisted(() => ({ list: vi.fn() }));
 vi.mock('../../api/imports', async (actual) => ({ ...(await actual<typeof import('../../api/imports')>()), importsApi: imports }));
 
 const me = (role: 'admin' | 'agent') => ({
-  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: '', roles: rolesOf(role), timezone_override: null }, permissions: permissionsOf(role),
+  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: '', roles: rolesOf(role), timezone_override: null, public_name: null }, permissions: permissionsOf(role),
   workspace: { id: '22222222-2222-4222-8222-222222222222', slug: 'beta-desk', name: 'Beta Desk', timezone: 'UTC' },
   timezone: 'UTC', plan: null,
 });
 
 const teammate = (id: string, email: string, overrides = {}) => ({
-  id, email, display_name: '', roles: rolesOf('agent'), manageable: true, timezone_override: null, deactivated_at: null, last_active_at: null, open_conversations: 0, ...overrides,
+  id, email, display_name: '', roles: rolesOf('agent'), manageable: true, timezone_override: null, public_name: null, deactivated_at: null, last_active_at: null, open_conversations: 0, ...overrides,
 });
 const SAM = '11111111-1111-4111-8111-111111111111';
 const ANN = '33333333-3333-4333-8333-333333333333';

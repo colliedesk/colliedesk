@@ -414,6 +414,8 @@ type HelpCenter struct {
 	UpdatedAt             *time.Time `json:"updated_at"`
 	// URL is the public address; the API sets it, the store leaves it empty.
 	URL string `json:"url"`
+	// ShowAuthor shows readers each article's author by their public name, never an email address.
+	ShowAuthor bool `json:"show_author"`
 }
 
 // KBImagePath is the API path of an image; articles link images by it.
@@ -599,6 +601,8 @@ type HelpCenterSite struct {
 	// removed, that the pages link while the theme sets no contact_url and the contact link is on; "" when
 	// there is none.
 	ContactDefault string
+	// ShowAuthor: an article's page and its JSON-LD name the article's author (HelpCenter.ShowAuthor).
+	ShowAuthor bool
 }
 
 // PublicKBCollection is a live collection as the help center lists it; Published counts its own
@@ -646,6 +650,10 @@ type PublicKBArticle struct {
 	// Tags are the article's published tags, read with the article page only and only when the help
 	// center shows tags (HelpCenter.ShowTags).
 	Tags []string
+	// Author is the public name of the article's author, read with the article page only and only
+	// when the help center shows authors (HelpCenter.ShowAuthor); "" when it shows none. Never an
+	// email address (helpCenterAuthorName).
+	Author string
 }
 
 // PublicKBTranslation is a published translation the help center shows, for sitemap.xml.

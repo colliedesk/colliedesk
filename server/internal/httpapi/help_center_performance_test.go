@@ -49,6 +49,9 @@ func TestHelpCenterPagesLatencyBudget(t *testing.T) {
 	if home := visit(site, base, "198.51.100.3").Body.String(); !strings.Contains(home, `class="topic-count"`) || !strings.Contains(home, "View all ") {
 		t.Fatal("the themed help center shows no article counts")
 	}
+	if article := visit(site, base+"/a/1000-article-1000", "198.51.100.3").Body.String(); !strings.Contains(article, "By Budget Author") {
+		t.Fatal("the article page of the budget fixture shows no author")
+	}
 	paths := map[string]string{
 		"brand style sheet":  brand,
 		"logo":               base + "/_/logo/" + logo,
@@ -162,7 +165,7 @@ func budgetLinks(name string, n int) []map[string]any {
 
 // brandColumns are the columns of help_centers brandKBBudget changes and puts back.
 const brandColumns = `logo_media_id, favicon_media_id, logo_alt, linkback_url, contact_url, contact_phone, color_primary, color_header,
-	color_header_text, color_background, color_text, color_link, color_footer, body_font, heading_font, custom_css, header_links, footer_links, social_links, content_version, show_article_counts`
+	color_header_text, color_background, color_text, color_link, color_footer, body_font, heading_font, custom_css, header_links, footer_links, social_links, content_version, show_article_counts, show_author`
 
 // brandKBBudget gives workspace A of the shared fixture a full theme whose logo and favicon are an
 // image of its own, with about 31 KiB of custom CSS, and returns that image's id. The cleanup removes the image and puts A's help
@@ -195,7 +198,24 @@ func brandKBBudget(t *testing.T, pool *pgxpool.Pool, storage attachments.Storage
 		footer_links=(SELECT jsonb_agg(jsonb_build_object('label', rpad('Footer link '||n, 40, '.'), 'url', 'https://budget.example/footer/'||n)) FROM generate_series(1,10) n),
 		social_links='{"x":"https://x.com/budget","linkedin":"https://www.linkedin.com/company/budget","facebook":"https://www.facebook.com/budget",
 			"youtube":"https://www.youtube.com/@budget","github":"https://github.com/budget","instagram":"https://www.instagram.com/budget"}',
-		show_article_counts=true, content_version=content_version+1 WHERE workspace_id=$1`, workspaceID, logo); err != nil {
+		show_article_counts=true, show_author=true, content_version=content_version+1 WHERE workspace_id=$1`, workspaceID, logo); err != nil {
+		t.Fatal(err)
+	}
+	// Every article has an author with a public name, so each article page reads it (show_author).
+	author := queryString(t, pool, `SELECT id::text FROM agents WHERE workspace_id=$1 ORDER BY created_at LIMIT 1`, workspaceID)
+	savedName := queryString(t, pool, `SELECT coalesce(public_name,'') FROM agents WHERE id=$1`, author)
+	t.Cleanup(func() {
+		if _, err := pool.Exec(ctx, `UPDATE kb_articles SET author_agent_id=NULL WHERE workspace_id=$1`, workspaceID); err != nil {
+			t.Errorf("remove the authors: %v", err)
+		}
+		if _, err := pool.Exec(ctx, `UPDATE agents SET public_name=NULLIF($2,'') WHERE id=$1`, author, savedName); err != nil {
+			t.Errorf("put the public name back: %v", err)
+		}
+	})
+	if _, err := pool.Exec(ctx, `UPDATE agents SET public_name='Budget Author' WHERE id=$1`, author); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE kb_articles SET author_agent_id=$2 WHERE workspace_id=$1`, workspaceID, author); err != nil {
 		t.Fatal(err)
 	}
 	return logo

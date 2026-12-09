@@ -157,6 +157,9 @@ shows, even through a query that forgets a filter. The reader role enforces this
   Column `SELECT` on `kb_searches` (`workspace_id`, `id`, `help_center_id`, `results`, `created_at`,
   `contacted_at`) and `UPDATE` on `contacted_at`, so a reader's contact click is recorded on its own
   help center's search (`ContactKBSearch`); never the stored words or the opened article.
+  Column `SELECT` on `agents` (`workspace_id`, `id`, `display_name`, `public_name`), so an article
+  page names its author (`show_author`); never an email, a role or a deactivation
+  (`TestAHelpCenterReaderReadsOnlyTheNamesOfItsOwnAuthors`).
   Nothing on conversations, messages, contacts, channels, tokens, sessions, billing or
   `help_center_domains`.
 
@@ -181,6 +184,7 @@ Each table reads the one above it through its own policy, so one chain decides e
 | `kb_media` | an article, attachment, logo or favicon visible to the reader names it |
 | `import_items` | its `target_id` is an article or collection visible to the reader |
 | `kb_searches` | `help_center_id` is `app.help_center_id` |
+| `agents` | the agent wrote an article visible to the reader (`author_agent_id`) |
 
 An unset or empty `app.help_center_id` is `NULL`, so the reader sees no row
 (`TestAHelpCenterReaderWithoutAHelpCenterSeesNothing`). The app role keeps seeing every article of

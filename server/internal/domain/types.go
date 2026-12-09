@@ -28,6 +28,9 @@ type Agent struct {
 	KBListColumns []string `json:"-"`
 	// KBEditor is the article editor the agent chose, "visual" or "markdown"; nil until they choose.
 	KBEditor *string `json:"-"`
+	// PublicName is the name customers see on the help center articles the agent wrote; nil shows the
+	// display name (HelpCenter.ShowAuthor). It never holds "@".
+	PublicName *string `json:"public_name"`
 }
 
 // Session is a sign-in. Token is what an agent token was given, nil for a person's session; Role is

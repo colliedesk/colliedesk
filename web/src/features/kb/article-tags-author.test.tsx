@@ -13,7 +13,7 @@ const settle = () => act(() => new Promise((resolve) => { setTimeout(resolve, 15
 const bea = '99999999-9999-4999-8999-999999999999';
 const cy = '66666666-6666-4666-8666-666666666666';
 const member = (id: string, name: string, deactivated_at: string | null = null) => ({ id, email: `${name.toLowerCase()}@example.com`, display_name: name, roles: [],
-  manageable: true, timezone_override: null, deactivated_at, last_active_at: null, open_conversations: 0 });
+  manageable: true, timezone_override: null, public_name: null, deactivated_at, last_active_at: null, open_conversations: 0 });
 const articlePath = `/api/v1/kb/articles/${ids.article}`;
 const base = { 'GET /api/v1/auth/me': () => json(200, me), 'GET /api/v1/kb/collections': () => json(200, { items: collections }),
   'GET /api/v1/kb/tags': () => json(200, { items: [{ tag: 'billing', article_count: 2 }, { tag: 'faq', article_count: 1 }] }),

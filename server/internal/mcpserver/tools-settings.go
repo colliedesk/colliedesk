@@ -17,6 +17,7 @@ type restMember struct {
 	DisplayName   string        `json:"display_name"`
 	Roles         []restRoleRef `json:"roles"`
 	DeactivatedAt *time.Time    `json:"deactivated_at"`
+	PublicName    *string       `json:"public_name"`
 }
 
 type restInvite struct {
@@ -173,7 +174,8 @@ func mySettingsSet(c *call, arguments map[string]any) (any, error) {
 		}
 		maps.Copy(answer, out.(map[string]any))
 	}
-	if _, given := arguments["display_name"]; given {
+	_, displayName := arguments["display_name"]
+	if _, publicName := arguments["public_name"]; displayName || publicName {
 		out, err := myDisplayNameSet(c, arguments)
 		if err != nil {
 			return nil, err
@@ -192,7 +194,7 @@ func mySettingsSet(c *call, arguments map[string]any) (any, error) {
 		answer[step.key] = out[step.field]
 	}
 	if len(answer) == 0 {
-		return nil, &toolError{"Nothing to change. Give timezone, display_name, sla_alert_email, mention_email, results_email or trial_emails."}
+		return nil, &toolError{"Nothing to change. Give timezone, display_name, public_name, sla_alert_email, mention_email, results_email or trial_emails."}
 	}
 	return answer, nil
 }
@@ -207,12 +209,26 @@ func myTimezoneSet(c *call, arguments map[string]any) (any, error) {
 	return map[string]any{"your_timezone": agent.TimezoneOverride}, nil
 }
 
+// myDisplayNameSet sends display_name and public_name, each only when given, in one call; it answers
+// the names given.
 func myDisplayNameSet(c *call, arguments map[string]any) (any, error) {
+	body, answer := map[string]any{}, map[string]any{}
+	for _, key := range []string{"display_name", "public_name"} {
+		if value, given := arguments[key]; given {
+			body[key] = value
+		}
+	}
 	var agent restAgent
-	if err := c.send(http.MethodPatch, "/api/v1/agents/me/display-name", map[string]any{"display_name": arguments["display_name"]}, &agent); err != nil {
+	if err := c.send(http.MethodPatch, "/api/v1/agents/me/display-name", body, &agent); err != nil {
 		return nil, err
 	}
-	return map[string]any{"your_display_name": agent.DisplayName}, nil
+	if _, given := body["display_name"]; given {
+		answer["your_display_name"] = agent.DisplayName
+	}
+	if _, given := body["public_name"]; given {
+		answer["your_public_name"] = agent.PublicName
+	}
+	return answer, nil
 }
 
 // memberByEmailOrID finds a team member of this workspace, deactivated ones included, by id, email
@@ -251,7 +267,7 @@ func (c *call) memberByEmailOrID(value string) (restMember, error) {
 // memberView is a team member as the tools show it: names, never only ids.
 func memberView(member restMember) map[string]any {
 	return map[string]any{"id": member.ID, "email": member.Email, "display_name": member.DisplayName,
-		"roles": roleNames(member.Roles), "active": member.DeactivatedAt == nil}
+		"roles": roleNames(member.Roles), "active": member.DeactivatedAt == nil, "public_name": member.PublicName}
 }
 
 func teamMemberUpdate(c *call, arguments map[string]any) (any, error) {
@@ -273,11 +289,12 @@ func teamMemberUpdate(c *call, arguments map[string]any) (any, error) {
 	if args.ReassignTo != "" && (args.Active == nil || *args.Active) {
 		return nil, &toolError{"reassign_to goes with active: false: it names who takes over the conversations of a member you deactivate."}
 	}
-	if args.DisplayName == nil && args.Active == nil {
+	publicName, withPublicName := arguments["public_name"]
+	if args.DisplayName == nil && args.Active == nil && !withPublicName {
 		if withRoles {
 			return memberRolesSet(c, arguments)
 		}
-		return nil, &toolError{"Nothing to change. Give display_name, active, roles, add_roles or remove_roles."}
+		return nil, &toolError{"Nothing to change. Give display_name, public_name, active, roles, add_roles or remove_roles."}
 	}
 	member, err := c.memberByEmailOrID(args.Member)
 	if err != nil {
@@ -295,6 +312,9 @@ func teamMemberUpdate(c *call, arguments map[string]any) (any, error) {
 	body := map[string]any{}
 	if args.DisplayName != nil {
 		body["display_name"] = *args.DisplayName
+	}
+	if withPublicName {
+		body["public_name"] = publicName
 	}
 	if args.Active != nil {
 		body["active"] = *args.Active

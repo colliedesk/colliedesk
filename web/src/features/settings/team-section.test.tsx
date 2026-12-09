@@ -13,7 +13,7 @@ import { TeamSection } from './team-section';
 const render = (ui: ReactElement) => renderPlain(ui, { wrapper: SettingsEditsProvider });
 
 const member = (overrides: Partial<TeamMember> & Pick<TeamMember, 'id' | 'email'>): TeamMember => ({
-  display_name: '', roles: rolesOf('agent'), manageable: true, timezone_override: null, deactivated_at: null, last_active_at: null, open_conversations: 0, ...overrides,
+  display_name: '', roles: rolesOf('agent'), manageable: true, timezone_override: null, public_name: null, deactivated_at: null, last_active_at: null, open_conversations: 0, ...overrides,
 });
 const admin = member({ id: '11111111-1111-4111-8111-111111111111', email: 'admin@example.com', display_name: 'Ada Admin', roles: rolesOf('admin'), last_active_at: '2026-10-15T09:30:00Z' });
 const ann = member({ id: '22222222-2222-4222-8222-222222222222', email: 'ann@example.com', open_conversations: 2 });
@@ -243,7 +243,7 @@ test('an admin renames a member from their row, and saving an empty name clears 
   expect(input).toHaveFocus();
   fireEvent.change(input, { target: { value: '  Robert  ' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-  expect(onRename).toHaveBeenLastCalledWith(bob.id, 'Robert');
+  expect(onRename).toHaveBeenLastCalledWith(bob.id, { display_name: 'Robert', public_name: null });
   // The form closes once the server has taken the name.
   await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Display name of Bob Builder' })).not.toBeInTheDocument());
 
@@ -251,7 +251,7 @@ test('an admin renames a member from their row, and saving an empty name clears 
   fireEvent.change(screen.getByRole('textbox', { name: 'Display name of Bob Builder' }), { target: { value: '' } });
   // The bar says Saving… until the first save is answered.
   fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
-  expect(onRename).toHaveBeenLastCalledWith(bob.id, '');
+  expect(onRename).toHaveBeenLastCalledWith(bob.id, { display_name: '', public_name: null });
 });
 
 test('a member without a name is renamed from an empty field that shows the email, and cancel changes nothing', () => {
@@ -268,6 +268,61 @@ test('a member without a name is renamed from an empty field that shows the emai
   expect(onRename).not.toHaveBeenCalled();
 });
 
+
+test('the rename form holds the display name and the public name, each with a visible label, and Save sends both in one change', async () => {
+  const onRename = vi.fn();
+  const jane = member({ id: '55555555-5555-4555-8555-555555555555', email: 'jane@example.com', display_name: 'Jane Doe', public_name: 'Jane from Acme' });
+  render(<TeamSection members={[admin, jane]} currentAgentId={admin.id} canManage timezone="UTC" onRename={onRename} />);
+  openMenu('Jane Doe'); fireEvent.click(screen.getByRole('menuitem', { name: 'Rename Jane Doe' }));
+  const form = screen.getByRole('group', { name: 'Rename Jane Doe' });
+  const display = within(form).getByLabelText('Display name', { exact: false, selector: 'input' });
+  expect(display).toBe(within(form).getByRole('textbox', { name: 'Display name of Jane Doe' }));
+  expect(display).toHaveFocus();
+  const publicName = within(form).getByRole('textbox', { name: 'Public name of Jane Doe' });
+  expect(within(form).getByText('Public name', { selector: 'label' })).toHaveAttribute('for', publicName.id);
+  expect(within(form).getByText('Display name', { selector: 'label' })).toHaveAttribute('for', display.id);
+  expect(publicName).toHaveValue('Jane from Acme');
+  expect(publicName).toHaveAttribute('placeholder', 'Jane Doe');
+  expect(publicName).toHaveAttribute('maxLength', '80');
+  expect(publicName).toHaveAccessibleDescription('Customers see this on articles they wrote.');
+  fireEvent.change(publicName, { target: { value: '  Jane D. ' } });
+  // The bar names one change for both fields: they are one draft.
+  expect(screen.getByRole('region', { name: 'Unsaved changes' })).toHaveTextContent('Rename Jane Doe');
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  expect(onRename).toHaveBeenLastCalledWith(jane.id, { display_name: 'Jane Doe', public_name: 'Jane D.' });
+  expect(onRename).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(screen.queryByRole('group', { name: 'Rename Jane Doe' })).not.toBeInTheDocument());
+});
+
+test('the public name placeholder follows the display name being typed, never an email, and says when no name would show', () => {
+  render(<TeamSection members={[admin, ann]} currentAgentId={admin.id} canManage timezone="UTC" onRename={vi.fn()} />);
+  openMenu('ann@example.com'); fireEvent.click(screen.getByRole('menuitem', { name: 'Rename ann@example.com' }));
+  const publicName = screen.getByRole('textbox', { name: 'Public name of ann@example.com' });
+  expect(publicName).toHaveAttribute('placeholder', '');
+  expect(publicName).toHaveAccessibleDescription('No name shows on their articles until one is set.');
+  fireEvent.change(screen.getByRole('textbox', { name: 'Display name of ann@example.com' }), { target: { value: 'ann@example.com' } });
+  expect(publicName).toHaveAttribute('placeholder', '');
+  fireEvent.change(screen.getByRole('textbox', { name: 'Display name of ann@example.com' }), { target: { value: 'Ann' } });
+  expect(publicName).toHaveAttribute('placeholder', 'Ann');
+  expect(publicName).toHaveAccessibleDescription('Customers see this on articles they wrote.');
+  fireEvent.change(publicName, { target: { value: 'ann@example.com' } });
+  expect(publicName).toHaveAttribute('aria-invalid', 'true');
+  expect(publicName).toHaveAccessibleDescription('A public name is shown to customers; write a name, not an email address.');
+});
+
+test('Escape in the public name cancels both fields and gives focus back to the menu button', () => {
+  const onRename = vi.fn();
+  render(<TeamSection members={[admin, bob]} currentAgentId={admin.id} canManage timezone="UTC" onRename={onRename} />);
+  openMenu('Bob Builder'); fireEvent.click(screen.getByRole('menuitem', { name: 'Rename Bob Builder' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Display name of Bob Builder' }), { target: { value: 'Robert' } });
+  const publicName = screen.getByRole('textbox', { name: 'Public name of Bob Builder' });
+  fireEvent.change(publicName, { target: { value: 'Rob' } });
+  fireEvent.keyDown(publicName, { key: 'Escape' });
+  expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: 'Unsaved changes' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Actions for Bob Builder' })).toHaveFocus();
+  expect(onRename).not.toHaveBeenCalled();
+});
 
 test('a rename the server refuses keeps the form open with what was typed and the server\'s words', async () => {
   const onRename = vi.fn().mockRejectedValue(new InvalidRequestError('That name is taken.'));

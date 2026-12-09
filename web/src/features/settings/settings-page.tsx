@@ -5,6 +5,7 @@ import { messages } from '../../messages';
 import { HelpTip } from '../../ui/help-tip';
 import { settingsMessages } from './settings-messages';
 import { DisplayNameField } from './display-name-field';
+import { PublicNameField } from './public-name-field';
 import { InvitesSection } from './invites-section';
 import type { Role } from '../../api/schemas';
 import { NameForm } from './name-form';
@@ -43,6 +44,10 @@ interface SettingsPageProps {
   setupGuideHidden?: boolean;
   onSetSetupGuideHidden?: (hidden: boolean, undo?: boolean) => Promise<unknown> | void;
   displayNameSave?: SaveState;
+  // publicName is the name customers see on the help center articles of the person signed in; null uses displayName.
+  publicName?: string | null;
+  publicNameSave?: SaveState;
+  onSetPublicName?: (name: string | null) => Promise<unknown> | void;
   // The invite just created: its one-time link, or none when a repeat of the press came back without it.
   createdInvite?: { url?: string };
   creatingInvite?: boolean;
@@ -116,7 +121,7 @@ export function SettingsPage(props: SettingsPageProps) {
 
 // Account: the profile, this browser's preferences, the devices signed in and the AI apps connected with OAuth.
 // The agent tokens and the sessions they opened are in AI & agents.
-function AccountSections({ sessions = [], timezone, displayName = '', email, displayNameSave, onSetDisplayName, timezoneOverride = null, workspaceTimezone = 'UTC',
+function AccountSections({ sessions = [], timezone, displayName = '', email, displayNameSave, onSetDisplayName, publicName = null, publicNameSave, onSetPublicName, timezoneOverride = null, workspaceTimezone = 'UTC',
   personalTimezoneSave, onSetAgentTimezone, setupGuideHidden = false, onSetSetupGuideHidden, onRevokeSession, mentionEmail, trialEmails, mcpAddress = `${window.location.origin}/mcp` }: SettingsPageProps) {
   const choose = useInstantSave();
   return <>
@@ -124,6 +129,7 @@ function AccountSections({ sessions = [], timezone, displayName = '', email, dis
       <div className="section-heading"><h2 id="profile-heading">{messages.profile}</h2><p>{settingsMessages.profileDescription}</p></div>
       <div className="settings-body settings-rows">
         <DisplayNameField value={displayName} email={email} save={displayNameSave} onSave={onSetDisplayName} />
+        <PublicNameField value={publicName} displayName={displayName} save={publicNameSave} onSave={onSetPublicName} />
         <TimezoneSelect label={settingsMessages.yourTimezone} value={timezoneOverride ?? ''} emptyOption={settingsMessages.sameAsWorkspace(workspaceTimezone)}
           save={personalTimezoneSave} onChange={(value) => void choose(onSetAgentTimezone ?? (() => undefined), value || null, timezoneOverride)} />
       </div>

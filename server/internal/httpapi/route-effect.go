@@ -212,11 +212,11 @@ var routesReachingOutside = map[string]string{
 	"PUT /api/v1/kb/collections/{id}/translations/{locale}":                          "public site",
 	"DELETE /api/v1/kb/collections/{id}/translations/{locale}":                       "public site",
 	"POST /api/v1/kb/articles":                                                       "may publish",
-	"PATCH /api/v1/kb/articles/{id}":                                                 "may publish or unpublish",
+	"PATCH /api/v1/kb/articles/{id}":                                                 "may publish or unpublish, or change the author a published article shows",
 	"POST /api/v1/kb/articles/{id}/draft/publish":                                    "public site",
 	"POST /api/v1/kb/articles/{id}/translations/{locale}/draft/publish":              "public site",
 	"POST /api/v1/kb/articles/publish":                                               "public site",
-	"POST /api/v1/kb/articles/bulk":                                                  "may publish or unpublish",
+	"POST /api/v1/kb/articles/bulk":                                                  "may publish or unpublish, or change the author published articles show",
 	"POST /api/v1/kb/bulk-operations/{id}/undo":                                      "may republish or unpublish",
 	"POST /api/v1/kb/articles/{id}/votes/reset":                                      "the count a published article shows",
 	"DELETE /api/v1/kb/articles/{id}":                                                "may unpublish",
@@ -231,4 +231,8 @@ var routesReachingOutside = map[string]string{
 	"POST /api/v1/kb/media-replacements/{id}/undo":                                   "published articles show it",
 	"POST /api/v1/results/share-link":                                                "a public link",
 	"PUT /api/v1/channels/web-form":                                                  "the public form",
+	// A help center that shows authors shows the member's public name, else display name, on the
+	// articles they wrote (show_author).
+	"PATCH /api/v1/agents/me/display-name": "the author name published articles show",
+	"PATCH /api/v1/agents/{id}":            "the author name published articles show",
 }

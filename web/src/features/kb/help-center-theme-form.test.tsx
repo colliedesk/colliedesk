@@ -147,7 +147,7 @@ test('an admin renames the Home and Solutions tabs for the primary language; an 
   const calls = serve({
     'GET /api/v1/help-center/theme': () => json(200, french),
     'GET /api/v1/help-centers': () => json(200, { help_centers: [{ id: '00000000-0000-4000-8000-000000000001', name: 'Acme', handle: null, primary: true, enabled: true, title: 'Acme',
-      locale: 'fr', require_approval: false, show_tags: false, content_version: 4, updated_at: null, url: 'https://acme.example' }], limit: 25 }),
+      locale: 'fr', require_approval: false, show_tags: false, show_author: false, content_version: 4, updated_at: null, url: 'https://acme.example' }], limit: 25 }),
     'POST /api/v1/help-center/theme/preview': () => json(200, preview),
     'PUT /api/v1/help-center/theme': (call) => json(200, { ...french, ...(call.body as object) }),
   });

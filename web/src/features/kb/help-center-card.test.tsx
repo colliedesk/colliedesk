@@ -7,7 +7,7 @@ import { json, serve } from './kb.test.fixture';
 
 afterEach(() => vi.unstubAllGlobals());
 
-const off = { enabled: false, title: '', locale: 'pt-BR', require_approval: false, content_version: 3, updated_at: null, show_tags: false, feedback_conversations: false, url: 'https://desk.example.com/help/acme' };
+const off = { enabled: false, title: '', locale: 'pt-BR', require_approval: false, content_version: 3, updated_at: null, show_tags: false, show_author: false, feedback_conversations: false, url: 'https://desk.example.com/help/acme' };
 
 function open(canManage: boolean) {
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><HelpCenterSettings canManage={canManage} workspaceName="Acme" /></QueryClientProvider>);
@@ -108,6 +108,45 @@ test('an agent reads whether readers see tags', async () => {
   serve({ 'GET /api/v1/help-center': () => json(200, { ...off, show_tags: true }) });
   open(false);
   expect(await screen.findByText('Article pages show their tags to readers.')).toBeInTheDocument();
+});
+
+test('an admin shows each article\'s author with one click, right after the tags switch; only show_author is sent', async () => {
+  const calls = serve({ 'GET /api/v1/help-center': () => json(200, off), 'PUT /api/v1/help-center': (call) => json(200, { ...off, ...(call.body as object) }) });
+  open(true);
+  const box = await screen.findByRole('checkbox', { name: 'Show the author on articles' });
+  expect(box).not.toBeChecked();
+  const boxes = screen.getAllByRole('checkbox').map((item) => item.getAttribute('aria-describedby'));
+  expect(boxes.indexOf('help-center-show-author-help')).toBe(boxes.indexOf('help-center-show-tags-help') + 1);
+  fireEvent.click(box);
+  await waitFor(() => expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({ enabled: false, title: '', locale: 'pt-BR', show_author: true }));
+  await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Show the author on articles' })).toBeChecked());
+  expect(screen.getByRole('checkbox', { name: 'Show tags on article pages' })).not.toBeChecked();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Show the author on articles' }));
+  await waitFor(() => expect(calls.filter((call) => call.method === 'PUT').at(-1)?.body).toEqual({ enabled: false, title: '', locale: 'pt-BR', show_author: false }));
+});
+
+test('the author switch says in its tip that only the public name shows, and opens Account settings', async () => {
+  serve({ 'GET /api/v1/help-center': () => json(200, off) });
+  open(true);
+  const box = await screen.findByRole('checkbox', { name: 'Show the author on articles' });
+  expect(box).toHaveAccessibleDescription('Article pages show who wrote each one, by their public name; never an email. Each person sets theirs in Settings → Account.');
+  const about = screen.getByRole('button', { name: 'About Show the author on articles' });
+  fireEvent.click(about);
+  expect(about).toHaveAttribute('aria-expanded', 'true');
+  expect(await screen.findByRole('link', { name: /Open Account settings/ })).toHaveAttribute('href', '/settings/account');
+});
+
+test('an agent reads whether readers see the author', async () => {
+  serve({ 'GET /api/v1/help-center': () => json(200, { ...off, show_author: true }) });
+  open(false);
+  expect(await screen.findByText('Article pages show their author to readers.')).toBeInTheDocument();
+  expect(screen.getByText('Article pages do not show their tags to readers.')).toBeInTheDocument();
+});
+
+test('an agent reads that readers do not see the author', async () => {
+  serve({ 'GET /api/v1/help-center': () => json(200, off) });
+  open(false);
+  expect(await screen.findByText('Article pages do not show their author to readers.')).toBeInTheDocument();
 });
 
 test('an admin who may change channels turns a "No" vote with an address into a conversation; only feedback_conversations is sent with the settings as they are', async () => {

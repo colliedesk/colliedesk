@@ -199,7 +199,9 @@ func TestAHelpCenterReaderWithoutAHelpCenterSeesNothing(t *testing.T) {
 		}
 	}
 	// kb_article_versions: the reader reads which version a text is at, never an older text.
-	for _, read := range []string{"workspaces", "conversations", "messages", "contacts", "email_channels", "agents", "sessions",
+	// agents: the reader reads the names of an article's author (help_center_authors_test.go), never
+	// an address.
+	for _, read := range []string{"workspaces", "conversations", "messages", "contacts", "email_channels", "agents.email", "sessions",
 		"kb_article_drafts", "kb_media_uploads", "help_center_domains", "kb_article_versions.body_md"} {
 		table, column, _ := strings.Cut(read, ".")
 		if column == "" {

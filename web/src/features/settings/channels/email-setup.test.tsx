@@ -23,7 +23,7 @@ const MAIN = '44444444-4444-4444-8444-444444444444';
 const BILLING = '66666666-6666-4666-8666-666666666666';
 const CONVERSATION = '77777777-7777-4777-8777-777777777777';
 const me = (role: 'admin' | 'agent' = 'admin') => ({
-  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: '', roles: rolesOf(role), timezone_override: null }, permissions: permissionsOf(role),
+  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: '', roles: rolesOf(role), timezone_override: null, public_name: null }, permissions: permissionsOf(role),
   workspace: { id: '22222222-2222-4222-8222-222222222222', slug: 'acme', name: 'Acme', timezone: 'UTC' }, timezone: 'UTC', plan: null,
 });
 const waiting = { state: 'waiting', reason_code: 'no_message_yet', message: null };

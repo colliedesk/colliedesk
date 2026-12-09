@@ -306,12 +306,12 @@ which toolset a task needs.
 | `colliedesk_number_series_set` | workspace | Adds a number series or changes its format, next number or start | `workspace:update` |
 | `colliedesk_response_targets_get` | workspace | Reads the business hours and the response targets by priority | `conversations:read` |
 | `colliedesk_response_targets_set` | workspace | Changes the business hours or the response targets | `workspace:update` |
-| `colliedesk_my_settings_set` | workspace | Changes your own timezone, display name and which emails you get (response targets, mentions, weekly results, trial); only for you | `profile:update` |
+| `colliedesk_my_settings_set` | workspace | Changes your own timezone, display name, public name and which emails you get (response targets, mentions, weekly results, trial); only for you | `profile:update` |
 | `colliedesk_problem_report` | inbox | Sends a problem report to the team that runs the server, with the request ids of failed calls | any token |
 | `colliedesk_workspace_settings_get` | workspace | Shows the workspace name, address and timezone, whether it asks customers for ratings, and your own timezone and knowledge base list columns | any token |
 | `colliedesk_workspace_settings_update` | workspace | Changes the workspace name, timezone or whether customers are asked for a rating | `workspace:update` |
 | `colliedesk_my_kb_settings_set` | kb | Chooses the editor you write articles in (visual or Markdown) and the columns of your article list; only for you | `profile:update` |
-| `colliedesk_team_member_update` | team | Changes a team member's display name, deactivates or reactivates them, or sets their roles by name | `team:manage_roles`, `team:read` |
+| `colliedesk_team_member_update` | team | Changes a team member's display name or public name, deactivates or reactivates them, or sets their roles by name | `team:manage_roles`, `team:read` |
 | `colliedesk_invites_list` | team | Lists invites and their state, never their links | `team:read` |
 | `colliedesk_invite_create` | inbox | Invites a person with roles by name and returns the one-time link | `team:invite` |
 | `colliedesk_invite_revoke` | team | Revokes a pending invite. Cannot be undone | `team:revoke` |

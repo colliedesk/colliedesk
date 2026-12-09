@@ -8,7 +8,7 @@ import type { Generated, JsonResponse } from '../../api/schemas';
 // /<handle> (or on a custom domain of their own). Top-level collections choose the ones they show on.
 const helpCenterSummarySchema = z.object({
   id: z.string().uuid(), name: z.string(), handle: z.string().nullable(), primary: z.boolean(), enabled: z.boolean(), title: z.string(), locale: z.string(),
-  require_approval: z.boolean(), show_tags: z.boolean(), content_version: z.number().int(), updated_at: z.string().datetime().nullable(), url: z.string(),
+  require_approval: z.boolean(), show_tags: z.boolean(), show_author: z.boolean(), content_version: z.number().int(), updated_at: z.string().datetime().nullable(), url: z.string(),
 }) satisfies z.ZodType<Generated<'HelpCenterSummary'>>;
 const helpCenterListSchema = z.object({ help_centers: z.array(helpCenterSummarySchema), limit: z.number().int() }) satisfies z.ZodType<JsonResponse<'listHelpCenters', 200>>;
 

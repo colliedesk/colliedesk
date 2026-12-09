@@ -53,7 +53,7 @@ function serve(world: { role?: 'admin' | 'agent'; permissions?: string[]; setup:
     const method = init?.method ?? 'GET';
     if (world.signedOut && path !== '/api/v1/config') return json(401, { error: { code: 'unauthorized', message: 'Sign in.' } });
     if (path === '/api/v1/auth/me') return json(200, {
-      agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: '', roles: rolesOf(world.role ?? 'admin'), timezone_override: null },
+      agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: '', roles: rolesOf(world.role ?? 'admin'), timezone_override: null, public_name: null },
       workspace: { id: '22222222-2222-4222-8222-222222222222', slug: 'beta-desk', name: 'Beta Desk', timezone: 'UTC' }, timezone: 'UTC', token: null, permissions: world.permissions ?? permissionsOf(world.role ?? 'admin'), plan: null,
     });
     if (path === '/api/v1/config') return world.configDown ? json(503, { error: { code: 'unavailable', message: 'down' } })

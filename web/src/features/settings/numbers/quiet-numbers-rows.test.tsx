@@ -19,7 +19,7 @@ const series = (name: string, format: string, next: number, change: Record<strin
 beforeEach(() => {
   vi.clearAllMocks();
   api.me.mockResolvedValue({
-    agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: '', roles: rolesOf('admin'), timezone_override: null }, permissions: permissionsOf('admin'),
+    agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: '', roles: rolesOf('admin'), timezone_override: null, public_name: null }, permissions: permissionsOf('admin'),
     workspace: { id: '22222222-2222-4222-8222-222222222222', slug: 'beta', name: 'Beta', timezone: 'UTC' }, timezone: 'UTC', plan: null,
   });
   api.config.mockResolvedValue({ billing: { enabled: false } });

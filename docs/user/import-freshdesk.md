@@ -333,6 +333,27 @@ JSON) says whether it was turned on (and for how many of the old page's folders 
 Brand already had it set, it was left off (the old page showed no number, or lists no folder), or the
 page could not be read.
 
+### Article author
+
+Freshdesk shows an article's author on its page only when the portal's theme turns it on, and the API does
+not say whether it does. After the knowledge base, a full import reads one public article page of the old
+main portal (no API key; the lowest-numbered published article everyone may read, whose author is a named
+agent whose name is not in its title or text) and looks for the author's name outside the article's text,
+header and footer. When the page names the author, the import turns on **Show the author on articles**
+([help center settings](knowledge-base.md#help-center-settings)) on the main help center. It does so only
+while nobody has set it: a help center whose setting was turned on, or turned on and off again, keeps it, and
+a re-run or a sync never turns it back on. A dry run reads nothing, and `import undo` leaves the setting.
+
+Every imported article keeps its Freshdesk author when that agent has an account here (matched by email
+address); the help center shows their [public name](team.md#set-a-public-name), never the email address.
+
+The **Old help center home page** card of the report adds **Article author**: turned on, as on the old article
+page; kept (help center settings already had it); left off (the old article page showed no author); or not
+checked, with the reason. A line counts the articles whose Freshdesk author has no account here: invite them,
+then run the import again to show their names. **Open help center settings** leads to the switch. In the
+JSON it is `portal_home.author`: `state` (`turned_on`, `already_set`, `not_shown_on_old_portal`,
+`unverified`), `detail` and `unlinked` (that count). It never changes the import's status.
+
 ### Old `*.freshdesk.com` addresses
 
 If your help center had its own domain, point it at Colliedesk with a 301 at your DNS provider (see

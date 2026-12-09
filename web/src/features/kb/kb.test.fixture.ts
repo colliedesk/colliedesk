@@ -14,7 +14,7 @@ export const ids = {
 };
 
 // The workspace's help centers: the primary one, served at the workspace's address, and one below it.
-const center = { enabled: true, title: '', locale: 'en', require_approval: false, show_tags: false, feedback_conversations: false, content_version: 1, updated_at: null };
+const center = { enabled: true, title: '', locale: 'en', require_approval: false, show_tags: false, show_author: false, feedback_conversations: false, content_version: 1, updated_at: null };
 export const primaryCenter = { ...center, id: '99999999-9999-4999-8999-999999999991', name: 'Acme help', handle: null as string | null, primary: true, url: 'https://desk.example.com/help/acme' };
 export const hardwareCenter = { ...center, id: '99999999-9999-4999-8999-999999999992', name: 'Hardware', handle: 'hardware' as string | null, primary: false, enabled: false,
   url: 'https://desk.example.com/help/acme/hardware' };
@@ -54,7 +54,7 @@ export const article = (fields: Record<string, unknown> = {}) => ({
 export const noStats = { article_id: ids.article, timezone: 'UTC', from: '2026-10-21T00:00:00Z', to: '2026-11-20T00:00:00Z', first_day: '2026-10-21', last_day: '2026-11-19',
   views: 0, uses: 0, days: [], replies: [], replies_total: 0 };
 export const me = {
-  agent: { id: '77777777-7777-4777-8777-777777777777', email: 'ada@example.com', display_name: 'Ada', role: 'admin', roles: rolesOf('admin'), timezone_override: null },
+  agent: { id: '77777777-7777-4777-8777-777777777777', email: 'ada@example.com', display_name: 'Ada', role: 'admin', roles: rolesOf('admin'), timezone_override: null, public_name: null },
   workspace: { id: '88888888-8888-4888-8888-888888888888', slug: 'acme', name: 'Acme', timezone: 'UTC' }, timezone: 'UTC', token: null, permissions: permissionsOf('admin'), plan: null,
   // The page tests type into the Markdown editor's stand-in; editor-choice.test.tsx opens the visual one.
   kb_editor: 'markdown' as 'visual' | 'markdown' | null,

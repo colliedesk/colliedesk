@@ -15,6 +15,8 @@ const linksSchema = z.object({
   header: z.number(), footer: z.number(), social: z.number(), linkback: z.string().optional(), already_set: z.array(z.string()).nullable().optional(),
 });
 const notCopiedSchema = z.object({ label: z.string(), url: z.string(), reason: z.string() });
+// The article author also counts the imported articles whose Freshdesk author has no account here.
+const authorSchema = portalSettingSchema.extend({ unlinked: z.number().int().optional() });
 const sectionSchema = z.object({
   status: z.string(), source: z.string(),
   tabs: tabSchema.optional(),
@@ -22,6 +24,7 @@ const sectionSchema = z.object({
   links: linksSchema.optional(),
   not_copied: z.array(notCopiedSchema).nullable().optional(), detail: z.array(z.string()).nullable().optional(),
   article_counts: portalSettingSchema.optional(),
+  author: authorSchema.optional(),
 });
 
 // The list shows this many links not copied; the rest open under "Show n more".
@@ -57,6 +60,18 @@ const text = {
   kept: (groups: string[]) => `Brand already had ${list(groups)}, so they were kept.`,
   openBrand: 'Open Brand settings',
   articleCounts: 'Article counts',
+  articleAuthor: 'Article author',
+  author: {
+    turned_on: () => 'turned on, as on the old article page.',
+    already_set: () => 'help center settings already had this set, so it was kept.',
+    not_shown_on_old_portal: () => 'left off; the old article page showed no author.',
+    // The server's detail is the whole sentence after the label ("not checked; …", freshdesk/portal-author.go).
+    unverified: (report: { detail?: string }) => (report.detail?.startsWith('not checked;') ? report.detail : `not checked; ${report.detail || 'the article page could not be read.'}`),
+  },
+  unlinked: (n: number) => (n === 1
+    ? '1 article has no author here: its Freshdesk author has no account. Invite them, then run the import again.'
+    : `${n} articles have no author here: their Freshdesk authors have no account. Invite them, then run the import again.`),
+  openHelpCenter: 'Open help center settings',
 };
 
 // What the article counts line says for each state. An old home page not read has no line: the card says
@@ -68,6 +83,9 @@ const countSentences = {
     ? `left off; the old home page showed a number beside ${r.folders_with_count ?? 0} of ${r.folders_seen} folders.`
     : 'left off; the old home page lists no folder.'),
 };
+
+// An author setting the import left for the person to decide (turned on, left off, or not checked) leads to where it is changed.
+const authorToCheck = (state?: string) => state === 'turned_on' || state === 'not_shown_on_old_portal' || state === 'unverified';
 
 type NotCopied = z.infer<typeof notCopiedSchema>;
 type Links = z.infer<typeof linksSchema>;
@@ -87,7 +105,7 @@ export default function ImportPortalHomeSummary({ section }: { section: unknown 
   const heading = useId();
   const parsed = sectionSchema.safeParse(section);
   if (!parsed.success) return null;
-  const { status, tabs, contact, links, detail, article_counts: counts } = parsed.data;
+  const { status, tabs, contact, links, detail, article_counts: counts, author } = parsed.data;
   const notCopied = parsed.data.not_copied ?? [];
   const ok = status === 'OK';
   const carried = (tabs !== undefined && (tabs.home === 'carried' || tabs.solutions === 'carried')) || contact?.state === 'carried'
@@ -110,6 +128,8 @@ export default function ImportPortalHomeSummary({ section }: { section: unknown 
       {kept.length > 0 && <p>{text.kept(kept)}</p>}
     </>}
     <SettingLine label={text.articleCounts} report={counts} sentences={countSentences} />
+    <SettingLine label={text.articleAuthor} report={author} sentences={text.author} />
+    {author?.unlinked ? <p>{text.unlinked(author.unlinked)}</p> : null}
     {ok && notCopied.length > 0 && <>
       <p><strong>{text.notCopied(notCopied.length)}</strong></p>
       <ul>{notCopied.slice(0, shown).map((item, at) => <NotCopiedItem key={`${at}:${item.url}`} item={item} />)}</ul>
@@ -120,5 +140,6 @@ export default function ImportPortalHomeSummary({ section }: { section: unknown 
     </>}
     {(detail ?? []).length > 0 && <ul>{(detail ?? []).map((line) => <li key={line}>{line}</li>)}</ul>}
     {(carried || countsToCheck || notCopied.length > 0 || !ok) && <a className="link-action" href="/knowledge/settings">{text.openBrand}</a>}
+    {authorToCheck(author?.state) && <a className="link-action" href="/knowledge/settings#help-center-heading">{text.openHelpCenter}</a>}
   </section>;
 }
