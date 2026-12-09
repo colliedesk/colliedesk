@@ -124,8 +124,8 @@ primary, change the collection's **Shown on** setting (#768). A help center your
 collection off stays that way when you import again. Articles that an import from before
 this change kept as drafts only because their category was in another portal are published by the
 next run, unless your team changed them since. A portal that failed to get its help center on an
-earlier run and is now past the limit no longer fails the report. Old portal links still lead to the
-primary help center's address (#769).
+earlier run and is now past the limit no longer fails the report. Old portal links lead to the help
+center that shows each article or collection (see "Old help center links").
 
 A Freshdesk callout card becomes a [callout](knowledge-base.md#callouts): Note and Info as Note, Tip
 and Idea as Tip, Warning as Warning. A card of another type becomes a plain quote.
@@ -210,6 +210,28 @@ If your Freshdesk help center had a domain of its own, such as `support.acme.com
 links are rewritten too: `--old-help-center-domain support.acme.com` on the command line, or **Old
 help center address** when you import in the app. A `/support/solutions/...` link on a host the
 import does not know is listed with that advice, and the section stays `UNVERIFIED`.
+
+With [several help centers](knowledge-base.md#several-help-centers), each article, folder or category
+leads to the help center that shows it: `<primary address>/<handle>/a/...` for a portal's help center,
+or that help center's own custom domain once it is active.
+
+- A link inside an article goes to the help center that shows that article, when it shows the linked
+  item too, so readers stay on the same help center. Otherwise, and in saved replies, the primary help
+  center comes first, then the others in the order of Knowledge base → Settings → Help centers.
+- A help center counts while it is on. One at `<primary address>/<handle>` also needs the primary on,
+  since its pages are below the primary's address; one with its own active custom domain does not. A
+  link to something only help centers that are off show stays as written and is listed; the report
+  names the help centers to turn on. Turn them on, then run the import again.
+- A link an earlier import wrote to a help center that does not show the article (before this,
+  every link went to the primary) is written again to one that does, on the next run, while nobody
+  changed the article or saved reply holding it. So is a link inside an article that went to the
+  primary while the article's own help center was still off: once you turn that help center on and
+  run the import again, the link moves there. A link that already leads to the article on its
+  article's help center is left as it is, also when that help center is turned off later.
+- An old address of a portal (`/support/solutions/articles/<id>`) is counted for the help center
+  that shows its item. It redirects there when the old portal's domain points at that help center
+  (its custom domain), or below its handle (`<primary address>/<handle>/support/...`). On the
+  primary's address, an article the primary does not show goes to the search.
 
 A link to a folder or category points at the collection's address, which is made of collection
 names (`/c/billing/cards`). If you rename or move that collection later, the link breaks, since that

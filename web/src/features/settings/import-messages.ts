@@ -47,8 +47,9 @@ export const importMessages = {
   linksHeading: 'Old help center links',
   linksOK: 'All good',
   linksUnverified: 'Needs a look',
-  linksRedirected: (redirected: number, found: number, address: string) =>
-    `${redirected.toLocaleString('en')} of ${found.toLocaleString('en')} old addresses lead to their new page${address ? ` on ${address}` : ''}.`,
+  // When old addresses lead to more than one help center the sentence counts them; the report names each one.
+  linksRedirected: (redirected: number, found: number, address: string, helpCenters = 0) =>
+    `${redirected.toLocaleString('en')} of ${found.toLocaleString('en')} old addresses lead to their new page${helpCenters > 1 ? ` on ${helpCenters.toLocaleString('en')} help centers` : address ? ` on ${address}` : ''}.`,
   linksRewritten: (links: number, articles: number, translations: number, replies: number) =>
     `${links.toLocaleString('en')} Freshdesk links in ${articles.toLocaleString('en')} ${articles === 1 ? 'article' : 'articles'}${translations > 0 ? `, ${translations.toLocaleString('en')} ${translations === 1 ? 'translation' : 'translations'}` : ''} and ${replies.toLocaleString('en')} ${replies === 1 ? 'saved reply' : 'saved replies'} now point at the help center.`,
   linksReportNote: 'The report lists every address and link that does not, and why.',

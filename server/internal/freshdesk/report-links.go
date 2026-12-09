@@ -13,11 +13,54 @@ type LinksReport struct {
 	Status string `json:"status"`
 	// Detail says why the section is UNVERIFIED, one sentence each.
 	Detail []string `json:"detail"`
-	// HelpCenter is the help center's address the old addresses and links lead to.
-	HelpCenter   string       `json:"help_center"`
-	OldAddresses OldAddresses `json:"old_addresses"`
-	Rewritten    LinkRewrites `json:"rewritten"`
-	Left         []LeftLink   `json:"left"`
+	// HelpCenter is the primary help center's address: the old home and search lead there.
+	HelpCenter string `json:"help_center"`
+	// HelpCenters are the help centers an old address or link leads to, the primary first and then
+	// by handle: each article or collection leads to a help center that shows it.
+	HelpCenters  []LinkHelpCenter `json:"help_centers"`
+	OldAddresses OldAddresses     `json:"old_addresses"`
+	Rewritten    LinkRewrites     `json:"rewritten"`
+	Left         []LeftLink       `json:"left"`
+	// leads are HelpCenters by their place in linkSite.centers while the run builds the report;
+	// blocked are those that show an item an old address or link names but do not serve their address.
+	leads   map[int]*LinkHelpCenter
+	blocked map[int]bool
+}
+
+// LinkHelpCenter is a help center old addresses or links lead to. Open says it serves its address
+// now; Redirected counts the old addresses that lead to it (with their language copies, as
+// OldAddresses.Redirected does).
+type LinkHelpCenter struct {
+	HelpCenterID string `json:"help_center_id"`
+	Name         string `json:"name"`
+	Address      string `json:"address"`
+	Open         bool   `json:"open"`
+	Redirected   int    `json:"redirected"`
+}
+
+// lead is the report's entry of help center index of site, made the first time it is named.
+func (l *LinksReport) lead(site linkSite, index int) *LinkHelpCenter {
+	if l.leads == nil {
+		l.leads = map[int]*LinkHelpCenter{}
+	}
+	entry := l.leads[index]
+	if entry == nil {
+		center := site.centers[index]
+		entry = &LinkHelpCenter{HelpCenterID: center.id, Name: center.name, Address: center.address, Open: center.serves}
+		l.leads[index] = entry
+	}
+	return entry
+}
+
+// block records help centers that show an item a link names but do not serve their address.
+func (l *LinksReport) block(site linkSite, indexes []int) {
+	for _, index := range indexes {
+		l.lead(site, index)
+		if l.blocked == nil {
+			l.blocked = map[int]bool{}
+		}
+		l.blocked[index] = true
+	}
 }
 
 // OldAddresses counts the old portal's public addresses: its home and solutions pages, every category
@@ -62,12 +105,14 @@ const (
 	// LinkNotImported: no article, folder or category of this account is in Colliedesk under that id
 	// (never imported, failed, deleted for good, or the address names no item).
 	LinkNotImported = "not_imported"
-	// LinkNotPublic: it is a draft, in the trash, or a collection with nothing published in it.
+	// LinkNotPublic: it is a draft, in the trash, shown on no help center, or a collection with nothing
+	// published in it.
 	LinkNotPublic = "not_public"
 	// LinkChangedInColliedesk: the article or saved reply holding the link was changed in Colliedesk
 	// after the import, so the import leaves its text alone.
 	LinkChangedInColliedesk = "changed_in_colliedesk"
-	// LinkHelpCenterOff: the help center is off, so no link is rewritten.
+	// LinkHelpCenterOff: every help center that shows the item (for the home and search, the primary)
+	// is off, or is below the primary's address while the primary is off, so the link is not rewritten.
 	LinkHelpCenterOff = "help_center_off"
 	// LinkNoServerAddress: the run did not know the server's address (APP_ORIGIN), so no link is rewritten.
 	LinkNoServerAddress = "no_server_address"
@@ -84,29 +129,47 @@ const (
 
 var linkReasons = map[string]string{
 	LinkNotImported:         "nothing of this account is in Colliedesk under that id",
-	LinkNotPublic:           "a draft, in the trash, or a collection with nothing published",
+	LinkNotPublic:           "a draft, in the trash, shown on no help center, or a collection with nothing published",
 	LinkChangedInColliedesk: "changed in Colliedesk after the import, so left as it is",
-	LinkHelpCenterOff:       "the help center is off",
+	LinkHelpCenterOff:       "no help center that shows it is on (one below the primary's address needs the primary on)",
 	LinkNoServerAddress:     "the server's address (APP_ORIGIN) was not set for this run",
 	LinkWriteFailed:         "the new text could not be saved",
 	LinkNoNewPage:           "a page of the old portal the help center has no counterpart for",
 	LinkUnknownHost:         "a host this import does not know as the old help center's",
 }
 
-// finish sets the status and its reasons. open is whether the help center serves the addresses.
-func (l *LinksReport) finish(open bool, origin bool) {
-	l.Status, l.Detail = StatusOK, []string{}
+// finish sets the status and its reasons, and lists the help centers the links lead to.
+func (l *LinksReport) finish(site linkSite) {
+	l.Status, l.Detail, l.HelpCenters = StatusOK, []string{}, []LinkHelpCenter{}
+	for index := range site.centers {
+		if entry := l.leads[index]; entry != nil {
+			l.HelpCenters = append(l.HelpCenters, *entry)
+		}
+	}
 	switch {
-	case !origin:
+	case !site.origin:
 		l.Detail = append(l.Detail, "The server's address (APP_ORIGIN) was not set for this run, so no link was rewritten: set APP_ORIGIN as the server has it, then run the import again.")
-	case !open:
+	case !site.open && len(site.centers) < 2:
 		l.Detail = append(l.Detail, "The help center is off, so no old address redirects and no link was rewritten: turn the help center on, then run the import again.")
+	case !site.open:
+		l.Detail = append(l.Detail, "The primary help center is off, so its old addresses do not redirect and no link to it was rewritten: turn the help center on, then run the import again.")
+	}
+	var off []string
+	for index, center := range site.centers {
+		// One that is on but below the off primary needs the primary on, which the sentence above says.
+		if l.blocked[index] && !center.primary && !center.enabled {
+			off = append(off, center.name)
+		}
+	}
+	if site.origin && len(off) > 0 {
+		names := strings.Join(off, ", ")
+		l.Detail = append(l.Detail, fmt.Sprintf("Some old addresses and links lead to what only %s show(s), which is off: turn on %s, then run the import again (a help center below the primary's address needs the primary on too).", names, names))
 	}
 	if n := len(l.OldAddresses.Unmapped); n > 0 {
 		l.Detail = append(l.Detail, fmt.Sprintf("%d old address(es) lead to no public page; visitors get the help center search with the old address's words.", n))
 	}
 	if n := len(l.Left); n > 0 {
-		l.Detail = append(l.Detail, fmt.Sprintf("%d Freshdesk link(s) were left as written; they stop working when the Freshdesk account closes.", n))
+		l.Detail = append(l.Detail, fmt.Sprintf("%d link(s) were left as written; a Freshdesk one stops working when the Freshdesk account closes.", n))
 	}
 	unknown := 0
 	for _, link := range l.Left {
@@ -139,6 +202,17 @@ func writeLinks(b *strings.Builder, l *LinksReport) {
 		l.Rewritten.Links, l.Rewritten.Articles, l.Rewritten.Translations, l.Rewritten.SavedReplies, len(l.Left))
 	for _, detail := range l.Detail {
 		fmt.Fprintf(b, "- %s\n", detail)
+	}
+	if len(l.HelpCenters) > 1 || len(l.HelpCenters) == 1 && l.HelpCenters[0].Address != l.HelpCenter {
+		centers := make([]string, 0, len(l.HelpCenters))
+		for _, center := range l.HelpCenters {
+			state := "on"
+			if !center.Open {
+				state = "off"
+			}
+			centers = append(centers, fmt.Sprintf("%s (%s): %s, %d old address(es) redirect there", center.Name, state, center.Address, center.Redirected))
+		}
+		writeList(b, "Help centers the old addresses and links lead to", centers)
 	}
 	unmapped := make([]string, 0, len(l.OldAddresses.Unmapped))
 	for _, address := range l.OldAddresses.Unmapped {

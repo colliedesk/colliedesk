@@ -25,12 +25,7 @@ func handlePath(sub string) (handle, rest string, ok bool) {
 	return handle, rest, true
 }
 
-// siteAddress is the public address of the help center site, without a trailing slash: its custom
-// domain once one is active; else, for a help center other than the primary, /<handle> below the
-// primary's address; else the primary's own address (SiteURL).
+// siteAddress is the public address of the help center site (HelpCenterAddress).
 func (s *Site) siteAddress(site domain.HelpCenterSite) string {
-	if site.Handle == "" || site.CustomHost != "" {
-		return SiteURL(s.config.Origin, s.config.Domain, site.Slug, site.CustomHost)
-	}
-	return SiteURL(s.config.Origin, s.config.Domain, site.Slug, site.PrimaryHost) + "/" + site.Handle
+	return HelpCenterAddress(s.config.Origin, s.config.Domain, site)
 }

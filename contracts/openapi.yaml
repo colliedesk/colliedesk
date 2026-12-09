@@ -5559,6 +5559,27 @@ paths:
         or the page could not be read), `detail` the page read or why it was not checked, and
         `unlinked` how many imported articles have a Freshdesk author who is not on the team (they show
         no author until that person is invited and the import runs again).
+
+        `links` is the section on the old Freshdesk help center addresses and the Freshdesk links in imported
+        articles, translations and saved replies. Each article or collection leads to the help center that
+        shows it (`<primary address>/<handle>/…` for a portal's help center, or that help center's own custom
+        domain once active): for a link inside an article, the help center showing that article when it
+        shows the item too, else the primary, else the other help centers in the order of
+        `GET /api/v1/help-centers`. A help center counts only while it is on and serves its address (the
+        primary, one with an active custom domain once the workspace is past its Cloud trial, or one below the
+        primary while the primary is on); an item
+        shown only on help centers that are off is left with reason `help_center_off`, and `detail` names
+        the help centers to turn on before running the import again. A link an earlier run wrote to a help
+        center that no longer shows the article (`<help center address>/a/<number>`), or, inside an article, to
+        another help center than the article's own while that one is on and shows both, is written again to the
+        one picked as above, while the item is unchanged since the import. `help_center` stays the primary's
+        address; `help_centers` lists every help center an old address or link leads to, each with
+        `help_center_id`, `name`, `address`, `open` (it serves its address now) and `redirected` (how many old
+        addresses lead to it); a help center that shows an item but is off is listed with `open` false and
+        `redirected` 0, and `detail` names it. `old_addresses` (`found`, `redirected`, `languages`, `unmapped` with `path`
+        and `reason`), `rewritten` (`articles`, `translations`, `saved_replies`, `links`) and `left`
+        (`entity`, `freshdesk_id`, `url`, `reason`) count the old addresses and list the links left as written; a reason is not_imported, not_public,
+        changed_in_colliedesk, help_center_off, no_server_address, no_new_page, unknown_host or write_failed.
       responses:
         '200':
           description: The report

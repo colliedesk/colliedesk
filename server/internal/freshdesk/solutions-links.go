@@ -6,6 +6,8 @@ import (
 	"log"
 	"net/url"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/colliedesk/colliedesk/server/internal/helpcenter"
@@ -26,15 +28,26 @@ var oldLinkPattern = regexp.MustCompile(`(?i)(?:https?://[a-z0-9.-]+(?::[0-9]+)?
 // these paths are surely Freshdesk's, so only they are listed.
 var solutionsPath = regexp.MustCompile(`^(?i:(?:/[a-z]{2,3}(?:-[a-z0-9]{2,8})?)?/support/solutions(?:/|$))`)
 
-// linkSite is the help center links are pointed at.
+// linkSite is the help centers links are pointed at.
 type linkSite struct {
+	// address is the primary help center's address ("" without the server's address).
 	address string
-	// open: the help center is on and its address is known, so links may point at it.
+	// open: the primary is on and its address is known, so links to its home and search may point
+	// at it. origin: the run knows the server's address (APP_ORIGIN).
 	open, origin bool
+	// centers are the workspace's live help centers, the primary first, then by handle; primary is
+	// the primary's place there (-1 when the workspace has none yet).
+	centers []linkHelpCenter
+	primary int
 	// hosts are the lower-case hosts (with port when not the default) whose /support/ addresses are
 	// this account's: the API host, the account's domain, the old help center's domain when named and
-	// the help center's custom domain (an old portal's custom domain often becomes it).
+	// every host claimed for one of the workspace's help centers (an old portal's custom domain often
+	// becomes one).
 	hosts map[string]bool
+	// bases are the addresses an earlier run may have written links below, each with its help
+	// center's place in centers; written finds such a link (writtenLinkPattern), nil without any.
+	bases   map[string]int
+	written *regexp.Regexp
 }
 
 func (s linkSite) knows(host string) bool {
@@ -42,8 +55,47 @@ func (s linkSite) knows(host string) bool {
 	return s.hosts[host] || s.hosts[strings.TrimSuffix(strings.TrimSuffix(host, ":443"), ":80")]
 }
 
-// linkTarget is where a Freshdesk item's old address leads: an address, or the reason it leads nowhere.
-type linkTarget struct{ address, reason string }
+// linkTarget is where a Freshdesk item's old address may lead: the help centers that show it (their
+// places in linkSite.centers, in that order) with its path on each, or the reason it leads nowhere.
+type linkTarget struct {
+	reason  string
+	centers []int
+	paths   []string
+}
+
+// on adds help center index, which shows the item at path.
+func (t *linkTarget) on(index int, path string) {
+	at, found := slices.BinarySearch(t.centers, index)
+	if found {
+		return
+	}
+	t.centers, t.paths = slices.Insert(t.centers, at, index), slices.Insert(t.paths, at, path)
+	t.reason = ""
+}
+
+func (t linkTarget) shownOn(index int) bool {
+	_, found := slices.BinarySearch(t.centers, index)
+	return found
+}
+
+// lead picks the help center an item's address leads to: the first that shows it, serves its address
+// and shows context too (the article holding the link, so a reader stays on the same help center);
+// else the first that shows it and serves; else none, with the reason. It returns the help center's
+// place in centers (-1 for none), the item's address there, the reason, and for help_center_off the
+// help centers that show the item but are off.
+func (s linkSite) lead(target, context linkTarget) (int, string, string, []int) {
+	if len(target.centers) == 0 {
+		return -1, "", target.reason, nil
+	}
+	for _, both := range []bool{true, false} {
+		for at, index := range target.centers {
+			if s.centers[index].serves && (!both || context.shownOn(index)) {
+				return index, s.centers[index].address + target.paths[at], "", nil
+			}
+		}
+	}
+	return -1, "", LinkHelpCenterOff, target.centers
+}
 
 // rewriteFreshdeskLinks points the old help center links of the imported articles and saved replies
 // that nobody changed in Colliedesk at their new addresses, and builds the links report. It runs after
@@ -53,11 +105,13 @@ func (r *run) rewriteFreshdeskLinks(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	targets, err := r.linkTargets(ctx, site.address)
+	targets, numbers, err := r.linkTargets(ctx, site)
 	if err != nil {
 		return err
 	}
-	report := &LinksReport{HelpCenter: site.address, OldAddresses: r.oldAddresses(targets, site.open), Left: []LeftLink{}}
+	report := &LinksReport{HelpCenter: site.address, Left: []LeftLink{}}
+	report.OldAddresses = r.oldAddresses(site, targets, report)
+	links := linkContext{site: site, targets: targets, numbers: numbers}
 	found := false
 	// Each query reads the item's Freshdesk id (an article's and the language for a translation), its
 	// id (the article's for a translation), the language, the text and whether it is unchanged since
@@ -68,16 +122,16 @@ func (r *run) rewriteFreshdeskLinks(ctx context.Context) error {
 	for _, item := range []struct{ entity, sql string }{
 		{entityKBArticle, `SELECT i.source_id, a.id::text, '', a.body_md, ` + importedLast + `
 			FROM import_items i JOIN kb_articles a ON a.workspace_id=i.workspace_id AND a.id=i.target_id
-			WHERE i.workspace_id=$1 AND i.source=$2 AND i.entity='kb_article' AND a.deleted_at IS NULL AND strpos(lower(a.body_md), '/support') > 0
+			WHERE i.workspace_id=$1 AND i.source=$2 AND i.entity='kb_article' AND a.deleted_at IS NULL AND ` + mayHoldLinks("a.body_md") + `
 			ORDER BY length(i.source_id), i.source_id`},
 		{entityKBTranslation, `SELECT i.source_id || ':' || t.locale, a.id::text, t.locale, t.body_md, ` + translationIsImport + `
 			FROM import_items i JOIN kb_articles a ON a.workspace_id=i.workspace_id AND a.id=i.target_id
 			JOIN kb_article_translations t ON t.workspace_id=a.workspace_id AND t.article_id=a.id AND t.deleted_at IS NULL
-			WHERE i.workspace_id=$1 AND i.source=$2 AND i.entity='kb_article' AND a.deleted_at IS NULL AND strpos(lower(t.body_md), '/support') > 0
+			WHERE i.workspace_id=$1 AND i.source=$2 AND i.entity='kb_article' AND a.deleted_at IS NULL AND ` + mayHoldLinks("t.body_md") + `
 			ORDER BY length(i.source_id), i.source_id, t.locale`},
 		{entitySavedReply, `SELECT i.source_id, s.id::text, '', s.body, s.updated_at=s.created_at
 			FROM import_items i JOIN saved_replies s ON s.workspace_id=i.workspace_id AND s.id=i.target_id
-			WHERE i.workspace_id=$1 AND i.source=$2 AND i.entity='saved_reply' AND s.deleted_at IS NULL AND strpos(lower(s.body), '/support') > 0
+			WHERE i.workspace_id=$1 AND i.source=$2 AND i.entity='saved_reply' AND s.deleted_at IS NULL AND ` + mayHoldLinks("s.body") + `
 			ORDER BY length(i.source_id), i.source_id`},
 	} {
 		items, err := r.linkedItems(ctx, item.sql)
@@ -85,14 +139,14 @@ func (r *run) rewriteFreshdeskLinks(ctx context.Context) error {
 			return err
 		}
 		for _, linked := range items {
-			links, err := r.rewriteItem(ctx, item.entity, linked, site, targets, report)
+			count, err := r.rewriteItem(ctx, item.entity, linked, links, report)
 			if err != nil {
 				return err
 			}
-			found = found || links > 0
+			found = found || count > 0
 		}
 	}
-	report.finish(site.open, site.origin)
+	report.finish(site)
 	if found || r.kb != nil && len(r.kb.categories) > 0 {
 		r.links = report
 	}
@@ -126,35 +180,105 @@ func (r *run) linkedItems(ctx context.Context, sql string) ([]linkedItem, error)
 	return items, nil
 }
 
+// mayHoldLinks is the SQL condition that text may hold an old help center address (/support) or an
+// article address an earlier run wrote (/a/).
+func mayHoldLinks(text string) string {
+	return `(strpos(lower(` + text + `), '/support') > 0 OR strpos(` + text + `, '/a/') > 0)`
+}
+
+// linkContext is what resolving the links of one run reads: the help centers, the imported items
+// (linkTargets) and the article each imported number is.
+type linkContext struct {
+	site    linkSite
+	targets map[string]linkTarget
+	numbers map[int64]string
+}
+
+// holder is the item a link inside an imported article or translation sits in, so the link may lead
+// to the help center showing it; nothing for a saved reply.
+func (l linkContext) holder(entity, sourceID string) linkTarget {
+	if entity == entitySavedReply {
+		return linkTarget{}
+	}
+	article, _, _ := strings.Cut(sourceID, ":")
+	return l.targets[entityKBArticle+":"+article]
+}
+
+// linkMatch is a link found in a text: an old help center address, or (written) an article address
+// an earlier run wrote, with the help center's place and the article's number.
+type linkMatch struct {
+	start, end      int
+	written         bool
+	center          int
+	number          int64
+	fragment, value string
+}
+
+// findLinks finds the old addresses and the written article addresses of text outside its code, in
+// order; a match that continues as a longer word, or overlaps one before it, is not a link.
+func (l linkContext) findLinks(text string) []linkMatch {
+	code := codeRanges(text)
+	var found []linkMatch
+	add := func(match linkMatch) {
+		raw := strings.TrimRight(text[match.start:match.end], ".,;:!?*")
+		if code.contains(match.start) || wordContinues(text, match.start+len(raw)) {
+			return
+		}
+		match.end, match.value = match.start+len(raw), raw
+		found = append(found, match)
+	}
+	for _, match := range oldLinkPattern.FindAllStringIndex(text, -1) {
+		add(linkMatch{start: match[0], end: match[1]})
+	}
+	if l.site.written != nil {
+		for _, match := range l.site.written.FindAllStringSubmatchIndex(text, -1) {
+			number, err := strconv.ParseInt(text[match[4]:match[5]], 10, 64)
+			if err != nil {
+				continue
+			}
+			add(linkMatch{start: match[0], end: match[1], written: true, center: l.site.bases[text[match[2]:match[3]]], number: number})
+		}
+	}
+	slices.SortStableFunc(found, func(a, b linkMatch) int { return a.start - b.start })
+	links := found[:0]
+	last := 0
+	for _, match := range found {
+		if match.start >= last {
+			links, last = append(links, match), match.end
+		}
+	}
+	return links
+}
+
 // rewriteItem rewrites the old links of one item it may change and records the others. It returns
 // how many old links of this account the item holds.
-func (r *run) rewriteItem(ctx context.Context, entity string, item linkedItem, site linkSite, targets map[string]linkTarget, report *LinksReport) (int, error) {
+func (r *run) rewriteItem(ctx context.Context, entity string, item linkedItem, links linkContext, report *LinksReport) (int, error) {
 	var text strings.Builder
 	var left []LeftLink
-	links, rewritten, last := 0, 0, 0
-	code := codeRanges(item.text)
-	for _, match := range oldLinkPattern.FindAllStringIndex(item.text, -1) {
-		start, end := match[0], match[1]
-		raw := strings.TrimRight(item.text[start:end], ".,;:!?*")
-		if code.contains(start) || wordContinues(item.text, start+len(raw)) {
-			continue
+	count, rewritten, last := 0, 0, 0
+	holder := links.holder(entity, item.sourceID)
+	for _, match := range links.findLinks(item.text) {
+		var address, reason string
+		var ours bool
+		if match.written {
+			address, reason, ours = links.resolveWritten(match, holder, item.unchanged, report)
+		} else {
+			address, reason, ours = r.resolveLink(item.text, match.start, match.value, links, holder, report)
 		}
-		end = start + len(raw)
-		address, reason, ours := r.resolveLink(item.text, start, raw, site, targets)
 		if !ours {
 			continue
 		}
-		links++
+		count++
 		if !item.unchanged {
 			address, reason = "", LinkChangedInColliedesk
 		}
 		if address == "" {
-			left = append(left, LeftLink{Entity: entity, FreshdeskID: item.sourceID, URL: raw, Reason: reason})
+			left = append(left, LeftLink{Entity: entity, FreshdeskID: item.sourceID, URL: match.value, Reason: reason})
 			continue
 		}
-		text.WriteString(item.text[last:start])
+		text.WriteString(item.text[last:match.start])
 		text.WriteString(address)
-		last, rewritten = end, rewritten+1
+		last, rewritten = match.end, rewritten+1
 	}
 	if rewritten > 0 {
 		text.WriteString(item.text[last:])
@@ -179,7 +303,45 @@ func (r *run) rewriteItem(ctx context.Context, entity string, item linkedItem, s
 		}
 	}
 	report.Left = append(report.Left, left...)
-	return links, nil
+	return count, nil
+}
+
+// resolveWritten reads an article address an earlier run wrote. ours is false unless the number is
+// an article this account's import brought and the link should move: the help center in the address
+// (X) no longer shows the article, or the article holding the link is not on X while a serving help
+// center shows both (a run while the portal's help center was still off wrote the link to the
+// primary; once it is on, the link joins the article holding it). A link that still leads to the
+// article on the holder's own help center is left alone, also after that help center is turned off,
+// so runs never move it back and forth, and so is a working link in an item someone changed (unchanged
+// false). Otherwise address is where it leads now (with the old fragment), or reason says why nowhere.
+func (l linkContext) resolveWritten(match linkMatch, holder linkTarget, unchanged bool, report *LinksReport) (address, reason string, ours bool) {
+	key, imported := l.numbers[match.number]
+	if !imported {
+		return "", "", false
+	}
+	target := l.targets[key]
+	if target.shownOn(match.center) {
+		center, _, _, _ := l.site.lead(target, holder)
+		// A link that works is no concern of an item someone changed: it is neither moved nor listed.
+		if !unchanged || holder.shownOn(match.center) || center < 0 || !holder.shownOn(center) {
+			return "", "", false
+		}
+	}
+	address, reason = l.lead(target, holder, report)
+	if _, fragment, found := strings.Cut(match.value, "#"); found && address != "" {
+		address += "#" + fragment
+	}
+	return address, reason, true
+}
+
+// lead is linkSite.lead for a link, recorded in the report.
+func (l linkContext) lead(target, holder linkTarget, report *LinksReport) (string, string) {
+	center, address, reason, blocked := l.site.lead(target, holder)
+	if center >= 0 {
+		report.lead(l.site, center)
+	}
+	report.block(l.site, blocked)
+	return address, reason
 }
 
 func (r *run) writeLinks(ctx context.Context, entity string, item linkedItem, text string) (bool, error) {
@@ -200,8 +362,10 @@ func (r *run) writeLinks(ctx context.Context, entity string, item linkedItem, te
 
 // resolveLink reads raw, found at start of text, as an old help center address of this account. ours
 // is false for any other link, which is neither rewritten nor listed. Otherwise address is the new
-// address (with the old fragment), or reason says why there is none.
-func (r *run) resolveLink(text string, start int, raw string, site linkSite, targets map[string]linkTarget) (address, reason string, ours bool) {
+// address (with the old fragment), or reason says why there is none. The home and the search are the
+// primary help center's; an article or collection leads to a help center that shows it (linkSite.lead).
+func (r *run) resolveLink(text string, start int, raw string, links linkContext, holder linkTarget, report *LinksReport) (address, reason string, ours bool) {
+	site := links.site
 	u, err := url.Parse(raw)
 	if err != nil {
 		return "", "", false
@@ -221,22 +385,25 @@ func (r *run) resolveLink(text string, start int, raw string, site linkSite, tar
 		return "", "", false
 	case !site.origin:
 		return "", LinkNoServerAddress, true
-	case !site.open:
-		return "", LinkHelpCenterOff, true
 	}
 	switch old.Kind {
-	case helpcenter.LegacyHome:
+	case helpcenter.LegacyHome, helpcenter.LegacySearch:
+		if !site.open {
+			return "", LinkHelpCenterOff, true
+		}
+		report.lead(site, site.primary)
 		address = site.address
-	case helpcenter.LegacySearch:
-		address = site.address + helpcenter.SearchPath(u.Query().Get("term"))
+		if old.Kind == helpcenter.LegacySearch {
+			address += helpcenter.SearchPath(u.Query().Get("term"))
+		}
 	case helpcenter.LegacyOther:
 		return "", LinkNoNewPage, true
 	default:
-		target, found := targets[old.Entity()+":"+old.ID]
+		target, found := links.targets[old.Entity()+":"+old.ID]
 		if !found {
 			return "", LinkNotImported, true
 		}
-		address, reason = target.address, target.reason
+		address, reason = links.lead(target, holder, report)
 	}
 	if address != "" && u.Fragment != "" {
 		address += "#" + u.EscapedFragment()
