@@ -13,7 +13,7 @@ export const servers = {
 } as const;
 
 const testDatabaseURL = process.env.TEST_DATABASE_URL
-  ?? 'postgres://colliedesk:colliedesk@127.0.0.1:55441/colliedesk_test?sslmode=disable';
+  ?? 'postgres://colliedesk:colliedesk@127.0.0.1:55442/colliedesk_test?sslmode=disable';
 
 // Each server has its own database, named after TEST_DATABASE_URL's and the checkout, as a server of
 // its own would: what one server's workers do (send a queued reply, run an AI task, import) never

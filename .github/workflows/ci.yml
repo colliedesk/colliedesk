@@ -562,6 +562,8 @@ jobs:
         run: sh tests/compose-up-output-test.sh
       - name: Background test services wait for readiness
         run: sh tests/ci-services-test.sh
+      - name: Local tests use the in-memory database, self-hosted data keeps fsync
+        run: sh tests/compose-test-postgres-test.sh
       - name: Product name spelled Colliedesk
         run: sh tests/brand-name-test.sh
       - name: No webhook secret literals (GitHub secret scanning)
