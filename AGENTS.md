@@ -100,7 +100,7 @@ sessions, cloud sign-in, the email channel, `import freshdesk` / `import undo`, 
 conversation already open, many rows, the width people use) and asserts what the person sees. A bug
 a person hits on a listed flow adds its step to a journey, or a new one, in the PR that fixes it.
 Never skip, weaken or untag one; fix the product instead. `corepack pnpm test` fails when the list
-and the tagged tests differ. Run locally: `docker compose --profile test up -d postgres mailpit`,
+and the tagged tests differ. Run locally: `docker compose --profile test up -d test-postgres mailpit`,
 then `make e2e E2E_ARGS='--grep @journey'` (or `@onboarding`).
 
 ## Testing on Colliedesk Cloud
