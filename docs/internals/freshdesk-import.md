@@ -594,6 +594,19 @@ keeps the old key for a job already running.
   copied (#290). `contact_off` is never changed. States: carried (with `kind` mailto or https),
   already_set, not_found, invalid.
 - **Undo leaves them**, like the help center settings; they hold no customer data.
+- **The article author (#822, `portal-author.go`, `store.CarryOverHelpCenterShowAuthor`).** The home
+  page does not tell whether the old theme shows authors, and the API has no such setting, so one more
+  public page is read without the key (`readPortalPage`, the same 1 MiB limit and host-only redirects):
+  `/support/solutions/articles/<id>` of the lowest-id article that is published, on the main portal,
+  in folders of visibility 1 all the way up, by an agent with a name that is not in its title or text.
+  The page counts only when that name is found outside the article's text (the smallest element holding
+  its first and last 40 characters, or a class `article-body`), the header and footer (`regionOf`),
+  scripts, styles and templates. The name, not a word or a class, is searched: themes word the line in
+  every language. A hit writes `show_author=true` only while it is NULL (Q-B: a save that turns it off
+  after on stores false and is kept), with a bump. States: turned_on, already_set,
+  not_shown_on_old_portal, unverified (no such article; the page could not be read). `unlinked` counts
+  the listed articles whose Freshdesk agent matched no account by email: their `author_agent_id` is
+  NULL until the person is invited and the import runs again. Full runs only.
 
 ### Old help center links
 

@@ -24,7 +24,7 @@ const CHAT = '88888888-8888-4888-8888-888888888888';
 const OTHER = '99999999-9999-4999-8999-999999999999';
 const CENTER = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const me = (role: 'admin' | 'agent') => ({
-  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: 'Sam', roles: rolesOf(role), timezone_override: null }, permissions: permissionsOf(role),
+  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: 'Sam', roles: rolesOf(role), timezone_override: null, public_name: null }, permissions: permissionsOf(role),
   workspace: { id: '22222222-2222-4222-8222-222222222222', slug: 'acme', name: 'Acme', timezone: 'UTC' }, timezone: 'UTC', plan: null,
 });
 const config = { channel_id: CHAT, enabled: true, greeting: 'Hello from Acme', suggestions: ['Where is my order?'], instructions: '', widget_origins: [], live: false };

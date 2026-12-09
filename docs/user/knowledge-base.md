@@ -1243,6 +1243,13 @@ Turning it off takes every page offline at once; turning it on again publishes t
 published. **Show tags on article pages** shows each article's published [tags](#tags) on its page; search
 finds articles by tag either way.
 
+**Show the author on articles** shows who wrote each article in a line under its date ("By Jane Doe") and in
+the page's structured data (JSON-LD `author`). It is off until an admin turns it on, and each help center has
+its own. The name shown is the author's **public name** ([Team](team.md#set-a-public-name)), else their
+display name; it is never an email address. An author with neither (or whose display name is an email
+address) is not shown, and neither is an article with no author. A translated page shows the author of the
+article. The setting saves when you select it; Agents without `help_center:update` read whether it is on.
+
 ### Brand
 
 An admin sets the help center's brand in **Knowledge base → Settings → Brand**. Every page

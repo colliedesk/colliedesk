@@ -85,12 +85,12 @@ export const roleRefSchema = z.object({ id: z.string().uuid(), name: z.string(),
 export type RoleRef = z.infer<typeof roleRefSchema>;
 export const agentSchema = z.object({
   id: z.string().uuid(), email: z.string().email(), display_name: z.string(),
-  roles: z.array(roleRefSchema), timezone_override: z.string().nullable(),
+  roles: z.array(roleRefSchema), timezone_override: z.string().nullable(), public_name: z.string().nullable(),
 }) satisfies z.ZodType<Generated<'Agent'>>;
 export const teamMemberSchema = z.object({
   id: z.string().uuid(), email: z.string().email(), display_name: z.string(),
   roles: z.array(roleRefSchema), manageable: z.boolean(), timezone_override: z.string().nullable(),
-  deactivated_at: z.string().datetime().nullable(), last_active_at: z.string().datetime().nullable(), open_conversations: z.number().int(),
+  deactivated_at: z.string().datetime().nullable(), last_active_at: z.string().datetime().nullable(), open_conversations: z.number().int(), public_name: z.string().nullable(),
 }) satisfies z.ZodType<Generated<'TeamMember'>>;
 const savedReplyPersonSchema = z.object({ agent_id: z.string().uuid().nullable(), name: z.string() }) satisfies z.ZodType<Generated<'SavedReplyPerson'>>;
 const savedReplyChangeFields = {

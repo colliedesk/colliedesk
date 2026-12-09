@@ -628,7 +628,8 @@ func (s *Site) newView(site domain.HelpCenterSite, base string, additions channe
 	brand := newBrand(site)
 	address := s.siteAddress(site)
 	sum := sha256.Sum256([]byte(strings.Join([]string{site.Slug, site.HelpCenterID, strconv.FormatInt(site.ContentVersion, 10), strconv.FormatBool(site.Trial),
-		site.Title, site.Locale, site.Name, base, address, s.config.Version, s.pages.fingerprint, chatVersion, brand.key, additions.Version, strings.Join(site.Languages, ",")}, "\x00")))
+		site.Title, site.Locale, site.Name, base, address, s.config.Version, s.pages.fingerprint, chatVersion, brand.key, additions.Version, strings.Join(site.Languages, ","),
+		strconv.FormatBool(site.ShowAuthor)}, "\x00")))
 	v := view{site: site, base: base, home: home, address: address, brand: brand, additions: additions, tag: hex.EncodeToString(sum[:12])}
 	return v.in("")
 }

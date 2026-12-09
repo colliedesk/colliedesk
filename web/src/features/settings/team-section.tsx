@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { KeyboardEvent } from 'react';
 import { InvalidRequestError, PlanLimitError } from '../../api/client';
 import type { Role, TeamMember } from '../../api/schemas';
 import { RoleCheckboxes } from './role-checkboxes';
@@ -10,6 +11,7 @@ import { HelpTip } from '../../ui/help-tip';
 import { useConfirmDrop, useDraftIds, useDropDrafts, useSaveChanges, useSettingsDraft } from './settings-edits';
 import { settingsMessages } from './settings-messages';
 import { displayNameMaxLength } from './display-name-field';
+import { publicNameLine, publicNameShown } from './public-name-field';
 import './role-pickers.css';
 
 interface TeamSectionProps {
@@ -24,13 +26,16 @@ interface TeamSectionProps {
   error?: string;
   // The whole list of a member's roles.
   onSetRoles?: (id: string, roleIds: string[]) => Promise<unknown>;
-  // name is trimmed; an empty name clears it and the email is shown again.
-  // onRename resolves once the server took the name and rejects with its reason; the form stays open until then.
-  onRename?: (id: string, name: string) => Promise<unknown> | void;
+  // Both names are trimmed. An empty display name clears it and the email is shown again; a null public name clears it
+  // and the display name shows on the member's help center articles.
+  // onRename resolves once the server took the names and rejects with its reason; the form stays open until then.
+  onRename?: (id: string, names: RenameNames) => Promise<unknown> | void;
   // reassignTo is the agent that takes the open and pending conversations, or null for Unassigned.
   onDeactivate?: (id: string, reassignTo: string | null) => void;
   onReactivate?: (id: string) => void;
 }
+
+export interface RenameNames { display_name: string; public_name: string | null }
 
 const nameOf = (member: TeamMember) => member.display_name || member.email;
 
@@ -218,25 +223,43 @@ function ChangeRoles({ member, roles, myPermissions, lastAdmin, isSelf, onCancel
   );
 }
 
-function RenameForm({ member, onCancel, onSave }: { member: TeamMember; onCancel: () => void; onSave: (name: string) => Promise<unknown> | void }) {
+function RenameForm({ member, onCancel, onSave }: { member: TeamMember; onCancel: () => void; onSave: (names: RenameNames) => Promise<unknown> | void }) {
   const [failed, setFailed] = useState<string>();
-  // The typed name is the page's unsaved change: the bar names it, it survives a tab switch, and leaving the page asks first.
-  // The form stays open with the name and the server's words until the server took it.
-  const [draft, setDraft] = useSettingsDraft(`rename:${member.id}`, member.display_name, { label: settingsMessages.teamRenameName(nameOf(member)), save: async (typed) => {
+  const saved = { display_name: member.display_name, public_name: member.public_name ?? '' };
+  // The typed names are one unsaved change of the page: the bar names it, it survives a tab switch, and leaving the page
+  // asks first. One draft holds both (draft ids after "rename:" are member ids). The form stays open with the names and
+  // the server's words until the server took them.
+  const [draft, setDraft] = useSettingsDraft(`rename:${member.id}`, saved, { label: settingsMessages.teamRenameName(nameOf(member)), save: async (typed) => {
     setFailed(undefined);
-    try { await onSave(typed.trim()); } catch (error) {
+    try { await onSave({ display_name: typed.display_name.trim(), public_name: typed.public_name.trim() || null }); } catch (error) {
       setFailed(error instanceof InvalidRequestError || error instanceof PlanLimitError ? error.message : messages.settingsActionFailed);
       throw error;
     }
   } });
   const saveChanges = useSaveChanges();
+  const change = (next: Partial<typeof saved>) => { setFailed(undefined); setDraft({ ...draft, ...next }); };
+  const cancel = () => { setDraft(saved); onCancel(); };
+  const escape = (event: KeyboardEvent<HTMLInputElement>) => { if (event.key === 'Escape') cancel(); };
+  const name = nameOf(member);
+  const fallback = publicNameShown(draft.display_name);
+  const line = publicNameLine({ draft: draft.public_name, fallback, hint: settingsMessages.teamPublicNameHint, none: settingsMessages.teamPublicNameNone });
+  const displayId = `team-display-name-${member.id}`;
+  const publicId = `team-public-name-${member.id}`;
   return (
-    <form className="form-row team-rename" onSubmit={(event) => { event.preventDefault(); void saveChanges(); }}>
-      {/* The field opens because the person asked for it, so it takes focus at once. */}
-      <input aria-label={settingsMessages.teamDisplayNameOf(nameOf(member))} value={draft} maxLength={displayNameMaxLength} placeholder={member.email} autoFocus
-        onChange={(event) => { setFailed(undefined); setDraft(event.target.value); }} onKeyDown={(event) => { if (event.key === 'Escape') { setDraft(member.display_name); onCancel(); } }} />
+    <form className="team-rename team-rename-names" role="group" aria-label={settingsMessages.teamRenameName(name)} onSubmit={(event) => { event.preventDefault(); void saveChanges(); }}>
+      <div className="field"><label htmlFor={displayId}>{settingsMessages.displayName}</label>
+        {/* The field opens because the person asked for it, so it takes focus at once. */}
+        <input id={displayId} aria-label={settingsMessages.teamDisplayNameOf(name)} value={draft.display_name} maxLength={displayNameMaxLength} placeholder={member.email} autoFocus
+          onChange={(event) => change({ display_name: event.target.value })} onKeyDown={escape} /></div>
+      <div className="field"><label htmlFor={publicId}>{settingsMessages.publicName}</label>
+        <input id={publicId} aria-label={settingsMessages.teamPublicNameOf(name)} value={draft.public_name} maxLength={displayNameMaxLength} placeholder={fallback} autoComplete="off"
+          aria-describedby={`${publicId}-hint`} aria-invalid={line.kind === 'email' ? true : undefined}
+          onChange={(event) => change({ public_name: event.target.value })} onKeyDown={escape} />
+        {line.kind === 'email'
+          ? <p id={`${publicId}-hint`} className="error-copy">{line.text}</p>
+          : <small id={`${publicId}-hint`} data-quiet={line.kind === 'none' ? 'state' : undefined}>{line.text}</small>}</div>
       <span className="button-row">
-        <button type="button" onClick={() => { setDraft(member.display_name); onCancel(); }}>{settingsMessages.teamCancel}</button>
+        <button type="button" onClick={cancel}>{settingsMessages.teamCancel}</button>
       </span>
       {failed && <p role="alert" className="error-copy">{failed}</p>}
     </form>

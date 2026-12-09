@@ -39,7 +39,8 @@ func listAgents(ctx context.Context, tx pgx.Tx, workspaceID string, caller Calle
 
 const teamMemberSelect = `SELECT a.id::text,a.email,a.display_name,` + AgentRolesColumn + `,` + HeldPermissionsColumns + `,a.timezone_override,a.deactivated_at,
 	(SELECT max(s.last_seen_at) FROM sessions s WHERE s.workspace_id=a.workspace_id AND s.agent_id=a.id),
-	(SELECT count(*) FROM conversations c WHERE c.workspace_id=a.workspace_id AND c.assignee_id=a.id AND c.` + openAssigned + `)
+	(SELECT count(*) FROM conversations c WHERE c.workspace_id=a.workspace_id AND c.assignee_id=a.id AND c.` + openAssigned + `),
+	a.public_name
 	FROM agents a`
 
 func scanTeamMember(row pgx.Row, caller Caller) (domain.TeamMember, error) {
@@ -47,7 +48,7 @@ func scanTeamMember(row pgx.Row, caller Caller) (domain.TeamMember, error) {
 	var admin bool
 	var held []string
 	if err := row.Scan(&member.ID, &member.Email, &member.DisplayName, &member.Roles, &admin, &held, &member.TimezoneOverride,
-		&member.DeactivatedAt, &member.LastActiveAt, &member.OpenConversations); err != nil {
+		&member.DeactivatedAt, &member.LastActiveAt, &member.OpenConversations, &member.PublicName); err != nil {
 		return domain.TeamMember{}, fmt.Errorf("scan agent: %w", err)
 	}
 	if admin {
@@ -98,6 +99,8 @@ type AgentUpdate struct {
 	DisplayName *string
 	Active      *bool
 	ReassignTo  *string
+	// PublicName, when Set, is the new public name (already trimmed and checked); a nil Value clears it.
+	PublicName Optional[string]
 }
 
 // UpdateAgent changes the display name and the active state of a member in one transaction; roles change
@@ -163,9 +166,9 @@ func (s *Store) UpdateAgent(ctx context.Context, workspaceID string, caller Call
 				return domain.TeamMember{}, fmt.Errorf("reactivate agent: %w", err)
 			}
 		}
-		if update.DisplayName != nil {
-			if _, err := tx.Exec(ctx, `UPDATE agents SET display_name=$3 WHERE workspace_id=$1 AND id=$2`, workspaceID, agentID, *update.DisplayName); err != nil {
-				return domain.TeamMember{}, fmt.Errorf("rename agent: %w", err)
+		if update.DisplayName != nil || update.PublicName.Set {
+			if err := renameAgent(ctx, tx, workspaceID, agentID, update.DisplayName, update.PublicName); err != nil {
+				return domain.TeamMember{}, err
 			}
 		}
 		return loadTeamMember(ctx, tx, workspaceID, caller, agentID)

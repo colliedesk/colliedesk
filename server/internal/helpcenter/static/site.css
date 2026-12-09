@@ -335,6 +335,9 @@ a:hover { text-decoration-thickness: 2px; }
 .lede { font-size: 1.125rem; color: var(--muted); margin: 0; }
 .meta { color: var(--muted); margin: 0; font-size: 0.9375rem; line-height: 1.8; }
 .meta a { display: inline-flex; align-items: center; min-height: 2.75rem; vertical-align: middle; }
+/* The article's author, a line of its own under "Updated … in …" (article.html, print.html): a name of
+   80 characters with no space still breaks inside the column. */
+.meta-author { overflow-wrap: anywhere; }
 
 /* Article lists */
 .index { list-style: none; margin: 0; padding: 0; max-width: 46rem; border-top: 1px solid var(--rule); }

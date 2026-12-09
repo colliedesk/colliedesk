@@ -49,19 +49,25 @@ type HelpCenterSummary struct {
 	// URL is the public address; the API sets it. Hostname is the active custom domain, if any.
 	URL      string `json:"url"`
 	Hostname string `json:"-"`
+	// ShowAuthor: an article's page shows its author's public name (null in the table reads false).
+	ShowAuthor bool `json:"show_author"`
 }
 
 // NewHelpCenter is a new help center: Name, Handle and Locale are required, Title defaults to empty
-// (the pages show the workspace name), Enabled and ShowTags to false.
+// (the pages show the workspace name), Enabled, ShowTags and ShowAuthor to false (ShowAuthor false
+// is stored as not set, so a Freshdesk import may still turn it on).
 type NewHelpCenter struct {
 	Name, Handle, Title, Locale string
 	Enabled, ShowTags           bool
+	ShowAuthor                  bool
 }
 
 // HelpCenterPatch changes the fields that are not nil.
 type HelpCenterPatch struct {
 	Name, Handle, Title, Locale *string
 	Enabled, ShowTags           *bool
+	// ShowAuthor is written only when it differs from what the help center shows (ShowAuthorSQL).
+	ShowAuthor *bool
 }
 
 // CleanHelpCenterName trims a help center's name and bounds it.

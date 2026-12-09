@@ -629,6 +629,13 @@ Decisions and traps only. Code: `server/internal/helpcenter` (routing, pages, Ma
   `codeLanguages`, never `lexers.Get`, and `highlightTime` counts only the token reads: the first use
   of a lexer compiles its rules, which is not the article's cost.
 
+- **The author line never reads an email (#822).** An article page with `show_author` names its author
+  by `public_name`, else `display_name` when it holds no `@`, else nothing (`helpCenterAuthorName`,
+  `shownKBAuthor`); the reader has column `SELECT` on `agents` without `email`, so a query that falls back
+  to the email fails with permission denied instead of publishing it. The name is its own `p.meta.meta-author`
+  line (a " · " separator would clash with the `In` word of Korean and Chinese), and JSON-LD `author` appears
+  only with that line. A rename or a new public name of an agent who wrote an article, a changed author and
+  the setting itself bump `content_version`, and `show_author` is in the ETag.
 - **A build without a version still changes its ETag.** Development builds have an empty version;
   the template hash in the ETag keeps an edited page from being revalidated as the old one.
 - **The labels follow the page's language.** `locale` (or the language of a `/<locale>/` page) sets

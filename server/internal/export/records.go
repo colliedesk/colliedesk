@@ -47,6 +47,9 @@ type Agent struct {
 	// DeactivatedAt is null for an active agent. A deactivated agent stays in the archive because
 	// conversations and messages still name it.
 	DeactivatedAt *time.Time `json:"deactivated_at"`
+	// PublicName is the name customers see on the help center articles the agent wrote (null: the
+	// display name).
+	PublicName *string `json:"public_name"`
 }
 
 type Contact struct {
@@ -859,6 +862,9 @@ type HelpCenter struct {
 	// ShowArticleCounts: home cards and the Solutions page show each topic's number of articles. Null
 	// is never set, which shows none, like false (an import turns on only a null one).
 	ShowArticleCounts *bool `json:"show_article_counts"`
+	// ShowAuthor: an article's page shows its author's public name; null until someone set it (no
+	// author shown), so a later Freshdesk import may still turn it on.
+	ShowAuthor *bool `json:"show_author"`
 }
 
 // HelpCenterAnalytics is the workspace's own GA4 or Plausible target. The GA4 API secret is never

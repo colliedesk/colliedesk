@@ -4125,7 +4125,8 @@ paths:
       operationId: updateAgent
       x-permission: team:manage_roles
       description: >
-        Change a member's display name or active state; send at least one of `display_name` and `active`.
+        Change a member's display name, public name or active state; send at least one of `display_name`,
+        `public_name` and `active`.
         Roles change with `PUT /api/v1/agents/{id}/roles` (a `role` here is refused with 400). The caller
         needs `team:manage_roles` and every permission the member holds (403 `member_outranks_you`), and the
         workspace keeps at least one active member with the Admin role (409 `last_admin`). Deactivating an
@@ -4134,7 +4135,9 @@ paths:
         Unassigned when it is absent). Resolved and closed conversations keep their assignee. A
         deactivated agent cannot sign in and holds no seat. Reactivating clears `deactivated_at`, takes a
         seat again and does not restore assignments; the agent signs in through a new link. Sending the
-        state an agent already has changes nothing.
+        state an agent already has changes nothing. `public_name` is the name customers see on the help
+        center articles the member wrote, when a help center shows authors (`show_author`); a
+        deactivated member's articles keep showing it.
       requestBody:
         required: true
         content:
@@ -4144,6 +4147,7 @@ paths:
               properties:
                 display_name: {$ref: '#/components/schemas/DisplayNameInput'}
                 active: {type: boolean}
+                public_name: {$ref: '#/components/schemas/PublicNameInput'}
                 reassign_to:
                   type: [string, 'null']
                   format: uuid
@@ -4422,16 +4426,19 @@ paths:
       description: >
         Set the display name of the agent signed in (or the person an agent token acts as). It is shown
         instead of the email address in the team list, on assignments and on notes. An empty string
-        clears it, and the email address is shown again.
+        clears it, and the email address is shown again. `public_name` is the name customers see on the
+        help center articles you wrote, when a help center shows authors (`show_author`); null or an
+        empty string clears it and `display_name` is shown; it is never an email address. Send at least
+        one of the two; a field left out stays as it is.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [display_name]
               properties:
                 display_name: {$ref: '#/components/schemas/DisplayNameInput'}
+                public_name: {$ref: '#/components/schemas/PublicNameInput'}
       responses:
         '200':
           description: The agent with the new display name
@@ -5544,6 +5551,14 @@ paths:
         not be read), with `detail`, `folders_seen` (the folders the import read that the old home page links; categories
         and folders it does not know are left out) and
         `folders_with_count` (those that showed a number).
+
+        `portal_home.author` says whether the import turned on `show_author` on the primary help center:
+        it reads one public article page of the old portal (`/support/solutions/articles/<id>`) and
+        looks for the author's name outside the article's text; `state` turned_on, already_set (the
+        help center's setting was kept), not_shown_on_old_portal or unverified (no article to check,
+        or the page could not be read), `detail` the page read or why it was not checked, and
+        `unlinked` how many imported articles have a Freshdesk author who is not on the team (they show
+        no author until that person is invited and the import runs again).
       responses:
         '200':
           description: The report
@@ -10749,6 +10764,8 @@ paths:
         `require_approval` makes publishing need an approved review in every collection that inherits
         it; sending it needs `kb_articles:publish` too (403 `permission_missing`, nothing changes).
         `show_tags` shows each article's tags on its page; left out, it stays as it is.
+        `show_author` shows each article's author on its page and in its JSON-LD, by their public name
+        (never an email address); left out, it stays as it is.
         `feedback_conversations` makes a "No" vote ask for an email address and open a conversation
         when the reader leaves one with their line; sending it needs `channels:update` too (403
         `permission_missing`, nothing changes), since it opens a way for anyone to write in.
@@ -11413,7 +11430,8 @@ paths:
       x-permission: help_center:update
       description: >
         Change a help center's name, handle, title, language, whether it is on, or whether article
-        pages show tags; a field left out stays as it is. The primary has no handle (400 for one).
+        pages show tags or their author (`show_author`: the author's public name, never an email
+        address); a field left out stays as it is. The primary has no handle (400 for one).
         Changing the handle changes the help center's address; the old one is not redirected. Needs
         `help_center:update`; turning a help center on or off needs `kb_articles:publish` too.
       requestBody:
@@ -15691,28 +15709,43 @@ components:
         median_first_reply_minutes: {type: [integer, 'null'], description: 'Wall-clock minutes from the customer''s first message to the first reply; null without history.'}
     Agent:
       type: object
-      required: [id, email, display_name, roles, timezone_override]
+      required: [id, email, display_name, roles, timezone_override, public_name]
       properties:
         id: {type: string, format: uuid}
         email: {type: string, format: email}
         display_name: {type: string}
         roles: {type: array, items: {$ref: '#/components/schemas/RoleRef'}, description: 'The roles the person holds: Admin first, then Agent, then by name.'}
         timezone_override: {type: [string, 'null']}
+        public_name: {$ref: '#/components/schemas/PublicName'}
     DisplayNameInput:
       type: string
       maxLength: 80
       description: >
         Leading and trailing spaces are removed; the rest may be at most 80 characters and may not hold
         control characters or text-direction overrides. An empty string clears the name.
+    PublicName:
+      type: [string, 'null']
+      description: >
+        The name customers see on the help center articles the member wrote, when a help center shows
+        authors (`show_author`). Null: the display name is shown, unless it is empty or looks like an
+        email address, and then no author is shown. An email address is never shown.
+    PublicNameInput:
+      type: [string, 'null']
+      maxLength: 80
+      description: >
+        The name customers see on the help center articles the member wrote. Leading and trailing spaces
+        are removed; the rest may be at most 80 characters, may not hold control characters or
+        text-direction overrides, and may not hold `@` (400: write a name, not an email address). Null or
+        an empty string clears it, and the display name is shown.
     TeamMember:
       type: object
-      required: [id, email, display_name, roles, manageable, timezone_override, deactivated_at, last_active_at, open_conversations]
+      required: [id, email, display_name, roles, manageable, timezone_override, deactivated_at, last_active_at, open_conversations, public_name]
       properties:
         id: {type: string, format: uuid}
         email: {type: string, format: email}
         display_name: {type: string}
         roles: {type: array, items: {$ref: '#/components/schemas/RoleRef'}}
-        manageable: {type: boolean, description: 'The caller may change this member (roles, name, active): holds team:manage_roles and every permission the member holds.'}
+        manageable: {type: boolean, description: 'The caller may change this member (roles, names, active): holds team:manage_roles and every permission the member holds.'}
         timezone_override: {type: [string, 'null']}
         deactivated_at:
           type: [string, 'null']
@@ -15725,6 +15758,7 @@ components:
         open_conversations:
           type: integer
           description: Open and pending conversations assigned to the agent; a deactivation moves them.
+        public_name: {$ref: '#/components/schemas/PublicName'}
     Redeemed:
       type: object
       required: [agent, workspace]
@@ -17390,7 +17424,7 @@ components:
         kept_bytes: {type: integer}
     HelpCenterSummary:
       type: object
-      required: [id, name, handle, primary, enabled, title, locale, require_approval, show_tags, content_version, updated_at, url]
+      required: [id, name, handle, primary, enabled, title, locale, require_approval, show_tags, content_version, updated_at, url, show_author]
       properties:
         id: {type: string, format: uuid}
         name: {type: string, description: 'What the team calls it in the app; readers see the title. Empty: the app shows the title.'}
@@ -17404,6 +17438,12 @@ components:
         content_version: {type: integer, minimum: 0}
         updated_at: {type: [string, 'null'], format: date-time}
         url: {type: string, format: uri, description: 'Its public address: its active custom domain, else the primary''s address followed by `/<handle>`.'}
+        show_author: {$ref: '#/components/schemas/HelpCenterShowAuthor'}
+    HelpCenterShowAuthor:
+      type: boolean
+      description: >-
+        An article page shows its author's public name (the member's `public_name`, else their display
+        name; never an email address) in its meta line and in its JSON-LD `author`. Off by default.
     HelpCenterList:
       type: object
       required: [help_centers, limit]
@@ -17420,6 +17460,7 @@ components:
         locale: {type: string, minLength: 2, maxLength: 35}
         enabled: {type: boolean, description: 'Left out, off: nothing of it is public until it is turned on.'}
         show_tags: {type: boolean}
+        show_author: {type: boolean, description: 'Left out, off.'}
     HelpCenterPatch:
       type: object
       properties:
@@ -17429,6 +17470,7 @@ components:
         locale: {type: string, minLength: 2, maxLength: 35}
         enabled: {type: boolean}
         show_tags: {type: boolean}
+        show_author: {type: boolean, description: 'Whether an article page shows its author''s public name. Left out, it stays as it is.'}
     HelpCenterInput:
       type: object
       required: [enabled, title, locale]
@@ -17448,9 +17490,10 @@ components:
           description: >-
             Whether a "No" vote asks for an email address and opens a conversation when the reader leaves
             one with their line. Left out, it stays as it is. Sending it needs channels:update too.
+        show_author: {type: boolean, description: 'Whether an article page shows its author''s public name. Left out, it stays as it is.'}
     HelpCenter:
       type: object
-      required: [enabled, title, locale, require_approval, show_tags, feedback_conversations, content_version, updated_at, url]
+      required: [enabled, title, locale, require_approval, show_tags, feedback_conversations, content_version, updated_at, url, show_author]
       properties:
         enabled: {type: boolean}
         title: {type: string}
@@ -17476,6 +17519,7 @@ components:
             leads to the workspace's desk). The older addresses
             redirect to the custom domain while it is active. Changing the workspace slug changes the
             slug addresses, and links to the old slug stop working.
+        show_author: {$ref: '#/components/schemas/HelpCenterShowAuthor'}
     HelpCenterLanguage:
       type: object
       required: [locale, visible, position, published, drafts, outdated, missing]

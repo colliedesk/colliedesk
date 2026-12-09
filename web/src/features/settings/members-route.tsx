@@ -23,7 +23,7 @@ export function MembersRoute({ tab, onTab }: { tab?: MembersTab; onTab?: (tab: M
   // A team change also moves seats, sessions and assignments, so every view that shows them reloads.
   const afterTeamChange = () => { for (const key of ['agents', 'sessions', 'invites', 'billing', 'conversations', 'me', 'roles']) void refresh(key); };
   const updateAgent = useMutation({
-    mutationFn: ({ id, ...change }: { id: string; display_name?: string; active?: boolean; reassign_to?: string | null }) => api.updateAgent(id, change),
+    mutationFn: ({ id, ...change }: { id: string; display_name?: string; public_name?: string | null; active?: boolean; reassign_to?: string | null }) => api.updateAgent(id, change),
     // A rename also shows in the account menu when it is your own row.
     onSuccess: afterTeamChange,
   });
@@ -43,7 +43,7 @@ export function MembersRoute({ tab, onTab }: { tab?: MembersTab; onTab?: (tab: M
       roles={roles.data?.items} myPermissions={me.data?.permissions} timezone={me.data?.timezone ?? 'UTC'}
       error={updateAgent.error instanceof PlanLimitError || updateAgent.error instanceof InvalidRequestError ? updateAgent.error.message : updateAgent.isError ? messages.settingsActionFailed : undefined}
       onSetRoles={(id, roleIds) => setRoles.mutateAsync({ id, roleIds })}
-      onRename={(id, name) => updateAgent.mutateAsync({ id, display_name: name })}
+      onRename={(id, names) => updateAgent.mutateAsync({ id, ...names })}
       onDeactivate={(id, reassignTo) => updateAgent.mutate({ id, active: false, ...(reassignTo ? { reassign_to: reassignTo } : {}) })}
       onReactivate={(id) => updateAgent.mutate({ id, active: true })} /> : undefined}
     rolesSection={readsTeam ? <RolesSection /> : undefined} />;

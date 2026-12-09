@@ -17,7 +17,7 @@ vi.mock('@clerk/clerk-react', () => ({
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 const me = {
-  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: 'Sam', roles: rolesOf('admin'), timezone_override: null },
+  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: 'Sam', roles: rolesOf('admin'), timezone_override: null, public_name: null },
   workspace: { id: '22222222-2222-4222-8222-222222222222', slug: 'acme', name: 'Acme', timezone: 'UTC' },
   timezone: 'UTC', token: null, permissions: permissionsOf('admin'), plan: null,
   kb_list_columns: { columns: ['status', 'author', 'updated'], default: true },
@@ -39,7 +39,7 @@ const noTokens = { google_site_verification: null, bing_site_verification: null,
 const noAnalytics = { provider: null, enabled: false, ga4_measurement_id: null, ga4_api_secret_set: false, plausible_domain: null, plausible_base_url: 'https://plausible.io',
   last_sent_at: null, last_error: null, last_error_at: null, updated_at: null, updated_by_name: null };
 const noLanguages = { primary: 'en', languages: [], unlisted: [] };
-const primarySettings = { enabled: true, title: '', locale: 'en', require_approval: false, content_version: 3, updated_at: null, show_tags: false, feedback_conversations: false, url: primaryCenter.url };
+const primarySettings = { enabled: true, title: '', locale: 'en', require_approval: false, content_version: 3, updated_at: null, show_tags: false, show_author: false, feedback_conversations: false, url: primaryCenter.url };
 
 const onHardware = (call: Call) => call.search.get('help_center_id') === hardwareCenter.id;
 
@@ -112,4 +112,15 @@ test('the general settings of a second help center are saved on it by id, withou
   expect(calls.some((call) => call.method === 'PUT' && call.path === '/api/v1/help-center')).toBe(false);
   expect(screen.queryByRole('heading', { name: /Freshdesk/ })).not.toBeInTheDocument();
   expect(screen.queryByRole('checkbox', { name: /approv/i })).not.toBeInTheDocument();
+}, 30_000);
+
+test('a second help center shows its articles\' author by id, never through the primary', async () => {
+  const calls = await openHardware({
+    'PATCH /api/v1/help-centers/99999999-9999-4999-8999-999999999992': (call) => json(200, { ...hardwareCenter, ...(call.body as object) }),
+  });
+  const general = screen.getByRole('region', { name: 'General' });
+  fireEvent.click(within(general).getByRole('checkbox', { name: 'Show the author on articles' }));
+  await waitFor(() => expect(calls.some((call) => call.method === 'PATCH')).toBe(true));
+  expect(calls.find((call) => call.method === 'PATCH')?.body).toEqual({ show_author: true });
+  expect(calls.some((call) => call.method === 'PUT' && call.path === '/api/v1/help-center')).toBe(false);
 }, 30_000);

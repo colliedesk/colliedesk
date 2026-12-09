@@ -17,12 +17,29 @@ lists, on notes, and in the account menu. The `{{agent.name}}` variable of a sav
 
 - **Your own name:** in **Settings → Account → Profile**, type it in **Display name**, then select **Save
   name**.
-- **Someone else's name** (`team:manage_roles`): open **⋯** in their row, choose **Rename**, type the name, then select
-  **Save**. Use it to correct a typo or to name someone who has not signed in yet.
+- **Someone else's name** (`team:manage_roles`): open **⋯** in their row, choose **Rename**, type the name in
+  **Display name**, then select **Save**. Use it to correct a typo or to name someone who has not signed in yet.
 
 Spaces at the start and end are removed. A name has at most 80 characters and no line breaks. To
 remove a name, clear the field and save: the email address is shown again. The email address stays
 visible next to the name in the team list.
+
+## Set a public name
+
+A public name is the name customers see on the help center articles a person wrote, once an admin turns on
+**Show the author on articles** ([help center settings](knowledge-base.md#help-center-settings)). Empty, the
+display name is shown; when that is empty too, or is an email address, no name is shown. It is never an email
+address.
+
+- **Your own:** in **Settings → Account → Profile**, type it in **Public name** (under **Display name**), then
+  select **Save** on the bar. The field shows the name in use as its placeholder.
+- **Someone else's** (`team:manage_roles`): open **⋯** in their row and choose **Rename**: the form holds
+  **Display name** and **Public name**; select **Save** on the bar to save both. Use it for someone who has left:
+  their articles keep the name after they are deactivated.
+
+A public name has at most 80 characters, no line breaks and no `@` (Colliedesk refuses an email address). To
+remove it, clear the field and save. An AI agent sets it with `public_name` in `colliedesk_my_settings_set`
+(its own person) or `colliedesk_team_member_update` (`team:manage_roles`).
 
 ## Change someone's roles
 

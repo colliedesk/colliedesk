@@ -101,6 +101,9 @@ type fakeFreshdesk struct {
 	// answers 404. portalAuth records the Authorization header of its requests.
 	portalPage string
 	portalAuth []string
+	// articlePages are the old portal's public article pages (/support/solutions/articles/<id>) by id;
+	// another id answers 404.
+	articlePages map[string]string
 	// changed is what changed in Freshdesk since the fixtures (sync tests): ticket fields by id, new
 	// tickets, new conversations by ticket id, and contacts and companies read by id.
 	changed fakeChanges
@@ -230,6 +233,19 @@ func (f *fakeFreshdesk) stall(r *http.Request) {
 
 func (f *fakeFreshdesk) serveAPI(w http.ResponseWriter, r *http.Request) {
 	n := f.hit(r.URL.Path)
+	if id, ok := strings.CutPrefix(r.URL.Path, "/support/solutions/articles/"); ok {
+		f.mu.Lock()
+		f.portalAuth = append(f.portalAuth, r.Header.Get("Authorization"))
+		page := f.articlePages[id]
+		f.mu.Unlock()
+		if page == "" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(page))
+		return
+	}
 	if r.URL.Path == "/support/home" {
 		f.mu.Lock()
 		f.portalAuth = append(f.portalAuth, r.Header.Get("Authorization"))

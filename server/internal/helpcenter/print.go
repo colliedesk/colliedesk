@@ -56,6 +56,7 @@ func (s *Site) articlePrint(response http.ResponseWriter, request *http.Request,
 	data.Canonical = v.rootAddress + ArticlePath(article.Number, article.Slug)
 	data.Updated, data.UpdatedISO = article.UpdatedAt.Format(v.text.DateFormat), article.UpdatedAt.Format(time.RFC3339)
 	data.Print = printTextFor(v.locale())
+	data.ByAuthor = v.byAuthor(article)
 	response.Header().Set("X-Robots-Tag", "noindex")
 	if rendered.plain {
 		response.Header().Del("ETag")

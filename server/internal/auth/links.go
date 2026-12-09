@@ -245,10 +245,10 @@ func (s *Service) Redeem(ctx context.Context, token, requestedRole, label string
 
 func scanRedeemed(ctx context.Context, tx pgx.Tx, workspaceID, agentID string) (Redeemed, error) {
 	var result Redeemed
-	err := tx.QueryRow(ctx, `SELECT w.id::text,w.slug,w.name,w.timezone,a.id::text,a.email,a.display_name,`+store.AgentRolesColumn+`,a.timezone_override
+	err := tx.QueryRow(ctx, `SELECT w.id::text,w.slug,w.name,w.timezone,a.id::text,a.email,a.display_name,`+store.AgentRolesColumn+`,a.timezone_override,a.public_name
 		FROM workspaces w JOIN agents a ON a.workspace_id=w.id WHERE w.id=$1 AND a.id=$2`, workspaceID, agentID).
 		Scan(&result.Workspace.ID, &result.Workspace.Slug, &result.Workspace.Name, &result.Workspace.Timezone,
-			&result.Agent.ID, &result.Agent.Email, &result.Agent.DisplayName, &result.Agent.Roles, &result.Agent.TimezoneOverride)
+			&result.Agent.ID, &result.Agent.Email, &result.Agent.DisplayName, &result.Agent.Roles, &result.Agent.TimezoneOverride, &result.Agent.PublicName)
 	if err != nil {
 		return Redeemed{}, fmt.Errorf("load redeemed identity: %w", err)
 	}

@@ -42,7 +42,7 @@ func helpCenterCreateSpec() Spec {
 		Input: `{"type":"object","additionalProperties":false,"required":["name","handle","locale"],"properties":{` +
 			`"name":{"type":"string","minLength":1,"maxLength":100,"description":"What the team calls it in the app."},"handle":{"type":"string","minLength":1,"maxLength":40},` +
 			`"title":{"type":"string","maxLength":200,"description":"Shown to readers; empty uses the workspace name."},"locale":{"type":"string","minLength":2,"maxLength":35},` +
-			`"enabled":{"type":"boolean"},` + kbHelpCenterShowTagsProperty + `}}`,
+			`"enabled":{"type":"boolean"},` + kbHelpCenterShowTagsProperty + `,` + kbHelpCenterShowAuthorProperty + `}}`,
 		Output: helpCenterOutput,
 		run:    helpCenterCreate,
 	}

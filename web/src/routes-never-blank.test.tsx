@@ -20,7 +20,7 @@ vi.mock('@clerk/clerk-react', () => ({
 }));
 
 const me = {
-  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: 'Sam', roles: rolesOf('admin'), timezone_override: null },
+  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: 'Sam', roles: rolesOf('admin'), timezone_override: null, public_name: null },
   workspace: { id: '22222222-2222-4222-8222-222222222222', slug: 'beta-desk', name: 'Beta Desk', timezone: 'UTC' },
   timezone: 'UTC', token: null, permissions: permissionsOf('admin'), plan: null,
   kb_list_columns: { columns: ['status', 'author', 'updated'], default: true },

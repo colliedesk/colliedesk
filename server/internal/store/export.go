@@ -131,7 +131,7 @@ func exportWorkspaceRow(ctx context.Context, tx pgx.Tx, workspaceID string, sink
 }
 
 func exportAgents(ctx context.Context, tx pgx.Tx, workspaceID string, sink export.Sink) error {
-	rows, err := tx.Query(ctx, `SELECT id::text,email,display_name,role,timezone_override,created_at,sla_alert_email,results_email,deactivated_at
+	rows, err := tx.Query(ctx, `SELECT id::text,email,display_name,role,timezone_override,created_at,sla_alert_email,results_email,deactivated_at,public_name
 		FROM agents WHERE workspace_id=$1 ORDER BY created_at,id`, workspaceID)
 	if err != nil {
 		return fmt.Errorf("export agents: %w", err)
@@ -139,7 +139,7 @@ func exportAgents(ctx context.Context, tx pgx.Tx, workspaceID string, sink expor
 	defer rows.Close()
 	for rows.Next() {
 		var record export.Agent
-		if err := rows.Scan(&record.ID, &record.Email, &record.DisplayName, &record.Role, &record.TimezoneOverride, &record.CreatedAt, &record.SLAAlertEmail, &record.ResultsEmail, &record.DeactivatedAt); err != nil {
+		if err := rows.Scan(&record.ID, &record.Email, &record.DisplayName, &record.Role, &record.TimezoneOverride, &record.CreatedAt, &record.SLAAlertEmail, &record.ResultsEmail, &record.DeactivatedAt, &record.PublicName); err != nil {
 			return fmt.Errorf("export agents: %w", err)
 		}
 		record.CreatedAt = domain.UTC(record.CreatedAt)
@@ -934,14 +934,14 @@ func exportKB(ctx context.Context, tx pgx.Tx, workspaceID string, sink export.Si
 	err = tx.QueryRow(ctx, `SELECT h.enabled,h.title,h.locale,h.require_approval,h.show_tags,h.feedback_conversations,h.content_version,h.last_article_number,h.updated_at,
 		h.logo_media_id::text,h.favicon_media_id::text,h.logo_alt,h.linkback_url,h.contact_url,h.contact_phone,h.color_primary,h.color_header,h.color_header_text,
 		h.color_background,h.color_text,h.color_link,h.color_footer,h.body_font,h.heading_font,h.custom_css,h.home_label,h.solutions_label,h.google_site_verification,h.bing_site_verification,d.hostname,d.status,d.verified_at,
-		h.contact_off,h.header_links,h.footer_links,h.social_links,h.show_article_counts
+		h.contact_off,h.header_links,h.footer_links,h.social_links,h.show_article_counts,h.show_author
 		FROM help_centers h LEFT JOIN help_center_domains d ON d.workspace_id=h.workspace_id AND d.help_center_id=h.id
 		WHERE h.workspace_id=$1 AND h.primary_help_center`, workspaceID).
 		Scan(&center.Enabled, &center.Title, &center.Locale, &center.RequireApproval, &center.ShowTags, &center.FeedbackConversations, &center.ContentVersion, &center.LastArticleNumber, &center.UpdatedAt,
 			&center.LogoMediaID, &center.FaviconMediaID, &center.LogoAlt, &center.LinkbackURL, &center.ContactURL, &center.ContactPhone,
 			&center.ColorPrimary, &center.ColorHeader, &center.ColorHeaderText, &center.ColorBackground, &center.ColorText, &center.ColorLink,
 			&center.ColorFooter, &center.BodyFont, &center.HeadingFont, &center.CustomCSS, &center.HomeLabel, &center.SolutionsLabel, &center.GoogleSiteVerification, &center.BingSiteVerification, &center.CustomDomain, &center.CustomDomainStatus, &center.CustomDomainVerifiedAt,
-			&center.ContactOff, &center.HeaderLinks, &center.FooterLinks, &center.SocialLinks, &center.ShowArticleCounts)
+			&center.ContactOff, &center.HeaderLinks, &center.FooterLinks, &center.SocialLinks, &center.ShowArticleCounts, &center.ShowAuthor)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}

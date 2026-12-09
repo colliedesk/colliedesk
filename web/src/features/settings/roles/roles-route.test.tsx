@@ -15,7 +15,7 @@ vi.mock('../../../api/client', async (importOriginal) => ({ ...(await importOrig
 
 function setUp() {
   mocks.navigate.mockClear();
-  mocks.api.me.mockResolvedValue({ agent: { id: '11111111-1111-4111-8111-111111111111', email: 'ada@example.com', display_name: 'Ada', roles: [adminRoleRef], timezone_override: null },
+  mocks.api.me.mockResolvedValue({ agent: { id: '11111111-1111-4111-8111-111111111111', email: 'ada@example.com', display_name: 'Ada', roles: [adminRoleRef], timezone_override: null, public_name: null },
     permissions: permissionsOf('admin'), workspace: { id: '22222222-2222-4222-8222-222222222222', slug: 'acme', name: 'Acme', timezone: 'UTC' }, timezone: 'UTC', token: null, plan: null });
   mocks.api.config.mockResolvedValue({ billing: { enabled: false } });
   mocks.api.roles.mockImplementation((deleted?: boolean) => Promise.resolve({ items: deleted ? [] : builtInRoles }));

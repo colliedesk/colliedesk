@@ -33,7 +33,7 @@ const { api, channelsApi, aiApi, helpCentersApi } = mocks;
 const EMAIL = '44444444-4444-4444-8444-444444444444';
 const FORM = '55555555-5555-4555-8555-555555555555';
 const me = (role: 'admin' | 'agent') => ({
-  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: '', roles: rolesOf(role), timezone_override: null }, permissions: permissionsOf(role),
+  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: '', roles: rolesOf(role), timezone_override: null, public_name: null }, permissions: permissionsOf(role),
   workspace: { id: '22222222-2222-4222-8222-222222222222', slug: 'beta-desk', name: 'Beta Desk', timezone: 'UTC' }, timezone: 'UTC', plan: null,
 });
 const channel = (type: 'email' | 'web_form', change: Record<string, unknown> = {}) => ({
@@ -983,7 +983,7 @@ test('a channel tab left with text typed in it keeps the text and the bar: the p
 const PRIMARY_CENTER = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const HARDWARE_CENTER = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const helpCenter = (id: string, name: string, primary: boolean) => ({
-  id, name, handle: primary ? null : 'hardware', primary, enabled: true, title: name, locale: 'en', require_approval: false, show_tags: false,
+  id, name, handle: primary ? null : 'hardware', primary, enabled: true, title: name, locale: 'en', require_approval: false, show_tags: false, show_author: false,
   content_version: 1, updated_at: null, url: primary ? 'https://desk.example.com/help/beta-desk' : 'https://desk.example.com/help/beta-desk/hardware',
 });
 

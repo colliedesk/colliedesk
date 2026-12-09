@@ -79,7 +79,7 @@ function serve(world: { setup: ReturnType<typeof progress>; server?: boolean; zo
     const method = init?.method ?? 'GET';
     if (method !== 'GET') sent.push({ path, body: JSON.parse(String(init?.body ?? 'null')) });
     if (path === '/api/v1/auth/me') return json(200, {
-      agent: { id: '11111111-1111-4111-8111-111111111111', email: 'ana@northwind.example', display_name: '', roles: rolesOf('admin'), timezone_override: null },
+      agent: { id: '11111111-1111-4111-8111-111111111111', email: 'ana@northwind.example', display_name: '', roles: rolesOf('admin'), timezone_override: null, public_name: null },
       workspace: { id: '22222222-2222-4222-8222-222222222222', slug: 'northwind', name: 'Northwind Help', timezone: world.zone ?? 'Europe/Berlin' },
       timezone: world.zone ?? 'Europe/Berlin', token: null, permissions: world.permissions ?? permissionsOf('admin'), plan: null,
     });

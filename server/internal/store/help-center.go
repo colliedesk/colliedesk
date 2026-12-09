@@ -69,7 +69,8 @@ func (s *Store) OpenHelpCenterAt(ctx context.Context, workspaceID, helpCenterID 
 				h.home_label, h.solutions_label,
 				COALESCE(h.contact_off, false), COALESCE(`+fmt.Sprintf(helpCenterContactDefault, "w.id")+`, ''),
 				COALESCE(h.header_links, '[]'), COALESCE(h.footer_links, '[]'), COALESCE(h.social_links, '{}'),
-				COALESCE(h.show_article_counts, false)
+				COALESCE(h.show_article_counts, false),
+				COALESCE(h.show_author, false)
 			FROM workspaces w LEFT JOIN help_centers h ON h.workspace_id=w.id AND h.id=$H AND h.deleted_at IS NULL
 			LEFT JOIN help_centers kb ON kb.workspace_id=w.id AND kb.primary_help_center
 			LEFT JOIN help_center_domains d ON d.workspace_id=w.id AND d.help_center_id=h.id AND d.status='active'
@@ -85,7 +86,7 @@ func (s *Store) OpenHelpCenterAt(ctx context.Context, workspaceID, helpCenterID 
 				&theme.HomeLabel, &theme.SolutionsLabel,
 				&theme.ContactOff, &site.ContactDefault,
 				&theme.HeaderLinks, &theme.FooterLinks, &theme.SocialLinks,
-				&theme.ShowArticleCounts)
+				&theme.ShowArticleCounts, &site.ShowAuthor)
 		if logoWidth != nil && logoHeight != nil {
 			site.LogoWidth, site.LogoHeight = *logoWidth, *logoHeight
 		}
@@ -308,14 +309,16 @@ func (s *Store) HelpCenterArticleIn(ctx context.Context, workspaceID, helpCenter
 		var id string
 		var seoTitle, seoDescription string
 		var showContents bool
-		query, args := onHelpCenter(helpCenterID, `SELECT `+publicKBArticleColumns+`, a.body_md, a.id::text, a.seo_title, a.seo_description, a.show_contents FROM kb_articles a
+		var author string
+		query, args := onHelpCenter(helpCenterID, `SELECT `+publicKBArticleColumns+`, a.body_md, a.id::text, a.seo_title, a.seo_description, a.show_contents, `+shownKBAuthor+` FROM kb_articles a
 			WHERE `+shownKBArticle+` AND a.number=$2`, workspaceID, number)
 		if locale != "" {
-			query, args = onHelpCenter(helpCenterID, `SELECT `+publicKBTranslationColumns+`, t.body_md, a.id::text, t.seo_title, t.seo_description, a.show_contents FROM kb_articles a`+
+			query, args = onHelpCenter(helpCenterID, `SELECT `+publicKBTranslationColumns+`, t.body_md, a.id::text, t.seo_title, t.seo_description, a.show_contents, `+shownKBAuthor+` FROM kb_articles a`+
 				shownTranslation(`$3`)+` WHERE `+shownKBArticle+` AND a.number=$2`, workspaceID, number, locale)
 		}
-		article, err := scanPublicKBArticle(tx.QueryRow(ctx, query, args...), &body, &id, &seoTitle, &seoDescription, &showContents)
+		article, err := scanPublicKBArticle(tx.QueryRow(ctx, query, args...), &body, &id, &seoTitle, &seoDescription, &showContents, &author)
 		article.SEOTitle, article.SEODescription, article.ShowContents, article.Locale = seoTitle, seoDescription, showContents, locale
+		article.Author = author
 		article.BodyMD, article.ID = body, id
 		if err != nil {
 			return article, err

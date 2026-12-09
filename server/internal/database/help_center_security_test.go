@@ -43,6 +43,8 @@ var helpCenterPolicies = map[string]string{
 	"import_items": "((target_id IN ( SELECT kb_articles.id\n   FROM kb_articles)) OR " +
 		"(target_id IN ( SELECT kb_collections.id\n   FROM kb_collections)))", // A search's contact click is written on the help center the search was made on.
 	"kb_searches": "(help_center_id = " + helpCenterScope + ")",
+	// An article page names its author: only the team members who wrote an article the reader sees.
+	"agents": "(EXISTS ( SELECT 1\n   FROM kb_articles a\n  WHERE ((a.workspace_id = agents.workspace_id) AND (a.author_agent_id = agents.id))))",
 }
 
 const articleScope = "(article_id IN ( SELECT kb_articles.id\n   FROM kb_articles))"
@@ -70,6 +72,8 @@ var readerPrivileges = map[string]string{
 	// A search that found nothing records the reader's contact click by the columns readerColumns
 	// names; the reader never reads the stored search words.
 	"kb_searches": "",
+	// An article page reads its author's names by the columns readerColumns names, never an email.
+	"agents": "",
 }
 
 func readerPrivilegesOn(name string) string {

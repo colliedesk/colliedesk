@@ -56,12 +56,13 @@ func (a *API) listHelpCenters(response http.ResponseWriter, request *http.Reques
 
 func (a *API) createHelpCenter(response http.ResponseWriter, request *http.Request) {
 	var input struct {
-		Name     *string `json:"name"`
-		Handle   *string `json:"handle"`
-		Title    string  `json:"title"`
-		Locale   *string `json:"locale"`
-		Enabled  bool    `json:"enabled"`
-		ShowTags bool    `json:"show_tags"`
+		Name       *string `json:"name"`
+		Handle     *string `json:"handle"`
+		Title      string  `json:"title"`
+		Locale     *string `json:"locale"`
+		Enabled    bool    `json:"enabled"`
+		ShowTags   bool    `json:"show_tags"`
+		ShowAuthor bool    `json:"show_author"`
 	}
 	if err := decodeJSON(request, &input); err != nil || input.Name == nil || input.Handle == nil || input.Locale == nil {
 		writeError(response, http.StatusBadRequest, "invalid_request",
@@ -69,9 +70,14 @@ func (a *API) createHelpCenter(response http.ResponseWriter, request *http.Reque
 		return
 	}
 	fingerprint := []string{*input.Name, *input.Handle, input.Title, *input.Locale, strconv.FormatBool(input.Enabled), strconv.FormatBool(input.ShowTags)}
+	if input.ShowAuthor {
+		// Only when sent: a create without it keeps the fingerprint it had before show_author.
+		fingerprint = append(fingerprint, "show_author")
+	}
 	a.createOnce(response, request, createHelpCenterOperation, fingerprint, func(ctx context.Context) (any, error) {
 		created, err := a.store.CreateHelpCenter(ctx, principal(request).Workspace.ID, domain.NewHelpCenter{
-			Name: *input.Name, Handle: *input.Handle, Title: input.Title, Locale: *input.Locale, Enabled: input.Enabled, ShowTags: input.ShowTags})
+			Name: *input.Name, Handle: *input.Handle, Title: input.Title, Locale: *input.Locale, Enabled: input.Enabled, ShowTags: input.ShowTags,
+			ShowAuthor: input.ShowAuthor})
 		if err != nil {
 			writeKBError(response, err)
 			return nil, errAnswered
@@ -95,19 +101,21 @@ func (a *API) getHelpCenterByID(response http.ResponseWriter, request *http.Requ
 
 func (a *API) patchHelpCenter(response http.ResponseWriter, request *http.Request) {
 	var input struct {
-		Name     *string `json:"name"`
-		Handle   *string `json:"handle"`
-		Title    *string `json:"title"`
-		Locale   *string `json:"locale"`
-		Enabled  *bool   `json:"enabled"`
-		ShowTags *bool   `json:"show_tags"`
+		Name       *string `json:"name"`
+		Handle     *string `json:"handle"`
+		Title      *string `json:"title"`
+		Locale     *string `json:"locale"`
+		Enabled    *bool   `json:"enabled"`
+		ShowTags   *bool   `json:"show_tags"`
+		ShowAuthor *bool   `json:"show_author"`
 	}
 	if err := decodeJSON(request, &input); err != nil {
-		writeError(response, http.StatusBadRequest, "invalid_request", "Send the fields to change: name, handle, title, locale, enabled or show_tags.")
+		writeError(response, http.StatusBadRequest, "invalid_request", "Send the fields to change: name, handle, title, locale, enabled, show_tags or show_author.")
 		return
 	}
 	changed, err := a.store.PatchHelpCenter(request.Context(), principal(request).Workspace.ID, request.PathValue("id"), domain.HelpCenterPatch{
-		Name: input.Name, Handle: input.Handle, Title: input.Title, Locale: input.Locale, Enabled: input.Enabled, ShowTags: input.ShowTags})
+		Name: input.Name, Handle: input.Handle, Title: input.Title, Locale: input.Locale, Enabled: input.Enabled, ShowTags: input.ShowTags,
+		ShowAuthor: input.ShowAuthor})
 	if err != nil {
 		writeKBError(response, err)
 		return

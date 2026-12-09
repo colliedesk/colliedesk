@@ -2440,7 +2440,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** @description Change a member's display name or active state; send at least one of `display_name` and `active`. Roles change with `PUT /api/v1/agents/{id}/roles` (a `role` here is refused with 400). The caller needs `team:manage_roles` and every permission the member holds (403 `member_outranks_you`), and the workspace keeps at least one active member with the Admin role (409 `last_admin`). Deactivating an agent, in one transaction: sets `deactivated_at`, revokes the agent's sessions and unused sign-in links and invites, and moves the agent's open and pending conversations to `reassign_to` (to Unassigned when it is absent). Resolved and closed conversations keep their assignee. A deactivated agent cannot sign in and holds no seat. Reactivating clears `deactivated_at`, takes a seat again and does not restore assignments; the agent signs in through a new link. Sending the state an agent already has changes nothing. */
+        /** @description Change a member's display name, public name or active state; send at least one of `display_name`, `public_name` and `active`. Roles change with `PUT /api/v1/agents/{id}/roles` (a `role` here is refused with 400). The caller needs `team:manage_roles` and every permission the member holds (403 `member_outranks_you`), and the workspace keeps at least one active member with the Admin role (409 `last_admin`). Deactivating an agent, in one transaction: sets `deactivated_at`, revokes the agent's sessions and unused sign-in links and invites, and moves the agent's open and pending conversations to `reassign_to` (to Unassigned when it is absent). Resolved and closed conversations keep their assignee. A deactivated agent cannot sign in and holds no seat. Reactivating clears `deactivated_at`, takes a seat again and does not restore assignments; the agent signs in through a new link. Sending the state an agent already has changes nothing. `public_name` is the name customers see on the help center articles the member wrote, when a help center shows authors (`show_author`); a deactivated member's articles keep showing it. */
         patch: operations["updateAgent"];
         trace?: never;
     };
@@ -2611,7 +2611,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** @description Set the display name of the agent signed in (or the person an agent token acts as). It is shown instead of the email address in the team list, on assignments and on notes. An empty string clears it, and the email address is shown again. */
+        /** @description Set the display name of the agent signed in (or the person an agent token acts as). It is shown instead of the email address in the team list, on assignments and on notes. An empty string clears it, and the email address is shown again. `public_name` is the name customers see on the help center articles you wrote, when a help center shows authors (`show_author`); null or an empty string clears it and `display_name` is shown; it is never an email address. Send at least one of the two; a field left out stays as it is. */
         patch: operations["updateAgentDisplayName"];
         trace?: never;
     };
@@ -3224,7 +3224,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** @description The reconcile report of the import (`status` OK, FAILED or UNVERIFIED), or while only the recent tickets are in, the interim report (`status` INTERIM, never OK; no Markdown yet). For an undo, what it removed. `format=markdown` answers the report as a Markdown file to download. 404 `report_not_ready` before there is one. `knowledge_base.help_centers` lists each Freshdesk portal and the help center its categories went to (items as in ImportPortalHelpCenter). An undo report counts the help centers it removed in `kb_help_centers` and names the ones it kept in `kept_kb_help_centers` (they have a custom domain, or a help chat or web form serves them). `portal_home` says what the import carried of the old portal's home page (`/support/home`, read once, after `search_console`'s tokens): `status` OK or UNVERIFIED with the reason in `detail` (it never changes the import's status), `source` the host read, `tabs.home` and `tabs.solutions` each carried, already_set (the help center's label was kept), same_as_default (the label is the help center's own word, so it stays translated), not_copied or not_found, `contact.state` carried, already_set (the help center's contact link was kept), not_found or invalid (found, not carried over: an address the contact link refuses, or Freshdesk's own mailbox) with `contact.kind` mailto or https when one was used, `links` (`header`, `footer` and `social`, how many links were carried over to the help center's header_links, footer_links and social_links, each group only while the help center had none, never the old contact link (a contact page kept out because the help center has a contact link is in `not_copied`); `linkback`, the logo's link when it became the help center's linkback_url; `already_set`, the groups the help center already had), and `not_copied`, the links of the old header and footer it did not copy (a page Colliedesk does not have, such as Tickets or the request form, a label it cannot hold, a link the help center has no place for, or a contact link it did not carry), each with `label`, `url` and `reason`. `article_counts` says whether the help center now shows each topic's number of articles: `state` turned_on (the old home page showed a number beside its folders), already_set (the setting was saved before and is kept), not_shown_on_old_portal, or unverified (the page could not be read), with `detail`, `folders_seen` (the folders the import read that the old home page links; categories and folders it does not know are left out) and `folders_with_count` (those that showed a number). */
+        /**
+         * @description The reconcile report of the import (`status` OK, FAILED or UNVERIFIED), or while only the recent tickets are in, the interim report (`status` INTERIM, never OK; no Markdown yet). For an undo, what it removed. `format=markdown` answers the report as a Markdown file to download. 404 `report_not_ready` before there is one. `knowledge_base.help_centers` lists each Freshdesk portal and the help center its categories went to (items as in ImportPortalHelpCenter). An undo report counts the help centers it removed in `kb_help_centers` and names the ones it kept in `kept_kb_help_centers` (they have a custom domain, or a help chat or web form serves them). `portal_home` says what the import carried of the old portal's home page (`/support/home`, read once, after `search_console`'s tokens): `status` OK or UNVERIFIED with the reason in `detail` (it never changes the import's status), `source` the host read, `tabs.home` and `tabs.solutions` each carried, already_set (the help center's label was kept), same_as_default (the label is the help center's own word, so it stays translated), not_copied or not_found, `contact.state` carried, already_set (the help center's contact link was kept), not_found or invalid (found, not carried over: an address the contact link refuses, or Freshdesk's own mailbox) with `contact.kind` mailto or https when one was used, `links` (`header`, `footer` and `social`, how many links were carried over to the help center's header_links, footer_links and social_links, each group only while the help center had none, never the old contact link (a contact page kept out because the help center has a contact link is in `not_copied`); `linkback`, the logo's link when it became the help center's linkback_url; `already_set`, the groups the help center already had), and `not_copied`, the links of the old header and footer it did not copy (a page Colliedesk does not have, such as Tickets or the request form, a label it cannot hold, a link the help center has no place for, or a contact link it did not carry), each with `label`, `url` and `reason`. `article_counts` says whether the help center now shows each topic's number of articles: `state` turned_on (the old home page showed a number beside its folders), already_set (the setting was saved before and is kept), not_shown_on_old_portal, or unverified (the page could not be read), with `detail`, `folders_seen` (the folders the import read that the old home page links; categories and folders it does not know are left out) and `folders_with_count` (those that showed a number).
+         *     `portal_home.author` says whether the import turned on `show_author` on the primary help center: it reads one public article page of the old portal (`/support/solutions/articles/<id>`) and looks for the author's name outside the article's text; `state` turned_on, already_set (the help center's setting was kept), not_shown_on_old_portal or unverified (no article to check, or the page could not be read), `detail` the page read or why it was not checked, and `unlinked` how many imported articles have a Freshdesk author who is not on the team (they show no author until that person is invited and the import runs again).
+         */
         get: operations["getImportReport"];
         put?: never;
         post?: never;
@@ -6008,7 +6011,7 @@ export interface paths {
         };
         /** @description Whether the public help center is on, its title and language. `content_version` grows with every change to the knowledge base, so a cached page can tell it is stale. Until an admin turns it on, it is off and nothing of the knowledge base is public. */
         get: operations["getHelpCenter"];
-        /** @description Turn the public help center on or off, and set its title and language (a BCP 47 tag such as `en` or `pt-BR`). Needs `help_center:update`. Turning it off takes every page off line at once; turning it on again publishes the articles marked published. `require_approval` makes publishing need an approved review in every collection that inherits it; sending it needs `kb_articles:publish` too (403 `permission_missing`, nothing changes). `show_tags` shows each article's tags on its page; left out, it stays as it is. `feedback_conversations` makes a "No" vote ask for an email address and open a conversation when the reader leaves one with their line; sending it needs `channels:update` too (403 `permission_missing`, nothing changes), since it opens a way for anyone to write in. */
+        /** @description Turn the public help center on or off, and set its title and language (a BCP 47 tag such as `en` or `pt-BR`). Needs `help_center:update`. Turning it off takes every page off line at once; turning it on again publishes the articles marked published. `require_approval` makes publishing need an approved review in every collection that inherits it; sending it needs `kb_articles:publish` too (403 `permission_missing`, nothing changes). `show_tags` shows each article's tags on its page; left out, it stays as it is. `show_author` shows each article's author on its page and in its JSON-LD, by their public name (never an email address); left out, it stays as it is. `feedback_conversations` makes a "No" vote ask for an email address and open a conversation when the reader leaves one with their line; sending it needs `channels:update` too (403 `permission_missing`, nothing changes), since it opens a way for anyone to write in. */
         put: operations["putHelpCenter"];
         post?: never;
         delete?: never;
@@ -6445,7 +6448,7 @@ export interface paths {
         delete: operations["deleteHelpCenter"];
         options?: never;
         head?: never;
-        /** @description Change a help center's name, handle, title, language, whether it is on, or whether article pages show tags; a field left out stays as it is. The primary has no handle (400 for one). Changing the handle changes the help center's address; the old one is not redirected. Needs `help_center:update`; turning a help center on or off needs `kb_articles:publish` too. */
+        /** @description Change a help center's name, handle, title, language, whether it is on, or whether article pages show tags or their author (`show_author`: the author's public name, never an email address); a field left out stays as it is. The primary has no handle (400 for one). Changing the handle changes the help center's address; the old one is not redirected. Needs `help_center:update`; turning a help center on or off needs `kb_articles:publish` too. */
         patch: operations["updateHelpCenter"];
         trace?: never;
     };
@@ -10360,9 +10363,14 @@ export interface components {
             /** @description The roles the person holds: Admin first, then Agent, then by name. */
             roles: components["schemas"]["RoleRef"][];
             timezone_override: string | null;
+            public_name: components["schemas"]["PublicName"];
         };
         /** @description Leading and trailing spaces are removed; the rest may be at most 80 characters and may not hold control characters or text-direction overrides. An empty string clears the name. */
         DisplayNameInput: string;
+        /** @description The name customers see on the help center articles the member wrote, when a help center shows authors (`show_author`). Null: the display name is shown, unless it is empty or looks like an email address, and then no author is shown. An email address is never shown. */
+        PublicName: string | null;
+        /** @description The name customers see on the help center articles the member wrote. Leading and trailing spaces are removed; the rest may be at most 80 characters, may not hold control characters or text-direction overrides, and may not hold `@` (400: write a name, not an email address). Null or an empty string clears it, and the display name is shown. */
+        PublicNameInput: string | null;
         TeamMember: {
             /** Format: uuid */
             id: string;
@@ -10370,7 +10378,7 @@ export interface components {
             email: string;
             display_name: string;
             roles: components["schemas"]["RoleRef"][];
-            /** @description The caller may change this member (roles, name, active): holds team:manage_roles and every permission the member holds. */
+            /** @description The caller may change this member (roles, names, active): holds team:manage_roles and every permission the member holds. */
             manageable: boolean;
             timezone_override: string | null;
             /**
@@ -10385,6 +10393,7 @@ export interface components {
             last_active_at: string | null;
             /** @description Open and pending conversations assigned to the agent; a deactivation moves them. */
             open_conversations: number;
+            public_name: components["schemas"]["PublicName"];
         };
         Redeemed: {
             token?: string;
@@ -11991,7 +12000,10 @@ export interface components {
              * @description Its public address: its active custom domain, else the primary's address followed by `/<handle>`.
              */
             url: string;
+            show_author: components["schemas"]["HelpCenterShowAuthor"];
         };
+        /** @description An article page shows its author's public name (the member's `public_name`, else their display name; never an email address) in its meta line and in its JSON-LD `author`. Off by default. */
+        HelpCenterShowAuthor: boolean;
         HelpCenterList: {
             help_centers: components["schemas"]["HelpCenterSummary"][];
             /** @description How many help centers the workspace may have, the primary included. */
@@ -12007,6 +12019,8 @@ export interface components {
             /** @description Left out, off: nothing of it is public until it is turned on. */
             enabled?: boolean;
             show_tags?: boolean;
+            /** @description Left out, off. */
+            show_author?: boolean;
         };
         HelpCenterPatch: {
             name?: string;
@@ -12015,6 +12029,8 @@ export interface components {
             locale?: string;
             enabled?: boolean;
             show_tags?: boolean;
+            /** @description Whether an article page shows its author's public name. Left out, it stays as it is. */
+            show_author?: boolean;
         };
         HelpCenterInput: {
             enabled: boolean;
@@ -12028,6 +12044,8 @@ export interface components {
             show_tags?: boolean;
             /** @description Whether a "No" vote asks for an email address and opens a conversation when the reader leaves one with their line. Left out, it stays as it is. Sending it needs channels:update too. */
             feedback_conversations?: boolean;
+            /** @description Whether an article page shows its author's public name. Left out, it stays as it is. */
+            show_author?: boolean;
         };
         HelpCenter: {
             enabled: boolean;
@@ -12050,6 +12068,7 @@ export interface components {
              * @description The public address of the help center, also while it is off: `https://<custom domain>` once the workspace's custom domain is active (GET /api/v1/help-center/domain), else `<APP_ORIGIN>/help/<slug>` on a self-hosted server, or `https://<slug>.<HELP_CENTER_DOMAIN>/help` when the server sets that variable and the slug can be a host name (the root of that host leads to the workspace's desk). The older addresses redirect to the custom domain while it is active. Changing the workspace slug changes the slug addresses, and links to the old slug stop working.
              */
             url: string;
+            show_author: components["schemas"]["HelpCenterShowAuthor"];
         };
         HelpCenterLanguage: {
             locale: string;
@@ -20258,6 +20277,7 @@ export interface operations {
                 "application/json": {
                     display_name?: components["schemas"]["DisplayNameInput"];
                     active?: boolean;
+                    public_name?: components["schemas"]["PublicNameInput"];
                     /**
                      * Format: uuid
                      * @description Only with `active: false`. An active agent of this workspace other than the one being deactivated; an invalid target is `invalid_reassign_target` and nothing changes.
@@ -20606,7 +20626,8 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    display_name: components["schemas"]["DisplayNameInput"];
+                    display_name?: components["schemas"]["DisplayNameInput"];
+                    public_name?: components["schemas"]["PublicNameInput"];
                 };
             };
         };

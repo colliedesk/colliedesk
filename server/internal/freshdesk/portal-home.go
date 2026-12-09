@@ -275,27 +275,36 @@ func parsePortalHome(page io.Reader) portalPage {
 
 // readPortal opens the old portal's home page without the API key and reads it once.
 func (c *client) readPortal(ctx context.Context) (portalPage, error) {
-	target := (&url.URL{Scheme: "https", Host: c.base.Host, Path: portalHomePath}).String()
+	var page portalPage
+	err := c.readPortalPage(ctx, portalHomePath, "home page", func(body io.Reader) { page = parsePortalHome(body) })
+	return page, err
+}
+
+// readPortalPage opens a public page of the old portal (path, which the error calls what) without the
+// API key and hands its body to read once, at most maxPortalBytes of it.
+func (c *client) readPortalPage(ctx context.Context, path, what string, read func(io.Reader)) error {
+	target := (&url.URL{Scheme: "https", Host: c.base.Host, Path: path}).String()
 	// Redirects may stay on the account host only: the page names nobody else's.
 	ctx = withRedirectGuard(ctx, func(next *url.URL) bool { return strings.EqualFold(next.Host, c.base.Host) })
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
-		return portalPage{}, err
+		return err
 	}
 	request.Header.Set("Accept", "text/html")
 	request.Header.Set("User-Agent", "Colliedesk-Importer/0.2")
 	response, err := c.files.Do(request)
 	if err != nil {
 		if ctx.Err() != nil {
-			return portalPage{}, ctx.Err()
+			return ctx.Err()
 		}
-		return portalPage{}, fmt.Errorf("the old help center's home page could not be reached (%s)", networkReason(err))
+		return fmt.Errorf("the old help center's %s could not be reached (%s)", what, networkReason(err))
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return portalPage{}, fmt.Errorf("the old help center's home page answered HTTP %d", response.StatusCode)
+		return fmt.Errorf("the old help center's %s answered HTTP %d", what, response.StatusCode)
 	}
-	return parsePortalHome(response.Body), nil
+	read(io.LimitReader(response.Body, maxPortalBytes))
+	return nil
 }
 
 // portalSupportPath matches a path of the old portal's own pages, with or without a language segment
@@ -339,6 +348,8 @@ type PortalHomeReport struct {
 	contactHref string
 	// ArticleCounts is whether the help center now shows each topic's number of articles (portal-counts.go).
 	ArticleCounts *PortalSettingReport `json:"article_counts,omitempty"`
+	// Author is what became of show_author, read off one article page of the old portal (portal-author.go).
+	Author *PortalAuthorReport `json:"author,omitempty"`
 }
 
 // PortalNotCopied is a link of the old portal's header or footer that was not carried over, and why.
@@ -389,6 +400,9 @@ func (r *run) carryOverPortal(ctx context.Context) error {
 	if err := r.carryOverArticleCounts(ctx, page, readErr); err != nil {
 		return err
 	}
+	if err := r.carryOverAuthor(ctx); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -402,6 +416,7 @@ func writePortalHome(b *strings.Builder, s *PortalHomeReport) {
 	writePortalContact(b, s.Contact)
 	writePortalLinks(b, s.Links)
 	writePortalSetting(b, "Article counts", s.ArticleCounts)
+	writePortalAuthor(b, s.Author)
 	for _, detail := range s.Detail {
 		fmt.Fprintf(b, "- %s\n", detail)
 	}

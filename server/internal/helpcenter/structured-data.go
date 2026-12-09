@@ -76,6 +76,11 @@ func (v view) articleData(article domain.PublicKBArticle, canonical, description
 	if article.PublishedAt != nil {
 		fields["datePublished"] = article.PublishedAt.UTC().Format(time.RFC3339)
 	}
+	// The author only while the help center shows authors, by the name the page shows: no address,
+	// no email, no link to a profile.
+	if v.site.ShowAuthor && article.Author != "" {
+		fields["author"] = map[string]any{"@type": "Person", "name": article.Author}
+	}
 	return ldBlock("Article", fields)
 }
 

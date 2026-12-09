@@ -26,7 +26,7 @@ const { TargetsRoute } = await import('./targets-route');
 
 // workspaceZone is the zone of the workspace; mine is the zone of the person reading (what Reports shows).
 const me = (role: 'admin' | 'agent', workspaceZone: string, mine: string) => ({
-  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: '', roles: rolesOf(role), timezone_override: mine === workspaceZone ? null : mine }, permissions: permissionsOf(role),
+  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: '', roles: rolesOf(role), timezone_override: mine === workspaceZone ? null : mine, public_name: null }, permissions: permissionsOf(role),
   workspace: { id: '22222222-2222-4222-8222-222222222222', slug: 'beta', name: 'Beta', timezone: workspaceZone }, timezone: mine, plan: null,
 });
 const week = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
