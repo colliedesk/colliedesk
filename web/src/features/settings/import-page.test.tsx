@@ -208,7 +208,7 @@ test('trying again keeps the address that was typed', () => {
 
 test('a finished import says where the old help center addresses and links lead now', () => {
   const links = {
-    status: 'UNVERIFIED', detail: ['1 Freshdesk link(s) were left as written; they stop working when the Freshdesk account closes.'],
+    status: 'UNVERIFIED', detail: ['1 link(s) were left as written; a Freshdesk one stops working when the Freshdesk account closes.'],
     help_center: 'https://acme.help.example.net',
     old_addresses: { found: 36, redirected: 36, languages: ['en', 'es'], unmapped: [] },
     rewritten: { articles: 2, saved_replies: 1, links: 5 },
@@ -218,7 +218,7 @@ test('a finished import says where the old help center addresses and links lead 
   const section = screen.getByRole('region', { name: 'Old help center links' });
   expect(section).toHaveTextContent('36 of 36 old addresses lead to their new page on https://acme.help.example.net.');
   expect(section).toHaveTextContent('5 Freshdesk links in 2 articles and 1 saved reply now point at the help center.');
-  expect(section).toHaveTextContent('1 Freshdesk link(s) were left as written');
+  expect(section).toHaveTextContent('1 link(s) were left as written');
   expect(within(section).getByText('Needs a look')).toBeInTheDocument();
 });
 
@@ -311,6 +311,38 @@ test('links rewritten in translations are counted where they were', () => {
   };
   page({ job: job({ state: 'finished', phase: 'full', status: 'OK', has_report: true }), report: { status: 'OK', links } });
   expect(screen.getByRole('region', { name: 'Old help center links' })).toHaveTextContent('4 Freshdesk links in 2 articles, 1 translation and 0 saved replies now point at the help center.');
+});
+
+test('old addresses that lead to more than one help center are counted by help center, not named by the primary address', () => {
+  const links = {
+    status: 'OK', detail: [], help_center: 'https://acme.help.example.net',
+    old_addresses: { found: 36, redirected: 36, languages: ['en'], unmapped: [] },
+    rewritten: { articles: 2, saved_replies: 1, links: 5 }, left: [],
+    help_centers: [
+      { help_center_id: '11111111-1111-4111-8111-111111111111', name: 'Acme support', address: 'https://acme.help.example.net', open: true, redirected: 30 },
+      { help_center_id: '33333333-3333-4333-8333-333333333333', name: 'Partners', address: 'https://acme.help.example.net/partners', open: true, redirected: 6 },
+    ],
+  };
+  page({ job: job({ state: 'finished', phase: 'full', status: 'OK', has_report: true }), report: { status: 'OK', links } });
+  const section = screen.getByRole('region', { name: 'Old help center links' });
+  expect(section).toHaveTextContent('36 of 36 old addresses lead to their new page on 2 help centers.');
+  expect(section).not.toHaveTextContent('on https://acme.help.example.net');
+  cleanup();
+  page({ job: job({ state: 'finished', phase: 'full', status: 'OK', has_report: true }), report: { status: 'OK', links: { ...links, help_centers: links.help_centers.slice(0, 1) } } });
+  expect(screen.getByRole('region', { name: 'Old help center links' })).toHaveTextContent('36 of 36 old addresses lead to their new page on https://acme.help.example.net.');
+  cleanup();
+  page({ job: job({ state: 'finished', phase: 'full', status: 'OK', has_report: true }), report: { status: 'OK', links: { ...links, help_centers: null } } });
+  expect(screen.getByRole('region', { name: 'Old help center links' })).toHaveTextContent('36 of 36 old addresses lead to their new page on https://acme.help.example.net.');
+  // A help center that is off, or that only links lead to, takes no old address, so it is not counted.
+  cleanup();
+  const off = { help_center_id: '44444444-4444-4444-8444-444444444444', name: 'Hardware store', address: 'https://acme.help.example.net/hardware', open: false, redirected: 0 };
+  const linksOnly = { ...links.help_centers[1], redirected: 0 };
+  page({ job: job({ state: 'finished', phase: 'full', status: 'OK', has_report: true }), report: { status: 'OK', links: { ...links, help_centers: [{ ...links.help_centers[0], redirected: 36 }, off, linksOnly] } } });
+  expect(screen.getByRole('region', { name: 'Old help center links' })).toHaveTextContent('36 of 36 old addresses lead to their new page on https://acme.help.example.net.');
+  // When every old address leads to one help center that is not the primary, the sentence names that one.
+  cleanup();
+  page({ job: job({ state: 'finished', phase: 'full', status: 'OK', has_report: true }), report: { status: 'OK', links: { ...links, help_centers: [{ ...links.help_centers[0], redirected: 0 }, { ...links.help_centers[1], redirected: 36 }] } } });
+  expect(screen.getByRole('region', { name: 'Old help center links' })).toHaveTextContent('36 of 36 old addresses lead to their new page on https://acme.help.example.net/partners.');
 });
 
 test('without a help center address the links section names none', () => {

@@ -466,8 +466,8 @@ numbering and versions as the API (`docs/internals/knowledge-base.md`).
   is the team's call (#768). No run makes `category_in_another_portal` drafts now; one an earlier
   import made for that reason alone is imported again, published, on the unchanged-article path
   (`keptForAnotherPortal`). A `kb_help_center` row that failed fails the report; a portal now over
-  the limit marks its row `skipped`, so an earlier failure stops counting. Links still resolve
-  against the primary (#769).
+  the limit marks its row `skipped`, so an earlier failure stops counting. Links resolve to the help
+  center that shows each item (see "Old help center links").
 - **Images** go through the same host allowlist, type sniffing, 5 MiB limit and SHA-256 as message
   images, into `kb_media` with `counted` false (an imported file, like imported attachments), and
   the `src` becomes `/api/v1/kb/images/<id>` before converting. 404/410 is gone (ledger `skipped`,
@@ -642,6 +642,38 @@ Code: `solutions-links.go`, `solutions-link-targets.go`, `report-links.go`; the 
   kept. A collection link points at its slug path (`/c/billing/cards`): the help center has no address
   for a collection by id, so a later rename or move breaks the rewritten link (not redirected), while
   the old Freshdesk address keeps resolving through the ledger. Accepted and stated in the user doc.
+- **Which help center.** `linkSite` reads every live help center (primary first, then by handle: the
+  order of `GET /api/v1/help-centers`), its address (`helpcenter.HelpCenterAddress`, the one the site
+  pages use) and whether it serves (`store.ServingHelpCenterSQL`: on, and the primary, or with an
+  active custom domain, or the primary on, since `<primary>/<handle>` 404s while the primary is off).
+  `linkTargets` reads, in one query, the help centers each imported article is on (its home collection
+  or another listing, through every placed collection's subtree) and per help center the collection
+  paths (`HelpCenterCollectionsIn`, `PublicCollectionPaths`: a sub-collection placed alone has a
+  shorter path there). `linkSite.lead` picks: the first serving help center that shows both the item
+  and the article holding the link (a reader stays on that help center), else the first serving one
+  that shows the item; none serving is `help_center_off`, and the detail names the non-primary ones to
+  turn on. Home and search stay the primary's. Old addresses are counted the same way without a
+  holder; one whose item only off non-primary help centers show is listed (`help_center_off`), while
+  one the off primary shows is counted as the primary's own addresses always were (neither). On the
+  hosted cloud (`Options.Cloud`) the run reads the workspace's plan as the site does
+  (`OpenHelpCenterAt`): on its trial no custom domain serves (`store.CustomDomainsServe`), so links go
+  to `<primary>/<handle>` and the primary's own address, and a locked workspace serves nothing. The
+  detail names only non-primary help centers that are off themselves; one on below the off primary
+  needs the primary on, which its own sentence says. `links.help_centers` lists each help center an address or link led to (or
+  would, while off), with `redirected` per help center.
+- **Links an earlier run wrote.** `writtenLinkPattern` finds `<base>/a/<number>[-slug][#frag]` below
+  every address a run may have written for a live help center of the workspace (the primary's
+  workspace address, path address and active custom domain; `/<handle>` below each; a help center's
+  own active custom domain). Only a number the ledger of this account and workspace holds counts, and
+  only when the help center in the link no longer shows the article, or the article holding the link
+  is not on that help center while a serving one shows both (a portal's help center starts off, so
+  the first run writes such a link to the primary; once it is on, the link joins its holder's help
+  center): it is written again to the one `lead` picks, fragment kept, under the same
+  unchanged-content rule. A link still leading to its article on its holder's help center is not
+  touched or listed, so reruns never move it back and forth, also after that help center is turned off. The item queries pick texts with `/a/` as well as `/support`. Collection
+  links (`/c/<slugs>`, no id) are not re-read. The legacy redirect (`helpcenter/legacy.go`) is
+  unchanged: it reads the help center serving the host, so an old portal address redirects to a
+  portal help center's article only on that help center's own domain or below its handle.
 - **Translations** (`kb_article_translations`) by their own history: rewritten
   (`RewriteImportedKBTranslationBody`, article row locked first, text compared) while the
   translation's newest version is `import`, as a new `import` version; listed `changed_in_colliedesk`
@@ -655,11 +687,12 @@ Code: `solutions-links.go`, `solutions-link-targets.go`, `report-links.go`; the 
   (`RewriteImportedSavedReplyBody`): the version kind is `create` with no person (the kind the importer
   writes; the CHECK has no import kind) and `updated_at` does not move, so undo still removes it and a
   rerun may still rewrite it. Anything else is listed (`changed_in_colliedesk`).
-- **Only to pages public now, only while the help center is on.** A link to a draft, an item in the
-  trash or a collection with nothing published is left (`not_public`), one to an id this account's
-  ledger lacks too (`not_imported`); the next run rewrites it once it is public. With the help center
-  off (`help_center_off`) or no Origin (`no_server_address`) nothing is rewritten: a saved reply would
-  send customers to a 404 while the Freshdesk link still works.
+- **Only to pages public now, only while a help center showing them serves.** A link to a draft, an
+  item in the trash, an item no live help center shows or a collection with nothing published is left
+  (`not_public`), one to an id this account's ledger lacks too (`not_imported`); the next run rewrites
+  it once it is public. With every help center showing the item off (`help_center_off`) or no Origin
+  (`no_server_address`) it is not rewritten: a saved reply would send customers to a 404 while the
+  Freshdesk link still works.
 - **Idempotent.** A rerun finds the new addresses, which are not Freshdesk's, and writes nothing;
   `links.rewritten` counts this run's changes only.
 - **Report `links`.** Its own `OK`/`UNVERIFIED`; links are not data, so the import's status ignores it.
