@@ -1,4 +1,4 @@
-import type { ColorField } from './theme-api';
+import type { ColorField, SocialKey } from './theme-api';
 
 // The strings of the help center's brand settings. They live apart from kbMessages so the article pages
 // and the reply box pickers, which share kbMessages, do not carry them.
@@ -99,4 +99,33 @@ export const themeMessages = {
   previewLoading: 'Loading the preview…',
   previewUpdating: 'Updating…',
   previewFailed: 'The preview could not be shown.',
+  // The header's and footer's links and the social accounts.
+  footer: 'Footer',
+  linkLists: {
+    header_links: { title: 'Header links', note: 'After Home and Solutions, in this order.', limit: 'Up to 5 header links.', add: 'Add header link', placeholder: 'Pricing' },
+    footer_links: { title: 'Footer links', note: 'Below the contact link, in this order.', limit: 'Up to 10 footer links.', add: 'Add footer link', placeholder: 'Privacy' },
+  },
+  linkCount: (count: number, max: number) => `${count} of ${max}`,
+  linkName: (place: number) => `Link ${place}`,
+  removeLink: (place: number) => `Remove link ${place}`,
+  removeTip: 'Remove',
+  linkAdded: (place: number) => `Link ${place} added.`,
+  linkRemoved: (name: string) => `${name} removed.`,
+  linkLabel: 'Label',
+  linkAddress: 'Address',
+  linkNotInPreview: 'Not in the preview: needs a label and an https:// address.',
+  linkLabelTooLong: 'Not in the preview: use at most 40 characters.',
+  social: 'Social accounts',
+  socialHelp: 'Full addresses, such as https://x.com/acme.',
+  socialNames: { x: 'X', linkedin: 'LinkedIn', facebook: 'Facebook', youtube: 'YouTube', github: 'GitHub', instagram: 'Instagram' } satisfies Record<SocialKey, string>,
+  socialPlaceholders: {
+    x: 'https://x.com/…', linkedin: 'https://linkedin.com/…', facebook: 'https://facebook.com/…',
+    youtube: 'https://youtube.com/…', github: 'https://github.com/…', instagram: 'https://instagram.com/…',
+  } satisfies Record<SocialKey, string>,
+  // The same words as the server's refusal (domain.socialHostMessage).
+  socialHosts: {
+    x: 'An X address is on x.com or twitter.com.', linkedin: 'A LinkedIn address is on linkedin.com.',
+    facebook: 'A Facebook address is on facebook.com or fb.com.', youtube: 'A YouTube address is on youtube.com or youtu.be.',
+    github: 'A GitHub address is on github.com.', instagram: 'An Instagram address is on instagram.com.',
+  } satisfies Record<SocialKey, string>,
 };

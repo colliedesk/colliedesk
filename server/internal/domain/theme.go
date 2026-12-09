@@ -80,6 +80,11 @@ type HelpCenterTheme struct {
 	// still shows. While it is false and ContactURL is nil, the pages link the support address of the
 	// workspace's default email channel (ContactDefaultLink).
 	ContactOff bool `json:"contact_off"`
+	// HeaderLinks follow Home and Solutions in the header, FooterLinks the footer row, in the order
+	// saved; SocialLinks are icons in the footer. Labels show as written in every language.
+	HeaderLinks []ThemeLink `json:"header_links"`
+	FooterLinks []ThemeLink `json:"footer_links"`
+	SocialLinks ThemeSocial `json:"social_links"`
 	// Kept names the fields a save or preview left out: they keep what is saved. Never part of an answer.
 	Kept ThemeKept `json:"-"`
 }
@@ -92,6 +97,9 @@ type ThemeKept struct {
 	HomeLabel      bool
 	SolutionsLabel bool
 	ContactOff     bool
+	HeaderLinks    bool
+	FooterLinks    bool
+	SocialLinks    bool
 }
 
 // HelpCenterThemeView is the theme as the API answers it: with the help center's content version and
@@ -212,6 +220,7 @@ func CleanTheme(theme HelpCenterTheme) (HelpCenterTheme, error) {
 	}
 	clean("home_label", &theme.HomeLabel, label)
 	clean("solutions_label", &theme.SolutionsLabel, label)
+	cleanThemeLinks(&theme, fields)
 	// Custom CSS is kept as written, so what is served is what the admin sees; only blank is none.
 	if strings.TrimSpace(theme.CustomCSS) == "" {
 		theme.CustomCSS = ""

@@ -11,6 +11,9 @@ import { ThemeInvalidError, colorFields, fontKeys, themeApi } from './theme-api'
 import type { ColorField, HelpCenterTheme, PreviewPage, ThemeCheck, ThemeInput } from './theme-api';
 import { keyOf, useHelpCenterTarget } from './help-center-target';
 import { helpCentersApi, helpCentersKey } from './help-centers-api';
+import { SocialAccounts, ThemeLinkList, blankSocial, editedLinkFields, linksInput, refusedFields, rowsOf, socialInput, socialOf } from './help-center-theme-links';
+import type { LinkListField, LinkRow, SocialDraft } from './help-center-theme-links';
+import { socialKeys } from './theme-api';
 import './help-center-theme.css';
 
 // The theme as the form edits it: text fields hold '' for the default.
@@ -18,12 +21,13 @@ type Draft = {
   logo_media_id: string | null; favicon_media_id: string | null; logo_alt: string; home_label: string; solutions_label: string; linkback_url: string; contact_url: string; contact_phone: string;
   colors: Record<ColorField, string>; body_font: string; heading_font: string; custom_css: string;
   contact_off: boolean;
+  header_links: LinkRow[]; footer_links: LinkRow[]; social_links: SocialDraft;
 };
 type TextField = 'logo_alt' | LinkField;
 type LinkField = keyof typeof linkShapes;
 
 const blankColors = Object.fromEntries(colorFields.map((field) => [field, ''])) as Record<ColorField, string>;
-const defaultLook: Draft = { logo_media_id: null, favicon_media_id: null, logo_alt: '', home_label: '', solutions_label: '', linkback_url: '', contact_url: '', contact_phone: '', colors: blankColors, body_font: '', heading_font: '', custom_css: '', contact_off: false };
+const defaultLook: Draft = { logo_media_id: null, favicon_media_id: null, logo_alt: '', home_label: '', solutions_label: '', linkback_url: '', contact_url: '', contact_phone: '', colors: blankColors, body_font: '', heading_font: '', custom_css: '', contact_off: false, header_links: [], footer_links: [], social_links: blankSocial };
 
 const draftOf = (theme: HelpCenterTheme): Draft => ({
   logo_media_id: theme.logo_media_id, favicon_media_id: theme.favicon_media_id, logo_alt: theme.logo_alt,
@@ -32,6 +36,7 @@ const draftOf = (theme: HelpCenterTheme): Draft => ({
   colors: Object.fromEntries(colorFields.map((field) => [field, theme.colors[field] ?? ''])) as Record<ColorField, string>,
   body_font: theme.body_font ?? '', heading_font: theme.heading_font ?? '', custom_css: theme.custom_css,
   contact_off: theme.contact_off,
+  header_links: rowsOf(theme.header_links), footer_links: rowsOf(theme.footer_links), social_links: socialOf(theme.social_links),
 });
 
 const orNull = (value: string) => value.trim() || null;
@@ -78,6 +83,7 @@ function inputOf(draft: Draft, forPreview = false): ThemeInput {
     contact_phone: forPreview ? previewable(draft, 'contact_phone') : orNull(draft.contact_phone),
     colors, body_font: fontOrNull(draft.body_font), heading_font: fontOrNull(draft.heading_font), custom_css: draft.custom_css,
     contact_off: draft.contact_off,
+    header_links: linksInput(draft.header_links, forPreview), footer_links: linksInput(draft.footer_links, forPreview), social_links: socialInput(draft.social_links, forPreview),
   };
 }
 
@@ -91,8 +97,14 @@ function effectiveColors(checks: ThemeCheck[]): Partial<Record<ColorField, strin
   };
 }
 
+// The rows of a link list name their fields by place: header_links.0.label, header_links.0.url, …
+const rows = (field: LinkListField, links: LinkRow[]) => links.flatMap((_, index) => [`${field}.${index}.label`, `${field}.${index}.url`]);
 // The order of the controls on the page: a refused save puts the focus on the first one named.
-const fieldOrder = ['logo_media_id', 'favicon_media_id', 'logo_alt', 'home_label', 'solutions_label', 'linkback_url', 'contact_off', 'contact_url', 'contact_phone', ...colorFields.map((field) => `colors.${field}`), 'body_font', 'heading_font', 'custom_css'];
+const fieldOrder = (draft: Draft) => ['logo_media_id', 'favicon_media_id', 'logo_alt',
+  'home_label', 'solutions_label', 'header_links', ...rows('header_links', draft.header_links),
+  'linkback_url', 'contact_off', 'contact_url', 'contact_phone',
+  'footer_links', ...rows('footer_links', draft.footer_links), ...socialKeys.map((key) => `social_links.${key}`),
+  ...colorFields.map((field) => `colors.${field}`), 'body_font', 'heading_font', 'custom_css'];
 
 // HelpCenterThemeForm is the brand part of the Help center card: an admin edits it beside a live preview;
 // anyone else sees the saved values and the preview.
@@ -112,16 +124,17 @@ export function HelpCenterThemeForm({ canManage }: { canManage: boolean }) {
   // The form starts from the saved brand once; a refetch in the background never replaces what is being typed.
   useEffect(() => { if (theme.data) setDraft((editing) => editing ?? draftOf(theme.data)); }, [theme.data]);
   const save = useMutation({
-    mutationFn: (input: ThemeInput) => themeApi.save(input, target),
+    // The rows as they were when Save was pressed: a refusal names the links by their place among those sent.
+    mutationFn: ({ input }: { input: ThemeInput; rows: Record<LinkListField, LinkRow[]> }) => themeApi.save(input, target),
     onMutate: () => setErrors({}),
     onSuccess: (saved) => {
       client.setQueryData(themeKey, saved);
       setDraft(draftOf(saved));
     },
-    onError: (error) => {
+    onError: (error, { rows }) => {
       if (!(error instanceof ThemeInvalidError)) return;
       refused.current = true;
-      setErrors(error.fields);
+      setErrors(refusedFields(error.fields, rows));
     },
   });
   const current = draft ?? (theme.data ? draftOf(theme.data) : defaultLook);
@@ -132,7 +145,7 @@ export function HelpCenterThemeForm({ canManage }: { canManage: boolean }) {
   useEffect(() => {
     if (!refused.current) return;
     refused.current = false;
-    const first = fieldOrder.find((field) => errors[field]);
+    const first = fieldOrder(current).find((field) => errors[field]);
     const control = first ? document.getElementById(controlId(first)) : null;
     if (!first || !control) return;
     const fold = control.closest('details');
@@ -140,7 +153,7 @@ export function HelpCenterThemeForm({ canManage }: { canManage: boolean }) {
     control.focus();
     const caret = control instanceof HTMLTextAreaElement ? caretAt(control.value, errors[first]!) : undefined;
     if (caret !== undefined) (control as HTMLTextAreaElement).setSelectionRange(caret, caret);
-  }, [errors]);
+  }, [errors, current]);
   if (theme.isError) return <p role="alert" className="error-copy">{text.loadFailed}</p>;
   if (!theme.data) return null;
   const checks = live.preview?.checks ?? theme.data.checks;
@@ -148,11 +161,20 @@ export function HelpCenterThemeForm({ canManage }: { canManage: boolean }) {
   // An edit clears the refusal of each field it changes, so the field shows its live hint again.
   const change = (next: Partial<Draft>) => {
     save.reset();
+    // A list whose rows were added, removed or moved clears every refusal of it: their places changed.
+    const lists = (['header_links', 'footer_links'] as const).flatMap((field) => {
+      const rows = next[field];
+      return rows ? [[field, editedLinkFields(field, current[field], rows)] as const] : [];
+    });
+    const cleared = lists.filter(([, edited]) => edited === 'all').map(([field]) => field);
     const edited = Object.keys(next).flatMap((key) => (key === 'colors'
       ? colorFields.filter((field) => next.colors?.[field] !== current.colors[field]).map((field) => `colors.${field}`)
-      : [key]));
-    setErrors((shown) => (edited.some((field) => shown[field])
-      ? Object.fromEntries(Object.entries(shown).filter(([field]) => !edited.includes(field)))
+      : key === 'social_links' ? socialKeys.filter((field) => next.social_links?.[field] !== current.social_links[field]).map((field) => `social_links.${field}`)
+        : key === 'header_links' || key === 'footer_links' ? lists.flatMap(([field, fields]) => (field === key && fields !== 'all' ? fields : []))
+          : [key]));
+    const stale = (field: string) => edited.includes(field) || cleared.some((list) => field === list || field.startsWith(`${list}.`));
+    setErrors((shown) => (Object.keys(shown).some(stale)
+      ? Object.fromEntries(Object.entries(shown).filter(([field]) => !stale(field)))
       : shown));
     setDraft({ ...current, ...next });
   };
@@ -202,7 +224,7 @@ export function HelpCenterThemeForm({ canManage }: { canManage: boolean }) {
         <Hint id={`${controlId(field)}-hint`} error={errors[field]} /></div>
     );
   };
-  const submit = (event: FormEvent) => { event.preventDefault(); if (!save.isPending) save.mutate(inputOf(current)); };
+  const submit = (event: FormEvent) => { event.preventDefault(); if (!save.isPending) save.mutate({ input: inputOf(current), rows: { header_links: current.header_links, footer_links: current.footer_links } }); };
   const failure = save.isError ? (save.error instanceof ThemeInvalidError ? save.error.message : text.saveFailed) : undefined;
   return (
     <div className="theme-layout">
@@ -216,6 +238,7 @@ export function HelpCenterThemeForm({ canManage }: { canManage: boolean }) {
           <p id="theme-header-note" className="muted-copy theme-note">{text.headerNote(languageName(edited?.locale))}</p>
           {tabField('home_label', text.homeLabel, theme.data.tab_defaults.home)}
           {tabField('solutions_label', text.solutionsLabel, theme.data.tab_defaults.solutions)}
+          <ThemeLinkList field="header_links" rows={current.header_links} errors={errors} onChange={(links) => change({ header_links: links })} />
         </fieldset>
         <fieldset><legend>{text.links}</legend>
           {textField('linkback_url', text.website, text.websiteHelp, 'url')}
@@ -229,6 +252,10 @@ export function HelpCenterThemeForm({ canManage }: { canManage: boolean }) {
           </div>
           {textField('contact_url', text.contact, contactHelp, 'text', 2000, { placeholder: theme.data.contact_default ?? undefined, tip: contactTip })}
           {textField('contact_phone', text.phone, text.phoneHelp, 'tel', 40)}
+        </fieldset>
+        <fieldset><legend>{text.footer}</legend>
+          <ThemeLinkList field="footer_links" rows={current.footer_links} errors={errors} onChange={(links) => change({ footer_links: links })} />
+          <SocialAccounts social={current.social_links} errors={errors} onChange={(social) => change({ social_links: social })} />
         </fieldset>
         <fieldset><legend>{text.colors}</legend>
           <p className="muted-copy theme-note">{text.colorsHelp} <HelpTip label={text.colors} text={text.colorsTip} /></p>
@@ -276,7 +303,10 @@ function ReadOnly({ theme }: { theme: HelpCenterTheme }) {
     [text.logo, theme.logo_media_id ? text.isSet : text.none], [text.favicon, theme.favicon_media_id ? text.isSet : text.none],
     [text.homeLabel, theme.home_label ?? text.defaultLabel(theme.tab_defaults.home)],
     [text.solutionsLabel, theme.solutions_label ?? text.defaultLabel(theme.tab_defaults.solutions)],
+    [text.linkLists.header_links.title, theme.header_links.map((link) => link.label).join(', ') || text.none],
     [text.website, theme.linkback_url ?? text.none], [text.contact, contactValue(theme)], [text.phone, theme.contact_phone ?? text.none],
+    [text.linkLists.footer_links.title, theme.footer_links.map((link) => link.label).join(', ') || text.none],
+    [text.social, socialKeys.filter((key) => theme.social_links[key]).map((key) => text.socialNames[key]).join(', ') || text.none],
     ...colorFields.map((field): [string, string] => [text.colorNames[field], theme.colors[field] ?? text.byDefault]),
     [text.bodyFont, font(theme.body_font, 'system-sans')], [text.headingFont, font(theme.heading_font, 'classic-serif')],
     [text.customCSS, theme.custom_css ? text.isSet : text.none],

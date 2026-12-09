@@ -175,6 +175,10 @@ type page struct {
 	Logo                *pageImage
 	Website, Contact    *link
 	Phone               *phoneLink
+	// The admin's own links (theme-links.go): after Home and Solutions in the header, in the footer row,
+	// and the social icons in the footer.
+	HeaderLinks, FooterLinks []link
+	Social                   []socialLink
 
 	// What a channel type adds (channels.HelpCenterAdditions): the header's link on every page, and on an
 	// article its style sheet, its script and its box, with the article it is about.

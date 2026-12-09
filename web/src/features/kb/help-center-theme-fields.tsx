@@ -124,7 +124,7 @@ const dotAtom = `${atom}(?:\\.${atom})*`;
 const mailto = new RegExp(`^mailto:${dotAtom}@${dotAtom}$`, 'i');
 const phoneShape = /^[0-9 +\-()]+$/;
 
-function webAddress(value: string, schemes: readonly string[]): boolean {
+export function webAddress(value: string, schemes: readonly string[]): boolean {
   if (value.length > 2000) return false;
   try {
     const parsed = new URL(value);

@@ -580,6 +580,8 @@ func (v view) in(lang string) view {
 			v.text.Solutions = *label
 		}
 	}
+	// The admin's header links show in every language and share the tab row.
+	v.tabsRow = v.tabsRow || len(v.site.Theme.HeaderLinks) > 0
 	sum := sha256.Sum256([]byte(v.tag + "\x00" + lang))
 	v.etag = `"` + hex.EncodeToString(sum[:12]) + `"`
 	return v

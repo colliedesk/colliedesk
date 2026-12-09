@@ -57,3 +57,34 @@
 .theme-advanced { display: grid; gap: var(--space-3); border-top: 1px solid var(--line); padding-top: var(--space-4); }
 .theme-advanced > summary { cursor: pointer; width: fit-content; color: var(--text-1); font-size: var(--fs-ui); font-weight: 600; }
 .theme-advanced textarea { width: 100%; min-height: 10rem; resize: vertical; font-family: var(--font-mono); font-size: var(--fs-small); tab-size: 2; }
+
+/* The header and footer link lists and the social accounts of the form; a list never scrolls (10 rows at most). */
+.theme-form { container-type: inline-size; }
+.theme-list { display: grid; gap: var(--space-2); }
+.theme-list-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); }
+.theme-links { display: grid; margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.theme-links > li { border-bottom: 1px solid var(--line); }
+.theme-link { position: relative; display: grid; gap: var(--space-2); min-width: 0; padding: var(--space-3) 0; }
+.theme-link-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: var(--control); }
+.theme-link-fields { display: grid; gap: var(--space-2); }
+@container (min-width: 36rem) {
+  .theme-link-fields { grid-template-columns: minmax(8rem, 2fr) minmax(12rem, 3fr); gap: var(--space-3); }
+}
+.theme-social { display: grid; grid-template-columns: 6rem minmax(0, 1fr); align-items: center; gap: var(--space-2) var(--space-3); }
+.theme-social > small { grid-column: 2; margin-top: calc(-1 * var(--space-1)); }
+.theme-social input, .theme-link input[type="url"] { font-family: var(--font-mono); min-width: 0; }
+/* The order buttons are the knowledge base's (order-buttons.tsx), whose CSS loads with kb.css, not with this chunk:
+   their look is repeated here for the link rows only (as settings/rules/rules.css does). */
+.theme-link .kb-order { display: flex; justify-content: flex-end; gap: 2px; }
+.theme-link .kb-order-gap { width: var(--control); height: var(--control); flex: none; }
+.theme-link .kb-order button[aria-disabled="true"] { opacity: 0.5; cursor: progress; }
+.theme-link .kb-order svg, .theme-link-remove svg { width: 14px; height: 14px; }
+.theme-link-actions { display: flex; align-items: center; gap: 2px; }
+.theme-list-add { width: fit-content; }
+.theme-list-add[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
+@media (pointer: coarse) {
+  .theme-link .kb-order .icon-button, .theme-link .kb-order-gap, .theme-link-remove { width: var(--touch); height: var(--touch); min-height: var(--touch); }
+}
+/* The list's announcement (.sr-only) sits at its corner, so it never widens the card by a pixel. */
+.theme-list { position: relative; }
+.theme-list > .sr-only { left: 0; top: 0; }

@@ -660,6 +660,28 @@ Code: `solutions-links.go`, `solutions-link-targets.go`, `report-links.go`; the 
   who opened the reply before the import and saves after overwrites the rewritten text without a
   conflict. The rewrite is in the history and a rerun rewrites again.
 
+### Old help center header and footer links
+
+Code: `portal-links.go`, `store.CarryOverHelpCenterLinks`; it reads the page `carryOverPortal` read
+(`portal-home.go`) and reports in `portal_home.links`.
+
+- **Sorted by address, not by class.** An anchor of the old header or footer that names a page of the
+  old portal (`portalPageOf`) is left to the tabs; a `mailto:` to the contact link. The rest: a link to
+  the portal's own host or a relative one is a page Colliedesk has no copy of; `freshdesk.com` is
+  Freshdesk's credit; `http:` and other schemes are not https. All are listed in `not_copied`.
+- **A social account is known by its host** (`domain.SocialNetworkOf`), with or without text, so an
+  icon linking `twitter.com` becomes the X account; the first account of each network is taken, a
+  second is listed. An icon of any other host has no label and is listed.
+- **The logo's link becomes the website link.** The first header anchor holding an image, https to
+  another host, fills `linkback_url`; the help center's header already shows that link.
+- **The rest keep their order** as header links (first 5) or footer links (first 10); the label is the
+  anchor's text and is never cut: one the theme would refuse is listed with the reason.
+- **Group by group, never replace.** `CarryOverHelpCenterLinks` locks the primary help center row and
+  writes each of header links, footer links, social links and the website link only while the help
+  center has none, in one `content_version` bump. A group it kept is named in `already_set`, and the
+  old portal's links of that group are listed as not copied, so nothing disappears unexplained.
+- **Undo leaves them**, like the tabs.
+
 ### Not verified against a live account
 
 1. Whether the article list returns draft articles (and whether `articles_count` counts them; a

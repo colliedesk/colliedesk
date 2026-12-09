@@ -397,3 +397,6 @@ The Claude and OpenAI marks on the AI app consent page (`web/src/features/auth/a
 from [Simple Icons](https://github.com/simple-icons/simple-icons) 15.0.0, released under CC0 1.0 Universal.
 The marks themselves are trademarks of their owners; Colliedesk shows them only to name the app that asks to
 connect, and only when the server trusts that the app's metadata comes from that vendor.
+
+The social icons of the help center footer (`server/internal/helpcenter/theme-links.go`) are path data from
+Simple Icons 15.0.0 as well, except LinkedIn's, which is drawn for Colliedesk (Simple Icons has no LinkedIn mark).

@@ -114,7 +114,7 @@ func newBrand(site domain.HelpCenterSite) brand {
 	}
 	b.key = strings.Join([]string{b.sheetName, orEmpty(theme.LogoMediaID), fmt.Sprint(site.LogoWidth, "x", site.LogoHeight), orEmpty(theme.FaviconMediaID),
 		theme.LogoAlt, orEmpty(theme.LinkbackURL), orEmpty(theme.ContactURL), orEmpty(theme.ContactPhone),
-		orEmpty(theme.HomeLabel), orEmpty(theme.SolutionsLabel), b.contact}, "\x00")
+		orEmpty(theme.HomeLabel), orEmpty(theme.SolutionsLabel), b.contact, linksKey(theme)}, "\x00")
 	return b
 }
 
@@ -169,6 +169,7 @@ func (b brand) fill(data *page, v view) {
 	if theme.ContactPhone != nil {
 		data.Phone = &phoneLink{Number: *theme.ContactPhone, URL: template.URL(phoneURL(*theme.ContactPhone))}
 	}
+	b.fillLinks(data)
 }
 
 const mailto = "mailto:"

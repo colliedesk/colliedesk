@@ -3,6 +3,15 @@ package mcpserver
 import "net/http"
 
 const (
+	// One link of the header or footer; the input and the answer share it.
+	themeLinkSchema       = `{"type":"object","additionalProperties":false,"required":["label","url"],"properties":{"label":{"type":"string","minLength":1,"maxLength":40},"url":{"type":"string","maxLength":2000}}}`
+	themeSocialURL        = `{"type":["string","null"],"maxLength":2000}`
+	themeSocialProperties = `{"x":` + themeSocialURL + `,"linkedin":` + themeSocialURL + `,"facebook":` + themeSocialURL +
+		`,"youtube":` + themeSocialURL + `,"github":` + themeSocialURL + `,"instagram":` + themeSocialURL + `}`
+	themeLinkFields = `"header_links":{"type":["array","null"],"maxItems":5,"items":` + themeLinkSchema + `,"description":"After Home and Solutions: label (shown as written in every language) and https url. Left out: unchanged; null or []: none."},` +
+		`"footer_links":{"type":["array","null"],"maxItems":10,"items":` + themeLinkSchema + `,"description":"In the footer row, like header_links."},` +
+		`"social_links":{"type":["object","null"],"additionalProperties":false,"properties":` + themeSocialProperties + `,"description":"Footer icons: one https address per network, on its own host (X: x.com or twitter.com). Left out: unchanged; null: none."}`
+
 	themeColorSchema = `{"type":["string","null"],"pattern":"^#[0-9a-fA-F]{6}$"}`
 	themeFontSchema  = `{"type":["string","null"],"enum":["system-sans","humanist-sans","geometric-sans","classic-serif","transitional-serif","rounded-sans","mono",null]}`
 	themeColors      = `"colors":{"type":"object","additionalProperties":false,"description":"Each #rrggbb or null for the default; any color set makes the pages light only.","properties":{` +
@@ -28,7 +37,7 @@ const (
 		`Refused with its line and column when it could load anything or leave its style sheet: url() and image functions, expression(), the properties behavior and -moz-binding, ` +
 		`at-rules other than @media, @supports, @keyframes, @layer and @container, a backslash outside quotes, </, <!--, a control character other than tab and line ends, ` +
 		`unbalanced brackets, unclosed strings or comments. The contrast checks do not cover it."}` +
-		`,"home_label":` + themeLabelSchema + `,"solutions_label":` + themeLabelSchema
+		`,"home_label":` + themeLabelSchema + `,"solutions_label":` + themeLabelSchema + `,` + themeLinkFields
 	// A tab label left out keeps what is saved, unlike the older fields.
 	themeLabelSchema = `{"type":["string","null"],"maxLength":40,"description":"The header's tab on the primary language's pages, 1 to 40 characters; left out keeps it, null or \"\" shows tab_defaults."}`
 
@@ -43,6 +52,7 @@ const (
 		themeColors + `,"body_font":` + themeFontSchema + `,"heading_font":` + themeFontSchema + `,"custom_css":{"type":"string"},` +
 		`"home_label":{"type":["string","null"]},"solutions_label":{"type":["string","null"]},` +
 		`"tab_defaults":{"type":"object","properties":{"home":{"type":"string"},"solutions":{"type":"string"}}},` +
+		`"header_links":{"type":"array","items":{"type":"object"}},"footer_links":{"type":"array","items":{"type":"object"}},"social_links":{"type":"object"},` +
 		`"content_version":{"type":"integer"},"updated_at":{"type":["string","null"]},"checks":{"type":"array","items":` + themeCheckSchema + `}}}`
 
 	themeContrastRule = `Every color pair must meet WCAG AA: 4.5:1 for text, links, header text, button text on the primary color and footer text, 3:1 for the primary color against the background. `
@@ -52,7 +62,7 @@ func helpCenterThemeGetSpec() Spec {
 	return Spec{
 		Name:  "colliedesk_help_center_theme_get",
 		Title: "Read the help center's brand",
-		Description: `Return the brand of the public help center: logo and favicon (media library ids), logo text, website and contact links, colors, fonts, custom CSS and the header's Home and Solutions labels, ` +
+		Description: `Return the brand of the public help center: logo and favicon (media library ids), logo text, website and contact links, colors, fonts, custom CSS, the header's Home and Solutions labels and the header, footer and social links, ` +
 			`with the contrast of every color pair (checks). A null color or font is the default look; a null label shows tab_defaults, the words of the primary language.`,
 		REST:   []string{"GET /api/v1/help-center/theme"},
 		Input:  helpCenterOnlyInput,
@@ -79,7 +89,8 @@ func helpCenterThemeUpdateSpec() Spec {
 	return Spec{
 		Name:  "colliedesk_help_center_theme_update",
 		Title: "Set the help center's brand",
-		Description: `Replace the brand of the public help center: a field left out or null goes back to its default, so read it first with colliedesk_help_center_theme_get and send the whole theme. ` +
+		Description: `Replace the brand of the public help center: a field left out or null goes back to its default, so read it first with colliedesk_help_center_theme_get and send the whole theme; ` +
+			`header_links, footer_links and social_links left out keep what is saved too. ` +
 			`home_label and solutions_label left out keep what is saved; they show on the primary language's pages, other languages keep their translation. ` +
 			themeContrastRule + `A failing pair is refused with the nearest passing color; colliedesk_help_center_theme_check tries a theme first. ` +
 			`The logo and favicon must be images of the media library outside its trash; one the theme already has may stay while it is in the trash, so sending the theme back whole still saves. They are kept while the help center names them and kept no more once it names another. Fonts are stacks of the reader's own system fonts. ` +

@@ -3224,7 +3224,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** @description The reconcile report of the import (`status` OK, FAILED or UNVERIFIED), or while only the recent tickets are in, the interim report (`status` INTERIM, never OK; no Markdown yet). For an undo, what it removed. `format=markdown` answers the report as a Markdown file to download. 404 `report_not_ready` before there is one. `knowledge_base.help_centers` lists each Freshdesk portal and the help center its categories went to (items as in ImportPortalHelpCenter). An undo report counts the help centers it removed in `kb_help_centers` and names the ones it kept in `kept_kb_help_centers` (they have a custom domain, or a help chat or web form serves them). `portal_home` says what the import carried of the old portal's home page (`/support/home`, read once, after `search_console`'s tokens): `status` OK or UNVERIFIED with the reason in `detail` (it never changes the import's status), `source` the host read, `tabs.home` and `tabs.solutions` each carried, already_set (the help center's label was kept), same_as_default (the label is the help center's own word, so it stays translated), not_copied or not_found, `contact.state` carried, already_set (the help center's contact link was kept), not_found or invalid (found, not carried over: an address the contact link refuses, or Freshdesk's own mailbox) with `contact.kind` mailto or https when one was used, and `not_copied`, the links of the old header and footer it did not copy (a page Colliedesk does not have, such as Tickets or the request form, a label it cannot hold, or a contact link it did not carry), each with `label`, `url` and `reason`. */
+        /** @description The reconcile report of the import (`status` OK, FAILED or UNVERIFIED), or while only the recent tickets are in, the interim report (`status` INTERIM, never OK; no Markdown yet). For an undo, what it removed. `format=markdown` answers the report as a Markdown file to download. 404 `report_not_ready` before there is one. `knowledge_base.help_centers` lists each Freshdesk portal and the help center its categories went to (items as in ImportPortalHelpCenter). An undo report counts the help centers it removed in `kb_help_centers` and names the ones it kept in `kept_kb_help_centers` (they have a custom domain, or a help chat or web form serves them). `portal_home` says what the import carried of the old portal's home page (`/support/home`, read once, after `search_console`'s tokens): `status` OK or UNVERIFIED with the reason in `detail` (it never changes the import's status), `source` the host read, `tabs.home` and `tabs.solutions` each carried, already_set (the help center's label was kept), same_as_default (the label is the help center's own word, so it stays translated), not_copied or not_found, `contact.state` carried, already_set (the help center's contact link was kept), not_found or invalid (found, not carried over: an address the contact link refuses, or Freshdesk's own mailbox) with `contact.kind` mailto or https when one was used, `links` (`header`, `footer` and `social`, how many links were carried over to the help center's header_links, footer_links and social_links, each group only while the help center had none, never the old contact link (a contact page kept out because the help center has a contact link is in `not_copied`); `linkback`, the logo's link when it became the help center's linkback_url; `already_set`, the groups the help center already had), and `not_copied`, the links of the old header and footer it did not copy (a page Colliedesk does not have, such as Tickets or the request form, a label it cannot hold, a link the help center has no place for, or a contact link it did not carry), each with `label`, `url` and `reason`. */
         get: operations["getImportReport"];
         put?: never;
         post?: never;
@@ -12276,6 +12276,12 @@ export interface components {
             home_label?: string | null;
             /** @description The header's Solutions, also the title of the page of every collection (`/c/`); the same rules as `home_label`. */
             solutions_label?: string | null;
+            /** @description Links in the header after Home and Solutions, in this order. Left out: unchanged. Null or []: none. */
+            header_links?: components["schemas"]["ThemeLink"][] | null;
+            /** @description Links in the footer row, in this order. Left out: unchanged. Null or []: none. */
+            footer_links?: components["schemas"]["ThemeLink"][] | null;
+            /** @description Social accounts shown as icons in the footer. Left out: unchanged. Null: none; inside it, a network left out, null or empty has no icon. */
+            social_links?: components["schemas"]["ThemeSocialLinks"] | null;
         };
         /** @description The body of a save: the theme with `custom_css` required (null or an empty string for none), so a body that leaves it out cannot remove it by accident. Fields added after it (`home_label`, `solutions_label`) are optional: left out, they keep what is saved. */
         HelpCenterThemeSave: WithRequired<components["schemas"]["HelpCenterThemeInput"], "custom_css">;
@@ -12306,6 +12312,11 @@ export interface components {
             contact_off: boolean;
             /** @description Read only: mailto: and the support address of the default email channel (on, not removed), the link the pages show while contact_url is null and contact_off is false; null when there is none. */
             contact_default: string | null;
+            /** @description Links in the header after Home and Solutions, in order; empty for none. */
+            header_links: components["schemas"]["ThemeLink"][];
+            /** @description Links in the footer row, in order; empty for none. */
+            footer_links: components["schemas"]["ThemeLink"][];
+            social_links: WithRequired<components["schemas"]["ThemeSocialLinks"], "x" | "linkedin" | "facebook" | "youtube" | "github" | "instagram">;
             content_version: number;
             /**
              * Format: date-time
@@ -12314,6 +12325,27 @@ export interface components {
             updated_at: string | null;
             /** @description The contrast of every color pair the pages show, with defaults filled in. */
             checks: components["schemas"]["ThemeContrastCheck"][];
+        };
+        ThemeLink: {
+            /** @description What the link says, shown as written in every language: 1 to 40 characters once trimmed, no control characters. */
+            label: string;
+            /** @description An absolute https address with a host name and no user name. */
+            url: string;
+        };
+        /** @description One https address per network, on that network's host or a subdomain of it; null is no icon. Icons show in this order. */
+        ThemeSocialLinks: {
+            /** @description On x.com or twitter.com. */
+            x?: string | null;
+            /** @description On linkedin.com. */
+            linkedin?: string | null;
+            /** @description On facebook.com or fb.com. */
+            facebook?: string | null;
+            /** @description On youtube.com or youtu.be. */
+            youtube?: string | null;
+            /** @description On github.com. */
+            github?: string | null;
+            /** @description On instagram.com. */
+            instagram?: string | null;
         };
         HelpCenterThemeChecks: {
             /** @description True when every pair passes and the theme can be saved. */
