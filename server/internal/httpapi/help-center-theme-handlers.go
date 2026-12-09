@@ -19,7 +19,7 @@ import (
 // themeFields are the fields a theme call takes; an agent request carrying any other is refused
 // before it is stored (settingsFields).
 var themeFields = []string{"logo_media_id", "favicon_media_id", "logo_alt", "linkback_url", "contact_url", "contact_phone", "colors", "body_font", "heading_font", "custom_css",
-	"home_label", "solutions_label", "contact_off", "header_links", "footer_links", "social_links"}
+	"home_label", "solutions_label", "contact_off", "header_links", "footer_links", "social_links", "show_article_counts"}
 
 // themeColorFields are the keys of the theme's colors object (domain.ThemeColors).
 var themeColorFields = []string{"primary", "header", "header_text", "background", "text", "link", "footer"}
@@ -45,6 +45,8 @@ type themeInput struct {
 	HeaderLinks sent[headerLinkList]     `json:"header_links"`
 	FooterLinks sent[footerLinkList]     `json:"footer_links"`
 	SocialLinks sent[domain.ThemeSocial] `json:"social_links"`
+	// Left out keeps what is saved; null or false turns it off (domain.ThemeKept).
+	ShowArticleCounts sent[bool] `json:"show_article_counts"`
 }
 
 // sent is a field that may be null and knows whether the body named it at all: left out, the theme
@@ -149,6 +151,7 @@ func (input themeInput) theme() domain.HelpCenterTheme {
 	theme.HeaderLinks, theme.Kept.HeaderLinks = valueOr(input.HeaderLinks, headerLinkList{}), !input.HeaderLinks.Sent
 	theme.FooterLinks, theme.Kept.FooterLinks = valueOr(input.FooterLinks, footerLinkList{}), !input.FooterLinks.Sent
 	theme.SocialLinks, theme.Kept.SocialLinks = valueOr(input.SocialLinks, domain.ThemeSocial{}), !input.SocialLinks.Sent
+	theme.ShowArticleCounts, theme.Kept.ShowArticleCounts = valueOr(input.ShowArticleCounts, false), !input.ShowArticleCounts.Sent
 	return theme
 }
 

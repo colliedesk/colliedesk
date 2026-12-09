@@ -49,6 +49,9 @@ type portalAnchor struct {
 type portalPage struct {
 	Google, Bing string         // meta tags of <head> only
 	Anchors      []portalAnchor // anchors outside the header and footer are left out
+	// Folders are the links to a knowledge base folder or category outside the header and footer, in
+	// document order (portal-counts.go).
+	Folders []portalFolderLink
 }
 
 // voidElements have no end tag, so they never open a region.
@@ -86,12 +89,38 @@ func parsePortalHome(page io.Reader) portalPage {
 	type frame struct {
 		tag    string
 		region portalRegion
+		// text is the element's own visible text so far, up to maxFolderLead bytes and one more
+		// (more is too long to be a folder's name and number); folders are the Folders it is the
+		// nearest parent of, whose Lead it becomes when it ends.
+		text    []byte
+		folders []int
 	}
 	var stack []frame
 	inHead, template := true, 0
 	var open *portalAnchor
 	var text []string
 	var label, alt string
+	// folder is the folder link being read: its text, and the text of the element inside it being
+	// read (depth deep), which is its CountText when it holds a whole number alone.
+	var folder *portalFolderLink
+	var folderText, childText []string
+	depth := 0
+	raw := func() bool {
+		return len(stack) > 0 && (stack[len(stack)-1].tag == "script" || stack[len(stack)-1].tag == "style")
+	}
+	finishFolder := func() {
+		if folder == nil {
+			return
+		}
+		folder.Text = collapse(strings.Join(folderText, " "))
+		if len(got.Folders) < maxPortalAnchors {
+			got.Folders = append(got.Folders, *folder)
+			if len(stack) > 0 {
+				stack[len(stack)-1].folders = append(stack[len(stack)-1].folders, len(got.Folders)-1)
+			}
+		}
+		folder, folderText, childText, depth = nil, nil, nil, 0
+	}
 	region := func() portalRegion {
 		for i := len(stack) - 1; i >= 0; i-- {
 			if stack[i].region != "" {
@@ -120,10 +149,27 @@ func parsePortalHome(page io.Reader) portalPage {
 		switch kind {
 		case html.ErrorToken:
 			finish()
+			finishFolder()
 			return got
 		case html.TextToken:
+			if raw() || template > 0 {
+				continue
+			}
+			chunk := string(tokenizer.Text())
 			if open != nil {
-				text = append(text, string(tokenizer.Text()))
+				text = append(text, chunk)
+			}
+			if folder != nil {
+				folderText = append(folderText, chunk)
+				if depth > 0 {
+					childText = append(childText, chunk)
+				}
+			}
+			for i := range stack {
+				if len(stack[i].text) <= maxFolderLead {
+					stack[i].text = append(stack[i].text, ' ')
+					stack[i].text = append(stack[i].text, chunk...)
+				}
 			}
 		case html.EndTagToken:
 			name, _ := tokenizer.TagName()
@@ -133,13 +179,29 @@ func parsePortalHome(page io.Reader) portalPage {
 				inHead = false
 			case "a":
 				finish()
+				finishFolder()
 			case "template":
 				if template > 0 {
 					template--
 				}
 			}
+			if folder != nil && tag != "a" && depth > 0 {
+				if depth--; depth == 0 {
+					if number := collapse(strings.Join(childText, " ")); folder.CountText == "" && wholeNumber(number) {
+						folder.CountText = number
+					}
+					childText = nil
+				}
+			}
 			for i := len(stack) - 1; i >= 0; i-- {
 				if stack[i].tag == tag {
+					for _, closed := range stack[i:] {
+						if lead := collapse(string(closed.text)); len(lead) <= maxFolderLead {
+							for _, index := range closed.folders {
+								got.Folders[index].Lead = lead
+							}
+						}
+					}
 					stack = stack[:i]
 					break
 				}
@@ -178,6 +240,12 @@ func parsePortalHome(page io.Reader) portalPage {
 				}
 			case "a":
 				finish()
+				finishFolder()
+				if href, ok := attrs["href"]; ok && template == 0 && region() == "" {
+					if id, category, ok := portalFolderOf(href); ok {
+						folder = &portalFolderLink{ID: id, Category: category}
+					}
+				}
 				if href, ok := attrs["href"]; ok && template == 0 {
 					if where := region(); where != "" {
 						open = &portalAnchor{Region: where, Href: strings.TrimSpace(href)}
@@ -196,6 +264,9 @@ func parsePortalHome(page io.Reader) portalPage {
 				}
 			}
 			if kind == html.StartTagToken && !voidElements[tag] && tag != "a" {
+				if folder != nil {
+					depth++
+				}
 				stack = append(stack, frame{tag: tag, region: regionOf(tag, attrs["class"])})
 			}
 		}
@@ -266,6 +337,8 @@ type PortalHomeReport struct {
 	// contactHref is the address of the anchor the contact link was taken from (carryOverContact), ""
 	// for none: Contact reports it, so it is no footer link too (sortPortalLinks).
 	contactHref string
+	// ArticleCounts is whether the help center now shows each topic's number of articles (portal-counts.go).
+	ArticleCounts *PortalSettingReport `json:"article_counts,omitempty"`
 }
 
 // PortalNotCopied is a link of the old portal's header or footer that was not carried over, and why.
@@ -313,6 +386,9 @@ func (r *run) carryOverPortal(ctx context.Context) error {
 	if err := r.carryOverLinks(ctx, page, readErr); err != nil {
 		return err
 	}
+	if err := r.carryOverArticleCounts(ctx, page, readErr); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -325,6 +401,7 @@ func writePortalHome(b *strings.Builder, s *PortalHomeReport) {
 	writePortalTabs(b, s.Tabs)
 	writePortalContact(b, s.Contact)
 	writePortalLinks(b, s.Links)
+	writePortalSetting(b, "Article counts", s.ArticleCounts)
 	for _, detail := range s.Detail {
 		fmt.Fprintf(b, "- %s\n", detail)
 	}

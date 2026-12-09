@@ -33,6 +33,8 @@ const themeSchema = z.object({
   checks: z.array(checkSchema),
   // Whether the pages hide the contact link, and the link they show while contact_url is empty (mailto: the default email channel's support address).
   contact_off: z.boolean(), contact_default: z.string().nullable(),
+  // Whether Home and Solutions show the number of articles beside each topic and section.
+  show_article_counts: z.boolean(),
 }) satisfies z.ZodType<Generated<'HelpCenterTheme'>>;
 // A map of messages by field. catchall rather than z.record: the first bundle, which holds zod, then keeps
 // no code for this part alone.

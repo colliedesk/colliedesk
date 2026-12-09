@@ -22,12 +22,13 @@ type Draft = {
   colors: Record<ColorField, string>; body_font: string; heading_font: string; custom_css: string;
   contact_off: boolean;
   header_links: LinkRow[]; footer_links: LinkRow[]; social_links: SocialDraft;
+  show_article_counts: boolean;
 };
 type TextField = 'logo_alt' | LinkField;
 type LinkField = keyof typeof linkShapes;
 
 const blankColors = Object.fromEntries(colorFields.map((field) => [field, ''])) as Record<ColorField, string>;
-const defaultLook: Draft = { logo_media_id: null, favicon_media_id: null, logo_alt: '', home_label: '', solutions_label: '', linkback_url: '', contact_url: '', contact_phone: '', colors: blankColors, body_font: '', heading_font: '', custom_css: '', contact_off: false, header_links: [], footer_links: [], social_links: blankSocial };
+const defaultLook: Draft = { logo_media_id: null, favicon_media_id: null, logo_alt: '', home_label: '', solutions_label: '', linkback_url: '', contact_url: '', contact_phone: '', colors: blankColors, body_font: '', heading_font: '', custom_css: '', contact_off: false, header_links: [], footer_links: [], social_links: blankSocial, show_article_counts: false };
 
 const draftOf = (theme: HelpCenterTheme): Draft => ({
   logo_media_id: theme.logo_media_id, favicon_media_id: theme.favicon_media_id, logo_alt: theme.logo_alt,
@@ -37,6 +38,7 @@ const draftOf = (theme: HelpCenterTheme): Draft => ({
   body_font: theme.body_font ?? '', heading_font: theme.heading_font ?? '', custom_css: theme.custom_css,
   contact_off: theme.contact_off,
   header_links: rowsOf(theme.header_links), footer_links: rowsOf(theme.footer_links), social_links: socialOf(theme.social_links),
+  show_article_counts: theme.show_article_counts,
 });
 
 const orNull = (value: string) => value.trim() || null;
@@ -84,6 +86,8 @@ function inputOf(draft: Draft, forPreview = false): ThemeInput {
     colors, body_font: fontOrNull(draft.body_font), heading_font: fontOrNull(draft.heading_font), custom_css: draft.custom_css,
     contact_off: draft.contact_off,
     header_links: linksInput(draft.header_links, forPreview), footer_links: linksInput(draft.footer_links, forPreview), social_links: socialInput(draft.social_links, forPreview),
+    // Always sent, true or false: the server keeps a setting never chosen as it is while false is sent unchanged.
+    show_article_counts: draft.show_article_counts,
   };
 }
 
@@ -104,7 +108,7 @@ const fieldOrder = (draft: Draft) => ['logo_media_id', 'favicon_media_id', 'logo
   'home_label', 'solutions_label', 'header_links', ...rows('header_links', draft.header_links),
   'linkback_url', 'contact_off', 'contact_url', 'contact_phone',
   'footer_links', ...rows('footer_links', draft.footer_links), ...socialKeys.map((key) => `social_links.${key}`),
-  ...colorFields.map((field) => `colors.${field}`), 'body_font', 'heading_font', 'custom_css'];
+  'show_article_counts', ...colorFields.map((field) => `colors.${field}`), 'body_font', 'heading_font', 'custom_css'];
 
 // HelpCenterThemeForm is the brand part of the Help center card: an admin edits it beside a live preview;
 // anyone else sees the saved values and the preview.
@@ -210,6 +214,7 @@ export function HelpCenterThemeForm({ canManage }: { canManage: boolean }) {
   const contactTip = !current.contact_off && !current.contact_url.trim() && !address
     ? { label: text.contact, text: text.contactNoDefaultTip, link: { href: '/settings/channels', label: text.openChannels } } : undefined;
   const offId = controlId('contact_off');
+  const countsId = controlId('show_article_counts');
   // The default is stored as no font (''), as before. A font saved from another key stays listed, so the
   // form never changes it without the admin choosing.
   const fontField = (field: 'body_font' | 'heading_font', label: string) => {
@@ -256,6 +261,16 @@ export function HelpCenterThemeForm({ canManage }: { canManage: boolean }) {
         <fieldset><legend>{text.footer}</legend>
           <ThemeLinkList field="footer_links" rows={current.footer_links} errors={errors} onChange={(links) => change({ footer_links: links })} />
           <SocialAccounts social={current.social_links} errors={errors} onChange={(social) => change({ social_links: social })} />
+        </fieldset>
+        <fieldset><legend>{text.topics}</legend>
+          <div className="field">
+            <label className="field-inline" htmlFor={countsId}>
+              <input id={countsId} type="checkbox" checked={current.show_article_counts} aria-invalid={errors.show_article_counts ? true : undefined}
+                aria-describedby={`${countsId}-hint`} onChange={(event) => change({ show_article_counts: event.target.checked })} />
+              {text.showCounts}
+            </label>
+            <Hint id={`${countsId}-hint`} help={text.countsHelp} error={errors.show_article_counts} />
+          </div>
         </fieldset>
         <fieldset><legend>{text.colors}</legend>
           <p className="muted-copy theme-note">{text.colorsHelp} <HelpTip label={text.colors} text={text.colorsTip} /></p>
@@ -307,6 +322,7 @@ function ReadOnly({ theme }: { theme: HelpCenterTheme }) {
     [text.website, theme.linkback_url ?? text.none], [text.contact, contactValue(theme)], [text.phone, theme.contact_phone ?? text.none],
     [text.linkLists.footer_links.title, theme.footer_links.map((link) => link.label).join(', ') || text.none],
     [text.social, socialKeys.filter((key) => theme.social_links[key]).map((key) => text.socialNames[key]).join(', ') || text.none],
+    [text.countsValue, theme.show_article_counts ? text.on : text.off],
     ...colorFields.map((field): [string, string] => [text.colorNames[field], theme.colors[field] ?? text.byDefault]),
     [text.bodyFont, font(theme.body_font, 'system-sans')], [text.headingFont, font(theme.heading_font, 'classic-serif')],
     [text.customCSS, theme.custom_css ? text.isSet : text.none],

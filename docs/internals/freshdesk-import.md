@@ -682,6 +682,30 @@ Code: `portal-links.go`, `store.CarryOverHelpCenterLinks`; it reads the page `ca
   old portal's links of that group are listed as not copied, so nothing disappears unexplained.
 - **Undo leaves them**, like the tabs.
 
+### Old help center article counts
+
+Code: `portal-counts.go`, `portal-setting.go`, `store.CarryOverHelpCenterArticleCounts`; it reads the
+page `carryOverPortal` read and reports in `portal_home.article_counts` (`PortalSettingReport`, shared
+with the other settings the import reads off the old portal).
+
+- **Folder links, not classes.** `parsePortalHome` also keeps each anchor outside the header and footer
+  whose path is `/support/solutions/folders/<id>` or `/support/solutions/<id>` (a category), with its
+  text, the text of a child element holding a whole number alone (`CountText`), and the text of its
+  nearest parent when at most 200 bytes (`Lead`, for a number outside the link). Script, style and
+  template text is not read. A link counts only for a folder the API listed.
+- **A number beside the name decides.** A folder shows a count when `CountText` is a number, or when its
+  text or `Lead` without its name (known from the API) is one number, maybe in brackets. "View all 7"
+  counts a folder only alongside such a name, never alone, since its words depend on the portal's
+  language, and alone it reports no count at all. Turned on when one folder's name shows a number and
+  at least half the folders do. Category links are kept by the parser but never counted, on either
+  side: Freshdesk shows the count beside folders only, so a portal with more categories than folders
+  would otherwise fall under half (decision of run10, #821). The numbers are never compared with
+  Colliedesk's: the portal counts what an anonymous visitor may read.
+- **Nullable, never replace.** The column is NULL until someone sets it; the import writes `true` only
+  into NULL (one `UPDATE … WHERE show_article_counts IS NULL`, one `content_version` bump), so a re-run
+  or a sync never turns back on what an admin turned off (`already_set`). Undo leaves it.
+- **Seen in HTML only.** A count a portal's custom CSS hides is still seen, one it draws with CSS is not.
+
 ### Not verified against a live account
 
 1. Whether the article list returns draft articles (and whether `articles_count` counts them; a

@@ -37,7 +37,8 @@ const (
 		`Refused with its line and column when it could load anything or leave its style sheet: url() and image functions, expression(), the properties behavior and -moz-binding, ` +
 		`at-rules other than @media, @supports, @keyframes, @layer and @container, a backslash outside quotes, </, <!--, a control character other than tab and line ends, ` +
 		`unbalanced brackets, unclosed strings or comments. The contrast checks do not cover it."}` +
-		`,"home_label":` + themeLabelSchema + `,"solutions_label":` + themeLabelSchema + `,` + themeLinkFields
+		`,"home_label":` + themeLabelSchema + `,"solutions_label":` + themeLabelSchema + `,` + themeLinkFields +
+		`,"show_article_counts":{"type":["boolean","null"],"description":"Left out: unchanged. True: home and Solutions show each topic's number of published articles and home cards end with View all N; null or false: off."}`
 	// A tab label left out keeps what is saved, unlike the older fields.
 	themeLabelSchema = `{"type":["string","null"],"maxLength":40,"description":"The header's tab on the primary language's pages, 1 to 40 characters; left out keeps it, null or \"\" shows tab_defaults."}`
 
@@ -53,7 +54,8 @@ const (
 		`"home_label":{"type":["string","null"]},"solutions_label":{"type":["string","null"]},` +
 		`"tab_defaults":{"type":"object","properties":{"home":{"type":"string"},"solutions":{"type":"string"}}},` +
 		`"header_links":{"type":"array","items":{"type":"object"}},"footer_links":{"type":"array","items":{"type":"object"}},"social_links":{"type":"object"},` +
-		`"content_version":{"type":"integer"},"updated_at":{"type":["string","null"]},"checks":{"type":"array","items":` + themeCheckSchema + `}}}`
+		`"content_version":{"type":"integer"},"updated_at":{"type":["string","null"]},"checks":{"type":"array","items":` + themeCheckSchema + `},` +
+		`"show_article_counts":{"type":"boolean"}}}`
 
 	themeContrastRule = `Every color pair must meet WCAG AA: 4.5:1 for text, links, header text, button text on the primary color and footer text, 3:1 for the primary color against the background. `
 )
@@ -96,6 +98,7 @@ func helpCenterThemeUpdateSpec() Spec {
 			`The logo and favicon must be images of the media library outside its trash; one the theme already has may stay while it is in the trash, so sending the theme back whole still saves. They are kept while the help center names them and kept no more once it names another. Fonts are stacks of the reader's own system fonts. ` +
 			`Custom CSS follows the theme on every page; one that could load anything is refused with its line and column. custom_css is required: send the CSS to keep, or null or "" to clear it. ` +
 			`contact_off left out keeps what is saved; true hides the contact link on every page. ` +
+			`show_article_counts left out keeps what is saved. ` +
 			`It changes every public page, so it needs kb_articles:publish as well as help_center:update. ` +
 			`It is safe to repeat.`,
 		Idempotent: true,

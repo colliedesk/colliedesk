@@ -44,6 +44,13 @@ export const themeMessages = {
   contactNoDefaultTip: 'Pages link your default email channel\'s support address.',
   openChannels: 'Open email channels',
   contactOffValue: 'Off',
+  // Topics: the number of articles beside each topic and section of the Home and Solutions pages.
+  topics: 'Topics',
+  showCounts: 'Show the number of articles beside each topic',
+  countsHelp: 'Also beside sections; home cards end with “View all 12”.',
+  countsValue: 'Article counts',
+  on: 'On',
+  off: 'Off',
   contactDefaultValue: (address: string) => `${address} (default)`,
   phone: 'Phone number',
   phoneHelp: 'Shown in the footer: digits, spaces and + - ( ).',

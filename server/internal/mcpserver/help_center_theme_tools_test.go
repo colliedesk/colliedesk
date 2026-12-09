@@ -187,3 +187,31 @@ func TestHelpCenterThemeToolsTurnTheContactLinkOff(t *testing.T) {
 		t.Fatalf("on = %v", on)
 	}
 }
+
+// An agent turns each topic's article counts on in one update and off again; left out, they stay as
+// saved. A token that may not publish is refused.
+func TestHelpCenterThemeToolsTurnTheArticleCountsOn(t *testing.T) {
+	e := newEnv(t)
+	w := e.newWorkspace("Theme Counts Tools", "admin@theme-counts-tools.example.com")
+	admin := e.connect(w.adminTier, "")
+	theme := e.ok(admin, "colliedesk_help_center_theme_get", nil)
+	e.requireMatchesOutputSchema(admin, "colliedesk_help_center_theme_get", theme)
+	if at(t, theme, "theme", "show_article_counts") != false {
+		t.Fatalf("theme = %v", theme)
+	}
+	e.refused(e.connect(w.send, ""), "colliedesk_help_center_theme_update", map[string]any{"show_article_counts": true, "custom_css": nil})
+	saved := e.ok(admin, "colliedesk_help_center_theme_update", map[string]any{"show_article_counts": true, "custom_css": nil})
+	e.requireMatchesOutputSchema(admin, "colliedesk_help_center_theme_update", saved)
+	if at(t, saved, "theme", "show_article_counts") != true {
+		t.Fatalf("saved = %v", saved)
+	}
+	if kept := e.ok(admin, "colliedesk_help_center_theme_update", map[string]any{"custom_css": nil}); at(t, kept, "theme", "show_article_counts") != true {
+		t.Fatalf("kept = %v", kept)
+	}
+	if checked := e.ok(admin, "colliedesk_help_center_theme_check", map[string]any{"show_article_counts": false}); at(t, checked, "ok") != true {
+		t.Fatalf("check = %v", checked)
+	}
+	if off := e.ok(admin, "colliedesk_help_center_theme_update", map[string]any{"show_article_counts": false, "custom_css": nil}); at(t, off, "theme", "show_article_counts") != false {
+		t.Fatalf("off = %v", off)
+	}
+}

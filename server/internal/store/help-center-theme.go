@@ -42,6 +42,14 @@ func putHelpCenterLinks(ctx context.Context, tx pgx.Tx, workspaceID, target stri
 	return err
 }
 
+// keptOrChanged is the new value of a nullable boolean column whose NULL reads false (a setting
+// nobody set, which an import may still turn on): the column as it is when the call left the field
+// out (kept) or sent the value already in effect, else the value sent. A form or an agent sends false
+// back for a box it did not touch, and that must leave NULL as NULL.
+func keptOrChanged(column, kept, value string) string {
+	return `CASE WHEN ` + kept + ` OR ` + value + `::boolean IS NOT DISTINCT FROM COALESCE(` + column + `, false) THEN ` + column + ` ELSE ` + value + `::boolean END`
+}
+
 // GetHelpCenterTheme returns the brand of the primary help center (GetHelpCenterThemeIn).
 func (s *Store) GetHelpCenterTheme(ctx context.Context, workspaceID string) (domain.HelpCenterThemeView, error) {
 	return s.GetHelpCenterThemeIn(ctx, workspaceID, "")
@@ -68,11 +76,11 @@ func readHelpCenterTheme(ctx context.Context, tx pgx.Tx, workspaceID, helpCenter
 	theme, colors := &view.HelpCenterTheme, &view.Colors
 	var contactDefault *string
 	err := tx.QueryRow(ctx, `SELECT logo_media_id::text,favicon_media_id::text,`+strings.TrimPrefix(helpCenterThemeColumns, "logo_media_id,favicon_media_id,")+`,`+helpCenterLinkColumns+`,`+helpCenterContentVersion+`,updated_at,locale,
-		contact_off, `+fmt.Sprintf(helpCenterContactDefault, "$1")+` FROM help_centers WHERE workspace_id=$1 AND id=NULLIF($2,'')::uuid`, workspaceID, helpCenterID).Scan(
+		contact_off, `+fmt.Sprintf(helpCenterContactDefault, "$1")+`, COALESCE(show_article_counts, false) FROM help_centers WHERE workspace_id=$1 AND id=NULLIF($2,'')::uuid`, workspaceID, helpCenterID).Scan(
 		&theme.LogoMediaID, &theme.FaviconMediaID, &theme.LogoAlt, &theme.LinkbackURL, &theme.ContactURL, &theme.ContactPhone,
 		&colors.Primary, &colors.Header, &colors.HeaderText, &colors.Background, &colors.Text, &colors.Link, &colors.Footer,
 		&theme.BodyFont, &theme.HeadingFont, &theme.CustomCSS, &theme.HomeLabel, &theme.SolutionsLabel, &theme.HeaderLinks, &theme.FooterLinks, &theme.SocialLinks, &view.ContentVersion, &view.UpdatedAt, &view.Locale,
-		&theme.ContactOff, &contactDefault)
+		&theme.ContactOff, &contactDefault, &theme.ShowArticleCounts)
 	if errors.Is(err, pgx.ErrNoRows) {
 		view.Locale = "en"
 		// A workspace without a help center row still has the default its first help center will show.
@@ -199,13 +207,14 @@ func (s *Store) PutHelpCenterThemeIn(ctx context.Context, workspaceID, helpCente
 		if _, err := tx.Exec(ctx, `UPDATE help_centers SET (`+helpCenterThemeColumns+`, updated_at)
 			= ($3::uuid,$4::uuid,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,
 				CASE WHEN $19 THEN home_label ELSE $20 END, CASE WHEN $21 THEN solutions_label ELSE $22 END, clock_timestamp()),
-				contact_off = CASE WHEN $23 THEN contact_off ELSE $24 END
+				contact_off = CASE WHEN $23 THEN contact_off ELSE $24 END,
+				show_article_counts = `+keptOrChanged("show_article_counts", "$25", "$26")+`
 			WHERE workspace_id=$1 AND id=$2`,
 			workspaceID, target, cleaned.LogoMediaID, cleaned.FaviconMediaID, cleaned.LogoAlt, cleaned.LinkbackURL, cleaned.ContactURL, cleaned.ContactPhone,
 			colors.Primary, colors.Header, colors.HeaderText, colors.Background, colors.Text, colors.Link, colors.Footer,
 			cleaned.BodyFont, cleaned.HeadingFont, cleaned.CustomCSS,
 			kept.HomeLabel, cleaned.HomeLabel, kept.SolutionsLabel, cleaned.SolutionsLabel,
-			kept.ContactOff, cleaned.ContactOff); err != nil {
+			kept.ContactOff, cleaned.ContactOff, kept.ShowArticleCounts, cleaned.ShowArticleCounts); err != nil {
 			return domain.HelpCenterThemeView{}, err
 		}
 		if err := putHelpCenterLinks(ctx, tx, workspaceID, target, cleaned); err != nil {

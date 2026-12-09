@@ -57,6 +57,10 @@ func (s *Site) solutions(response http.ResponseWriter, request *http.Request, v 
 		if card.More {
 			card.MoreLabel = fmt.Sprintf(v.text.AllN, v.count(n.Published))
 		}
+		// A topic listed only for its sections has no article of its own: no 0 beside it.
+		if v.site.Theme.ShowArticleCounts && n.Published > 0 {
+			card.ShowCount, card.CountLabel = true, v.count(n.Published)
+		}
 		data.Collections = append(data.Collections, card)
 	}
 	paths := pagePaths{"": CollectionPath(nil)}

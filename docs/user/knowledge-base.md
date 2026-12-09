@@ -1277,6 +1277,8 @@ see the saved brand and its preview, without the controls. A brand has:
   `fb.com`, `youtube.com` or `youtu.be`, `github.com`, `instagram.com`, or a subdomain such as
   `www.`). Each shows as an icon in the footer, in that order, named for screen readers. The icons
   are drawn in the page itself: nothing loads from the networks.
+- **Topics**: **Show the number of articles beside each topic** (off by default; `show_article_counts`).
+  See [article counts](#article-counts).
 - **Colors**: primary, header, header text, background, text, links and footer, each `#rrggbb`. Any
   color set makes the help center light only.
 - **Fonts** for text and headings, from fonts already on the reader's device, so nothing is
@@ -1315,6 +1317,10 @@ In Settings:
   preview and says so; a row left empty is not saved. At the limit, the add button says so.
 - **Social accounts**: write the full address, such as `https://x.com/acme`. An address on another
   site says which site it must be on, and stays out of the preview. Empty means no icon.
+- **Topics**: tick **Show the number of articles beside each topic** (its hint says sections show
+  theirs too and home cards end with "View all 12"). The preview's home page shows the numbers before
+  you save; **Reset to default look** unticks it. An agent who is not an admin reads **Article
+  counts**: On or Off.
 - **Advanced** holds **Custom CSS**. It is folded until the brand has some.
 - **Save brand** saves it. A refused save shows each message under its field and moves the focus to
   the first one; editing a field clears its message.
@@ -1337,6 +1343,26 @@ languages keep their translation, so a reader never sees a word in the wrong lan
 [import from Freshdesk](import-freshdesk.md#header-and-footer-of-the-old-help-center) copies the old
 portal's tab labels when they differ from these words.
 
+#### Article counts
+
+Tick **Show the number of articles beside each topic** under **Topics** in Brand, then save, and:
+
+- each home page card shows its number of published articles beside its name, counting its sections
+  too, and each section chip on the card shows its own;
+- every home page card ends with **View all N**, also when it already lists all of them;
+- the Solutions page shows each topic's and section's own number beside its name (a topic that holds
+  only sections shows none).
+
+Only published articles that readers can see are counted: drafts, articles only the team sees and
+articles of another help center never are. An article listed in two topics counts in both. A page in
+another language counts the articles published in that language, and the words ("View all 7",
+"7 articles" for a screen reader) are in the page's language. The collection pages do not change.
+Each help center has its own setting. Turned off (the default), the pages are exactly as without it.
+
+An AI agent sets it with `show_article_counts` (see
+[For developers and AI agents](#for-developers-and-ai-agents)). An [import from Freshdesk](import-freshdesk.md#article-counts) turns it on when the old
+portal showed its folders' counts, unless someone already set it.
+
 #### Custom CSS
 
 Custom CSS is added after the brand's colors and fonts on every public page and in the preview, so
@@ -1351,10 +1377,10 @@ both `help_center:update` and `kb_articles:publish`, for a person and an agent t
 either it is refused and the public pages stay unchanged.
 
 Each topic name on the home page and on the Solutions page carries its number of published articles
-in `data-count`, which the default pages do not show; so does the link under each home page card. On
-the home page it counts the topic's sections
-too; on the Solutions page, which lists each section apart, it counts the topic's own articles. To show
-it beside the name, as a Freshdesk portal does:
+in `data-count`; so does the link under each home page card. On the home page it counts the topic's
+sections too; on the Solutions page, which lists each section apart, it counts the topic's own
+articles. [Article counts](#article-counts) shows it beside the name without any CSS; to style it
+your own way instead, leave that off and write, for example:
 
 ```css
 .card-tab a::after, .solutions-name a::after { content: attr(data-count); margin-left: 8px; color: #767676; }
@@ -2022,6 +2048,10 @@ Help center:
   send the whole brand; `home_label` and `solutions_label` are the exception: left out, each keeps what
   is saved, and `null` or `""` goes back to the translated word, which `tab_defaults` gives. Every save
   changes `content_version`.
+- Article counts: `show_article_counts` on the theme (`?help_center_id=` for another help center).
+  Left out of a save, it keeps what is saved; `true` turns it on, `null` or `false` off. A save of the
+  value already in effect changes nothing, so sending back `false` for a help center that never set it
+  still lets a Freshdesk import turn it on.
 - Fonts: besides `system-sans` and `classic-serif`, the API takes `humanist-sans`, `geometric-sans`,
   `transitional-serif`, `rounded-sans` and `mono`.
 - Contrast check: `POST /api/v1/help-center/theme/check` (`colliedesk_help_center_theme_check`) runs the

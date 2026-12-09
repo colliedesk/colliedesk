@@ -85,6 +85,10 @@ type HelpCenterTheme struct {
 	HeaderLinks []ThemeLink `json:"header_links"`
 	FooterLinks []ThemeLink `json:"footer_links"`
 	SocialLinks ThemeSocial `json:"social_links"`
+	// ShowArticleCounts shows the number of published articles beside each topic and section on the
+	// home cards and the Solutions page, and ends every home card with "View all N". Stored NULL until
+	// someone sets it, which reads false: an import turns it on only while it is NULL.
+	ShowArticleCounts bool `json:"show_article_counts"`
 	// Kept names the fields a save or preview left out: they keep what is saved. Never part of an answer.
 	Kept ThemeKept `json:"-"`
 }
@@ -100,6 +104,10 @@ type ThemeKept struct {
 	HeaderLinks    bool
 	FooterLinks    bool
 	SocialLinks    bool
+	// ShowArticleCounts left out keeps what is saved. A value equal to the one in effect (NULL reads
+	// false) changes nothing either, so a form or an agent that sends false back for a box it did not
+	// touch leaves the column NULL, for an import to turn on.
+	ShowArticleCounts bool
 }
 
 // HelpCenterThemeView is the theme as the API answers it: with the help center's content version and

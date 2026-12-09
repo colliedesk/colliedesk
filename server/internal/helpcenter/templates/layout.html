@@ -131,6 +131,7 @@
 </div>
 </form>
 {{end}}
+{{- define "topicCount"}}{{if .ShowCount}} <span class="topic-count"><span aria-hidden="true">{{.Count}}</span><span class="visually-hidden">{{.CountLabel}}</span></span>{{end}}{{end}}
 {{- define "siteNav"}}
 <nav class="site-nav" aria-label="{{.T.HelpCenterMenu}}"><ul><li><a href="{{.Home}}"{{if eq .Tab "home"}} aria-current="page"{{end}}>{{.T.Home}}</a></li><li><a href="{{.SolutionsURL}}"{{if eq .Tab "solutions"}} aria-current="page"{{end}}>{{.T.Solutions}}</a></li>
 {{- range .HeaderLinks}}<li><a href="{{.URL}}">{{.Name}}</a></li>{{end}}</ul></nav>
