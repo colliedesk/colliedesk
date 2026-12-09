@@ -84,6 +84,7 @@ func (r *Report) Markdown() string {
 	}
 	writeLinks(&b, r.Links)
 	writeSearchConsole(&b, r.SearchConsole)
+	writePortalHome(&b, r.PortalHome)
 	writeList(&b, "Missing", r.Missing)
 	if len(r.Failures) > 0 {
 		b.WriteString("\n## Failures\n\n| Entity | Freshdesk id | Ticket | Error |\n|---|---|---|---|\n")

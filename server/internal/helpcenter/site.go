@@ -541,6 +541,8 @@ type view struct {
 	lang              string
 	root, rootAddress string
 	text              uiText
+	// tabsRow: the pages show a tab label the admin wrote (page.TabsRow).
+	tabsRow bool
 	// tag is the part of the ETag every language shares.
 	tag string
 }
@@ -564,6 +566,18 @@ func (v view) in(lang string) view {
 		v.home = "/"
 	}
 	v.text = textFor(v.locale())
+	// The header's labels are written in the primary language, so its pages alone show them; every
+	// other language keeps its translation.
+	v.tabsRow = false
+	if lang == "" {
+		v.tabsRow = v.site.Theme.HomeLabel != nil || v.site.Theme.SolutionsLabel != nil
+		if label := v.site.Theme.HomeLabel; label != nil {
+			v.text.Home = *label
+		}
+		if label := v.site.Theme.SolutionsLabel; label != nil {
+			v.text.Solutions = *label
+		}
+	}
 	sum := sha256.Sum256([]byte(v.tag + "\x00" + lang))
 	v.etag = `"` + hex.EncodeToString(sum[:12]) + `"`
 	return v

@@ -18,7 +18,8 @@ const kbMediaNamedByHelpCenter = `EXISTS(SELECT 1 FROM help_centers h WHERE h.wo
 // helpCenterThemeColumns are the theme's columns in the order of domain.HelpCenterTheme; the read
 // casts the media ids to text.
 const helpCenterThemeColumns = `logo_media_id,favicon_media_id,logo_alt,linkback_url,contact_url,contact_phone,
-	color_primary,color_header,color_header_text,color_background,color_text,color_link,color_footer,body_font,heading_font,custom_css`
+	color_primary,color_header,color_header_text,color_background,color_text,color_link,color_footer,body_font,heading_font,custom_css,
+	home_label,solutions_label`
 
 // GetHelpCenterTheme returns the brand of the primary help center (GetHelpCenterThemeIn).
 func (s *Store) GetHelpCenterTheme(ctx context.Context, workspaceID string) (domain.HelpCenterThemeView, error) {
@@ -44,11 +45,13 @@ func (s *Store) GetHelpCenterThemeIn(ctx context.Context, workspaceID, helpCente
 func readHelpCenterTheme(ctx context.Context, tx pgx.Tx, workspaceID, helpCenterID string) (domain.HelpCenterThemeView, error) {
 	var view domain.HelpCenterThemeView
 	theme, colors := &view.HelpCenterTheme, &view.Colors
-	err := tx.QueryRow(ctx, `SELECT logo_media_id::text,favicon_media_id::text,`+strings.TrimPrefix(helpCenterThemeColumns, "logo_media_id,favicon_media_id,")+`,`+helpCenterContentVersion+`,updated_at FROM help_centers WHERE workspace_id=$1 AND id=NULLIF($2,'')::uuid`, workspaceID, helpCenterID).Scan(
+	err := tx.QueryRow(ctx, `SELECT logo_media_id::text,favicon_media_id::text,`+strings.TrimPrefix(helpCenterThemeColumns, "logo_media_id,favicon_media_id,")+`,`+helpCenterContentVersion+`,updated_at,locale FROM help_centers WHERE workspace_id=$1 AND id=NULLIF($2,'')::uuid`, workspaceID, helpCenterID).Scan(
 		&theme.LogoMediaID, &theme.FaviconMediaID, &theme.LogoAlt, &theme.LinkbackURL, &theme.ContactURL, &theme.ContactPhone,
 		&colors.Primary, &colors.Header, &colors.HeaderText, &colors.Background, &colors.Text, &colors.Link, &colors.Footer,
-		&theme.BodyFont, &theme.HeadingFont, &theme.CustomCSS, &view.ContentVersion, &view.UpdatedAt)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		&theme.BodyFont, &theme.HeadingFont, &theme.CustomCSS, &theme.HomeLabel, &theme.SolutionsLabel, &view.ContentVersion, &view.UpdatedAt, &view.Locale)
+	if errors.Is(err, pgx.ErrNoRows) {
+		view.Locale = "en"
+	} else if err != nil {
 		return domain.HelpCenterThemeView{}, err
 	}
 	view.UpdatedAt = domain.UTCOptional(view.UpdatedAt)
@@ -139,7 +142,8 @@ func (s *Store) PutHelpCenterTheme(ctx context.Context, workspaceID string, them
 	return s.PutHelpCenterThemeIn(ctx, workspaceID, "", theme)
 }
 
-// PutHelpCenterThemeIn replaces the brand of help center helpCenterID ("" the primary one) after
+// PutHelpCenterThemeIn replaces the brand of help center helpCenterID ("" the primary one), except the
+// fields theme.Kept names, which keep what is saved, after
 // domain.CheckTheme and the media check; the caller has checked the custom CSS
 // (helpcenter.CheckCustomCSS), and the column bounds its size. The logo and favicon are marked kept and
 // locked FOR SHARE until the save commits, so the purge, which skips locked rows and checks again,
@@ -159,13 +163,16 @@ func (s *Store) PutHelpCenterThemeIn(ctx context.Context, workspaceID, helpCente
 		if err != nil {
 			return domain.HelpCenterThemeView{}, err
 		}
-		colors := cleaned.Colors
+		colors, kept := cleaned.Colors, cleaned.Kept
+		// A field the call left out (cleaned.Kept) keeps what is saved, in the row locked above.
 		if _, err := tx.Exec(ctx, `UPDATE help_centers SET (`+helpCenterThemeColumns+`, updated_at)
-			= ($3::uuid,$4::uuid,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18, clock_timestamp())
+			= ($3::uuid,$4::uuid,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,
+				CASE WHEN $19 THEN home_label ELSE $20 END, CASE WHEN $21 THEN solutions_label ELSE $22 END, clock_timestamp())
 			WHERE workspace_id=$1 AND id=$2`,
 			workspaceID, target, cleaned.LogoMediaID, cleaned.FaviconMediaID, cleaned.LogoAlt, cleaned.LinkbackURL, cleaned.ContactURL, cleaned.ContactPhone,
 			colors.Primary, colors.Header, colors.HeaderText, colors.Background, colors.Text, colors.Link, colors.Footer,
-			cleaned.BodyFont, cleaned.HeadingFont, cleaned.CustomCSS); err != nil {
+			cleaned.BodyFont, cleaned.HeadingFont, cleaned.CustomCSS,
+			kept.HomeLabel, cleaned.HomeLabel, kept.SolutionsLabel, cleaned.SolutionsLabel); err != nil {
 			return domain.HelpCenterThemeView{}, err
 		}
 		if err := bumpKB(ctx, tx, workspaceID); err != nil {

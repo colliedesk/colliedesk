@@ -63,7 +63,7 @@
 <header class="masthead">
 <div class="wrap masthead-row">
 <a class="brand" href="{{.Home}}">{{with .Logo}}<img class="brand-logo" src="{{.URL}}" alt="{{.Alt}}"{{if and .Width .Height}} width="{{.Width}}" height="{{.Height}}"{{end}}>{{else}}{{.SiteTitle}}{{end}}</a>
-<nav class="site-nav" aria-label="{{.T.HelpCenterMenu}}"><ul><li><a href="{{.Home}}"{{if eq .Tab "home"}} aria-current="page"{{end}}>{{.T.Home}}</a></li><li><a href="{{.SolutionsURL}}"{{if eq .Tab "solutions"}} aria-current="page"{{end}}>{{.T.Solutions}}</a></li></ul></nav>
+{{- if not .TabsRow}}{{template "siteNav" .}}{{end}}
 {{- with .Website}}
 <a class="site-link" href="{{.URL}}" title="{{.Name}}">{{.Name}}</a>
 {{- end}}
@@ -81,6 +81,9 @@
 <nav class="languages" aria-label="{{.T.Language}}"><ul>{{range .Languages}}<li>{{if .Current}}<a href="{{.URL}}" hreflang="{{.Lang}}" lang="{{.Lang}}" aria-current="page">{{.Name}}</a>{{else}}<a href="{{.URL}}" hreflang="{{.Lang}}" lang="{{.Lang}}">{{.Name}}</a>{{end}}</li>{{end}}</ul></nav>
 {{- end}}
 </div>
+{{- if .TabsRow}}
+<div class="wrap masthead-tabs">{{template "siteNav" .}}</div>
+{{- end}}
 </header>
 {{- end}}
 <main id="main" class="wrap">
@@ -121,3 +124,6 @@
 </div>
 </form>
 {{end}}
+{{- define "siteNav"}}
+<nav class="site-nav" aria-label="{{.T.HelpCenterMenu}}"><ul><li><a href="{{.Home}}"{{if eq .Tab "home"}} aria-current="page"{{end}}>{{.T.Home}}</a></li><li><a href="{{.SolutionsURL}}"{{if eq .Tab "solutions"}} aria-current="page"{{end}}>{{.T.Solutions}}</a></li></ul></nav>
+{{- end}}

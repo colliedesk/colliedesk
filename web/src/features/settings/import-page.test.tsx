@@ -234,6 +234,36 @@ test('a finished import says which Search Console tokens it carried over from th
   expect(await screen.findByRole('region', { name: 'Search Console' })).toHaveTextContent('answered HTTP 404');
 });
 
+test('a finished import says which tabs of the old help center it carried over to Brand and lists the links it had no place for', async () => {
+  const notCopied = Array.from({ length: 7 }, (_, at) => ({ label: at ? `Link ${at}` : 'Tickets', url: at ? `http://acme.example/${at}` : '/support/tickets', reason: at ? 'not https' : 'Colliedesk has no such page' }));
+  const portalHome = { status: 'OK', source: 'acme.freshdesk.com', tabs: { home: 'carried', solutions: 'same_as_default', home_label: 'Start' }, not_copied: notCopied, detail: [] };
+  page({ job: job({ state: 'finished', phase: 'full', status: 'OK', has_report: true }), report: { status: 'OK', portal_home: portalHome } });
+  const section = await screen.findByRole('region', { name: 'Old help center home page' });
+  expect(section).toHaveTextContent('All good');
+  expect(section).toHaveTextContent('Home tab: "Start" carried over to Brand.');
+  expect(section).toHaveTextContent('Solutions tab: same as the default, nothing to change.');
+  expect(section).toHaveTextContent('Not copied (7)');
+  expect(within(section).getByText('/support/tickets').closest('li')).toHaveTextContent('Tickets /support/tickets — Colliedesk has no such page');
+  // Five are listed; the rest wait behind Show 2 more.
+  expect(within(section).getByText('Show 2 more')).toBeInTheDocument();
+  expect(within(section).getByRole('link', { name: 'Open Brand settings' })).toHaveAttribute('href', '/knowledge/settings');
+  cleanup();
+  page({ job: job({ state: 'finished', phase: 'full', status: 'OK', has_report: true }), report: { status: 'OK', portal_home: { status: 'UNVERIFIED', source: 'acme.freshdesk.com', not_copied: [],
+    detail: ['The old help center\'s home page answered HTTP 404, so nothing of its look was carried over.'] } } });
+  const unread = await screen.findByRole('region', { name: 'Old help center home page' });
+  expect(unread).toHaveTextContent('Needs a look');
+  expect(unread).toHaveTextContent('The old home page could not be read, so nothing here was copied.');
+  expect(unread).toHaveTextContent('answered HTTP 404');
+  expect(unread).not.toHaveTextContent('Home tab');
+  cleanup();
+  // Nothing to change and nothing left behind: no way on is offered.
+  page({ job: job({ state: 'finished', phase: 'full', status: 'OK', has_report: true }), report: { status: 'OK', portal_home: { status: 'OK', source: 'acme.freshdesk.com',
+    tabs: { home: 'same_as_default', solutions: 'already_set' }, not_copied: [], detail: [] } } });
+  const quiet = await screen.findByRole('region', { name: 'Old help center home page' });
+  expect(quiet).toHaveTextContent('Solutions tab: Brand already had a label, so it was kept.');
+  expect(within(quiet).queryByRole('link')).not.toBeInTheDocument();
+});
+
 test('links rewritten in translations are counted where they were', () => {
   const links = {
     status: 'OK', detail: [], help_center: 'https://acme.help.example.net',

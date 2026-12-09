@@ -6,14 +6,17 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
 // Limits of the help center theme.
 const (
-	MaxThemeLogoAlt  = 200
-	MaxThemeURL      = 2000
-	MaxThemePhone    = 40
+	MaxThemeLogoAlt = 200
+	MaxThemeURL     = 2000
+	MaxThemePhone   = 40
+	// MaxThemeLabel bounds a label an admin writes for the help center's header (a tab, a link).
+	MaxThemeLabel    = 40
 	themeInvalidCode = "validation_failed"
 )
 
@@ -69,6 +72,21 @@ type HelpCenterTheme struct {
 	// CustomCSS follows the theme on every page, served exactly as saved; "" is none. Its rules are
 	// helpcenter.CheckCustomCSS, which every write runs before the store.
 	CustomCSS string `json:"custom_css"`
+	// HomeLabel and SolutionsLabel replace the header's Home and Solutions on the pages of the help
+	// center's primary language; nil is the translated word. Other languages keep their translation.
+	HomeLabel      *string `json:"home_label"`
+	SolutionsLabel *string `json:"solutions_label"`
+	// Kept names the fields a save or preview left out: they keep what is saved. Never part of an answer.
+	Kept ThemeKept `json:"-"`
+}
+
+// ThemeKept marks the theme fields a call left out, which keep the saved value. Only fields added after
+// custom_css have one: a call that leaves an older field out sets it back to its default, as it always
+// did, while a client written before a newer field (a page loaded earlier, an agent's saved request)
+// must not remove what an admin or an import set there. Null or empty still removes.
+type ThemeKept struct {
+	HomeLabel      bool
+	SolutionsLabel bool
 }
 
 // HelpCenterThemeView is the theme as the API answers it: with the help center's content version and
@@ -78,6 +96,16 @@ type HelpCenterThemeView struct {
 	ContentVersion int64        `json:"content_version"`
 	UpdatedAt      *time.Time   `json:"updated_at"`
 	Checks         []ThemeCheck `json:"checks"`
+	// TabDefaults are the header's words in the help center's primary language (Locale), which its
+	// pages show where HomeLabel or SolutionsLabel is null; the API fills them in.
+	TabDefaults ThemeTabDefaults `json:"tab_defaults"`
+	Locale      string           `json:"-"`
+}
+
+// ThemeTabDefaults are the translated Home and Solutions of a language.
+type ThemeTabDefaults struct {
+	Home      string `json:"home"`
+	Solutions string `json:"solutions"`
 }
 
 // ThemeError is a theme that cannot be saved. Code is validation_failed (shape), media_not_found or
@@ -154,6 +182,14 @@ func CleanTheme(theme HelpCenterTheme) (HelpCenterTheme, error) {
 	}
 	clean("body_font", &theme.BodyFont, font)
 	clean("heading_font", &theme.HeadingFont, font)
+	label := func(v string) string {
+		if utf8.RuneCountInString(v) > MaxThemeLabel || strings.IndexFunc(v, unicode.IsControl) >= 0 {
+			return "A label holds 1 to 40 characters, with no control characters."
+		}
+		return ""
+	}
+	clean("home_label", &theme.HomeLabel, label)
+	clean("solutions_label", &theme.SolutionsLabel, label)
 	// Custom CSS is kept as written, so what is served is what the admin sees; only blank is none.
 	if strings.TrimSpace(theme.CustomCSS) == "" {
 		theme.CustomCSS = ""

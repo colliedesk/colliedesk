@@ -7,7 +7,7 @@ const stageOfProgress: Record<string, number> = {
   'listing knowledge base': 1, 'sizing attachments': 1, 'loading agents': 1, 'loading companies': 1, contacts: 1, 'importing contacts': 1,
   'importing saved replies': 2,
   'listing tickets': 3, 'checking ticket ids': 3, 'verifying totals': 3,
-  'importing knowledge base': 4, 'importing knowledge base articles': 4, 'rewriting help center links': 4, 'reading Search Console tokens': 4,
+  'importing knowledge base': 4, 'importing knowledge base articles': 4, 'rewriting help center links': 4, 'reading Search Console tokens': 4, "reading the old help center's home page": 4,
   'importing tickets': 5,
 };
 const firstStageOfWholeAccount = 1;

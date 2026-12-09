@@ -25,6 +25,13 @@ export const themeMessages = {
   chooseImage: 'Choose an image; a video cannot be a logo or icon.',
   logoAlt: 'Logo text',
   logoAltHelp: 'What the logo says, for screen readers. Empty uses the help center title.',
+  header: 'Header',
+  // The note under Header names the help center's primary language; until it is known, it says the rule alone.
+  headerNote: (language?: string) => (language ? `Used on ${language} pages; other languages keep theirs.` : 'Other languages keep their own word.'),
+  homeLabel: 'Home label',
+  solutionsLabel: 'Solutions label',
+  defaultLabel: (word: string) => `Default (${word})`,
+  tabLabelTooLong: 'Not in the preview yet: use at most 40 characters.',
   links: 'Links',
   website: 'Your website',
   websiteHelp: 'Linked from the top of every page. An address starting with https:// or http://.',

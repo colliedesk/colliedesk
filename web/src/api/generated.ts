@@ -3224,7 +3224,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** @description The reconcile report of the import (`status` OK, FAILED or UNVERIFIED), or while only the recent tickets are in, the interim report (`status` INTERIM, never OK; no Markdown yet). For an undo, what it removed. `format=markdown` answers the report as a Markdown file to download. 404 `report_not_ready` before there is one. `knowledge_base.help_centers` lists each Freshdesk portal and the help center its categories went to (items as in ImportPortalHelpCenter). An undo report counts the help centers it removed in `kb_help_centers` and names the ones it kept in `kept_kb_help_centers` (they have a custom domain, or a help chat or web form serves them). */
+        /** @description The reconcile report of the import (`status` OK, FAILED or UNVERIFIED), or while only the recent tickets are in, the interim report (`status` INTERIM, never OK; no Markdown yet). For an undo, what it removed. `format=markdown` answers the report as a Markdown file to download. 404 `report_not_ready` before there is one. `knowledge_base.help_centers` lists each Freshdesk portal and the help center its categories went to (items as in ImportPortalHelpCenter). An undo report counts the help centers it removed in `kb_help_centers` and names the ones it kept in `kept_kb_help_centers` (they have a custom domain, or a help chat or web form serves them). `portal_home` says what the import carried of the old portal's home page (`/support/home`, read once, after `search_console`'s tokens): `status` OK or UNVERIFIED with the reason in `detail` (it never changes the import's status), `source` the host read, `tabs.home` and `tabs.solutions` each carried, already_set (the help center's label was kept), same_as_default (the label is the help center's own word, so it stays translated), not_copied or not_found, and `not_copied`, the tabs of the old header it did not copy (a page Colliedesk does not have, such as Tickets, or a label it cannot hold), each with `label`, `url` and `reason`. */
         get: operations["getImportReport"];
         put?: never;
         post?: never;
@@ -6474,9 +6474,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The brand of the public help center: logo, favicon, website and contact links, colors and fonts, with the contrast `checks` of the colors it shows. A null color or font is the default. */
+        /** @description The brand of the public help center: logo, favicon, website and contact links, colors and fonts, the header's tab labels, with the contrast `checks` of the colors it shows. A null color or font is the default; a null label shows `tab_defaults`. */
         get: operations["getHelpCenterTheme"];
-        /** @description Replace the brand of the public help center. A field left out or null goes back to its default, so send the whole theme (read it first). `custom_css` is the exception: it is required, and null or an empty string clears it; a body without it is refused (422 `validation_failed`, with `fields.custom_css`) and changes nothing, so a client that does not know the field, or an agent request filed before it existed, cannot remove the custom CSS. It needs `help_center:update` and `kb_articles:publish`; without either nothing changes (403 `permission_missing`). Every color pair must meet WCAG AA (4.5:1 for text, 3:1 for the primary color against the background): 422 `contrast_too_low` names each failing color in `fields` with a color that passes, and nothing is saved. A logo or favicon must be an image of the workspace's media library outside the trash (422 `media_not_found` otherwise); it is marked kept, so the library never deletes it while the help center names it. `custom_css` is checked as its schema says (422 `custom_css_refused`). A save changes `content_version`, so every page is new. */
+        /** @description Replace the brand of the public help center. A field left out or null goes back to its default, so send the whole theme (read it first). `home_label` and `solutions_label` are the exception that keeps: left out, each keeps what is saved (null or an empty string removes it), so a client that does not know them cannot remove them. `custom_css` is the other exception: it is required, and null or an empty string clears it; a body without it is refused (422 `validation_failed`, with `fields.custom_css`) and changes nothing, so a client that does not know the field, or an agent request filed before it existed, cannot remove the custom CSS. It needs `help_center:update` and `kb_articles:publish`; without either nothing changes (403 `permission_missing`). Every color pair must meet WCAG AA (4.5:1 for text, 3:1 for the primary color against the background): 422 `contrast_too_low` names each failing color in `fields` with a color that passes, and nothing is saved. A logo or favicon must be an image of the workspace's media library outside the trash (422 `media_not_found` otherwise); it is marked kept, so the library never deletes it while the help center names it. `custom_css` is checked as its schema says (422 `custom_css_refused`). A save changes `content_version`, so every page is new. */
         put: operations["putHelpCenterTheme"];
         post?: never;
         delete?: never;
@@ -12268,8 +12268,12 @@ export interface components {
             heading_font?: components["schemas"]["ThemeFont"];
             /** @description CSS served after the theme's colors and fonts on every public page, for details the other fields do not cover; empty or null is none. At most 32,768 bytes of UTF-8, counted by the server (a character outside ASCII takes 2 to 4 bytes; a JSON schema can only count characters, so the limit is not a maxLength here). Refused (422 `custom_css_refused`, with the line and column) when it could load anything or leave its style sheet: `url()` and the image functions (`image()`, `image-set()`, `cross-fade()`, `element()`, `src()`, `paint()`), `expression()`, the properties `behavior` and `-moz-binding` (a class such as `.behavior` is fine), at-rules other than `@media`, `@supports`, `@keyframes`, `@layer` and `@container`, a backslash outside quotes, `</`, `<!--`, a control character other than tab, newline, carriage return and form feed, an unbalanced bracket, an unclosed string or comment, and `url(`, `@import`, `image-set(`, `image(`, `cross-fade(`, `element(`, `src(`, `paint(`, `expression(`, `javascript:` or `vbscript:` anywhere once escapes are read. It is stored and served exactly as sent. The contrast checks do not cover it. */
             custom_css?: string | null;
+            /** @description The header's Home, 1 to 40 characters after trimming, no control characters (422 `validation_failed`, `fields.home_label`). Left out: unchanged. Null or empty: the translated Home (`tab_defaults.home`). Shown on the pages of the help center's primary language, in the header, the breadcrumb and the structured data; other languages keep their translation. */
+            home_label?: string | null;
+            /** @description The header's Solutions, also the title of the page of every collection (`/c/`); the same rules as `home_label`. */
+            solutions_label?: string | null;
         };
-        /** @description The body of a save: the theme with `custom_css` required (null or an empty string for none), so a body that leaves it out cannot remove it by accident. */
+        /** @description The body of a save: the theme with `custom_css` required (null or an empty string for none), so a body that leaves it out cannot remove it by accident. Fields added after it (`home_label`, `solutions_label`) are optional: left out, they keep what is saved. */
         HelpCenterThemeSave: WithRequired<components["schemas"]["HelpCenterThemeInput"], "custom_css">;
         HelpCenterTheme: {
             /** Format: uuid */
@@ -12285,6 +12289,15 @@ export interface components {
             heading_font: components["schemas"]["ThemeFont"];
             /** @description The custom CSS, empty for none. */
             custom_css: string;
+            /** @description The header's Home on the primary language's pages; null shows tab_defaults.home. */
+            home_label: string | null;
+            /** @description The header's Solutions on the primary language's pages; null shows tab_defaults.solutions. */
+            solutions_label: string | null;
+            /** @description The help center's own Home and Solutions in its primary language, which its pages show where a label is null. */
+            tab_defaults: {
+                home: string;
+                solutions: string;
+            };
             content_version: number;
             /**
              * Format: date-time

@@ -835,6 +835,10 @@ type HelpCenter struct {
 	BodyFont              *string   `json:"body_font"`
 	HeadingFont           *string   `json:"heading_font"`
 	CustomCSS             string    `json:"custom_css"`
+	// HomeLabel and SolutionsLabel name the header's tabs on the primary language's pages (null: the
+	// translated Home and Solutions).
+	HomeLabel      *string `json:"home_label"`
+	SolutionsLabel *string `json:"solutions_label"`
 	// GoogleSiteVerification and BingSiteVerification are the Search Console tokens (null when none).
 	GoogleSiteVerification *string `json:"google_site_verification"`
 	BingSiteVerification   *string `json:"bing_site_verification"`

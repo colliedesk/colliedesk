@@ -17,7 +17,8 @@ const defaultChecks = [
 const noColors = { primary: null, header: null, header_text: null, background: null, text: null, link: null, footer: null };
 const saved = {
   logo_media_id: ids.image, favicon_media_id: null, logo_alt: 'Acme', linkback_url: 'https://acme.example/', contact_url: null, contact_phone: '+1 555 0100',
-  colors: { ...noColors, primary: '#0b5cad' }, body_font: 'humanist-sans', heading_font: null, custom_css: '', content_version: 4, updated_at: '2026-10-22T00:00:00Z', checks: defaultChecks,
+  colors: { ...noColors, primary: '#0b5cad' }, body_font: 'humanist-sans', heading_font: null, custom_css: '',
+  home_label: null, solutions_label: null, tab_defaults: { home: 'Home', solutions: 'Solutions' }, content_version: 4, updated_at: '2026-10-22T00:00:00Z', checks: defaultChecks,
 };
 const preview = {
   html: `<!doctype html><meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="${previewPolicy(window.location.origin)}">\n<h1>Acme help</h1>`,
@@ -59,7 +60,8 @@ test('an admin saves the brand and is told it is live on the next page load', as
   fireEvent.click(screen.getByRole('button', { name: 'Save brand' }));
   expect(await screen.findByText('Saved. Live on the next page load.')).toHaveAttribute('role', 'status');
   expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({
-    logo_media_id: ids.image, favicon_media_id: null, logo_alt: 'Acme', linkback_url: 'https://acme.example/help', contact_url: null, contact_phone: '+1 555 0100',
+    logo_media_id: ids.image, favicon_media_id: null, logo_alt: 'Acme', home_label: null, solutions_label: null,
+    linkback_url: 'https://acme.example/help', contact_url: null, contact_phone: '+1 555 0100',
     colors: { ...noColors, primary: '#0b5cad' }, body_font: 'humanist-sans', heading_font: 'system-sans', custom_css: '',
   });
 });
@@ -108,7 +110,7 @@ test('each color resets to its default, and the whole brand resets to the defaul
   fireEvent.click(screen.getByRole('button', { name: 'Save brand' }));
   await screen.findByText('Saved. Live on the next page load.');
   expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({
-    logo_media_id: null, favicon_media_id: null, logo_alt: '', linkback_url: null, contact_url: null, contact_phone: null,
+    logo_media_id: null, favicon_media_id: null, logo_alt: '', home_label: null, solutions_label: null, linkback_url: null, contact_url: null, contact_phone: null,
     colors: noColors, body_font: null, heading_font: null, custom_css: '',
   });
 });
@@ -135,6 +137,73 @@ test('the preview sends the theme being edited and each color shows its contrast
   expect(sent.theme.colors.text).toBe('#999999');
 });
 
+test('an admin renames the Home and Solutions tabs for the primary language; an empty label goes back to the translated word', async () => {
+  const french = { ...saved, solutions_label: 'Base de connaissances', tab_defaults: { home: 'Accueil', solutions: 'Solutions' } };
+  const calls = serve({
+    'GET /api/v1/help-center/theme': () => json(200, french),
+    'GET /api/v1/help-centers': () => json(200, { help_centers: [{ id: '00000000-0000-4000-8000-000000000001', name: 'Acme', handle: null, primary: true, enabled: true, title: 'Acme',
+      locale: 'fr', require_approval: false, show_tags: false, content_version: 4, updated_at: null, url: 'https://acme.example' }], limit: 25 }),
+    'POST /api/v1/help-center/theme/preview': () => json(200, preview),
+    'PUT /api/v1/help-center/theme': (call) => json(200, { ...french, ...(call.body as object) }),
+  });
+  open(true);
+  const home = await screen.findByRole('textbox', { name: 'Home label' });
+  const solutions = screen.getByRole('textbox', { name: 'Solutions label' });
+  expect(home).toHaveAttribute('placeholder', 'Accueil');
+  // 40 characters, counted by the server: an emoji is two UTF-16 units, so the field takes 80 and the server says when it is too long.
+  expect(home).toHaveAttribute('maxLength', '80');
+  expect(solutions).toHaveValue('Base de connaissances');
+  await waitFor(() => expect(home).toHaveAccessibleDescription('Used on French pages; other languages keep theirs.'));
+  fireEvent.change(home, { target: { value: ' Démarrer ' } });
+  // The preview shows the label as it is typed.
+  await waitFor(() => expect((calls.filter((call) => call.method === 'POST').at(-1)?.body as { theme: { home_label: string | null } }).theme.home_label).toBe('Démarrer'));
+  fireEvent.change(solutions, { target: { value: '   ' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save brand' }));
+  expect(await screen.findByText('Saved. Live on the next page load.')).toBeInTheDocument();
+  expect(calls.find((call) => call.method === 'PUT')?.body).toMatchObject({ home_label: 'Démarrer', solutions_label: null });
+  // Reset to default look empties both, so the translated words come back on save.
+  fireEvent.click(screen.getByRole('button', { name: 'Reset to default look' }));
+  expect(home).toHaveValue('');
+  expect(solutions).toHaveValue('');
+});
+
+test('a tab label longer than 40 characters stays out of the preview and its field says so, before any save', async () => {
+  const calls = serve({
+    'GET /api/v1/help-center/theme': () => json(200, saved),
+    'POST /api/v1/help-center/theme/preview': () => json(200, preview),
+  });
+  open(true);
+  const home = await screen.findByRole('textbox', { name: 'Home label' });
+  // 40 emoji are 40 characters: the field takes them, and the preview shows them.
+  fireEvent.change(home, { target: { value: '😀'.repeat(40) } });
+  await waitFor(() => expect((calls.filter((call) => call.method === 'POST').at(-1)?.body as { theme: { home_label: string | null } }).theme.home_label).toBe('😀'.repeat(40)));
+  expect(home).toHaveAccessibleDescription('Other languages keep their own word.');
+  fireEvent.change(home, { target: { value: 'a'.repeat(41) } });
+  await waitFor(() => expect(home).toHaveAccessibleDescription(expect.stringContaining('Not in the preview yet: use at most 40 characters.')));
+  await waitFor(() => expect((calls.filter((call) => call.method === 'POST').at(-1)?.body as { theme: { home_label: string | null } }).theme.home_label).toBeNull());
+  expect(home).not.toHaveAttribute('aria-invalid');
+  expect(screen.queryByText('The preview could not be shown.')).not.toBeInTheDocument();
+});
+
+test('a tab label the server refuses takes the focus and says why; before the language is known the note still says the rule', async () => {
+  serve({
+    'GET /api/v1/help-center/theme': () => json(200, saved),
+    'POST /api/v1/help-center/theme/preview': () => json(200, preview),
+    'PUT /api/v1/help-center/theme': () => json(422, { error: { code: 'validation_failed', message: 'Check the highlighted fields. Nothing was saved.', fields: { solutions_label: 'Use at most 40 characters.' } } }),
+  });
+  open(true);
+  const solutions = await screen.findByRole('textbox', { name: 'Solutions label' });
+  expect(solutions).toHaveAccessibleDescription('Other languages keep their own word.');
+  fireEvent.change(solutions, { target: { value: 'Help' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save brand' }));
+  await waitFor(() => expect(solutions).toHaveFocus());
+  expect(solutions).toHaveAttribute('aria-invalid', 'true');
+  expect(solutions).toHaveAccessibleDescription(expect.stringContaining('Use at most 40 characters.'));
+  // Typing again clears the refusal.
+  fireEvent.change(solutions, { target: { value: 'Help center' } });
+  expect(solutions).not.toHaveAttribute('aria-invalid');
+});
+
 test('an agent sees the brand but has no control to change it', async () => {
   serve({ 'GET /api/v1/help-center/theme': () => json(200, saved), 'POST /api/v1/help-center/theme/preview': () => json(200, preview) });
   open(false);
@@ -143,6 +212,7 @@ test('an agent sees the brand but has no control to change it', async () => {
   expect(within(values).getByText('#0b5cad')).toBeInTheDocument();
   expect(within(values).getByText('Humanist sans')).toBeInTheDocument();
   expect(within(values).getByText('Custom CSS').nextElementSibling).toHaveTextContent('None');
+  expect(within(values).getByText('Home label').nextElementSibling).toHaveTextContent('Default (Home)');
   expect(screen.getByText('Only admins can change the brand.')).toBeInTheDocument();
   expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   expect(screen.queryByRole('combobox')).not.toBeInTheDocument();

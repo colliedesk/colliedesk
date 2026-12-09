@@ -3,7 +3,10 @@ import { afterEach, expect, test, vi } from 'vitest';
 import type { ConsoleData } from './app';
 import { Trials } from './trials';
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 const data = (enabled = true, sender = 'Chinh <chinh@colliedesk.com>') => ({
   me: { operator: { id: 'o1', email: 'ops@example.com', totp_enabled: false }, session: { id: 's1' }, console: { origin: '', path_mode: true } },
@@ -34,6 +37,9 @@ function server(overrides: Record<string, () => Promise<Response>> = {}) {
 }
 
 test('Trials shows activation by sign-up week, the drafts to review and the workspaces in a trial with their emails', async () => {
+  // The week of 2026-11-23 counts as in progress only until 2026-12-07 (its 7 days plus 7 to activate): pin the clock.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-11-29T12:00:00Z'));
   server();
   render(<Trials data={data()} />);
   expect(screen.getByRole('heading', { level: 1, name: 'Trials' })).toBeInTheDocument();

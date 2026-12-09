@@ -1,0 +1,11 @@
+/* The import report's card on the old help center's home page (import-portal-home.tsx), loaded with its chunk. */
+.import-portal-home > a { justify-self: start; }
+.import-portal-home ul { display: grid; gap: var(--space-1); padding-left: var(--space-5); list-style: disc; }
+.import-portal-home code { overflow-wrap: anywhere; }
+.import-portal-home details ul { margin-top: var(--space-1); }
+.import-portal-home summary { width: fit-content; line-height: 32px; cursor: pointer; }
+/* A finger, or a narrow window, gets 44 px targets: the link to Brand and the fold of the rest of the list. */
+@media (pointer: coarse), (max-width: 44rem) {
+  .import-portal-home > a { display: inline-flex; align-items: center; min-height: var(--touch); padding-block: 0; margin-block: 0; }
+  .import-portal-home summary { line-height: 44px; }
+}
