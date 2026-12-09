@@ -264,6 +264,45 @@ test('a finished import says which tabs of the old help center it carried over t
   expect(within(quiet).queryByRole('link')).not.toBeInTheDocument();
 });
 
+test('a finished import says what became of the old help center\'s contact link, and where to check it', async () => {
+  const home = (contact: object | undefined, more: object = {}) => ({ status: 'OK', source: 'acme.freshdesk.com', ...(contact ? { contact } : {}), not_copied: [], detail: [], ...more });
+  const said = async (section: object) => {
+    page({ job: job({ state: 'finished', phase: 'full', status: 'OK', has_report: true }), report: { status: 'OK', portal_home: section } });
+    const region = await screen.findByRole('region', { name: 'Old help center home page' });
+    const text = region.textContent;
+    const brand = within(region).queryByRole('link', { name: 'Open Brand settings' })?.getAttribute('href');
+    cleanup();
+    return { text, brand };
+  };
+  const mailto = await said(home({ state: 'carried', kind: 'mailto' }));
+  expect(mailto.text).toContain('All good');
+  expect(mailto.text).toContain('Contact link: the old email address carried over to Brand.');
+  expect(mailto.brand).toBe('/knowledge/settings');
+  expect((await said(home({ state: 'carried', kind: 'https' }))).text).toContain('Contact link: the old contact page carried over to Brand.');
+  expect((await said(home({ state: 'already_set', kind: 'mailto' }))).text).toContain('Contact link: Brand already had one, so it was kept.');
+  const none = await said(home({ state: 'not_found' }));
+  expect(none.text).toContain('Contact link: none on the old help center.');
+  expect(none.brand).toBeUndefined();
+  const refused = await said(home({ state: 'invalid' }, {
+    not_copied: [{ label: 'Submit a ticket', url: 'https://acme.freshdesk.com/support/tickets/new', reason: 'Colliedesk has no request form; customers write to your support address (a request form is #290)' }],
+  }));
+  expect(refused.text).toContain('Contact link: found, but not carried over (see Not copied).');
+  expect(refused.text).toContain('Not copied (1)');
+  expect(refused.text).toContain('Submit a ticket https://acme.freshdesk.com/support/tickets/new — Colliedesk has no request form');
+  expect(refused.brand).toBe('/knowledge/settings');
+});
+
+test('an old home page that could not be read says so, with why, and nothing about the contact link', async () => {
+  page({ job: job({ state: 'finished', phase: 'full', status: 'OK', has_report: true }), report: { status: 'OK', portal_home: {
+    status: 'UNVERIFIED', source: 'acme.freshdesk.com', contact: { state: 'not_found' }, not_copied: [], detail: ['The old help center\'s home page answered HTTP 404.'] } } });
+  const region = await screen.findByRole('region', { name: 'Old help center home page' });
+  expect(region).toHaveTextContent('Needs a look');
+  expect(region).toHaveTextContent('The old home page could not be read, so nothing here was copied.');
+  expect(region).toHaveTextContent('answered HTTP 404');
+  expect(region).not.toHaveTextContent('Contact link');
+  expect(within(region).getByRole('link', { name: 'Open Brand settings' })).toHaveAttribute('href', '/knowledge/settings');
+});
+
 test('links rewritten in translations are counted where they were', () => {
   const links = {
     status: 'OK', detail: [], help_center: 'https://acme.help.example.net',

@@ -55,20 +55,31 @@ func (s *Site) logSearch(request *http.Request, v view, query string, results in
 // openedFromSearch records that a reader opened articleID from the search a result link carried. A
 // value of another workspace, a forged one and a request that is not a reader's change nothing.
 func (s *Site) openedFromSearch(request *http.Request, v view, value, articleID string) {
-	if len(s.config.SearchKey) == 0 || !s.reader(request) {
-		return
-	}
-	id, signature, ok := strings.Cut(value, ".")
-	if !ok || !hmac.Equal([]byte(signature), []byte(s.searchSignature(v.site.WorkspaceID, id))) {
-		return
-	}
-	searchID, err := strconv.ParseInt(id, 36, 64)
-	if err != nil || searchID <= 0 {
+	searchID, ok := s.readersSearch(request, v, value)
+	if !ok {
 		return
 	}
 	if err := s.config.Store.OpenKBSearch(request.Context(), v.site.WorkspaceID, searchID, articleID); err != nil {
 		log.Printf("help center: record an article opened from a search of workspace %s: %v", v.site.WorkspaceID, err)
 	}
+}
+
+// readersSearch is the id of the kept search a link's value (<id>.<signature>) names, when request is a
+// reader's and the signature is this workspace's; false for a value of another workspace, a forged one
+// or a request that is not a reader's.
+func (s *Site) readersSearch(request *http.Request, v view, value string) (int64, bool) {
+	if len(s.config.SearchKey) == 0 || !s.reader(request) {
+		return 0, false
+	}
+	id, signature, ok := strings.Cut(value, ".")
+	if !ok || !hmac.Equal([]byte(signature), []byte(s.searchSignature(v.site.WorkspaceID, id))) {
+		return 0, false
+	}
+	searchID, err := strconv.ParseInt(id, 36, 64)
+	if err != nil || searchID <= 0 {
+		return 0, false
+	}
+	return searchID, true
 }
 
 // searchSignature signs a search id together with its workspace, so a link opens nothing elsewhere.

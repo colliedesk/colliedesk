@@ -154,6 +154,9 @@ shows, even through a query that forgets a filter. The reader role enforces this
   below. Column `SELECT` on `import_items` (`workspace_id`, `source`, `entity`, `source_id`,
   `target_id`, `status`, `updated_at`), so an old helpdesk address finds its page; never the
   import's errors or source data (`TestTheHelpCenterReaderReadsOnlyTheLedgerColumnsARedirectNeeds`).
+  Column `SELECT` on `kb_searches` (`workspace_id`, `id`, `help_center_id`, `results`, `created_at`,
+  `contacted_at`) and `UPDATE` on `contacted_at`, so a reader's contact click is recorded on its own
+  help center's search (`ContactKBSearch`); never the stored words or the opened article.
   Nothing on conversations, messages, contacts, channels, tokens, sessions, billing or
   `help_center_domains`.
 
@@ -177,6 +180,7 @@ Each table reads the one above it through its own policy, so one chain decides e
 | `kb_article_translations`, `_media`, `_attachments`, `_tags`, `_vote_resets`, `_votes`, `_vote_versions` | its article is visible |
 | `kb_media` | an article, attachment, logo or favicon visible to the reader names it |
 | `import_items` | its `target_id` is an article or collection visible to the reader |
+| `kb_searches` | `help_center_id` is `app.help_center_id` |
 
 An unset or empty `app.help_center_id` is `NULL`, so the reader sees no row
 (`TestAHelpCenterReaderWithoutAHelpCenterSeesNothing`). The app role keeps seeing every article of
@@ -245,7 +249,7 @@ The reader also has `SELECT` on `kb_collection_visibility`, `kb_published_articl
 The public site reaches the store only through these methods. Each runs through `helpCenterScoped`
 (`internal/store/help-center-scope.go`) and never through the app role's scope:
 
-`HelpCenterArticleIn`, `HelpCenterArticlesIn`, `HelpCenterBrandImage`, `HelpCenterCollectionsIn`,
+`ContactKBSearch`, `HelpCenterArticleIn`, `HelpCenterArticlesIn`, `HelpCenterBrandImage`, `HelpCenterCollectionsIn`,
 `HelpCenterFile`, `HelpCenterImage`, `HelpCenterIndex`, `HelpCenterLegacyTarget`, `HelpCenterRelatedArticlesIn`,
 `HelpCenterTranslationIndex`, `HelpCenterVideo`, `KBArticleVotesVersion`, `SearchHelpCenterIn`,
 `VoteKBArticle`.
@@ -267,12 +271,12 @@ review; `appRoleStoreMethods` in `internal/helpcenter/store_reader_guard_test.go
 | Store method | Decision |
 |---|---|
 | `HelpCenterHost`, `HelpCenterClaim`, `GetHelpCenterDomain` | Host lookup: a host name decides which help center serves the request, before there is one to read as. The reader has no grant on `help_center_domains`. |
-| `OpenHelpCenter`, `OpenHelpCenterAt`, `OpenHelpCenterWorkspace` | Resolve the help center row. `content_version` (the page cache key) is read here. `last_article_number` lives on the primary row and only the staff path increments it (`store/kb-articles.go`). |
+| `OpenHelpCenter`, `OpenHelpCenterAt`, `OpenHelpCenterWorkspace` | Resolve the help center row. `content_version` (the page cache key) is read here, and so is the support address of the workspace's default email channel, the contact link a help center without one shows (`helpCenterContactDefault`): the reader has no grant on `channels` or `email_channels`, and email channels belong to no help center. `last_article_number` lives on the primary row and only the staff path increments it (`store/kb-articles.go`). |
 | `OpenHelpCenterHandle` | Resolves a handle among the workspace's help centers. |
 | `WorkspaceForMailSlug` | Resolves a workspace from its slug before any help center is chosen. |
 | `HelpCenterLegacyItems` | Staff only. It has no help center filter: it lists every imported article and collection of the workspace for the redirect snippet, and only the session route `GET /api/v1/help-center/freshdesk-redirect` (`PermHelpCenterRead`) calls it. The public lookup of one old address, `HelpCenterLegacyTarget`, runs as the reader. |
 | `HelpCenterPreview` | Staff only: the theme preview of a session route (`httpapi/help-center-theme-handlers.go`). It shows the public articles of the help center it names (`help_center_id`, the primary without one; `onCenter`, `shownKBArticle`), never drafts or agents-only content; another workspace's or a deleted id is 404. It stays on the app role because it checks the candidate logo and favicon against the whole media library, trash included, as a save does; the reader sees only media its help center already uses. |
-| `LogKBSearch`, `OpenKBSearch` | The search log. The per-minute cap (`KBSearchesPerMinute`) counts the whole workspace's searches; read as the reader it would count one help center's. A search written before the workspace has a help center makes the primary one (`kb_searches_on_primary`). The reader has no grant on `kb_searches`, so it never reads stored search words. The open is signed with the workspace and the row id; the foreign key keeps `help_center_id` inside the workspace. |
+| `LogKBSearch`, `OpenKBSearch` | The search log. The per-minute cap (`KBSearchesPerMinute`) counts the whole workspace's searches; read as the reader it would count one help center's. A search written before the workspace has a help center makes the primary one (`kb_searches_on_primary`). The reader reads only the columns that find a row of `kb_searches` and updates only `contacted_at` (`ContactKBSearch`, as the reader), so it never reads stored search words; the open writes `opened_article_id`, which the reader may not. The open is signed with the workspace and the row id; the foreign key keeps `help_center_id` inside the workspace. |
 | `OpenKBArticleFeedback` | A reader's "No" that leaves a line and an address opens a conversation, when the knowledge base turned `feedback_conversations` on (read on the primary row, like `require_approval`). The vote itself is written first, as the reader. Then this call reads that vote back by its reader hash and opens the conversation, contact and message as the app role, because the reader has no grant on `conversations`, `contacts` or `messages`. It is capped per client address and per workspace, and it links the vote (`kb_article_votes.conversation_id`), so a resend opens nothing more. |
 
 Other routes that touch more than one help center:

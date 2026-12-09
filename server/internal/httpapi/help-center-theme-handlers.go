@@ -17,7 +17,7 @@ import (
 // themeFields are the fields a theme call takes; an agent request carrying any other is refused
 // before it is stored (settingsFields).
 var themeFields = []string{"logo_media_id", "favicon_media_id", "logo_alt", "linkback_url", "contact_url", "contact_phone", "colors", "body_font", "heading_font", "custom_css",
-	"home_label", "solutions_label"}
+	"home_label", "solutions_label", "contact_off"}
 
 // themeColorFields are the keys of the theme's colors object (domain.ThemeColors).
 var themeColorFields = []string{"primary", "header", "header_text", "background", "text", "link", "footer"}
@@ -38,6 +38,7 @@ type themeInput struct {
 	CustomCSS      sentText            `json:"custom_css"`
 	HomeLabel      sent[string]        `json:"home_label"`
 	SolutionsLabel sent[string]        `json:"solutions_label"`
+	ContactOff     sent[bool]          `json:"contact_off"`
 }
 
 // sent is a field that may be null and knows whether the body named it at all: left out, the theme
@@ -90,6 +91,7 @@ func (input themeInput) theme() domain.HelpCenterTheme {
 	theme.CustomCSS = input.CustomCSS.Value
 	theme.HomeLabel, theme.Kept.HomeLabel = input.HomeLabel.Value, !input.HomeLabel.Sent
 	theme.SolutionsLabel, theme.Kept.SolutionsLabel = input.SolutionsLabel.Value, !input.SolutionsLabel.Sent
+	theme.ContactOff, theme.Kept.ContactOff = input.ContactOff.Value != nil && *input.ContactOff.Value, !input.ContactOff.Sent
 	return theme
 }
 

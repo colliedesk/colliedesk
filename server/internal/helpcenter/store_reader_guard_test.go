@@ -15,7 +15,7 @@ import (
 // row-level security keeps each statement to the rows one help center shows, and the reader has
 // no grant on the inbox, contacts or channels. docs/internals/workspace-isolation.md lists them.
 var readerStoreMethods = []string{
-	"HelpCenterArticleIn", "HelpCenterArticlesIn", "HelpCenterBrandImage", "HelpCenterCollectionsIn",
+	"ContactKBSearch", "HelpCenterArticleIn", "HelpCenterArticlesIn", "HelpCenterBrandImage", "HelpCenterCollectionsIn",
 	"HelpCenterFile", "HelpCenterImage", "HelpCenterIndex", "HelpCenterLegacyTarget", "HelpCenterRelatedArticlesIn",
 	"HelpCenterTranslationIndex", "HelpCenterVideo", "KBArticleVotesVersion", "SearchHelpCenterIn",
 	"VoteKBArticle",
@@ -30,13 +30,13 @@ var appRoleStoreMethods = map[string]string{
 	"HelpCenterHost":          "resolves a host name to its workspace and help center, before there is a help center to read as",
 	"HelpCenterLegacyItems":   "staff only: the session route that builds the old helpdesk redirect snippet lists every imported article and collection of the workspace, with no help center filter",
 	"HelpCenterPreview":       "staff only: the theme preview shows the public articles of the help center it names (onCenter, shownKBArticle), but checks the candidate logo and favicon against the whole media library, trash included, which the reader cannot read",
-	"LogKBSearch":             "the per-minute cap counts the whole workspace's searches, and a search written before the workspace has a help center makes the primary one; the reader has no grant on kb_searches, so stored search words stay out of its reach",
-	"OpenKBSearch":            "records an open on a search row the reader cannot read; the signed link names the workspace and the row",
+	"LogKBSearch":             "the per-minute cap counts the whole workspace's searches, and a search written before the workspace has a help center makes the primary one; the reader reads no stored search words (it may only record a contact click, ContactKBSearch)",
+	"OpenKBSearch":            "records an open in opened_article_id, which the reader may neither read nor write; the signed link names the workspace and the row",
 	"OpenKBArticleFeedback":   "after the vote is written as the reader, opens a conversation from it; the reader has no grant on conversations, contacts or messages, and the setting lives on the primary row",
-	"OpenHelpCenter":          "resolves the help center row; content_version and last_article_number live on the primary row",
-	"OpenHelpCenterAt":        "resolves the help center row; content_version and last_article_number live on the primary row",
+	"OpenHelpCenter":          "resolves the help center row; content_version and last_article_number live on the primary row; it also reads the default email channel's support address, the default contact link, and the reader has no grant on channels",
+	"OpenHelpCenterAt":        "resolves the help center row; content_version and last_article_number live on the primary row; it also reads the default email channel's support address, the default contact link, and the reader has no grant on channels",
 	"OpenHelpCenterHandle":    "resolves a handle to its help center among the workspace's help centers",
-	"OpenHelpCenterWorkspace": "resolves the help center row; content_version and last_article_number live on the primary row",
+	"OpenHelpCenterWorkspace": "resolves the help center row; content_version and last_article_number live on the primary row; it also reads the default email channel's support address, the default contact link, and the reader has no grant on channels",
 	"WorkspaceForMailSlug":    "resolves a workspace from its slug before any help center is chosen",
 }
 

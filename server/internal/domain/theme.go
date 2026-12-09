@@ -76,6 +76,10 @@ type HelpCenterTheme struct {
 	// center's primary language; nil is the translated word. Other languages keep their translation.
 	HomeLabel      *string `json:"home_label"`
 	SolutionsLabel *string `json:"solutions_label"`
+	// ContactOff hides the contact link on every page, whatever ContactURL says; the phone number
+	// still shows. While it is false and ContactURL is nil, the pages link the support address of the
+	// workspace's default email channel (ContactDefaultLink).
+	ContactOff bool `json:"contact_off"`
 	// Kept names the fields a save or preview left out: they keep what is saved. Never part of an answer.
 	Kept ThemeKept `json:"-"`
 }
@@ -87,6 +91,7 @@ type HelpCenterTheme struct {
 type ThemeKept struct {
 	HomeLabel      bool
 	SolutionsLabel bool
+	ContactOff     bool
 }
 
 // HelpCenterThemeView is the theme as the API answers it: with the help center's content version and
@@ -100,12 +105,29 @@ type HelpCenterThemeView struct {
 	// pages show where HomeLabel or SolutionsLabel is null; the API fills them in.
 	TabDefaults ThemeTabDefaults `json:"tab_defaults"`
 	Locale      string           `json:"-"`
+	// ContactDefault is the link the pages show while ContactURL is nil and ContactOff is false: mailto:
+	// and the support address of the default email channel; nil when there is none.
+	ContactDefault *string `json:"contact_default"`
 }
 
 // ThemeTabDefaults are the translated Home and Solutions of a language.
 type ThemeTabDefaults struct {
 	Home      string `json:"home"`
 	Solutions string `json:"solutions"`
+}
+
+// ContactDefaultLink is the mailto: link of a default email channel's support address, or nil when
+// there is no address or it is not one plain address a contact_url could hold (no ?, % or name), so a
+// page never links header fields.
+func ContactDefaultLink(address string) *string {
+	if address == "" {
+		return nil
+	}
+	link := "mailto:" + address
+	if checkThemeURL(link, "mailto") != "" {
+		return nil
+	}
+	return &link
 }
 
 // ThemeError is a theme that cannot be saved. Code is validation_failed (shape), media_not_found or

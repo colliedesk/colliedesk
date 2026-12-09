@@ -355,8 +355,20 @@ retention `cmd/collie/kb-search-retention.go`, export `store/export-kb-searches.
   The last `KBSearchReportDays` (7) up to the read, three lists of at most `MaxKBSearchReportRows` (20)
   groups: top, no results (`results = 0`), nothing opened (`results > 0`, nothing opened). Each group
   shows its newest words and result count. A search shows as soon as its row is written.
-- **Export.** `kb-searches.ndjson` (query, results, opened article, `created_at` UTC), after the article
-  views; `query_key` is not exported, it is derived.
+- **Contact clicks (#804).** Under a kept search that found nothing, the contact link goes through
+  `<root>/search/contact?s=<id>.<signature>&q=<words>` (`helpcenter/search-contact.go`, `rel=nofollow`); a
+  search not kept links the address directly. The route answers 303, no body, `no-store`, `noindex`, to the
+  help center's own contact link (`brand.contact`: off, else `contact_url`, else mailto: the default email
+  channel's support address) with the words as a mailto subject; the destination never comes from the
+  request, so it is no open redirect. A help center with no link answers its 404 page. A reader's first
+  click (same `pageview.IsReader` and signature rules as opens, within `kbSearchOpenWindow`) on a search
+  with `results = 0` sets `contacted_at`. `ContactKBSearch` runs as the help center's reader
+  (`helpCenterScoped`): `kb_searches` has the `help_center_isolation` policy and the reader may read
+  only `workspace_id, id, help_center_id, results, created_at, contacted_at` and update `contacted_at`,
+  so a search of another help center or workspace is never touched and the stored words stay out of the
+  reader's reach. The report's `contacted` is `count(contacted_at)` of each group.
+- **Export.** `kb-searches.ndjson` (query, results, opened article, `created_at`, `contacted_at` UTC),
+  after the article views; `query_key` is not exported, it is derived.
 
 ## Gaps
 

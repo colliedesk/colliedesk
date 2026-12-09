@@ -88,3 +88,14 @@ func stillHelpOf(data page, number int64, title, address, locale string) *stillH
 func mailtoEscape(value string) string {
 	return strings.ReplaceAll(url.QueryEscape(value), "+", "%20")
 }
+
+// ContactWords are the words of the pages' contact link in every language they are written in
+// ("Contact us", "Nous contacter", …): the import reads a link of the old help center with one of them as
+// its contact page.
+func ContactWords() []string {
+	words := make([]string, 0, len(stillHelpTexts))
+	for _, text := range stillHelpTexts {
+		words = append(words, text.Contact)
+	}
+	return words
+}

@@ -86,6 +86,8 @@ type brand struct {
 	sheetName             string
 	// lightOnly is true with any brand color: the pages leave the visitor's dark setting aside.
 	lightOnly bool
+	// contact is the contact link every page shows (contactOf), "" for none.
+	contact string
 	// key changes with anything of the theme a page shows, for the ETag.
 	key string
 }
@@ -105,14 +107,30 @@ type phoneLink struct {
 
 func newBrand(site domain.HelpCenterSite) brand {
 	theme := site.Theme
-	b := brand{theme: theme, logoWidth: site.LogoWidth, logoHeight: site.LogoHeight, sheet: brandCSS(theme), lightOnly: colorsSet(theme.Colors)}
+	b := brand{theme: theme, logoWidth: site.LogoWidth, logoHeight: site.LogoHeight, sheet: brandCSS(theme), lightOnly: colorsSet(theme.Colors),
+		contact: contactOf(site)}
 	if b.sheet != nil {
 		b.sheetName = brandSheetName(b.sheet)
 	}
 	b.key = strings.Join([]string{b.sheetName, orEmpty(theme.LogoMediaID), fmt.Sprint(site.LogoWidth, "x", site.LogoHeight), orEmpty(theme.FaviconMediaID),
 		theme.LogoAlt, orEmpty(theme.LinkbackURL), orEmpty(theme.ContactURL), orEmpty(theme.ContactPhone),
-		orEmpty(theme.HomeLabel), orEmpty(theme.SolutionsLabel)}, "\x00")
+		orEmpty(theme.HomeLabel), orEmpty(theme.SolutionsLabel), b.contact}, "\x00")
 	return b
+}
+
+// contactOf is the contact link of a help center's pages, "" for none: none while the theme turns it
+// off; else the theme's contact_url; else mailto: the support address of the workspace's default email
+// channel (domain.ContactDefaultLink). The address is read with the help center on every request, so a
+// changed default changes the ETag (brand.key) and never answers 304 with the old one.
+func contactOf(site domain.HelpCenterSite) string {
+	theme := site.Theme
+	switch {
+	case theme.ContactOff:
+		return ""
+	case theme.ContactURL != nil:
+		return *theme.ContactURL
+	}
+	return orEmpty(domain.ContactDefaultLink(site.ContactDefault))
 }
 
 func orEmpty(field *string) string {
@@ -142,10 +160,10 @@ func (b brand) fill(data *page, v view) {
 	if theme.LinkbackURL != nil {
 		data.Website = &link{Name: websiteName(*theme.LinkbackURL), URL: *theme.LinkbackURL}
 	}
-	if contact := theme.ContactURL; contact != nil {
-		data.Contact = &link{Name: "Contact us", URL: *contact}
-		if len(*contact) > len(mailto) && strings.EqualFold((*contact)[:len(mailto)], mailto) {
-			data.Contact.Name = (*contact)[len(mailto):]
+	if contact := b.contact; contact != "" {
+		data.Contact = &link{Name: "Contact us", URL: contact}
+		if len(contact) > len(mailto) && strings.EqualFold(contact[:len(mailto)], mailto) {
+			data.Contact.Name = contact[len(mailto):]
 		}
 	}
 	if theme.ContactPhone != nil {

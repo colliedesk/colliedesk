@@ -839,6 +839,8 @@ type HelpCenter struct {
 	// translated Home and Solutions).
 	HomeLabel      *string `json:"home_label"`
 	SolutionsLabel *string `json:"solutions_label"`
+	// ContactOff: no page shows a contact link, whatever contact_url says.
+	ContactOff bool `json:"contact_off"`
 	// GoogleSiteVerification and BingSiteVerification are the Search Console tokens (null when none).
 	GoogleSiteVerification *string `json:"google_site_verification"`
 	BingSiteVerification   *string `json:"bing_site_verification"`

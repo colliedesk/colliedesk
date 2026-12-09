@@ -582,6 +582,17 @@ keeps the old key for a job already running.
 - **Never replace.** Both carry-overs lock the primary help center row (`FOR UPDATE`) and write only
   NULL columns, in one `content_version` bump. A token that fails `domain.ValidSearchConsoleToken` is
   reported as `invalid` and not stored.
+- **The contact link (#804, `portal-contact.go`, `store.CarryOverHelpCenterContact`).** Where the
+  primary help center has no `contact_url`, the first `mailto:` of the header or footer becomes it (its
+  `?subject=` or other fields dropped; it must pass the theme's one-plain-address rule). A mail to
+  Freshdesk's own mailbox (`*.freshdesk.com`) is listed, never carried: it stops with the account, and
+  the help center's default (the email channel's support address) is the one to keep; without one, the
+  first absolute https link to another host (not the account host, not `*.freshdesk.com`, not a
+  `/support/` page) whose text is a contact word ("Contact us", "Submit a ticket", the help center's
+  contact link in its 15 languages, `helpcenter.ContactWords`). An http one or a refused address is
+  `invalid` and listed in `not_copied`. `/support/tickets/new` (the request form) is listed, never
+  copied (#290). `contact_off` is never changed. States: carried (with `kind` mailto or https),
+  already_set, not_found, invalid.
 - **Undo leaves them**, like the help center settings; they hold no customer data.
 
 ### Old help center links

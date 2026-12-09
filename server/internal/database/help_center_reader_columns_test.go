@@ -7,12 +7,15 @@ import (
 )
 
 // readerColumns are the only columns the reader may read on a table it has no table-wide grant on:
-// what finds the page an old helpdesk address of an imported item became, and which version an
-// article's text is at, which help chat keeps with what it cites.
+// what finds the page an old helpdesk address of an imported item became, which version an
+// article's text is at, which help chat keeps with what it cites, and the search row a reader's
+// contact click is recorded on.
 const readerColumns = "import_items.entity SELECT, import_items.source SELECT, import_items.source_id SELECT, " +
 	"import_items.status SELECT, import_items.target_id SELECT, import_items.updated_at SELECT, " +
 	"import_items.workspace_id SELECT, kb_article_versions.article_id SELECT, kb_article_versions.kind SELECT, " +
-	"kb_article_versions.version SELECT, kb_article_versions.workspace_id SELECT"
+	"kb_article_versions.version SELECT, kb_article_versions.workspace_id SELECT, " +
+	"kb_searches.contacted_at SELECT,UPDATE, kb_searches.created_at SELECT, kb_searches.help_center_id SELECT, " +
+	"kb_searches.id SELECT, kb_searches.results SELECT, kb_searches.workspace_id SELECT"
 
 func TestTheHelpCenterReaderReadsOnlyTheLedgerColumnsARedirectNeeds(t *testing.T) {
 	pool := testPool(t)

@@ -41,7 +41,8 @@ var helpCenterPolicies = map[string]string{
 		"(id IN ( SELECT help_centers.logo_media_id\n   FROM help_centers)) OR " +
 		"(id IN ( SELECT help_centers.favicon_media_id\n   FROM help_centers)))",
 	"import_items": "((target_id IN ( SELECT kb_articles.id\n   FROM kb_articles)) OR " +
-		"(target_id IN ( SELECT kb_collections.id\n   FROM kb_collections)))",
+		"(target_id IN ( SELECT kb_collections.id\n   FROM kb_collections)))", // A search's contact click is written on the help center the search was made on.
+	"kb_searches": "(help_center_id = " + helpCenterScope + ")",
 }
 
 const articleScope = "(article_id IN ( SELECT kb_articles.id\n   FROM kb_articles))"
@@ -66,6 +67,9 @@ var readerPrivileges = map[string]string{
 	// Help chat reads which version an article's text is at by the columns readerColumns names, never
 	// an older text or who wrote it.
 	"kb_article_versions": "",
+	// A search that found nothing records the reader's contact click by the columns readerColumns
+	// names; the reader never reads the stored search words.
+	"kb_searches": "",
 }
 
 func readerPrivilegesOn(name string) string {

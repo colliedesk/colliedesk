@@ -5527,9 +5527,13 @@ paths:
         read once, after `search_console`'s tokens): `status` OK or UNVERIFIED with the reason in
         `detail` (it never changes the import's status), `source` the host read, `tabs.home` and
         `tabs.solutions` each carried, already_set (the help center's label was kept), same_as_default
-        (the label is the help center's own word, so it stays translated), not_copied or not_found, and
-        `not_copied`, the tabs of the old header it did not copy (a page Colliedesk does not have, such
-        as Tickets, or a label it cannot hold), each with `label`, `url` and `reason`.
+        (the label is the help center's own word, so it stays translated), not_copied or not_found,
+        `contact.state` carried, already_set (the help center's contact link was kept), not_found or
+        invalid (found, not carried over: an address the contact link refuses, or Freshdesk's own
+        mailbox) with `contact.kind` mailto or https when one was used, and `not_copied`, the links of
+        the old header and footer it did not copy (a page Colliedesk does not have, such as Tickets or
+        the request form, a label it cannot hold, or a contact link it did not carry), each with
+        `label`, `url` and `reason`.
       responses:
         '200':
           description: The report
@@ -8747,7 +8751,8 @@ paths:
       description: >
         What readers searched for on the public help center in the last 7 days, up to now: the most
         searched words (`top`), the words that found no article (`no_results`, the articles to write) and
-        the words whose results nobody opened (`nothing_opened`, the titles or excerpts to fix). Each
+        the words whose results nobody opened (`nothing_opened`, the titles or excerpts to fix). `contacted`
+        counts the searches that found nothing whose reader then clicked the contact link. Each
         list has at most 20 rows, most searched first; searches whose words differ only in case or
         accents are one row, shown with the newest words. A search is in the report as soon as it is
         made. The words are masked (no email address, no run of 6 or more digits) and nothing about
@@ -11513,7 +11518,8 @@ paths:
         client that does not know them cannot remove them. `custom_css` is the other exception: it is required, and null
         or an empty string clears it; a body without it is refused (422 `validation_failed`, with
         `fields.custom_css`) and changes nothing, so a client that does not know the field, or an agent
-        request filed before it existed, cannot remove the custom CSS. It needs
+        request filed before it existed, cannot remove the custom CSS. `contact_off` is kept as saved
+        when left out (null turns the contact link back on). It needs
         `help_center:update` and `kb_articles:publish`; without either nothing changes (403
         `permission_missing`). Every color
         pair must meet WCAG AA (4.5:1 for text, 3:1 for the primary color against the background):
@@ -17125,13 +17131,14 @@ components:
     KBSearchTerm:
       type: object
       description: The searches of the window whose words are the same once case and accents are ignored.
-      required: [query, searches, opened, results, last_searched_at]
+      required: [query, searches, opened, results, last_searched_at, contacted]
       properties:
         query: {type: string, minLength: 1, description: 'The newest words of the group, masked: "[email removed]" and "[number removed]" replace an email address and a run of 6 or more digits.'}
         searches: {type: integer, minimum: 1}
         opened: {type: integer, minimum: 0, description: The searches of the group from which the reader opened an article.}
         results: {type: integer, minimum: 0, description: How many articles the newest search of the group listed.}
         last_searched_at: {type: string, format: date-time}
+        contacted: {type: integer, minimum: 0, description: 'The searches of the group from which the reader clicked the contact link under no results (counted once a search, within 24 hours).'}
     KBArticleVote:
       type: object
       description: One anonymous reader's current vote.
@@ -17662,6 +17669,7 @@ components:
         colors: {$ref: '#/components/schemas/HelpCenterThemeColors'}
         body_font: {$ref: '#/components/schemas/ThemeFont'}
         heading_font: {$ref: '#/components/schemas/ThemeFont'}
+        contact_off: {type: [boolean, 'null'], description: 'Left out: unchanged. True: no page shows a contact link (footer, Still need help?, a search that found nothing), whatever contact_url says; the phone number still shows. False or null: the pages link contact_url, else contact_default.'}
         custom_css:
           type: [string, 'null']
           description: >-
@@ -17703,7 +17711,7 @@ components:
       required: [custom_css]
     HelpCenterTheme:
       type: object
-      required: [logo_media_id, favicon_media_id, logo_alt, linkback_url, contact_url, contact_phone, colors, body_font, heading_font, custom_css, home_label, solutions_label, tab_defaults, content_version, updated_at, checks]
+      required: [logo_media_id, favicon_media_id, logo_alt, linkback_url, contact_url, contact_phone, colors, body_font, heading_font, custom_css, home_label, solutions_label, tab_defaults, content_version, updated_at, checks, contact_off, contact_default]
       properties:
         logo_media_id: {type: [string, 'null'], format: uuid}
         favicon_media_id: {type: [string, 'null'], format: uuid}
@@ -17726,6 +17734,8 @@ components:
           properties:
             home: {type: string}
             solutions: {type: string}
+        contact_off: {type: boolean, description: True when no page shows a contact link.}
+        contact_default: {type: [string, 'null'], description: 'Read only: mailto: and the support address of the default email channel (on, not removed), the link the pages show while contact_url is null and contact_off is false; null when there is none.'}
         content_version: {type: integer, minimum: 0}
         updated_at: {type: [string, 'null'], format: date-time, description: Null until the help center settings were first changed.}
         checks:

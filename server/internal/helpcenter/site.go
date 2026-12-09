@@ -441,6 +441,8 @@ func (s *Site) serve(response http.ResponseWriter, request *http.Request, at add
 		s.home(response, request, view)
 	case sub == "/search":
 		s.search(response, request, view)
+	case sub == searchContactPath:
+		s.searchContactClick(response, request, view)
 	case strings.HasPrefix(sub, "/c/"):
 		s.collection(response, request, view, strings.TrimPrefix(sub, "/c/"))
 	case strings.HasPrefix(sub, "/a/"):
@@ -490,7 +492,7 @@ type helpCenterKey struct{}
 // channelRoute is the channel types' route that answers a request at sub, the path below the help
 // center's root, or nil. The built-in pages never move: a type cannot claim one of their paths.
 func (s *Site) channelRoute(request *http.Request, sub string) http.Handler {
-	if sub == "" || sub == "/" || sub == "/search" || sub == "/robots.txt" {
+	if sub == "" || sub == "/" || sub == "/search" || sub == searchContactPath || sub == "/robots.txt" {
 		return nil
 	}
 	for _, prefix := range []string{"/c/", "/a/", "/images/", "/media/", filesPath, stylePath} {

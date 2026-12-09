@@ -969,7 +969,10 @@ numbers.
 searched for on your public help centers in the last 7 days, in three lists of up to 20:
 
 - **Searches that found no article**: each is an article to write. **Write an article** opens a new
-  one (with the right to create articles).
+  one (with the right to create articles). "1 contacted you" counts the searches whose reader then
+  pressed the contact link under **Can’t find it?** (the first press of a search, within 24 hours of
+  it; shown only when some did). The API and `colliedesk_kb_search_report` give it as `contacted` on
+  every list.
 - **Searches whose results nobody opened**: the articles were found but their titles did not match
   what the reader wanted.
 - **Top searches**: the words searched most, with how many results they found and how many times a
@@ -1259,6 +1262,13 @@ see the saved brand and its preview, without the controls. A brand has:
 - **Website link** (an `http` or `https` address) and **contact**: an `https` address or `mailto:`
   followed by one plain email address (`mailto:help@example.com`; no name, no `?subject=` or `?bcc=`,
   no `%` encoding), and a phone number (digits, spaces and `+ - ( )`).
+- **Show a contact link** (on by default; the API's `contact_off` is its opposite). With no contact
+  link written, the pages link `mailto:` and the support address of your default
+  [email channel](email-channel.md) (on, not removed; the hosted forwarding address is never used). With
+  several email channels, the default one wins. With no email channel there is no link. Turned off, no
+  page shows a contact link (the footer, **Still need help?**, a search that found nothing), whatever the
+  link says; the phone number still shows. The API and the MCP tool give the address in use as
+  `contact_default`. A body or tool call that leaves `contact_off` out keeps it as saved.
 - **Colors**: primary, header, header text, background, text, links and footer, each `#rrggbb`. Any
   color set makes the help center light only.
 - **Fonts** for text and headings, from fonts already on the reader's device, so nothing is
@@ -1287,6 +1297,10 @@ In Settings:
   empty to keep that word.
 - **Your website**, **Contact link** and **Phone number**: while one is not yet a complete address
   or number, the preview leaves it out and its field says what shape it needs.
+- **Contact link**: empty, its hint names the support address the pages use instead ("Empty uses
+  help@acme.com."), or says there is none and links **Open email channels**. Untick **Show a contact
+  link** to hide it on every page; the field stays editable and its hint says it is hidden. **Reset to
+  default look** ticks it again.
 - **Advanced** holds **Custom CSS**. It is folded until the brand has some.
 - **Save brand** saves it. A refused save shows each message under its field and moves the focus to
   the first one; editing a field clears its message.
@@ -1583,7 +1597,10 @@ to serve on the domain again.
 - A search that finds nothing shows **Can’t find it?** with **Contact us** (in the page's language),
   your **Contact link** from the [brand](#brand). A `mailto:` link opens an email whose subject holds the
   words searched for ("Can’t find: refund order"); another link opens as it is. With no contact link
-  there is no block. The footer of every page, a missing one included, has the contact link too.
+  written, it is your support address (see [brand](#brand)); with none, or with **Show a contact link**
+  off, there is no block. The footer of every page, a missing one included, has the contact link too.
+  A kept search's link goes through the help center (`/search/contact`, not indexed) so the press counts
+  on [Searches](#searches), then on to the same address.
 - Search also finds words in the text of an article's [files](#attach-files) (PDF, TXT, CSV).
 - Files listed under an article are offered for download below its text, while a published article lists them.
 - Images you added to an article are shown while a published article uses them. An image from

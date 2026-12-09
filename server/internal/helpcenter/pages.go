@@ -729,13 +729,19 @@ func (s *Site) articleOf(v view, t tree, article domain.PublicKBArticle, neighbo
 	return data, rendered.plain
 }
 
-func (s *Site) search(response http.ResponseWriter, request *http.Request, v view) {
-	// Postgres refuses NUL and invalid UTF-8 in text; neither can be part of a word anyway.
+// searchWords are the words of a request's q: valid UTF-8, without NUL (Postgres refuses both in text,
+// and neither can be part of a word), spaces folded, at most maxSearchChars.
+func searchWords(request *http.Request) string {
 	query := strings.ReplaceAll(strings.ToValidUTF8(request.URL.Query().Get("q"), ""), "\x00", "")
 	query = strings.Join(strings.Fields(query), " ")
 	if utf8.RuneCountInString(query) > maxSearchChars {
 		query = string([]rune(query)[:maxSearchChars])
 	}
+	return query
+}
+
+func (s *Site) search(response http.ResponseWriter, request *http.Request, v view) {
+	query := searchWords(request)
 	// A kept search is a new row each time: its page is never answered 304 from an ETag.
 	logged := s.logsSearch(request, query)
 	if !logged && fresh(response, request, v.etag) {
@@ -786,7 +792,7 @@ func (s *Site) search(response http.ResponseWriter, request *http.Request, v vie
 		switch len(data.Results) {
 		case 0:
 			data.ResultsLabel = fmt.Sprintf(v.text.NoResults, query)
-			data.SearchContact = searchContactOf(data, query, v.locale())
+			data.SearchContact = searchContactOf(data, query, v.locale(), v.root, opened)
 		case 1:
 			data.ResultsLabel = fmt.Sprintf(v.text.ResultOne, 1, query)
 		default:
