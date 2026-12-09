@@ -105,6 +105,9 @@ type page struct {
 	// SolutionsURL is the page of every collection and its articles, linked from the header beside Home;
 	// Tab is the header link of the page the reader is on: tabHome, tabSolutions or none.
 	SolutionsURL, Tab string
+	// TabsRow puts Home and Solutions in a row of their own under the header's first, for the room a
+	// label the admin wrote may need: set on the pages that show one.
+	TabsRow bool
 	// T are the help center's own words in the page's language (ui-text.go).
 	T uiText
 	// Languages are the page in every language it exists in, for the menu; Alternates the same for
@@ -191,7 +194,7 @@ func (s *Site) page(v view, title string, crumbs []link) page {
 	if title != "" {
 		full = title + " · " + siteTitle
 	}
-	data := page{Lang: v.locale(), Title: full, SiteTitle: siteTitle, Home: v.home, SearchURL: v.root + "/search", SolutionsURL: v.root + CollectionPath(nil), T: v.text,
+	data := page{Lang: v.locale(), Title: full, SiteTitle: siteTitle, Home: v.home, SearchURL: v.root + "/search", SolutionsURL: v.root + CollectionPath(nil), T: v.text, TabsRow: v.tabsRow,
 		Style: v.base + stylePath + s.pages.styleName, NoIndex: v.site.Trial, Crumbs: crumbs,
 		GoogleVerification: v.site.SearchConsole.Google, BingVerification: v.site.SearchConsole.Bing}
 	v.brand.fill(&data, v)

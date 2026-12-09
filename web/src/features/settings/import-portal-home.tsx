@@ -1,0 +1,70 @@
+import { useId } from 'react';
+import { z } from 'zod';
+import { importMessages as m } from './import-messages';
+import './import-portal-home.css';
+
+// The import report's section on the old help center's home page (freshdesk/portal-home.go): what it
+// carried of the old portal's header and footer into Brand, and the links it had no place for. It lives in
+// its own chunk, loaded only for a report that has the section, so the first bundle stays within its budget.
+const tabSchema = z.object({
+  home: z.string(), solutions: z.string(), home_label: z.string().optional(), solutions_label: z.string().optional(),
+});
+const notCopiedSchema = z.object({ label: z.string(), url: z.string(), reason: z.string() });
+const sectionSchema = z.object({
+  status: z.string(), source: z.string(),
+  tabs: tabSchema.optional(),
+  not_copied: z.array(notCopiedSchema).nullable().optional(), detail: z.array(z.string()).nullable().optional(),
+});
+
+// The list shows this many links not copied; the rest open under "Show n more".
+const shown = 5;
+
+const text = {
+  heading: 'Old help center home page',
+  unread: 'The old home page could not be read, so nothing here was copied.',
+  tab: (name: string, state: string, label?: string) => `${name} tab: ${{
+    carried: `"${label ?? ''}" carried over to Brand.`,
+    already_set: 'Brand already had a label, so it was kept.',
+    same_as_default: 'same as the default, nothing to change.',
+    not_copied: 'not copied; see below.',
+  }[state] ?? 'not on the old help center.'}`,
+  notCopied: (count: number) => `Not copied (${count})`,
+  noLabel: 'No label',
+  more: (count: number) => `Show ${count} more`,
+  openBrand: 'Open Brand settings',
+};
+
+type NotCopied = z.infer<typeof notCopiedSchema>;
+
+function NotCopiedItem({ item }: { item: NotCopied }) {
+  return <li>{item.label || text.noLabel} <code>{item.url}</code> — {item.reason}</li>;
+}
+
+export default function ImportPortalHomeSummary({ section }: { section: unknown }) {
+  const heading = useId();
+  const parsed = sectionSchema.safeParse(section);
+  if (!parsed.success) return null;
+  const { status, tabs, detail } = parsed.data;
+  const notCopied = parsed.data.not_copied ?? [];
+  const ok = status === 'OK';
+  const carried = tabs !== undefined && (tabs.home === 'carried' || tabs.solutions === 'carried');
+  return <section className="import-links import-portal-home" aria-labelledby={heading}>
+    <h3 id={heading} className="settings-group-label">{text.heading}</h3>
+    <p className="import-status" data-status={status}>{ok ? m.linksOK : m.linksUnverified}</p>
+    {!ok && <p>{text.unread}</p>}
+    {ok && tabs && <>
+      <p>{text.tab('Home', tabs.home, tabs.home_label)}</p>
+      <p>{text.tab('Solutions', tabs.solutions, tabs.solutions_label)}</p>
+    </>}
+    {ok && notCopied.length > 0 && <>
+      <p><strong>{text.notCopied(notCopied.length)}</strong></p>
+      <ul>{notCopied.slice(0, shown).map((item, at) => <NotCopiedItem key={`${at}:${item.url}`} item={item} />)}</ul>
+      {notCopied.length > shown && <details>
+        <summary>{text.more(notCopied.length - shown)}</summary>
+        <ul>{notCopied.slice(shown).map((item, at) => <NotCopiedItem key={`${at + shown}:${item.url}`} item={item} />)}</ul>
+      </details>}
+    </>}
+    {(detail ?? []).length > 0 && <ul>{(detail ?? []).map((line) => <li key={line}>{line}</li>)}</ul>}
+    {(carried || notCopied.length > 0 || !ok) && <a className="link-action" href="/knowledge/settings">{text.openBrand}</a>}
+  </section>;
+}

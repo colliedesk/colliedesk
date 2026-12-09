@@ -9,21 +9,23 @@ import { CustomCSSField, caretAt } from './help-center-custom-css-field';
 import { ThemeInvalidError, colorFields, fontKeys, themeApi } from './theme-api';
 import type { ColorField, HelpCenterTheme, PreviewPage, ThemeCheck, ThemeInput } from './theme-api';
 import { keyOf, useHelpCenterTarget } from './help-center-target';
+import { helpCentersApi, helpCentersKey } from './help-centers-api';
 import './help-center-theme.css';
 
 // The theme as the form edits it: text fields hold '' for the default.
 type Draft = {
-  logo_media_id: string | null; favicon_media_id: string | null; logo_alt: string; linkback_url: string; contact_url: string; contact_phone: string;
+  logo_media_id: string | null; favicon_media_id: string | null; logo_alt: string; home_label: string; solutions_label: string; linkback_url: string; contact_url: string; contact_phone: string;
   colors: Record<ColorField, string>; body_font: string; heading_font: string; custom_css: string;
 };
 type TextField = 'logo_alt' | LinkField;
 type LinkField = keyof typeof linkShapes;
 
 const blankColors = Object.fromEntries(colorFields.map((field) => [field, ''])) as Record<ColorField, string>;
-const defaultLook: Draft = { logo_media_id: null, favicon_media_id: null, logo_alt: '', linkback_url: '', contact_url: '', contact_phone: '', colors: blankColors, body_font: '', heading_font: '', custom_css: '' };
+const defaultLook: Draft = { logo_media_id: null, favicon_media_id: null, logo_alt: '', home_label: '', solutions_label: '', linkback_url: '', contact_url: '', contact_phone: '', colors: blankColors, body_font: '', heading_font: '', custom_css: '' };
 
 const draftOf = (theme: HelpCenterTheme): Draft => ({
   logo_media_id: theme.logo_media_id, favicon_media_id: theme.favicon_media_id, logo_alt: theme.logo_alt,
+  home_label: theme.home_label ?? '', solutions_label: theme.solutions_label ?? '',
   linkback_url: theme.linkback_url ?? '', contact_url: theme.contact_url ?? '', contact_phone: theme.contact_phone ?? '',
   colors: Object.fromEntries(colorFields.map((field) => [field, theme.colors[field] ?? ''])) as Record<ColorField, string>,
   body_font: theme.body_font ?? '', heading_font: theme.heading_font ?? '', custom_css: theme.custom_css,
@@ -34,6 +36,20 @@ const orNull = (value: string) => value.trim() || null;
 const incomplete = (draft: Draft, field: LinkField) => draft[field].trim() !== '' && !linkShapes[field](draft[field].trim());
 // For the preview, a link or phone number still being typed counts as none.
 const previewable = (draft: Draft, field: LinkField) => (incomplete(draft, field) ? null : orNull(draft[field]));
+type TabField = 'home_label' | 'solutions_label';
+// A tab label holds at most 40 characters, counted as the server counts them (code points, after trimming).
+const maxTabLabel = 40;
+const tabLabelTooLong = (draft: Draft, field: TabField) => [...draft[field].trim()].length > maxTabLabel;
+
+// languageName is the English name of a help center's primary language, for the note on the tab labels.
+function languageName(locale?: string): string | undefined {
+  if (!locale) return undefined;
+  try {
+    return new Intl.DisplayNames(['en'], { type: 'language' }).of(locale);
+  } catch {
+    return undefined;
+  }
+}
 type Font = (typeof fontKeys)[number];
 const fontOrNull = (value: string) => (fontKeys as readonly string[]).includes(value) ? value as Font : null;
 // Each font field offers its default first, then the other of sans and serif. The server takes more keys
@@ -50,6 +66,10 @@ function inputOf(draft: Draft, forPreview = false): ThemeInput {
   })) as Record<ColorField, string | null>;
   return {
     logo_media_id: draft.logo_media_id, favicon_media_id: draft.favicon_media_id, logo_alt: draft.logo_alt.trim(),
+    // A tab label left empty, or only spaces, is the translated word: null clears what is saved.
+    // A label still too long counts as none for the preview, so the page still shows; Save sends it and the server names the field.
+    home_label: forPreview && tabLabelTooLong(draft, 'home_label') ? null : orNull(draft.home_label),
+    solutions_label: forPreview && tabLabelTooLong(draft, 'solutions_label') ? null : orNull(draft.solutions_label),
     linkback_url: forPreview ? previewable(draft, 'linkback_url') : orNull(draft.linkback_url),
     contact_url: forPreview ? previewable(draft, 'contact_url') : orNull(draft.contact_url),
     contact_phone: forPreview ? previewable(draft, 'contact_phone') : orNull(draft.contact_phone),
@@ -68,7 +88,7 @@ function effectiveColors(checks: ThemeCheck[]): Partial<Record<ColorField, strin
 }
 
 // The order of the controls on the page: a refused save puts the focus on the first one named.
-const fieldOrder = ['logo_media_id', 'favicon_media_id', 'logo_alt', 'linkback_url', 'contact_url', 'contact_phone', ...colorFields.map((field) => `colors.${field}`), 'body_font', 'heading_font', 'custom_css'];
+const fieldOrder = ['logo_media_id', 'favicon_media_id', 'logo_alt', 'home_label', 'solutions_label', 'linkback_url', 'contact_url', 'contact_phone', ...colorFields.map((field) => `colors.${field}`), 'body_font', 'heading_font', 'custom_css'];
 
 // HelpCenterThemeForm is the brand part of the Help center card: an admin edits it beside a live preview;
 // anyone else sees the saved values and the preview.
@@ -77,6 +97,9 @@ export function HelpCenterThemeForm({ canManage }: { canManage: boolean }) {
   const target = useHelpCenterTarget();
   const themeKey = keyOf(['help-center-theme'], target);
   const theme = useQuery({ queryKey: themeKey, queryFn: () => themeApi.get(target) });
+  // The help centers list, which the settings page has read already, names the primary language the tab labels show on.
+  const helpCenters = useQuery({ queryKey: helpCentersKey, queryFn: helpCentersApi.list, enabled: canManage });
+  const edited = helpCenters.data?.help_centers.find((center) => (target ? center.id === target : center.primary));
   const [draft, setDraft] = useState<Draft>();
   const [page, setPage] = useState<PreviewPage>('home');
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -142,6 +165,18 @@ export function HelpCenterThemeForm({ canManage }: { canManage: boolean }) {
         <Hint id={`${id}-hint`} help={help} error={errors[field]} warning={field !== 'logo_alt' && incomplete(current, field) ? text.shapeHints[field] : undefined} /></div>
     );
   };
+  // A tab label shows the help center's own word as its placeholder; an empty one goes back to that word.
+  // The server counts the 40 characters; maxLength counts UTF-16 units, so 80 lets 40 emoji in and the server names a longer label.
+  const tabField = (field: TabField, label: string, placeholder: string) => {
+    const id = controlId(field);
+    const warning = tabLabelTooLong(current, field) ? text.tabLabelTooLong : undefined;
+    return (
+      <div className="field"><label htmlFor={id}>{label}</label>
+        <input id={id} type="text" value={current[field]} maxLength={80} placeholder={placeholder} autoComplete="off" aria-invalid={errors[field] ? true : undefined}
+          aria-describedby={errors[field] || warning ? `theme-header-note ${id}-hint` : 'theme-header-note'} onChange={(event) => change({ [field]: event.target.value })} />
+        <Hint id={`${id}-hint`} error={errors[field]} warning={warning} /></div>
+    );
+  };
   // The default is stored as no font (''), as before. A font saved from another key stays listed, so the
   // form never changes it without the admin choosing.
   const fontField = (field: 'body_font' | 'heading_font', label: string) => {
@@ -165,6 +200,11 @@ export function HelpCenterThemeForm({ canManage }: { canManage: boolean }) {
           <ImageField field="logo_media_id" label={text.logo} id={current.logo_media_id} empty={text.noImage} error={errors.logo_media_id} onChange={(id) => change({ logo_media_id: id })} />
           {textField('logo_alt', text.logoAlt, text.logoAltHelp, 'text', 200)}
           <ImageField field="favicon_media_id" label={text.favicon} id={current.favicon_media_id} empty={text.noFavicon} error={errors.favicon_media_id} onChange={(id) => change({ favicon_media_id: id })} />
+        </fieldset>
+        <fieldset><legend>{text.header}</legend>
+          <p id="theme-header-note" className="muted-copy theme-note">{text.headerNote(languageName(edited?.locale))}</p>
+          {tabField('home_label', text.homeLabel, theme.data.tab_defaults.home)}
+          {tabField('solutions_label', text.solutionsLabel, theme.data.tab_defaults.solutions)}
         </fieldset>
         <fieldset><legend>{text.links}</legend>
           {textField('linkback_url', text.website, text.websiteHelp, 'url')}
@@ -215,6 +255,8 @@ function ReadOnly({ theme }: { theme: HelpCenterTheme }) {
   const font = (key: string | null, fallback: string) => text.fontNames[key ?? fallback]!;
   const rows: [string, string][] = [
     [text.logo, theme.logo_media_id ? text.isSet : text.none], [text.favicon, theme.favicon_media_id ? text.isSet : text.none],
+    [text.homeLabel, theme.home_label ?? text.defaultLabel(theme.tab_defaults.home)],
+    [text.solutionsLabel, theme.solutions_label ?? text.defaultLabel(theme.tab_defaults.solutions)],
     [text.website, theme.linkback_url ?? text.none], [text.contact, theme.contact_url ?? text.none], [text.phone, theme.contact_phone ?? text.none],
     ...colorFields.map((field): [string, string] => [text.colorNames[field], theme.colors[field] ?? text.byDefault]),
     [text.bodyFont, font(theme.body_font, 'system-sans')], [text.headingFont, font(theme.heading_font, 'classic-serif')],

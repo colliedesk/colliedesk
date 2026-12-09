@@ -247,6 +247,30 @@ head had none, or the token had the wrong shape. It never prints a token. If the
 not be read, the section is `UNVERIFIED` and says why; add the tokens in Settings by hand. This does
 not change the import's status.
 
+### Header and footer of the old help center
+
+The same read of the old home page (`/support/home`, once, without your API key) carries the
+labels of its tabs into [Brand](knowledge-base.md#home-and-solutions-labels):
+
+- The **Home** and **Solutions** tabs keep their words as the help center's Home and Solutions labels.
+  A label is copied only when the help center has none yet: one you set in Brand is never replaced.
+  A word the help center already uses in its primary language (Home, Solutions, in any case) is not
+  copied, so every language keeps its translation. A label longer than 40 characters, or empty, is not
+  copied.
+- Tabs that lead to a page Colliedesk does not have, such as **Tickets** (customers write to your
+  support address; a request form is [#290](https://github.com/colliedesk/colliedesk/issues/290)),
+  **Forums**, and the sign-in and sign-up links, are not copied.
+- A dry run reads nothing. `import undo` leaves the labels; change or clear them in Brand.
+- Only the account's main portal is read, and only the main help center is written. With several
+  portals, the report says so; set the others in Brand.
+
+The report has a section **Old help center home page** (`portal_home` in the JSON and in the app). It
+says, for each tab, whether its label was carried over, the help center already had one, it was the
+same as the help center's own word, or the tab was not there, and lists under **Not copied** each tab
+and link it did not copy (Tickets, Forums, sign-in and sign-up links, a label it cannot use), with the reason. If the old home
+page could not be read, the section is `UNVERIFIED` and says why; set the labels in Brand by hand. This
+does not change the import's status.
+
 ### Old `*.freshdesk.com` addresses
 
 If your help center had its own domain, point it at Colliedesk with a 301 at your DNS provider (see

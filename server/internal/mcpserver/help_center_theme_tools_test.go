@@ -140,3 +140,23 @@ func TestHelpCenterThemeUpdateToolRequiresCustomCSS(t *testing.T) {
 		t.Fatalf("found %d of the two theme tools", seen)
 	}
 }
+
+// An agent names the header's tabs in one update; get reads them back with the words they replace, an
+// update that leaves them out keeps them, and a label too long fails on its field.
+func TestHelpCenterThemeToolsSetTheTabLabels(t *testing.T) {
+	e := newEnv(t)
+	w := e.newWorkspace("Theme Tab Tools", "admin@theme-tab-tools.example.com")
+	admin := e.connect(w.adminTier, "")
+	saved := e.ok(admin, "colliedesk_help_center_theme_update", map[string]any{"home_label": "Start", "solutions_label": "Knowledge base", "custom_css": ""})
+	if at(t, saved, "theme", "home_label") != "Start" || at(t, saved, "theme", "solutions_label") != "Knowledge base" {
+		t.Fatalf("saved = %v", saved)
+	}
+	e.ok(admin, "colliedesk_help_center_theme_update", map[string]any{"colors": map[string]any{"primary": "#0b5cad"}, "custom_css": ""})
+	theme := e.ok(admin, "colliedesk_help_center_theme_get", nil)
+	if at(t, theme, "theme", "home_label") != "Start" || at(t, theme, "theme", "tab_defaults", "home") != "Home" || at(t, theme, "theme", "tab_defaults", "solutions") != "Solutions" {
+		t.Fatalf("theme = %v", theme)
+	}
+	if message := e.fails(admin, "colliedesk_help_center_theme_update", map[string]any{"home_label": "Start\u0007", "custom_css": ""}); !strings.Contains(message, "home_label") {
+		t.Fatalf("control character: %q", message)
+	}
+}

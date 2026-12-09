@@ -262,6 +262,22 @@ Decisions and traps only. Code: `server/internal/helpcenter` (routing, pages, Ma
   whole theme, so a body without the field, from a web bundle loaded before it existed or an agent
   that does not know the field, would clear the CSS silently. It is 422 `validation_failed` instead;
   null or `""` clears it. The check and the preview save nothing and keep it optional.
+- **Fields added after `custom_css` keep what is saved when left out** (`domain.ThemeKept`,
+  `sent[T]` in the handler). A newer field that a whole-replace save reset when left out would let a
+  page loaded before it, or an agent's saved request, wipe what an admin or the Freshdesk import set,
+  and making it required like `custom_css` would break those clients. So `home_label` and
+  `solutions_label` (and later fields) are: left out, kept; null or `""`, removed. The save writes
+  `CASE WHEN keep THEN column ELSE value END` in the row it locked; the preview reads the saved value in
+  its one transaction (`store.HelpCenterPreview`); the check only validates. The older fields keep the
+  whole-replace rule, so an agent still reads the theme before an update.
+- **Tab labels are one string, shown on the primary language's pages.** `view.in("")` puts
+  `home_label` and `solutions_label` in place of the translated Home and Solutions, so the header, the
+  breadcrumb, the Solutions page's heading and title and the structured data all follow; a page in
+  another language keeps its translation (an admin writes in one language, and the import reads one
+  label). With a label shown, the tabs take a row of their own after the header's first
+  (`page.TabsRow`, template `siteNav`, `.masthead-tabs`): a 40-character label would otherwise squeeze
+  the title. The labels are part of `brand.key`, so the ETag changes with them. The API answers
+  `tab_defaults`, the words a null label shows.
 - **Search Console tokens are their own resource** (`/api/v1/help-center/search-console`), not theme
   fields. A field left out stays, because two optional tokens in a whole-replace body would let a
   client that knows only one erase the other, and losing a token breaks a verified property. The

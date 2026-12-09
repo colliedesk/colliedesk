@@ -16,13 +16,15 @@ import (
 
 // themeFields are the fields a theme call takes; an agent request carrying any other is refused
 // before it is stored (settingsFields).
-var themeFields = []string{"logo_media_id", "favicon_media_id", "logo_alt", "linkback_url", "contact_url", "contact_phone", "colors", "body_font", "heading_font", "custom_css"}
+var themeFields = []string{"logo_media_id", "favicon_media_id", "logo_alt", "linkback_url", "contact_url", "contact_phone", "colors", "body_font", "heading_font", "custom_css",
+	"home_label", "solutions_label"}
 
 // themeColorFields are the keys of the theme's colors object (domain.ThemeColors).
 var themeColorFields = []string{"primary", "header", "header_text", "background", "text", "link", "footer"}
 
 // themeInput is the body of PUT /help-center/theme and its check. A field left out is the default,
-// except custom_css on a save (customCSSRequired).
+// except custom_css on a save (customCSSRequired) and the fields added after it (sent), which keep what
+// is saved (domain.ThemeKept).
 type themeInput struct {
 	LogoMediaID    *string             `json:"logo_media_id"`
 	FaviconMediaID *string             `json:"favicon_media_id"`
@@ -34,6 +36,25 @@ type themeInput struct {
 	BodyFont       *string             `json:"body_font"`
 	HeadingFont    *string             `json:"heading_font"`
 	CustomCSS      sentText            `json:"custom_css"`
+	HomeLabel      sent[string]        `json:"home_label"`
+	SolutionsLabel sent[string]        `json:"solutions_label"`
+}
+
+// sent is a field that may be null and knows whether the body named it at all: left out, the theme
+// keeps what is saved; null removes it.
+type sent[T any] struct {
+	Value *T
+	Sent  bool
+}
+
+func (field *sent[T]) UnmarshalJSON(data []byte) error {
+	field.Sent = true
+	if string(data) == "null" {
+		field.Value = nil
+		return nil
+	}
+	field.Value = new(T)
+	return json.Unmarshal(data, field.Value)
 }
 
 // sentText is a string field that may be null and knows whether the body named it at all.
@@ -67,6 +88,8 @@ func (input themeInput) theme() domain.HelpCenterTheme {
 		theme.Colors = *input.Colors
 	}
 	theme.CustomCSS = input.CustomCSS.Value
+	theme.HomeLabel, theme.Kept.HomeLabel = input.HomeLabel.Value, !input.HomeLabel.Sent
+	theme.SolutionsLabel, theme.Kept.SolutionsLabel = input.SolutionsLabel.Value, !input.SolutionsLabel.Sent
 	return theme
 }
 
@@ -129,7 +152,7 @@ func (a *API) getHelpCenterTheme(response http.ResponseWriter, request *http.Req
 		writeStoreError(response, err)
 		return
 	}
-	writeJSON(response, http.StatusOK, view)
+	writeJSON(response, http.StatusOK, withTabDefaults(view))
 }
 
 func (a *API) putHelpCenterTheme(response http.ResponseWriter, request *http.Request) {
@@ -159,7 +182,7 @@ func (a *API) putHelpCenterTheme(response http.ResponseWriter, request *http.Req
 		writeThemeError(response, err)
 		return
 	}
-	writeJSON(response, http.StatusOK, view)
+	writeJSON(response, http.StatusOK, withTabDefaults(view))
 }
 
 // checkHelpCenterTheme runs the checks of a save and stores nothing. Contrast is an answer here, not
@@ -224,4 +247,11 @@ func (a *API) previewHelpCenterTheme(response http.ResponseWriter, request *http
 	}
 	checks, fields := domain.ThemeContrast(cleaned.Colors)
 	writeJSON(response, http.StatusOK, map[string]any{"html": string(html), "ok": len(fields) == 0, "checks": checks, "fields": fields})
+}
+
+// withTabDefaults fills in the words the header shows where the theme sets no label: the help center's
+// own Home and Solutions in its primary language.
+func withTabDefaults(view domain.HelpCenterThemeView) domain.HelpCenterThemeView {
+	view.TabDefaults.Home, view.TabDefaults.Solutions = helpcenter.TabLabels(view.Locale)
+	return view
 }

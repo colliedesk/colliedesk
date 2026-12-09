@@ -21,6 +21,7 @@ const defaultRecentDays = 90;
 
 // The Search Console section is rarely shown and loads on its own, so the first bundle does not carry it.
 const ImportSearchConsoleSummary = lazy(() => import('./import-search-console'));
+const ImportPortalHomeSummary = lazy(() => import('./import-portal-home'));
 
 export interface ImportPageProps {
   isAdmin: boolean;
@@ -250,6 +251,7 @@ function Finished({ job, report, onUndo, onNewImport, busy, backtest, syncing }:
     <ImportHelpCenters portals={report?.knowledge_base?.help_centers} />
     {report?.links && <ImportLinksSummary links={report.links} />}
     {report?.search_console !== undefined && <Suspense fallback={null}><ImportSearchConsoleSummary section={report.search_console} /></Suspense>}
+    {report?.portal_home !== undefined && <Suspense fallback={null}><ImportPortalHomeSummary section={report.portal_home} /></Suspense>}
     <div className="button-row">
       <a className="link-action" href={reportDownloadPath(job.id)} download>{m.downloadReport}</a>
       <a className="link-action" href={`/api/v1/imports/${job.id}/report`} download={`freshdesk-import-${job.id}.json`}>{m.downloadReportJSON}</a>

@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<!-- The home page of a Freshdesk portal with the default theme, as /support/home serves it: written
+     for the tests (Acme is not a real customer). <a href="https://comment.example/">a link in a comment</a> -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Acme Support</title>
+  <meta name="google-site-verification" content="Ab3dEf6hIj9lMn2pQr5tUv8xYz1-Ab3dEf6hIj9lMn2">
+  <meta name="msvalidate.01" content="0A1B2C3D4E5F60718293A4B5C6D7E8F9">
+  <link rel="stylesheet" href="/support/theme.css">
+  <script>
+    document.write('<a href="https://script.example/">a link a script writes</a>');
+  </script>
+</head>
+<body>
+  <div class="page">
+    <header class="banner">
+      <div class="banner-wrapper">
+        <div class="banner-title">
+          <a href="https://acme.example" class="logo"><img src="/logo.png" alt="Acme"></a>
+          <h1 class="ellipsis heading">Acme Support</h1>
+        </div>
+        <nav class="banner-nav">
+          <a href="https://acme.example/pricing">Pricing</a>
+          <div class="welcome">Welcome</div>
+          <b><a href="/support/login">Login</a></b> <b><a href="/support/signup">Sign up</a></b>
+        </nav>
+      </div>
+    </header>
+    <nav class="page-tabs">
+      <div class="nav-link" id="small-nav-menu">
+        <a href="/support/home" class="active">Home</a>
+        <a href="/support/solutions" class="">Solutions</a>
+        <a href="/support/tickets" class="">Tickets</a>
+      </div>
+    </nav>
+    <section class="help-center-sc rounded-6">
+      <h2>How can we help you today?</h2>
+      <a href="https://middle.example/guide">a link in the page's content</a>
+      <template><nav class="page-tabs"><a href="/support/discussions">Forums</a></nav></template>
+    </section>
+    <footer class="footer rounded-6">
+      <nav class="footer-links">
+        <a href="/support/home" class="active">Home</a>
+        <a href="/support/solutions" class="">Solutions</a>
+        <a href="mailto:help@acme.example">Contact us</a>
+        <a href="/support/tickets/new">Submit a ticket</a>
+        <a href="https://acme.example/privacy">Privacy policy</a>
+        <a href="https://acme.example/terms">Terms of service</a>
+        <a href="https://status.acme.example/">System status</a>
+        <a href="http://blog.acme.example/">Blog</a>
+      </nav>
+      <div class="social">
+        <a href="https://twitter.com/acme"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M0 0h24v24H0z"/></svg></a>
+        <a href="https://www.linkedin.com/company/acme" title="LinkedIn"><i class="icon-linkedin"></i></a>
+      </div>
+    </footer>
+    <div class="copyright">
+      <a href="https://freshdesk.com/helpdesk-software?utm_source=portal&amp;utm_medium=reflink&amp;utm_campaign=portal_reflink" target="_blank" rel="nofollow">Help Desk Software</a> by Freshdesk
+    </div>
+  </div>
+</body>
+</html>

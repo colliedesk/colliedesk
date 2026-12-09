@@ -95,6 +95,8 @@ type run struct {
 	links         *LinksReport
 	// searchConsole is the report of the old portal's Search Console tokens (search-console.go).
 	searchConsole *SearchConsoleReport
+	// portalHome is the report of the old portal's home page: its tabs and links (portal-home.go).
+	portalHome *PortalHomeReport
 
 	// listedUpTo, changed and more are what Report.ListedUpTo, Changed and More say.
 	listedUpTo *time.Time
@@ -168,7 +170,7 @@ func Run(ctx context.Context, pool *pgxpool.Pool, options Options) (*Report, err
 		{"listing tickets", r.listTickets}, {"checking ticket ids", r.classifyTickets}, {"verifying totals", r.verifyTotals}}
 	if !options.DryRun {
 		// Links are pointed at the new help center once every article and saved reply they may name is written.
-		steps = append(steps, step{"importing knowledge base", r.importKnowledgeBase}, step{"rewriting help center links", r.rewriteFreshdeskLinks}, step{"reading Search Console tokens", r.carryOverSearchConsole},
+		steps = append(steps, step{"importing knowledge base", r.importKnowledgeBase}, step{"rewriting help center links", r.rewriteFreshdeskLinks}, step{"reading the old help center's home page", r.carryOverPortal},
 			step{"importing tickets", r.importTickets})
 	}
 	for _, step := range steps {

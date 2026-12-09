@@ -275,6 +275,9 @@ type Report struct {
 	// SearchConsole reports the verification tokens of the old portal (search-console.go); absent from a
 	// dry run and a recent-tickets run.
 	SearchConsole *SearchConsoleReport `json:"search_console,omitempty"`
+	// PortalHome reports what the import carried of the old portal's home page besides its tokens: its
+	// tabs and the links of its header and footer (portal-home.go); absent like SearchConsole.
+	PortalHome *PortalHomeReport `json:"portal_home,omitempty"`
 	// StorageCap is set by a dry run on a workspace whose cap counts imports: whether the import would be refused.
 	StorageCap *StorageCapCheck `json:"storage_cap,omitempty"`
 }

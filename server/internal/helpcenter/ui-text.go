@@ -210,3 +210,10 @@ func languageName(locale string) string {
 	}
 	return locale
 }
+
+// TabLabels are the header's Home and Solutions in a locale, as the pages show them when the help
+// center sets no label of its own (domain.HelpCenterTheme.HomeLabel, SolutionsLabel).
+func TabLabels(locale string) (home, solutions string) {
+	text := textFor(locale)
+	return text.Home, text.Solutions
+}

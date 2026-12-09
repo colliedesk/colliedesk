@@ -38,20 +38,29 @@ func (s *Store) HelpCenterPreview(ctx context.Context, workspaceID, helpCenterID
 		site := &got.Site
 		var logo, icon previewImage
 		var logoWidth, logoHeight *int
+		var storedHome, storedSolutions *string
 		var media error
 		batch := &pgx.Batch{}
 		batch.Queue(`SELECT w.slug, w.name, COALESCE(h.title, ''), COALESCE(h.locale, 'en'), COALESCE(h.content_version, 0),
 				COALESCE(h.primary_help_center, true), COALESCE(h.handle, ''),
 				h.logo_media_id::text, logo.kind, logo.deleted_at IS NOT NULL, logo.width, logo.height,
-				h.favicon_media_id::text, icon.kind, icon.deleted_at IS NOT NULL
+				h.favicon_media_id::text, icon.kind, icon.deleted_at IS NOT NULL, h.home_label, h.solutions_label
 			FROM workspaces w LEFT JOIN help_centers h ON h.workspace_id=w.id AND h.id=NULLIF($4, '')::uuid
 			LEFT JOIN kb_media logo ON logo.workspace_id=w.id AND logo.id=$2::uuid
 			LEFT JOIN kb_media icon ON icon.workspace_id=w.id AND icon.id=$3::uuid
 			WHERE w.id=$1`, workspaceID, theme.LogoMediaID, theme.FaviconMediaID, center).QueryRow(func(row pgx.Row) error {
 			err := row.Scan(&site.Slug, &site.Name, &site.Title, &site.Locale, &site.ContentVersion,
-				&site.Primary, &site.Handle, &logo.stored, &logo.kind, &logo.trashed, &logoWidth, &logoHeight, &icon.stored, &icon.kind, &icon.trashed)
+				&site.Primary, &site.Handle, &logo.stored, &logo.kind, &logo.trashed, &logoWidth, &logoHeight, &icon.stored, &icon.kind, &icon.trashed,
+				&storedHome, &storedSolutions)
 			if err != nil {
 				return err
+			}
+			// A field the candidate left out shows what is saved, as a save would keep it.
+			if theme.Kept.HomeLabel {
+				site.Theme.HomeLabel = storedHome
+			}
+			if theme.Kept.SolutionsLabel {
+				site.Theme.SolutionsLabel = storedSolutions
 			}
 			fields := map[string]string{}
 			site.Theme.LogoMediaID = logo.shown("logo_media_id", theme.LogoMediaID, fields)

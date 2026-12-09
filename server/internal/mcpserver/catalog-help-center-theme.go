@@ -26,7 +26,10 @@ const (
 		`At most 32,768 bytes of UTF-8 (a character outside ASCII takes 2 to 4), stored and served exactly as sent. ` +
 		`Refused with its line and column when it could load anything or leave its style sheet: url() and image functions, expression(), the properties behavior and -moz-binding, ` +
 		`at-rules other than @media, @supports, @keyframes, @layer and @container, a backslash outside quotes, </, <!--, a control character other than tab and line ends, ` +
-		`unbalanced brackets, unclosed strings or comments. The contrast checks do not cover it."}`
+		`unbalanced brackets, unclosed strings or comments. The contrast checks do not cover it."}` +
+		`,"home_label":` + themeLabelSchema + `,"solutions_label":` + themeLabelSchema
+	// A tab label left out keeps what is saved, unlike the older fields.
+	themeLabelSchema = `{"type":["string","null"],"maxLength":40,"description":"The header's tab on the primary language's pages, 1 to 40 characters; left out keeps it, null or \"\" shows tab_defaults."}`
 
 	themeCheckSchema = `{"type":"object","required":["pair","field","foreground","background","ratio","required","passes","suggestion"],"properties":{` +
 		`"pair":{"type":"string"},"field":{"type":"string"},"foreground":{"type":"string"},"background":{"type":"string"},` +
@@ -36,6 +39,8 @@ const (
 		`"logo_media_id":{"type":["string","null"]},"favicon_media_id":{"type":["string","null"]},"logo_alt":{"type":"string"},` +
 		`"linkback_url":{"type":["string","null"]},"contact_url":{"type":["string","null"]},"contact_phone":{"type":["string","null"]},` +
 		themeColors + `,"body_font":` + themeFontSchema + `,"heading_font":` + themeFontSchema + `,"custom_css":{"type":"string"},` +
+		`"home_label":{"type":["string","null"]},"solutions_label":{"type":["string","null"]},` +
+		`"tab_defaults":{"type":"object","properties":{"home":{"type":"string"},"solutions":{"type":"string"}}},` +
 		`"content_version":{"type":"integer"},"updated_at":{"type":["string","null"]},"checks":{"type":"array","items":` + themeCheckSchema + `}}}`
 
 	themeContrastRule = `Every color pair must meet WCAG AA: 4.5:1 for text, links, header text, button text on the primary color and footer text, 3:1 for the primary color against the background. `
@@ -45,8 +50,8 @@ func helpCenterThemeGetSpec() Spec {
 	return Spec{
 		Name:  "colliedesk_help_center_theme_get",
 		Title: "Read the help center's brand",
-		Description: `Return the brand of the public help center: logo and favicon (media library ids), logo text, website and contact links, colors, fonts and custom CSS, ` +
-			`with the contrast of every color pair (checks). A null color or font is the default look.`,
+		Description: `Return the brand of the public help center: logo and favicon (media library ids), logo text, website and contact links, colors, fonts, custom CSS and the header's Home and Solutions labels, ` +
+			`with the contrast of every color pair (checks). A null color or font is the default look; a null label shows tab_defaults, the words of the primary language.`,
 		REST:   []string{"GET /api/v1/help-center/theme"},
 		Input:  helpCenterOnlyInput,
 		Output: `{"type":"object","required":["theme"],"properties":{"theme":` + themeSchema + `}}`,
@@ -73,6 +78,7 @@ func helpCenterThemeUpdateSpec() Spec {
 		Name:  "colliedesk_help_center_theme_update",
 		Title: "Set the help center's brand",
 		Description: `Replace the brand of the public help center: a field left out or null goes back to its default, so read it first with colliedesk_help_center_theme_get and send the whole theme. ` +
+			`home_label and solutions_label left out keep what is saved; they show on the primary language's pages, other languages keep their translation. ` +
 			themeContrastRule + `A failing pair is refused with the nearest passing color; colliedesk_help_center_theme_check tries a theme first. ` +
 			`The logo and favicon must be images of the media library outside its trash; one the theme already has may stay while it is in the trash, so sending the theme back whole still saves. They are kept while the help center names them and kept no more once it names another. Fonts are stacks of the reader's own system fonts. ` +
 			`Custom CSS follows the theme on every page; one that could load anything is refused with its line and column. custom_css is required: send the CSS to keep, or null or "" to clear it. ` +

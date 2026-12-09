@@ -110,7 +110,8 @@ func newBrand(site domain.HelpCenterSite) brand {
 		b.sheetName = brandSheetName(b.sheet)
 	}
 	b.key = strings.Join([]string{b.sheetName, orEmpty(theme.LogoMediaID), fmt.Sprint(site.LogoWidth, "x", site.LogoHeight), orEmpty(theme.FaviconMediaID),
-		theme.LogoAlt, orEmpty(theme.LinkbackURL), orEmpty(theme.ContactURL), orEmpty(theme.ContactPhone)}, "\x00")
+		theme.LogoAlt, orEmpty(theme.LinkbackURL), orEmpty(theme.ContactURL), orEmpty(theme.ContactPhone),
+		orEmpty(theme.HomeLabel), orEmpty(theme.SolutionsLabel)}, "\x00")
 	return b
 }
 

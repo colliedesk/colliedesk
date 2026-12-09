@@ -1254,6 +1254,8 @@ see the saved brand and its preview, without the controls. A brand has:
   the trash (the answer is `in_use`) until the brand names another image. Once the brand names
   another image, the old one is no longer kept: **Remove unused** can take it, and the purge deletes
   it 30 days after its last upload unless you keep it.
+- **Header**: the **Home label** and **Solutions label**, the words of the two links in the header (see
+  [tab labels](#home-and-solutions-labels)).
 - **Website link** (an `http` or `https` address) and **contact**: an `https` address or `mailto:`
   followed by one plain email address (`mailto:help@example.com`; no name, no `?subject=` or `?bcc=`,
   no `%` encoding), and a phone number (digits, spaces and `+ - ( )`).
@@ -1281,6 +1283,8 @@ In Settings:
   greyed in the field. Under each color is its contrast; one that would be refused says why and
   which color passes. **Reset** clears one color; **Reset to default look** clears the whole brand
   in the form (nothing changes until you save).
+- **Home label** and **Solutions label**: each shows the help center's own word as a hint; leave it
+  empty to keep that word.
 - **Your website**, **Contact link** and **Phone number**: while one is not yet a complete address
   or number, the preview leaves it out and its field says what shape it needs.
 - **Advanced** holds **Custom CSS**. It is folded until the brand has some.
@@ -1293,6 +1297,17 @@ your collections and published articles (never drafts), also while the help cent
 nothing published, the article page shows a sample text, and a video in the article shows as a box
 that says it plays on the live help center. Links in the preview do not open, and the preview runs
 no script; custom CSS cannot change that. Each person may ask for 600 previews a minute.
+
+#### Home and Solutions labels
+
+The header of every page links **Home** and **Solutions**. To use your own words, such as the ones
+your Freshdesk portal's tabs had, write them in **Header** under Brand: 1 to 40 characters, no line
+breaks. A label shows on the pages in the help center's primary language: in the header, in the
+breadcrumb, as the title of the Solutions page and in the page's structured data. Pages in the other
+languages keep their translation, so a reader never sees a word in the wrong language. Empty, or
+**Reset to default look**, brings the translated word back. An
+[import from Freshdesk](import-freshdesk.md#header-and-footer-of-the-old-help-center) copies the old
+portal's tab labels when they differ from these words.
 
 #### Custom CSS
 
@@ -1549,9 +1564,11 @@ to serve on the domain again.
   appear: not in a page, a count, a search or an address.
 - The header of every page links **Home** and **Solutions**, like the tabs of a Freshdesk portal, and
   marks the one the reader is in: Home on the home page, Solutions on the Solutions page and on every
-  collection and article. The words are in the page's language. **Solutions** (`/c/`) lists every
+  collection and article. The words are in the page's language, or the
+  [labels](#home-and-solutions-labels) set in Brand on the primary language's pages. **Solutions** (`/c/`) lists every
   collection, the ones inside another set in under it, each with its first 50 articles and a link to
-  the rest. On a phone both links stay in the header row.
+  the rest. On a phone both links stay in the header row; with labels of your own, they get a row of
+  their own under the title and search.
 - The home page lists the top-level collections, each with its first articles and the collections
   inside it. A collection page lists those collections, each with its first articles, and its own
   articles in their [order](#order), 50 a page. An article page lists the other articles of its
@@ -1971,7 +1988,9 @@ Help center:
 - Its address: `GET /api/v1/help-center` and `colliedesk_help_center_get` give it in `url`.
 - Brand: `PUT /api/v1/help-center/theme` or `colliedesk_help_center_theme_update` saves it;
   `colliedesk_help_center_theme_get` reads it. A field left out of a save goes back to its default, so
-  send the whole brand. Every save changes `content_version`.
+  send the whole brand; `home_label` and `solutions_label` are the exception: left out, each keeps what
+  is saved, and `null` or `""` goes back to the translated word, which `tab_defaults` gives. Every save
+  changes `content_version`.
 - Fonts: besides `system-sans` and `classic-serif`, the API takes `humanist-sans`, `geometric-sans`,
   `transitional-serif`, `rounded-sans` and `mono`.
 - Contrast check: `POST /api/v1/help-center/theme/check` (`colliedesk_help_center_theme_check`) runs the
