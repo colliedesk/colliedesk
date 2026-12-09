@@ -172,6 +172,8 @@ func Run(ctx context.Context, pool *pgxpool.Pool, options Options) (*Report, err
 		// Links are pointed at the new help center once every article and saved reply they may name is written.
 		steps = append(steps, step{"importing knowledge base", r.importKnowledgeBase}, step{"rewriting help center links", r.rewriteFreshdeskLinks}, step{"reading the old help center's home page", r.carryOverPortal},
 			step{"importing tickets", r.importTickets})
+	} else {
+		steps = append(steps, step{"planning the knowledge base", r.planPrimaryPlacements})
 	}
 	for _, step := range steps {
 		r.progress.phase(step.name)

@@ -49,7 +49,8 @@ func cleanKBHelpCenterIDs(ids *[]string) error {
 // placeKBCollection shows top-level collection id on exactly the live help centers ids names, and on
 // no other live one. A collection under another one is refused: it follows its top-level collection.
 // A placement it keeps keeps its position in that help center's home order; a new one takes the
-// collection's own position.
+// collection's own position. Every placement ids names becomes a person's (placed_by_import false), so a
+// Freshdesk import run again never takes the collection off a help center someone chose for it.
 func placeKBCollection(ctx context.Context, tx pgx.Tx, workspaceID, id string, ids []string) error {
 	var topLevel bool
 	if err := tx.QueryRow(ctx, `SELECT parent_id IS NULL FROM kb_collections WHERE workspace_id=$1 AND id=$2`, workspaceID, id).Scan(&topLevel); err != nil {
@@ -73,6 +74,6 @@ func placeKBCollection(ctx context.Context, tx pgx.Tx, workspaceID, id string, i
 	}
 	_, err := tx.Exec(ctx, `INSERT INTO kb_collection_help_centers(workspace_id,collection_id,help_center_id,position)
 		SELECT c.workspace_id, c.id, h, c.position FROM kb_collections c, unnest($3::uuid[]) h WHERE c.workspace_id=$1 AND c.id=$2
-		ON CONFLICT DO NOTHING`, workspaceID, id, ids)
+		ON CONFLICT (workspace_id,help_center_id,collection_id) DO UPDATE SET placed_by_import=false`, workspaceID, id, ids)
 	return err
 }

@@ -48,6 +48,9 @@ type linkSite struct {
 	// center's place in centers; written finds such a link (writtenLinkPattern), nil without any.
 	bases   map[string]int
 	written *regexp.Regexp
+	// writtenCollection finds a collection address an earlier run wrote below the primary's address
+	// (writtenCollectionPattern), nil without one.
+	writtenCollection *regexp.Regexp
 }
 
 func (s linkSite) knows(host string) bool {
@@ -105,13 +108,13 @@ func (r *run) rewriteFreshdeskLinks(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	targets, numbers, err := r.linkTargets(ctx, site)
+	targets, numbers, collections, err := r.linkTargets(ctx, site)
 	if err != nil {
 		return err
 	}
 	report := &LinksReport{HelpCenter: site.address, Left: []LeftLink{}}
 	report.OldAddresses = r.oldAddresses(site, targets, report)
-	links := linkContext{site: site, targets: targets, numbers: numbers}
+	links := linkContext{site: site, targets: targets, numbers: numbers, collections: collections}
 	found := false
 	// Each query reads the item's Freshdesk id (an article's and the language for a translation), its
 	// id (the article's for a translation), the language, the text and whether it is unchanged since
@@ -181,17 +184,18 @@ func (r *run) linkedItems(ctx context.Context, sql string) ([]linkedItem, error)
 }
 
 // mayHoldLinks is the SQL condition that text may hold an old help center address (/support) or an
-// article address an earlier run wrote (/a/).
+// article or collection address an earlier run wrote (/a/, /c/).
 func mayHoldLinks(text string) string {
-	return `(strpos(lower(` + text + `), '/support') > 0 OR strpos(` + text + `, '/a/') > 0)`
+	return `(strpos(lower(` + text + `), '/support') > 0 OR strpos(` + text + `, '/a/') > 0 OR strpos(` + text + `, '/c/') > 0)`
 }
 
 // linkContext is what resolving the links of one run reads: the help centers, the imported items
 // (linkTargets) and the article each imported number is.
 type linkContext struct {
-	site    linkSite
-	targets map[string]linkTarget
-	numbers map[int64]string
+	site        linkSite
+	targets     map[string]linkTarget
+	numbers     map[int64]string
+	collections map[string]string
 }
 
 // holder is the item a link inside an imported article or translation sits in, so the link may lead
@@ -205,12 +209,15 @@ func (l linkContext) holder(entity, sourceID string) linkTarget {
 }
 
 // linkMatch is a link found in a text: an old help center address, or (written) an article address
-// an earlier run wrote, with the help center's place and the article's number.
+// an earlier run wrote, with the help center's place and the article's number, or (collection) a
+// collection address an earlier run wrote on the primary, its path (/c/...) starting at pathAt.
 type linkMatch struct {
 	start, end      int
 	written         bool
 	center          int
 	number          int64
+	collection      bool
+	pathAt          int
 	fragment, value string
 }
 
@@ -239,6 +246,11 @@ func (l linkContext) findLinks(text string) []linkMatch {
 			add(linkMatch{start: match[0], end: match[1], written: true, center: l.site.bases[text[match[2]:match[3]]], number: number})
 		}
 	}
+	if l.site.writtenCollection != nil {
+		for _, match := range l.site.writtenCollection.FindAllStringSubmatchIndex(text, -1) {
+			add(linkMatch{start: match[0], end: match[1], collection: true, pathAt: match[4] - match[0]})
+		}
+	}
 	slices.SortStableFunc(found, func(a, b linkMatch) int { return a.start - b.start })
 	links := found[:0]
 	last := 0
@@ -260,9 +272,12 @@ func (r *run) rewriteItem(ctx context.Context, entity string, item linkedItem, l
 	for _, match := range links.findLinks(item.text) {
 		var address, reason string
 		var ours bool
-		if match.written {
+		switch {
+		case match.written:
 			address, reason, ours = links.resolveWritten(match, holder, item.unchanged, report)
-		} else {
+		case match.collection:
+			address, reason, ours = links.resolveWrittenCollection(match, holder, report)
+		default:
 			address, reason, ours = r.resolveLink(item.text, match.start, match.value, links, holder, report)
 		}
 		if !ours {
@@ -330,6 +345,33 @@ func (l linkContext) resolveWritten(match linkMatch, holder linkTarget, unchange
 	address, reason = l.lead(target, holder, report)
 	if _, fragment, found := strings.Cut(match.value, "#"); found && address != "" {
 		address += "#" + fragment
+	}
+	return address, reason, true
+}
+
+// resolveWrittenCollection reads a collection address an earlier run wrote on the primary help center.
+// ours is false unless its path is exactly the path of one collection this account's import brought,
+// and the primary no longer shows that collection (a run took it off the primary, #768): a link that
+// works, or a path no imported collection has, is left alone. Otherwise address is where it leads now
+// (with the old query and fragment), or reason says why nowhere.
+func (l linkContext) resolveWrittenCollection(match linkMatch, holder linkTarget, report *LinksReport) (address, reason string, ours bool) {
+	// The path ends at the query or fragment, or where findLinks cut trailing punctuation off.
+	path := match.value[min(match.pathAt, len(match.value)):]
+	rest := ""
+	if at := strings.IndexAny(path, "?#"); at >= 0 {
+		path, rest = path[:at], path[at:]
+	}
+	key, imported := l.collections[path]
+	if !imported || l.site.primary < 0 {
+		return "", "", false
+	}
+	target := l.targets[key]
+	if target.shownOn(l.site.primary) {
+		return "", "", false
+	}
+	address, reason = l.lead(target, holder, report)
+	if address != "" {
+		address += rest
 	}
 	return address, reason, true
 }

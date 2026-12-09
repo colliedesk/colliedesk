@@ -139,6 +139,7 @@ func (r *run) linkSite(ctx context.Context) (linkSite, error) {
 	}
 	site.written = writtenLinkPattern(bases)
 	site.bases = bases
+	site.writtenCollection = writtenCollectionPattern(primaryBases)
 	return site, nil
 }
 
@@ -162,11 +163,33 @@ func writtenLinkPattern(bases map[string]int) *regexp.Regexp {
 	return regexp.MustCompile(`(` + strings.Join(quoted, "|") + `)/a/([0-9]+)(?:-[^\s()<>\[\]"'#?` + "`" + `]*)?(?:#[^\s()<>\[\]"'` + "`" + `]*)?`)
 }
 
+// writtenCollectionPattern finds a collection address an earlier run wrote below one of the primary's
+// bases: <base>/c/<path>, its query and fragment. Group 1 is the base, group 2 the path below /c/. A
+// portal help center's address below the primary's (<base>/<handle>/c/...) is not one.
+func writtenCollectionPattern(primaryBases []string) *regexp.Regexp {
+	if len(primaryBases) == 0 {
+		return nil
+	}
+	quoted := make([]string, 0, len(primaryBases))
+	for _, base := range primaryBases {
+		quoted = append(quoted, regexp.QuoteMeta(base))
+	}
+	slices.SortFunc(quoted, func(a, b string) int {
+		if len(a) != len(b) {
+			return len(b) - len(a)
+		}
+		return strings.Compare(a, b)
+	})
+	return regexp.MustCompile(`(` + strings.Join(quoted, "|") + `)(/c/[^\s()<>\[\]"'#?` + "`" + `]+)(?:\?[^\s()<>\[\]"'#` + "`" + `]*)?(?:#[^\s()<>\[\]"'` + "`" + `]*)?`)
+}
+
 // linkTargets maps "<entity>:<Freshdesk id>" of every knowledge base item this account's ledger
 // holds to the help centers (by their place in site.centers) that show it and its path on each: an
 // article the help center shows, or a collection with such an article in or below it; else the
-// reason it leads nowhere. numbers maps each imported article's number to its key.
-func (r *run) linkTargets(ctx context.Context, site linkSite) (map[string]linkTarget, map[int64]string, error) {
+// reason it leads nowhere. numbers maps each imported article's number to its key; collections maps
+// each path an imported collection has on a help center (/c/...) to its key: a path names one live
+// collection of the workspace (kb_collections_slug_idx), whichever help center shows it.
+func (r *run) linkTargets(ctx context.Context, site linkSite) (map[string]linkTarget, map[int64]string, map[string]string, error) {
 	data := store.NewWithDB(r.db)
 	// paths[center][collection id] is the collection's path on that help center.
 	paths := make([]map[string]string, len(site.centers))
@@ -174,11 +197,11 @@ func (r *run) linkTargets(ctx context.Context, site linkSite) (map[string]linkTa
 	for index, center := range site.centers {
 		collections, err := data.HelpCenterCollectionsIn(ctx, r.workspaceID, center.id, "")
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		paths[index], place[center.id] = helpcenter.PublicCollectionPaths(collections), index
 	}
-	targets, numbers := map[string]linkTarget{}, map[int64]string{}
+	targets, numbers, collections := map[string]linkTarget{}, map[int64]string{}, map[string]string{}
 	err := r.db.InWorkspace(ctx, r.workspaceID, func(tx pgx.Tx) error {
 		// placed: every collection each live help center shows, at any depth; shown: the help centers
 		// each article is on, by its home collection or another one it is listed in.
@@ -229,6 +252,7 @@ func (r *run) linkTargets(ctx context.Context, site linkSite) (map[string]linkTa
 				for index := range site.centers {
 					if path := paths[index][*collection]; path != "" {
 						target.on(index, path)
+						collections[path] = key
 					}
 				}
 			}
@@ -237,9 +261,9 @@ func (r *run) linkTargets(ctx context.Context, site linkSite) (map[string]linkTa
 		return rows.Err()
 	})
 	if err != nil {
-		return nil, nil, fmt.Errorf("read the imported knowledge base: %w", err)
+		return nil, nil, nil, fmt.Errorf("read the imported knowledge base: %w", err)
 	}
-	return targets, numbers, nil
+	return targets, numbers, collections, nil
 }
 
 // oldAddresses counts the old portal's public addresses and where each leads (OldAddresses), each

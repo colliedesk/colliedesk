@@ -68,6 +68,11 @@ func ImportKBCollection(ctx context.Context, tx pgx.Tx, workspaceID string, inpu
 			return "", err
 		}
 	}
+	// Every placement of the new collection is the import's, the primary one the trigger made too, so
+	// a later run may take it off a help center Freshdesk no longer shows its category on.
+	if _, err := tx.Exec(ctx, `UPDATE kb_collection_help_centers SET placed_by_import=true WHERE workspace_id=$1 AND collection_id=$2`, workspaceID, id); err != nil {
+		return "", err
+	}
 	return id, bumpKB(ctx, tx, workspaceID)
 }
 

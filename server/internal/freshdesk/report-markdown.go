@@ -68,7 +68,7 @@ func (r *Report) Markdown() string {
 	}
 	fmt.Fprintf(&b, "Saved replies: %d canned response folders; %d canned responses had no text and were skipped; %d files on canned responses were not imported.\n",
 		r.SavedReplies.Folders, len(r.SavedReplies.EmptySkipped), r.SavedReplies.AttachmentsNotImported)
-	writeKnowledgeBase(&b, r.KnowledgeBase)
+	writeKnowledgeBase(&b, r.KnowledgeBase, r.DryRun)
 	fmt.Fprintf(&b, "Rate limiting: %d pause(s) after X-Ratelimit-Remaining 0, %d HTTP 429 response(s), %s waited in total.\n",
 		r.RateLimit.Pauses, r.RateLimit.Throttled, (time.Duration(r.RateLimit.WaitSeconds * float64(time.Second))).Round(time.Second))
 	b.WriteString("\n## How the totals were verified\n\n")
@@ -177,7 +177,7 @@ var draftReasons = map[string]string{
 	draftSeveralPortals: "its category was in another Freshdesk portal (an earlier import)",
 }
 
-func writeKnowledgeBase(b *strings.Builder, kb KnowledgeBaseCount) {
+func writeKnowledgeBase(b *strings.Builder, kb KnowledgeBaseCount, dryRun bool) {
 	if kb.NotAvailable {
 		b.WriteString("Knowledge base: this Freshdesk account has none, so nothing was imported. This does not affect the ticket import.\n")
 		return
@@ -195,6 +195,51 @@ func writeKnowledgeBase(b *strings.Builder, kb KnowledgeBaseCount) {
 	for _, note := range kb.Notes {
 		fmt.Fprintf(b, "Knowledge base: %s\n", note)
 	}
+	for _, line := range primaryPlacementLines(kb) {
+		if dryRun {
+			line = "an import (not this dry run) would do this: " + line
+		}
+		fmt.Fprintf(b, "Knowledge base: %s\n", line)
+	}
+}
+
+// primaryPlacementLines says, collection by collection, what the run did with the primary help center
+// for categories Freshdesk shows on other portals only, or on the primary portal again.
+func primaryPlacementLines(kb KnowledgeBaseCount) []string {
+	var lines []string
+	for _, p := range kb.TakenOffPrimary {
+		lines = append(lines, fmt.Sprintf("%s (Freshdesk category %d) is no longer on the primary help center: Freshdesk shows it only on another portal, and it stays on %s. "+
+			"On the primary, its articles' old Freshdesk addresses (/support/...) now lead to the search and their addresses there (/a/...) are not found; to show it there again, add the primary to the collection's \"Shown on\" setting.",
+			p.Name, p.FreshdeskID, placementNames(p.HelpCenters)))
+	}
+	for _, p := range kb.KeptOnPrimary {
+		switch p.Reason {
+		case keptHelpCenterOff:
+			lines = append(lines, fmt.Sprintf("%s (Freshdesk category %d) stays on the primary help center though Freshdesk shows it only on another portal: %s does not serve its address yet. "+
+				"Turn it on (a help center without a custom domain also needs the primary on), then run the import again to take the collection off the primary.",
+				p.Name, p.FreshdeskID, placementNames(p.HelpCenters)))
+		default:
+			lines = append(lines, fmt.Sprintf("%s (Freshdesk category %d) stays on the primary help center though Freshdesk shows it only on another portal: "+
+				"it was not placed by an import (a person chose where it is shown, or changed the collection before this version, or it was imported from the command line before this version), so the import leaves it. "+
+				"To take it off the primary, change the collection's \"Shown on\" setting.", p.Name, p.FreshdeskID))
+		}
+	}
+	for _, p := range kb.BackOnPrimary {
+		lines = append(lines, fmt.Sprintf("%s (Freshdesk category %d) is on the primary help center again: Freshdesk shows it on the primary portal again.", p.Name, p.FreshdeskID))
+	}
+	for _, p := range kb.KeptOffPrimary {
+		lines = append(lines, fmt.Sprintf("%s (Freshdesk category %d) stays off the primary help center though Freshdesk shows it on the primary portal again: a person chose where it is shown since. "+
+			"To show it there, add the primary to the collection's \"Shown on\" setting.", p.Name, p.FreshdeskID))
+	}
+	return lines
+}
+
+func placementNames(centers []KBHelpCenterNamed) string {
+	names := make([]string, 0, len(centers))
+	for _, center := range centers {
+		names = append(names, center.Name)
+	}
+	return strings.Join(names, ", ")
 }
 
 func draftLines(drafts map[string][]string) []string {

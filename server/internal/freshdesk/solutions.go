@@ -152,9 +152,6 @@ type knowledgeBase struct {
 	// they could not be read.
 	portalNames     map[int64]string
 	portalNamesNote string
-	// alsoOnPrimary are the categories Freshdesk shows only on other portals now whose collection an
-	// earlier run put on the primary: the collection is on those portals' help centers too.
-	alsoOnPrimary map[int64]bool
 	// failures are lists that could not be read (entity, Freshdesk id, error).
 	failures []Failure
 	// unverified explains why the counts could not all be compared.

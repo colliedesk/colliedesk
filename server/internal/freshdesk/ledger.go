@@ -66,6 +66,10 @@ type ticketMeta struct {
 	// HelpCenters are the help centers the import showed a top-level collection on; a rerun adds each
 	// one once, so a help center the team took the collection off stays that way.
 	HelpCenters []string `json:"help_centers,omitempty"`
+	// OffPrimary is the primary help center a run took a category's collection off, as Freshdesk showed
+	// the category only on other portals; undo, or Freshdesk showing it on the primary portal again,
+	// puts it back (placeOnPrimary, undoKBOffPrimary).
+	OffPrimary string `json:"off_primary,omitempty"`
 }
 
 type ledgerEntry struct {

@@ -111,17 +111,37 @@ If your Freshdesk account has several portals, each portal becomes a
 The preview lists the help center each portal will get, and the report lists the one it got (Settings
 → Import, the Markdown report, and `knowledge_base.help_centers` in the JSON). Running the import again
 keeps each portal on its help center and makes no new ones; the preview does not read that, so it
-can list a portal as getting a help center that an earlier run already made. A help center your team
+can list a portal as getting a help center that an earlier run already made (a dry run on the command
+line does read it). A help center your team
 deleted is not made again: that portal's categories go on the primary. `import undo` deletes the help
 centers the import made, unless your team gave one a custom domain or pointed a help chat or web
 form at it (undo then names it), and never
 touches the primary or the help centers your team made.
 
-When Freshdesk moves a category to another portal after an import, the next run shows its collection
-on that portal's help center too. It stays on the primary help center, where the earlier import put
-it, because your team may have placed it there; the report names the category. To take it off the
-primary, change the collection's **Shown on** setting (#768). A help center your team takes a
-collection off stays that way when you import again. Articles that an import from before
+When Freshdesk moves a category to another portal after an import (or an import from before portals
+had help centers put every category on the primary), the next run shows its collection on that
+portal's help center and takes it off the primary help center, where the earlier import put it. The
+report lists each collection it took off (`knowledge_base.taken_off_primary`). On the primary help
+center, its articles' old Freshdesk addresses (`/support/...`) now lead to the search, and their
+Colliedesk addresses there (`/a/...`) are not found. Links an earlier run wrote to those articles, or
+to the collection on the primary (`/c/...`), in articles and saved replies nobody changed, are written
+again in the same run to the help center that shows them; while that help center is off they stay
+and the report lists them (see "Old help center links"). A collection stays on the primary, and
+the report says why (`kept_on_primary`), when:
+
+- it was not placed by an import: someone on your team chose where it is shown (saved its **Shown
+  on** setting) since the import, or changed the collection before this version, or it was imported
+  from the command line before this version;
+  change that setting to take it off yourself, or
+- the portal's help center does not serve its address yet: it is off (the import makes new help
+  centers off), or it has no custom domain while the primary help center is off. Turn it on, then
+  run the import again to take the collection off the primary.
+
+A dry run lists what an import would do with each collection and changes nothing. When Freshdesk shows
+the category on the primary portal again, the next run puts the collection back on the primary
+(`back_on_primary`), unless your team chose where it is shown since. `import undo` puts a collection
+it keeps back on the primary too, unless your team placed it since (undo names it). A help center
+your team takes a collection off stays that way when you import again. Articles that an import from before
 this change kept as drafts only because their category was in another portal are published by the
 next run, unless your team changed them since. A portal that failed to get its help center on an
 earlier run and is now past the limit no longer fails the report. Old portal links lead to the help
