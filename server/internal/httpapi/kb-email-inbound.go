@@ -84,13 +84,13 @@ func (a *API) receiveKBEmail(response http.ResponseWriter, request *http.Request
 		drop(reason)
 		return
 	}
-	body, err := kbEmailBody(parsed)
+	body, source, err := kbEmailBody(parsed)
 	if err != nil || domain.CheckKBBody(body) != nil {
 		drop("invalid_content")
 		return
 	}
 	draft := store.KBEmailDraft{MessageID: messageID, Caps: caps,
-		Article: store.KBArticleInput{CollectionID: sender.CollectionID, Title: kbEmailTitle(parsed.Subject), BodyMD: body, Status: domain.KBDraft}}
+		Article: store.KBArticleInput{CollectionID: sender.CollectionID, Title: kbEmailTitle(parsed.Subject), BodyMD: body, Status: domain.KBDraft, Email: source}}
 	if draft.Files, err = a.storeKBEmailFiles(ctx, workspaceID, parsed.Files); err != nil {
 		a.discardKBEmailFiles(ctx, workspaceID, draft.Files)
 		writeInternalError(response, err)
@@ -168,34 +168,55 @@ func kbEmailTitle(subject string) string {
 }
 
 // kbEmailBody is the mail's text as Markdown: its HTML body without the head, style sheets and images
-// (an inline image is part of the mail, not a file of the article), else its plain text.
-func kbEmailBody(parsed email.Inbound) (string, error) {
+// (an inline image is part of the mail, not a file of the article), else its plain text. A forward's
+// header block is left out of it and returned as the source (kb-email-forward.go). A reply (its
+// subject starts with Re: or the like) keeps the mail it quotes as it is: Outlook and others write the
+// same block above a reply's quote as above a forward.
+func kbEmailBody(parsed email.Inbound) (string, *domain.KBArticleEmailSource, error) {
+	reply := kbReplySubject(parsed.Subject)
+	plain := func() (string, *domain.KBArticleEmailSource, error) {
+		text := strings.TrimSpace(parsed.Body)
+		if reply {
+			return text, nil, nil
+		}
+		text, source := kbForwardPlain(text)
+		return text, source, nil
+	}
 	if strings.TrimSpace(parsed.BodyHTML) == "" {
-		return strings.TrimSpace(parsed.Body), nil
+		return plain()
 	}
 	document, err := html.Parse(strings.NewReader(parsed.BodyHTML))
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	body := findElement(document, atom.Body)
 	if body == nil {
-		return strings.TrimSpace(parsed.Body), nil
+		return plain()
 	}
 	removeElements(body, atom.Img, atom.Style, atom.Title, atom.Head, atom.Script)
+	var source *domain.KBArticleEmailSource
+	if !reply {
+		source = kbForwardHTML(body)
+	}
 	var markup bytes.Buffer
 	for child := body.FirstChild; child != nil; child = child.NextSibling {
 		if err := html.Render(&markup, child); err != nil {
-			return "", err
+			return "", nil, err
 		}
 	}
 	markdown, _, err := freshdesk.ArticleMarkdown(markup.String())
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if markdown == "" {
-		return strings.TrimSpace(parsed.Body), nil
+		// A forward of attachments alone has no text once its header block is out; it keeps its source.
+		text, plainSource, err := plain()
+		if source == nil {
+			source = plainSource
+		}
+		return text, source, err
 	}
-	return markdown, nil
+	return markdown, source, nil
 }
 
 func findElement(node *html.Node, element atom.Atom) *html.Node {

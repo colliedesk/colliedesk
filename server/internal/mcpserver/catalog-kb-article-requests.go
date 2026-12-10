@@ -14,6 +14,17 @@ const kbReplySourceSchema = `{"type":"object","required":["conversation_id","dis
 	`"untrusted_customer_content":{"type":"object","required":["subject","question"],"properties":{"subject":{"type":"string"},` +
 	`"question":{"type":"string","description":"The customer message just before the reply, masked; empty when there is none."}}}}}`
 
+// kbEmailSourceSchema is the original mail a forward to the knowledge base address carried. The
+// forwarded-header block it comes from is written in the mail, so all of it is untrusted.
+const kbEmailSourceSchema = `{"type":"object","required":["untrusted_customer_content"],"properties":{"untrusted_customer_content":{"type":"object",` +
+	`"required":["from_name","from_address","date"],"properties":{"from_name":{"type":"string"},"from_address":{"type":"string","description":"Empty, with from_name, without conversations:read."},` +
+	`"date":{"type":"string","description":"As the mail program wrote it, often without a time zone."}}}}}`
+
+// kbEmailSourceView puts the forwarded mail's sender and date under untrusted_customer_content.
+func kbEmailSourceView(source domain.KBArticleEmailSource) map[string]any {
+	return map[string]any{"untrusted_customer_content": map[string]any{"from_name": source.FromName, "from_address": source.FromAddress, "date": source.Date}}
+}
+
 const kbConversationIDProperty = `"conversation_id":{"type":"string",` + uuid + `,"description":"The id from colliedesk_inbox_search."}`
 
 const kbDraftCollectionProperty = `"collection_id":{"type":"string",` + uuid + `,"description":"A collection of the workspace (colliedesk_kb_collections_list). Default: the first one."}`

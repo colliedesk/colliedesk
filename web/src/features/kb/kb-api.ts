@@ -96,6 +96,9 @@ const gapSourceSchema = z.object({
 const replySourceSchema = z.object({
   conversation_id: z.string().uuid(), display_ref: z.string(), subject: z.string(), message_id: z.string().uuid(), question: z.string(),
 }) satisfies z.ZodType<Generated<'KBArticleReplySource'>>;
+// The forwarded mail an article was made from: the original sender and the date as the forward wrote it (no time
+// zone, never converted). Name and address are empty for a member who may not read conversations.
+const emailSourceSchema = z.object({ from_name: z.string(), from_address: z.string(), date: z.string() }) satisfies z.ZodType<Generated<'KBArticleEmailSource'>>;
 export const kbArticleSchema = z.object({
   ...summaryFields, open_conflicts: openConflicts, body_md: z.string(), seo_title: z.string(), seo_description: z.string(), show_contents: z.boolean(), has_source_html: z.boolean(), deleted_at: nullableDate,
   ai_exclusion: z.object({ at: z.string().datetime(), by: personSchema.nullable() }).nullable(),
@@ -107,6 +110,7 @@ export const kbArticleSchema = z.object({
   visibility_from: z.object({ id: z.string().uuid(), name: z.string(), visibility: visibilitySchema }).nullable(),
   gap_source: gapSourceSchema.optional(),
   reply_source: replySourceSchema.optional(),
+  email_source: emailSourceSchema.optional(),
 }) satisfies z.ZodType<Generated<'KBArticle'>>;
 // The unpublished changes of a published translation: what publishing them puts live.
 const translationDraftSchema = z.object({
@@ -174,6 +178,7 @@ export type KBArticleSummary = z.infer<typeof summarySchema>;
 export type KBArticle = z.infer<typeof kbArticleSchema>;
 export type KBArticleGapSource = z.infer<typeof gapSourceSchema>;
 export type KBArticleReplySource = z.infer<typeof replySourceSchema>;
+export type KBArticleEmailSource = z.infer<typeof emailSourceSchema>;
 export type KBArticleDraft = z.infer<typeof draftSchema>;
 export type KBAttachment = z.infer<typeof attachmentSchema>;
 export type TrashedKBArticle = z.infer<typeof trashedArticleSchema>;

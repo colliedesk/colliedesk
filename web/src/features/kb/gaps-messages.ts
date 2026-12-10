@@ -61,4 +61,10 @@ export const gapsMessages = {
   sourcesRequestedHidden: 'Requested from conversations you may not open.',
   replyLead: 'Made from a reply in',
   replyQuestion: 'The customer asked',
+  emailLead: 'Made from a forwarded mail',
+  emailLabel: 'Forwarded mail',
+  emailWhy: 'The sender and date as the forward wrote them. The date keeps the sender’s clock; its time zone is not known.',
+  emailFrom: 'From',
+  emailDate: 'Date',
+  emailSenderHidden: 'Hidden: your role may not open conversations',
 };

@@ -11419,6 +11419,16 @@ export interface components {
             missing_media?: string[];
             gap_source?: components["schemas"]["KBArticleGapSource"];
             reply_source?: components["schemas"]["KBArticleReplySource"];
+            email_source?: components["schemas"]["KBArticleEmailSource"];
+        };
+        /** @description Only on an article made from mail forwarded to the knowledge base address: the original sender and date from the forwarded-header block, which the draft body leaves out. from_name and from_address are empty for a caller without conversations:read; the date stays. */
+        KBArticleEmailSource: {
+            /** @description The original sender's name; empty when the block had none. */
+            from_name: string;
+            /** @description The original sender's address; empty when the block had none. */
+            from_address: string;
+            /** @description The date as the forwarding mail program wrote it, not converted (it often has no time zone); empty when the block had none. */
+            date: string;
         };
         /** @description Only on an article made from a sent reply (POST /api/v1/conversations/{id}/messages/{messageId}/article): the conversation and the customer question the reply answered, masked. Left out for a caller without conversations:read. */
         KBArticleReplySource: {
@@ -13146,7 +13156,7 @@ export interface components {
             domain_verification: "txt" | "provider";
             /** @description Forwarding address of this email channel on the hosted cloud, `<local>@<slug>.<HOSTED_MAIL_DOMAIN>`: `support@` for the workspace's first channel (and while none is connected), a local part of its own for a channel added beside it. Null when the server has no HOSTED_MAIL_DOMAIN (self-host) or the slug cannot be a mail subdomain; change the slug with `PATCH /api/v1/workspace/slug`. */
             hosted_address: string | null;
-            /** @description The workspace's knowledge base address on the hosted cloud, `kb@<slug>.<HOSTED_MAIL_DOMAIN>`, the same on every email channel's settings and present without one. Mail a member whose roles hold `kb_articles:create` forwards or copies there becomes a draft article in the first collection: the subject (without Fwd:/Re:) is its title, the body its Markdown, attachments its files. Only mail whose From domain the receiving server vouched for (DMARC pass, or a DKIM pass signed by that domain) counts; anything else is dropped. Null on a server without HOSTED_MAIL_DOMAIN or a trusted receiving server, when the slug cannot be a mail subdomain, or while an email channel of the workspace still forwards to kb@. */
+            /** @description The workspace's knowledge base address on the hosted cloud, `kb@<slug>.<HOSTED_MAIL_DOMAIN>`, the same on every email channel's settings and present without one. Mail a member whose roles hold `kb_articles:create` forwards or copies there becomes a draft article in the first collection: the subject (without Fwd:/Re:) is its title, the body its Markdown without the forwarded-header block of a Gmail, Outlook or Apple Mail forward (its sender and date become the article's `email_source`), attachments its files. Only mail whose From domain the receiving server vouched for (DMARC pass, or a DKIM pass signed by that domain) counts; anything else is dropped. Null on a server without HOSTED_MAIL_DOMAIN or a trusted receiving server, when the slug cannot be a mail subdomain, or while an email channel of the workspace still forwards to kb@. */
             kb_address: string | null;
             /** @description Mail to the knowledge base address dropped in the last 7 days because a member, or the whole workspace, sent more in an hour than the server takes (kb_email.max_per_sender_per_hour, 20 by default; kb_email.max_per_workspace_per_hour, 100 by default; an operator can raise them). One row per sender, reason and hour, newest first, at most 20; nothing is sent back to the sender. Empty when nothing was dropped; null when `kb_address` is null. */
             kb_address_drops: components["schemas"]["KBAddressDrop"][] | null;

@@ -733,8 +733,16 @@ What the draft holds:
 - **Title:** the subject without `Fwd:`, `Fw:` and `Re:`. A mail without a subject is called
   **Forwarded mail**.
 - **Text:** the mail's text as Markdown, with its headings, lists, links and tables. Images inside the
-  text are left out. A forward keeps the lines your mail program adds (the original sender, date and
-  subject): remove them before you publish.
+  text are left out. A note you write above a forward stays. The block a forward starts with
+  ("Forwarded message", From, Date, Subject, To) is left out when Gmail, Outlook or Apple Mail wrote
+  it; the subject is already the title, and the To and Cc lines are not kept. In a forward of a
+  forward, only the outermost block goes: the ones inside are part of the thread you forwarded. A
+  reply keeps its quoted mail as is (a subject starting with `Re:` or the same in another language,
+  such as `AW:` or `SV:`). A block written another way, such as by another mail program, in a language
+  whose date label Colliedesk does not know, or retyped by hand, stays in the text, so no date is lost.
+- **Source:** the original sender and date of a forward. **Sources** beside the draft shows them, with
+  the date as the mail program wrote it (it often has no time zone). A team member who may not read
+  conversations sees the date without the sender. Neither is ever shown on the help center.
 - **Files:** each attachment of a type an article accepts ([Attach files](#attach-files)) is listed under
   the article and added to the [media library](#media-library). Other attachments are left out.
 - **Author:** you. The draft is never published until someone publishes it.
