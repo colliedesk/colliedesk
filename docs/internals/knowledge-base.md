@@ -329,25 +329,32 @@ retention `cmd/collie/kb-search-retention.go`, export `store/export-kb-searches.
 - **What a row holds.** `query` is `textmask.Mask` (emails, runs of 6+ digits) with spaces collapsed;
   `query_key` is `FoldForAIRetrieval` of it (case and accents), the report's grouping. Words empty once
   masked keep nothing. No address, cookie, user agent or email is stored, so a row names no reader.
-  `help_center_id` is the help center that served the search (`v.site.HelpCenterID`, written as `$H`
-  through `onHelpCenter`; "" is the primary). The FK `(workspace_id, help_center_id)` refuses a help
-  center of another workspace, and deleting a help center deletes its searches. Searches kept before
+  `help_center_id` is the help center that served the search (`v.site.HelpCenterID`; "" is the
+  primary). The search is written as that help center's reader (`helpCenterScoped`, #787): row
+  security refuses a row naming another help center or workspace, and the FK
+  `(workspace_id, help_center_id)` still refuses a help center of another workspace. The reader may
+  insert the words but never read them back. A workspace without a help center keeps no search.
+  Deleting a help center deletes its searches. Searches kept before
   the column belong to the primary. The report and the export still cover every help center of the
   workspace together, and the export carries no help center id: it carries only the primary.
 - **The signature.** `HMAC-SHA256(kb_search_link_key, workspace_id + "\x00" + id)`, cut to 16 base64url
   characters (96 bits). The key is a server secret (`ServerSecret`) like the vote key, shared by every
   replica, never exported. A link of another workspace, a forged one or one older than 24 hours
-  (`kbSearchOpenWindow`) changes nothing; only the first open of a search counts. The update joins
-  `kb_articles` in the same workspace.
+  (`kbSearchOpenWindow`) changes nothing; only the first open of a search counts. The open runs as the
+  reader of the help center serving it (`OpenKBSearch`), so a link of another help center's search
+  changes nothing either; the update joins `kb_articles` as that reader, so it records only an article
+  the help center shows.
 - **Cache.** A kept search is a new row each time, so its page has no ETag and is never a 304; it is
   `private, max-age=300`, so Back in the reader's browser shows the same links without a new row and a
   shared cache never stores it. A browser that prefetches result links, or a 304 from an earlier
   page, undercounts opens; the report never overcounts.
-- **The cap.** The search limiter (per client address) is unchanged. On top of it a workspace keeps at
-  most `KBSearchesPerMinute` (120) searches a minute, with one `INSERT … SELECT … WHERE count < cap`:
-  the count and the insert read one snapshot, so searches at the same instant can pass it by as many
-  as run at once. A search past the cap, or one whose write failed, is still answered; it is only not
-  kept and its links carry no `s`.
+- **The cap.** The search limiter (per client address) is unchanged. On top of it a workspace keeps
+  at most `KBSearchesPerMinute` (120) searches a minute, over all its help centers, with one
+  `INSERT … SELECT … WHERE kb_searches_in_last_minute() < cap`. The reader sees one help center's
+  rows, so the count runs as the app role (`SECURITY DEFINER`, the workspace in `app.workspace_id` only, a
+  number and never a row). The function is `STABLE`: the count and the insert read one snapshot, so
+  searches at the same instant can pass it by as many as run at once. A search past the cap, or one
+  whose write failed, is still answered; it is only not kept and its links carry no `s`.
 - **Retention.** `DeleteOldKBSearches` (`PrivilegeKBSearchRetention`) deletes rows older than
   `kb_searches.retention_days` (default 180, 1 to 3650, `kb_search_retention_invalid`), at start and
   daily from `serve`. The FK to the article is `ON DELETE SET NULL`: a purged article leaves the search.
@@ -364,9 +371,10 @@ retention `cmd/collie/kb-search-retention.go`, export `store/export-kb-searches.
   click (same `pageview.IsReader` and signature rules as opens, within `kbSearchOpenWindow`) on a search
   with `results = 0` sets `contacted_at`. `ContactKBSearch` runs as the help center's reader
   (`helpCenterScoped`): `kb_searches` has the `help_center_isolation` policy and the reader may read
-  only `workspace_id, id, help_center_id, results, created_at, contacted_at` and update `contacted_at`,
-  so a search of another help center or workspace is never touched and the stored words stay out of the
-  reader's reach. The report's `contacted` is `count(contacted_at)` of each group.
+  only `workspace_id, id, help_center_id, results, created_at, opened_article_id, contacted_at` and
+  update `opened_article_id` and `contacted_at`, so a search of another help center or workspace is
+  never touched and the stored words stay out of the reader's reach. The report's `contacted` is
+  `count(contacted_at)` of each group.
 - **Export.** `kb-searches.ndjson` (query, results, opened article, `created_at`, `contacted_at` UTC),
   after the article views; `query_key` is not exported, it is derived.
 
@@ -382,10 +390,12 @@ reads), `store/kb-gaps-place.go` (filing a signal, the automatic fix), `store/kb
   (`kb_searches`, `kb_article_votes`, `ai_chat_sessions`, `ai_chat_turns`, `ai_chat_feedback`,
   `kb_articles` on publish) that queues a row in `kb_gap_pending`; the worker reads the source, masks
   and folds the text and files it. A new place that writes a source needs no gap code.
-- **The reader writes votes.** The help center reader has no grant on the gap tables. The vote
-  trigger's function is `SECURITY DEFINER`, owned by the app role with a fixed search path, so the
-  reader fires it and the app role's workspace isolation still binds the row it queues. It queues
-  only inside the voting workspace's own transaction. Never widen the reader's grants for a gap.
+- **The reader writes votes and searches.** The help center reader has no grant on the gap tables.
+  The vote and search triggers' functions (`kb_gap_vote_changed`, `kb_gap_search_logged`, #787) are
+  `SECURITY DEFINER`, owned by the app role with a fixed search path, so the reader fires them and
+  the app role's workspace isolation still binds the row they queue. Each queues only inside the
+  writing workspace's own transaction: a row written outside one (an owner fixture, a restore)
+  queues nothing. Never widen the reader's grants for a gap.
 - **Agent-side tables.** `kb_gap_pending`, `kb_gaps` and `kb_gap_signals` use
   `secure_workspace_table`, not `secure_help_center_table`: they cover every help center of the
   workspace and the public help center never reads them.

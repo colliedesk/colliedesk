@@ -20,12 +20,35 @@ func searchRow(t *testing.T, pool *pgxpool.Pool, id int64) (query, key string, r
 	return query, key, results, opened
 }
 
+// primaryHelpCenter makes the primary help center of workspace, as the team's first visit to the help
+// center settings does, and returns its id: a public search is kept only on a help center.
+func primaryHelpCenter(t *testing.T, pool *pgxpool.Pool, workspace string) string {
+	t.Helper()
+	var id string
+	if err := pool.QueryRow(context.Background(), `SELECT ensure_primary_help_center($1)::text`, workspace).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// secondHelpCenter adds a help center with handle to workspace and returns its id.
+func secondHelpCenter(t *testing.T, pool *pgxpool.Pool, workspace, handle string) string {
+	t.Helper()
+	var id string
+	if err := pool.QueryRow(context.Background(), `INSERT INTO help_centers (workspace_id, handle, primary_help_center, enabled, title, locale)
+		VALUES ($1, $2, false, true, $2, 'en') RETURNING id::text`, workspace, handle).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
 // A reader's search is kept masked: an email address and a run of six or more digits never reach the
 // table, neither in the words nor in the key they are grouped by.
 func TestASearchIsStoredWithoutTheEmailAddressOrTheLongNumberInIt(t *testing.T) {
 	pool := databasetest.Pool(t)
 	s := store.New(pool)
 	workspace := testWorkspace(t, pool, "kb-search-mask")
+	primaryHelpCenter(t, pool, workspace)
 	id, err := s.LogKBSearch(context.Background(), workspace, "", "Refund for Anna.Lee@example.com order 12345678", 0)
 	if err != nil || id == 0 {
 		t.Fatalf("log search = %d, %v", id, err)
@@ -39,20 +62,26 @@ func TestASearchIsStoredWithoutTheEmailAddressOrTheLongNumberInIt(t *testing.T) 
 	}
 }
 
-// One workspace keeps at most KBSearchesPerMinute searches a minute; the next ones are not stored, and
-// another workspace still logs its own.
+// One workspace keeps at most KBSearchesPerMinute searches a minute, over all its help centers: the
+// next ones are not stored, on any of them, and another workspace still logs its own. The searches
+// are written as each help center's reader, who sees only its own help center's rows.
 func TestAWorkspaceLogsAtMostItsSearchesPerMinute(t *testing.T) {
 	pool := databasetest.Pool(t)
 	s := store.New(pool)
 	ctx := context.Background()
 	busy, quiet := testWorkspace(t, pool, "kb-search-busy"), testWorkspace(t, pool, "kb-search-quiet")
+	primaryHelpCenter(t, pool, busy)
+	second := secondHelpCenter(t, pool, busy, "second")
+	primaryHelpCenter(t, pool, quiet)
 	for index := range 120 {
 		if id, err := s.LogKBSearch(ctx, busy, "", fmt.Sprintf("word %d", index), 1); err != nil || id == 0 {
 			t.Fatalf("search %d = %d, %v; want it stored", index, id, err)
 		}
 	}
-	if id, err := s.LogKBSearch(ctx, busy, "", "one more", 1); err != nil || id != 0 {
-		t.Fatalf("search past the cap = %d, %v; want 0 and no error", id, err)
+	for _, helpCenter := range []string{"", second} {
+		if id, err := s.LogKBSearch(ctx, busy, helpCenter, "one more", 1); err != nil || id != 0 {
+			t.Fatalf("search past the cap on help center %q = %d, %v; want 0 and no error", helpCenter, id, err)
+		}
 	}
 	if id, err := s.LogKBSearch(ctx, quiet, "", "one more", 1); err != nil || id == 0 {
 		t.Fatalf("another workspace's search = %d, %v; want it stored", id, err)
@@ -60,5 +89,28 @@ func TestAWorkspaceLogsAtMostItsSearchesPerMinute(t *testing.T) {
 	var stored int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM kb_searches WHERE workspace_id=$1`, busy).Scan(&stored); err != nil || stored != 120 {
 		t.Fatalf("stored %d, %v; want 120", stored, err)
+	}
+}
+
+// A workspace without a help center keeps no search, and a public search never makes one: the log
+// and the open answer as for a search that was not kept.
+func TestAWorkspaceWithoutAHelpCenterKeepsNoSearch(t *testing.T) {
+	pool := databasetest.Pool(t)
+	s := store.New(pool)
+	ctx := context.Background()
+	workspace := testWorkspace(t, pool, "kb-search-no-help-center")
+	if id, err := s.LogKBSearch(ctx, workspace, "", "cable colours", 0); err != nil || id != 0 {
+		t.Fatalf("search without a help center = %d, %v; want 0 and no error", id, err)
+	}
+	if err := s.OpenKBSearch(ctx, workspace, "", 1, "00000000-0000-0000-0000-000000000001"); err != nil {
+		t.Fatalf("open without a help center: %v", err)
+	}
+	var searches, helpCenters int
+	if err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM kb_searches WHERE workspace_id=$1),
+		(SELECT count(*) FROM help_centers WHERE workspace_id=$1)`, workspace).Scan(&searches, &helpCenters); err != nil {
+		t.Fatal(err)
+	}
+	if searches != 0 || helpCenters != 0 {
+		t.Fatalf("searches=%d help centers=%d; want none of either", searches, helpCenters)
 	}
 }

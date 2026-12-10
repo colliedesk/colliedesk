@@ -26,6 +26,7 @@ func TestANoResultSearchIsInTheReportAtOnceWithoutTheEmailOrTheNumber(t *testing
 	s := store.New(pool)
 	ctx := context.Background()
 	workspace := testWorkspace(t, pool, "kb-search-report-now")
+	primaryHelpCenter(t, pool, workspace)
 	if _, err := s.LogKBSearch(ctx, workspace, "", "Invoice for anna@example.com 4400123456", 0); err != nil {
 		t.Fatal(err)
 	}
@@ -50,6 +51,7 @@ func TestTheSearchReportListsTopNoResultAndNothingOpenedSearchesOfTheWeek(t *tes
 	ctx := context.Background()
 	workspace, other := testWorkspace(t, pool, "kb-search-report"), testWorkspace(t, pool, "kb-search-report-other")
 	article := searchArticle(t, s, workspace, "export")
+	primaryHelpCenter(t, pool, other)
 	log := func(workspace, query string, results int) int64 {
 		id, err := s.LogKBSearch(ctx, workspace, "", query, results)
 		if err != nil || id == 0 {
@@ -61,7 +63,7 @@ func TestTheSearchReportListsTopNoResultAndNothingOpenedSearchesOfTheWeek(t *tes
 	if _, err := pool.Exec(ctx, `UPDATE kb_searches SET created_at=now() - interval '8 days' WHERE id=$1`, old); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.OpenKBSearch(ctx, workspace, log(workspace, "how to export", 3), article); err != nil {
+	if err := s.OpenKBSearch(ctx, workspace, "", log(workspace, "how to export", 3), article); err != nil {
 		t.Fatal(err)
 	}
 	log(workspace, "invoice pdf", 0)

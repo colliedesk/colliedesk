@@ -6,17 +6,19 @@ import (
 	"testing"
 )
 
-// readerColumns are the only columns the reader may read on a table it has no table-wide grant on:
-// what finds the page an old helpdesk address of an imported item became, which version an
-// article's text is at, which help chat keeps with what it cites, and the search row a reader's
-// contact click is recorded on, and the names of an article's author.
+// readerColumns are the only columns the reader may read or write on a table it has no table-wide
+// grant on: what finds the page an old helpdesk address of an imported item became, which version an
+// article's text is at, which help chat keeps with what it cites, the search a reader makes (it adds
+// the words, never reads them back) and the open and contact click recorded on it, and the names of
+// an article's author.
 const readerColumns = "agents.display_name SELECT, agents.id SELECT, agents.public_name SELECT, agents.workspace_id SELECT, " +
 	"import_items.entity SELECT, import_items.source SELECT, import_items.source_id SELECT, " +
 	"import_items.status SELECT, import_items.target_id SELECT, import_items.updated_at SELECT, " +
 	"import_items.workspace_id SELECT, kb_article_versions.article_id SELECT, kb_article_versions.kind SELECT, " +
 	"kb_article_versions.version SELECT, kb_article_versions.workspace_id SELECT, " +
-	"kb_searches.contacted_at SELECT,UPDATE, kb_searches.created_at SELECT, kb_searches.help_center_id SELECT, " +
-	"kb_searches.id SELECT, kb_searches.results SELECT, kb_searches.workspace_id SELECT"
+	"kb_searches.contacted_at SELECT,UPDATE, kb_searches.created_at SELECT, kb_searches.help_center_id SELECT,INSERT, " +
+	"kb_searches.id SELECT, kb_searches.opened_article_id SELECT,UPDATE, kb_searches.query INSERT, " +
+	"kb_searches.query_key INSERT, kb_searches.results SELECT,INSERT, kb_searches.workspace_id SELECT,INSERT"
 
 func TestTheHelpCenterReaderReadsOnlyTheLedgerColumnsARedirectNeeds(t *testing.T) {
 	pool := testPool(t)

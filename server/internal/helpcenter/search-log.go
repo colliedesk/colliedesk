@@ -53,13 +53,14 @@ func (s *Site) logSearch(request *http.Request, v view, query string, results in
 }
 
 // openedFromSearch records that a reader opened articleID from the search a result link carried. A
-// value of another workspace, a forged one and a request that is not a reader's change nothing.
+// value of another workspace or help center, a forged one and a request that is not a reader's change
+// nothing.
 func (s *Site) openedFromSearch(request *http.Request, v view, value, articleID string) {
 	searchID, ok := s.readersSearch(request, v, value)
 	if !ok {
 		return
 	}
-	if err := s.config.Store.OpenKBSearch(request.Context(), v.site.WorkspaceID, searchID, articleID); err != nil {
+	if err := s.config.Store.OpenKBSearch(request.Context(), v.site.WorkspaceID, v.site.HelpCenterID, searchID, articleID); err != nil {
 		log.Printf("help center: record an article opened from a search of workspace %s: %v", v.site.WorkspaceID, err)
 	}
 }

@@ -173,3 +173,70 @@ func TestASearchOnASecondHelpCenterRecordsThatHelpCenter(t *testing.T) {
 		}
 	}
 }
+
+// A search, and the article opened from it, are kept by the reader of the help center that served
+// them (#787): the row names that help center and its workspace; a search link of the second help
+// center opened on the primary, or one of another workspace, records nothing; a help center that is
+// off keeps no search.
+func TestASearchAndItsOpenAreKeptOnlyOnTheHelpCenterThatServedThem(t *testing.T) {
+	f := newTwoHelpCenters(t)
+	ctx := context.Background()
+	other := newSearchSite(t, f.api, f.pool, createSession(t, f.api, f.service, "Search Elsewhere", "admin@search-elsewhere.example.com"))
+	link := regexp.MustCompile(`href="(/a/[^"?]+\?s=([^"]+))"`)
+	search := func(host, query, client string) (string, string) {
+		t.Helper()
+		page := visit(f.site, "/search?q="+query, client, "Host", host, "User-Agent", browserAgent)
+		wantPage(t, page, http.StatusOK, nil, nil)
+		match := link.FindStringSubmatch(page.Body.String())
+		if match == nil {
+			t.Fatalf("no result link with a search on %s in %s", host, page.Body.String())
+		}
+		return match[1], match[2]
+	}
+	type row struct{ workspace, helpCenter, opened string }
+	latest := func() row {
+		t.Helper()
+		var r row
+		if err := f.pool.QueryRow(ctx, `SELECT workspace_id::text, help_center_id::text, COALESCE(opened_article_id::text, '')
+			FROM kb_searches ORDER BY id DESC LIMIT 1`).Scan(&r.workspace, &r.helpCenter, &r.opened); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+
+	onHardware, token := search(hostHardware, "thistle", "192.0.2.130")
+	if got := latest(); got != (row{f.workspace, f.hardware, ""}) {
+		t.Fatalf("search on the second help center = %+v, want its workspace %s and help center %s", got, f.workspace, f.hardware)
+	}
+	// The same workspace signs both help centers' links: only row security keeps the open on its own.
+	elsewhere := visit(f.site, articlePath(f.shared)+"?s="+token, "192.0.2.130", "Host", hostMain, "User-Agent", browserAgent)
+	if elsewhere.Code != http.StatusFound {
+		t.Fatalf("the second help center's search link on the primary = %d, want 302 to the canonical address", elsewhere.Code)
+	}
+	if got := latest(); got.opened != "" {
+		t.Fatalf("the primary recorded an open on the second help center's search: %+v", got)
+	}
+	if opened := visit(f.site, onHardware, "192.0.2.130", "Host", hostHardware, "User-Agent", browserAgent); opened.Code != http.StatusFound {
+		t.Fatalf("open from the search on its own help center = %d, want 302", opened.Code)
+	}
+	if got := latest(); got.opened != f.shared.ID {
+		t.Fatalf("open on the second help center = %+v, want the article %s", got, f.shared.ID)
+	}
+
+	otherLink := other.searchLinkFor(t, "password", "192.0.2.131")
+	otherToken := otherLink[len(other.page+"?s="):]
+	if got := visit(f.site, articlePath(f.shared)+"?s="+otherToken, "192.0.2.131", "Host", hostMain, "User-Agent", browserAgent); got.Code != http.StatusFound {
+		t.Fatalf("another workspace's search link = %d, want 302 to the canonical address", got.Code)
+	}
+	if count, opened := searchesOf(t, f.pool, other.id); count != 1 || len(opened) != 0 {
+		t.Fatalf("other workspace searches = %d opened %v, want its one search with nothing opened", count, opened)
+	}
+
+	enableHelpCenter(t, f.api, other.admin, other.slug+" help", false)
+	if page := visit(other.site, "/help/"+other.slug+"/search?q=password", "192.0.2.132", "User-Agent", browserAgent); page.Code != http.StatusNotFound {
+		t.Fatalf("search on a help center that is off = %d, want 404", page.Code)
+	}
+	if count, _ := searchesOf(t, f.pool, other.id); count != 1 {
+		t.Fatalf("other workspace searches after its help center went off = %d, want still 1", count)
+	}
+}
