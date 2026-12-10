@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -15,7 +16,8 @@ const helpCentersPerWorkspaceMigration = "20261122032256-help-centers-per-worksp
 // the row becomes the workspace's primary help center with every setting it had, and its custom
 // domain, languages and analytics belong to that primary. Every top-level collection, trashed ones
 // too, is placed on the primary in today's home order; nested collections follow their top. A
-// workspace that only had collections gets a primary help center that is still off.
+// workspace that only had collections gets a primary help center that is still off. The primary,
+// which the custom domain serves, still shows the published article to its readers.
 func TestHelpCentersPerWorkspaceMigrationKeepsEachWorkspacesHelpCenter(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
@@ -51,8 +53,8 @@ func TestHelpCentersPerWorkspaceMigrationKeepsEachWorkspacesHelpCenter(t *testin
 
 // seedHelpCenterOnPreviousSchema writes what an install has today: alpha has a help center that is
 // on, themed, on its own domain, in two more languages and sending page views to GA4, with four
-// top-level collections (one trashed) and a nested one. beta never turned its help center on but
-// has written a collection.
+// top-level collections (one trashed), a nested one and a published article in it. beta never
+// turned its help center on but has written a collection.
 func seedHelpCenterOnPreviousSchema(t *testing.T, pool *pgxpool.Pool, ids twoWorkspaces) {
 	t.Helper()
 	statements := []string{
@@ -74,6 +76,9 @@ func seedHelpCenterOnPreviousSchema(t *testing.T, pool *pgxpool.Pool, ids twoWor
 		`INSERT INTO kb_collections(id,workspace_id,parent_id,name,slug,position) VALUES
 			('20000000-0000-4000-8000-000000000005',$1,'20000000-0000-4000-8000-000000000001',
 			'Install','install',0)`,
+		`INSERT INTO kb_articles(id,workspace_id,collection_id,number,title,slug,body_md,status,published_at)
+			VALUES('` + alphaPublishedArticle + `',$1,'20000000-0000-4000-8000-000000000005',1,
+			'Install the agent','install-the-agent','Run the installer.','published','2026-11-01T00:00:00Z')`,
 	}
 	for _, statement := range statements {
 		if _, err := pool.Exec(context.Background(), statement, ids.a); err != nil {
@@ -119,7 +124,22 @@ func assertPrimaryKeptHelpCenter(t *testing.T, pool *pgxpool.Pool, ids twoWorksp
 			t.Errorf("%s = %q, want %q", check.name, got, check.want)
 		}
 	}
+	// The help center the custom domain serves shows the article to its readers: the reader of the
+	// primary, which is the one that domain belongs to, finds it public.
+	primary := query(t, pool, `SELECT h.id::text FROM help_centers h JOIN help_center_domains d
+		ON d.workspace_id=h.workspace_id AND d.help_center_id=h.id
+		WHERE d.hostname='help.alpha.example' AND h.primary_help_center`)
+	var public string
+	if err := New(pool).InHelpCenter(context.Background(), ids.a, primary, func(tx pgx.Tx) error {
+		return tx.QueryRow(context.Background(), `SELECT string_agg(a.title, ';') FROM kb_help_center_public_articles p
+			JOIN kb_articles a ON a.workspace_id=p.workspace_id AND a.id=p.id`).Scan(&public)
+	}); err != nil || public != "Install the agent" {
+		t.Errorf("public articles on alpha's primary help center = %q (%v), want %q", public, err, "Install the agent")
+	}
 }
+
+// alphaPublishedArticle is the article alpha published before the move to several help centers.
+const alphaPublishedArticle = "20000000-0000-4000-8000-0000000000a1"
 
 // homeOrderSQL lists the collections placed on a workspace's primary help center in home order.
 const homeOrderSQL = `SELECT string_agg(c.name||' '||l.position, ';' ORDER BY l.position, c.name)

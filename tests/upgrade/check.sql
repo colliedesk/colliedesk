@@ -21,6 +21,8 @@ SET bytea_output = 'hex';
 
 CREATE TEMP TABLE problems (problem text NOT NULL);
 CREATE TEMP TABLE output (kind text NOT NULL, a text NOT NULL, b text NOT NULL, c text NOT NULL DEFAULT '');
+-- How many tables the help center check below read as each help center's reader, for its Go test.
+CREATE TEMP TABLE help_center_checked (help_center_id uuid NOT NULL, tables integer NOT NULL);
 
 DO $check$
 DECLARE
@@ -41,7 +43,7 @@ BEGIN
                array_agg(a.attname::text ORDER BY a.attnum) AS columns,
                bool_or(a.attname = 'workspace_id') AS scoped
         FROM pg_class c
-        JOIN pg_namespace ns ON ns.oid = c.relnamespace AND ns.nspname = 'public'
+        JOIN pg_namespace ns ON ns.oid = c.relnamespace AND ns.nspname = current_schema()
         JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
         WHERE c.relkind IN ('r', 'p') AND c.relname <> 'schema_migrations'
         GROUP BY c.relname
@@ -164,7 +166,7 @@ BEGIN
         FROM pg_constraint con
         JOIN pg_class child ON child.oid = con.conrelid
         JOIN pg_class parent ON parent.oid = con.confrelid
-        JOIN pg_namespace ns ON ns.oid = child.relnamespace AND ns.nspname = 'public'
+        JOIN pg_namespace ns ON ns.oid = child.relnamespace AND ns.nspname = current_schema()
         WHERE con.contype = 'f'
           AND EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = con.conrelid AND attname = 'workspace_id' AND NOT attisdropped)
           AND EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = con.confrelid AND attname = 'workspace_id' AND NOT attisdropped)
@@ -180,7 +182,7 @@ BEGIN
     INSERT INTO problems
     SELECT format('%s: row-level security is %s', c.relname, CASE WHEN NOT c.relrowsecurity THEN 'off' ELSE 'not forced' END)
     FROM pg_class c
-    JOIN pg_namespace ns ON ns.oid = c.relnamespace AND ns.nspname = 'public'
+    JOIN pg_namespace ns ON ns.oid = c.relnamespace AND ns.nspname = current_schema()
     WHERE c.relkind IN ('r', 'p')
       AND EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = c.oid AND attname = 'workspace_id' AND NOT attisdropped)
       AND NOT (c.relrowsecurity AND c.relforcerowsecurity);
@@ -201,7 +203,7 @@ DECLARE
     key text;
 BEGIN
     SELECT roles[1]::text INTO app_role FROM pg_policies
-        WHERE schemaname = 'public' AND tablename = 'workspaces' AND policyname = 'workspace_isolation';
+        WHERE schemaname = current_schema() AND tablename = 'workspaces' AND policyname = 'workspace_isolation';
     IF app_role IS NULL THEN
         INSERT INTO problems VALUES ('workspaces: the workspace_isolation policy is gone');
         RETURN;
@@ -209,7 +211,7 @@ BEGIN
     FOR w IN SELECT id FROM workspaces ORDER BY id LOOP
         FOR t IN
             SELECT c.relname AS name FROM pg_class c
-            JOIN pg_namespace ns ON ns.oid = c.relnamespace AND ns.nspname = 'public'
+            JOIN pg_namespace ns ON ns.oid = c.relnamespace AND ns.nspname = current_schema()
             WHERE c.relkind IN ('r', 'p')
               AND (c.relname = 'workspaces' OR EXISTS (
                   SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attname = 'workspace_id' AND NOT a.attisdropped))
@@ -237,6 +239,124 @@ BEGIN
     END LOOP;
 END
 $policies$;
+
+-- What the help center reader reads on each help center: on every table with a help_center_isolation
+-- policy, every row that help center shows and no other row, of its workspace or of another. What a
+-- help center shows is worked out here from the tables, as the owner, the way the migrations define
+-- it: the collections under the top-level ones placed on it (found through parent_id), the articles
+-- that live in or are listed in one of them, and the rows that hang off those. A table new to the
+-- reader fails until this block says what it shows. Skipped before the reader exists
+-- (20261122081247-help-center-row-security).
+DO $help_centers$
+DECLARE
+    only_workspace text := current_setting('upgrade.workspace');
+    h record;
+    t record;
+    collections uuid[];
+    articles uuid[];
+    media uuid[];
+    authors uuid[];
+    shows text;
+    own bigint;
+    seen bigint;
+    hidden bigint;
+    foreign_rows bigint;
+    tables integer;
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = current_schema() AND tablename = 'kb_articles'
+                   AND policyname = 'help_center_isolation') THEN
+        RETURN;
+    END IF;
+    FOR h IN SELECT id, workspace_id FROM help_centers
+             WHERE only_workspace = '' OR workspace_id = only_workspace::uuid ORDER BY workspace_id, id LOOP
+        -- Each collection's top found from parent_id, not from top_collection_id (what the policy
+        -- reads), so a wrong top fails here: the collection where its parents end, or itself in a loop.
+        collections := ARRAY(
+            WITH RECURSIVE up(id, at, path) AS (
+                SELECT c.id, c.id, ARRAY[c.id] FROM kb_collections c WHERE c.workspace_id = h.workspace_id
+                UNION ALL
+                SELECT u.id, p.parent_id, u.path || p.parent_id FROM up u
+                JOIN kb_collections p ON p.workspace_id = h.workspace_id AND p.id = u.at
+                WHERE p.parent_id IS NOT NULL AND NOT p.parent_id = ANY (u.path)
+            ), tops AS (
+                SELECT u.id, u.at AS top FROM up u
+                JOIN kb_collections c ON c.workspace_id = h.workspace_id AND c.id = u.at AND c.parent_id IS NULL
+            )
+            SELECT c.id FROM kb_collections c LEFT JOIN tops o ON o.id = c.id
+            WHERE c.workspace_id = h.workspace_id
+              AND COALESCE(o.top, c.id) IN (SELECT p.collection_id FROM kb_collection_help_centers p
+                                            WHERE p.workspace_id = h.workspace_id AND p.help_center_id = h.id));
+        articles := ARRAY(
+            SELECT a.id FROM kb_articles a
+            WHERE a.workspace_id = h.workspace_id
+              AND (a.collection_id = ANY (collections)
+                   OR a.id IN (SELECT x.article_id FROM kb_article_collections x
+                               WHERE x.workspace_id = h.workspace_id AND x.collection_id = ANY (collections))));
+        media := ARRAY(
+            SELECT m.media_id FROM kb_article_media m WHERE m.workspace_id = h.workspace_id AND m.article_id = ANY (articles)
+            UNION SELECT f.media_id FROM kb_article_attachments f WHERE f.workspace_id = h.workspace_id AND f.article_id = ANY (articles)
+            UNION SELECT c.logo_media_id FROM help_centers c WHERE c.id = h.id AND c.logo_media_id IS NOT NULL
+            UNION SELECT c.favicon_media_id FROM help_centers c WHERE c.id = h.id AND c.favicon_media_id IS NOT NULL);
+        authors := ARRAY(
+            SELECT a.author_agent_id FROM kb_articles a
+            WHERE a.workspace_id = h.workspace_id AND a.id = ANY (articles) AND a.author_agent_id IS NOT NULL);
+        tables := 0;
+        FOR t IN
+            SELECT p.tablename::text AS name, p.roles[1]::text AS reader,
+                   array_agg(a.attname::text) AS columns
+            FROM pg_policies p
+            JOIN pg_class c ON c.relname = p.tablename AND c.relnamespace = current_schema()::regnamespace
+            JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+            WHERE p.schemaname = current_schema() AND p.policyname = 'help_center_isolation'
+            GROUP BY p.tablename, p.roles[1]
+            ORDER BY p.tablename
+        LOOP
+            -- The rows of this help center's workspace the table shows on it.
+            shows := CASE
+                WHEN t.name = 'help_centers' THEN format('id = %L::uuid', h.id)
+                WHEN t.name = 'kb_collections' THEN format('id = ANY (%L::uuid[])', collections)
+                WHEN t.name = 'kb_articles' THEN format('id = ANY (%L::uuid[])', articles)
+                WHEN t.name = 'kb_media' THEN format('id = ANY (%L::uuid[])', media)
+                WHEN t.name = 'agents' THEN format('id = ANY (%L::uuid[])', authors)
+                WHEN t.name = 'import_items' THEN format('target_id = ANY (%L::uuid[])', articles || collections)
+                WHEN t.name IN ('kb_collection_translations', 'kb_article_collections')
+                    THEN format('collection_id = ANY (%L::uuid[])', collections)
+                WHEN 'help_center_id' = ANY (t.columns) THEN format('help_center_id = %L::uuid', h.id)
+                WHEN 'article_id' = ANY (t.columns) THEN format('article_id = ANY (%L::uuid[])', articles)
+                WHEN 'kb_article_id' = ANY (t.columns) THEN format('kb_article_id = ANY (%L::uuid[])', articles)
+                END;
+            IF shows IS NULL THEN
+                INSERT INTO problems SELECT format('%s: tests/upgrade/check.sql does not say which rows a help center reads there; add the table to its help center check', t.name)
+                WHERE NOT EXISTS (SELECT 1 FROM problems WHERE problem LIKE t.name || ': tests/upgrade/check.sql %');
+                CONTINUE;
+            END IF;
+            EXECUTE format('SELECT count(*) FROM %I WHERE workspace_id = %L AND %s', t.name, h.workspace_id, shows) INTO own;
+            PERFORM set_config('app.workspace_id', h.workspace_id::text, true);
+            PERFORM set_config('app.help_center_id', h.id::text, true);
+            EXECUTE format('SET LOCAL ROLE %I', t.reader);
+            EXECUTE format('SELECT count(*) FILTER (WHERE workspace_id = %1$L AND (%2$s)),
+                                   count(*) FILTER (WHERE workspace_id = %1$L AND (%2$s) IS NOT TRUE),
+                                   count(*) FILTER (WHERE workspace_id IS DISTINCT FROM %1$L)
+                            FROM %3$I', h.workspace_id, shows, t.name)
+                INTO seen, hidden, foreign_rows;
+            RESET ROLE;
+            PERFORM set_config('app.workspace_id', '', true);
+            PERFORM set_config('app.help_center_id', '', true);
+            tables := tables + 1;
+            IF foreign_rows > 0 THEN
+                INSERT INTO problems VALUES (format('%s: the reader of help center %s reads %s rows of other workspaces', t.name, h.id, foreign_rows));
+            END IF;
+            IF hidden > 0 THEN
+                INSERT INTO problems VALUES (format('%s: the reader of help center %s reads %s rows of its workspace that the help center does not show', t.name, h.id, hidden));
+            END IF;
+            IF seen <> own THEN
+                INSERT INTO problems VALUES (format('%s: the reader of help center %s reads %s of the %s rows the help center shows', t.name, h.id, seen, own));
+            END IF;
+        END LOOP;
+        INSERT INTO help_center_checked VALUES (h.id, tables);
+    END LOOP;
+END
+$help_centers$;
 
 \pset format unaligned
 \pset tuples_only on

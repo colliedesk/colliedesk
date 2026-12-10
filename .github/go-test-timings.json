@@ -3220,6 +3220,7 @@
  "TestUnsetTrustedProxiesTrustNobodyAndWarn": 0.0,
  "TestUnusedProviderDomainsAreDeletedInTheBackgroundNeverInTheRequest": 0.39,
  "TestUpdateProviderChecksANewFirstModelAndKeepsUsedModels": 0.78,
+ "TestUpgradeCheckPassesOnTheWholeFixtureAndCatchesAHelpCenterLeak": 10.5,
  "TestUpgradeFixtureLoadsAfterEachMigrationAndFillsEveryColumn": 9.62,
  "TestUpgradeIsTheNextPlanUpThatIsOnSale": 0.0,
  "TestUpgradeMarksPastTestMessagesAndForwardingConfirmationsAsDirect": 10.48,

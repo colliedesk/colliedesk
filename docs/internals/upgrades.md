@@ -32,9 +32,18 @@ job) and gates every release (`release.yml`, step "Upgrade from the previous rel
    table with `workspace_id` (and `workspaces`) as the request role in each workspace, through the
    policies themselves: all of that workspace's rows and none of another's, so a policy or grant
    that opens another workspace fails even when the flags are on. The self-test adds such a policy.
+   Then it reads every table with a `help_center_isolation` policy as the help center reader of each
+   help center (trashed ones too): every row that help center shows and no other, of its workspace or
+   of another. What a help center shows is worked out from the tables as the migrations define it
+   (the collections under the top-level ones placed on it, the articles in or listed in them, the rows
+   that hang off those); a table new to the reader fails until the check says what it shows. A second
+   self-test, on the upgraded database, lets the reader read every workspace's help centers.
 7. Starts the candidate and, for two workspaces, signs in with `collie pair`, loads the inbox, and
    checks it lists its own conversations, no conversation or contact of another workspace, and
-   that another workspace's conversation answers 404.
+   that another workspace's conversation answers 404. Each help center keeps its address with no
+   action: acme's article path answers 301 to its active custom domain, which serves the page; beta's
+   (its custom domain still pending) serves it at the path; an article three collections below a
+   team-only collection answers 404, and so does another workspace's article on acme's domain.
    Then runs the checkout's `install.sh` again on the same directory, as an operator who upgrades with
    the installer: it must keep the existing install (no new workspace, no new operator link), keep the
    compose file it replaces as `compose.yaml.bak`, write one that no longer passes moved settings, import
@@ -85,6 +94,13 @@ columns of the table are still compared one by one. A `*` declaration also lets 
 a dropped column that held data is lost data, which the guide's backup can only bring back by
 rolling the whole install back.
 
+A fixture file loads only in an upgrade whose previous release has its migration. Until then it runs
+only in Go: `TestUpgradeFixtureLoadsAfterEachMigrationAndFillsEveryColumn`, and
+`TestUpgradeCheckPassesOnTheWholeFixtureAndCatchesAHelpCenterLeak`, which runs `check.sql` on the whole
+fixture (every migration and file of the checkout) and leaks a help center into another and into
+another workspace. So the upgrade from 1.1.0 has one help center per workspace; beta's second one
+(`20261122075809-kb-search-help-center.sql`) runs in the upgrade from the next release on, and in Go now.
+
 ## Traps
 
 - The check compares over the previous release's columns, so a new column never fails it, and a
@@ -100,6 +116,16 @@ rolling the whole install back.
   is deleted and is not restored.
 - A full rollback brings back sessions as they were at the backup; the guide tells operators to
   revoke again what they revoked since. The one-workspace restore revokes them all instead.
+- The help center check skips a database without the reader (`help_center_isolation` on
+  `kb_articles`, from `20261122081247-help-center-row-security`): the previous release's snapshot of a
+  release before it, and the rollback to it. It reads the reader's name from each table's policy, as
+  the database names it (`colliedesk_reader_<database>`), so it also runs on the restore's scratch
+  database.
+- A fixed date in the fixture ages. A server releases a custom domain whose DNS has not proved it for 7
+  days, at start: acme's domain failing since a fixed date would go back to pending before the curl
+  checks, so `20261121015817-kb-visibility.sql` moves the failure to a day before the load. Write a
+  date the server acts on relative to `now()`.
+- `check.sql` reads `current_schema()`, not `public`, so the Go test runs it in its own schema.
 - Local runs on an ARM Mac pull the amd64 release image and run it under emulation; it is slower
   but behaves the same.
 
