@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/colliedesk/colliedesk/server/internal/auth"
 	"github.com/colliedesk/colliedesk/server/internal/domain"
 	"github.com/colliedesk/colliedesk/server/internal/helpcenter"
 )
@@ -144,9 +143,6 @@ func (a *API) putHelpCenterDomain(response http.ResponseWriter, request *http.Re
 			"code": "validation_failed", "message": reason + " Nothing was saved.", "fields": map[string]string{"hostname": reason}})})
 		return
 	}
-	if a.refuseUnlessHeld(response, request, principal(request), auth.PermKBArticlesPublish, nil) {
-		return
-	}
 	// Another workspace active on host does not refuse the claim: it waits, pending, and takes the host
 	// over once DNS proves it while the holder's records no longer do (ActivateHelpCenterDomain).
 	ctx, workspaceID := request.Context(), principal(request).Workspace.ID
@@ -176,9 +172,6 @@ func (a *API) deleteHelpCenterDomain(response http.ResponseWriter, request *http
 	if !ok {
 		return
 	}
-	if a.refuseUnlessHeld(response, request, principal(request), auth.PermKBArticlesPublish, nil) {
-		return
-	}
 	workspaceID := principal(request).Workspace.ID
 	removed, found, err := a.store.DeleteHelpCenterDomainIn(request.Context(), workspaceID, helpCenterID)
 	if err != nil {
@@ -197,9 +190,6 @@ func (a *API) deleteHelpCenterDomain(response http.ResponseWriter, request *http
 func (a *API) checkHelpCenterDomain(response http.ResponseWriter, request *http.Request) {
 	helpCenterID, ok := helpCenterIDOf(response, request)
 	if !ok {
-		return
-	}
-	if a.refuseUnlessHeld(response, request, principal(request), auth.PermKBArticlesPublish, nil) {
 		return
 	}
 	who := principal(request)

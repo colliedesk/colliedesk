@@ -249,9 +249,6 @@ func (a *API) updateKBCollection(response http.ResponseWriter, request *http.Req
 }
 
 func (a *API) deleteKBCollection(response http.ResponseWriter, request *http.Request) {
-	if a.refuseUnlessHeld(response, request, principal(request), auth.PermKBArticlesPublish, nil) {
-		return
-	}
 	seen, ok := seenAt(response, request)
 	if !ok {
 		return
@@ -265,9 +262,6 @@ func (a *API) deleteKBCollection(response http.ResponseWriter, request *http.Req
 }
 
 func (a *API) restoreKBCollection(response http.ResponseWriter, request *http.Request) {
-	if a.refuseUnlessHeld(response, request, principal(request), auth.PermKBArticlesPublish, nil) {
-		return
-	}
 	seen, ok := seenInBody(response, request)
 	if !ok {
 		return
@@ -287,10 +281,6 @@ func (a *API) restoreKBCollection(response http.ResponseWriter, request *http.Re
 
 // setKBOrder puts the collections and articles directly under one parent in the order given.
 func (a *API) setKBOrder(response http.ResponseWriter, request *http.Request) {
-	// The order is public navigation, like a collection's name and place.
-	if a.refuseUnlessHeld(response, request, principal(request), auth.PermKBArticlesPublish, nil) {
-		return
-	}
 	var input struct {
 		ParentID      json.RawMessage `json:"parent_id"`
 		HelpCenterID  *string         `json:"help_center_id"`

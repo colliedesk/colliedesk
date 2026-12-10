@@ -2,8 +2,11 @@ package mcpserver_test
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/colliedesk/colliedesk/server/internal/mcpserver"
 )
 
 // An AI agent files a request for an article from a conversation in one call; the request lands in the
@@ -78,4 +81,50 @@ func TestAnAgentMakesAnArticleFromASentReplyInOneCall(t *testing.T) {
 		t.Fatalf("made = %v, want a masked draft holding the reply and the question", made)
 	}
 	e.refused(e.connect(f.w.read, ""), "colliedesk_kb_article_from_reply", map[string]any{"conversation_id": f.c2, "message_id": reply["id"]})
+}
+
+// Asking for an article and making one from a reply take two permissions each: the tool lists both in
+// Needs, whoami leaves it out of tools_you_can_use for a token holding one, and a call from such a token
+// is refused naming the one it lacks (#790).
+func TestKBArticleRequestToolsNeedBothPermissions(t *testing.T) {
+	e := newEnv(t)
+	f := seedInbox(t, e)
+	for _, tool := range []struct {
+		name, held, lacking string
+		args                map[string]any
+	}{
+		{"colliedesk_kb_article_ask", "conversations:read", "kb_articles:read", map[string]any{"conversation_id": f.c2}},
+		{"colliedesk_kb_article_from_reply", "kb_articles:create", "conversations:read", map[string]any{"conversation_id": f.c2, "message_id": f.c2}},
+	} {
+		for _, spec := range mcpserver.Catalog() {
+			if spec.Name == tool.name && !slices.Equal(spec.Needs, sortedOf(tool.held, tool.lacking)) {
+				t.Errorf("%s needs %v, want %s and %s", tool.name, spec.Needs, tool.held, tool.lacking)
+			}
+		}
+		session := e.connect(e.token(f.w.admin, "Only "+tool.held, "", []string{tool.held}), "")
+		usable, _ := at(t, e.ok(session, "colliedesk_whoami", nil), "tools_you_can_use").([]any)
+		if slices.Contains(usable, any(tool.name)) {
+			t.Errorf("whoami of a token with only %s lists %s, which also needs %s", tool.held, tool.name, tool.lacking)
+		}
+		message := e.refused(session, tool.name, tool.args)
+		if !strings.Contains(message, "Missing: "+tool.lacking+".") {
+			t.Errorf("%s with only %s: %q, want it refused naming %s alone", tool.name, tool.held, message, tool.lacking)
+		}
+		// A token with neither is refused once, the route's permission named first, both as them.
+		neither := e.connect(e.token(f.w.admin, "Neither for "+tool.name, "", []string{"team:read"}), "")
+		message = e.refused(neither, tool.name, tool.args)
+		if !strings.Contains(message, "Missing: "+tool.held+", "+tool.lacking+".") || !strings.Contains(message, "Your person holds them but this token was not given them") {
+			t.Errorf("%s with neither: %q, want one refusal naming %s then %s, as them", tool.name, message, tool.held, tool.lacking)
+		}
+		both := e.connect(e.token(f.w.admin, "Both for "+tool.name, "", []string{tool.held, tool.lacking}), "")
+		usable, _ = at(t, e.ok(both, "colliedesk_whoami", nil), "tools_you_can_use").([]any)
+		if !slices.Contains(usable, any(tool.name)) {
+			t.Errorf("whoami of a token with %s and %s leaves out %s", tool.held, tool.lacking, tool.name)
+		}
+	}
+}
+
+func sortedOf(values ...string) []string {
+	slices.Sort(values)
+	return values
 }

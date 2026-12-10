@@ -1886,9 +1886,10 @@ token. Without the permission the call is refused and names what is missing
 | To | Needs |
 |---|---|
 | Read, search, history, trash, templates | `kb_articles:read`, `kb_media:read`, `help_center:read` |
-| Write a draft, save or discard unpublished changes, order, restore a version | `kb_articles:create`, `kb_articles:update` |
+| Write a draft, save or discard unpublished changes, restore a version | `kb_articles:create`, `kb_articles:update` |
+| Order collections and articles, name a collection in another language | `kb_articles:update` and `kb_articles:publish` |
 | Add, edit, delete and restore templates | `kb_articles:update` |
-| Delete and restore from the trash | `kb_articles:delete` |
+| Delete and restore from the trash | `kb_articles:delete` (and `kb_articles:publish` for a collection) |
 | Anything that changes the public help center (publish, publish changes, unpublish or trash a published article, a published collection) | `kb_articles:publish` as well |
 | Send a text for review, withdraw your own review | `kb_articles:update` |
 | Approve, request changes, withdraw anyone's review, set whether publishing needs approval | `kb_articles:publish` |

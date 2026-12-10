@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/colliedesk/colliedesk/server/internal/auth"
@@ -29,9 +30,13 @@ func (a *API) refuseByAccess(response http.ResponseWriter, request *http.Request
 		return true
 	case access.Anyone || access.ByHandler || access.Closed == PersonOnly:
 		return false
-	case access.Permission != "" && !who.Can(access.Permission):
-		a.writePermissionMissing(response, request, who, access.Permission)
-		return true
+	case access.Permission != "":
+		// One refusal names every permission of the row the call lacks, the second one (Also) included.
+		needs := append([]string{access.Permission}, access.Also...)
+		if slices.ContainsFunc(needs, func(permission string) bool { return !who.Can(permission) }) {
+			a.writePermissionMissing(response, request, who, needs...)
+			return true
+		}
 	}
 	return false
 }
@@ -52,11 +57,22 @@ func (a *API) writePermissionMissing(response http.ResponseWriter, request *http
 
 // writePermissionMissingHint is writePermissionMissing with one more sentence saying what to do instead.
 func (a *API) writePermissionMissingHint(response http.ResponseWriter, request *http.Request, who auth.Principal, hint string, permissions ...string) {
-	missing := who.Missing(permissions)
+	// The permissions are named in the order asked (the route's own first, then what it also takes).
+	lacking := who.Missing(permissions)
+	missing := []string{}
+	for _, permission := range permissions {
+		if slices.Contains(lacking, permission) && !slices.Contains(missing, permission) {
+			missing = append(missing, permission)
+		}
+	}
 	if len(missing) == 0 {
 		missing = permissions
 	}
 	list := strings.Join(missing, ", ")
+	it := "it"
+	if len(missing) > 1 {
+		it = "them"
+	}
 	name := personName(who)
 	fields := map[string]any{"missing_permissions": missing}
 	personLacks := false
@@ -83,7 +99,7 @@ func (a *API) writePermissionMissingHint(response http.ResponseWriter, request *
 			" missing), so it is stopped. Giving " + name + " that role (or a role with those permissions) starts it again."
 	case who.IsToken() && !personLacks:
 		fields["missing_from"] = "token"
-		message = "This agent token was not given " + list + ". " + name + " holds it: create a token that includes it in Settings → External AI agents, then use that token."
+		message = "This agent token was not given " + list + ". " + name + " holds " + it + ": create a token that includes " + it + " in Settings → External AI agents, then use that token."
 		if who.Token.Kind == "legacy" {
 			message += " This token was created before roles; tokens made since act at once."
 		}
@@ -99,7 +115,7 @@ func (a *API) writePermissionMissingHint(response http.ResponseWriter, request *
 		if len(ask) > 0 {
 			message += " (" + namesPhrase(ask) + ")"
 		}
-		message += " for a role that includes it."
+		message += " for a role that includes " + it + "."
 	}
 	if hint != "" {
 		message += " " + hint

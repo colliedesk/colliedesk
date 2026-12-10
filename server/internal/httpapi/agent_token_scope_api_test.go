@@ -77,6 +77,19 @@ func TestEveryRouteNeedsOnePermissionForPeopleAndTokens(t *testing.T) {
 			if !missing || !slices.Contains(names, access.Permission) || from != "token" {
 				t.Errorf("%s with every permission but %s: status=%d body=%s, want 403 permission_missing from the token", key, access.Permission, response.Code, response.Body.String())
 			}
+			// A second permission of the row (Also) is checked the same way.
+			for _, also := range access.Also {
+				var allBut []string
+				for _, name := range all {
+					if name != also {
+						allBut = append(allBut, name)
+					}
+				}
+				response := call(tokenWith(allBut...))
+				if missing, names, from := permissionMissing(t, response); !missing || !slices.Equal(names, []string{also}) || from != "token" {
+					t.Errorf("%s with every permission but %s: status=%d body=%s, want 403 permission_missing naming it, from the token", key, also, response.Code, response.Body.String())
+				}
+			}
 		}
 	}
 }
@@ -108,7 +121,7 @@ func TestSystemRolesReproduceTheOldRoles(t *testing.T) {
 		case access.Closed == httpapi.PersonOnly:
 			return access.PersonNeeds == "" || who.Can(access.PersonNeeds)
 		}
-		return access.Permission != "" && who.Can(access.Permission)
+		return access.Permission != "" && who.Can(access.Permission) && !slices.ContainsFunc(access.Also, func(also string) bool { return !who.Can(also) })
 	}
 	for key, before := range old {
 		access, ok := table[key]
