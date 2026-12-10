@@ -346,6 +346,36 @@ check_inbox() {
   done
   step "$slug: the inbox lists $found of its conversations and nothing of the other workspaces"
 }
+# help_page HOST PATH: the status and the redirect of a help center page asked of HOST; the page goes
+# to $TMP/page.html.
+help_page() {
+  curl -sS -o "$TMP/page.html" -w '%{http_code} %{redirect_url}' -H "Host: $1" "http://localhost:$PORT$2" || echo 'no answer'
+}
+# expect_page HOST PATH ANSWER [HEADING]: the page answers ANSWER (status and redirect) and shows HEADING.
+expect_page() {
+  answer=$(help_page "$1" "$2")
+  [ "$answer" = "$3" ] || fail "$1$2 answered '$answer', want '$3'"
+  [ -z "${4:-}" ] || grep -qF "<h1>$4" "$TMP/page.html" || fail "$1$2 does not show $4"
+}
+# Each help center keeps its address through the upgrade with no action and serves its published
+# articles there: acme's path moves to its active custom domain, which serves the article; beta's,
+# whose custom domain is still pending, serves at the path. An article three collections below beta's
+# team-only collection stays off, and no help center serves another workspace's article. beta's second
+# help center (a fixture after 1.1.0) shows its own collection and not the primary's.
+check_help_center() {
+  app=localhost:$PORT
+  expect_page "$app" /help/acme/a/1-reset-your-password "301 http://help.acme.example:$PORT/a/1-reset-your-password"
+  expect_page help.acme.example /a/1-reset-your-password '200 ' 'Reset your password'
+  expect_page help.acme.example /a/3-internal-refund-rules '404 '
+  expect_page "$app" /help/beta/a/3-internal-refund-rules '200 ' 'Internal refund rules'
+  expect_page "$app" /help/beta/a/4-chargeback-playbook '404 '
+  if [ "$(echo "SELECT count(*) FROM help_centers WHERE workspace_id = '$beta' AND handle = 'mobile';" | psql_as postgres colliedesk -At)" = 1 ]; then
+    expect_page "$app" /help/beta/mobile/a/5-install-the-app '200 ' 'Install the app'
+    expect_page "$app" /help/beta/mobile/a/3-internal-refund-rules '404 '
+    expect_page "$app" /help/beta/a/5-install-the-app '404 '
+  fi
+  step 'help centers keep their address and their own rows'
+}
 
 if [ "$RESTORE" = before ]; then
   restore_one_workspace "$PREVIOUS"
@@ -378,12 +408,25 @@ done <"$TMP/declared"
 step "$(grep -c . "$TMP/new-migrations" || :) new migrations, $(grep -c . "$TMP/allowed" || :) declared changes"
 check compare "$TMP/after" '' "$TMP/before" "$TMP/allowed" || fail "upgrading to $CANDIDATE lost or changed data (above)"
 diff "$TMP/files.before" "$TMP/files.now" >&2 || fail 'the upgrade changed stored files (above)'
+# The help center check must catch a reader that reads another workspace's help centers.
+{ echo 'BEGIN;'
+  echo 'ALTER POLICY help_center_isolation ON help_centers USING (true);'
+  echo "DO \$\$ BEGIN EXECUTE format('CREATE POLICY upgrade_selftest_reader_leak ON help_centers FOR SELECT TO %I USING (true)',
+    (SELECT roles[1] FROM pg_policies WHERE schemaname = current_schema() AND tablename = 'help_centers' AND policyname = 'help_center_isolation')); END \$\$;"
+  echo "SET upgrade.mode = 'snapshot'; SET upgrade.workspace = ''; SET upgrade.allow = 'allow';"
+  echo 'CREATE TEMP TABLE input (kind text, a text, b text, c text);'
+  echo "INSERT INTO input (kind) VALUES ('nofiles');"
+  cat "$FIXTURE/check.sql"
+} | psql_as postgres colliedesk >"$TMP/selftest" 2>&1 && fail 'the check passed a help center that reads another workspace'
+grep -q '^problem.help_centers: the reader of help center [0-9a-f-]* reads [0-9]* rows of other workspaces' "$TMP/selftest" ||
+  { cat "$TMP/selftest" >&2; fail 'the check missed a help center that reads another workspace'; }
 
 # The upgraded server boots and serves each workspace its own inbox.
 step 'serving the upgraded install'
 dc up -d --wait server >/dev/null 2>&1 || fail "$CANDIDATE did not become healthy on the upgraded database"
 check_inbox acme owner@acme.example
 check_inbox beta admin@beta.example
+check_help_center
 
 # The settings the previous release read from the environment are in the database now, imported once,
 # and the doctor says they can go from the environment (exit 1: warnings, no error). From 1.0.0 the
@@ -444,6 +487,7 @@ grep -Eq "^    image: postgres:${major_before}[.-]" "$TMP/compose.yaml" ||
 dc exec -T server /app/collie config doctor >"$TMP/doctor.out" 2>&1 || :
 if grep -q 'SMTP_HOST' "$TMP/doctor.out"; then cat "$TMP/doctor.out" >&2; fail 'with the new compose file the doctor still names SMTP_HOST'; fi
 check_inbox acme owner@acme.example
+check_help_center
 step 'the installer moved the settings and kept the install and the old compose file'
 
 if [ "$RESTORE" = after ]; then
