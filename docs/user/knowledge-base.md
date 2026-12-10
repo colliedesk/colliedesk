@@ -1485,6 +1485,8 @@ whether it is on. Everyone who opens Settings sees the list; an admin changes it
   Approval before publishing and the Freshdesk redirect belong to the primary, so they are not on it.
   A host name serves one help center on the whole server: a name another help center of the
   workspace uses is refused, and it is free again once that help center removes it or is deleted.
+  This help center's custom domain goes live the same way as the primary's: on **Check now**, or on
+  the first visit after DNS is set.
 
 Its home order is set through the API or by an AI agent for now (see
 [For developers and AI agents](#for-developers-and-ai-agents)).
