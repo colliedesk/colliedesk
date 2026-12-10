@@ -381,8 +381,22 @@ channel event is made.
   workspace (`TestAnOlderMailboxAtKBKeepsItsMail`).
 - **Drops answer 200, never 4xx.** The forwarder must not retry or bounce: a bounce goes to the envelope
   sender, who may be forged. The reason (`sender_not_verified`, `sender_not_member`,
-  `sender_not_permitted`, `no_collection`, `invalid_content`, `plan_limit`) is in the answer and in
-  the `knowledge base email dropped` warning, with the From domain and never an address.
+  `sender_not_permitted`, `no_collection`, `invalid_content`, `plan_limit`, `sender_hourly_cap`,
+  `workspace_hourly_cap`) is in the answer and in the `knowledge base email dropped` warning, with the
+  From domain and never an address.
+- **Hourly caps count drafts, not mail** (`kb_email.max_per_sender_per_hour`, `…_per_workspace_per_hour`,
+  hot settings). The count is `kb_email_articles` in the last hour: the sender is
+  `kb_email_articles.sender_agent_id`, the member proven at arrival, since the draft's author can change.
+  Dropped mail never counts, or a loop would lock its sender out forever. `KBEmailSenderOf` reads both
+  counts in its one query so a flood stores no bytes; `CreateKBEmailDraft` counts again after `lockKB`
+  so two mails at once cannot take the last place, and commits only the drop row then
+  (`TestKBEmailDraftsAtOnceStopAtTheCap`). A cap of 0 in `HotSettings` (an API built without
+  `cmd/collie`) means the default.
+- **Drops over a cap are listed, not in `channel_events`.** That table needs a channel, and the
+  knowledge base address exists without one. `kb_email_drops` keeps one row per reason, member and UTC
+  hour with a count and the cap in force, so a loop writes a row an hour; rows older than 30 days are
+  deleted when a drop is written. `EmailSettingsState` reads the last 7 days (20 rows) in its one query
+  as `kb_address_drops`.
 - **Dedupe by Message-ID** (a SHA-256 of the raw message when there is none), in `kb_email_articles`
   keyed by workspace and message id. A second copy answers `duplicate` with the first article's id.
   Deleting the article for good drops the row, so the same mail makes a new draft.

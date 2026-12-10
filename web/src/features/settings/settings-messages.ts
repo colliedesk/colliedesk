@@ -149,6 +149,16 @@ export const settingsMessages = {
   kbAddressLabel: 'Knowledge base address',
   kbAddressHelp: (address: string) => `Forward or BCC a mail to ${address} to save it as a draft article.`,
   kbAddressWhy: 'Only mail from a teammate who can write articles, sent from an address their mail provider signs, becomes a draft. Other mail is dropped.',
+  kbDropsHeading: 'Mail to this address that was not kept',
+  kbDropsWhy: 'Mail over an hourly limit, for one sender or for the whole workspace, is dropped and nothing is sent back. The last 7 days show here.',
+  kbDropsGuideURL: 'https://colliedesk.com/docs/knowledge-base#save-a-mail-as-a-draft-article',
+  kbDropsNext: 'The server’s operator can raise these limits.',
+  kbDrop: (count: number, reason: 'sender_hourly_cap' | 'workspace_hourly_cap', limit: number) =>
+    `${count.toLocaleString('en')} ${count === 1 ? 'message' : 'messages'}, ${reason === 'sender_hourly_cap'
+      ? `over ${limit.toLocaleString('en')} an hour from one sender` : `the workspace was over ${limit.toLocaleString('en')} an hour`}`,
+  kbDropFormer: 'Former teammate',
+  kbDropsShowAll: (count: number) => `Show all ${count}`,
+  kbDropsShowFewer: 'Show fewer',
   learnMore: 'Learn more',
   emailGuideURL: 'https://colliedesk.com/docs/email-channel',
   workspaceAddressName: 'Workspace address name',

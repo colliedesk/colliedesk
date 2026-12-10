@@ -755,10 +755,16 @@ The mail is dropped, and no draft is made, when:
 - that member's roles do not hold `kb_articles:create` (Admin and Agent hold it);
 - the knowledge base has no collection (add one first);
 - the text is longer than an article holds;
-- the workspace is at its plan's limit of articles or storage, or locked.
+- the workspace is at its plan's limit of articles or storage, or locked;
+- the sender's mail already made 20 drafts in the last hour, or the whole workspace's mail made 100. A
+  looping auto-reply or a script stops there. The server sets these numbers, and an operator can raise
+  them ([configuring email](../self-host/email.md#knowledge-base-address)).
 
 Nothing is sent back to the sender. The server's log records each dropped mail with the reason and the
-sender's domain, never the address.
+sender's domain, never the address. Mail dropped over the hourly limit is also listed on
+**Settings → Channels → Email**, below the knowledge base address: who sent it, which limit it passed,
+how many mails and when, for the last 7 days. The mails themselves stay in the sender's mailbox: forward
+them again an hour later.
 
 On your own server the address exists only with a hosted mail domain and a trusted receiving server:
 see [configuring email](../self-host/email.md#knowledge-base-address). Without them, write the draft in

@@ -311,12 +311,24 @@ export const consentLinkSchema = z.object({ url: z.string().url() }) satisfies z
 export const channelCountsSchema = z.object({ types: z.array(z.object({ type: z.string(), count: z.number() })),
   // last_inbound_at and the reason tell a channel that has a problem from one still being set up (features/settings/channel-problem.ts).
   items: z.array(z.object({ id: z.string(), type: z.string(), name: z.string(), status: z.object({ state: z.string(), reason_code: z.string().nullish() }), last_inbound_at: z.string().nullish() })).catch([]) });
+// A row of mail to the knowledge base address dropped over an hourly cap: one sender, reason and hour.
+const kbAddressDropSchema = z.object({
+  reason: z.enum(['sender_hourly_cap', 'workspace_hourly_cap']),
+  sender: z.object({ id: z.string().uuid(), name: z.string() }).nullable(),
+  limit: z.number().int().positive(), count: z.number().int().positive(),
+  first_at: z.string().datetime(), last_at: z.string().datetime(),
+}) satisfies z.ZodType<Generated<'KBAddressDrop'>>;
 const mailboxToMoveSchema = z.object({ channel_id: z.string().uuid(), name: z.string(), support_address: z.string(), old_help_desk: z.boolean() });
 export const emailChannelSettingsSchema = z.object({
   channel: emailChannelSchema.nullable(), inbound_url: z.string().url(), gmail: gmailSettingsSchema, microsoft: microsoftSettingsSchema,
   from_policy: z.enum(['verified', 'any']), sending_from: z.string().nullable(), hosted_address: z.string().nullable(),
   // An older server has no knowledge base address: nothing is shown.
   kb_address: z.string().nullable().catch(null),
+  // An older server sends no list: nothing is shown. A row this app cannot read (a newer reason) is left out alone.
+  kb_address_drops: z.array(z.unknown()).nullable().transform((items) => items && items.flatMap((item) => {
+    const parsed = kbAddressDropSchema.safeParse(item);
+    return parsed.success ? [parsed.data] : [];
+  })).catch(null),
   domain_verification: z.enum(['txt', 'provider']),
   sending_pause: z.object({ paused_at: z.string().datetime(), reason: z.string() }).nullable(),
   smtp: z.object({ configured: z.boolean(), host: z.string(), port: z.number().int(), starttls: z.boolean(), authenticated: z.boolean() }),

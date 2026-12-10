@@ -67,7 +67,9 @@ type restEmailSettings struct {
 	SendingFrom   *string `json:"sending_from"`
 	HostedAddress *string `json:"hosted_address"`
 	KBAddress     *string `json:"kb_address"`
-	Gmail         struct {
+	// KBAddressDrops passes through as the REST answer has it.
+	KBAddressDrops json.RawMessage `json:"kb_address_drops"`
+	Gmail          struct {
 		Available  bool `json:"available"`
 		ReadsInbox bool `json:"reads_inbox"`
 		Connection *struct {
@@ -466,11 +468,19 @@ func webFormUpdate(c *call, arguments map[string]any) (any, error) {
 	return map[string]any{"web_form": form}, nil
 }
 
+// kbAddressDrops is the REST answer's kb_address_drops: null when it is null or absent.
+func kbAddressDrops(drops json.RawMessage) json.RawMessage {
+	if len(drops) == 0 {
+		return json.RawMessage("null")
+	}
+	return drops
+}
+
 // emailChannelView keeps only what an agent needs; the REST answer has no secret, and this view has
 // no room for one either.
 func emailChannelView(settings restEmailSettings) map[string]any {
 	view := map[string]any{"connected": settings.Channel != nil, "inbound_url": settings.InboundURL, "hosted_address": settings.HostedAddress,
-		"kb_address": settings.KBAddress, "smtp_configured": settings.SMTP.Configured, "sending_from": settings.SendingFrom,
+		"kb_address": settings.KBAddress, "kb_address_drops": kbAddressDrops(settings.KBAddressDrops), "smtp_configured": settings.SMTP.Configured, "sending_from": settings.SendingFrom,
 		"mail_through_mailbox": settings.MailThroughMailbox, "answers_before_forwarding": settings.AnswersBeforeForwarding}
 	mailboxes := make([]map[string]any, 0, len(settings.MailSwitch.Mailboxes))
 	for _, mailbox := range settings.MailSwitch.Mailboxes {
