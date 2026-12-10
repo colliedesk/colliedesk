@@ -335,6 +335,21 @@ type KBArticle struct {
 	// ReplySource is set on an article made from a reply the team sent: the conversation and the
 	// customer question the reply answered, masked.
 	ReplySource *KBArticleReplySource `json:"reply_source,omitempty"`
+	// EmailSource is set on an article made from mail forwarded to the knowledge base address: the
+	// original sender and date the forwarded-header block named.
+	EmailSource *KBArticleEmailSource `json:"email_source,omitempty"`
+}
+
+// MaxKBEmailSourceDate is the most characters of a forwarded mail's date an article keeps.
+const MaxKBEmailSourceDate = 100
+
+// KBArticleEmailSource is the original mail a forward to the knowledge base address carried, from
+// the forwarded-header block the draft body leaves out. Date is as the mail program wrote it: it
+// often has no time zone, so it is quoted, not converted. Each is empty when the block had none.
+type KBArticleEmailSource struct {
+	FromName    string `json:"from_name"`
+	FromAddress string `json:"from_address"`
+	Date        string `json:"date"`
 }
 
 // KBArticleGapSource is the knowledge gap an article was drafted from and the conversations the draft

@@ -108,6 +108,7 @@ type restKBArticle struct {
 	Uses30d        *int64                       `json:"uses_30d"`
 	GapSource      *domain.KBArticleGapSource   `json:"gap_source"`
 	ReplySource    *domain.KBArticleReplySource `json:"reply_source"`
+	EmailSource    *domain.KBArticleEmailSource `json:"email_source"`
 	OpenConflicts  int                          `json:"open_conflicts"`
 	AIExclusion    *struct {
 		At string      `json:"at"`
@@ -452,6 +453,9 @@ func kbArticleGet(c *call, arguments map[string]any) (any, error) {
 	}
 	if article.ReplySource != nil {
 		answer["reply_source"] = kbReplySourceView(*article.ReplySource)
+	}
+	if article.EmailSource != nil {
+		answer["email_source"] = kbEmailSourceView(*article.EmailSource)
 	}
 	return answer, nil
 }

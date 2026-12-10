@@ -1050,6 +1050,29 @@ Migration `20261121202017-kb-bulk-operations`; code `httpapi/kb-bulk-handlers.go
 
 ## Traps
 
+- **A forward's header block is found by its structure, and only the outermost one goes.** Mail to the
+  knowledge base address (`kb-email-forward.go`) drops Gmail's `div.gmail_attr` only when it opens with
+  dashes (a reply's "On …, X wrote:" stays), Outlook's `#divRplyFwdMsg` (with the `<hr>` and
+  `#appendonsend` before it), Word HTML's top-bordered div with bold labels, and Apple Mail's
+  `blockquote type=cite` that opens with "Begin forwarded message:" (unwrapped, or the text becomes a
+  quote). Plain text needs one of those opening lines, so a mail with its own "From:" lines keeps them.
+  The sender comes from the first labelled line (an address, or a sender label from
+  `kbForwardFromLabels`), and a block is cut only when a date label from `kbForwardDateLabels` names its
+  date: a language missing from the table keeps its block in the text, never loses the date. Apple
+  Mail's labels are one bold-labelled element each, back to back; a `<br>` ends them, so text starting
+  "Problem: …" stays. The blocks inside are the forwarded thread's text: removing them would lose their
+  senders and dates. Nothing inside a `blockquote` is cut: a quote that is not a forward is a reply's
+  history. A mail whose subject starts with a reply prefix (`kbReplySubjectPrefixes`, first prefix only:
+  `Fw: Re:` is a forward) is not cut at all: Outlook writes the same block (and plain
+  `-----Original Message-----`) above a reply's quote as above a forward.
+- **A forward's date is kept as written.** `source_meta.email.date` is the client's text, at most 100
+  characters, not a timestamp: Gmail and Outlook write it without a time zone, so converting it to UTC
+  would invent one. Sender and address are hidden, with the conversations of `gap_source` and
+  `reply_source`, from a caller without `conversations:read` (`hideGapConversations`), and the MCP
+  answer puts all three under `untrusted_customer_content`, since the mail wrote them.
+- **`source_meta` with a source key is not an import.** `AdoptImportedPrimaryLanguage` treats an article
+  whose `source_meta` is null or holds `gap`, `reply` or `email` as written here; a new source key joins
+  that list, or a Freshdesk import changes the primary language under the team's own articles.
 - **Default privileges grant UPDATE and DELETE on every new table.** The schema's default privileges
   give the app role all four rights, so `GRANT SELECT, INSERT` alone does not make a table append-only.
   The migration revokes all rights on `kb_article_versions` first; `TestKnowledgeBaseVersionsAreAppendOnlyForTheAppRole`

@@ -16927,6 +16927,15 @@ components:
           items: {type: string, format: uuid}
         gap_source: {$ref: '#/components/schemas/KBArticleGapSource'}
         reply_source: {$ref: '#/components/schemas/KBArticleReplySource'}
+        email_source: {$ref: '#/components/schemas/KBArticleEmailSource'}
+    KBArticleEmailSource:
+      type: object
+      description: 'Only on an article made from mail forwarded to the knowledge base address: the original sender and date from the forwarded-header block, which the draft body leaves out. from_name and from_address are empty for a caller without conversations:read; the date stays.'
+      required: [from_name, from_address, date]
+      properties:
+        from_name: {type: string, description: 'The original sender''s name; empty when the block had none.'}
+        from_address: {type: string, description: 'The original sender''s address; empty when the block had none.'}
+        date: {type: string, maxLength: 100, description: 'The date as the forwarding mail program wrote it, not converted (it often has no time zone); empty when the block had none.'}
     KBArticleReplySource:
       type: object
       description: 'Only on an article made from a sent reply (POST /api/v1/conversations/{id}/messages/{messageId}/article): the conversation and the customer question the reply answered, masked. Left out for a caller without conversations:read.'
@@ -18821,7 +18830,8 @@ components:
             The workspace's knowledge base address on the hosted cloud, `kb@<slug>.<HOSTED_MAIL_DOMAIN>`, the same on
             every email channel's settings and present without one. Mail a member whose roles hold `kb_articles:create`
             forwards or copies there becomes a draft article in the first collection: the subject (without Fwd:/Re:) is its
-            title, the body its Markdown, attachments its files. Only mail whose From domain the receiving server
+            title, the body its Markdown without the forwarded-header block of a Gmail, Outlook or Apple Mail forward
+            (its sender and date become the article's `email_source`), attachments its files. Only mail whose From domain the receiving server
             vouched for (DMARC pass, or a DKIM pass signed by that domain) counts; anything else is dropped. Null on a
             server without HOSTED_MAIL_DOMAIN or a trusted receiving server, when the slug cannot be a mail subdomain,
             or while an email channel of the workspace still forwards to kb@.

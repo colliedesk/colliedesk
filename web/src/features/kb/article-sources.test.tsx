@@ -73,3 +73,47 @@ test('an article made from a sent reply shows the customer question beside it an
   expect(within(box).getByRole('link', { name: '#41 Printer jam in tray two' })).toHaveAttribute('href', `/conversations/${jam}`);
   expect(within(box).getByRole('blockquote')).toHaveTextContent('The printer stops with a jam in tray two.');
 });
+
+const forwarded = { from_name: 'Linh Trần', from_address: 'linh.tran@acme.com', date: 'Mon, Dec 8, 2026 at 10:00 AM' };
+
+test('an article made from forwarded mail names its original sender and the date as the forward wrote it, with no link', () => {
+  render(<ArticleSourcesBox email={forwarded} headingId="sources" />);
+  const box = screen.getByRole('region', { name: 'Sources' });
+  expect(within(box).getByText('Made from a forwarded mail')).toBeInTheDocument();
+  expect(within(box).getByRole('button', { name: 'About Forwarded mail' })).toBeInTheDocument();
+  const rows = within(box).getAllByRole('term').map((term) => [term.textContent, term.nextElementSibling?.textContent]);
+  expect(rows).toEqual([['From', 'Linh Trầnlinh.tran@acme.com'], ['Date', 'Mon, Dec 8, 2026 at 10:00 AM']]);
+  expect(within(box).getByText('linh.tran@acme.com')).toHaveClass('kb-source-address');
+  expect(within(box).queryByRole('link')).not.toBeInTheDocument();
+  expect(box.querySelector('time')).toBeNull();
+});
+
+test('a forward with only an address and no date shows only what it had', () => {
+  render(<ArticleSourcesBox email={{ from_name: '', from_address: 'billing@vendor.example', date: '' }} headingId="sources" />);
+  const box = screen.getByRole('region', { name: 'Sources' });
+  expect(within(box).getAllByRole('term').map((term) => term.textContent)).toEqual(['From']);
+  expect(within(box).getByRole('definition')).toHaveTextContent('billing@vendor.example');
+});
+
+test('a team member who may not read conversations sees the forward and its date, never the sender', () => {
+  const held = permissionsOf('admin').filter((permission) => permission !== 'conversations:read');
+  render(<PermissionsContext.Provider value={held}><ArticleSourcesBox email={{ from_name: '', from_address: '', date: forwarded.date }} headingId="sources" /></PermissionsContext.Provider>);
+  const box = screen.getByRole('region', { name: 'Sources' });
+  expect(within(box).getByText('Made from a forwarded mail')).toBeInTheDocument();
+  const rows = within(box).getAllByRole('term').map((term) => [term.textContent, term.nextElementSibling?.textContent]);
+  expect(rows).toEqual([['From', 'Hidden: your role may not open conversations'], ['Date', forwarded.date]]);
+  expect(within(box).getByText('Hidden: your role may not open conversations')).toHaveClass('kb-source-hidden');
+});
+
+test('the editor shows the forwarded mail an article was made from in its Sources', async () => {
+  const noVotes = { article_id: ids.article, helpful: 0, not_helpful: 0, imported: { helpful: 0, not_helpful: 0 }, votes: [], resets: [] };
+  serve({
+    'GET /api/v1/auth/me': () => json(200, me), 'GET /api/v1/kb/collections': () => json(200, { items: collections }),
+    [`GET /api/v1/kb/articles/${ids.article}/votes`]: () => json(200, noVotes), [`GET /api/v1/kb/articles/${ids.article}/stats`]: () => json(200, noStats),
+    [`GET /api/v1/kb/articles/${ids.article}`]: () => json(200, article({ title: 'Reset a router', email_source: forwarded })),
+  });
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ArticleRoute articleId={ids.article} /></QueryClientProvider>);
+  const box = await screen.findByRole('region', { name: 'Sources' });
+  expect(within(box).getByText('Made from a forwarded mail')).toBeInTheDocument();
+  expect(within(box).getByText(forwarded.date)).toBeInTheDocument();
+});
