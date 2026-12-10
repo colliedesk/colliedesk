@@ -15,6 +15,7 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/cloudauth"
 	"github.com/colliedesk/colliedesk/server/internal/configerr"
 	"github.com/colliedesk/colliedesk/server/internal/database"
+	"github.com/colliedesk/colliedesk/server/internal/domain"
 	"github.com/colliedesk/colliedesk/server/internal/email"
 	"github.com/colliedesk/colliedesk/server/internal/github"
 	"github.com/colliedesk/colliedesk/server/internal/google"
@@ -54,6 +55,7 @@ type builtConfig struct {
 	MailImageCacheBytes    int64
 	KBVideoMaxBytes        int64
 	KBSearchRetention      time.Duration
+	KBEmailCaps            domain.KBEmailCaps
 	Retention              retentionSettings
 	ProblemReportWorkspace string
 	// The trial emails' sender, Reply-To and reply workspace (lifecycle.*, #242).
@@ -113,6 +115,8 @@ func buildConfig(getenv func(string) string, retired map[string]string) (builtCo
 	built.KBVideoMaxBytes, err = kbVideoMaxBytesFromEnv(getenv)
 	keep(err)
 	built.KBSearchRetention, err = kbSearchRetentionFromEnv(getenv)
+	keep(err)
+	built.KBEmailCaps, err = kbEmailCapsFromEnv(getenv)
 	keep(err)
 	built.Retention, err = retentionSettingsFromEnv(getenv)
 	keep(err)

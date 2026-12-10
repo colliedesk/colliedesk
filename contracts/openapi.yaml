@@ -18773,7 +18773,7 @@ components:
         authenticated: {type: boolean}
     EmailChannelSettings:
       type: object
-      required: [channel, inbound_url, smtp, from_policy, sending_from, hosted_address, kb_address, domain_verification, sending_pause, gmail, microsoft, mail_through_mailbox, answers_before_forwarding, mail_switch]
+      required: [channel, inbound_url, smtp, from_policy, sending_from, hosted_address, kb_address, kb_address_drops, domain_verification, sending_pause, gmail, microsoft, mail_through_mailbox, answers_before_forwarding, mail_switch]
       properties:
         mail_switch: {$ref: '#/components/schemas/EmailMailSwitch'}
         mail_through_mailbox:
@@ -18825,6 +18825,16 @@ components:
             vouched for (DMARC pass, or a DKIM pass signed by that domain) counts; anything else is dropped. Null on a
             server without HOSTED_MAIL_DOMAIN or a trusted receiving server, when the slug cannot be a mail subdomain,
             or while an email channel of the workspace still forwards to kb@.
+        kb_address_drops:
+          type: [array, 'null']
+          maxItems: 20
+          items: {$ref: '#/components/schemas/KBAddressDrop'}
+          description: >-
+            Mail to the knowledge base address dropped in the last 7 days because a member, or the whole workspace,
+            sent more in an hour than the server takes (kb_email.max_per_sender_per_hour, 20 by default;
+            kb_email.max_per_workspace_per_hour, 100 by default; an operator can raise them). One row per sender,
+            reason and hour, newest first, at most 20; nothing is sent back to the sender. Empty when nothing was
+            dropped; null when `kb_address` is null.
         from_policy:
           type: string
           enum: [verified, any]
@@ -18841,6 +18851,28 @@ components:
             - {$ref: '#/components/schemas/EmailChannel'}
         inbound_url: {type: string, format: uri}
         smtp: {$ref: '#/components/schemas/SMTPStatus'}
+    KBAddressDrop:
+      type: object
+      description: Mail to the knowledge base address dropped over an hourly cap, counted per sender, reason and hour (UTC).
+      required: [reason, sender, limit, count, first_at, last_at]
+      properties:
+        reason:
+          type: string
+          enum: [sender_hourly_cap, workspace_hourly_cap]
+          description: '`sender_hourly_cap`: this member''s mail made as many drafts in the last hour as one sender may. `workspace_hourly_cap`: the workspace''s mail did.'
+        sender:
+          description: The member whose mail was dropped; null once that member's account is gone.
+          oneOf:
+            - {type: 'null'}
+            - type: object
+              required: [id, name]
+              properties:
+                id: {type: string, format: uuid}
+                name: {type: string, description: 'The member''s display name, or their email address when they have none.'}
+        limit: {type: integer, minimum: 1, description: 'The cap of that reason, mail per hour, when the last of these mails was dropped.'}
+        count: {type: integer, minimum: 1, description: How many mails were dropped.}
+        first_at: {type: string, format: date-time}
+        last_at: {type: string, format: date-time}
     EmailMailSwitch:
       type: object
       description: >-
@@ -19501,8 +19533,11 @@ components:
             unknown_recipient (no conversation for a reply+<token>@MAIL_FROM_DOMAIN recipient); for the knowledge base
             address: sender_not_verified (the trusted receiving server did not vouch for the From domain),
             sender_not_member, sender_not_permitted (the member's roles lack kb_articles:create), no_collection,
-            invalid_content (the body is too long for an article), plan_limit (the plan's articles or storage are used up).
-            Why it was held: channel_off.
+            invalid_content (the body is too long for an article), plan_limit (the plan's articles or storage are used up),
+            sender_hourly_cap (the member's mail made as many drafts in the last hour as the server's
+            kb_email.max_per_sender_per_hour), workspace_hourly_cap (the workspace's mail made as many drafts in the last
+            hour as kb_email.max_per_workspace_per_hour). A drop over a cap is listed in `kb_address_drops` of the email
+            settings. Why it was held: channel_off.
         article_id: {type: [string, 'null'], format: uuid, description: 'The draft article mail to the knowledge base address made; absent otherwise.'}
         conversation_id: {type: [string, 'null'], format: uuid}
         message_id: {type: [string, 'null'], format: uuid}
@@ -19873,6 +19908,7 @@ components:
         - internal_signup_email_invalid
         - invalid_limit
         - invalid_since
+        - kb_email_cap_invalid
         - kb_search_retention_invalid
         - kb_video_max_invalid
         - link_expired

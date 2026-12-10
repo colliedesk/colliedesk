@@ -37,7 +37,8 @@ func (a *API) offersKBAddress() bool {
 // pass for that domain), and From is an active member whose roles may write articles. From alone is
 // written by the sender, and so is any Authentication-Results header the message carries; neither
 // counts. Mail that fails is dropped with a 200, so the forwarder does not retry, and a warning names
-// the reason without any address.
+// the reason without any address. Mail over an hourly cap (kb_email.*) is also listed in the email
+// settings (kb_address_drops).
 func (a *API) receiveKBEmail(response http.ResponseWriter, request *http.Request, workspaceID string, parsed email.Inbound, raw []byte) {
 	ctx := request.Context()
 	drop := func(reason string) {
@@ -72,12 +73,23 @@ func (a *API) receiveKBEmail(response http.ResponseWriter, request *http.Request
 		drop("no_collection")
 		return
 	}
+	// Mail over a cap stores nothing; CreateKBEmailDraft counts again under the knowledge base's lock.
+	hot := a.hot()
+	caps := domain.KBEmailCaps{PerSender: hot.KBEmailPerSender, PerWorkspace: hot.KBEmailPerWorkspace}
+	if reason, limit := caps.Over(sender.SenderRecent, sender.WorkspaceRecent); reason != "" {
+		if err := a.store.RecordKBEmailDrop(ctx, workspaceID, reason, sender.AgentID, limit); err != nil {
+			writeInternalError(response, err)
+			return
+		}
+		drop(reason)
+		return
+	}
 	body, err := kbEmailBody(parsed)
 	if err != nil || domain.CheckKBBody(body) != nil {
 		drop("invalid_content")
 		return
 	}
-	draft := store.KBEmailDraft{MessageID: messageID,
+	draft := store.KBEmailDraft{MessageID: messageID, Caps: caps,
 		Article: store.KBArticleInput{CollectionID: sender.CollectionID, Title: kbEmailTitle(parsed.Subject), BodyMD: body, Status: domain.KBDraft}}
 	if draft.Files, err = a.storeKBEmailFiles(ctx, workspaceID, parsed.Files); err != nil {
 		a.discardKBEmailFiles(ctx, workspaceID, draft.Files)
@@ -119,7 +131,10 @@ func kbEmailRefusal(err error) string {
 	var limit *domain.PlanLimitError
 	var storage *domain.StorageLimitError
 	var locked *domain.LockedError
+	var capped *domain.KBEmailCapError
 	switch {
+	case errors.As(err, &capped):
+		return capped.Reason
 	case errors.As(err, &invalid):
 		return "invalid_content"
 	case errors.As(err, &limit), errors.As(err, &storage), errors.As(err, &locked), errors.Is(err, domain.ErrKBArticleLimit), errors.Is(err, domain.ErrKBMediaLimit):

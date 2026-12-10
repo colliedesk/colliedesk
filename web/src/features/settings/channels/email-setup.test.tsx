@@ -9,7 +9,7 @@ import type { ChannelsSearch } from './channels-route';
 const mocks = vi.hoisted(() => {
   class InvalidRequestError extends Error {}
   class ConflictError extends InvalidRequestError { detail?: Record<string, unknown>; }
-  const api = { me: vi.fn(), config: vi.fn(), updateWorkspaceSlug: vi.fn(), messages: vi.fn() };
+  const api = { me: vi.fn(), config: vi.fn(), updateWorkspaceSlug: vi.fn(), messages: vi.fn(), emailChannel: vi.fn() };
   const channelsApi = { list: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn(), events: vi.fn(), email: vi.fn(), emailSecret: vi.fn(),
     emailVerifyDomain: vi.fn(), emailConnectGmail: vi.fn(), emailDisconnectGmail: vi.fn(), emailConnectMicrosoft: vi.fn(), emailDisconnectMicrosoft: vi.fn(),
     emailTestMessage: vi.fn(), emailForwardingConfirmation: vi.fn(), replayHeld: vi.fn(), discardHeld: vi.fn() };
@@ -65,6 +65,7 @@ beforeEach(() => {
   api.messages.mockResolvedValue({ items: [] });
   channelsApi.events.mockResolvedValue({ items: [], next_cursor: null });
   channelsApi.emailForwardingConfirmation.mockRejectedValue(new Error('API 404'));
+  api.emailChannel.mockResolvedValue(settings(null, { kb_address: null, kb_address_drops: null }));
 });
 
 // waitingChannel is a channel whose support address is saved and that has received nothing yet.
@@ -93,6 +94,27 @@ test('the Email home of a workspace without an email address is the setup, at st
   expect(first).toHaveTextContent('Step 1 of 4');
   expect(within(first).getByRole('textbox', { name: 'Support address' })).toBeInTheDocument();
   for (const later of [/Forward its mail to Colliedesk/, /Send replies from/, /Try it with a test message/]) expect(step(later)).toHaveAttribute('aria-disabled', 'true');
+});
+
+test('a workspace without an email address still sees its knowledge base address and the mail it dropped, in a card under the setup', async () => {
+  channelsApi.list.mockResolvedValue({ items: [], types: types(0) });
+  api.emailChannel.mockResolvedValue(settings(null, { kb_address: 'kb@acme.colliedesk.test', kb_address_drops: [{
+    reason: 'sender_hourly_cap', sender: { id: '11111111-1111-4111-8111-111111111111', name: 'Linh Trần' }, limit: 20, count: 3,
+    first_at: '2026-12-10T14:05:00Z', last_at: '2026-12-10T14:58:00Z' }] }));
+  show('type/email');
+  const card = await screen.findByRole('region', { name: 'Knowledge base address' });
+  expect(within(card).getByText('Forward or BCC a mail to kb@acme.colliedesk.test to save it as a draft article.')).toBeInTheDocument();
+  const drops = within(card).getByRole('region', { name: 'Mail to this address that was not kept' });
+  expect(within(drops).getByRole('listitem')).toHaveTextContent('Linh Trần: 3 messages, over 20 an hour from one sender');
+  expect(screen.getByRole('heading', { name: 'Connect your support email' })).toBeInTheDocument();
+});
+
+test('a server without a knowledge base address shows no card under the setup', async () => {
+  channelsApi.list.mockResolvedValue({ items: [], types: types(0) });
+  show('type/email');
+  expect(await screen.findByRole('heading', { name: 'Connect your support email' })).toBeInTheDocument();
+  await waitFor(() => expect(api.emailChannel).toHaveBeenCalled());
+  expect(screen.queryByRole('region', { name: 'Knowledge base address' })).not.toBeInTheDocument();
 });
 
 test('saving the support address of a new workspace creates the channel and continues its setup at step 2', async () => {

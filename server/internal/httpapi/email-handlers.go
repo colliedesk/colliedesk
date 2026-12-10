@@ -39,6 +39,8 @@ type emailChannelSettings struct {
 	// KBAddress is the workspace's knowledge base address, where a member forwards mail to make a draft
 	// article; nil when the server offers none or a mailbox already forwards to kb@.
 	KBAddress *string `json:"kb_address"`
+	// KBAddressDrops is the mail to KBAddress dropped over an hourly cap lately; nil when KBAddress is.
+	KBAddressDrops []domain.KBEmailDrop `json:"kb_address_drops"`
 	// SendingPause is set while the workspace's email sending is paused after spam complaints.
 	SendingPause *domain.EmailPause `json:"sending_pause"`
 	// DomainVerification is "provider" when the email provider lists the DNS records to publish, else "txt".
@@ -196,7 +198,7 @@ func (a *API) writeEmailSettings(response http.ResponseWriter, request *http.Req
 	}
 	// A mailbox made before the knowledge base address that forwards to kb@ keeps it.
 	if address := email.HostedLocalAddress(email.KBLocal, workspace.Slug, a.config.Email.HostedMailDomain); address != "" && !kbTaken && a.offersKBAddress() {
-		settings.KBAddress = &address
+		settings.KBAddress, settings.KBAddressDrops = &address, state.KBDrops
 	}
 	writeJSON(response, http.StatusOK, settings)
 }

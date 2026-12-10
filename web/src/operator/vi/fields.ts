@@ -56,6 +56,8 @@ export const fields: Record<string, FieldWords> = {
   'mail_image_cache.max_bytes': { label: 'Bộ nhớ đệm ảnh trong email' },
   'kb_video.max_bytes': { label: 'Video cơ sở tri thức lớn nhất', help: 'Reverse proxy của bạn phải nhận được từng phần 8 MiB.' },
   'kb_searches.retention_days': { label: 'Giữ lượt tìm kiếm trên trung tâm trợ giúp (ngày)', help: 'Lượt tìm cũ hơn bị xoá mỗi ngày.' },
+  'kb_email.max_per_sender_per_hour': { label: 'Mail tới cơ sở tri thức mỗi giờ, mỗi người gửi', help: 'Mail vượt mức bị bỏ.' },
+  'kb_email.max_per_workspace_per_hour': { label: 'Mail tới cơ sở tri thức mỗi giờ, mỗi workspace', help: 'Mail vượt mức bị bỏ.' },
   'problem_report.workspace': { label: 'Báo lỗi gửi tới workspace', help: 'Địa chỉ (slug) của một workspace; để trống thì không gửi gì.' },
   'telemetry.enabled': { label: 'Báo cáo sử dụng' },
   'operator.require_totp': { label: 'Bắt buộc ứng dụng xác thực', help: 'Chỉ tắt được trên máy chủ, không bao giờ trên cloud hosted.' },
