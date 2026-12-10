@@ -273,11 +273,11 @@ func (c *call) forCollection(id string) {
 	c.notFound = "No knowledge base collection " + id + " in this workspace. List them with colliedesk_kb_collections_list (trash true for deleted ones)."
 }
 
-func kbCollectionsOut(c *call, path string) (any, error) {
+func kbCollectionsOut(c *call, path string, query url.Values) (any, error) {
 	var page struct {
 		Items []restKBCollection `json:"items"`
 	}
-	if err := c.get(path, nil, &page); err != nil {
+	if err := c.get(path, query, &page); err != nil {
 		return nil, err
 	}
 	out := make([]kbCollectionOut, 0, len(page.Items))
@@ -288,10 +288,18 @@ func kbCollectionsOut(c *call, path string) (any, error) {
 }
 
 func kbCollectionsList(c *call, arguments map[string]any) (any, error) {
-	if trash, _ := arguments["trash"].(bool); trash {
-		return kbCollectionsOut(c, "/api/v1/kb/collections/trash")
+	trash, _ := arguments["trash"].(bool)
+	helpCenterID, _ := arguments["help_center_id"].(string)
+	switch {
+	case trash && helpCenterID != "":
+		return nil, &toolError{"help_center_id lists a help center's home, which holds no collection in the trash; leave trash out, or leave help_center_id out to list the trash."}
+	case trash:
+		return kbCollectionsOut(c, "/api/v1/kb/collections/trash", nil)
+	case helpCenterID != "":
+		c.notFound = helpCenterNotFound(helpCenterID)
+		return kbCollectionsOut(c, "/api/v1/kb/collections", url.Values{"help_center_id": {helpCenterID}})
 	}
-	return kbCollectionsOut(c, "/api/v1/kb/collections")
+	return kbCollectionsOut(c, "/api/v1/kb/collections", nil)
 }
 
 func kbCollectionCreate(c *call, arguments map[string]any) (any, error) {

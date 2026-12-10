@@ -48,8 +48,10 @@ box's **Articles** list use.
   the collections beside it (in the same collection, or at the top).
 
 With several help centers, each one's home page can list its top-level collections in an order of
-its own; an AI agent or the API sets it (see [For developers and AI agents](#for-developers-and-ai-agents)).
-Until then a help center follows the order above, and so does the primary's home.
+its own: set it on that help center's **Settings** page, under **Home order** (see
+[Several help centers](#several-help-centers)), or through the API or an AI agent. The primary's home
+follows the order above. A collection newly shown on another help center goes last there once its
+home was ordered by hand; until then it falls in by name.
 
 The buttons are reached with `Tab` like any other, and a screen reader hears where the row went
 ("Moved Billing to place 2 of 5."). Once a collection is ordered by hand, an article that is new,
@@ -1488,8 +1490,13 @@ whether it is on. Everyone who opens Settings sees the list; an admin changes it
   This help center's custom domain goes live the same way as the primary's: on **Check now**, or on
   the first visit after DNS is set.
 
-Its home order is set through the API or by an AI agent for now (see
-[For developers and AI agents](#for-developers-and-ai-agents)).
+**Home order**, on the **Settings** page of a help center other than the primary, lists the
+top-level collections shown on it in the order its home page shows them, including those its public
+page does not list (marked **Agents only** or **Help chat only**). **Move up** and **Move down**
+move one; the help center's home follows on its next load, and the other help centers keep their
+order. Moving needs `kb_articles:publish`; without it the list is read-only and says so. A
+collection you then show on it goes last. With no collection shown on it yet, the section says how
+to add one (**Shown on**, above).
 
 ### In other languages
 
@@ -1905,7 +1912,8 @@ Articles and collections:
 - Order: `colliedesk_kb_order_set` or `PUT /api/v1/kb/order` puts collections and articles in
   [order](#order). With `parent_id` null and a `help_center_id`, it sets the order of that help
   center's home page, listing the top-level collections shown on it; the other help centers keep
-  theirs.
+  theirs. `colliedesk_kb_collections_list` or `GET /api/v1/kb/collections` with that
+  `help_center_id` reads them in that home order: send those ids, reordered, as `collection_ids`.
 - [Several help centers](#several-help-centers): `colliedesk_help_centers_list`
   (`GET /api/v1/help-centers`) lists them with their ids, names, handles and addresses, and `limit`.
   `colliedesk_help_center_create` (`POST /api/v1/help-centers`) adds one.

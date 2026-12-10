@@ -8317,6 +8317,20 @@ paths:
       description: >
         The knowledge base collections of the workspace that are not in the trash, as a flat list
         ordered by parent, position and name. A collection sits at most six levels deep. `article_count` counts its articles outside the trash, drafts included.
+        With `help_center_id`, only the top-level collections shown on that help center, agents-only
+        ones included, and the order of the array is that help center's home order (each `position`
+        stays the collection's place in the knowledge base, not on that help center): send these ids,
+        in your new order, as `collection_ids` of `PUT /api/v1/kb/order` with this `help_center_id`.
+        A help center whose home was never ordered by hand lists them by name.
+      parameters:
+        - name: help_center_id
+          in: query
+          required: false
+          description: >-
+            Lists the home of this help center (GET /api/v1/help-centers lists them), the primary's
+            included. Left out, every collection, as before. Not a uuid is 400; a help center that is
+            not this workspace's, or was deleted, is 404.
+          schema: {type: string, format: uuid}
       responses:
         '200':
           description: Knowledge base collections
@@ -8327,7 +8341,9 @@ paths:
                 required: [items]
                 properties:
                   items: {type: array, items: {$ref: '#/components/schemas/KBCollection'}}
+        '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
     post:
       operationId: createKBCollection
       x-permission: kb_articles:create
@@ -8412,7 +8428,7 @@ paths:
                   maxItems: 20
                   uniqueItems: true
                   items: {type: string, format: uuid}
-                  description: 'Top-level only: the help centers whose home shows it; left out, as it is. Needs kb_articles:publish, as it changes what the help centers show.'
+                  description: 'Top-level only: the help centers whose home shows it; left out, as it is. Needs kb_articles:publish, as it changes what the help centers show. On a help center other than the primary whose home was ordered by hand, a collection newly shown there goes last; until then it falls in by name.'
                 visibility:
                   allOf: [{$ref: '#/components/schemas/KBVisibility'}]
                   description: 'Who can see the collection and every article in it. Keeping it from more people, sent alone, needs only kb_articles:update and applies at once. Letting more people see it, like every other change here, needs kb_articles:publish; it is 409 approval_required, naming each article, when a published article it would show to more people is in a collection that needs approval and no review approved its published text.'
@@ -16404,7 +16420,7 @@ components:
           maxItems: 20
           uniqueItems: true
           items: {type: string, format: uuid}
-          description: 'Top-level only: the help centers whose home shows it (GET /api/v1/help-centers). Left out, the primary on create and as it is on PATCH. A collection under another one is shown where its top-level collection is (400 when sent with a parent). A help center that is not this workspace''s is 400.'
+          description: 'Top-level only: the help centers whose home shows it (GET /api/v1/help-centers). Left out, the primary on create and as it is on PATCH. A collection under another one is shown where its top-level collection is (400 when sent with a parent). A help center that is not this workspace''s is 400. On a help center other than the primary whose home was ordered by hand, a collection newly shown there goes last; until then it falls in by name.'
     KBVisibility:
       type: string
       enum: [everyone, help_chat, agents]
@@ -16539,7 +16555,7 @@ components:
         help_center_id:
           type: [string, 'null']
           format: uuid
-          description: 'With parent_id null: the help center whose home order this is, listing the top-level collections shown on it; the order of one help center leaves the others as they are. Left out or null, the order of the collections themselves, which the primary''s home follows. With a parent_id it is 400; another workspace''s help center is 404.'
+          description: 'With parent_id null: the help center whose home order this is, listing the top-level collections shown on it, as GET /api/v1/kb/collections with this help_center_id lists them; the order of one help center leaves the others as they are. Left out or null, the order of the collections themselves, which the primary''s home follows. With a parent_id it is 400; another workspace''s help center is 404.'
         collection_ids:
           type: array
           maxItems: 1000

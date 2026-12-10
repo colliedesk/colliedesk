@@ -108,9 +108,17 @@ func seenInBody(response http.ResponseWriter, request *http.Request) (time.Time,
 }
 
 func (a *API) listKBCollections(response http.ResponseWriter, request *http.Request) {
-	items, err := a.store.ListKBCollections(request.Context(), principal(request).Workspace.ID)
+	helpCenterID := request.URL.Query().Get("help_center_id")
+	if helpCenterID != "" && !isUUID(helpCenterID) {
+		writeError(response, http.StatusBadRequest, "invalid_request",
+			"help_center_id is the id of one of the workspace's help centers (GET /api/v1/help-centers lists them); leave it out to list every collection.")
+		return
+	}
+	items, err := a.store.ListKBCollectionsOn(request.Context(), principal(request).Workspace.ID, helpCenterID)
 	if err != nil {
-		writeStoreError(response, err)
+		if !writeHelpCenterError(response, err) {
+			writeStoreError(response, err)
+		}
 		return
 	}
 	writeJSON(response, http.StatusOK, map[string]any{"items": items})

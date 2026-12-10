@@ -4732,7 +4732,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The knowledge base collections of the workspace that are not in the trash, as a flat list ordered by parent, position and name. A collection sits at most six levels deep. `article_count` counts its articles outside the trash, drafts included. */
+        /** @description The knowledge base collections of the workspace that are not in the trash, as a flat list ordered by parent, position and name. A collection sits at most six levels deep. `article_count` counts its articles outside the trash, drafts included. With `help_center_id`, only the top-level collections shown on that help center, agents-only ones included, and the order of the array is that help center's home order (each `position` stays the collection's place in the knowledge base, not on that help center): send these ids, in your new order, as `collection_ids` of `PUT /api/v1/kb/order` with this `help_center_id`. A help center whose home was never ordered by hand lists them by name. */
         get: operations["listKBCollections"];
         put?: never;
         /** @description Needs `kb_articles:create`. Without `slug` one is made from the name. The slug is unique among the collections of the same parent outside the trash (409 `duplicate_slug`). A parent in the trash, or one already six levels deep, is 400. A workspace holds at most 1,000 collections, counting the ones in the trash (409 `kb_limit`). Without `position`, or with 0, it goes after its siblings once they were ordered by hand (`PUT /api/v1/kb/order`); until then it stays 0 and falls in by name. */
@@ -10910,7 +10910,7 @@ export interface components {
             default_template_id?: string | null;
             /** @description Who can see the collection and every article in it, its collections included. Left out, everyone. */
             visibility?: components["schemas"]["KBVisibility"];
-            /** @description Top-level only: the help centers whose home shows it (GET /api/v1/help-centers). Left out, the primary on create and as it is on PATCH. A collection under another one is shown where its top-level collection is (400 when sent with a parent). A help center that is not this workspace's is 400. */
+            /** @description Top-level only: the help centers whose home shows it (GET /api/v1/help-centers). Left out, the primary on create and as it is on PATCH. A collection under another one is shown where its top-level collection is (400 when sent with a parent). A help center that is not this workspace's is 400. On a help center other than the primary whose home was ordered by hand, a collection newly shown there goes last; until then it falls in by name. */
             help_center_ids?: string[];
         };
         /**
@@ -11075,7 +11075,7 @@ export interface components {
             parent_id: string | null;
             /**
              * Format: uuid
-             * @description With parent_id null: the help center whose home order this is, listing the top-level collections shown on it; the order of one help center leaves the others as they are. Left out or null, the order of the collections themselves, which the primary's home follows. With a parent_id it is 400; another workspace's help center is 404.
+             * @description With parent_id null: the help center whose home order this is, listing the top-level collections shown on it, as GET /api/v1/kb/collections with this help_center_id lists them; the order of one help center leaves the others as they are. Left out or null, the order of the collections themselves, which the primary's home follows. With a parent_id it is 400; another workspace's help center is 404.
              */
             help_center_id?: string | null;
             /** @description Its collections outside the trash, first to last. */
@@ -25604,7 +25604,10 @@ export interface operations {
     };
     listKBCollections: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Lists the home of this help center (GET /api/v1/help-centers lists them), the primary's included. Left out, every collection, as before. Not a uuid is 400; a help center that is not this workspace's, or was deleted, is 404. */
+                help_center_id?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -25622,7 +25625,9 @@ export interface operations {
                     };
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
         };
     };
     createKBCollection: {
@@ -25744,7 +25749,7 @@ export interface operations {
                     /** @description Whether its articles need an approved version before they are published. Changing it also needs help_center:update. */
                     require_approval?: components["schemas"]["KBApprovalMode"];
                     article_order?: components["schemas"]["KBArticleOrder"];
-                    /** @description Top-level only: the help centers whose home shows it; left out, as it is. Needs kb_articles:publish, as it changes what the help centers show. */
+                    /** @description Top-level only: the help centers whose home shows it; left out, as it is. Needs kb_articles:publish, as it changes what the help centers show. On a help center other than the primary whose home was ordered by hand, a collection newly shown there goes last; until then it falls in by name. */
                     help_center_ids?: string[];
                     /** @description Who can see the collection and every article in it. Keeping it from more people, sent alone, needs only kb_articles:update and applies at once. Letting more people see it, like every other change here, needs kb_articles:publish; it is 409 approval_required, naming each article, when a published article it would show to more people is in a collection that needs approval and no review approved its published text. */
                     visibility?: components["schemas"]["KBVisibility"];

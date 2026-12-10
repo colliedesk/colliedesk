@@ -159,6 +159,8 @@ const helpCenterSchema = z.object({
 
 const orderSchema = z.object({
   parent_id: z.string().uuid().nullable(), collection_ids: z.array(z.string().uuid()), article_ids: z.array(z.string().uuid()),
+  // With parent_id null: the help center whose home order this is; left out, the primary's.
+  help_center_id: z.string().uuid().nullable().optional(),
 }) satisfies z.ZodType<Generated<'KBOrder'>>;
 const collectionListSchema = z.object({ items: z.array(kbCollectionSchema) }) satisfies z.ZodType<JsonResponse<'listKBCollections', 200>>;
 const trashedCollectionListSchema = z.object({ items: z.array(trashedCollectionSchema) }) satisfies z.ZodType<JsonResponse<'listTrashedKBCollections', 200>>;
@@ -219,6 +221,12 @@ const before = (beforeVersion?: number) => query({ before_version: beforeVersion
 
 export const kbApi = {
   collections: () => request('/api/v1/kb/collections', collectionListSchema),
+  // The top-level collections shown on one help center, in its home order: the collection_ids setOrder takes with it.
+  // A function of its own, not a parameter of collections, which pages pass as a query function as it is.
+  homeCollections: (helpCenterId: string) => {
+    const on = query({ help_center_id: helpCenterId });
+    return request(`/api/v1/kb/collections${on}`, collectionListSchema);
+  },
   trashedCollections: () => request('/api/v1/kb/collections/trash', trashedCollectionListSchema),
   createCollection: (value: RequestBody<'createKBCollection'>, key: string) => request('/api/v1/kb/collections', kbCollectionSchema, { method: 'POST', headers: { 'Idempotency-Key': key }, body: json<'createKBCollection'>(value) }),
   updateCollection: (id: string, value: RequestBody<'updateKBCollection'>) => request(`/api/v1/kb/collections/${id}`, kbCollectionSchema, { method: 'PATCH', body: json<'updateKBCollection'>(value) }),
