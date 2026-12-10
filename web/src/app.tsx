@@ -278,11 +278,17 @@ const mentionRoute = createRoute({ getParentRoute: () => rootRoute, path: '/ment
 const contactRoute = createRoute({ getParentRoute: () => rootRoute, path: '/contacts/$contactId', loader: pageChunk(contactPart),
   component: () => <ContactsPart render={(chunk) => <chunk.ContactRoute />} failed={<main className="settings-page"><PartUnavailable /></main>} /> });
 // The knowledge base is its own chunk (features/kb/kb-chunk.ts); its filters are in the address.
+// A page with the knowledge base tabs: moving inside the app, its loader also asks what the Reviews tab needs, with
+// the chunk, so the row draws once with no tab moving (kb-ui.tsx); the first load waits for nothing, as pageChunk.
+function kbHeadPage({ context: { queryClient }, ...navigation }: PageNavigation & { context: RouterContext }) {
+  const ready = pageChunk(kbPart)(navigation);
+  return ready && queryClient ? ready.then(() => import('./features/kb/kb-chunk')).then((kb) => kb.prefetchReviewsTab(queryClient), () => undefined) : ready;
+}
 const kbFailed = <main className="settings-page"><PartUnavailable /></main>;
 const knowledgeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/knowledge',
-  loader: pageChunk(kbPart),
+  loader: kbHeadPage,
   validateSearch: knowledgeSearchFrom,
   component: function Knowledge() {
     const search = knowledgeRoute.useSearch();
@@ -300,7 +306,7 @@ const mediaSearch = (search: Record<string, unknown>): { q?: string; kind?: 'ima
 const mediaRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/knowledge/media',
-  loader: pageChunk(kbPart),
+  loader: kbHeadPage,
   validateSearch: mediaSearch,
   component: function Media() {
     const search = mediaRoute.useSearch();
@@ -310,13 +316,13 @@ const mediaRoute = createRoute({
 const unusedMediaRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/knowledge/media/unused',
-  loader: pageChunk(kbPart),
+  loader: kbHeadPage,
   component: () => <Part part={kbPart} failed={kbFailed} render={({ MediaRoute }) => <MediaRoute view="unused" search={{}} />} />,
 });
 const mediaTrashRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/knowledge/media/trash',
-  loader: pageChunk(kbPart),
+  loader: kbHeadPage,
   component: () => <Part part={kbPart} failed={kbFailed} render={({ MediaRoute }) => <MediaRoute view="trash" search={{}} />} />,
 });
 const newArticleRoute = createRoute({
@@ -347,7 +353,7 @@ const articleRoute = createRoute({
 const languagesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/knowledge/languages',
-  loader: pageChunk(kbPart),
+  loader: kbHeadPage,
   validateSearch: (search: Record<string, unknown>): { locale?: string; state?: 'missing' | 'outdated' | 'translated' } => ({
     ...(typeof search.locale === 'string' && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/.test(search.locale) ? { locale: search.locale } : {}),
     ...(search.state === 'missing' || search.state === 'outdated' || search.state === 'translated' ? { state: search.state } : {}),
@@ -361,20 +367,20 @@ const languagesRoute = createRoute({
 const templatesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/knowledge/templates',
-  loader: pageChunk(kbPart),
+  loader: kbHeadPage,
   component: () => <Part part={kbPart} failed={kbFailed} render={({ TemplatesRoute }) => <TemplatesRoute />} />,
 });
 // Reviews of knowledge base text before it is published: the lists, and one review with its changes.
 const reviewsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/knowledge/reviews',
-  loader: pageChunk(kbPart),
+  loader: kbHeadPage,
   component: () => <Part part={kbPart} failed={kbFailed} render={({ ReviewsRoute }) => <ReviewsRoute />} />,
 });
 const kbReviewRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/knowledge/reviews/$reviewId',
-  loader: pageChunk(kbPart),
+  loader: kbHeadPage,
   component: function KBReview() {
     const { reviewId } = kbReviewRoute.useParams();
     return <Part part={kbPart} failed={kbFailed} render={({ ReviewRoute }) => <ReviewRoute key={reviewId} reviewId={reviewId} />} />;
@@ -384,14 +390,14 @@ const kbReviewRoute = createRoute({
 const searchesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/knowledge/searches',
-  loader: pageChunk(kbPart),
+  loader: kbHeadPage,
   component: () => <Part part={kbPart} failed={kbFailed} render={({ SearchesRoute }) => <SearchesRoute />} />,
 });
 // What readers asked for and did not find, grouped by their words, most askers first.
 const gapsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/knowledge/gaps',
-  loader: pageChunk(kbPart),
+  loader: kbHeadPage,
   component: () => <Part part={kbPart} failed={kbFailed} render={({ GapsRoute }) => <GapsRoute />} />,
 });
 // One language of an article, beside the original; it also starts a translation.
@@ -399,14 +405,14 @@ const gapsRoute = createRoute({
 const helpCenterSettingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/knowledge/settings',
-  loader: pageChunk(kbPart),
+  loader: kbHeadPage,
   component: () => <Part part={kbPart} failed={kbFailed} render={({ HelpCenterSettingsRoute }) => <HelpCenterSettingsRoute />} />,
 });
 // The settings of one help center other than the primary, opened from the list of help centers.
 const helpCenterSettingsByIdRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/knowledge/settings/help-centers/$helpCenterId',
-  loader: pageChunk(kbPart),
+  loader: kbHeadPage,
   component: function HelpCenterSettingsById() {
     const { helpCenterId } = helpCenterSettingsByIdRoute.useParams();
     return <Part part={kbPart} failed={kbFailed} render={({ HelpCenterSettingsByIdRoute }) => <HelpCenterSettingsByIdRoute key={helpCenterId} helpCenterId={helpCenterId} />} />;

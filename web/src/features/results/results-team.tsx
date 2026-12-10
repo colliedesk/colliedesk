@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import type { ReactNode, RefObject } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import type { ReportRow, ResultsReport, TagReport } from '../../api/results';
 import { reportCSV } from '../../api/results';
 import { HelpTip } from '../../ui/help-tip';
 import { DownloadIcon } from '../../ui/icons';
 import { SkeletonLine } from '../../ui/skeleton';
 import { panelID, tabID, Tabs } from '../../ui/tabs';
+import { useScrollEdges } from '../../ui/use-scroll-edges';
 import { day } from './results-dates';
 import { formatDay } from './results-help-center';
 import { formatDuration, minSample } from './results-format';
@@ -84,29 +85,6 @@ function sortedSays(sort: Sort): string {
   const direction = sort.key === 'name' ? (sort.dir === 'asc' ? d.az : d.za)
     : durationKeys.has(sort.key) ? (sort.dir === 'desc' ? d.slowest : d.fastest) : (sort.dir === 'desc' ? d.most : d.fewest);
   return t.sorted(t.columnNames[sort.key], direction);
-}
-
-// useEdges measures a strip that slides sideways, as ui/tabs.tsx measures its tabs: whether columns hide past either
-// edge (the edge fades) and whether it overflows at all (only then is it a stop in the Tab order).
-function useEdges(ref: RefObject<HTMLDivElement | null>, shape: string) {
-  const [edges, setEdges] = useState({ start: false, end: false, over: false });
-  const measure = useCallback(() => {
-    const strip = ref.current;
-    if (!strip) return;
-    const next = { start: strip.scrollLeft > 1, end: strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1, over: strip.scrollWidth > strip.clientWidth + 1 };
-    setEdges((now) => (now.start === next.start && now.end === next.end && now.over === next.over ? now : next));
-  }, [ref]);
-  useEffect(() => {
-    const strip = ref.current;
-    if (!strip) return undefined;
-    measure();
-    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
-    observer?.observe(strip);
-    const table = strip.firstElementChild;
-    if (table) observer?.observe(table);
-    return () => observer?.disconnect();
-  }, [ref, measure, shape]);
-  return { edges, measure };
 }
 
 const dash = (sr: string) => <><span className="results-dash" aria-hidden="true">–</span><span className="sr-only">{sr}</span></>;
@@ -303,7 +281,7 @@ interface TeamTableProps {
 
 function TeamTable({ kind, rows, sort, onSort, range, open }: TeamTableProps) {
   const strip = useRef<HTMLDivElement>(null);
-  const { edges, measure } = useEdges(strip, `${kind}:${rows.length}`);
+  const { edges, measure } = useScrollEdges(strip, `${kind}:${rows.length}`);
   const mark = (key: SortKey) => (sort.key === key ? (sort.dir === 'desc' ? '↓' : '↑') : '');
   const ariaSort = (key: SortKey) => (sort.key === key ? (sort.dir === 'desc' ? 'descending' : 'ascending') : undefined);
   const head = (column: Column, rowSpan?: number) => <th key={column.key} scope="col" rowSpan={rowSpan} aria-sort={ariaSort(column.key)} className={column.gap ? 'results-gap' : undefined}>
