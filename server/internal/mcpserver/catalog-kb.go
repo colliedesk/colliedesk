@@ -127,8 +127,10 @@ func kbCollectionsListSpec() Spec {
 		Description: `List the collections of the knowledge base outside the trash, as a flat list with parent_id (at most six levels deep), ordered by parent, position and name, ` +
 			`each with how many articles it holds. trash true lists instead the collections deleted in the last 30 days, most recent first, with who deleted them and when each is deleted for good (purges_at); ` +
 			`bring one back with colliedesk_kb_collection_undelete.`,
-		REST:   []string{"GET /api/v1/kb/collections", "GET /api/v1/kb/collections/trash"},
-		Input:  `{"type":"object","additionalProperties":false,"properties":{"trash":{"type":"boolean","default":false}}}`,
+		REST: []string{"GET /api/v1/kb/collections", "GET /api/v1/kb/collections/trash"},
+		Input: `{"type":"object","additionalProperties":false,"properties":{"trash":{"type":"boolean","default":false},` +
+			`"help_center_id":{"type":"string",` + uuid + `,"description":"One of colliedesk_help_centers_list: lists instead the top-level collections shown on it, in its home order ` +
+			`(position stays the knowledge base's), the collection_ids colliedesk_kb_order_set takes with it."}}}`,
 		Output: `{"type":"object","required":["collections"],"properties":{"collections":{"type":"array","items":` + kbCollectionSchema + `}}}`,
 		run:    kbCollectionsList,
 	}

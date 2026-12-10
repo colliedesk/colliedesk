@@ -51,11 +51,12 @@ export async function allArticleIds(collection: string): Promise<string[]> {
 // page reads the lists in full before it calls; if they went stale since, the server answers with the
 // lists it has, and the move is made in those and sent once more. A row that is not in the lists is an
 // OrderGoneError and nothing is sent. It returns the list of kind as it was saved.
-export async function sendMove(parent: string | null, lists: OrderLists, kind: keyof OrderLists, id: string, step: Step): Promise<string[]> {
+// helpCenterId (with parent null) sends the home order of that help center instead of the collections' own.
+export async function sendMove(parent: string | null, lists: OrderLists, kind: keyof OrderLists, id: string, step: Step, helpCenterId?: string): Promise<string[]> {
   const send = async (from: OrderLists) => {
     if (!from[kind].includes(id)) throw new OrderGoneError();
     const order = { ...from, [kind]: moveInOrder(from[kind], id, step) };
-    await kbApi.setOrder({ parent_id: parent, ...order });
+    await kbApi.setOrder({ parent_id: parent, ...(helpCenterId ? { help_center_id: helpCenterId } : {}), ...order });
     return order[kind];
   };
   try {
@@ -150,10 +151,10 @@ export function useOrderMoves(refresh: () => Promise<unknown>, landing: () => vo
   const [moving, setMoving] = useState(false);
   const focus = useRef<PendingFocus | null>(null);
   // lists may resolve the lists to send (reading what the page has not loaded) inside the same hold.
-  const send = async (parent: string | null, lists: OrderLists | (() => Promise<OrderLists>), kind: keyof OrderLists, id: string, step: Step) => {
+  const send = async (parent: string | null, lists: OrderLists | (() => Promise<OrderLists>), kind: keyof OrderLists, id: string, step: Step, helpCenterId?: string) => {
     setMoving(true);
     try {
-      const saved = await sendMove(parent, typeof lists === 'function' ? await lists() : lists, kind, id, step);
+      const saved = await sendMove(parent, typeof lists === 'function' ? await lists() : lists, kind, id, step, helpCenterId);
       await refresh();
       return saved;
     } catch (error) {

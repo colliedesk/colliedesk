@@ -7,13 +7,18 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// helpCenterHome is the live top-level collections shown on help center $2 of workspace $1 (as c, their
+// placements as p), in its home order: the order the help center shows, PUT /api/v1/kb/order checks and
+// GET /api/v1/kb/collections?help_center_id= lists.
+const helpCenterHome = ` FROM kb_collection_help_centers p
+		JOIN kb_collections c ON c.workspace_id=p.workspace_id AND c.id=p.collection_id
+		WHERE p.workspace_id=$1 AND p.help_center_id=$2 AND c.parent_id IS NULL AND c.deleted_at IS NULL
+		ORDER BY p.position, lower(c.name), c.id`
+
 // readHelpCenterHomeOrder reads the live top-level collections shown on help center helpCenterID in
 // its home order and locks their placements FOR NO KEY UPDATE.
 func readHelpCenterHomeOrder(ctx context.Context, tx pgx.Tx, workspaceID, helpCenterID string) ([]string, error) {
-	rows, err := tx.Query(ctx, `SELECT c.id::text FROM kb_collection_help_centers p
-		JOIN kb_collections c ON c.workspace_id=p.workspace_id AND c.id=p.collection_id
-		WHERE p.workspace_id=$1 AND p.help_center_id=$2 AND c.parent_id IS NULL AND c.deleted_at IS NULL
-		ORDER BY p.position, lower(c.name), c.id FOR NO KEY UPDATE OF p`, workspaceID, helpCenterID)
+	rows, err := tx.Query(ctx, `SELECT c.id::text`+helpCenterHome+` FOR NO KEY UPDATE OF p`, workspaceID, helpCenterID)
 	if err != nil {
 		return nil, err
 	}

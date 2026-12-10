@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, expect, test, vi } from 'vitest';
 import { createQueryClient } from '../../query-client';
 import { permissionsOf, rolesOf } from '../../test-roles';
-import { hardwareCenter, json, primaryCenter, serve } from './kb.test.fixture';
+import { collection, hardwareCenter, ids, json, primaryCenter, serve } from './kb.test.fixture';
 import type { Call } from './kb.test.fixture';
 
 vi.mock('@clerk/clerk-react', () => ({
@@ -55,6 +55,7 @@ async function openSettings(routes: Parameters<typeof serve>[0] = {}) {
     'GET /api/v1/help-center/search-console': () => json(200, noTokens),
     'GET /api/v1/help-center/analytics': () => json(200, noAnalytics),
     'GET /api/v1/help-center/languages': () => json(200, noLanguages),
+    'GET /api/v1/kb/collections': () => json(200, { items: [] }),
     ...routes,
   });
   vi.resetModules();
@@ -123,4 +124,20 @@ test('a second help center shows its articles\' author by id, never through the 
   await waitFor(() => expect(calls.some((call) => call.method === 'PATCH')).toBe(true));
   expect(calls.find((call) => call.method === 'PATCH')?.body).toEqual({ show_author: true });
   expect(calls.some((call) => call.method === 'PUT' && call.path === '/api/v1/help-center')).toBe(false);
+}, 30_000);
+
+test('a second help center\'s Home order sits after General and a move there is saved with its id', async () => {
+  const first = { ...collection(ids.guides, 'Guides', null, 1), help_center_ids: [hardwareCenter.id] };
+  const second = { ...collection(ids.billing, 'Billing', null, 0), help_center_ids: [hardwareCenter.id] };
+  const calls = await openHardware({
+    'GET /api/v1/kb/collections': (call) => json(200, { items: onHardware(call) ? [first, second] : [] }),
+    'PUT /api/v1/kb/order': (call) => json(200, call.body),
+  });
+  const regions = screen.getAllByRole('region').map((region) => region.getAttribute('aria-labelledby'));
+  expect(regions.indexOf('help-center-home-order-heading')).toBe(regions.indexOf('help-center-general-heading') + 1);
+  const list = await screen.findByRole('list', { name: 'Home order' }, { timeout: 10_000 });
+  await act(async () => { fireEvent.click(within(list).getByRole('button', { name: 'Move Guides down' })); });
+  await waitFor(() => expect(calls.some((call) => call.method === 'PUT' && call.path === '/api/v1/kb/order')).toBe(true));
+  expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({ parent_id: null, help_center_id: hardwareCenter.id, collection_ids: [ids.billing, ids.guides], article_ids: [] });
+  expect(calls.filter((call) => call.path === '/api/v1/kb/collections').every(onHardware)).toBe(true);
 }, 30_000);

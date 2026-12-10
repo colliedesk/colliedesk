@@ -48,8 +48,9 @@ func cleanKBHelpCenterIDs(ids *[]string) error {
 
 // placeKBCollection shows top-level collection id on exactly the live help centers ids names, and on
 // no other live one. A collection under another one is refused: it follows its top-level collection.
-// A placement it keeps keeps its position in that help center's home order; a new one takes the
-// collection's own position. Every placement ids names becomes a person's (placed_by_import false), so a
+// A placement it keeps keeps its position in that help center's home order. A new one on the primary
+// takes the collection's own position, which the primary's home follows; on another help center it goes
+// last once that home was ordered by hand, and stays 0 to fall in by name until then. Every placement ids names becomes a person's (placed_by_import false), so a
 // Freshdesk import run again never takes the collection off a help center someone chose for it.
 func placeKBCollection(ctx context.Context, tx pgx.Tx, workspaceID, id string, ids []string) error {
 	var topLevel bool
@@ -73,7 +74,12 @@ func placeKBCollection(ctx context.Context, tx pgx.Tx, workspaceID, id string, i
 		return err
 	}
 	_, err := tx.Exec(ctx, `INSERT INTO kb_collection_help_centers(workspace_id,collection_id,help_center_id,position)
-		SELECT c.workspace_id, c.id, h, c.position FROM kb_collections c, unnest($3::uuid[]) h WHERE c.workspace_id=$1 AND c.id=$2
+		SELECT c.workspace_id, c.id, h.id, CASE WHEN h.primary_help_center THEN c.position ELSE (
+			SELECT CASE WHEN max(o.position)>0 THEN max(o.position)+1 ELSE 0 END FROM kb_collection_help_centers o
+			JOIN kb_collections oc ON oc.workspace_id=o.workspace_id AND oc.id=o.collection_id AND oc.parent_id IS NULL AND oc.deleted_at IS NULL
+			WHERE o.workspace_id=h.workspace_id AND o.help_center_id=h.id) END
+		FROM kb_collections c JOIN help_centers h ON h.workspace_id=c.workspace_id AND h.id=ANY($3::uuid[])
+		WHERE c.workspace_id=$1 AND c.id=$2
 		ON CONFLICT (workspace_id,help_center_id,collection_id) DO UPDATE SET placed_by_import=false`, workspaceID, id, ids)
 	return err
 }
