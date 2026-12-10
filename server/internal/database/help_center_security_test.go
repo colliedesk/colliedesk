@@ -69,8 +69,8 @@ var readerPrivileges = map[string]string{
 	// Help chat reads which version an article's text is at by the columns readerColumns names, never
 	// an older text or who wrote it.
 	"kb_article_versions": "",
-	// A search that found nothing records the reader's contact click by the columns readerColumns
-	// names; the reader never reads the stored search words.
+	// A reader's search is kept, and the article opened from it and a contact click under it are
+	// recorded, by the columns readerColumns names; the reader never reads the stored search words.
 	"kb_searches": "",
 	// An article page reads its author's names by the columns readerColumns names, never an email.
 	"agents": "",

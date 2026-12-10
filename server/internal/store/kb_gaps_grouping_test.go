@@ -50,8 +50,13 @@ func storedGaps(t *testing.T, pool *pgxpool.Pool, workspace string) []gapRow {
 	return gaps
 }
 
+// searchFindingNothing keeps each query as a search of the workspace's primary help center (made now,
+// when the workspace has none yet) that listed nothing.
 func searchFindingNothing(t *testing.T, s *store.Store, workspace string, queries ...string) {
 	t.Helper()
+	if _, err := s.ListHelpCenters(context.Background(), workspace); err != nil {
+		t.Fatal(err)
+	}
 	for _, query := range queries {
 		if id, err := s.LogKBSearch(context.Background(), workspace, "", query, 0); err != nil || id == 0 {
 			t.Fatalf("log search %q = %d, %v", query, id, err)

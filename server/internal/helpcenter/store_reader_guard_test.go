@@ -17,8 +17,8 @@ import (
 var readerStoreMethods = []string{
 	"ContactKBSearch", "HelpCenterArticleIn", "HelpCenterArticlesIn", "HelpCenterBrandImage", "HelpCenterCollectionsIn",
 	"HelpCenterFile", "HelpCenterImage", "HelpCenterIndex", "HelpCenterLegacyTarget", "HelpCenterRelatedArticlesIn",
-	"HelpCenterTranslationIndex", "HelpCenterVideo", "KBArticleVotesVersion", "SearchHelpCenterIn",
-	"VoteKBArticle",
+	"HelpCenterTranslationIndex", "HelpCenterVideo", "KBArticleVotesVersion", "LogKBSearch", "OpenKBSearch",
+	"SearchHelpCenterIn", "VoteKBArticle",
 }
 
 // appRoleStoreMethods are the reviewed store calls of the public site that stay on the app role,
@@ -30,8 +30,6 @@ var appRoleStoreMethods = map[string]string{
 	"HelpCenterHost":          "resolves a host name to its workspace and help center, before there is a help center to read as",
 	"HelpCenterLegacyItems":   "staff only: the session route that builds the old helpdesk redirect snippet lists every imported article and collection of the workspace, with no help center filter",
 	"HelpCenterPreview":       "staff only: the theme preview shows the public articles of the help center it names (onCenter, shownKBArticle), but checks the candidate logo and favicon against the whole media library, trash included, which the reader cannot read",
-	"LogKBSearch":             "the per-minute cap counts the whole workspace's searches, and a search written before the workspace has a help center makes the primary one; the reader reads no stored search words (it may only record a contact click, ContactKBSearch)",
-	"OpenKBSearch":            "records an open in opened_article_id, which the reader may neither read nor write; the signed link names the workspace and the row",
 	"OpenKBArticleFeedback":   "after the vote is written as the reader, opens a conversation from it; the reader has no grant on conversations, contacts or messages, and the setting lives on the primary row",
 	"OpenHelpCenter":          "resolves the help center row; content_version and last_article_number live on the primary row; it also reads the default email channel's support address, the default contact link, and the reader has no grant on channels",
 	"OpenHelpCenterAt":        "resolves the help center row; content_version and last_article_number live on the primary row; it also reads the default email channel's support address, the default contact link, and the reader has no grant on channels",

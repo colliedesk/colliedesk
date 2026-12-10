@@ -154,9 +154,14 @@ shows, even through a query that forgets a filter. The reader role enforces this
   below. Column `SELECT` on `import_items` (`workspace_id`, `source`, `entity`, `source_id`,
   `target_id`, `status`, `updated_at`), so an old helpdesk address finds its page; never the
   import's errors or source data (`TestTheHelpCenterReaderReadsOnlyTheLedgerColumnsARedirectNeeds`).
-  Column `SELECT` on `kb_searches` (`workspace_id`, `id`, `help_center_id`, `results`, `created_at`,
-  `contacted_at`) and `UPDATE` on `contacted_at`, so a reader's contact click is recorded on its own
-  help center's search (`ContactKBSearch`); never the stored words or the opened article.
+  On `kb_searches`, column `INSERT` on `workspace_id`, `help_center_id`, `query`, `query_key`,
+  `results`, so a reader's search is kept on its own help center (`LogKBSearch`); column `SELECT` on
+  `workspace_id`, `id`, `help_center_id`, `results`, `created_at`, `opened_article_id`,
+  `contacted_at`, and `UPDATE` on `opened_article_id` and `contacted_at`, so the article opened from
+  it and a contact click under it are recorded on its own help center's search (`OpenKBSearch`,
+  `ContactKBSearch`). Never the stored words: the reader adds them and cannot read them back. No grant
+  on the identity sequence: PostgreSQL checks none for an identity column's own sequence. `EXECUTE`
+  on `kb_searches_in_last_minute()`, the per-minute cap's count (below).
   Column `SELECT` on `agents` (`workspace_id`, `id`, `display_name`, `public_name`), so an article
   page names its author (`show_author`); never an email, a role or a deactivation
   (`TestAHelpCenterReaderReadsOnlyTheNamesOfItsOwnAuthors`).
@@ -255,8 +260,21 @@ The public site reaches the store only through these methods. Each runs through 
 
 `ContactKBSearch`, `HelpCenterArticleIn`, `HelpCenterArticlesIn`, `HelpCenterBrandImage`, `HelpCenterCollectionsIn`,
 `HelpCenterFile`, `HelpCenterImage`, `HelpCenterIndex`, `HelpCenterLegacyTarget`, `HelpCenterRelatedArticlesIn`,
-`HelpCenterTranslationIndex`, `HelpCenterVideo`, `KBArticleVotesVersion`, `SearchHelpCenterIn`,
-`VoteKBArticle`.
+`HelpCenterTranslationIndex`, `HelpCenterVideo`, `KBArticleVotesVersion`, `LogKBSearch`, `OpenKBSearch`,
+`SearchHelpCenterIn`, `VoteKBArticle`.
+
+The search log (#787) writes as the reader: row security keeps a kept search, and the open recorded
+on it, to the help center being served (`help_center_isolation`) and its workspace
+(`workspace_isolation`), so a row can name no other help center or workspace
+(`TestTheHelpCenterReaderLogsSearchesOnlyOnItsOwnHelpCenter`,
+`TestASearchAndItsOpenAreKeptOnlyOnTheHelpCenterThatServedThem`). Two parts need the whole workspace,
+which the reader cannot see, and run as the app role through `SECURITY DEFINER` functions owned by it,
+each limited to the workspace in `app.workspace_id`: `kb_searches_in_last_minute()` counts the
+workspace's searches of the minute for the cap (`KBSearchesPerMinute`), every help center together,
+and returns a number, never a row; the trigger `kb_gap_search_logged()` queues a search that found
+nothing in `kb_gap_pending`, only inside the search's own workspace transaction, like
+`kb_gap_vote_changed()`. A workspace without a help center keeps no search: a public request never
+makes one.
 
 `helpCenterScoped` resolves `""` to the workspace's primary help center as the app role first (the
 reader reads only its own `help_centers` row). A workspace without one is read as the all-zero UUID,
@@ -280,7 +298,6 @@ review; `appRoleStoreMethods` in `internal/helpcenter/store_reader_guard_test.go
 | `WorkspaceForMailSlug` | Resolves a workspace from its slug before any help center is chosen. |
 | `HelpCenterLegacyItems` | Staff only. It has no help center filter: it lists every imported article and collection of the workspace for the redirect snippet, and only the session route `GET /api/v1/help-center/freshdesk-redirect` (`PermHelpCenterRead`) calls it. The public lookup of one old address, `HelpCenterLegacyTarget`, runs as the reader. |
 | `HelpCenterPreview` | Staff only: the theme preview of a session route (`httpapi/help-center-theme-handlers.go`). It shows the public articles of the help center it names (`help_center_id`, the primary without one; `onCenter`, `shownKBArticle`), never drafts or agents-only content; another workspace's or a deleted id is 404. It stays on the app role because it checks the candidate logo and favicon against the whole media library, trash included, as a save does; the reader sees only media its help center already uses. |
-| `LogKBSearch`, `OpenKBSearch` | The search log. The per-minute cap (`KBSearchesPerMinute`) counts the whole workspace's searches; read as the reader it would count one help center's. A search written before the workspace has a help center makes the primary one (`kb_searches_on_primary`). The reader reads only the columns that find a row of `kb_searches` and updates only `contacted_at` (`ContactKBSearch`, as the reader), so it never reads stored search words; the open writes `opened_article_id`, which the reader may not. The open is signed with the workspace and the row id; the foreign key keeps `help_center_id` inside the workspace. |
 | `OpenKBArticleFeedback` | A reader's "No" that leaves a line and an address opens a conversation, when the knowledge base turned `feedback_conversations` on (read on the primary row, like `require_approval`). The vote itself is written first, as the reader. Then this call reads that vote back by its reader hash and opens the conversation, contact and message as the app role, because the reader has no grant on `conversations`, `contacts` or `messages`. It is capped per client address and per workspace, and it links the vote (`kb_article_votes.conversation_id`), so a resend opens nothing more. |
 
 Other routes that touch more than one help center:
