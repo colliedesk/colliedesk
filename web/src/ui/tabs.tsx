@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import type { KeyboardEvent } from 'react';
+import { useScrollEdges } from './use-scroll-edges';
 import './controls.css';
 
 // how a tab was chosen: a click is a step the person took, an arrow key moves through the tabs as it goes.
@@ -25,27 +26,10 @@ export function Tabs<T extends string>({ label, tabs, value, onChange, prefix, v
     document.getElementById(tabID(prefix, next.id))?.focus();
   };
   const list = useRef<HTMLDivElement>(null);
-  const [fade, setFade] = useState({ start: false, end: false });
   // The tabs as drawn: a new array of the same tabs (each render of a page) observes nothing anew.
   const shape = tabs.map((item) => `${item.id}:${item.label}:${item.count ?? ''}`).join('|');
   // A strip wider than its place scrolls sideways with no bar: the edge that hides tabs fades.
-  const measure = useCallback(() => {
-    const strip = list.current;
-    if (!strip) return;
-    const start = strip.scrollLeft > 1;
-    const end = strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1;
-    setFade((now) => (now.start === start && now.end === end ? now : { start, end }));
-  }, []);
-  useEffect(() => {
-    const strip = list.current;
-    if (!strip) return undefined;
-    measure();
-    // A tab's width changes with its label or count, the strip's with the page: either moves the edge.
-    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
-    observer?.observe(strip);
-    strip.querySelectorAll('[role="tab"]').forEach((tab) => observer?.observe(tab));
-    return () => observer?.disconnect();
-  }, [measure, shape]);
+  const { edges: fade, measure } = useScrollEdges(list, shape);
   // The open tab is in sight, also when the address opened one past the edge.
   useEffect(() => {
     const strip = list.current;
