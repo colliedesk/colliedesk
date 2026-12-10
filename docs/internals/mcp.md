@@ -9,8 +9,8 @@ model picks the right tools and finishes a task in few calls is measured by hand
 
 - **One catalog.** `Catalog()` in `catalog*.go` holds every tool: name, title, description,
   annotations, input and output JSON schema, the REST routes it calls and the handler. `Needs` (the
-  permissions it needs) is worked out by `Catalog` from the routes' `routeAccess` rows
-  (`httpapi.RouteAccessTable`) plus `BodyNeeds`, never written by hand
+  permissions it needs) is worked out by `Catalog` from the routes' `routeAccess` rows, their second
+  permission (`Also`) included (`httpapi.RouteAccessTable`), plus `BodyNeeds`, never written by hand
   (`TestEveryToolNeedsWhatItsRoutesNeed`). The server registers from it, and
   `TestCatalogToolsMapOntoRealRoutesAndStateWhatTheyNeed` checks every mapped route exists in
   `httpapi.Routes()`. A guide or reference generated from the catalog reads this

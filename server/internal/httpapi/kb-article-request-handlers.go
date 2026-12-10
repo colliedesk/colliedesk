@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/colliedesk/colliedesk/server/internal/auth"
 	"github.com/colliedesk/colliedesk/server/internal/domain"
 	"github.com/colliedesk/colliedesk/server/internal/store"
 )
@@ -21,9 +20,6 @@ func (a *API) requestKBArticle(response http.ResponseWriter, request *http.Reque
 		}
 	}
 	who := principal(request)
-	if a.refuseUnlessHeld(response, request, who, auth.PermKBArticlesRead, nil) {
-		return
-	}
 	filed, err := a.store.RequestKBArticle(request.Context(), who.Workspace.ID, request.PathValue("id"), input)
 	if err != nil {
 		writeKBError(response, err)
@@ -39,9 +35,6 @@ func (a *API) requestKBArticle(response http.ResponseWriter, request *http.Reque
 // withdrawKBArticleRequest takes back the conversation's request for an article.
 func (a *API) withdrawKBArticleRequest(response http.ResponseWriter, request *http.Request) {
 	who := principal(request)
-	if a.refuseUnlessHeld(response, request, who, auth.PermKBArticlesRead, nil) {
-		return
-	}
 	if err := a.store.WithdrawKBArticleRequest(request.Context(), who.Workspace.ID, request.PathValue("id")); err != nil {
 		writeKBError(response, err)
 		return
@@ -73,9 +66,6 @@ func (a *API) startKBGapArticle(response http.ResponseWriter, request *http.Requ
 // answered beside it; names, email addresses and long numbers are masked.
 func (a *API) makeKBArticleFromReply(response http.ResponseWriter, request *http.Request) {
 	who := principal(request)
-	if a.refuseUnlessHeld(response, request, who, auth.PermConversationsRead, nil) {
-		return
-	}
 	collectionID, ok := a.conversationArticleCollection(response, request)
 	if !ok {
 		return

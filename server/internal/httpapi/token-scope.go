@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"maps"
+	"slices"
 
 	"github.com/colliedesk/colliedesk/server/internal/auth"
 	"github.com/colliedesk/colliedesk/server/internal/mailimage"
@@ -11,6 +12,8 @@ import (
 // the one table both are checked against (authorize).
 //
 //   - need(p): the caller must hold p (a token: was given p, and its person holds p). Permission is p.
+//     need(p).and(q): the caller must hold q as well (Also), checked here with p, so one 403 names every
+//     permission the call lacks and the MCP docs of every tool on the route list both (#790).
 //   - byHandler(p): the handler checks by what the body asks; p is the least any call needs. ByHandler.
 //   - anyone: every signed-in session and every token (who am I, sign out, one's own sessions). Anyone.
 //   - personOnly(why) / personOnlyNeeding(p, why): a person's session only, needing p when given; an
@@ -21,6 +24,7 @@ import (
 // workspace session or token reaches them.
 type TokenAccess struct {
 	Permission  string
+	Also        []string
 	ByHandler   bool
 	Anyone      bool
 	Tier        string
@@ -39,6 +43,16 @@ const (
 )
 
 func need(permission string) TokenAccess { return TokenAccess{Permission: permission} }
+
+// and adds the permissions a need row takes besides its own. What changes every public page or the
+// help center's navigation (its domain, theme and search console verification; a collection's place,
+// translated names and order) takes kb_articles:publish too; asking for an article from a conversation
+// puts it in Knowledge gaps (kb_articles:read); an article made from a reply carries its conversation
+// (conversations:read); accepting or undoing an AI triage changes the conversation (conversations:update).
+func (access TokenAccess) and(permissions ...string) TokenAccess {
+	access.Also = append(slices.Clone(access.Also), permissions...)
+	return access
+}
 
 func byHandler(permission string) TokenAccess {
 	return TokenAccess{Permission: permission, ByHandler: true}
@@ -114,8 +128,8 @@ var routeAccess = map[string]TokenAccess{
 	"GET /api/v1/kb/collections/trash":                                               need(auth.PermKBArticlesRead),
 	"POST /api/v1/kb/collections":                                                    need(auth.PermKBArticlesCreate),
 	"PATCH /api/v1/kb/collections/{id}":                                              need(auth.PermKBArticlesUpdate),
-	"DELETE /api/v1/kb/collections/{id}":                                             need(auth.PermKBArticlesDelete),
-	"POST /api/v1/kb/collections/{id}/restore":                                       need(auth.PermKBArticlesDelete),
+	"DELETE /api/v1/kb/collections/{id}":                                             need(auth.PermKBArticlesDelete).and(auth.PermKBArticlesPublish),
+	"POST /api/v1/kb/collections/{id}/restore":                                       need(auth.PermKBArticlesDelete).and(auth.PermKBArticlesPublish),
 	"GET /api/v1/kb/articles":                                                        need(auth.PermKBArticlesRead),
 	"GET /api/v1/kb/articles/trash":                                                  need(auth.PermKBArticlesRead),
 	"GET /api/v1/kb/articles/export.csv":                                             need(auth.PermKBArticlesRead),
@@ -154,9 +168,9 @@ var routeAccess = map[string]TokenAccess{
 	"PATCH /api/v1/kb/gaps/{id}":                                                     need(auth.PermKBArticlesUpdate),
 	"POST /api/v1/kb/gaps/{id}/draft":                                                need(auth.PermKBArticlesCreate),
 	"POST /api/v1/kb/gaps/{id}/article":                                              need(auth.PermKBArticlesCreate),
-	"POST /api/v1/conversations/{id}/article-request":                                need(auth.PermConversationsRead),
-	"DELETE /api/v1/conversations/{id}/article-request":                              need(auth.PermConversationsRead),
-	"POST /api/v1/conversations/{id}/messages/{messageId}/article":                   need(auth.PermKBArticlesCreate),
+	"POST /api/v1/conversations/{id}/article-request":                                need(auth.PermConversationsRead).and(auth.PermKBArticlesRead),
+	"DELETE /api/v1/conversations/{id}/article-request":                              need(auth.PermConversationsRead).and(auth.PermKBArticlesRead),
+	"POST /api/v1/conversations/{id}/messages/{messageId}/article":                   need(auth.PermKBArticlesCreate).and(auth.PermConversationsRead),
 	"GET /api/v1/kb/reviews/{id}":                                                    need(auth.PermKBArticlesRead),
 	"POST /api/v1/kb/reviews/{id}/request-changes":                                   need(auth.PermKBArticlesPublish),
 	"POST /api/v1/kb/reviews/{id}/withdraw":                                          need(auth.PermKBArticlesUpdate),
@@ -171,8 +185,8 @@ var routeAccess = map[string]TokenAccess{
 	"POST /api/v1/kb/articles/{id}/translations/{locale}/restore":                    need(auth.PermKBArticlesDelete),
 	"GET /api/v1/kb/articles/{id}/translations/{locale}/versions":                    need(auth.PermKBArticlesRead),
 	"POST /api/v1/kb/articles/{id}/translations/{locale}/versions/{version}/restore": need(auth.PermKBArticlesUpdate),
-	"PUT /api/v1/kb/collections/{id}/translations/{locale}":                          need(auth.PermKBArticlesUpdate),
-	"DELETE /api/v1/kb/collections/{id}/translations/{locale}":                       need(auth.PermKBArticlesUpdate),
+	"PUT /api/v1/kb/collections/{id}/translations/{locale}":                          need(auth.PermKBArticlesUpdate).and(auth.PermKBArticlesPublish),
+	"DELETE /api/v1/kb/collections/{id}/translations/{locale}":                       need(auth.PermKBArticlesUpdate).and(auth.PermKBArticlesPublish),
 	"POST /api/v1/kb/images":                                                         need(auth.PermKBMediaCreate),
 	"GET /api/v1/kb/images/{id}":                                                     need(auth.PermKBMediaRead),
 	"POST /api/v1/kb/images/import":                                                  need(auth.PermKBMediaCreate),
@@ -180,7 +194,7 @@ var routeAccess = map[string]TokenAccess{
 	"PATCH /api/v1/kb/media/{id}":                                                    need(auth.PermKBMediaUpdate),
 	"GET /api/v1/kb/media/trash":                                                     need(auth.PermKBMediaRead),
 	"POST /api/v1/kb/media/trash":                                                    need(auth.PermKBMediaDelete),
-	"PUT /api/v1/kb/order":                                                           need(auth.PermKBArticlesUpdate),
+	"PUT /api/v1/kb/order":                                                           need(auth.PermKBArticlesUpdate).and(auth.PermKBArticlesPublish),
 	"POST /api/v1/kb/media/trash-unused":                                             need(auth.PermKBMediaDelete),
 	"POST /api/v1/kb/media/restore":                                                  need(auth.PermKBMediaDelete),
 	"POST /api/v1/kb/media/purge":                                                    need(auth.PermKBMediaPurge),
@@ -200,9 +214,9 @@ var routeAccess = map[string]TokenAccess{
 	"GET /api/v1/kb/media/{id}/details":                                              need(auth.PermKBMediaRead),
 	"GET /api/v1/kb/media/{id}/thumbnail":                                            need(auth.PermKBMediaRead),
 	"GET /api/v1/help-center/domain":                                                 need(auth.PermHelpCenterRead),
-	"PUT /api/v1/help-center/domain":                                                 need(auth.PermHelpCenterUpdate),
-	"DELETE /api/v1/help-center/domain":                                              need(auth.PermHelpCenterUpdate),
-	"POST /api/v1/help-center/domain/check":                                          need(auth.PermHelpCenterUpdate),
+	"PUT /api/v1/help-center/domain":                                                 need(auth.PermHelpCenterUpdate).and(auth.PermKBArticlesPublish),
+	"DELETE /api/v1/help-center/domain":                                              need(auth.PermHelpCenterUpdate).and(auth.PermKBArticlesPublish),
+	"POST /api/v1/help-center/domain/check":                                          need(auth.PermHelpCenterUpdate).and(auth.PermKBArticlesPublish),
 	"GET /api/v1/help-center":                                                        need(auth.PermHelpCenterRead),
 	"GET /api/v1/help-centers":                                                       need(auth.PermHelpCenterRead),
 	"POST /api/v1/help-centers":                                                      need(auth.PermHelpCenterUpdate),
@@ -363,9 +377,9 @@ var routeAccess = map[string]TokenAccess{
 	"PUT /api/v1/channels/email":                                   need(auth.PermChannelsUpdate),
 	"POST /api/v1/channels/email/domain-verification":              need(auth.PermChannelsUpdate),
 	"DELETE /api/v1/auth/sessions/{id}":                            anyone,
-	"PUT /api/v1/help-center/theme":                                need(auth.PermHelpCenterUpdate),
+	"PUT /api/v1/help-center/theme":                                need(auth.PermHelpCenterUpdate).and(auth.PermKBArticlesPublish),
 	"PUT /api/v1/help-center/languages":                            need(auth.PermHelpCenterUpdate),
-	"PUT /api/v1/help-center/search-console":                       need(auth.PermHelpCenterUpdate),
+	"PUT /api/v1/help-center/search-console":                       need(auth.PermHelpCenterUpdate).and(auth.PermKBArticlesPublish),
 	"PUT /api/v1/help-center/analytics":                            need(auth.PermHelpCenterUpdate),
 	"POST /api/v1/help-center/analytics/test":                      need(auth.PermHelpCenterUpdate),
 
@@ -513,9 +527,9 @@ var routeAccess = map[string]TokenAccess{
 	// like PATCH /api/v1/conversations/{id} (draft).
 	"GET /api/v1/conversations/{id}/ai-triage":                         need(auth.PermAIAssistRead),
 	"POST /api/v1/conversations/{id}/ai-triage":                        need(auth.PermAIAssistCreate),
-	"POST /api/v1/conversations/{id}/ai-triage/{suggestionId}/accept":  need(auth.PermAIAssistCreate),
+	"POST /api/v1/conversations/{id}/ai-triage/{suggestionId}/accept":  need(auth.PermAIAssistCreate).and(auth.PermConversationsUpdate),
 	"POST /api/v1/conversations/{id}/ai-triage/{suggestionId}/dismiss": need(auth.PermAIAssistCreate),
-	"POST /api/v1/conversations/{id}/ai-triage/{suggestionId}/undo":    need(auth.PermAIAssistCreate),
+	"POST /api/v1/conversations/{id}/ai-triage/{suggestionId}/undo":    need(auth.PermAIAssistCreate).and(auth.PermConversationsUpdate),
 	// Autofix: reading fixes and their timelines changes nothing (what was sent is the team's masked
 	// text, never a key).
 	"GET /api/v1/autofix/status":           need(auth.PermAutofixRead),

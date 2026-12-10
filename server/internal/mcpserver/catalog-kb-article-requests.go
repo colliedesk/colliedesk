@@ -27,7 +27,7 @@ func kbArticleRequestSpec() Spec {
 			`find the close ones first with colliedesk_kb_gaps_list and similar. title defaults to the conversation subject. ` +
 			`The customer's names and company, email addresses and runs of 6 or more digits are masked before they reach the gap. ` +
 			`A conversation asks once: the same words again change nothing (created false), other words move its request. Nobody is told and nothing is sent. ` +
-			`withdraw true takes the conversation's request back: its signal leaves the gap, and a gap with no signal left goes away (withdrawn says whether there was one). Also needs kb_articles:read.` + "\n\n" + untrustedNotice,
+			`withdraw true takes the conversation's request back: its signal leaves the gap, and a gap with no signal left goes away (withdrawn says whether there was one).` + "\n\n" + untrustedNotice,
 		REST: []string{"POST /api/v1/conversations/{id}/article-request", "DELETE /api/v1/conversations/{id}/article-request"},
 		Input: `{"type":"object","additionalProperties":false,"required":["conversation_id"],"properties":{` + kbConversationIDProperty + `,"withdraw":{"type":"boolean","default":false},` +
 			`"title":{"type":"string","minLength":1,"maxLength":300,"description":"What the article should answer. Default: the conversation subject."},` +
@@ -61,7 +61,7 @@ func kbArticleFromReplySpec() Spec {
 		Title: "Make a draft article from a reply the team sent",
 		Description: `Keep a reply the team sent as a draft help center article in collection_id or the first collection: the reply is its body, the conversation subject its title, ` +
 			`and the customer question just before the reply sits beside it (reply_source). Email addresses, runs of 6 or more digits and the customer's and team's names are masked. ` +
-			`A note or a notice is refused. It is never published: edit it with colliedesk_kb_article_update. Also needs conversations:read.` + "\n\n" + untrustedNotice,
+			`A note or a notice is refused. It is never published: edit it with colliedesk_kb_article_update.` + "\n\n" + untrustedNotice,
 		REST: []string{"POST /api/v1/conversations/{id}/messages/{messageId}/article"},
 		Input: `{"type":"object","additionalProperties":false,"required":["conversation_id","message_id"],"properties":{` + kbConversationIDProperty + `,` +
 			`"message_id":{"type":"string",` + uuid + `,"description":"A reply of the conversation (kind outgoing), from colliedesk_conversation_get."},` + kbDraftCollectionProperty + `}}`,

@@ -11,7 +11,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/colliedesk/colliedesk/server/internal/auth"
 	"github.com/colliedesk/colliedesk/server/internal/domain"
 	"github.com/colliedesk/colliedesk/server/internal/helpcenter"
 )
@@ -237,10 +236,6 @@ func (a *API) putHelpCenterTheme(response http.ResponseWriter, request *http.Req
 	cleaned, err := cleanTheme(input.theme())
 	if err != nil {
 		writeThemeError(response, err)
-		return
-	}
-	// The theme changes every public page, so settings access alone cannot publish it.
-	if a.refuseUnlessHeld(response, request, principal(request), auth.PermKBArticlesPublish, nil) {
 		return
 	}
 	view, err := a.store.PutHelpCenterThemeIn(request.Context(), principal(request).Workspace.ID, helpCenterID, cleaned)

@@ -69,7 +69,9 @@ not disconnect it in Colliedesk; **Disconnect** in Settings does.
 
 The agent does what the token's [permissions](roles-and-permissions.md) allow, at once; nothing waits
 for a person to approve it, and it never does more than the person who made the token can do right
-now. The **Needs** column below names the permissions each tool needs. `colliedesk_whoami` answers
+now. The **Needs** column below names every permission each tool needs, the second one some actions
+take included (deleting a collection needs `kb_articles:publish` besides `kb_articles:delete`); a call
+lacking any is refused once, naming them all. `colliedesk_whoami` answers
 your name and roles, how the token was made and its permissions. On Colliedesk Cloud it also gives
 your plan, when the trial ends, and whether an import already extended the trial to 30 days.
 
@@ -208,9 +210,9 @@ which toolset a task needs.
 | `colliedesk_kb_collections_list` | inbox | Lists the knowledge base collections (at most six levels deep) with how many articles each holds, or those in the trash | `kb_articles:read` |
 | `colliedesk_kb_collection_create` | kb | Adds a collection, at the top or inside another | `kb_articles:create` |
 | `colliedesk_kb_collection_update` | kb | Renames, reorders or moves a collection | `kb_articles:update` |
-| `colliedesk_kb_collection_delete` | kb | Moves an empty collection to the trash for 30 days | `kb_articles:delete` |
-| `colliedesk_kb_collection_undelete` | kb | Takes a collection out of the trash | `kb_articles:delete` |
-| `colliedesk_kb_order_set` | kb | Sets the order of a collection's collections and articles, or of the top-level collections | `kb_articles:update` |
+| `colliedesk_kb_collection_delete` | kb | Moves an empty collection to the trash for 30 days | `kb_articles:delete`, `kb_articles:publish` |
+| `colliedesk_kb_collection_undelete` | kb | Takes a collection out of the trash | `kb_articles:delete`, `kb_articles:publish` |
+| `colliedesk_kb_order_set` | kb | Sets the order of a collection's collections and articles, or of the top-level collections | `kb_articles:publish`, `kb_articles:update` |
 | `colliedesk_kb_templates_list` | kb | Lists the article templates, or the ones in the trash, with what each is for | `kb_articles:read` |
 | `colliedesk_kb_template_get` | kb | Reads one article template with its whole Markdown text | `kb_articles:read` |
 | `colliedesk_kb_template_save` | kb | Adds an article template, or edits its name, description or text; every edit is a version, and articles made from it never change | `kb_articles:update` |
@@ -240,8 +242,8 @@ which toolset a task needs.
 | `colliedesk_kb_gap_update` | kb | Links a knowledge gap to the article that answers it, dismisses it or opens it again | `kb_articles:update` |
 | `colliedesk_kb_gap_draft` | kb | Drafts the missing article for a knowledge gap from the resolved conversations that match it | `kb_articles:create` |
 | `colliedesk_kb_gap_article_start` | kb | Starts an empty draft for a knowledge gap beside the conversations that asked for it | `kb_articles:create` |
-| `colliedesk_kb_article_ask` | inbox | Files a conversation's request for a help center article in Knowledge gaps, or takes it back | `conversations:read` |
-| `colliedesk_kb_article_from_reply` | kb | Keeps a sent reply as a draft article, with the customer question beside it | `kb_articles:create` |
+| `colliedesk_kb_article_ask` | inbox | Files a conversation's request for a help center article in Knowledge gaps, or takes it back | `conversations:read`, `kb_articles:read` |
+| `colliedesk_kb_article_from_reply` | kb | Keeps a sent reply as a draft article, with the customer question beside it | `conversations:read`, `kb_articles:create` |
 | `colliedesk_kb_article_send_for_review` | kb | Saves an article's or translation's text and asks teammates who may publish to approve it | `kb_articles:update` |
 | `colliedesk_kb_reviews_list` | kb | Lists the reviews waiting for you, or the reviews of one article | `kb_articles:read` |
 | `colliedesk_kb_review_get` | kb | Reads a review with the text proposed, what is live and the line diff between them | `kb_articles:read` |
@@ -280,8 +282,8 @@ which toolset a task needs.
 | `colliedesk_kb_translation_trash` | kb | Moves a translation to the trash and off the help center, or takes it back out; the article stays | `kb_articles:delete` |
 | `colliedesk_kb_translation_history` | kb | Lists the versions of a translation | `kb_articles:read` |
 | `colliedesk_kb_translation_version_restore` | kb | Makes an earlier version of a translation current again | `kb_articles:update` |
-| `colliedesk_kb_collection_translation_set` | kb | Sets a collection's name and description in another language | `kb_articles:update` |
-| `colliedesk_kb_collection_translation_delete` | kb | Removes a collection's name in one language | `kb_articles:update` |
+| `colliedesk_kb_collection_translation_set` | kb | Sets a collection's name and description in another language | `kb_articles:publish`, `kb_articles:update` |
+| `colliedesk_kb_collection_translation_delete` | kb | Removes a collection's name in one language | `kb_articles:publish`, `kb_articles:update` |
 | `colliedesk_help_center_theme_get` | help_center | Reads the public help center's logo, colors, fonts, custom CSS and links | `help_center:read` |
 | `colliedesk_help_center_theme_check` | help_center | Checks a candidate brand, custom CSS and color contrast without saving it; can render a page preview | `help_center:read` |
 | `colliedesk_help_center_search_console_get` | help_center | Reads the Google and Bing Search Console verification tokens of the help center | `help_center:read` |
@@ -325,12 +327,12 @@ which toolset a task needs.
 | `colliedesk_help_center_create` | help_center | Adds a help center served below the primary's address at /<handle> | `help_center:update` |
 | `colliedesk_help_center_update` | help_center | Turns the public help center on or off and sets its title and language | `help_center:update` |
 | `colliedesk_help_center_delete` | help_center | Deletes a help center other than the primary and releases its custom domain. Cannot be undone | `help_center:update` |
-| `colliedesk_help_center_theme_update` | help_center | Replaces the public help center's brand after checking its color contrast and custom CSS | `help_center:update` |
-| `colliedesk_help_center_search_console_update` | help_center | Sets or removes the Google and Bing verification tokens served as meta tags on the help center's pages | `help_center:update` |
+| `colliedesk_help_center_theme_update` | help_center | Replaces the public help center's brand after checking its color contrast and custom CSS | `help_center:update`, `kb_articles:publish` |
+| `colliedesk_help_center_search_console_update` | help_center | Sets or removes the Google and Bing verification tokens served as meta tags on the help center's pages | `help_center:update`, `kb_articles:publish` |
 | `colliedesk_help_center_analytics_set` | help_center | Sends the help center's page views from the server to the workspace's own GA4 or Plausible, or stops it | `help_center:update` |
 | `colliedesk_help_center_analytics_test` | help_center | Sends one test page view to the saved GA4 or Plausible and says what the service answered | `help_center:update` |
-| `colliedesk_help_center_domain_set` | help_center | Sets the help center's custom domain and answers the records to add, or removes it | `help_center:update` |
-| `colliedesk_help_center_domain_check` | help_center | Checks DNS ownership and activates the proven custom domain | `help_center:update` |
+| `colliedesk_help_center_domain_set` | help_center | Sets the help center's custom domain and answers the records to add, or removes it | `help_center:update`, `kb_articles:publish` |
+| `colliedesk_help_center_domain_check` | help_center | Checks DNS ownership and activates the proven custom domain | `help_center:update`, `kb_articles:publish` |
 | `colliedesk_web_form_get` | channels | Shows the web form settings | `channels:read` |
 | `colliedesk_web_form_update` | channels | Turns the web form on or off and sets the allowed origins | `channels:update` |
 | `colliedesk_email_channel_get` | inbox | Shows the email channel, never the inbound secret | `channels:read` |
@@ -405,7 +407,7 @@ which toolset a task needs.
 | `colliedesk_ai_draft_discard` | ai | Stops an AI draft being written or discards a ready one | `ai_assist:create` |
 | `colliedesk_ai_triage_get` | ai | Shows a conversation's newest [AI triage suggestion](ai.md#triage-suggestions): tags, priority, assignee and a reason | `ai_assist:read` |
 | `colliedesk_ai_triage_create` | ai | Asks for a triage suggestion again | `ai_assist:create` |
-| `colliedesk_ai_triage_decide` | ai | Applies a triage suggestion or parts of it, dismisses it, or takes back what AI applied by itself | `ai_assist:create` |
+| `colliedesk_ai_triage_decide` | ai | Applies a triage suggestion or parts of it, dismisses it, or takes back what AI applied by itself | `ai_assist:create`, `conversations:update` |
 | `colliedesk_results_get` | workspace | Shows the [results page](results.md): your numbers for the last 30 and 7 days next to the history you imported | `results:read` |
 | `colliedesk_results_report` | workspace | Shows the [team report](results.md#team-report): conversations created and resolved, first response and resolve times per team member and tag for the days you choose, or as CSV | `results:read` |
 | `colliedesk_results_share_link_get` | workspace | Shows whether the results page has an active share link, who made it and when it was last opened; never the link itself | `results:share` |
