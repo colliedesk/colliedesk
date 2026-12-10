@@ -47,7 +47,7 @@ func helpCenterDomainSetSpec() Spec {
 		Title: "Set the help center's custom domain",
 		Description: `Set or replace the custom domain the public help center serves on, or remove it with hostname null: the help center stops serving on it at once and its slug address serves again ` +
 			`(setting it again then needs a new check; removing when there is none changes nothing). A new host name is pending with a new token and CNAME target; sending the current one again changes nothing. ` +
-			helpCenterDomainRule + `Then set the records it returns and call colliedesk_help_center_domain_check. ` +
+			helpCenterDomainRule + `Then set the records it returns: the domain goes live on its first visit once DNS proves them; colliedesk_help_center_domain_check checks at once. ` +
 			`Refused: an IP address, a single label, the app's own host and names below the server's help center domain (validation_failed), ` +
 			`A host name another workspace's help center serves on can be claimed: it waits, pending, until DNS proves this claim and no longer proves the other one. `,
 		Idempotent: true,

@@ -308,8 +308,8 @@ func (a *API) certifyClaimHost(ctx context.Context, claim string) (open, claimed
 }
 
 // certifyCustomHost reports whether the reverse proxy may get a certificate for host (it is an
-// active custom domain whose help center is open and serves there, or the pending domain of a workspace
-// whose DNS proves it within helpCenterLiveCheckTimeout, which then becomes active; a workspace on its
+// active custom domain whose help center is open and serves there, or the pending domain of any help
+// center, the primary or not, whose DNS proves it within helpCenterLiveCheckTimeout, which then becomes active; a workspace on its
 // trial verifies its domain but gets no certificate until it is paid) and whether any workspace
 // claims host, active or pending. Live checks are bounded by liveChecks, so a stream of questions
 // cannot make the server flood DNS.
@@ -344,15 +344,20 @@ func (a *API) certifyCustomHost(ctx context.Context, host string) (open, claimed
 	if err != nil {
 		return false, true, err
 	}
-	for _, workspaceID := range claims {
-		claim, found, err := a.store.GetHelpCenterDomain(ctx, workspaceID)
+	for _, proven := range claims {
+		workspaceID := proven.WorkspaceID
+		// The check is read and recorded on the help center that holds the claim, the primary or not.
+		claim, found, err := a.store.GetHelpCenterDomainIn(ctx, workspaceID, proven.HelpCenterID)
+		if errors.Is(err, domain.ErrHelpCenterNotFound) {
+			continue // deleted since the claims were read
+		}
 		if err != nil {
 			return false, true, err
 		}
 		if !found || claim.Hostname != host || claim.Status != domain.HelpCenterDomainPending {
 			continue
 		}
-		site, open, err := a.store.OpenHelpCenterWorkspace(ctx, workspaceID)
+		site, open, err := a.store.OpenHelpCenterAt(ctx, workspaceID, proven.HelpCenterID)
 		if err != nil {
 			return false, true, err
 		}
