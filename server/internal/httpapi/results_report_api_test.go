@@ -389,11 +389,13 @@ func TestTeamReportPeriodIsCutInTheWorkspaceTimezone(t *testing.T) {
 	if utc := readTeamReport(t, api, admin, query); utc.Total.Created != 2 || utc.Timezone != "UTC" {
 		t.Fatalf("in UTC = %+v", utc)
 	}
-	// Left out, the period is the last 30 days to today.
-	today := time.Now().UTC().Format(time.DateOnly)
+	// Left out, the period is the last 30 days to today in the workspace's timezone (from 17:00 UTC on,
+	// Asia/Ho_Chi_Minh is already on the next day).
 	f.exec(`UPDATE workspaces SET timezone='Asia/Ho_Chi_Minh' WHERE id=$1`, workspace)
 	reportPeriodEdges(t, api, admin, f, pool, last)
-	if latest := readTeamReport(t, api, admin, ""); latest.To != today || latest.From != time.Now().UTC().AddDate(0, 0, -29).Format(time.DateOnly) {
+	now := time.Now().In(zone)
+	today := now.Format(time.DateOnly)
+	if latest := readTeamReport(t, api, admin, ""); latest.To != today || latest.From != now.AddDate(0, 0, -29).Format(time.DateOnly) {
 		t.Fatalf("default period = %s to %s", latest.From, latest.To)
 	}
 }
