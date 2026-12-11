@@ -1114,9 +1114,10 @@ and when, the model's sentence and its conversation. A teammate who may not read
 (`conversations:read`) sees the reply without the link. Fix the article if the reply is right.
 
 **Clear the flag** (with the right to edit articles, `kb_articles:update`) marks the article up to
-date again. The box then says who cleared it and when; the next time the article opens, the box is
-gone. The cleared replies stay on record, with who cleared them and when, for an AI agent
-(`colliedesk_kb_article_conflicts_list`). A clear cannot be undone; a new reply that contradicts the
+date again. The box goes at once, and so does the mark in the list of articles; no reload is needed.
+If a reply that contradicts the article came in meanwhile, the box stays with the count of the
+replies still open. The cleared replies stay on record, with who cleared them and when, for an AI
+agent (`colliedesk_kb_article_conflicts_list`). A clear cannot be undone; a new reply that contradicts the
 article marks it again.
 
 At most 50 replies of a workspace are checked a day (UTC); past that, the day's other replies are

@@ -29,10 +29,12 @@ const cleared = {
 };
 
 function open(permissions?: string[]) {
+  const onOpenChange = vi.fn();
   const wrap = (children: ReactNode) => permissions ? <PermissionsContext.Provider value={permissions}>{children}</PermissionsContext.Provider> : children;
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-    {wrap(<ArticleConflictsBox articleId={ids.article} timezone="UTC" headingId="conflicts"
+    {wrap(<ArticleConflictsBox articleId={ids.article} timezone="UTC" headingId="conflicts" onOpenChange={onOpenChange}
       conversationLink={(id, children) => <a href={`/conversations/${id}`}>{children}</a>} />)}</QueryClientProvider>);
+  return onOpenChange;
 }
 
 test('the editor lists each sent reply that contradicts the article with who sent it and why, linking the conversation it can read', async () => {
@@ -50,17 +52,36 @@ test('the editor lists each sent reply that contradicts the article with who sen
   expect(within(rows[1]).queryByRole('link')).not.toBeInTheDocument();
 });
 
-test('clearing the flag records who cleared it and when, and the replies stay listed', async () => {
+test('clearing the last open flag tells the editor none is open, as the press of this member', async () => {
   const calls = serve({ [`GET ${path}`]: () => json(200, flagged), [`POST ${path}/clear`]: () => json(200, cleared) });
-  open();
+  const onOpenChange = open();
   const box = await screen.findByRole('region', { name: 'May be out of date' });
+  await waitFor(() => expect(onOpenChange).toHaveBeenLastCalledWith(2, false));
   fireEvent.click(await within(box).findByRole('button', { name: 'Clear the flag' }));
-  expect(await screen.findByRole('region', { name: 'Replies that disagreed' })).toHaveTextContent('Cleared by Ada on Nov 21, 2026.');
-  expect(screen.getAllByRole('listitem')).toHaveLength(2);
+  await waitFor(() => expect(onOpenChange).toHaveBeenLastCalledWith(0, true));
+  // Told once: the editor takes the box away, so nothing says who cleared it here.
+  expect(onOpenChange.mock.calls.filter(([count]) => count === 0)).toHaveLength(1);
+  expect(screen.queryByText(/Cleared by/)).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Clear the flag' })).not.toBeInTheDocument();
   const clear = calls.find((call) => call.method === 'POST');
   expect(clear?.path).toBe(`${path}/clear`);
   expect(clear?.headers['Idempotency-Key']).toMatch(/.{16,}/);
+});
+
+test('a clear that answers one still open keeps the box with the new count and its button', async () => {
+  const newer = conflict('44444444-4444-4444-8444-444444444444', 'It is 48 hours, I checked.', null);
+  const oneLeft = { article_id: ids.article, open: 1, conflicts: [newer, ...cleared.conflicts] };
+  serve({ [`GET ${path}`]: () => json(200, flagged), [`POST ${path}/clear`]: () => json(200, oneLeft) });
+  const onOpenChange = open();
+  const box = await screen.findByRole('region', { name: 'May be out of date' });
+  fireEvent.click(await within(box).findByRole('button', { name: 'Clear the flag' }));
+  expect(await within(box).findByText('1 sent reply says something the article does not.')).toBeInTheDocument();
+  await waitFor(() => expect(onOpenChange).toHaveBeenLastCalledWith(1, true));
+  const rows = within(box).getAllByRole('listitem');
+  expect(rows).toHaveLength(3);
+  expect(rows[0]).not.toHaveAttribute('data-cleared');
+  expect(rows[1]).toHaveAttribute('data-cleared', 'true');
+  expect(within(box).getByRole('button', { name: 'Clear the flag' })).toBeEnabled();
 });
 
 test('without the right to edit articles the flag cannot be cleared', async () => {
@@ -73,9 +94,10 @@ test('without the right to edit articles the flag cannot be cleared', async () =
 
 test('a failed clear says so and keeps the flag', async () => {
   serve({ [`GET ${path}`]: () => json(200, flagged), [`POST ${path}/clear`]: () => refusal(500, 'internal', 'Down') });
-  open();
+  const onOpenChange = open();
   const box = await screen.findByRole('region', { name: 'May be out of date' });
   fireEvent.click(await within(box).findByRole('button', { name: 'Clear the flag' }));
   await waitFor(() => expect(within(box).getByRole('alert')).toHaveTextContent('Could not clear the flag. Try again.'));
   expect(within(box).getByRole('button', { name: 'Clear the flag' })).toBeInTheDocument();
+  expect(onOpenChange).not.toHaveBeenCalledWith(0, expect.anything());
 });

@@ -31,7 +31,7 @@ export function ArticleVotesBox({ articleId, title, timezone, headingId }: Artic
   const rows = data ? (all ? data.votes : data.votes.slice(0, shown)) : [];
   return (
     <section className="kb-side-box kb-votes-box" aria-labelledby={headingId}>
-      <h3 id={headingId}>{m.heading}</h3>
+      <h3 id={headingId} tabIndex={-1}>{m.heading}</h3>
       {votes.isError && <small role="alert" className="error-copy">{m.loadFailed}</small>}
       {votes.isPending && <p className="kb-hint">{m.loading}</p>}
       {data && <>
