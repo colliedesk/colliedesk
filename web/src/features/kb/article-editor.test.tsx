@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { ArticleRoute } from './article-editor';
@@ -28,8 +28,9 @@ const settle = () => act(() => new Promise((resolve) => { setTimeout(resolve, 15
 const uploaded = { id: ids.image, kind: 'image', content_type: 'image/png', size: 4, sha256: 'ab', url: `/api/v1/kb/images/${ids.image}`, name: 'login screen', alt: '', width: 1, height: 1,
   duration_ms: null, codecs: [], thumbnail_url: null, poster_url: null, kept: false, deleted_at: null, created_at: '2026-10-02T00:00:00Z', updated_at: '2026-10-02T00:00:00Z' };
 
-function open(props: { articleId?: string; collectionId?: string }) {
-  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ArticleRoute {...props} /></QueryClientProvider>);
+function open(props: { articleId?: string; collectionId?: string }, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+  render(<QueryClientProvider client={client}><ArticleRoute {...props} /></QueryClientProvider>);
+  return client;
 }
 
 const noVotes = { article_id: ids.article, helpful: 0, not_helpful: 0, imported: { helpful: 0, not_helpful: 0 }, votes: [], resets: [] };
@@ -64,6 +65,122 @@ test('an article no reply contradicts loads no conflicts', async () => {
   await screen.findByRole('region', { name: 'Readers\' votes' });
   expect(screen.queryByRole('region', { name: 'May be out of date' })).not.toBeInTheDocument();
   expect(calls.some((call) => call.path.endsWith('/conflicts'))).toBe(false);
+});
+
+// The sent replies the small model flagged on the article, open first; cleared ones stay listed below.
+const conflictsPath = `/api/v1/kb/articles/${ids.article}/conflicts`;
+const flag = (n: number, cleared = false) => ({ id: `1111111${n}-1111-4111-8111-111111111111`, reason: 'The reply says 48 hours, the article 24.', created_at: '2026-11-20T09:00:00Z',
+  reply: { message_id: `1111111${n}-1111-4111-8111-111111111119`, excerpt: `Reply ${n}: the link works for 48 hours.`, author: { agent_id: null, name: 'Bea' }, sent_at: '2026-11-20T08:59:00Z', conversation: null },
+  cleared_at: cleared ? '2026-11-21T10:00:00Z' : null, cleared_by: cleared ? { agent_id: me.agent.id, name: 'Ada' } : null, cleared_with_token: null });
+const replies = (open: number, total: number) => ({ article_id: ids.article, open, conflicts: Array.from({ length: total }, (_, at) => flag(at + 1, at >= open)) });
+type Cached = { open_conflicts: number; updated_at: string };
+// pageNotice is the editor's line for screen readers: what just happened, said once.
+// conflictsBox is the box whatever its heading says.
+const conflictsBox = () => document.querySelector('section.kb-conflicts-box');
+const pageNotice = () => document.querySelector('main > p.sr-only[role="status"]');
+
+test('clearing the last flag removes the box at once, keeps what is typed, and the list and the article read none open', async () => {
+  const flagged = article({ open_conflicts: 2 });
+  const calls = serve({ ...base, [`GET /api/v1/kb/articles/${ids.article}`]: () => json(200, flagged),
+    [`GET ${conflictsPath}`]: () => json(200, replies(2, 2)), [`POST ${conflictsPath}/clear`]: () => json(200, replies(0, 2)) });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(['kb-articles', 'approved'], { items: [] });
+  open({ articleId: ids.article }, client);
+  const box = await screen.findByRole('region', { name: 'May be out of date' });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Title' }), { target: { value: 'Reset your password in two steps' } });
+  const before = calls.length;
+  fireEvent.click(await within(box).findByRole('button', { name: 'Clear the flag' }));
+  await waitFor(() => expect(conflictsBox()).toBeNull());
+  expect(screen.queryByRole('region', { name: 'Replies that disagreed' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('list', { name: 'Replies, open first' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Clear the flag' })).not.toBeInTheDocument();
+  expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Reset your password in two steps');
+  expect(pageNotice()).toHaveTextContent('Flag cleared. The replies stay on record.');
+  const cached = client.getQueryData<Cached>(['kb-article', ids.article]);
+  expect(cached?.open_conflicts).toBe(0);
+  expect(cached?.updated_at).toBe(flagged.updated_at);
+  expect(client.getQueryState(['kb-articles', 'approved'])?.isInvalidated).toBe(true);
+  await waitFor(() => expect(screen.getByRole('heading', { name: 'Readers\' votes' })).toHaveFocus());
+  // Only the lists that show the mark are read again: not the tree, the trash or a help center's home.
+  const after = calls.slice(before).filter((call) => call.method === 'GET').map((call) => call.path);
+  expect(after.filter((path) => path.endsWith('/kb/collections') || path.includes('trash') || path.includes('help-center'))).toEqual([]);
+});
+
+test('clearing one of several keeps the box with the count the server answered', async () => {
+  serve({ ...base, [`GET /api/v1/kb/articles/${ids.article}`]: () => json(200, article({ open_conflicts: 2 })),
+    [`GET ${conflictsPath}`]: () => json(200, replies(2, 2)), [`POST ${conflictsPath}/clear`]: () => json(200, replies(1, 3)) });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(['kb-articles', 'approved'], { items: [] });
+  open({ articleId: ids.article }, client);
+  const box = await screen.findByRole('region', { name: 'May be out of date' });
+  fireEvent.click(await within(box).findByRole('button', { name: 'Clear the flag' }));
+  expect(await within(box).findByText('1 sent reply says something the article does not.')).toBeInTheDocument();
+  await waitFor(() => expect(client.getQueryData<Cached>(['kb-article', ids.article])?.open_conflicts).toBe(1));
+  expect(client.getQueryState(['kb-articles', 'approved'])?.isInvalidated).toBe(true);
+  expect(within(box).getByRole('button', { name: 'Clear the flag' })).toBeInTheDocument();
+  expect(pageNotice()).not.toHaveTextContent('Flag cleared');
+});
+
+test('a flag cleared elsewhere leaves when the replies are read again', async () => {
+  let openNow = 2;
+  serve({ ...base, [`GET /api/v1/kb/articles/${ids.article}`]: () => json(200, article({ open_conflicts: openNow })),
+    [`GET ${conflictsPath}`]: () => json(200, replies(openNow, 2)) });
+  const client = open({ articleId: ids.article }, new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 0 } } }));
+  const box = await screen.findByRole('region', { name: 'May be out of date' });
+  expect(await within(box).findByText('2 sent replies say something the article does not.')).toBeInTheDocument();
+  const title = screen.getByRole('textbox', { name: 'Title' });
+  title.focus();
+  // Another tab, or an AI agent through MCP, clears the flag; the page reads the replies again when its window comes back.
+  openNow = 0;
+  act(() => { focusManager.setFocused(false); });
+  act(() => { focusManager.setFocused(true); });
+  await waitFor(() => expect(conflictsBox()).toBeNull());
+  expect(client.getQueryData<Cached>(['kb-article', ids.article])?.open_conflicts).toBe(0);
+  expect(title).toHaveFocus();
+  expect(pageNotice()).not.toHaveTextContent('Flag cleared');
+  act(() => { focusManager.setFocused(undefined); });
+});
+
+test('replies cached from an earlier clear do not hide a new flag before they are read again', async () => {
+  let answer: (response: Response) => void = () => {};
+  const calls = serve({ ...base, [`GET /api/v1/kb/articles/${ids.article}`]: () => json(200, article({ open_conflicts: 1 })),
+    [`GET ${conflictsPath}`]: () => new Promise<Response>((resolve) => { answer = resolve; }) });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } });
+  client.setQueryData(['kb-article-conflicts', ids.article], replies(0, 2));
+  open({ articleId: ids.article }, client);
+  const box = await screen.findByRole('region', { name: 'May be out of date' });
+  await waitFor(() => expect(calls.some((call) => call.method === 'GET' && call.path === conflictsPath)).toBe(true));
+  expect(box).toBeInTheDocument();
+  expect(client.getQueryData<Cached>(['kb-article', ids.article])?.open_conflicts).toBe(1);
+  answer(json(200, { ...replies(1, 3), conflicts: [flag(3), flag(1, true), flag(2, true)] }));
+  expect(await within(box).findByText('1 sent reply says something the article does not.')).toBeInTheDocument();
+  expect(screen.getByRole('region', { name: 'May be out of date' })).toBe(box);
+});
+
+test('a failed read of the replies with an older clear cached does not hide a new flag', async () => {
+  serve({ ...base, [`GET /api/v1/kb/articles/${ids.article}`]: () => json(200, article({ open_conflicts: 1 })),
+    [`GET ${conflictsPath}`]: () => refusal(500, 'internal', 'Down') });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(['kb-article-conflicts', ids.article], replies(0, 2));
+  open({ articleId: ids.article }, client);
+  const box = await screen.findByRole('region', { name: 'May be out of date' });
+  expect(await within(box).findByRole('alert')).toHaveTextContent('Could not load the replies. Reload the page to try again.');
+  expect(conflictsBox()).not.toBeNull();
+  expect(client.getQueryData<Cached>(['kb-article', ids.article])?.open_conflicts).toBe(1);
+});
+
+test('a failed read after a good one keeps the replies on screen and says so', async () => {
+  let down = false;
+  serve({ ...base, [`GET /api/v1/kb/articles/${ids.article}`]: () => json(200, article({ open_conflicts: 2 })),
+    [`GET ${conflictsPath}`]: () => (down ? refusal(500, 'internal', 'Down') : json(200, replies(2, 2))) });
+  const client = open({ articleId: ids.article });
+  const box = await screen.findByRole('region', { name: 'May be out of date' });
+  expect(await within(box).findByText('2 sent replies say something the article does not.')).toBeInTheDocument();
+  down = true;
+  await act(() => client.refetchQueries({ queryKey: ['kb-article-conflicts', ids.article] }));
+  expect(await within(box).findByRole('alert')).toHaveTextContent('Could not load the replies.');
+  expect(within(box).getByText('2 sent replies say something the article does not.')).toBeInTheDocument();
+  expect(within(box).getAllByRole('listitem')).toHaveLength(2);
 });
 
 test('an edit sends only what changed with the version it was made on, and the next save uses the answer\'s version', async () => {
