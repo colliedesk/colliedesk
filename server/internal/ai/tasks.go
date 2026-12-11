@@ -142,18 +142,25 @@ var ErrFeatureOff = errors.New("this AI feature is off")
 func (s *Service) Resolve(ctx context.Context, workspaceID, slot string) (Binding, error) {
 	var binding Binding
 	err := s.db.InWorkspace(ctx, workspaceID, func(tx pgx.Tx) error {
-		slots, err := s.readSlots(ctx, tx, workspaceID, false)
-		if err != nil {
-			return err
-		}
-		row, found := slots[slot]
-		if !found || !s.view(slot, row, true).Active || row.model == nil {
-			return ErrFeatureOff
-		}
-		binding, err = s.bindingOf(ctx, tx, workspaceID, slot, row)
+		var err error
+		binding, err = s.resolveIn(ctx, tx, workspaceID, slot)
 		return err
 	})
 	return binding, err
+}
+
+// resolveIn is Resolve inside a transaction of the workspace the caller already holds. It reads with
+// that transaction only and opens the provider without a call to it.
+func (s *Service) resolveIn(ctx context.Context, tx pgx.Tx, workspaceID, slot string) (Binding, error) {
+	slots, err := s.readSlots(ctx, tx, workspaceID, false)
+	if err != nil {
+		return Binding{}, err
+	}
+	row, found := slots[slot]
+	if !found || !s.view(slot, row, true).Active || row.model == nil {
+		return Binding{}, ErrFeatureOff
+	}
+	return s.bindingOf(ctx, tx, workspaceID, slot, row)
 }
 
 // bindingOf opens the provider of a feature's row, which names its model: the server's or the

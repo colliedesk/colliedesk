@@ -8945,7 +8945,7 @@ paths:
         counts against the workspace's AI limits like a reply draft: 409 `ai_feature_off` when no model
         writes reply drafts, 402 `ai_allowance_reached` when the server's provider spent this month's
         allowance, 429 `ai_drafts_rate_limited` past 30 drafts a minute, 502 `ai_failed` when the model gave
-        no usable answer.
+        no usable answer. 404 `not_found` when the gap is not in this workspace, checked before the AI settings.
       parameters:
         - {$ref: '#/components/parameters/CreateIdempotencyKey'}
       requestBody:

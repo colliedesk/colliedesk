@@ -49,18 +49,19 @@ func (e *KBGapDraftError) Error() string { return "the AI article draft failed: 
 
 // DraftFromKBGap writes an article for the gap from the resolved conversations of the workspace that
 // match it best (at most KBGapDraftConversations), with the same model, limits and refusals as a reply
-// draft. Nothing is stored here but the call's usage. domain.ErrKBGapNotFound for a gap of another
-// workspace.
+// draft. Nothing is stored here but the call's usage. domain.ErrKBGapNotFound for a gap that is not in
+// the workspace, checked before the AI settings: a wrong id is a mistake in the request, not a setting
+// to change.
 func (s *Service) DraftFromKBGap(ctx context.Context, workspaceID string, actor Actor, gapID string) (KBGapDraft, error) {
-	binding, err := s.Resolve(ctx, workspaceID, SlotDraft)
-	if err != nil {
-		return KBGapDraft{}, err
-	}
 	var gap domain.KBGapDetail
+	var binding Binding
 	var docs []store.AIRetrievedDoc
-	err = s.db.InWorkspace(ctx, workspaceID, func(tx pgx.Tx) error {
+	err := s.db.InWorkspace(ctx, workspaceID, func(tx pgx.Tx) error {
 		var err error
 		if gap, err = store.KBGapForDraft(ctx, tx, workspaceID, gapID); err != nil {
+			return err
+		}
+		if binding, err = s.resolveIn(ctx, tx, workspaceID, SlotDraft); err != nil {
 			return err
 		}
 		if binding.call.BilledTo == BilledToServer {
