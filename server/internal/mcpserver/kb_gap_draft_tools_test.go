@@ -95,3 +95,34 @@ func TestAnAgentDraftsAnArticleFromTheTopKnowledgeGapInTwoCalls(t *testing.T) {
 		}
 	}
 }
+
+// An agent that asks for a draft of a gap that is not in its workspace hears that the id is wrong and
+// how to find the right one, even while reply drafts are off: it is never sent to change a setting
+// for a mistake in its own call. A gap that is there still says that reply drafts are off.
+func TestDraftingAnUnknownGapSaysToListTheGapsWhateverTheAISetting(t *testing.T) {
+	e := newEnv(t)
+	w := e.newWorkspace("Gap Mistake Desk", "admin@gap-mistake.example.com")
+	other := e.newWorkspace("Gap Other Desk", "admin@gap-other.example.com")
+	send := e.connect(w.send, "")
+	e.ok(send, "colliedesk_kb_collection_create", map[string]any{"name": "Printing"})
+	ctx := context.Background()
+	gapOf := func(workspaceID string) string {
+		var gap string
+		if err := e.pool.QueryRow(ctx, `INSERT INTO kb_gaps(workspace_id, title, query_key, askers, first_seen, last_seen)
+			VALUES ($1, 'printer jam', 'printer jam', 1, now(), now()) RETURNING id::text`, workspaceID).Scan(&gap); err != nil {
+			t.Fatal(err)
+		}
+		return gap
+	}
+	mine, theirs := gapOf(w.id), gapOf(other.id)
+
+	for _, id := range []string{"6f1c2b9e-0d4a-4c1e-9a77-3e5b8d2f1a60", theirs} {
+		message := e.fails(send, "colliedesk_kb_gap_draft", map[string]any{"gap_id": id})
+		if !strings.Contains(message, "colliedesk_kb_gaps_list") || strings.Contains(message, "Built-in AI") {
+			t.Errorf("draft of gap %s with reply drafts off: %q, want a not-found that says to list the gaps", id, message)
+		}
+	}
+	if message := e.fails(send, "colliedesk_kb_gap_draft", map[string]any{"gap_id": mine}); !strings.Contains(message, "turns it on in Settings → Built-in AI") {
+		t.Errorf("draft of a gap that is there with reply drafts off: %q, want the setting to turn on", message)
+	}
+}
