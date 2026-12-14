@@ -1123,8 +1123,8 @@ article marks it again.
 At most 50 replies of a workspace are checked a day (UTC); past that, the day's other replies are
 not checked. Each check counts in **Settings → AI & agents → Usage** as triage, like a suggestion.
 A check does not count toward the automatic runs of [Limits](ai.md#limits). With no provider for
-triage, or with the month's included AI used up, nothing is checked and nothing fails. The flags are
-not in the [export](export.md) yet.
+triage, or with the month's included AI used up, nothing is checked and nothing fails. The
+[export](export.md) keeps every flag, open and cleared, with who cleared it.
 
 An AI agent reads the replies with `colliedesk_kb_article_conflicts_list` and clears the flag with
 `colliedesk_kb_article_conflicts_clear`. `colliedesk_kb_article_get` and the article lists carry

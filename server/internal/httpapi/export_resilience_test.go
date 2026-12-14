@@ -226,6 +226,7 @@ func (s idleSink) KBMediaReplacement(export.KBMediaReplacement) error           
 func (s idleSink) KBArticleVoteReset(export.KBArticleVoteReset) error                   { return nil }
 func (s idleSink) KBReview(export.KBReview) error                                       { return nil }
 func (s idleSink) KBReviewReviewer(export.KBReviewReviewer) error                       { return nil }
+func (s idleSink) KBArticleConflict(export.KBArticleConflict) error                     { return nil }
 func (s idleSink) KBArticleVote(export.KBArticleVote) error                             { return nil }
 func (s idleSink) KBArticleView(export.KBArticleView) error                             { return nil }
 func (s idleSink) KBArticleUse(export.KBArticleUse) error                               { return nil }
