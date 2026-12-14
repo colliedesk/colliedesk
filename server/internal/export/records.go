@@ -1583,6 +1583,7 @@ type Sink interface {
 	KBSearch(KBSearch) error
 	KBReview(KBReview) error
 	KBReviewReviewer(KBReviewReviewer) error
+	KBArticleConflict(KBArticleConflict) error
 	HelpCenter(HelpCenter) error
 	AgentRequest(AgentRequest) error
 	ImportJob(ImportJob) error

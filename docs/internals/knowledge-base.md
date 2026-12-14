@@ -497,7 +497,12 @@ Migration `20261123082931-kb-article-conflicts`; code `store/kb-conflicts-match.
   removes its conversation for a caller without `conversations:read`. MCP puts the subject under
   `untrusted_customer_content`.
 - **Agent-side tables.** Both tables use `secure_workspace_table`; the help center never reads
-  them. Rolling back drops them with the trigger. They are not in the export yet.
+  them. Rolling back drops them with the trigger.
+- **Export.** `kb_article_conflicts` is in the export (`kb-article-conflicts.ndjson`,
+  `store/export-kb-conflicts.go`), open and cleared flags with who cleared them; `kb_conflict_checks`
+  is the worker's queue and daily count, not the team's data, and is not. Nothing reads the file
+  back: a restored workspace keeps its flags because `restore-workspace.sh` copies every table with a
+  `workspace_id` from the dump.
 
 ## Views and uses
 
