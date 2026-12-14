@@ -40,3 +40,92 @@
 @media (max-width: 640px) { .kb-gap-signal-list > li { grid-template-columns: minmax(0, 1fr); gap: 0; } }
 /* The conversations that asked for a gap: fingertip links on a phone and a touch tablet. */
 @media (max-width: 44rem), (pointer: coarse) { .kb-gap-conversations a { display: inline-flex; align-items: center; min-height: var(--touch); } }
+/* Knowledge → Gaps: the offer of drafts after an import (#349), above the gap list. One card on the shared ring, split by
+   hairlines; it measures its own width (container), so beside the 768 rail it lays out like a phone when it must. */
+.kb-import-drafts { container: kb-import / inline-size; display: grid; margin: 0 0 var(--space-4);
+  border-radius: var(--radius-lg); background: var(--surface-1); box-shadow: var(--shadow-1); position: relative; }
+/* Its one status line is read, never seen; pinned inside the card so it cannot widen the page (#269). */
+.kb-import-drafts > .sr-only { left: 0; top: 0; margin: 0; }
+.kb-import-head { display: flex; align-items: flex-start; gap: var(--space-2) var(--space-4); padding: var(--space-3) var(--space-4); }
+.kb-import-title { flex: 1 1 auto; display: grid; gap: 2px; min-width: 0; }
+.kb-import-title h3 { margin: 0; color: var(--text-1); font-size: var(--fs-ui); font-weight: 600; line-height: 20px; overflow-wrap: anywhere; }
+.kb-import-title h3 .help-tip { margin-left: var(--space-1); }
+.kb-import-title p { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); margin: 0;
+  color: var(--text-3); font-size: var(--fs-label); line-height: 16px; overflow-wrap: anywhere; }
+.kb-import-head > button { flex: none; }
+
+/* "All topics" — the select-all row; its count says how many are chosen. */
+.kb-import-all { display: flex; align-items: center; gap: var(--space-3); border-top: 1px solid var(--line);
+  padding: var(--space-2) var(--space-4); color: var(--text-2); font-size: var(--fs-small); font-weight: 500; cursor: pointer; }
+.kb-import-all .kb-import-chosen { margin-left: auto; color: var(--text-3); font-weight: 400; font-variant-numeric: tabular-nums; }
+
+/* A topic: a 16 px slot (the checkbox, or once drafting its state mark) and the words. The slot never
+   changes size, so ready → running → done keeps every row's height. */
+.kb-import-topics { margin: 0; padding: 0; list-style: none; }
+.kb-import-topics > li { border-top: 1px solid var(--line); }
+.kb-import-topic { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: var(--space-3); align-items: start;
+  padding: var(--space-3) var(--space-4); }
+label.kb-import-topic { cursor: pointer; }
+label.kb-import-topic:hover { background: var(--surface-2); }
+.kb-import-topic > input[type="checkbox"] { margin-top: 2px; }
+.kb-import-text { display: grid; gap: 2px; min-width: 0; }
+.kb-import-name { color: var(--text-1); font-size: var(--fs-ui); font-weight: 500; line-height: 20px; overflow-wrap: anywhere; }
+.kb-import-meta { display: flex; flex-wrap: wrap; gap: 0 var(--space-2); color: var(--text-3); font-size: var(--fs-label); line-height: 16px; }
+.kb-import-meta > * + *::before { content: "·"; margin-right: var(--space-2); }
+.kb-import-meta [data-state="failed"] { color: var(--danger); }
+.kb-import-mark { display: grid; place-items: center; width: 16px; height: 20px; color: var(--text-3); }
+.kb-import-mark svg { width: 14px; height: 14px; }
+.kb-import-mark[data-state="drafted"] { color: var(--text-1); }
+.kb-import-mark[data-state="failed"] { color: var(--danger); }
+.kb-import-mark[data-state="drafting"] .spinner { width: 12px; height: 12px; }
+/* Not chosen for this run, or skipped: the words stay readable (--text-2), only the weight drops. */
+.kb-import-topics > li:is([data-state="unchosen"], [data-state="skipped_covered"], [data-state="skipped_closed"]) .kb-import-name { color: var(--text-2); font-weight: 400; }
+
+/* The foot: where the drafts go, what it costs, the one primary action. */
+.kb-import-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4);
+  border-top: 1px solid var(--line); padding: var(--space-3) var(--space-4); }
+.kb-import-into { display: flex; align-items: center; gap: var(--space-2); min-width: 0; color: var(--text-2);
+  font-size: var(--fs-small); font-weight: 500; }
+.kb-import-into strong { color: var(--text-1); font-weight: 500; overflow-wrap: anywhere; }
+.kb-import-cost { display: grid; justify-items: end; margin: 0 0 0 auto; min-width: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.kb-import-cost strong { color: var(--text-1); font-size: var(--fs-ui); font-weight: 600; line-height: 20px; }
+.kb-import-cost span { color: var(--text-3); font-size: var(--fs-label); line-height: 16px; }
+.kb-import-foot .button-row { flex-wrap: nowrap; }
+/* A reason the action waits (AI off, allowance, no collection, nothing chosen): a line across the foot,
+   ink text with a --warn icon (design.md: a warning is a neutral line with a --warn icon). */
+.kb-import-why { flex: 1 1 100%; display: flex; align-items: flex-start; gap: var(--space-2); margin: 0; color: var(--text-1);
+  font-size: var(--fs-small); line-height: 20px; }
+.kb-import-why svg { flex: none; width: 16px; height: 16px; margin-top: 2px; color: var(--warn); }
+.kb-import-why[data-tone="info"] svg { color: var(--text-3); }
+.kb-import-note { flex: 1 1 100%; margin: 0; color: var(--text-3); font-size: var(--fs-label); line-height: 16px; }
+/* Drafting k of N: an ink bar (never orange, colour is not progress here) and the words. */
+/* As tall as the cost it replaces (a 20 px line and a 16 px one), so starting a run keeps the foot's height. */
+.kb-import-progress { flex: 1 1 14rem; display: grid; align-content: center; gap: var(--space-1); min-width: 0; min-height: 36px; }
+.kb-import-progress > span { color: var(--text-1); font-size: var(--fs-small); font-weight: 500; font-variant-numeric: tabular-nums; }
+.kb-import-bar { display: block; height: 6px; border-radius: var(--radius-full); background: var(--surface-3); overflow: hidden; }
+.kb-import-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--text-1); transition: width var(--dur) var(--ease); }
+
+/* Not now: the block is one line, "Drafts for your Freshdesk import · 8 topics", with Show. */
+.kb-import-drafts[data-collapsed] .kb-import-head { align-items: center; padding-block: var(--space-2); }
+.kb-import-drafts[data-collapsed] .kb-import-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); }
+.kb-import-drafts[data-collapsed] .kb-import-title p { font-size: var(--fs-small); }
+
+/* Waiting: three grey rows hold the place of the topics (ui/skeleton.css). */
+.kb-import-topics .skeleton-line { width: 60%; }
+.kb-import-topics .skeleton-line + .skeleton-line { width: 30%; font-size: var(--fs-label); }
+
+/* Narrow block (a phone, or the 768 tablet when the column is tight): the foot stacks, the action is full width. */
+@container kb-import (max-width: 34rem) {
+  .kb-import-foot { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
+  .kb-import-cost { justify-items: start; margin: 0; text-align: left; }
+  .kb-import-foot .button-row > * { flex: 1 1 auto; }
+}
+/* Fingers (phone, touch tablets): every row, the select-all row and every control are 44 px. */
+@media (max-width: 44rem), (pointer: coarse) {
+  .kb-import-topic, .kb-import-all { min-height: var(--touch); }
+  .kb-import-drafts :is(button, a.button, select) { min-height: var(--touch); }
+  .kb-import-name a, .kb-import-meta a, .kb-import-why a, .kb-import-why button, .kb-import-head .link-button { display: inline-flex; align-items: center; min-height: var(--touch); }
+}
+@media (prefers-reduced-motion: reduce) { .kb-import-bar > span { transition: none; } }
+/* Running, done, read only: the same row without its checkbox ("Topics · 6 of 8 chosen"), so the block keeps its height. */
+p.kb-import-all { margin: 0; cursor: default; }

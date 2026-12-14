@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/colliedesk/colliedesk/server/internal/domain"
 	"github.com/colliedesk/colliedesk/server/internal/email"
 	"github.com/colliedesk/colliedesk/server/internal/store"
 	"github.com/colliedesk/colliedesk/server/internal/workspacehost"
@@ -112,6 +113,9 @@ func (r *jobRun) composeNotice(workspace, to string, state, status, code string,
 		}[status]
 		body = fmt.Sprintf("The import of %s into the Colliedesk workspace \"%s\" has ended: %s.\n\n%d of %d tickets are in Colliedesk. %s\n\nThe report, to read or download, and the undo: %s\n",
 			r.job.Domain, workspace, status, counts.Tickets.Imported, counts.Tickets.Source, explain, page)
+		if status == "OK" || status == "UNVERIFIED" {
+			body += "\n" + domain.KBImportDraftsNextStep + ": " + workspacehost.Origin(r.worker.options.Origin, r.worker.options.HelpCenterDomain, r.job.slug) + "/knowledge/gaps\n"
+		}
 	} else {
 		subject = fmt.Sprintf("Freshdesk import stopped: %s", r.job.Domain)
 		next := noticeMessages[code]

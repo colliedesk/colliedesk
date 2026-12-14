@@ -158,6 +158,13 @@ Each run writes `helpscout-import-<workspace>-<time>.md` for people and `.json` 
 
 Do not close the Help Scout account until the last report says `OK`.
 
+## After the import
+
+A report that says `OK` or `UNVERIFIED`, and what the command prints, end with the next step: **Knowledge → Gaps** offers, within a
+minute, drafts for the questions your solved conversations of the last 90 days asked most, with their
+cost shown before anything is written. Nothing is drafted or published until someone starts it
+([Drafts after an import](knowledge-base.md#drafts-after-an-import)).
+
 ## Limits
 
 - One inbox per run.

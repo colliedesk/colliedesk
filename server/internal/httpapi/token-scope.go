@@ -167,6 +167,8 @@ var routeAccess = map[string]TokenAccess{
 	"GET /api/v1/kb/gaps/{id}":                                                       need(auth.PermKBArticlesRead),
 	"PATCH /api/v1/kb/gaps/{id}":                                                     need(auth.PermKBArticlesUpdate),
 	"POST /api/v1/kb/gaps/{id}/draft":                                                need(auth.PermKBArticlesCreate),
+	"POST /api/v1/kb/gaps/import-drafts/{id}/start":                                  need(auth.PermKBArticlesCreate),
+	"PATCH /api/v1/kb/gaps/import-drafts/{id}":                                       need(auth.PermKBArticlesCreate),
 	"POST /api/v1/kb/gaps/{id}/article":                                              need(auth.PermKBArticlesCreate),
 	"POST /api/v1/conversations/{id}/article-request":                                need(auth.PermConversationsRead).and(auth.PermKBArticlesRead),
 	"DELETE /api/v1/conversations/{id}/article-request":                              need(auth.PermConversationsRead).and(auth.PermKBArticlesRead),

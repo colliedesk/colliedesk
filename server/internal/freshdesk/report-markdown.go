@@ -11,6 +11,15 @@ import (
 
 const markdownListLimit = 50
 
+// NextStep is where a full run that did not fail offers drafts for its most frequent questions
+// (#349), for the report and the command line; "" for any other run.
+func (r *Report) NextStep() string {
+	if !r.DryRun && !r.Interim && r.Since == nil && (r.Status == StatusOK || r.Status == StatusUnverified) {
+		return domain.KBImportDraftsNextStep
+	}
+	return ""
+}
+
 func (r *Report) Markdown() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Freshdesk import: %s\n\n", r.Status)
@@ -37,6 +46,9 @@ func (r *Report) Markdown() string {
 	}
 	if r.TrialExtensionError != "" {
 		fmt.Fprintf(&b, "- trial: extension failed (%s); run the same import again to retry\n", r.TrialExtensionError)
+	}
+	if next := r.NextStep(); next != "" {
+		fmt.Fprintf(&b, "- next: %s\n", next)
 	}
 	b.WriteString("\n## Counts\n\n| Entity | In Freshdesk | In Colliedesk | Failed |\n|---|---:|---:|---:|\n")
 	for _, row := range []struct {

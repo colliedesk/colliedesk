@@ -130,6 +130,8 @@ var toolDocs = map[string]string{
 	"colliedesk_kb_gap_get":                          "Reads one knowledge gap with its newest signals: what each reader searched, wrote or asked",
 	"colliedesk_kb_gap_update":                       "Links a knowledge gap to the article that answers it, dismisses it or opens it again",
 	"colliedesk_kb_gap_draft":                        "Drafts the missing article for a knowledge gap from the resolved conversations that match it",
+	"colliedesk_kb_import_drafts_start":              "Drafts articles for the most frequent questions of an import, once their cost is read",
+	"colliedesk_kb_import_drafts_update":             "Stops the drafts of an import, or folds or shows its offer on Knowledge gaps",
 	"colliedesk_kb_gap_article_start":                "Starts an empty draft for a knowledge gap beside the conversations that asked for it",
 	"colliedesk_kb_article_ask":                      "Files a conversation's request for a help center article in Knowledge gaps, or takes it back",
 	"colliedesk_kb_article_from_reply":               "Keeps a sent reply as a draft article, with the customer question beside it",

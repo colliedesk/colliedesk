@@ -431,6 +431,7 @@ func newGeneration(p *process, loaded serverconfig.Loaded, config builtConfig, l
 	aiWorker.Handle(ai.TaskBacktestDraft, api.AI().BacktestDraftHandler())
 	aiWorker.Handle(ai.TaskBacktestJudge, api.AI().BacktestJudgeHandler())
 	aiWorker.Handle(ai.TaskBacktestSort, api.AI().BacktestSortHandler())
+	aiWorker.Handle(ai.TaskKBImportDraft, api.AI().KBImportDraftHandler())
 	aiWorker.SendWith(api.Store())
 	g.Go(aiWorker.Run)
 	// Sent replies are checked against the published articles they are about, a capped number a day.

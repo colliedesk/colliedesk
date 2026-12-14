@@ -130,7 +130,7 @@ https://<your-colliedesk>/mcp?toolsets=kb,help_center
 | Toolset | Tools | For |
 |---|---|---|
 | `inbox` (default) | 55 | Daily inbox work: conversations, replies, notes, drafts, customers, tags, saved replies to use, reading the knowledge base, and the first-run setup |
-| `kb` | 70 | Writing the knowledge base: articles, drafts, reviews, collections, templates, translations, images, files and videos, knowledge gaps and article statistics |
+| `kb` | 72 | Writing the knowledge base: articles, drafts, reviews, collections, templates, translations, images, files and videos, knowledge gaps and article statistics |
 | `help_center` | 19 | The public help centers: create, address and domain, languages, theme, analytics and Search Console |
 | `ai` | 38 | Colliedesk's own AI: providers and models, AI drafts and triage, automatic answers and their checks, backtests, the help chat AI and its usage |
 | `channels` | 32 | Channels and routing: chat and messaging channels and their intake queue, the web form, the help chat, rules, and disconnecting a mailbox |
@@ -139,7 +139,7 @@ https://<your-colliedesk>/mcp?toolsets=kb,help_center
 | `autofix` | 19 | Autofix: fixes a coding agent writes from conversations, the GitHub repositories and coding agents they use |
 | `team` | 11 | The team: invites, roles and members, sign-in sessions and tokens |
 | `workspace` | 17 | The workspace and your account: settings, name and address, reply targets, numbering, results and team reports, billing, export and your own preferences |
-| `all` | 280 | Every tool |
+| `all` | 282 | Every tool |
 <!-- /generated -->
 
 - **Claude and ChatGPT (custom connector):** put the URL with `?toolsets=…` in the connector's URL
@@ -241,6 +241,8 @@ which toolset a task needs.
 | `colliedesk_kb_gap_get` | kb | Reads one knowledge gap with its newest signals: what each reader searched, wrote or asked | `kb_articles:read` |
 | `colliedesk_kb_gap_update` | kb | Links a knowledge gap to the article that answers it, dismisses it or opens it again | `kb_articles:update` |
 | `colliedesk_kb_gap_draft` | kb | Drafts the missing article for a knowledge gap from the resolved conversations that match it | `kb_articles:create` |
+| `colliedesk_kb_import_drafts_start` | kb | Drafts articles for the most frequent questions of an import, once their cost is read | `kb_articles:create` |
+| `colliedesk_kb_import_drafts_update` | kb | Stops the drafts of an import, or folds or shows its offer on Knowledge gaps | `kb_articles:create` |
 | `colliedesk_kb_gap_article_start` | kb | Starts an empty draft for a knowledge gap beside the conversations that asked for it | `kb_articles:create` |
 | `colliedesk_kb_article_ask` | inbox | Files a conversation's request for a help center article in Knowledge gaps, or takes it back | `conversations:read`, `kb_articles:read` |
 | `colliedesk_kb_article_from_reply` | kb | Keeps a sent reply as a draft article, with the customer question beside it | `conversations:read`, `kb_articles:create` |

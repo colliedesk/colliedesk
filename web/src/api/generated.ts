@@ -4964,7 +4964,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The knowledge gaps: what readers asked for and did not find, grouped by their words. A gap collects signals: a help center search that found no article (`search_no_result`), a "No" vote with its "What was missing?" line (`vote_no`), a help chat handed off to a person (`chat_handoff`), a help chat answer that used no article or was rated not helpful (`chat_unanswered`) and a resolved conversation no article title matches (`recurring_topic`, read nightly in workspaces with 20 or more resolved in 30 days) and a team member's request for an article from a conversation (`requested`, `POST /api/v1/conversations/{id}/article-request`). A signal joins a gap within a minute. The list is ranked by `recent_askers` (distinct askers in the last 30 days), then by `last_seen`. Open gaps by default; `status` and `kind` filter. `similar` lists only the open gaps whose title is close to these words, closest first, to see whether an article was asked for already. `GET /api/v1/kb/gaps/{id}` lists a gap's signals; `PATCH` links it to an article or dismisses it. */
+        /** @description The knowledge gaps: what readers asked for and did not find, grouped by their words. A gap collects signals: a help center search that found no article (`search_no_result`), a "No" vote with its "What was missing?" line (`vote_no`), a help chat handed off to a person (`chat_handoff`), a help chat answer that used no article or was rated not helpful (`chat_unanswered`) and a resolved conversation no article title matches (`recurring_topic`, read nightly in workspaces with 20 or more resolved in 30 days) and a team member's request for an article from a conversation (`requested`, `POST /api/v1/conversations/{id}/article-request`). A signal joins a gap within a minute. The list is ranked by `recent_askers` (distinct askers in the last 30 days), then by `last_seen`. Open gaps by default; `status` and `kind` filter. `similar` lists only the open gaps whose title is close to these words, closest first, to see whether an article was asked for already. `GET /api/v1/kb/gaps/{id}` lists a gap's signals; `PATCH` links it to an article or dismisses it. `import_drafts` is the offer of drafts after an import (`POST /api/v1/kb/gaps/import-drafts/{id}/start`), on the open list without `kind` or `similar` only. */
         get: operations["listKBGaps"];
         put?: never;
         post?: never;
@@ -4972,6 +4972,44 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/gaps/import-drafts/{id}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Drafts an article for each chosen topic of an import's offer (`import_drafts` in `GET /api/v1/kb/gaps`), one after another, with the reply-draft model, the way `POST /api/v1/kb/gaps/{id}/draft` drafts one: each article stays a draft, never published, and names the resolved conversations it was written from. `gap_ids` are the topics to draft (pending or failed ones; all of them when left out). `cost_micro_usd` must be the cost the offer's estimate gives for those topics (its `per_draft_micro_usd` times their number; null when drafts run on the workspace's own provider, which bills them): a person or agent saw it before the run starts. 409 `estimate_changed` carries the new estimate when the model or the prices changed since; 409 `ai_feature_off` when no model writes reply drafts; 409 `already_running` while the offer runs; 402 `ai_allowance_reached` when this month's included AI cannot pay for them all, with `fits`, how many it pays for; 400 when the workspace has no collection, or a topic is not one of the offer's to draft. A topic a published article covers by then is skipped without a call. Stop it with `PATCH /api/v1/kb/gaps/import-drafts/{id}`. */
+        post: operations["startKBImportDrafts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/gaps/import-drafts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** @description Stops a running offer (`status: stopped`): the topics not drafted yet go back to pending and the articles already drafted stay; start it again to draft the rest. `hidden: true` folds the offer to one line on Knowledge gaps, `hidden: false` shows it again. 404 when the offer is not in this workspace. */
+        patch: operations["updateKBImportDrafts"];
         trace?: never;
     };
     "/api/v1/kb/gaps/{id}": {
@@ -11758,6 +11796,97 @@ export interface components {
             created: boolean;
             /** @description True when the request joined a gap that was there before. */
             added_to_existing: boolean;
+        };
+        /** @description What drafting the topics costs: one reply-draft call each. */
+        KBImportDraftsEstimate: {
+            /** @description The topics left to draft (pending or failed); what cost_micro_usd prices. */
+            drafts: number;
+            /** @description drafts times per_draft_micro_usd, in millionths of a US dollar; null when the workspace's own provider bills the calls. */
+            cost_micro_usd: number | null;
+            /** @description One draft at most; a start with fewer topics sends this times their number. Null on the workspace's own provider. */
+            per_draft_micro_usd: number | null;
+            /** @description Tokens one draft reads at most. */
+            input_tokens: number;
+            /** @description Tokens one draft writes at most. */
+            output_tokens: number;
+            /**
+             * @description server: this month's included AI pays; workspace: the workspace's own provider bills it.
+             * @enum {string}
+             */
+            billed_to: "server" | "workspace";
+            /** @description What is left of this month's included AI; null when billed to the workspace or the plan has no limit. */
+            allowance_left_micro_usd: number | null;
+            /** @description How many drafts what is left pays for; null when nothing limits it. */
+            fits: number | null;
+        };
+        KBImportDraftsTopic: {
+            rank: number;
+            /** Format: uuid */
+            gap_id: string;
+            /** @description The gap's title: customers' words, masked ("[email removed]", "[number removed]"). */
+            title: string;
+            /** @description The import's solved conversations of the 90 days in the topic. */
+            conversations: number;
+            /** @description The distinct contacts who asked them; the rank. */
+            askers: number;
+            /**
+             * @description skipped_covered: a published article's title covers it by now; skipped_closed: its gap was fixed or dismissed. Neither is drafted or priced.
+             * @enum {string}
+             */
+            status: "pending" | "queued" | "drafted" | "skipped_covered" | "skipped_closed" | "failed";
+            /** @description The draft written for it; null until then, and while it is in the trash or deleted. */
+            article: null | {
+                /** Format: uuid */
+                id: string;
+                title: string;
+                /** @enum {string} */
+                status: "draft" | "published";
+            };
+            /** @description Why a failed topic failed: ai_allowance_reached, ai_failed, feature_off, no_collection, internal or a provider's code. */
+            error_code: string | null;
+        };
+        /** @description After a full Freshdesk or Help Scout import, Colliedesk groups the import's conversations resolved or closed in the 90 days before it finished by their subjects (no AI, within a minute of the import) and offers drafts for the 10 topics asked by the most people that no published article's title matches. A person or agent reads the cost and starts it; nothing is published. A topic that was drafted or offered once is never offered again by a later import. */
+        KBImportDrafts: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            source_name: "freshdesk" | "helpscout";
+            /** Format: date-time */
+            import_finished_at: string;
+            /**
+             * @description waiting: the topics are being read; too_few: fewer than min_conversations solved conversations, so no topic; ready: topics to start; running; done: every chosen topic ended; stopped: by a person, or when the included AI ran out (stop_reason).
+             * @enum {string}
+             */
+            status: "waiting" | "too_few" | "ready" | "running" | "done" | "stopped";
+            /** @enum {string|null} */
+            stop_reason: "stopped" | "ai_allowance_reached" | null;
+            /** @description The team member who stopped it; null when nobody did, the included AI ran out, or they were removed. */
+            stopped_by: null | components["schemas"]["SavedReplyPerson"];
+            /** @description How many topics the last start drafted; 0 before a start. */
+            chosen: number;
+            /** @description How many of the last start's topics ended (drafted, skipped or failed); 0 before a start. */
+            ended: number;
+            /** @description Folded to one line by a person (PATCH hidden). */
+            hidden: boolean;
+            /** @description The import's solved conversations of the 90 days grouped so far: it grows while the offer waits (a large import is read a share at a time) and is their number after. */
+            conversations_read: number;
+            /** @description How many solved conversations a topic list needs (20). */
+            min_conversations: number;
+            topics: components["schemas"]["KBImportDraftsTopic"][];
+            estimate: components["schemas"]["KBImportDraftsEstimate"];
+            ai: {
+                /** @description false when no model writes reply drafts: a start is refused with ai_feature_off until an admin picks one in Settings → Built-in AI. */
+                on: boolean;
+            };
+            /**
+             * Format: uuid
+             * @description Where the drafts go: the collection the run started with; null before.
+             */
+            collection_id: string | null;
+            /** Format: date-time */
+            started_at: string | null;
+            /** Format: date-time */
+            finished_at: string | null;
         };
         KBConversationRef: {
             /** Format: uuid */
@@ -26296,12 +26425,124 @@ export interface operations {
                 content: {
                     "application/json": {
                         items: components["schemas"]["KBGap"][];
+                        /** @description The newest import's offer of drafts, while it is worth showing; null otherwise, and always null with status other than open, kind or similar. */
+                        import_drafts: null | components["schemas"]["KBImportDrafts"];
                     };
                 };
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    startKBImportDrafts: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The topics to draft, by gap id; every pending or failed topic when left out. */
+                    gap_ids?: string[];
+                    /**
+                     * Format: uuid
+                     * @description A live collection of the workspace; the offer's, else the first collection, when left out.
+                     */
+                    collection_id?: string;
+                    /** @description The estimate for the chosen topics, as read; null when the estimate has no price. */
+                    cost_micro_usd: number | null;
+                };
+            };
+        };
+        responses: {
+            /** @description The offer an earlier request with the same Idempotency-Key started; nothing new was started */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBImportDrafts"];
+                };
+            };
+            /** @description The offer, running */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBImportDrafts"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            /** @description This month's included AI cannot pay for every chosen draft (`ai_allowance_reached`); `fits` says how many it pays for */
+            402: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"] & {
+                        fits: number;
+                        estimate: components["schemas"]["KBImportDraftsEstimate"];
+                    };
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Reply drafts have no model (`ai_feature_off`), the offer is running (`already_running`), or the estimate changed (`estimate_changed`, with `estimate`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"] & {
+                        estimate?: components["schemas"]["KBImportDraftsEstimate"];
+                    };
+                };
+            };
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    updateKBImportDrafts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    status?: "stopped";
+                    hidden?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description The offer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBImportDrafts"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     getKBGap: {

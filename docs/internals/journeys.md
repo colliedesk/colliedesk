@@ -17,6 +17,7 @@ Customers leaving Freshdesk judge Colliedesk in their first hour. Tag `@onboardi
 - `freshdesk import: an account without canned responses still migrates its tickets and says so` (`web/e2e/onboarding-freshdesk-import.spec.ts`)
 - `freshdesk import: a wrong API key stops before writing anything and says why` (`web/e2e/onboarding-freshdesk-import.spec.ts`)
 - `freshdesk import: an archive refused with 403 is reported UNVERIFIED, never OK` (`web/e2e/onboarding-freshdesk-import.spec.ts`)
+- `drafts after an import: Knowledge gaps offers the import's most asked questions with their cost, a person chooses three and drafts them in one press, and nothing is published` (`web/e2e/kb-import-drafts.spec.ts`)
 - `in-app freshdesk import: an admin reads the account, imports it in the background, reconcile OK with exact counts, and undoes it` (`web/e2e/onboarding-in-app-import.spec.ts`)
 - `in-app freshdesk sync: changes made in Freshdesk come over, replies wait for I have switched, then the switch ends with reconcile OK` (`web/e2e/onboarding-in-app-import.spec.ts`)
 - `cloud sign-in: a verified identity of an existing agent gets a Colliedesk session; every other token is refused` (`web/e2e/onboarding-cloud-sign-in.spec.ts`)

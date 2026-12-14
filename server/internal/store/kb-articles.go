@@ -519,6 +519,16 @@ func (s *Store) CreateKBArticle(ctx context.Context, workspaceID string, actor A
 	return article, kbError("create knowledge base article", err)
 }
 
+// InsertKBArticle is CreateKBArticle in the caller's transaction of the workspace: the AI queue writes
+// an article and what it was written for together.
+func InsertKBArticle(ctx context.Context, tx pgx.Tx, workspaceID string, actor Actor, input KBArticleInput) (domain.KBArticle, error) {
+	title, err := prepareKBArticle(&input)
+	if err != nil {
+		return domain.KBArticle{}, err
+	}
+	return insertKBArticle(ctx, tx, workspaceID, actor, title, input)
+}
+
 // prepareKBArticle checks and cleans a new article before anything is written, filling in the slug,
 // status and visibility it defaults to, and returns its clean title.
 func prepareKBArticle(input *KBArticleInput) (string, error) {

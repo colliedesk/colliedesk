@@ -53,12 +53,11 @@ func (e *KBGapDraftError) Error() string { return "the AI article draft failed: 
 // the workspace, checked before the AI settings: a wrong id is a mistake in the request, not a setting
 // to change.
 func (s *Service) DraftFromKBGap(ctx context.Context, workspaceID string, actor Actor, gapID string) (KBGapDraft, error) {
-	var gap domain.KBGapDetail
 	var binding Binding
-	var docs []store.AIRetrievedDoc
+	var prompt kbGapPrompt
 	err := s.db.InWorkspace(ctx, workspaceID, func(tx pgx.Tx) error {
 		var err error
-		if gap, err = store.KBGapForDraft(ctx, tx, workspaceID, gapID); err != nil {
+		if prompt, err = readKBGapPrompt(ctx, tx, workspaceID, gapID); err != nil {
 			return err
 		}
 		if binding, err = s.resolveIn(ctx, tx, workspaceID, SlotDraft); err != nil {
@@ -69,11 +68,7 @@ func (s *Service) DraftFromKBGap(ctx context.Context, workspaceID string, actor 
 				return err
 			}
 		}
-		if err := s.underMinuteCap(ctx, tx, workspaceID, s.now().UTC()); err != nil {
-			return err
-		}
-		docs, err = store.AIRetrieveConversations(ctx, tx, workspaceID, kbGapQuery(gap), KBGapDraftConversations)
-		return err
+		return s.underMinuteCap(ctx, tx, workspaceID, s.now().UTC())
 	})
 	if err != nil {
 		return KBGapDraft{}, err
@@ -81,8 +76,32 @@ func (s *Service) DraftFromKBGap(ctx context.Context, workspaceID string, actor 
 	call := binding.call
 	call.Feature = FeatureDraft
 	call.Actor = actor
-	response, err := s.Metered(ctx, call, binding.Provider, aiprovider.Request{Model: binding.Model, Effort: binding.Effort, System: kbGapDraftSystem,
-		Messages: []aiprovider.Message{{Role: aiprovider.RoleUser, Text: kbGapDraftUserTurn(gap, docs)}}, MaxOutput: draftMaxOutput, Schema: kbGapDraftSchema})
+	return writeKBGapDraft(ctx, prompt, binding.Model, binding.Effort, func(ctx context.Context, request aiprovider.Request) (aiprovider.Response, error) {
+		return s.Metered(ctx, call, binding.Provider, request)
+	})
+}
+
+// kbGapPrompt is what an article for a gap is written from: the gap and the conversations that match it.
+type kbGapPrompt struct {
+	gap  domain.KBGapDetail
+	docs []store.AIRetrievedDoc
+}
+
+func readKBGapPrompt(ctx context.Context, tx pgx.Tx, workspaceID, gapID string) (kbGapPrompt, error) {
+	gap, err := store.KBGapForDraft(ctx, tx, workspaceID, gapID)
+	if err != nil {
+		return kbGapPrompt{}, err
+	}
+	docs, err := store.AIRetrieveConversations(ctx, tx, workspaceID, kbGapQuery(gap), KBGapDraftConversations)
+	return kbGapPrompt{gap: gap, docs: docs}, err
+}
+
+// writeKBGapDraft has the model write the article through send, the one metered call a person's press
+// (DraftFromKBGap) or a task of the queue (an import's drafts) makes.
+func writeKBGapDraft(ctx context.Context, prompt kbGapPrompt, model string, effort aiprovider.Effort,
+	send func(context.Context, aiprovider.Request) (aiprovider.Response, error)) (KBGapDraft, error) {
+	response, err := send(ctx, aiprovider.Request{Model: model, Effort: effort, System: kbGapDraftSystem,
+		Messages: []aiprovider.Message{{Role: aiprovider.RoleUser, Text: kbGapDraftUserTurn(prompt.gap, prompt.docs)}}, MaxOutput: draftMaxOutput, Schema: kbGapDraftSchema})
 	if err != nil {
 		return KBGapDraft{}, err
 	}
@@ -103,7 +122,7 @@ func (s *Service) DraftFromKBGap(ctx context.Context, workspaceID string, actor 
 	if draft.Title == "" || draft.BodyMD == "" {
 		return KBGapDraft{}, &KBGapDraftError{Code: "empty_answer"}
 	}
-	for _, doc := range docs {
+	for _, doc := range prompt.docs {
 		draft.ConversationIDs = append(draft.ConversationIDs, doc.ConversationID)
 	}
 	return draft, nil

@@ -50,7 +50,7 @@ var toolsets = []Toolset{
 		"colliedesk_kb_template_history", "colliedesk_kb_template_version_restore", "colliedesk_kb_articles_export", "colliedesk_kb_tags_list",
 		"colliedesk_kb_article_create", "colliedesk_kb_article_update", "colliedesk_kb_article_trash", "colliedesk_kb_article_history", "colliedesk_kb_article_version_restore", "colliedesk_kb_article_ai_exclusion", "colliedesk_kb_article_draft_publish", "colliedesk_kb_article_draft_discard", "colliedesk_kb_article_votes_get",
 		"colliedesk_kb_article_votes_reset", "colliedesk_kb_article_conflicts_list", "colliedesk_kb_article_conflicts_clear", "colliedesk_kb_article_stats",
-		"colliedesk_kb_search_report", "colliedesk_kb_gaps_list", "colliedesk_kb_gap_get", "colliedesk_kb_gap_update", "colliedesk_kb_gap_draft",
+		"colliedesk_kb_search_report", "colliedesk_kb_gaps_list", "colliedesk_kb_gap_get", "colliedesk_kb_gap_update", "colliedesk_kb_gap_draft", "colliedesk_kb_import_drafts_start", "colliedesk_kb_import_drafts_update",
 		"colliedesk_kb_gap_article_start", "colliedesk_kb_article_from_reply", "colliedesk_kb_article_send_for_review", "colliedesk_kb_reviews_list",
 		"colliedesk_kb_review_get", "colliedesk_kb_review_decide", "colliedesk_kb_review_withdraw",
 		"colliedesk_kb_articles_publish", "colliedesk_kb_articles_bulk", "colliedesk_kb_articles_bulk_undo", "colliedesk_kb_image_upload",

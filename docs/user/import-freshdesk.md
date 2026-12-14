@@ -788,6 +788,13 @@ tools.
 
 Do not close the Freshdesk account until the last report says `OK`.
 
+## After the import
+
+A report that says `OK` or `UNVERIFIED`, and what the command prints, end with the next step: **Knowledge → Gaps** offers, within a
+minute, drafts for the questions your solved conversations of the last 90 days asked most, with their
+cost shown before anything is written. Nothing is drafted or published until someone starts it
+([Drafts after an import](knowledge-base.md#drafts-after-an-import)).
+
 ## Limits
 
 - Images inside a message are copied only when Freshdesk hosts them, only as PNG, JPEG, GIF or WebP,

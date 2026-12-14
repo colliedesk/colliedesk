@@ -36,7 +36,7 @@ function open(permissions?: string[]) {
 
 const shippingRoutes = {
   'GET /api/v1/auth/me': () => json(200, me),
-  'GET /api/v1/kb/gaps': () => json(200, { items: [shipping] }),
+  'GET /api/v1/kb/gaps': () => json(200, { items: [shipping], import_drafts: null }),
   [`GET /api/v1/kb/gaps/${shippingID}`]: () => json(200, { ...shipping, signal_count: 1, conversations: [], signals: [{ kind: 'chat_handoff', text: 'do you ship to canada', note: null, created_at: '2026-11-21T09:00:00Z' }] }),
 };
 const drafted = article({
@@ -87,7 +87,7 @@ test('the gaps page ranks what readers did not find, and a row opens its signals
   let open_ = [invoices, shipping];
   const calls = serve({
     'GET /api/v1/auth/me': () => json(200, me),
-    'GET /api/v1/kb/gaps': (call) => json(200, { items: call.search.get('kind') === 'chat_handoff' ? [shipping] : open_ }),
+    'GET /api/v1/kb/gaps': (call) => json(200, { items: call.search.get('kind') === 'chat_handoff' ? [shipping] : open_, import_drafts: null }),
     [`GET /api/v1/kb/gaps/${invoicesID}`]: () => json(200, { ...invoices, signal_count: 2, conversations: [], signals }),
     [`PATCH /api/v1/kb/gaps/${invoicesID}`]: () => {
       open_ = [shipping];
@@ -125,7 +125,7 @@ test('dismissing a gap sends its status and can be undone', async () => {
   const bodies: unknown[] = [];
   serve({
     'GET /api/v1/auth/me': () => json(200, me),
-    'GET /api/v1/kb/gaps': () => json(200, { items: [shipping] }),
+    'GET /api/v1/kb/gaps': () => json(200, { items: [shipping], import_drafts: null }),
     [`GET /api/v1/kb/gaps/${shippingID}`]: () => json(200, { ...shipping, signal_count: 1, conversations: [], signals: [{ kind: 'chat_handoff', text: 'do you ship to canada', note: null, created_at: '2026-11-21T09:00:00Z' }] }),
     [`PATCH /api/v1/kb/gaps/${shippingID}`]: (call) => {
       bodies.push(call.body);
@@ -141,7 +141,7 @@ test('dismissing a gap sends its status and can be undone', async () => {
 });
 
 test('a workspace with no open gap says where gaps come from', async () => {
-  serve({ 'GET /api/v1/auth/me': () => json(200, me), 'GET /api/v1/kb/gaps': () => json(200, { items: [] }) });
+  serve({ 'GET /api/v1/auth/me': () => json(200, me), 'GET /api/v1/kb/gaps': () => json(200, { items: [], import_drafts: null }) });
   open();
   expect(await screen.findByText('No open gaps. A help center search with no result, a "No" vote, a help chat handed to a person, or an AI draft that found information missing shows here within a minute.')).toBeInTheDocument();
 });
@@ -152,7 +152,7 @@ const forgot = '00000000-0000-4000-8000-000000000212';
 const password = { ...gap(passwordID, 'Reset a password', 2, ['requested']), conversation_count: 2 };
 const passwordRoutes = {
   'GET /api/v1/auth/me': () => json(200, me),
-  'GET /api/v1/kb/gaps': () => json(200, { items: [password] }),
+  'GET /api/v1/kb/gaps': () => json(200, { items: [password], import_drafts: null }),
   [`GET /api/v1/kb/gaps/${passwordID}`]: () => json(200, {
     ...password, signal_count: 2,
     conversations: [
@@ -208,7 +208,7 @@ const missing = { ...gap(missingID, missingTitle, 1, ['draft_missing_info', 'aut
 test('AI could not answer: the gap says what was missing and what the person answered, wraps a long title, and says when AI sends from its article', async () => {
   serve({
     'GET /api/v1/auth/me': () => json(200, me),
-    'GET /api/v1/kb/gaps': () => json(200, { items: [missing] }),
+    'GET /api/v1/kb/gaps': () => json(200, { items: [missing], import_drafts: null }),
     [`GET /api/v1/kb/gaps/${missingID}`]: () => json(200, { ...missing, signal_count: 2, conversations: [{ conversation_id: '00000000-0000-4000-8000-000000000201', display_ref: '#41', subject: 'Warranty?' }],
       signals: [
         { kind: 'draft_missing_info', text: 'Which warranty applies', note: 'Sam: Reseller printers have the maker’s 12-month warranty.', created_at: '2026-11-21T09:00:00Z' },

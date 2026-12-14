@@ -994,6 +994,9 @@ func Routes() []Route {
 		{http.MethodPatch, "/api/v1/kb/gaps/{id}", auth.PermissionSession},
 		// A draft article written by the AI from a gap and the resolved conversations that match it.
 		{http.MethodPost, "/api/v1/kb/gaps/{id}/draft", auth.PermissionSession},
+		// An import's offer of drafts for its most frequent questions: started once its cost is read, stopped, folded.
+		{http.MethodPost, "/api/v1/kb/gaps/import-drafts/{id}/start", auth.PermissionSession},
+		{http.MethodPatch, "/api/v1/kb/gaps/import-drafts/{id}", auth.PermissionSession},
 		// A conversation's request for an article, filed as a knowledge gap, and taking it back.
 		{http.MethodPost, "/api/v1/conversations/{id}/article-request", auth.PermissionSession},
 		{http.MethodDelete, "/api/v1/conversations/{id}/article-request", auth.PermissionSession},
