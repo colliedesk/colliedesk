@@ -128,6 +128,7 @@ test('typing before the help center answered is still the search, and Enter link
   expect(onInsert).not.toHaveBeenCalled();
   answer(json(200, center(true)));
   await waitFor(() => expect(calls.some((call) => call.path === '/api/v1/kb/articles' && call.search.get('q') === 'refund')).toBe(true));
+  // The reply carries the address a reader gets, never the team's preview mark (team-link.ts).
   await waitFor(() => expect(onInsert).toHaveBeenCalledExactlyOnceWith('Refund steps\nhttps://desk.example.com/help/acme/a/8-refund-steps'));
   expect(screen.getAllByRole('option').map((option) => option.firstElementChild?.textContent)).toEqual(['Refund steps']);
   expect(onInsert).toHaveBeenCalledExactlyOnceWith('Refund steps\nhttps://desk.example.com/help/acme/a/8-refund-steps');

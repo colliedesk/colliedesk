@@ -26,7 +26,7 @@ const (
 // reader reports whether request comes from a reader (pageview.IsReader): not a bot, a prefetch, a
 // HEAD or a team member previewing the help center.
 func (s *Site) reader(request *http.Request) bool {
-	team := s.config.Team != nil && s.config.Team(request)
+	team := teamBrowser(request) || s.config.Team != nil && s.config.Team(request)
 	return pageview.IsReader(pageview.Visit{Method: request.Method, Status: http.StatusOK, Header: request.Header, Preview: team})
 }
 

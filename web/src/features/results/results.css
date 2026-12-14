@@ -89,6 +89,51 @@
 .results-helpcenter-table td[colspan] { text-align: left; }
 .results-helpcenter-replies { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
 .results-helpcenter-replies li { display: flex; gap: var(--space-2); flex-wrap: wrap; align-items: baseline; }
+/* Heads sit on the numbers and wrap by word when the column is narrow ("Led to / requests"). */
+.results-helpcenter-table thead th { vertical-align: bottom; }
+/* The article column takes what the numbers leave; a long title (or an unbroken URL, CJK) wraps. */
+.results-helpcenter-articles { position: relative; }   /* #269: keeps the phone's hidden thead inside */
+.results-helpcenter-articles td:first-child { overflow-wrap: anywhere; }
+.results-helpcenter-articles :is(th, td):not(:first-child) { width: 1%; min-width: 5.5rem; }
+.results-helpcenter-articles td:not(:first-child) { white-space: nowrap; }
+/* The list a count opens (replies or requests): its row has no rule above it, so it reads as the article's. */
+.results-helpcenter-articles tr:has(+ tr[data-detail]) > td { border-bottom: 0; }
+.results-helpcenter-articles tr[data-detail] > td { padding-top: 0; }
+/* The count that is open reads as pressed: ink, no underline colour change needed. */
+.results-helpcenter-articles .link-button[aria-expanded="true"] { color: var(--text-1); font-weight: 600; }
+
+/* Fingers: the counts and the conversation links are 44 px (phone, and touch tablets at 768/1024). */
+@media (max-width: 44rem), (pointer: coarse) {
+  .results-helpcenter-articles .link-button { display: inline-flex; align-items: center; justify-content: flex-end;
+    min-height: var(--touch); min-width: var(--touch); }
+  .results-helpcenter-replies a { display: inline-flex; align-items: center; min-height: var(--touch); }
+  .results-helpcenter-articles td:first-child a { display: inline-flex; align-items: center; min-height: var(--touch); }
+}
+/* Phone: a conversation's link and its "Help chat · Dec 13" read as one item — the 44 px link puts its words at its
+   foot, so the room above it parts it from the item before, and its line sits right under it. */
+@media (max-width: 44rem) {
+  .results-helpcenter-replies { gap: 0; }
+  .results-helpcenter-replies li { display: grid; gap: 0; }
+  .results-helpcenter-replies a { align-items: flex-end; }
+}
+
+/* Phone: each article is a card — the title on its own line, then the four counts two by two, each with
+   its label (the satisfaction / team table pattern: .results-narrow is shown only here). */
+@media (max-width: 44rem) {
+  .results-helpcenter-articles, .results-helpcenter-articles tbody { display: block; }
+  .results-helpcenter-articles thead { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: hidden;
+    clip: rect(0 0 0 0); white-space: nowrap; }
+  .results-helpcenter-articles tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-1) var(--space-3); padding: var(--space-3) 0; border-bottom: 1px solid var(--line); }
+  .results-helpcenter-articles tbody td { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start;
+    width: auto; min-width: 0; padding: 0; border: 0; text-align: left; white-space: normal; }
+  .results-helpcenter-articles tbody td:first-child { grid-column: 1 / -1; padding-bottom: var(--space-1); font-weight: 500; }
+  .results-helpcenter-articles td .results-narrow { display: block; color: var(--text-3); font-size: var(--fs-small); line-height: 16px; }
+  .results-helpcenter-articles .link-button { justify-content: flex-start; }
+  .results-helpcenter-articles tr:has(+ tr[data-detail]) { border-bottom: 0; }
+  .results-helpcenter-articles tbody tr[data-detail] { display: block; padding-top: 0; }
+  .results-helpcenter-articles tr[data-detail] > td { display: block; }
+}
 
 /* Share and email (admins): a heading, then the share link and the weekly email side by side, each a card. */
 .results-admin { display: grid; gap: var(--space-3); min-width: 0; }

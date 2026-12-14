@@ -16,6 +16,7 @@ import { panelID, tabID, Tabs } from '../../ui/tabs';
 import { configOf } from './deploy-rows';
 import { helpChatMessages as m } from './help-chat-messages';
 import { SurfaceForm } from './panels';
+import { teamLink, teamRel } from '../../features/kb/team-link';
 
 // The test chat (#405, design spec A.4): always open beside the rows, it asks as a customer would and shows the
 // answer as the customer's chat does: the AI's words, the articles it read, Did this answer your question? and Talk
@@ -218,7 +219,7 @@ function TurnView({ turn, timezone, articles, onRate, onPerson, onRetry }: { tur
           <ol aria-labelledby={sourcesID}>{sources.map((source, at) => {
             const words = <><b>{at + 1}</b><span>{source.folder && <small>{source.folder}</small>}{source.title}</span></>;
             return <li key={source.number}>{articles
-              ? <a href={`${articles}/a/${source.number}`} target="_blank" rel="noreferrer">{words}<ExternalLinkIcon /></a>
+              ? <a href={teamLink(`${articles}/a/${source.number}`)} target="_blank" rel={teamRel}>{words}<ExternalLinkIcon /></a>
               : <span className="hc-source">{words}</span>}</li>;
           })}</ol></div>}
         {result.status !== 'no_source' && <div className="hc-resolved"><span id={askedID}>{m.resolved}</span>

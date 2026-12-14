@@ -18,13 +18,34 @@ type KBArticleStats struct {
 	// Replies are the newest MaxKBArticleStatsReplies of those replies; RepliesTotal counts them all.
 	Replies      []KBArticleUse `json:"replies"`
 	RepliesTotal int64          `json:"replies_total"`
+	// Requests are the newest MaxKBArticleStatsReplies conversations opened from the article (spam
+	// left out); RequestsTotal counts them all.
+	Requests      []KBArticleRequestOpened `json:"requests"`
+	RequestsTotal int64                    `json:"requests_total"`
 }
+
+// KBArticleRequestOpened is one conversation opened from an article: Via says how the customer came
+// from it (help_chat, email).
+type KBArticleRequestOpened struct {
+	ConversationID string    `json:"conversation_id"`
+	DisplayRef     string    `json:"display_ref"`
+	Subject        string    `json:"subject"`
+	Via            string    `json:"via"`
+	At             time.Time `json:"at"`
+}
+
+// How a conversation was opened from an article (kb_article_requests_opened.via).
+const (
+	KBRequestViaHelpChat = "help_chat"
+	KBRequestViaEmail    = "email"
+)
 
 // KBArticleDay is one calendar day of an article's stats.
 type KBArticleDay struct {
-	Day   string `json:"day"`
-	Views int64  `json:"views"`
-	Uses  int64  `json:"uses"`
+	Day      string `json:"day"`
+	Views    int64  `json:"views"`
+	Uses     int64  `json:"uses"`
+	Requests int64  `json:"requests"`
 }
 
 // KBArticleUse is one sent reply that used an article: Kinds says how (link, ai_source).

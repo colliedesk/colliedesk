@@ -10,6 +10,8 @@ afterEach(() => { vi.unstubAllGlobals(); });
 const jam = '33333333-3333-4333-8333-333333333333';
 const wifi = '44444444-4444-4444-8444-444444444444';
 const conversation = '55555555-5555-4555-8555-555555555555';
+const asked = '88888888-8888-4888-8888-888888888888';
+const toner = '99999999-9999-4999-8999-999999999999';
 const dayViews: Record<string, number> = { '2026-11-14': 25, '2026-11-15': 15, '2026-11-16': 100, '2026-11-17': 80, '2026-11-18': 60, '2026-11-19': 55, '2026-11-20': 5 };
 
 // Last 7 days in Berlin: Saturday 14 to Friday 20 November. The weekend had views and no request.
@@ -21,10 +23,11 @@ const lastWeek: HelpCenterWindow = {
   ],
   days: Object.entries(dayViews).map(([day, views]) => ({ day, views, requests: day === '2026-11-20' ? 30 : 0 })),
   articles: [
-    { id: jam, number: 3, title: 'Clear a paper jam', views: 120, helpful: 9, votes: 12, helpful_percent: 75, uses: 2 },
-    { id: wifi, number: 4, title: 'Join the wifi', views: 0, helpful: 0, votes: 0, helpful_percent: null, uses: 1 },
+    { id: jam, number: 3, title: 'Clear a paper jam', views: 120, helpful: 9, votes: 12, helpful_percent: 75, uses: 2, requests_opened: 3 },
+    { id: wifi, number: 4, title: 'Join the wifi', views: 0, helpful: 0, votes: 0, helpful_percent: null, uses: 1, requests_opened: 0 },
+    { id: toner, number: 5, title: 'Change the toner', views: 0, helpful: 0, votes: 0, helpful_percent: null, uses: 0, requests_opened: 1 },
   ],
-  articles_total: 2,
+  articles_total: 3,
 };
 
 function open() {
@@ -61,22 +64,39 @@ test('the views open their days', () => {
   expect(days[7]).toHaveTextContent(/^Fri, Nov 205$/);
 });
 
-test('each article shows its views, helpful votes and the replies that used it, which open their conversations', async () => {
-  const calls = serve({ [`GET /api/v1/kb/articles/${jam}/stats`]: () => json(200, {
-    article_id: jam, timezone: 'Europe/Berlin', from: lastWeek.from, to: lastWeek.to, first_day: '2026-11-14', last_day: '2026-11-20', views: 120, uses: 2,
-    days: [], replies_total: 2, replies: [
-      { conversation_id: conversation, display_ref: '#12', subject: 'Printer jam', message_id: '66666666-6666-4666-8666-666666666666', kinds: ['link'], at: '2026-11-19T10:00:00Z' },
-      { conversation_id: conversation, display_ref: '#12', subject: 'Printer jam', message_id: '77777777-7777-4777-8777-777777777777', kinds: ['ai_source', 'link'], at: '2026-11-18T10:00:00Z' },
-    ],
-  }) });
+const jamStats = {
+  article_id: jam, timezone: 'Europe/Berlin', from: lastWeek.from, to: lastWeek.to, first_day: '2026-11-14', last_day: '2026-11-20', views: 120, uses: 2,
+  days: [], replies_total: 2, replies: [
+    { conversation_id: conversation, display_ref: '#12', subject: 'Printer jam', message_id: '66666666-6666-4666-8666-666666666666', kinds: ['link'], at: '2026-11-19T10:00:00Z' },
+    { conversation_id: conversation, display_ref: '#12', subject: 'Printer jam', message_id: '77777777-7777-4777-8777-777777777777', kinds: ['ai_source', 'link'], at: '2026-11-18T10:00:00Z' },
+  ],
+  requests_total: 3, requests: [
+    { conversation_id: asked, display_ref: '#31', subject: 'Still jammed', via: 'help_chat', at: '2026-11-20T09:00:00Z' },
+    { conversation_id: conversation, display_ref: '#12', subject: 'Question about: Clear a paper jam', via: 'email', at: '2026-11-17T09:00:00Z' },
+  ],
+};
+
+test('each article shows its views, helpful votes, the replies that used it and the requests it led to, each with its label for a phone', async () => {
+  serve({});
   const box = open();
   const table = within(box).getByRole('table', { name: 'Articles' });
+  expect(within(table).getAllByRole('columnheader').map((head) => head.textContent)).toEqual(['Article', 'Article views', 'Helpful', 'Used in replies', 'Led to requests']);
   const rows = within(table).getAllByRole('row');
-  expect(rows[1]).toHaveTextContent(/^Clear a paper jam12075% · 9 of 122$/);
-  expect(within(rows[1]).getByRole('link', { name: 'Clear a paper jam' })).toHaveAttribute('href', `/knowledge/articles/${jam}`);
-  expect(rows[2]).toHaveTextContent(/^Join the wifi0No votes1$/);
+  expect(rows[1]).toHaveTextContent(/^Clear a paper jamArticle views120Helpful75% · 9 of 12Used in replies2Led to requests3$/);
+  expect(within(rows[1]!).getByRole('link', { name: 'Clear a paper jam' })).toHaveAttribute('href', `/knowledge/articles/${jam}`);
+  expect(rows[2]).toHaveTextContent(/^Join the wifiArticle views0HelpfulNo votesUsed in replies1Led to requests0$/);
+  // A row is there for an article that only led to a request; a zero is words, not a button.
+  expect(rows[3]).toHaveTextContent(/^Change the toner.*Led to requests1$/);
+  expect(within(rows[2]!).queryByRole('button', { name: /request/ })).toBeNull();
+  expect(within(rows[1]!).getByRole('button', { name: '3 requests from Clear a paper jam' })).toHaveTextContent(/^3$/);
+  expect(within(rows[3]!).getByRole('button', { name: '1 request from Change the toner' })).toBeVisible();
+  expect(within(rows[1]!).getByRole('button', { name: 'Used in 2 replies: Clear a paper jam' })).toHaveTextContent(/^2$/);
+});
 
-  fireEvent.click(within(rows[1]).getByRole('button', { name: '2' }));
+test('the replies that used an article open their conversations', async () => {
+  const calls = serve({ [`GET /api/v1/kb/articles/${jam}/stats`]: () => json(200, jamStats) });
+  const box = open();
+  fireEvent.click(within(box).getByRole('button', { name: 'Used in 2 replies: Clear a paper jam' }));
   const used = await within(box).findByRole('list', { name: 'Replies that used Clear a paper jam' });
   const replies = within(used).getAllByRole('link', { name: '#12 Printer jam' });
   expect(replies).toHaveLength(2);
@@ -86,11 +106,52 @@ test('each article shows its views, helpful votes and the replies that used it, 
   expect(stats?.search.get('to')).toBe('2026-11-21');
 });
 
+test('the requests an article led to open their conversations, saying how each came, and one list is open at a time', async () => {
+  const calls = serve({ [`GET /api/v1/kb/articles/${jam}/stats`]: () => json(200, { ...jamStats, requests_total: 61 }) });
+  const box = open();
+  const count = within(box).getByRole('button', { name: '3 requests from Clear a paper jam' });
+  expect(count).toHaveAttribute('aria-expanded', 'false');
+  fireEvent.click(count);
+  expect(count).toHaveAttribute('aria-expanded', 'true');
+  const list = await within(box).findByRole('list', { name: 'Requests opened from Clear a paper jam' });
+  const items = within(list).getAllByRole('listitem');
+  expect(items).toHaveLength(2);
+  expect(within(items[0]!).getByRole('link', { name: '#31 Still jammed' })).toHaveAttribute('href', `/conversations/${asked}`);
+  expect(items[0]).toHaveTextContent(/Help chat · Nov 20$/);
+  expect(items[1]).toHaveTextContent(/Email · Nov 17$/);
+  expect(within(box).getByText('The newest 2 of 61 requests.')).toBeVisible();
+  // The list sits in its own row right under the article's, across the five columns.
+  const detail = list.closest('tr');
+  expect(detail).toHaveAttribute('data-detail');
+  expect(detail?.querySelector('td')).toHaveAttribute('colspan', '5');
+
+  // Opening the replies closes the requests; the replies and the requests share one call.
+  const uses = within(box).getByRole('button', { name: 'Used in 2 replies: Clear a paper jam' });
+  fireEvent.click(uses);
+  expect(within(box).queryByRole('list', { name: 'Requests opened from Clear a paper jam' })).toBeNull();
+  expect(await within(box).findByRole('list', { name: 'Replies that used Clear a paper jam' })).toBeVisible();
+  expect(count).toHaveAttribute('aria-expanded', 'false');
+  expect(uses).toHaveAttribute('aria-expanded', 'true');
+  expect(calls.filter((call) => call.path === `/api/v1/kb/articles/${jam}/stats`)).toHaveLength(1);
+
+  // The open count closes its list.
+  fireEvent.click(uses);
+  expect(within(box).queryByRole('list', { name: 'Replies that used Clear a paper jam' })).toBeNull();
+});
+
+test('requests that cannot load say so', async () => {
+  serve({ [`GET /api/v1/kb/articles/${toner}/stats`]: () => json(500, { error: { code: 'internal', message: 'Something broke.' } }) });
+  const box = open();
+  fireEvent.click(within(box).getByRole('button', { name: '1 request from Change the toner' }));
+  expect(within(box).getByRole('status')).toHaveTextContent('Loading the requests…');
+  expect(await within(box).findByRole('alert')).toHaveTextContent('Could not load the requests. Try again.');
+});
+
 test('a period without views or articles says so', () => {
   render(<QueryClientProvider client={new QueryClient()}><ResultsHelpCenter help={{ ...lastWeek, views: 0, requests: 0, score: null, weeks: [], articles: [], articles_total: 0,
     days: lastWeek.days.map((day) => ({ ...day, views: 0, requests: 0 })) }} links={{ requests: (_range, children) => children, article: (_id, children) => children, conversation: (_id, children) => children }} />
   </QueryClientProvider>);
   const box = screen.getByRole('region', { name: 'Help center' });
   expect(within(box).getByText('No requests')).toBeVisible();
-  expect(within(box).getByText('No article was read or linked in a reply in this period.')).toBeVisible();
+  expect(within(box).getByText('No article was read, used in a reply or led to a request in this period.')).toBeVisible();
 });

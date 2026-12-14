@@ -848,6 +848,11 @@ func (a *API) helpChatHandoff(c *helpChat) {
 		a.helpChatFailed(c, err)
 		return
 	}
+	// The chat was about an article: the conversation is a request opened from it. The team has the
+	// conversation already, so a failure here is logged, never the customer's error.
+	if err := a.store.RecordHelpChatRequest(ctx, c.at.WorkspaceID, c.at.HelpCenterID, input.ArticleNumber, conversationID); err != nil {
+		slog.ErrorContext(ctx, "record the request opened from an article", "workspace_id", c.at.WorkspaceID, "error", err)
+	}
 	var live any
 	if c.surface.Live {
 		state, err := a.store.StartLiveChat(ctx, c.at.WorkspaceID, handoff.SessionID, c.channel.ID, conversationID, messageID)

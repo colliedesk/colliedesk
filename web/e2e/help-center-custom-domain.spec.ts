@@ -68,7 +68,8 @@ test('help center custom domain: an admin sets it in Settings, the DNS check mak
   const address = `http://${host}:${new URL(servers.main).port}`;
   const opens = page.getByText(`${address} opens this help center.`, { exact: true });
   await expect(opens).toBeVisible();
-  await expect(opens.getByRole('link', { name: address })).toHaveAttribute('href', address);
+  // Opened from the app, the address marks the browser as the team's (team-link.ts); the words stay the address.
+  await expect(opens.getByRole('link', { name: address })).toHaveAttribute('href', `${address}/?colliedesk_team=1`);
   await expect(page.getByText(/HTTPS works|no valid certificate|could not be reached|did not answer in time|not with this help center/)).toHaveCount(0);
   await expect(page.getByRole('link', { name: address }).first()).toBeVisible();
 

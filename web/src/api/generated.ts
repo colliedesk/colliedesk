@@ -5213,7 +5213,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** @description How much an article was read and used: its help center views and the sent replies that used it, per calendar day in the workspace's timezone, for the days [from, to) (to excluded). Without `from` and `to` it is the last 30 days, today included, the same days as `views_30d` and `uses_30d` on the article. A view is one reader opening the article in a browser, counted once per 30 minutes; bots, link previews, prefetches and the team's own previews are not counted. A use is a sent reply that linked the article (on any of the help center's addresses, old Freshdesk addresses included) or was an AI draft quoting it, each reply once. `replies` lists the newest 50 of those replies with their conversation. */
+        /** @description How much an article was read and used: its help center views, the sent replies that used it and the requests opened from it, per calendar day in the workspace's timezone, for the days [from, to) (to excluded). Without `from` and `to` it is the last 30 days, today included, the same days as `views_30d`, `uses_30d` and `requests_30d` on the article. A view is one reader opening the article in a browser, counted once per 30 minutes; bots, link previews, prefetches and the team's own previews (opened from the app) are not counted. A use is a sent reply that linked the article (on any of the help center's addresses, old Freshdesk addresses included) or was an AI draft quoting it, each reply once. A request is a conversation opened from the article: a help chat handed off to the team about it, or an email whose "About this article" line the article's Still need help? link wrote, each conversation once. `replies` and `requests` list the newest 50 of each with their conversation. */
         get: operations["getKBArticleStats"];
         put?: never;
         post?: never;
@@ -8113,7 +8113,7 @@ export interface components {
                 at: string;
             };
         };
-        /** @description Help center article views next to the conversations opened, read live (not from the snapshot). A view is one reader opening an article in a browser, counted once per 30 minutes; bots, link previews, prefetches and the team's own previews are not counted. */
+        /** @description Help center article views next to the conversations opened, read live (not from the snapshot). A view is one reader opening an article in a browser, counted once per 30 minutes; bots, link previews, prefetches and the team's own previews (opened from the app) are not counted. */
         ResultsHelpCenter: {
             /** @description The workspace's timezone (IANA); every day and week is a calendar day or week there. */
             timezone: string;
@@ -8159,7 +8159,7 @@ export interface components {
                 views: number;
                 requests: number;
             }[];
-            /** @description The articles viewed or used in a sent reply in the window, most viewed first, at most 50. */
+            /** @description The articles viewed, used in a sent reply or that led to a request in the window, most viewed first, at most 50. */
             articles: {
                 /** Format: uuid */
                 id: string;
@@ -8174,8 +8174,10 @@ export interface components {
                 helpful_percent: number | null;
                 /** @description Sent replies in the window that linked it or were an AI draft quoting it. */
                 uses: number;
+                /** @description Conversations opened from it in the window (spam left out): a help chat handed off about it, or an email from its Still need help? link. GET /api/v1/kb/articles/{id}/stats lists them. */
+                requests_opened: number;
             }[];
-            /** @description All the articles viewed or used in the window. */
+            /** @description All the articles viewed, used or that led to a request in the window; one outside the first 50 is read with GET /api/v1/kb/articles/{id}/stats. */
             articles_total: number;
         };
         /** @description One group of the team report: group agent carries total and by_agent, group tag carries by_tag and tags_total; the other group's fields are left out, never sent empty. */
@@ -11358,6 +11360,8 @@ export interface components {
             views_30d?: number;
             /** @description Only when one article is read (GET): the sent replies in the last 30 days that linked it or were an AI draft quoting it. */
             uses_30d?: number;
+            /** @description Only when one article is read (GET): the conversations opened from it in the last 30 days (a help chat handed off about it, or an email from its Still need help? link). */
+            requests_30d?: number;
             /** Format: uuid */
             id: string;
             number: number;
@@ -11618,6 +11622,8 @@ export interface components {
                 day: string;
                 views: number;
                 uses: number;
+                /** @description Conversations opened from the article that day. */
+                requests: number;
             }[];
             /** @description The newest 50 replies that used the article, newest first. */
             replies: {
@@ -11635,6 +11641,27 @@ export interface components {
             }[];
             /** @description All the replies that used it in the days; equals uses. */
             replies_total: number;
+            /** @description The newest 50 conversations opened from the article in the days, newest first, spam left out. The customer sent the article with the request (the help chat's article, the email's "About this article" line), so a customer could name another article; a customer who deletes the line is not counted. */
+            requests: components["schemas"]["KBArticleRequestOpened"][];
+            /** @description All the conversations opened from it in the days, spam left out. */
+            requests_total: number;
+        };
+        KBArticleRequestOpened: {
+            /** Format: uuid */
+            conversation_id: string;
+            /** @description The conversation's code, as the inbox shows it. */
+            display_ref: string;
+            subject: string;
+            /**
+             * @description `help_chat`: a help chat about the article was handed off to the team; `email`: the first email of the conversation carried the "About this article" line of the article's Still need help? link.
+             * @enum {string}
+             */
+            via: "email" | "help_chat";
+            /**
+             * Format: date-time
+             * @description When the conversation was opened from the article.
+             */
+            at: string;
         };
         KBArticleVotes: {
             /** Format: uuid */

@@ -329,6 +329,8 @@ type KBArticle struct {
 	// replies that used it in the last KBArticleStatsDefaultDays days, today included.
 	Views30d *int64 `json:"views_30d,omitempty"`
 	Uses30d  *int64 `json:"uses_30d,omitempty"`
+	// Requests30d is set with them: the conversations opened from it in the same days.
+	Requests30d *int64 `json:"requests_30d,omitempty"`
 	// GapSource is set on an article AI drafted from a knowledge gap: the gap and the resolved
 	// conversations it was written from.
 	GapSource *KBArticleGapSource `json:"gap_source,omitempty"`

@@ -235,7 +235,7 @@ which toolset a task needs.
 | `colliedesk_kb_article_votes_reset` | kb | Starts an article's helpful count again from 0; the earlier counts stay under resets. Cannot be undone | `kb_articles:update` |
 | `colliedesk_kb_article_conflicts_list` | kb | Lists the sent replies the small model found to contradict an article, with the reason and who sent each | `kb_articles:read` |
 | `colliedesk_kb_article_conflicts_clear` | kb | Clears an article's "May be out of date" flag; the cleared replies stay listed with who cleared them. Cannot be undone | `kb_articles:update` |
-| `colliedesk_kb_article_stats` | kb | Counts an article's help center views and the sent replies that used it, per day, with those replies' conversations | `kb_articles:read` |
+| `colliedesk_kb_article_stats` | kb | Counts an article's help center views, the sent replies that used it and the requests opened from it, per day, with their conversations | `kb_articles:read` |
 | `colliedesk_kb_search_report` | kb | Lists what readers searched for on the help center in 7 days: top words, words with no result, words whose results nobody opened | `kb_articles:read` |
 | `colliedesk_kb_gaps_list` | kb | Lists what readers asked for and did not find, grouped by their words, most askers in 30 days first | `kb_articles:read` |
 | `colliedesk_kb_gap_get` | kb | Reads one knowledge gap with its newest signals: what each reader searched, wrote or asked | `kb_articles:read` |

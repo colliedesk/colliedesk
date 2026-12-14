@@ -841,3 +841,22 @@ test('the question before publishing changes says a new image goes live in one l
   expect(asking).toHaveTextContent('Published: an image without alt text goes live at once.');
   expect(within(asking).getByRole('button', { name: 'About Alt text' })).toHaveAccessibleDescription('Screen readers say nothing for an image without alt text. Add it now, or publish as it is.');
 });
+
+test('View on help center opens the article as the team\'s preview, and Copy link copies the address a reader gets', async () => {
+  const shown = { ...article({ status: 'published', published_at: '2026-10-02T00:00:00Z' }), url: 'https://help.acme.example/a/7-reset-your-password' };
+  serve({ ...base, [`GET /api/v1/kb/articles/${ids.article}`]: () => json(200, shown),
+    'GET /api/v1/help-center': () => json(200, { enabled: true, title: 'Acme', locale: 'en', require_approval: false, content_version: 1, updated_at: null, show_tags: false, show_author: false, feedback_conversations: false, url: 'https://help.acme.example' }) });
+  const opened = vi.fn();
+  vi.stubGlobal('open', opened);
+  const writeText = vi.fn(() => Promise.resolve());
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+  open({ articleId: ids.article });
+  fireEvent.click(await screen.findByRole('button', { name: 'More article actions' }));
+  const view = await screen.findByRole('menuitem', { name: /^View on help center/ });
+  await waitFor(() => expect(view).not.toHaveAttribute('aria-disabled', 'true'));
+  fireEvent.click(view);
+  expect(opened).toHaveBeenCalledWith('https://help.acme.example/a/7-reset-your-password?colliedesk_team=1', '_blank', 'noopener');
+  fireEvent.click(await screen.findByRole('button', { name: 'More article actions' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: /^Copy link/ }));
+  expect(writeText).toHaveBeenCalledWith('https://help.acme.example/a/7-reset-your-password');
+});

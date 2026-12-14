@@ -133,21 +133,39 @@ shows: Colliedesk does not record which help center a view came through.
 
 - **Article views**: readers who opened an article of your [help center](knowledge-base.md#public-help-center)
   in a browser. The same reader on the same article counts once per 30 minutes. Bots, link previews,
-  prefetches and your team's own previews (anyone signed in to Colliedesk in that browser) are not
-  counted. Click the number for the views of each day.
+  prefetches and your team's own previews are not counted: anyone signed in to Colliedesk in that
+  browser, and on your custom domain anyone who opened the help center from a link in Colliedesk (see
+  [Views and replies](knowledge-base.md#views-and-replies)). Click the number for the views of each day.
 - **Requests opened**: the conversations customers opened in that window, spam and imported
   conversations left out. Click it for those conversations in the inbox.
 - **Self-service score**: article views divided by requests opened, such as 10.0 for 500 views and 50
   requests. The higher it is, the more answers people found without writing in. A window, or a week,
   without a request says **No requests**. The table under it shows each week from Monday; the first and
   the last week are cut to the window.
-- **Articles**: each article viewed or used in a reply in the window, most viewed first (the 50 most
-  viewed when there are more), with its views, **Helpful** (the votes its page shows now, such as
-  "80% · 4 of 5") and **Used in replies**: the sent replies that linked the article or were an AI draft
-  that quoted it, each reply once. Click the title to open the article, and the number of replies for
-  the replies themselves. Only articles your help center shows are listed: an article kept for
-  the team or for help chat is left out, since a teammate who can see Results may not be allowed to
-  read the knowledge base.
+- **Articles**: each article viewed, used in a reply or that led to a request in the window, most
+  viewed first (the 50 most viewed when there are more), with its views, **Helpful** (the votes its
+  page shows now, such as "80% · 4 of 5"), **Used in replies**: the sent replies that linked the
+  article or were an AI draft that quoted it, each reply once, and **Led to requests**: the
+  conversations customers opened from the article's [Still need help?](knowledge-base.md#public-help-center)
+  step (see below), spam left out. Click the title to open the article, and a number of replies or
+  requests for the conversations themselves. An article outside the first 50 has the same numbers in
+  its **Last 30 days** box in the editor. Only articles your help center shows are listed: an article
+  kept for the team or for help chat is left out, since a teammate who can see Results may not be
+  allowed to read the knowledge base.
+
+A request is counted for an article in two ways, each conversation once:
+
+- A customer reading the article asks the AI in the help chat, then chooses **Talk to a person**: the
+  conversation carries the article. A second hand-off of the same chat joins that conversation and is
+  not counted again.
+- A customer clicks the email link of **Still need help?**: the email it starts begins with "About this
+  article:" and the article's address (in the page's language). The first email of a new conversation
+  with that line counts; a reply in the same thread does not. A customer who deletes the line, or whose
+  mail program breaks the address across two lines, is not counted.
+
+The customer sends the article with the request, so these numbers are what customers said, like the
+votes. A contact page on another site, a phone number and a web form are not counted: Colliedesk
+cannot see which article the customer came from.
 
 A view reaches this page within a minute. Colliedesk keeps only the number of views of each article,
 language and day: never the reader's address, browser or the page they came from. Links in a reply

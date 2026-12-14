@@ -974,11 +974,22 @@ without `help_center_id`.
 ## Views and replies
 
 **Last 30 days** (on the right of the editor; on a phone, under the text) shows how many readers opened
-the article on the help center and how many sent replies used it: replies that linked it, and AI drafts
-that quoted it and were sent. Each reply opens its conversation; the newest 50 are listed. The same
-reader counts once per 30 minutes, and bots, link previews and your team's previews never count.
-[Reports](results.md#help-center) shows every article side by side. An article in the trash keeps its
-numbers.
+the article on the help center, how many sent replies used it (replies that linked it, and AI drafts
+that quoted it and were sent) and how many requests customers opened from it (a help chat about it
+handed to your team, or an email from its **Still need help?** link; see
+[Reports](results.md#help-center)). Each reply and request opens its conversation; the newest 50 of
+each are listed. The same reader counts once per 30 minutes, and bots, link previews and your team's
+previews never count. [Reports](results.md#help-center) shows every article side by side. An article in
+the trash keeps its numbers.
+
+Your team's previews: anyone signed in to Colliedesk in that browser is not counted on your help
+center's Colliedesk address. On a custom domain, or on your workspace's own address, the browser does
+not send that sign-in, so a link in Colliedesk that opens the help center (from the editor, the help
+center settings, a conversation) marks the browser on that address with a cookie, `cd_team`,
+kept 30 days; its visits are not counted. The mark works only when the link is opened from Colliedesk:
+the same address copied and sent to a customer is counted as usual. A teammate who opens your custom
+domain directly the first time, or whose browser hides where a link came from, is counted until they
+open it once from Colliedesk.
 
 ## Searches
 
@@ -1692,7 +1703,8 @@ to serve on the domain again.
   reader can remove, and **Talk to a person** from there starts the message with the article's title
   and address. A `mailto:` contact link opens an email whose subject is "Question about: <title>" and
   whose text starts with the article's address (a link that already has its own `?subject=` is left as
-  you wrote it). Another contact link opens as it is. An article that is not published or is
+  you wrote it). A request that starts from either one is counted for the article in
+  [Reports](results.md#help-center) (**Led to requests**). Another contact link opens as it is. An article that is not published or is
   [kept away from AI](#keep-an-article-away-from-ai) is never named in the chat.
 - **Print** under an article's title opens its print page, at the article's address followed by
   `/print` (`/a/12-reset-your-password/print`): the title, the date and the text, without the header,
@@ -1709,7 +1721,9 @@ before the first question is an introduction and is left out.
 Pages have no scripts, no cookies and no tracking, with two exceptions: a reader who votes gets one
 cookie of the help center's own (`cd_reader`, kept a year, never read by script), so a second vote
 changes the first; with the [help chat](help-chat.md) on, article pages and the chat page load the
-chat's one script from the help center itself, and the chat keeps one cookie once a customer asks.
+chat's one script from the help center itself, and the chat keeps one cookie once a customer asks. A
+teammate who opens the help center from Colliedesk gets one more, `cd_team`, so their own
+visits are not counted (see [Views and replies](#views-and-replies)).
 The server counts the [views](#views-and-replies) of each article without a script or a cookie, and
 stores only the number per article, language and day.
 Pages follow the visitor's light or dark setting, and
@@ -1794,8 +1808,8 @@ What is sent, for each page a reader opens (the home page, a collection, an arti
   and browser in the request headers. Plausible turns them into its own daily visitor id and does not
   keep them.
 
-Bots, crawlers, link previews, prefetches, `HEAD` requests, the theme preview and a team member signed
-in on the same address send nothing. These are the visits that the article
+Bots, crawlers, link previews, prefetches, `HEAD` requests, the theme preview, a team member signed
+in on the same address and one who opened a custom domain from Colliedesk send nothing. These are the visits that the article
 [views](#views-and-replies) leave out too.
 
 Whether your readers must consent first is for your team to judge. Colliedesk does not ask them.

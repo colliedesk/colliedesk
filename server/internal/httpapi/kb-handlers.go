@@ -431,7 +431,7 @@ func (a *API) getKBArticle(response http.ResponseWriter, request *http.Request) 
 		writeKBError(response, err)
 		return
 	}
-	article.Views30d, article.Uses30d = &stats.Views, &stats.Uses
+	article.Views30d, article.Uses30d, article.Requests30d = &stats.Views, &stats.Uses, &stats.RequestsTotal
 	hideGapConversations(principal(request), &article)
 	writeJSON(response, http.StatusOK, article)
 }

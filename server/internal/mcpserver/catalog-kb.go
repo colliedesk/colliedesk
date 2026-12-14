@@ -79,7 +79,8 @@ const (
 	// kbArticleGetOutput adds the last 30 days of help center views and reply uses to one article read alone.
 	kbArticleGetOutput = `{"type":"object","required":["article"],"properties":{"article":` + kbArticleSchemaOpen + `,` +
 		`"views_30d":{"type":"integer","description":"Help center views in the last 30 days; per day with colliedesk_kb_article_stats."},` +
-		`"uses_30d":{"type":"integer","description":"Sent replies that linked it or were an AI draft quoting it, last 30 days."}}},` +
+		`"uses_30d":{"type":"integer","description":"Sent replies that linked it or were an AI draft quoting it, last 30 days."},` +
+		`"requests_30d":{"type":"integer","description":"Conversations opened from it, last 30 days."}}},` +
 		`"gap_source":` + kbGapSourceSchema + `,"reply_source":` + kbReplySourceSchema + `,"email_source":` + kbEmailSourceSchema + `}}`
 
 	kbCollectionSchema = `{"type":"object","required":["id","parent_id","name","slug","description","position","article_count","updated_at","default_template_id","visibility","effective_visibility"],"properties":{` +

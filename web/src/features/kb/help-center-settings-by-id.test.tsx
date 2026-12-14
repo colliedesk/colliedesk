@@ -104,6 +104,10 @@ test('the general settings of a second help center are saved on it by id, withou
   const calls = await openHardware({
     'PATCH /api/v1/help-centers/99999999-9999-4999-8999-999999999992': (call) => json(200, { ...hardwareCenter, ...(call.body as object) }),
   });
+  // Its address opens as the team's preview (team-link.ts); the words shown are the reader's address.
+  const address = screen.getByRole('link', { name: hardwareCenter.url });
+  expect(address).toHaveAttribute('href', `${hardwareCenter.url}?colliedesk_team=1`);
+  expect(address).toHaveAttribute('rel', 'noopener');
   const general = screen.getByRole('region', { name: 'General' });
   fireEvent.change(within(general).getByRole('textbox', { name: 'Title' }), { target: { value: 'Hardware answers' } });
   fireEvent.click(within(general).getByRole('checkbox', { name: 'Publish the help center' }));

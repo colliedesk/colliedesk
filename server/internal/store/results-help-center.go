@@ -79,10 +79,16 @@ func dailyCounts(ctx context.Context, tx pgx.Tx, sql string, args ...any) (map[s
 	return counts, rows.Err()
 }
 
+// notSpamRequest holds for a row q of kb_article_requests_opened whose conversation is not spam: a
+// request that turned out to be spam is left out. Postgres runs it as one anti-join (a join with a
+// status test per row costs several times more).
+const notSpamRequest = `NOT EXISTS (SELECT 1 FROM conversations c WHERE c.workspace_id=q.workspace_id AND c.id=q.conversation_id AND c.status='spam')`
+
 // helpCenterArticleVotes are an article's votes as its page shows them, for the row top.
 var helpCenterArticleVotes = strings.ReplaceAll(kbVoteCountsSQL, "$2", "top.id")
 
-// helpCenterArticles are the articles viewed or used in a sent reply in [from, to), most viewed first.
+// helpCenterArticles are the articles viewed, used in a sent reply or that led to a request in [from,
+// to), most viewed first.
 // Only articles the help center shows are listed: results reach members without a knowledge base
 // permission, so an article kept for the team or for help chat is never named. A helpCenterID lists
 // only the articles that help center shows.
@@ -97,11 +103,16 @@ func helpCenterArticles(ctx context.Context, tx pgx.Tx, workspaceID, helpCenterI
 		u AS (
 			SELECT kb_article_id AS id, count(DISTINCT message_id) AS uses FROM kb_article_uses
 			WHERE workspace_id=$1 AND created_at>=$4 AND created_at<$5 GROUP BY 1),
+		r AS (
+			SELECT q.kb_article_id AS id, count(*) AS requests FROM kb_article_requests_opened q
+			WHERE q.workspace_id=$1 AND q.created_at>=$4 AND q.created_at<$5 AND `+notSpamRequest+` GROUP BY 1),
 		top AS (
-			SELECT a.id, a.number, a.title, COALESCE(v.views, 0) AS views, COALESCE(u.uses, 0) AS uses, count(*) OVER () AS total
-			FROM v FULL JOIN u ON u.id=v.id JOIN kb_articles a ON a.id=COALESCE(v.id, u.id) AND `+shown+`
+			SELECT a.id, a.number, a.title, COALESCE(v.views, 0) AS views, COALESCE(u.uses, 0) AS uses, COALESCE(r.requests, 0) AS requests,
+				count(*) OVER () AS total
+			FROM v FULL JOIN u ON u.id=v.id FULL JOIN r ON r.id=COALESCE(v.id, u.id)
+			JOIN kb_articles a ON a.id=COALESCE(v.id, u.id, r.id) AND `+shown+`
 			ORDER BY views DESC, uses DESC, a.number LIMIT $6)
-		SELECT top.id::text, top.number, top.title, top.views, top.uses, top.total, votes.up, votes.down, votes.imported_up, votes.imported_down
+		SELECT top.id::text, top.number, top.title, top.views, top.uses, top.requests, top.total, votes.up, votes.down, votes.imported_up, votes.imported_down
 		FROM top, LATERAL (`+helpCenterArticleVotes+`) votes(up, down, imported_up, imported_down)
 		ORDER BY top.views DESC, top.uses DESC, top.number`, args...)
 	if err != nil {
@@ -112,7 +123,7 @@ func helpCenterArticles(ctx context.Context, tx pgx.Tx, workspaceID, helpCenterI
 	for rows.Next() {
 		var article results.HelpCenterArticle
 		var up, down, importedUp, importedDown int64
-		if err := rows.Scan(&article.ID, &article.Number, &article.Title, &article.Views, &article.Uses, &total, &up, &down, &importedUp, &importedDown); err != nil {
+		if err := rows.Scan(&article.ID, &article.Number, &article.Title, &article.Views, &article.Uses, &article.RequestsOpened, &total, &up, &down, &importedUp, &importedDown); err != nil {
 			return nil, 0, fmt.Errorf("read help center articles: %w", err)
 		}
 		article.Helpful, article.Votes = up+importedUp, up+importedUp+down+importedDown

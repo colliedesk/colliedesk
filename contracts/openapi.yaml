@@ -9301,14 +9301,17 @@ paths:
       operationId: getKBArticleStats
       x-permission: kb_articles:read
       description: >
-        How much an article was read and used: its help center views and the sent replies that used it,
-        per calendar day in the workspace's timezone, for the days [from, to) (to excluded). Without
-        `from` and `to` it is the last 30 days, today included, the same days as `views_30d` and
-        `uses_30d` on the article. A view is one reader opening the article in a browser, counted once
-        per 30 minutes; bots, link previews, prefetches and the team's own previews are not counted. A
-        use is a sent reply that linked the article (on any of the help center's addresses, old
-        Freshdesk addresses included) or was an AI draft quoting it, each reply once. `replies` lists
-        the newest 50 of those replies with their conversation.
+        How much an article was read and used: its help center views, the sent replies that used it and
+        the requests opened from it, per calendar day in the workspace's timezone, for the days [from, to)
+        (to excluded). Without `from` and `to` it is the last 30 days, today included, the same days as
+        `views_30d`, `uses_30d` and `requests_30d` on the article. A view is one reader opening the
+        article in a browser, counted once per 30 minutes; bots, link previews, prefetches and the team's
+        own previews (opened from the app) are not counted. A use is a sent reply that linked the article
+        (on any of the help center's addresses, old Freshdesk addresses included) or was an AI draft
+        quoting it, each reply once. A request is a conversation opened from the article: a help chat
+        handed off to the team about it, or an email whose "About this article" line the article's Still
+        need help? link wrote, each conversation once. `replies` and `requests` list the newest 50 of each
+        with their conversation.
       parameters:
         - {name: from, in: query, schema: {type: string, format: date}, description: 'First day (YYYY-MM-DD, workspace timezone). Give from and to together.'}
         - {name: to, in: query, schema: {type: string, format: date}, description: 'The day after the last one (YYYY-MM-DD), at most 366 days after from.'}
@@ -13583,7 +13586,7 @@ components:
       description: >-
         Help center article views next to the conversations opened, read live (not from the snapshot). A view is
         one reader opening an article in a browser, counted once per 30 minutes; bots, link previews, prefetches
-        and the team's own previews are not counted.
+        and the team's own previews (opened from the app) are not counted.
       required: [timezone, windows]
       properties:
         timezone: {type: string, description: The workspace's timezone (IANA); every day and week is a calendar day or week there.}
@@ -13640,11 +13643,11 @@ components:
               requests: {type: integer, minimum: 0}
         articles:
           type: array
-          description: The articles viewed or used in a sent reply in the window, most viewed first, at most 50.
+          description: The articles viewed, used in a sent reply or that led to a request in the window, most viewed first, at most 50.
           items:
             type: object
             additionalProperties: false
-            required: [id, number, title, views, helpful, votes, helpful_percent, uses]
+            required: [id, number, title, views, helpful, votes, helpful_percent, uses, requests_opened]
             properties:
               id: {type: string, format: uuid}
               number: {type: integer, minimum: 1}
@@ -13654,7 +13657,13 @@ components:
               votes: {type: integer, minimum: 0, description: All the votes its page counts now.}
               helpful_percent: {type: [integer, 'null'], minimum: 0, maximum: 100, description: Null without votes.}
               uses: {type: integer, minimum: 0, description: Sent replies in the window that linked it or were an AI draft quoting it.}
-        articles_total: {type: integer, minimum: 0, description: All the articles viewed or used in the window.}
+              requests_opened:
+                type: integer
+                minimum: 0
+                description: >-
+                  Conversations opened from it in the window (spam left out): a help chat handed off about it, or an
+                  email from its Still need help? link. GET /api/v1/kb/articles/{id}/stats lists them.
+        articles_total: {type: integer, minimum: 0, description: 'All the articles viewed, used or that led to a request in the window; one outside the first 50 is read with GET /api/v1/kb/articles/{id}/stats.'}
     ResultsReport:
       type: object
       additionalProperties: false
@@ -16867,6 +16876,7 @@ components:
         ai_drafts_this_month: {type: integer, minimum: 0, description: 'Only when one article is read (GET): the AI reply drafts this UTC month that used it as a source.'}
         views_30d: {type: integer, minimum: 0, description: 'Only when one article is read (GET): its help center views in the last 30 days, today included (GET /api/v1/kb/articles/{id}/stats has them per day).'}
         uses_30d: {type: integer, minimum: 0, description: 'Only when one article is read (GET): the sent replies in the last 30 days that linked it or were an AI draft quoting it.'}
+        requests_30d: {type: integer, minimum: 0, description: 'Only when one article is read (GET): the conversations opened from it in the last 30 days (a help chat handed off about it, or an email from its Still need help? link).'}
         id: {type: string, format: uuid}
         number: {type: integer, minimum: 1}
         collection_id: {type: string, format: uuid}
@@ -17093,7 +17103,7 @@ components:
     KBArticleStats:
       type: object
       additionalProperties: false
-      required: [article_id, timezone, from, to, first_day, last_day, views, uses, days, replies, replies_total]
+      required: [article_id, timezone, from, to, first_day, last_day, views, uses, days, replies, replies_total, requests, requests_total]
       properties:
         article_id: {type: string, format: uuid}
         timezone: {type: string, description: The workspace's timezone (IANA); every day is a calendar day there.}
@@ -17109,11 +17119,12 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [day, views, uses]
+            required: [day, views, uses, requests]
             properties:
               day: {type: string, format: date}
               views: {type: integer, minimum: 0}
               uses: {type: integer, minimum: 0}
+              requests: {type: integer, minimum: 0, description: Conversations opened from the article that day.}
         replies:
           type: array
           description: The newest 50 replies that used the article, newest first.
@@ -17133,6 +17144,28 @@ components:
                 items: {type: string, enum: [ai_source, link]}
               at: {type: string, format: date-time}
         replies_total: {type: integer, minimum: 0, description: 'All the replies that used it in the days; equals uses.'}
+        requests:
+          type: array
+          description: >-
+            The newest 50 conversations opened from the article in the days, newest first, spam left out. The customer
+            sent the article with the request (the help chat's article, the email's "About this article"
+            line), so a customer could name another article; a customer who deletes the line is not
+            counted.
+          items: {$ref: '#/components/schemas/KBArticleRequestOpened'}
+        requests_total: {type: integer, minimum: 0, description: 'All the conversations opened from it in the days, spam left out.'}
+    KBArticleRequestOpened:
+      type: object
+      additionalProperties: false
+      required: [conversation_id, display_ref, subject, via, at]
+      properties:
+        conversation_id: {type: string, format: uuid}
+        display_ref: {type: string, description: 'The conversation''s code, as the inbox shows it.'}
+        subject: {type: string}
+        via:
+          type: string
+          enum: [email, help_chat]
+          description: '`help_chat`: a help chat about the article was handed off to the team; `email`: the first email of the conversation carried the "About this article" line of the article''s Still need help? link.'
+        at: {type: string, format: date-time, description: When the conversation was opened from the article.}
     KBArticleVotes:
       type: object
       required: [article_id, helpful, not_helpful, imported, votes, resets]
