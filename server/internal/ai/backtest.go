@@ -89,6 +89,14 @@ func featureOf(kind string) string {
 	if isBacktestKind(kind) {
 		return FeatureBacktest
 	}
+	return slotOf(kind)
+}
+
+// slotOf is the feature whose model a task of kind runs on: an import's draft is a reply draft's.
+func slotOf(kind string) string {
+	if kind == TaskKBImportDraft {
+		return SlotDraft
+	}
 	return kind
 }
 

@@ -1030,9 +1030,12 @@ conversations; open it to see each one, linked. A gap gathers:
 - **Voted No**: a "No" vote on an article, with its "What was missing?" line when the reader wrote one.
 - **Chat handed to a person**: a help chat handed to a person on your team.
 - **Chat not answered**: a help chat answer that used no article, or that the reader rated not helpful.
-- **Recurring topic**: a conversation resolved in the last 30 days whose subject no published
-  article title matches. It is looked for once a day, only in a workspace that resolved at least 20
-  conversations in 30 days, and it uses no AI.
+- **Recurring topic**: a conversation resolved or closed whose subject no published article title
+  matches, by when it was last asked or answered (an imported conversation keeps its own dates). It
+  is looked for once a day among the last 30 days, only in a workspace with at least 20 of them, and
+  right after an import among its last 90 days ([Drafts after an import](#drafts-after-an-import)).
+  "Re:", "Fwd:" and the like at the start of a subject are left out, so a reply joins its question.
+  It uses no AI.
 - **Requested from a conversation**: someone on your team asked for an article from a conversation
   ([Request an article](inbox.md#request-an-article)), with its note when they wrote one.
 - **AI could not answer**: an automatic AI draft found information missing and a person answered the
@@ -1079,6 +1082,39 @@ The editor of such a draft shows **Sources**: the conversations it was written f
 A team member who may not read conversations sees that it was drafted from them, without the links.
 The gap stays open until you link it to the article or publish an article with a matching title.
 
+### Drafts after an import
+
+A full import from [Freshdesk](import-freshdesk.md) or [Help Scout](import-helpscout.md) brings years
+of solved conversations and few articles. Within a minute of it, the top of **Knowledge → Gaps** offers
+drafts for the questions the import asked most:
+
+- Colliedesk reads the import's conversations resolved or closed in the 90 days before it finished
+  and groups them by subject, without AI. It needs at least 20; with fewer it says so and offers
+  nothing.
+- It lists up to 10 topics asked in 2 conversations or more, the topics asked by the most people
+  first, with how many conversations and people asked each. A topic a published article's title
+  already matches is not listed.
+- Each topic has a checkbox, all checked at first. Uncheck the vague ones ("Help"). The cost shows
+  before anything starts: on Colliedesk's AI, what the checked drafts cost at most and what is left of
+  this month's AI, and how many fit when not all do; on your own provider, the tokens each draft uses
+  at most, billed by that provider.
+- **Draft** writes one article per checked topic, one after another, with the model of
+  [Reply drafts](ai.md#reply-drafts), the same way as
+  [Draft an article from a gap](#draft-an-article-from-a-gap). Each article is a **draft** in the
+  collection you chose (your first one by default) and names the conversations it was written from
+  under **Sources**. Nothing is published until someone publishes it the usual way.
+- A topic whose article someone publishes meanwhile, or whose gap someone dismisses or links to an
+  article, is skipped without using AI, and says which. A topic's draft waits
+  until its conversations are ready for AI, which takes a few minutes after a large import.
+- **Stop** stops the drafts not written yet; the ones written stay. **Draft** again writes the rest.
+  If this month's AI runs out during the run, it stops by itself and says so.
+- **Not now** folds the offer to one line; **Show** opens it again. It goes away 30 days after it
+  ended, or once none of its topics is open any more.
+
+Running the same import again offers only topics it never offered or drafted before. Undoing the
+import removes the offer; the drafts it wrote stay, since they are your team's now. With Reply drafts
+off, the offer shows its topics and links to Settings → Built-in AI instead of **Draft**.
+
 ### Start a draft from a gap
 
 An open gap that conversations asked for also has **Start a draft** (`kb_articles:create`). It opens
@@ -1101,7 +1137,9 @@ A deleted help chat takes its signals with it. Gaps are not in the [export](expo
 searches, votes and chats they come from are. An AI agent works the same list with the MCP tools
 `colliedesk_kb_gaps_list`, `colliedesk_kb_gap_get` and `colliedesk_kb_gap_update`, drafts an
 article with `colliedesk_kb_gap_draft`, starts an empty one with `colliedesk_kb_gap_article_start`, and
-makes one from a sent reply with `colliedesk_kb_article_from_reply`.
+makes one from a sent reply with `colliedesk_kb_article_from_reply`. After an import it reads the offer
+and its cost as `import_drafts` of `colliedesk_kb_gaps_list`, starts it with
+`colliedesk_kb_import_drafts_start` and stops or folds it with `colliedesk_kb_import_drafts_update`.
 
 ## Out of date articles
 

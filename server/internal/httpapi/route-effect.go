@@ -162,6 +162,7 @@ var routesReachingOutside = map[string]string{
 	"POST /api/v1/ai/backtests":                                  "AI provider",
 	"POST /api/v1/conversations/{id}/ai-triage":                  "AI provider",
 	"POST /api/v1/kb/gaps/{id}/draft":                            "AI provider",
+	"POST /api/v1/kb/gaps/import-drafts/{id}/start":              "AI provider",
 	"POST /api/v1/intake/gatherings/{id}/requeue":                "AI provider",
 	"POST /api/v1/ai/models":                                     "AI provider",
 	"POST /api/v1/ai/providers":                                  "AI provider",

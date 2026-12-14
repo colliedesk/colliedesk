@@ -196,6 +196,9 @@ func Undo(ctx context.Context, pool *pgxpool.Pool, storage attachments.Storage, 
 	if err := results.MarkImportUndone(ctx, tx, workspaceID, source); err != nil {
 		return UndoResult{}, err
 	}
+	if err := store.ForgetKBImportDrafts(ctx, tx, workspaceID, source); err != nil {
+		return UndoResult{}, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return UndoResult{}, fmt.Errorf("commit undo: %w", err)
 	}

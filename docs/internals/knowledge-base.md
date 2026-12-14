@@ -415,11 +415,68 @@ reads), `store/kb-gaps-place.go` (filing a signal, the automatic fix), `store/kb
 - **Fixed and reopened.** Publishing an article whose title scores at least the threshold against an
   open gap marks it fixed automatically. A fixed gap asked for more than 7 days after the fix
   (`kbGapReopenAfter`) opens again; a person's change clears `fixed_automatically`.
-- **Recurring topics.** Once a day per workspace, only with at least 20 conversations resolved in 30
-  days (`kbGapTopicsMinConversations`), a resolved conversation whose subject no published article
-  title matches becomes a signal. No AI is called.
+- **Recurring topics.** Once a day per workspace, only with at least 20 conversations resolved or
+  closed in 30 days (`kbGapTopicsMinConversations`), such a conversation whose subject no published
+  article title matches becomes a signal. No AI is called. One time rule for every conversation:
+  `COALESCE(last_public_at, created_at)` (`kbGapConversationAt`), the newest public message as the
+  source wrote it, never `ai_retrieval_docs.updated_at`: that is when it was indexed, which turned
+  years of imported history into "the last 30 days". The subject goes in without the reply and
+  forward prefixes mail adds (`withoutReplyPrefixes`, one list); the other kinds keep `kbGapKey` as is.
 - **Retention and export.** Signals stay after their search ages out or their article is purged
   (they are already masked). A deleted chat deletes its signals. Gaps are not in the export.
+
+### Drafts after an import
+
+#349. Migration `20261215200000-kb-import-drafts`; code `store/kb-import-drafts.go` (queue, topics,
+read), `ai/kb_import_drafts.go` (estimate, start, stop, the task), `httpapi/kb-import-drafts-handlers.go`,
+MCP `catalog-kb-import-drafts.go`.
+
+- **Hook.** Next to `MarkImportFinished`, in the importer's transaction (`freshdesk.markResults`, a full
+  run only; Help Scout's end of run), `store.QueueKBImportDrafts` writes an offer `waiting` and a
+  `kb_gap_pending` row of kind `import_finished` naming it. A FAILED run queues nothing; a run again
+  while one waits moves its finish; while one runs, nothing changes. The CLI has no AI: it only queues,
+  and the gaps worker of `serve` reads the topics, so no new privileged path was needed.
+- **Topics at once, no AI, no index.** The worker reads the import's conversations (`import_items`,
+  entity `ticket`, of the offer's source) resolved or closed with their newest public message in the
+  90 days before the finish, files them as `recurring_topic` signals (the shared `fileRecurringTopics`),
+  and keeps up to 10 open gaps asked from 2 of them or more, most distinct askers first, that no
+  published title matches. It never waits for the whole workspace to be indexed: mail keeps arriving.
+  A large import is filed `kbImportTopicsPerPass` (200) conversations per transaction, so the gaps
+  lock and the transaction stay short; the queue row stays until the last share, `conversations_read`
+  is the cursor (and the progress the page shows), and a share that moved asks for the next batch at
+  once (up to `kbGapBatchesPerWorkspace` per tick).
+- **Never offered twice.** An earlier offer of the same import that nobody started (every topic still
+  pending) gives way: it is deleted in the transaction that reads the new topics, and its gaps are
+  weighed again with the new ones, so a run again never hides the top questions. A gap that is a topic
+  of an offer someone started (`kb_import_draft_topics` rows are kept) or has an article drafted from
+  it (`source_meta.gap.id`, the trash included) is not a topic. An offer with nothing new is deleted,
+  so the earlier one stays shown.
+- **Which offer shows.** `GET /kb/gaps` carries one running or waiting first, so its Stop never goes
+  away, else the newest one (`ShownKBImportDrafts`), unless it ended more than 30 days ago, or waits
+  for a start with no topic still open. A topic not started whose gap was fixed or dismissed reads
+  as `skipped_closed` (a published title that covers it: `skipped_covered`) and is neither priced nor
+  drafted. The task records the same two reasons (`store.KBGapNoLongerNeeded`). If the draft provider cannot be opened, the
+  offer shows without its cost and `ai.on` false rather than failing the list.
+- **Cost from prices only.** `per_draft_micro_usd` is `estimateMicroUSD` of the reply-draft model at
+  6,000 tokens in and 4,000 out, the bound `typicalCallFits` holds each draft to; never an average of
+  past calls, which moves between a read and a start. A start sends the cost back: a mismatch is 409
+  `estimate_changed` with the estimate; more than the allowance left is 402 with `fits`.
+- **The task.** One `ai_tasks` row per topic, kind `kb_import_draft`, `kb_import_draft_id` set (CHECK);
+  it resolves the draft slot (`slotOf`) and meters as feature `draft`. It is claimed with backtests,
+  after people's tasks, so ten queued drafts never hold back a person's reply draft, and one at a time
+  per workspace (the claim skips the others while one holds a live lease), so a Stop loses at most
+  the call under way. It waits (released
+  without an attempt, 30 s, at most 6 h) while a conversation of its topic is in
+  `ai_retrieval_pending`; skips a topic a published title covers by now (`skipped_covered`, no call);
+  checks `typicalCallFits` before the call; and writes the article (`store.InsertKBArticle`, the same
+  `writeKBGapDraft` as a person's press) and the topic in `Run.Record`, so a Stop that lands during the
+  call records nothing. A failed task marks its topic failed (`kbImportDraftTaskEnded`, from the
+  worker's `finish`); `ai_allowance_reached` stops the offer and puts the queued topics back to pending.
+- **Way out.** PATCH `status: stopped` cancels the queued tasks and puts their topics back to pending;
+  a start drafts pending and failed topics again. `hidden` folds the offer and is undone the same way.
+  `import undo` deletes the offers of its source in its transaction; the articles stay.
+- **Not exported.** An offer is derived state of gaps, which are not exported either; the drafts it
+  wrote are articles, exported with `source_meta.gap`.
 
 ### Drafting an article from a gap
 

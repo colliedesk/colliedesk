@@ -198,6 +198,13 @@ leaves no row. No prompt or answer is stored.
 
 Handlers register per kind (`Worker.Handle`); a task without one fails (`no_handler`).
 
+A kind that is not a feature names the feature whose model and usage it borrows: `slotOf` maps
+`kb_import_draft` (an import's article drafts, [knowledge-base.md](knowledge-base.md#drafts-after-an-import))
+to `draft`, and `featureOf` meters backtest kinds as `backtest`. Backtest and import-draft tasks are
+claimed after people's own tasks of the workspace. A handler that must wait for something outside the
+queue (an import draft waiting for its conversations to be indexed) returns `errNotIndexedYet`: the
+task goes back without counting an attempt, for at most `notIndexedWait`.
+
 ## Automatic limits and the allowance
 
 Automatic tasks count against `ai_automatic_limits` (default 300 a UTC day, 30 a minute) when they

@@ -25,7 +25,17 @@ func (a *API) listKBGaps(response http.ResponseWriter, request *http.Request) {
 		writeKBError(response, err)
 		return
 	}
-	writeJSON(response, http.StatusOK, map[string]any{"items": gaps})
+	// The offer of drafts after an import leads the open list (#349); a filtered list has none.
+	var importDrafts *domain.KBImportDrafts
+	if filter.Status == "" || filter.Status == "open" {
+		if filter.Kind == "" && filter.Similar == "" {
+			if importDrafts, err = a.ai.KBImportDraftsShown(request.Context(), principal(request).Workspace.ID); err != nil {
+				writeKBError(response, err)
+				return
+			}
+		}
+	}
+	writeJSON(response, http.StatusOK, map[string]any{"items": gaps, "import_drafts": importDrafts})
 }
 
 // getKBGap answers one gap with its newest signals and, for a caller who may read conversations, the

@@ -89,6 +89,7 @@ func (a *API) routeSpecs() []routeSpec {
 		a.getKBSearchReport,
 		a.listHelpCenters, a.createHelpCenter, a.getHelpCenterByID, a.patchHelpCenter, a.deleteHelpCenter,
 		a.listKBGaps, a.getKBGap, a.updateKBGap, a.draftKBGapArticle,
+		a.startKBImportDrafts, a.updateKBImportDrafts,
 		a.requestKBArticle, a.withdrawKBArticleRequest, a.startKBGapArticle, a.makeKBArticleFromReply,
 		a.getAutoAnswerReadiness,
 		a.stopAIDraftAutoSend, a.setAIDraftCheck, a.removeAIDraftCheck,

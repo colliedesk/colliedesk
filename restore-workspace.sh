@@ -112,6 +112,13 @@ BEGIN
     IF to_regclass('ai_tasks') IS NOT NULL THEN
         DELETE FROM ai_tasks WHERE workspace_id = '$wid';
     END IF;
+    -- An import's drafts that were being written come back stopped, their topics to start again.
+    IF to_regclass('kb_import_drafts') IS NOT NULL THEN
+        UPDATE kb_import_draft_topics SET status = 'pending'
+            WHERE workspace_id = '$wid' AND status = 'queued';
+        UPDATE kb_import_drafts SET status = 'stopped', stop_reason = 'stopped', finished_at = now()
+            WHERE workspace_id = '$wid' AND status = 'running';
+    END IF;
     -- Nor does an automatic mode: AI applying suggestions or writing drafts by itself is turned on
     -- again by an admin, not by a restore.
     IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'ai_slots' AND column_name = 'automatic') THEN
