@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { beforeEach, expect, test, vi } from 'vitest';
 import type { Conversation, Message } from '../../api/schemas';
 import { PermissionsContext } from '../../lib/permissions-context';
+import { createQueryClient } from '../../query-client';
 import { permissionsOf } from '../../test-roles';
 import { MakeArticleMenu, RequestArticleButton } from './article-request';
 
@@ -85,6 +86,26 @@ test('Undo takes the request back, and a request made before has nothing to undo
   fireEvent.click(screen.getByRole('button', { name: 'Request' }));
   await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('This conversation already asked for Reset a password.'));
   expect(within(screen.getByRole('status')).queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+});
+
+// #796: refetching the closing dialog's similar search after a request was filed sent a request the page
+// abandoned at once, which the server logged as a 400. Count the calls: the abandoned one never resolves.
+test('after the request is filed or taken back, the closed dialog does not ask for similar requests again', async () => {
+  gaps.ask.mockResolvedValue({ gap: gap(), created: true, added_to_existing: false });
+  gaps.withdraw.mockResolvedValue(undefined);
+  client = createQueryClient(); // the app's own: an answer stays fresh for 15 seconds
+  view(<RequestArticleButton conversation={conversation} timeline={timeline} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Request article' }));
+  await waitFor(() => expect(gaps.similar).toHaveBeenCalledTimes(1));
+  fireEvent.click(screen.getByRole('button', { name: 'Request' }));
+  fireEvent.click(within(await screen.findByRole('status')).getByRole('button', { name: 'Undo' }));
+  expect(await screen.findByRole('status')).toHaveTextContent('Request taken back.');
+  await act(async () => {});
+  expect(gaps.similar).toHaveBeenCalledTimes(1);
+
+  // Opened again within those 15 seconds, the dialog still asks afresh: it never shows what was similar before.
+  fireEvent.click(screen.getByRole('button', { name: 'Request article' }));
+  await waitFor(() => expect(gaps.similar).toHaveBeenCalledTimes(2));
 });
 
 test('a role that may not read the knowledge base has no Request article', () => {
