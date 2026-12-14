@@ -22,7 +22,10 @@ import './article-request.css';
 const maxLength = 300;
 const firstLine = (text: string) => text.split('\n').map((line) => line.trim()).find(Boolean)?.slice(0, maxLength) ?? '';
 const refusal = (error: unknown, fallback: string) => (error instanceof InvalidRequestError ? error.message : fallback);
-const refreshGaps = (client: ReturnType<typeof useQueryClient>) => void client.invalidateQueries({ queryKey: ['kb-gaps'] });
+// Marks every gaps list stale without refetching now: the one query showing is the closing dialog's similar
+// search, and a refetch it abandons at once reached the server log as an error (#796). A screen that shows a
+// gaps list next loads it afresh.
+const refreshGaps = (client: ReturnType<typeof useQueryClient>) => void client.invalidateQueries({ queryKey: ['kb-gaps'], refetchType: 'none' });
 
 interface Toast { text: string; undo: boolean }
 

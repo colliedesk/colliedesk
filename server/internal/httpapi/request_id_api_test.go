@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/colliedesk/colliedesk/server/internal/httpapi"
 )
 
 var generatedRequestID = regexp.MustCompile(`^[0-9a-f]{12}$`)
@@ -142,5 +144,41 @@ func TestAccessLogCarriesNoQueryString(t *testing.T) {
 	access := logLines(t, logs, "api request")
 	if len(access) != 1 || strings.Contains(logs.String(), "secret") || access[0]["status"] != float64(401) {
 		t.Fatalf("access log %s", logs.String())
+	}
+}
+
+// #796: a client that leaves before the answer (a page closed or left) makes the handler fail on a canceled
+// context, and the 400 or 401 it writes reaches nobody. The access log names it 499 client_closed at INFO, so
+// it never reads as a failed request; a status written before the client left, and an error with the client
+// still there, are logged as they are.
+func TestAccessLogNamesARequestTheClientLeftAs499(t *testing.T) {
+	for name, tc := range map[string]struct {
+		leaves bool
+		status int
+		level  string
+		logged float64
+		closed bool
+	}{
+		"left, then the handler failed":   {leaves: true, status: http.StatusBadRequest, level: "INFO", logged: 499, closed: true},
+		"left after a successful answer":  {leaves: true, status: http.StatusOK, level: "DEBUG", logged: 200},
+		"stayed, and the handler refused": {status: http.StatusBadRequest, level: "WARN", logged: 400},
+		"stayed, and the handler crashed": {status: http.StatusInternalServerError, level: "ERROR", logged: 500},
+	} {
+		t.Run(name, func(t *testing.T) {
+			logs := captureLogs(t)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			handler := httpapi.WithRequestID(http.HandlerFunc(func(response http.ResponseWriter, _ *http.Request) {
+				if tc.leaves {
+					cancel()
+				}
+				response.WriteHeader(tc.status)
+			}))
+			handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/v1/kb/gaps?similar=secret", nil).WithContext(ctx))
+			access := logLines(t, logs, "api request")
+			if len(access) != 1 || access[0]["level"] != tc.level || access[0]["status"] != tc.logged || (access[0]["client_closed"] == true) != tc.closed {
+				t.Fatalf("access log %s, want level %s status %v client_closed %v", logs.String(), tc.level, tc.logged, tc.closed)
+			}
+		})
 	}
 }
