@@ -402,7 +402,7 @@ reads), `store/kb-gaps-place.go` (filing a signal, the automatic fix), `store/kb
 - **Workspace deletion.** Every trigger that writes guards with `WHERE EXISTS` on `workspaces`, so a
   cascade from a workspace being deleted writes nothing; the chat delete trigger likewise skips the
   recount while its workspace goes.
-- **The worker.** `serve` runs `RunKBGaps` every 30 s. One transaction at a time changes a
+- **The worker.** `serve` runs `RunKBGaps` every 30 s (`store.KBGapsEvery`; `TestTheGapsJobRunsAtLeastOnceAMinute` holds it to at most a minute, the bound docs/user promises, and proves the job runs again each interval). One transaction at a time changes a
   workspace's gaps (`lockKBGaps`, a transaction advisory lock); another process skips that workspace.
   A failing workspace keeps its queue and does not hold up the others. A source still held by
   another transaction stays queued.
