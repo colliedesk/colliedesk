@@ -1061,7 +1061,14 @@ span.kb-article-open { opacity: 0.35; }
 .kb-conflict-reason { color: var(--text-2); }
 .kb-vote-list { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; font-size: var(--fs-small); }
 .kb-vote-list li { display: grid; gap: 2px; }
-.kb-stats-replies { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; font-size: var(--fs-small); }
+/* Each list sits under its own line (replies under "Used in", requests under "Led to"), indented on a hairline. */
+.kb-stats-replies { display: grid; gap: var(--space-1); margin: 0; padding: 0 0 0 var(--space-3); border-left: 1px solid var(--line); list-style: none; font-size: var(--fs-small); }
+.kb-stats-replies li { display: grid; overflow-wrap: anywhere; }
+/* How a request came (Help chat, Email), on its own line under the conversation. */
+.kb-stats-replies .kb-stats-via { color: var(--text-3); font-size: var(--fs-label); line-height: 16px; }
+@media (max-width: 44rem), (pointer: coarse) {
+  .kb-stats-replies a { display: inline-flex; align-items: flex-end; min-height: var(--touch); }
+}
 .kb-vote-line { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: baseline; }
 .kb-vote-answer { font-weight: 600; color: var(--text-2); }
 .kb-vote-missing { color: var(--text-2); overflow-wrap: anywhere; }

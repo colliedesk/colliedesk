@@ -205,7 +205,10 @@ test('the test chat answers as the customer sees it, and Yes, No and Talk to a p
   expect(pane.querySelector('[role="tabpanel"]')?.textContent).not.toContain('**');
   expect(pane.textContent).toContain('[1]');
   const sources = within(pane).getByRole('list', { name: 'Learn more in these articles' });
-  expect(within(sources).getByRole('link', { name: /Reset your password/ })).toHaveAttribute('href', 'https://help.acme.test/a/12');
+  // The article opens on the help center as the team's preview, not counted as a reader's view.
+  const source = within(sources).getByRole('link', { name: /Reset your password/ });
+  expect(source).toHaveAttribute('href', 'https://help.acme.test/a/12?colliedesk_team=1');
+  expect(source).toHaveAttribute('rel', 'noopener');
   const calls = aiApi.chatPreview.mock.calls.length + helpChatApi.setLive.mock.calls.length + channelsApi.update.mock.calls.length;
   fireEvent.click(within(pane).getByRole('button', { name: 'Yes' }));
   expect(within(pane).getByRole('button', { name: 'Yes' })).toHaveAttribute('aria-pressed', 'true');

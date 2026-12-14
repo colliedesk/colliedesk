@@ -803,6 +803,16 @@ type KBArticleUse struct {
 	CreatedAt      time.Time `json:"created_at"`
 }
 
+// KBArticleRequestOpened is a conversation opened from an article: Via is help_chat (a help chat about
+// the article was handed off to the team) or email (its first email carried the article's Still need
+// help? line).
+type KBArticleRequestOpened struct {
+	ArticleID      string    `json:"article_id"`
+	ConversationID string    `json:"conversation_id"`
+	Via            string    `json:"via"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
 // HelpCenter is the public help center's settings, its theme and the knowledge base counters. A null
 // theme field is the default look; the logo and favicon are kb-images.ndjson ids.
 type HelpCenter struct {
@@ -1580,6 +1590,7 @@ type Sink interface {
 	KBArticleVote(KBArticleVote) error
 	KBArticleView(KBArticleView) error
 	KBArticleUse(KBArticleUse) error
+	KBArticleRequestOpened(KBArticleRequestOpened) error
 	KBSearch(KBSearch) error
 	KBReview(KBReview) error
 	KBReviewReviewer(KBReviewReviewer) error

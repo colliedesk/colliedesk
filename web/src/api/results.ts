@@ -58,7 +58,7 @@ const helpCenterWindowSchema = z.object({
   from: date, to: date, views: count, requests: count, score: z.number().nullable(),
   weeks: z.array(z.object({ from: date, to: date, first_day: day, last_day: day, views: count, requests: count, score: z.number().nullable() })),
   days: z.array(z.object({ day, views: count, requests: count })),
-  articles: z.array(z.object({ id: z.string().uuid(), number: count, title: z.string(), views: count, helpful: count, votes: count, helpful_percent: count.nullable(), uses: count })),
+  articles: z.array(z.object({ id: z.string().uuid(), number: count, title: z.string(), views: count, helpful: count, votes: count, helpful_percent: count.nullable(), uses: count, requests_opened: count })),
   articles_total: count,
 });
 const helpCenterSchema = z.object({ timezone: z.string(), windows: z.object({ '30d': helpCenterWindowSchema, '7d': helpCenterWindowSchema }) });

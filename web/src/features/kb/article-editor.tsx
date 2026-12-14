@@ -47,6 +47,7 @@ import { baseName, fileProblem, kindOf, uploadVideo } from './media-uploads';
 import { addPoster } from './video-poster';
 import { InsertTemplateMenu, useTemplateStart } from './article-template';
 import { reviewMessages as r } from './review-messages';
+import { teamLink, teamRel } from './team-link';
 
 // The limits the server checks (server/internal/domain/kb.go), counted in characters like the server.
 export const maxTitle = 300;
@@ -631,7 +632,7 @@ export function ArticleEditor({ article, collections, defaultCollection, timezon
   const actions: MenuItem[] = [
     ...(base ? [
       { label: kbMessages.viewOnHelpCenter, icon: 'external' as const, hint: status !== 'published' ? kbMessages.draft : isPublic === false ? kbMessages.helpCenterOffShort : undefined,
-        disabled: status !== 'published' || isPublic !== true, onSelect: () => window.open(base.url, '_blank', 'noopener') },
+        disabled: status !== 'published' || isPublic !== true, onSelect: () => window.open(teamLink(base.url), '_blank', teamRel) },
       { label: kbMessages.copyLink, icon: 'copy' as const, onSelect: () => void navigator.clipboard.writeText(base.url).then(() => setNotice(kbMessages.linkCopied)) },
       { label: kbMessages.versionHistory, icon: 'history' as const, onSelect: () => setHistoryOpen(true) },
     ] : []),

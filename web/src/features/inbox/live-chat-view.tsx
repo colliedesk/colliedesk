@@ -10,6 +10,7 @@ import { MarkdownBody } from './markdown-body';
 import { PlainTextBody } from './plain-text-body';
 import { liveChatsHeardAt, serverNow, useLiveChat } from './live-chat-store';
 import './live-chat.css';
+import { teamLink, teamRel } from '../kb/team-link';
 
 // A help chat conversation as a chat (#124): the marks on the inbox list and the line under the open conversation's
 // title say whether the visitor is waiting, here, typing or gone; the AI chat a hand-off carries is a summary card for
@@ -180,9 +181,9 @@ export function HandoffSummary({ item, timezone, conversationId }: { item: Messa
         <time dateTime={item.created_at} title={stampTitle(item.created_at, timezone)}>{formatDate(item.created_at, timezone)}</time></header>
       <dl>
         {handoff.question && <><dt>{text.question}</dt><dd>{handoff.question}</dd></>}
-        {handoff.article && <><dt>{text.article}</dt><dd><a href={handoff.article.url} target="_blank" rel="noreferrer">{handoff.article.title}</a></dd></>}
+        {handoff.article && <><dt>{text.article}</dt><dd><a href={teamLink(handoff.article.url)} target="_blank" rel={teamRel}>{handoff.article.title}</a></dd></>}
         {sources.length > 0 && <><dt>{text.articles}</dt><dd><ul>{sources.map((source, index) => <li key={index}>
-          {source.url ? <a href={source.url} target="_blank" rel="noreferrer">{source.title}</a> : source.title}</li>)}</ul></dd></>}
+          {source.url ? <a href={teamLink(source.url)} target="_blank" rel={teamRel}>{source.title}</a> : source.title}</li>)}</ul></dd></>}
       </dl>
       <p className="asked">{text.asked(timeOf(item.created_at, timezone))}</p>
       <div className="handoff-foot">{toggle}<a href={`/settings/ai/conversations/${conversationId}/chat`}>{text.transcript}</a></div>

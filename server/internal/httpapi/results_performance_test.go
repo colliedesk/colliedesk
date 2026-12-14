@@ -187,6 +187,11 @@ func seedResultsFixture(t *testing.T, pool *pgxpool.Pool, workspace string, now,
 			WHERE m.workspace_id=$1 AND m.kind='outgoing' AND c.channel='email' AND abs(hashtext(m.id::text))%4=0
 				AND (k.kind='link' OR abs(hashtext(m.id::text))%5=0)
 			ON CONFLICT DO NOTHING`,
+		// Every third Colliedesk conversation was opened from an article, half by help chat, half by email.
+		`INSERT INTO kb_article_requests_opened(workspace_id,kb_article_id,conversation_id,via,created_at)
+			SELECT c.workspace_id,a.id,c.id,CASE WHEN abs(hashtext(c.id::text))%2=0 THEN 'help_chat' ELSE 'email' END,c.created_at
+			FROM conversations c JOIN kb_articles a ON a.workspace_id=c.workspace_id AND a.number=1+abs(hashtext(c.id::text))%200
+			WHERE c.workspace_id=$1 AND c.origin IS NULL AND abs(hashtext(c.id::text))%3=0`,
 	}
 	for index, sql := range help {
 		args := []any{workspace}
@@ -197,7 +202,7 @@ func seedResultsFixture(t *testing.T, pool *pgxpool.Pool, workspace string, now,
 			t.Fatalf("%s: %v", sql, err)
 		}
 	}
-	for _, table := range []string{"conversations", "messages", "conversation_status_changes", "import_items", "time_entries", "kb_articles", "kb_article_views", "kb_article_uses"} {
+	for _, table := range []string{"conversations", "messages", "conversation_status_changes", "import_items", "time_entries", "kb_articles", "kb_article_views", "kb_article_uses", "kb_article_requests_opened"} {
 		if _, err := pool.Exec(ctx, `ANALYZE `+table); err != nil {
 			t.Fatal(err)
 		}

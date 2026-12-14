@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -98,4 +99,18 @@ func ContactWords() []string {
 		words = append(words, text.Contact)
 	}
 	return words
+}
+
+// AboutLines are the starts of the line the Still need help? email link writes first in a mail, in
+// every language ("About this article:", "Về bài viết này:", …), each followed by the article's address:
+// a new conversation whose first email has one counts as a request opened from the article.
+func AboutLines() []string {
+	lines := make([]string, 0, len(stillHelpTexts))
+	for _, text := range stillHelpTexts {
+		start, _, _ := strings.Cut(text.About, "%s")
+		if start = strings.TrimSpace(start); start != "" && !slices.Contains(lines, start) {
+			lines = append(lines, start)
+		}
+	}
+	return lines
 }

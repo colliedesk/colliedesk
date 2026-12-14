@@ -230,6 +230,7 @@ func (s idleSink) KBArticleConflict(export.KBArticleConflict) error             
 func (s idleSink) KBArticleVote(export.KBArticleVote) error                             { return nil }
 func (s idleSink) KBArticleView(export.KBArticleView) error                             { return nil }
 func (s idleSink) KBArticleUse(export.KBArticleUse) error                               { return nil }
+func (s idleSink) KBArticleRequestOpened(export.KBArticleRequestOpened) error           { return nil }
 func (s idleSink) KBSearch(export.KBSearch) error                                       { return nil }
 func (s idleSink) KBVideo(export.KBVideo) error                                         { return nil }
 func (s idleSink) KBFile(export.KBFile) error                                           { return nil }

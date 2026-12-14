@@ -57,17 +57,18 @@ func (s *Store) recordKBArticleUses(ctx context.Context, tx pgx.Tx, workspaceID,
 	return nil
 }
 
-// helpCenterSite is what names the workspace's help center in an address: its slug, this server's
-// hosts, its verified custom domain and the Freshdesk hosts of its imports (the account's host and the
-// old help center domain the import was given).
+// helpCenterSite is what names the workspace's help centers in an address: its slug, this server's
+// hosts, its verified custom domains, the handles of its other help centers and the Freshdesk hosts of
+// its imports (the account's host and the old help center domain the import was given).
 func (s *Store) helpCenterSite(ctx context.Context, tx pgx.Tx, workspaceID string) (kblinks.Site, error) {
 	site := kblinks.Site{AppHost: s.appHost}
 	if err := tx.QueryRow(ctx, `SELECT w.slug,
 			COALESCE((SELECT array_agg(d.hostname) FROM help_center_domains d WHERE d.workspace_id=w.id AND d.status='active'), '{}'),
 			COALESCE((SELECT array_agg(DISTINCT lower(h.host)) FROM import_jobs j
 				CROSS JOIN LATERAL (VALUES (j.domain), (j.options->>'old_help_center_domain')) h(host)
-				WHERE j.workspace_id=w.id AND j.kind='import' AND j.source='freshdesk' AND COALESCE(h.host,'')<>''), '{}')
-		FROM workspaces w WHERE w.id=$1`, workspaceID).Scan(&site.Slug, &site.Hosts, &site.FreshdeskHosts); err != nil {
+				WHERE j.workspace_id=w.id AND j.kind='import' AND j.source='freshdesk' AND COALESCE(h.host,'')<>''), '{}'),
+			COALESCE((SELECT array_agg(c.handle) FROM help_centers c WHERE c.workspace_id=w.id AND c.handle IS NOT NULL), '{}')
+		FROM workspaces w WHERE w.id=$1`, workspaceID).Scan(&site.Slug, &site.Hosts, &site.FreshdeskHosts, &site.Handles); err != nil {
 		return kblinks.Site{}, fmt.Errorf("read help center site: %w", err)
 	}
 	site.SlugHost = workspacehost.Host(s.helpCenterDomain, site.Slug)

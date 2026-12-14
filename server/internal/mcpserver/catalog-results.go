@@ -30,9 +30,9 @@ const (
 	resultsHelpCenterWindow = `{"type":"object","required":["from","to","views","requests","score","weeks","days","articles","articles_total"],"properties":{` + resultsHelpCenterCounts + `,` +
 		`"weeks":{"type":"array","items":{"type":"object","required":["from","to","first_day","last_day","views","requests","score"],"properties":{` + resultsHelpCenterCounts + `,"first_day":{"type":"string"},"last_day":{"type":"string"}}}},` +
 		`"days":{"type":"array","items":{"type":"object","required":["day","views","requests"],"properties":{"day":{"type":"string"},"views":{"type":"integer"},"requests":{"type":"integer"}}}},` +
-		`"articles":{"type":"array","description":"At most 50, most viewed first; helpful and votes are what the article's page shows now.","items":{"type":"object","required":["id","number","title","views","helpful","votes","helpful_percent","uses"],"properties":{` +
-		`"id":{"type":"string"},"number":{"type":"integer"},"title":{"type":"string"},"views":{"type":"integer"},"helpful":{"type":"integer"},"votes":{"type":"integer"},"helpful_percent":{"type":["integer","null"]},"uses":{"type":"integer"}}}},` +
-		`"articles_total":{"type":"integer"}}}`
+		`"articles":{"type":"array","description":"At most 50, most viewed first; helpful and votes are what the article's page shows now; requests_opened are conversations opened from it.","items":{"type":"object","required":["id","number","title","views","helpful","votes","helpful_percent","uses","requests_opened"],"properties":{` +
+		`"id":{"type":"string"},"number":{"type":"integer"},"title":{"type":"string"},"views":{"type":"integer"},"helpful":{"type":"integer"},"votes":{"type":"integer"},"helpful_percent":{"type":["integer","null"]},"uses":{"type":"integer"},"requests_opened":{"type":"integer"}}}},` +
+		`"articles_total":{"type":"integer","description":"Read one past the first 50 with colliedesk_kb_article_stats."}}}`
 	resultsHelpCenterOutput = `{"type":"object","required":["timezone","windows"],"properties":{"timezone":{"type":"string"},` +
 		`"windows":{"type":"object","required":["30d","7d"],"properties":{"30d":` + resultsHelpCenterWindow + `,"7d":` + resultsHelpCenterWindow + `}}}}`
 )

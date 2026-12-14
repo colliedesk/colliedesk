@@ -32,12 +32,12 @@ test('an agent sees whether it is on but cannot change it', async () => {
   expect(screen.getByText('Only admins can turn the help center on or off.')).toBeInTheDocument();
 });
 
-test('everyone sees the public address as a link, also while the help center is off', async () => {
+test('everyone sees the public address as a link, also while the help center is off; opened from the app it marks the team, the address shown stays plain', async () => {
   serve({ 'GET /api/v1/help-center': () => json(200, off) });
   open(false);
   const link = await screen.findByRole('link', { name: 'https://desk.example.com/help/acme' });
-  expect(link).toHaveAttribute('href', 'https://desk.example.com/help/acme');
-  expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  expect(link).toHaveAttribute('href', 'https://desk.example.com/help/acme?colliedesk_team=1');
+  expect(link).toHaveAttribute('rel', 'noopener');
 });
 
 test('the help center settings opened at #help-center-heading (the reply box links there) scroll to the card once it is there', async () => {

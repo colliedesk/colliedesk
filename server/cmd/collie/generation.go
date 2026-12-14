@@ -28,6 +28,7 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/emailoutbox"
 	"github.com/colliedesk/colliedesk/server/internal/gmailinbox"
 	"github.com/colliedesk/colliedesk/server/internal/hcanalytics"
+	"github.com/colliedesk/colliedesk/server/internal/helpcenter"
 	"github.com/colliedesk/colliedesk/server/internal/httpapi"
 	"github.com/colliedesk/colliedesk/server/internal/importjobs"
 	"github.com/colliedesk/colliedesk/server/internal/intake"
@@ -195,7 +196,9 @@ func newGeneration(p *process, loaded serverconfig.Loaded, config builtConfig, l
 	// replies that need them fail with the reason. The journal worker processes what Async channels received.
 	channelConfig := httpapi.Config{Email: emailConfig, Google: googleConfig, Microsoft: microsoftConfig, Billing: billing, ExtraChannelTypes: e2eChannelTypes, Zalo: e2eZalo}
 	channelStore := store.NewWithDB(db).WithObjects(storage).WithChannels(httpapi.Channels(channelConfig, httpapi.Outbound(channelConfig), helpchat.Config{})).
-		WithSealKeys(googleConfig.Keys).WithPlanLimits(billingOn).WithSurveyLinks(netguard.LinkableOrigin(origin, config.AllowPrivateBaseURLs))
+		WithSealKeys(googleConfig.Keys).WithPlanLimits(billingOn).WithSurveyLinks(netguard.LinkableOrigin(origin, config.AllowPrivateBaseURLs)).
+		// Mail the journal worker ingests (a connected mailbox) counts the article its Still need help? line names.
+		WithHelpCenterHosts(origin, helpCenterDomain).WithArticleAboutLines(helpcenter.AboutLines())
 	var sender emailoutbox.Sender
 	if emailConfig.SMTP.Configured() {
 		sender = email.SMTPSender{Config: emailConfig.SMTP}

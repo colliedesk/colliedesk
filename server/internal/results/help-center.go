@@ -51,7 +51,9 @@ type HelpCenterDay struct {
 }
 
 // HelpCenterArticle is one article's row. Helpful and Votes are the votes its page shows now, whatever
-// the window; Uses are the sent replies that linked it or were an AI draft quoting it, each reply once.
+// the window; Uses are the sent replies that linked it or were an AI draft quoting it, each reply once;
+// RequestsOpened are the conversations opened from it (a help chat handed off about it, an email from
+// its Still need help? link), spam left out.
 type HelpCenterArticle struct {
 	ID             string `json:"id"`
 	Number         int64  `json:"number"`
@@ -61,6 +63,7 @@ type HelpCenterArticle struct {
 	Votes          int64  `json:"votes"`
 	HelpfulPercent *int   `json:"helpful_percent"`
 	Uses           int64  `json:"uses"`
+	RequestsOpened int64  `json:"requests_opened"`
 }
 
 // MaxHelpCenterArticles bounds the article rows of a window.

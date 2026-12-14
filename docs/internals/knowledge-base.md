@@ -510,7 +510,9 @@ Migration `20261121091907-kb-article-views-and-uses`; code `pageview/` (who is a
 `helpcenter/page-views.go` (emits it), `kbviews/counter.go` (counts in memory), `store/kb-article-views.go`
 (the write), `kblinks/find.go` and `store/kb-article-uses.go` (uses), `store/kb-article-stats.go`
 (`GET /api/v1/kb/articles/{id}/stats`), MCP `catalog-kb-stats.go`, web `features/kb/article-stats.tsx`.
-Results reads the same tables (docs/internals/results.md › Help center).
+Requests opened from an article: migration `20261215100000-kb-article-requests-opened`,
+`store/kb-article-requests-opened.go`; the team's own visits on the help center's hosts:
+`helpcenter/team-mark.go`. Results reads the same tables (docs/internals/results.md › Help center).
 
 - **One rule for a reader.** `pageview.IsReader` is the only check: GET (not HEAD), status 200, not a
   bot (`pageview/bots.go`, one list, matched on the lower-cased User-Agent; an empty User-Agent is a
@@ -518,11 +520,29 @@ Results reads the same tables (docs/internals/results.md › Help center).
   analytics consumer takes the same `pageview.Event`, so two numbers never disagree on what a visit is.
 - **HeadlessChrome is a bot.** It is in the list, and Playwright's default User-Agent says it: an e2e test
   that expects a view sets a desktop browser's User-Agent.
-- **The team is the session cookie.** `Config.Team` is `signedIn`: a request that carries a Colliedesk
+- **The team is a cookie.** `Config.Team` is `signedIn`: a request that carries a Colliedesk
   session cookie is a team member previewing, without a database read on the public page. A reader who
   is also signed in to the app in the same browser is not counted; that is the price of no query.
-  The cookie is host-only, so on a custom domain or a `<slug>.<domain>` host the browser does not send
-  it and a signed-in team member's view counts as a reader's.
+  The session cookie is host-only, so on a custom domain or a `<slug>.<domain>` host the browser does not
+  send it. There the help center keeps its own host-only cookie, `cd_team` (`helpcenter.TeamCookie`, named like `cd_reader`,
+  30 days, HttpOnly, SameSite=Lax, Secure on https, never `Domain=`): the app's links that open a help
+  center page carry `colliedesk_team=1` and `rel="noopener"` (not `noreferrer`, so the browser sends the
+  app's origin as `Referer` under the app's `strict-origin-when-cross-origin`). A GET of a page (home,
+  collection, article, search, print) on a custom domain or the workspace's host with that parameter and
+  a `Referer` on the app (`APP_ORIGIN`, or this workspace's own desk `<slug>.<HELP_CENTER_DOMAIN>`, where
+  a server with a help center domain runs each workspace's app; never another workspace's host) answers 303 to the same path and the rest of the query, sets the cookie and
+  counts nothing. `Location` is built from the request's own escaped path, with any leading run of `/` and
+  `\` cut to one `/`, and its query: never from `Host`, `Referer` or a parameter, so it is always a path on
+  the same host. It runs after the channel routes, the vote and the moves to a help center's current
+  address (which keep the query), and before the home page drops its query. The parameter without the
+  app's `Referer` (a link copied and shared, or a browser that sends none) is ignored: the reader is
+  served and counted. Nothing else reads the cookie; forged, it only leaves its own visits uncounted.
+  `reader` checks the cookie with `Config.Team`, so views, the search log and analytics all skip it.
+  Decided, not built: a team member who opens a custom domain without going through the app, or whose
+  browser sends no `Referer`, is still counted; one who leaves the team stops being counted up to 30 days
+  later. Left out: a signed token in the API (every link schema changes, and it expires) and a redirect
+  route in the app (a person-only route, and that list only shrinks). `Referer` alone would mark a
+  reader who reaches `/help/<slug>` on the app's own host from another app page.
 - **Only article pages count today.** Home, collection and search pages emit the event too (with the
   search words); the counter keeps only `Kind == Article`. Help-chat-only and agents-only articles answer
   404 and emit nothing.
@@ -551,7 +571,8 @@ Results reads the same tables (docs/internals/results.md › Help center).
   message (a note, a notice or an unsent draft never does). `link` is an article address in the body on
   one of the workspace's own help center hosts only (`kblinks.Site`): `/help/<slug>/a/<number>-…` on this
   server's origin, `/help/a/<number>-…` on `<slug>.<HELP_CENTER_DOMAIN>`, any path on a verified custom
-  domain. A host that merely starts with the slug, or the help center path on another host, is not one.
+  domain; below each, an other help center's `/<handle>` is cut first (`kblinks.Site.Handles`: a handle is
+  never a page segment, so it never changes a primary address). A host that merely starts with the slug, or the help center path on another host, is not one.
   An old Freshdesk address (`/support/solutions/articles/<id>`) counts on those hosts and on the hosts the
   workspace imported from (`import_jobs.domain` and `options.old_help_center_domain`), when the import
   ledger maps the id (`import_items`, `kb_article`, status `done`). An import run with the CLI leaves no
@@ -559,14 +580,39 @@ Results reads the same tables (docs/internals/results.md › Help center).
   `ai_draft_sources` article of the draft the reply was sent from. One row per message, article and
   kind; a reply that both links and quotes an article has two rows and is counted once (`count(DISTINCT
   message_id)`). A reply whose delivery fails later still counts: the agent used the article.
+- **A request opened from an article** is a row of `kb_article_requests_opened` (article, conversation,
+  `via`, `created_at`; one per conversation and article). `help_chat`: "Talk to a person" in a help
+  chat whose page was about an article (`article_number`, from Still need help?'s Ask AI or the chat box
+  at the end of an article) records it after the hand-off stored its conversation
+  (`RecordHelpChatRequest`, the app's role in the workspace's transaction, not the help chat reader); a
+  second hand-off joins the same conversation and the row is not repeated. A failed write is logged and
+  the hand-off still answers 201: the team has the conversation. `email`: inside the transaction that
+  opens a new conversation of the email channel (`ResultCreated`; a reply in its thread never does), the
+  first email's text (`in.Text`, the plain part, or the text of the HTML part when there is none) is read
+  for a line that starts with an About line of Still need help? in any language (`helpcenter.AboutLines`,
+  given to the store with `WithArticleAboutLines`, also in the journal worker's store); only what follows
+  it on that line goes to `kblinks.Find`, so an address pasted elsewhere, an address on another host, a
+  quoted line (`>`) and an address a mail client broke across lines count nothing. Text without such a
+  line costs no query. Both ways record only an article the help center shows (`shownKBArticle` on the
+  chat's help center, `publicKBArticle` for email): a draft, an article for the team or for help chat
+  only, a number of none and another workspace's article record nothing. The customer sends the article
+  (the chat's `article_number`, the mail's line), so a customer can name another article or delete the
+  line: the count is what customers said, like votes, an undercount when the line is gone. Not counted: a
+  `contact_url` to another site, a phone number, a web form (#290 will add `via='form'`). Reads leave
+  spam out. A conversation whose messages moved to another and was closed as no new request
+  (`merged_into_id`) is not deleted, so its row stays with it; a deleted conversation or a purged article
+  takes its rows (FK cascade). Imported conversations never get a row.
 - **A trashed article keeps its stats.** The stats route reads it; a purge cascades the rows away.
 - **The stats route** is `kb_articles:read`. Without `from`/`to` it is the last 30 days, today included
   (`KBArticleStatsDefaultDays`); with them, the days `[from, to)` in the workspace timezone, at most 366.
-  It lists the newest 50 replies (`MaxKBArticleStatsReplies`) and `replies_total`. Another workspace's
-  id is 404, like an unknown one. `colliedesk_kb_article_get` carries `views_30d` and `uses_30d` from
-  the same read.
-- **Export.** `kb-article-views.ndjson` (article, locale, day, views) and `kb-article-uses.ndjson`
-  (article, conversation, message, kind, `created_at` UTC), after the votes.
+  It lists the newest 50 replies (`MaxKBArticleStatsReplies`) and `replies_total`, and the newest 50
+  requests opened and `requests_total` (spam left out), with `requests` per day. Another workspace's
+  id is 404, like an unknown one. `colliedesk_kb_article_get` carries `views_30d`, `uses_30d` and
+  `requests_30d` from the same read.
+- **Export.** `kb-article-views.ndjson` (article, locale, day, views), `kb-article-uses.ndjson`
+  (article, conversation, message, kind, `created_at` UTC) and `kb-article-requests-opened.ndjson`
+  (article, conversation, via, `created_at` UTC), after the votes. The bundle restore does not bring
+  any of the three back, like the views.
 
 ## Analytics
 
@@ -621,8 +667,8 @@ docs/user/knowledge-base.md › Analytics.
   - With several server instances, the others pick a save up at their next full load, within 30 s.
   - The full load reads each enabled workspace in its own transaction (N+1). It runs every 30 s,
     only for enabled workspaces, and keeps each secret opened in its own workspace.
-  - A team member is recognised by the `colliedesk_session` cookie alone, as the view counter does
-    (#347). On a custom domain or `<slug>.<domain>` that cookie is absent, so their views are sent too.
+  - A team member is recognised as the view counter does: the `colliedesk_session` cookie, or on a
+    custom domain or `<slug>.<domain>` the `cd_team` cookie an app link sets (Views and uses).
   - The test event may go to any public `https` host and port. It needs `help_center:update`, the
     address must pass `netguard` and its errors name no answer body, so it is not limited to port 443.
 - **Outbound guard.** The client dials through `netguard`, so a Plausible base URL whose name resolves

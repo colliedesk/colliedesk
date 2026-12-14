@@ -20,6 +20,7 @@ import { KBHead } from './kb-ui';
 import { reason } from './kb-tree';
 import { LanguagesSection } from './languages-page';
 import './help-center-card.css';
+import { teamLink, teamRel } from './team-link';
 
 // Knowledge base → Settings → one help center other than the primary (/knowledge/settings/help-centers/<id>):
 // the same sections as the primary's card, each reading and saving this help center's settings by its id.
@@ -73,7 +74,7 @@ function General({ center, canManage, workspaceName }: { center: HelpCenterSumma
   const feedback = useSaveFeedback({ pending: save.isPending, saved: save.isSuccess, error: save.isError ? reason(save.error, messages.settingsActionFailed) : undefined });
   return <>
     <p role="status" className="saved-state" data-on={center.enabled ? 'true' : 'false'}>{center.enabled ? kbMessages.helpCenterOn : kbMessages.helpCenterOff}</p>
-    <p className="muted-copy hc-address">{kbMessages.helpCenterAddress} <a href={center.url} target="_blank" rel="noopener noreferrer">{center.url}</a></p>
+    <p className="muted-copy hc-address">{kbMessages.helpCenterAddress} <a href={teamLink(center.url)} target="_blank" rel={teamRel}>{center.url}</a></p>
     {canManage
       ? <form className="stacked-form" onSubmit={(event) => { event.preventDefault(); if (!feedback.pending) save.mutate({ title: title.trim(), enabled }); }}>
           <label className="field-inline"><input type="checkbox" checked={enabled} onChange={(event) => { feedback.touch(); setEnabled(event.target.checked); }} /><span>{kbMessages.helpCenterEnable}</span></label>
