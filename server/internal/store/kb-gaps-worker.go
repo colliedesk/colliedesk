@@ -20,6 +20,11 @@ const (
 	kbGapTopicsEvery = 24 * time.Hour
 )
 
+// KBGapsEvery is how often queued knowledge gap signals are grouped: `serve` passes this to RunKBGaps.
+// It stays at most a minute, because docs/user/knowledge-base.md promises a signal shows within a
+// minute (TestTheGapsJobRunsAtLeastOnceAMinute).
+const KBGapsEvery = 30 * time.Second
+
 // BuildKBGaps files the queued knowledge gap signals of every workspace under their gaps, marks the
 // gaps a newly published article answers fixed, and returns how many queued rows it finished. A
 // workspace another process is grouping is left to it.

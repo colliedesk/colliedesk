@@ -18,7 +18,8 @@ import (
 
 // An AI agent turns the top knowledge gap into a draft article in two calls: it lists the gaps, then
 // asks for a draft of the first one. The draft names the resolved conversations it was written from,
-// their subjects under untrusted_customer_content, and stays a draft.
+// their subjects under untrusted_customer_content, and stays a draft: the same token, which may create
+// articles but not publish them, is refused the publish and told it lacks kb_articles:publish.
 func TestAnAgentDraftsAnArticleFromTheTopKnowledgeGapInTwoCalls(t *testing.T) {
 	fake := &aiprovider.Fake{}
 	e := newEnvWith(t, func(config *httpapi.Config) {
@@ -61,10 +62,11 @@ func TestAnAgentDraftsAnArticleFromTheTopKnowledgeGapInTwoCalls(t *testing.T) {
 	fake.Script(aiprovider.FakeReply{Response: aiprovider.Response{Text: string(answer), JSON: string(answer), Stop: aiprovider.StopDone, Model: "claude-sonnet-5-5",
 		Usage: usage, Hops: []aiprovider.Hop{{Model: "claude-sonnet-5-5", Usage: usage}}}})
 
-	top := at(t, e.ok(send, "colliedesk_kb_gaps_list", nil), "items", 0, "id").(string)
+	drafter := e.connect(e.token(w.admin, "Gap drafter", "", []string{"kb_articles:read", "kb_articles:create", "conversations:read"}), "")
+	top := at(t, e.ok(drafter, "colliedesk_kb_gaps_list", nil), "items", 0, "id").(string)
 	e.refused(e.connect(w.read, ""), "colliedesk_kb_gap_draft", map[string]any{"gap_id": top})
-	draft := e.ok(send, "colliedesk_kb_gap_draft", map[string]any{"gap_id": top})
-	e.requireMatchesOutputSchema(send, "colliedesk_kb_gap_draft", draft)
+	draft := e.ok(drafter, "colliedesk_kb_gap_draft", map[string]any{"gap_id": top})
+	e.requireMatchesOutputSchema(drafter, "colliedesk_kb_gap_draft", draft)
 	if at(t, draft, "article", "status") != "draft" || at(t, draft, "article", "team_text", "title") != "Clear a paper jam in tray two" {
 		t.Fatalf("draft = %v, want the model's article kept as a draft", draft)
 	}
@@ -84,10 +86,18 @@ func TestAnAgentDraftsAnArticleFromTheTopKnowledgeGapInTwoCalls(t *testing.T) {
 		t.Fatalf("conversations used = %v, want the two resolved ones %v", used, resolved)
 	}
 	// Read later, the draft still names the gap and the conversations it was written from.
-	read := e.ok(send, "colliedesk_kb_article_get", map[string]any{"article_id": at(t, draft, "article", "id")})
-	e.requireMatchesOutputSchema(send, "colliedesk_kb_article_get", read)
+	draftID := at(t, draft, "article", "id")
+	read := e.ok(drafter, "colliedesk_kb_article_get", map[string]any{"article_id": draftID})
+	e.requireMatchesOutputSchema(drafter, "colliedesk_kb_article_get", read)
 	if at(t, read, "gap_source", "gap_id") != gap || len(at(t, read, "gap_source", "conversations").([]any)) != len(resolved) {
 		t.Fatalf("article read = %v, want gap %s and its %d conversations", read["gap_source"], gap, len(resolved))
+	}
+	// Publishing is a person's (or a wider token's) decision: the drafter's token is refused, by name.
+	if message := e.refused(drafter, "colliedesk_kb_articles_publish", map[string]any{"article_ids": []any{draftID}}); !strings.Contains(message, "kb_articles:publish") {
+		t.Fatalf("publish with the drafter's token: %q, want the refusal to name kb_articles:publish", message)
+	}
+	if status := at(t, e.ok(send, "colliedesk_kb_article_get", map[string]any{"article_id": draftID}), "article", "status"); status != "draft" {
+		t.Fatalf("article status after the refused publish = %v, want draft", status)
 	}
 	for _, request := range fake.Requests() {
 		if raw, _ := json.Marshal(request); strings.Contains(string(raw), "buyer@cust.example.com") || strings.Contains(string(raw), "44556677") {

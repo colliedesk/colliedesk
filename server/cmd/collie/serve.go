@@ -131,7 +131,7 @@ func serve(ctx context.Context, pool *pgxpool.Pool, origin string, args []string
 	})
 	// Knowledge gaps are grouped from a queue the database fills (docs/internals/knowledge-base.md).
 	p.Go(processCtx, func(ctx context.Context) {
-		store.NewWithDB(db).RunKBGaps(ctx, 30*time.Second, func(err error) { slog.Error("group knowledge gaps", "error", err) })
+		store.NewWithDB(db).RunKBGaps(ctx, store.KBGapsEvery, func(err error) { slog.Error("group knowledge gaps", "error", err) })
 	})
 	// Help center article views are counted in memory and written every 30 seconds (docs/internals/knowledge-base.md).
 	p.views = kbviews.New(store.NewWithDB(db), kbviews.Options{})
