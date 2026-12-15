@@ -60,6 +60,12 @@ Rotate the secret with **Rotate inbound secret**. The old secret stops working i
 update your forwarder at the same time. **Disconnect email** asks first, then stops inbound mail and
 outgoing replies. Conversations and messages stay.
 
+Colliedesk checks every 15 minutes whether a busy address went quiet and shows the warning on the channel
+([when no email arrives](../user/email-channel.md#when-no-email-arrives)). It emails the people who can
+change channels only when the server has an SMTP relay and `MAIL_FROM_DOMAIN`. A server that cannot send
+mail shows its "cannot send" notice on the channel instead of this warning, and shows the warning once
+outgoing email works.
+
 When the policy is `verified`, also [verify the domain](../user/email-channel.md#send-from-your-own-domain).
 
 ## 3. Forward mail to Colliedesk
