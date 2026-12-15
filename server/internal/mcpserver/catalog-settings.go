@@ -26,7 +26,7 @@ const (
 	emailChannelChoice = `A workspace may have several email channels: give channel_id for one of them, or leave it out for the default one (is_default).`
 
 	memberSchema = `{"type":"object","required":["id","email","display_name","roles","active"],"properties":{"id":{"type":"string"},"email":{"type":"string"},"display_name":{"type":"string"},` +
-		`"roles":{"type":"array","items":{"type":"string"},"description":"Names of the roles they hold."},"active":{"type":"boolean"}}}`
+		`"roles":{"type":"array","items":{"type":"string"},"description":"Names of the roles they hold."},"active":{"type":"boolean"},` + publicNameAnswer + `}}`
 
 	webFormSchema = `{"type":"object","required":["enabled","allowed_origins","submit_path"],"properties":{"enabled":{"type":"boolean"},` +
 		`"allowed_origins":{"type":"array","items":{"type":"string"}},"submit_path":{"type":"string"}}}`
@@ -35,6 +35,8 @@ const (
 		`"sender_name":{"type":"string","description":"The name customers see in the From line of every reply (with \" via Colliedesk\" while the domain is not verified)."},` +
 		`"inbound_secret_set":{"type":"boolean","description":"The secret itself is never shown to an agent."},"inbound_url":{"type":"string"},"hosted_address":{"type":["string","null"]},` +
 		`"kb_address":{"type":["string","null"],"description":"The workspace's knowledge base address: a member who may write articles forwards or BCCs a mail there and it becomes a draft article in the first collection. Only mail whose From domain the receiving server verified counts. Null where the server does not offer it."},` +
+		`"kb_address_drops":{"type":["array","null"],"description":"Mail to kb_address dropped over an hourly cap (reason sender_hourly_cap or workspace_hourly_cap) in the last 7 days, newest first: sender {id,name}, limit, count, first_at, last_at.",` +
+		`"items":{"type":"object"}},` +
 		`"domain":{"type":"string"},"domain_verified":{"type":"boolean"},"dns_record_name":{"type":"string"},"dns_record_value":{"type":"string"},` +
 		`"smtp_configured":{"type":"boolean"},"sending_from":{"type":["string","null"]},` +
 		`"mail_through_mailbox":{"type":"boolean","description":"Whether customer mail has arrived through the support mailbox. Until it has, new customer mail may still arrive in the team's old help desk; a test message does not count. On Colliedesk Cloud a person moves the mail by forwarding the support mailbox to hosted_address. A mailbox cannot forward to inbound_url, an HTTP address: a self-hosted server needs a forwarder that posts each mail to inbound_url with the channel's inbound secret (docs/self-host/email.md)."},` +
@@ -98,6 +100,7 @@ func mySettingsSetSpec() Spec {
 		Description: `Change settings of the team member this token acts as; give any of them in one call, the others stay. ` +
 			`timezone: an IANA name, or null to follow the workspace timezone; it changes only how times are shown to them. ` +
 			`display_name: the name the team sees instead of the email address in the team list, on assignments and on notes; an empty string clears it (at most 80 characters, no line breaks). ` +
+			`public_name: the name customers see on help center articles they wrote when the help center shows authors; null or empty uses display_name; never an email address. ` +
 			`sla_alert_email: the reminder and overdue emails of response targets (colliedesk_response_targets_get shows my_alert_email). ` +
 			`mention_email: the email about each note mentioning them (on at first; off, mentions still reach colliedesk_mentions_list). ` +
 			`results_email: the weekly results email, Mondays at 8:00 in the workspace's timezone, only for people who hold results:share. ` +
@@ -107,8 +110,8 @@ func mySettingsSetSpec() Spec {
 		REST: []string{"PATCH /api/v1/agents/me/timezone", "PATCH /api/v1/agents/me/display-name", "PATCH /api/v1/agents/me/sla-alerts",
 			"PATCH /api/v1/agents/me/mention-email", "PATCH /api/v1/agents/me/results-email", "PUT /api/v1/agents/me/trial-emails"},
 		Input: `{"type":"object","additionalProperties":false,"properties":{"timezone":{"type":["string","null"],"maxLength":64,"description":"null follows the workspace timezone."},` +
-			displayNameProperty + `,"sla_alert_email":{"type":"boolean"},"mention_email":{"type":"boolean"},"results_email":{"type":"boolean"},"trial_emails":{"type":"boolean"}}}`,
-		Output: `{"type":"object","properties":{"your_timezone":{"type":["string","null"]},"your_display_name":{"type":"string","description":"Empty when cleared."},` +
+			displayNameProperty + `,` + publicNameProperty + `,"sla_alert_email":{"type":"boolean"},"mention_email":{"type":"boolean"},"results_email":{"type":"boolean"},"trial_emails":{"type":"boolean"}}}`,
+		Output: `{"type":"object","properties":{"your_timezone":{"type":["string","null"]},"your_display_name":{"type":"string","description":"Empty when cleared."},"your_public_name":{"type":["string","null"]},` +
 			`"sla_alert_email":{"type":"boolean"},"mention_email":{"type":"boolean"},"results_email":{"type":"boolean"},"trial_emails":{"type":"boolean"}}}`,
 		run: mySettingsSet,
 	}
@@ -116,17 +119,22 @@ func mySettingsSetSpec() Spec {
 
 const displayNameProperty = `"display_name":{"type":"string","maxLength":80,"description":"Shown instead of the email address. Spaces at the ends are removed; an empty string clears it."}`
 
+// publicNameProperty is the name customers see on the help center articles a member wrote.
+const publicNameProperty = `"public_name":{"type":["string","null"],"maxLength":80,"description":"Shown to customers on articles they wrote when the help center shows authors. No @; null or an empty string uses display_name."}`
+
+const publicNameAnswer = `"public_name":{"type":["string","null"],"description":"Null: customers see display_name on their articles."}`
+
 func teamMemberUpdateSpec() Spec {
 	return Spec{
 		Name:  "colliedesk_team_member_update",
 		Title: "Change a team member's name or access",
-		Description: `Change a team member's display name (an empty string clears it), deactivate or reactivate them, or set which roles they hold; any of them in one call. ` +
+		Description: `Change a team member's display name (an empty string clears it) or public name (public_name, what customers see on their articles; null clears it), deactivate or reactivate them, or set which roles they hold; any of them in one call. ` +
 			`Deactivating ends their sessions and tokens and moves their open and pending conversations to reassign_to, or leaves them unassigned; reactivating lets them sign in again ` +
 			`with a new link and gives back the roles they held. The last active member holding the Admin role cannot be deactivated, and you cannot change someone who holds a permission you lack. ` +
 			`Roles, by name: the whole list in roles, or add_roles and remove_roles to change only those. Everyone keeps at least one role. You may give or take only roles whose every permission ` +
 			`you hold; the last active member with Admin keeps it. Agent tokens of the member that follow a role taken away stop at once, and start again when it is given back.`,
 		REST: []string{"PATCH /api/v1/agents/{id}", "PUT /api/v1/agents/{id}/roles", "GET /api/v1/agents"},
-		Input: `{"type":"object","additionalProperties":false,"required":["member"],"properties":{` + memberProperty + `,` + displayNameProperty + `,` +
+		Input: `{"type":"object","additionalProperties":false,"required":["member"],"properties":{` + memberProperty + `,` + displayNameProperty + `,` + publicNameProperty + `,` +
 			`"active":{"type":"boolean"},` +
 			`"reassign_to":{"type":"string","maxLength":254,"description":"With active false: the email, display name or id of the member who takes over the open conversations."},` +
 			`"roles":{"type":"array","minItems":1,"maxItems":50,"items":{"type":"string","minLength":1,"maxLength":60},"description":"The whole list of role names they should hold."},` +

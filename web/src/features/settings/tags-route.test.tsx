@@ -16,7 +16,7 @@ const vip = { id: '66666666-6666-4666-8666-666666666666', name: 'vip', color: '#
 
 function setUp(permissions: string[]) {
   vi.clearAllMocks();
-  mocks.api.me.mockResolvedValue({ agent: { id: '11111111-1111-4111-8111-111111111111', email: 'ada@example.com', display_name: 'Ada', roles: [adminRoleRef], timezone_override: null },
+  mocks.api.me.mockResolvedValue({ agent: { id: '11111111-1111-4111-8111-111111111111', email: 'ada@example.com', display_name: 'Ada', roles: [adminRoleRef], timezone_override: null, public_name: null },
     permissions, workspace: { id: '22222222-2222-4222-8222-222222222222', slug: 'acme', name: 'Acme', timezone: 'UTC' }, timezone: 'UTC', token: null, plan: null });
   mocks.api.config.mockResolvedValue({ billing: { enabled: false } });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });

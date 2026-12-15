@@ -16,6 +16,7 @@ var errAnswered = errors.New("the create already answered")
 const (
 	createKBArticleOperation             = "kb_article"
 	draftKBGapArticleOperation           = "kb_gap_draft"
+	startKBImportDraftsOperation         = "kb_import_drafts_start"
 	startKBGapArticleOperation           = "kb_gap_article"
 	makeKBReplyArticleOperation          = "kb_reply_article"
 	createKBTranslationOperation         = "kb_translation"

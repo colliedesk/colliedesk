@@ -126,8 +126,8 @@ const (
 	PrivilegeMailboxGrantShared Privilege = "mailbox-grant-shared"
 	// PrivilegeHelpCenterHost finds the workspace whose help center serves on a custom host name (the
 	// request's Host, or the name the reverse proxy asks a certificate for), and, for the certificate
-	// question, the workspaces still waiting to prove they own it. Only workspace ids leave the
-	// transaction; the token, the check and the pages run scoped to each workspace.
+	// question, the help centers still waiting to prove they own it. Only workspace and help center ids
+	// leave the transaction; the token, the check and the pages run scoped to each workspace.
 	PrivilegeHelpCenterHost Privilege = "help-center-host"
 	// PrivilegeHelpCenterDomainTakeover moves a custom help center host name from the workspace active on
 	// it to another workspace whose claim DNS proves now, when the same DNS answer does not prove the

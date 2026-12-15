@@ -301,6 +301,12 @@ span.kb-article-open { opacity: 0.35; }
 .kb-side-box .field label { color: var(--text-2); font-size: var(--fs-small); font-weight: 500; }
 .kb-side-box .field small { font-size: var(--fs-label); }
 .kb-side-box .button-link { justify-self: start; }
+/* "Forwarded mail" in the Sources box: label column + value, values wrap anywhere (long address, long date). */
+.kb-source-mail { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-1) var(--space-3); margin: 0; font-size: var(--fs-small); }
+.kb-source-mail dt { color: var(--text-3); }
+.kb-source-mail dd { min-width: 0; margin: 0; color: var(--text-1); overflow-wrap: anywhere; }
+.kb-source-mail .kb-source-address { display: block; color: var(--text-2); }
+.kb-source-mail .kb-source-hidden { color: var(--text-3); }
 .kb-tag-chips { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
 .kb-tag-chips li { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2); padding: 0 2px 0 var(--space-2); color: var(--text-2); font-size: var(--fs-small); }
 .kb-tag-chips li > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -971,12 +977,6 @@ span.kb-article-open { opacity: 0.35; }
 @media (max-width: 44rem) {
   .kb-articles-page, .media-page, .kb-languages-page, .kb-settings-page { gap: var(--space-4); padding: var(--space-3) var(--space-4) var(--space-6); }
   .kb-head { gap: var(--space-3); }
-  /* The tabs are one row that scrolls sideways inside the page. The line under them is an inset shadow,
-     so the current tab's underline still covers it without spilling out of the scroll box. */
-  .kb-head .kb-sections { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; border-bottom: 0; box-shadow: inset 0 -1px var(--line); }
-  .kb-head .kb-sections::-webkit-scrollbar { display: none; }
-  .kb-sections a { flex-shrink: 0; min-height: var(--touch); }
-  .kb-head .kb-sections a { margin-bottom: 0; }
   .kb-frame .segmented label, .kb-tabs button { min-height: var(--touch); }
   .kb-list-tools .kb-search { flex: 1 1 100%; }
   .media-toolbar .media-search { flex: 1 1 100%; }
@@ -1061,7 +1061,14 @@ span.kb-article-open { opacity: 0.35; }
 .kb-conflict-reason { color: var(--text-2); }
 .kb-vote-list { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; font-size: var(--fs-small); }
 .kb-vote-list li { display: grid; gap: 2px; }
-.kb-stats-replies { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; font-size: var(--fs-small); }
+/* Each list sits under its own line (replies under "Used in", requests under "Led to"), indented on a hairline. */
+.kb-stats-replies { display: grid; gap: var(--space-1); margin: 0; padding: 0 0 0 var(--space-3); border-left: 1px solid var(--line); list-style: none; font-size: var(--fs-small); }
+.kb-stats-replies li { display: grid; overflow-wrap: anywhere; }
+/* How a request came (Help chat, Email), on its own line under the conversation. */
+.kb-stats-replies .kb-stats-via { color: var(--text-3); font-size: var(--fs-label); line-height: 16px; }
+@media (max-width: 44rem), (pointer: coarse) {
+  .kb-stats-replies a { display: inline-flex; align-items: flex-end; min-height: var(--touch); }
+}
 .kb-vote-line { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: baseline; }
 .kb-vote-answer { font-weight: 600; color: var(--text-2); }
 .kb-vote-missing { color: var(--text-2); overflow-wrap: anywhere; }
@@ -1098,3 +1105,35 @@ span.kb-article-open { opacity: 0.35; }
 /* Shown on: one checkbox per help center, under its legend. */
 .kb-shown-on { display: grid; gap: 0; margin: 0; border: 0; padding: 0; min-width: 0; }
 .kb-shown-on legend { padding: 0; margin-bottom: var(--space-1); }
+
+/* The knowledge base tabs are one row that scrolls sideways inside the page whenever it is wider than its place, at
+   every width: eight tabs, a five-digit article count and the Reviews badge come within ~40 px of the room at 768,
+   and a classic scrollbar or a zoom leaves less. Where the row fits nothing changes on screen. The line under the
+   tabs is an inset shadow, so the current tab's underline covers it inside the scroll box; scroll-padding-inline
+   stops scrollIntoView and focus scrolling a tab clear of the 24 px fade. Last in the file: same weight as .kb-head
+   .kb-sections above. */
+.kb-head .kb-sections {
+  overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
+  border-bottom: 0; box-shadow: inset 0 -1px var(--line);
+  scroll-padding-inline: var(--space-6);
+}
+.kb-head .kb-sections::-webkit-scrollbar { display: none; }
+.kb-head .kb-sections a { position: relative; flex-shrink: 0; margin-bottom: 0; }
+/* The badge's sr-only words are absolute: pinned inside the positioned tab, they add no width to the row (no
+   false fade) nor to the page (no 1 px sideways scroll). */
+.kb-head .kb-sections .sr-only { left: 0; top: 0; }
+/* overflow-y: hidden would cut the 2 px ring and its gap: inside the scroll box the ring is inset, as in lists. */
+.kb-head .kb-sections a:focus-visible { outline-offset: -2px; }
+/* The edge that hides tabs fades (useScrollEdges sets data-more-start / data-more-end), with the masks and width
+   of .seg-tabs.fade-* (components.css); the line under the tabs fades with them: the row goes on. */
+.kb-head .kb-sections[data-more-end] { mask-image: linear-gradient(to right, #000 calc(100% - var(--space-6)), transparent); }
+.kb-head .kb-sections[data-more-start] { mask-image: linear-gradient(to right, transparent, #000 var(--space-6)); }
+.kb-head .kb-sections[data-more-start][data-more-end] { mask-image: linear-gradient(to right, transparent, #000 var(--space-6), #000 calc(100% - var(--space-6)), transparent); }
+/* Not decided yet (kb-ui.tsx): Reviews and every tab after it keep their place unseen (and inert); the row neither
+   scrolls nor fades until then, so it never fades over empty space. */
+.kb-head .kb-sections[data-pending] { overflow-x: hidden; }
+.kb-head .kb-sections a[data-pending] { visibility: hidden; }
+/* On a phone every tab is a 44 px target, a short one (Gaps, Media) in width too. */
+@media (max-width: 44rem) {
+  .kb-head .kb-sections a { min-width: var(--touch); min-height: var(--touch); justify-content: center; }
+}

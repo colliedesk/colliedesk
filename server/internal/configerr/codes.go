@@ -60,6 +60,7 @@ var Config = map[string]string{
 	"mail_image_cache_invalid":    "MAIL_IMAGE_CACHE_BYTES must be a whole number of bytes above zero",
 	"kb_video_max_invalid":        "KB_VIDEO_MAX_BYTES must be a whole number of bytes above zero",
 	"kb_search_retention_invalid": "kb_searches.retention_days must be a whole number of days from 1 to {max}",
+	"kb_email_cap_invalid":        "{key} must be a whole number of mails from 1 to {max}",
 	// Sign-ups, security and network.
 	"internal_signup_email_invalid": `INTERNAL_SIGNUP_EMAILS entry {"entry"} is not @domain or an email address`,
 	"network_entry_invalid":         `{name} entry {"entry"} is not a CIDR or an IP address`,

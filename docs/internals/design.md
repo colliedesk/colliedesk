@@ -266,6 +266,8 @@ in the HC Labs workspace (it writes the favicon, `.ico`, apple-touch icon and bo
 - Focus is an amber outline, 2 px wide with a 2 px gap (`:focus-visible`). The gap is required:
   amber on `--accent` is low contrast in both themes, so the ring never touches a primary button. In the scrolling
   list the ring is inset (`outline-offset: -2px`) so the next row does not clip it.
+- A row of tabs that can be wider than its place (the knowledge base tabs, `.seg-tabs`) scrolls sideways with its scrollbar hidden and fades
+  only at the edge that has more (`useScrollEdges`); `scroll-padding-inline` keeps the current tab clear of the fade.
 - Form controls share the neutral surface and ink tokens. Every select draws the same chevron from
   `--select-chevron`, a per-theme token whose stroke equals `--text-3` (checked by
   `web/scripts/form-controls.test.mjs`); it stays visible when disabled. The workspace app has one

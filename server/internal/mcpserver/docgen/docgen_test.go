@@ -55,9 +55,11 @@ func generated(t *testing.T) map[string]string {
 }
 
 // The tool table and the host guides are generated from the catalog, so a tool, its tier, a
-// command or a file name never drifts from what the server and the release ship. The web app's
-// Connect panel reads the same commands. `make docs-mcp` rewrites them.
+// command or a file name never drifts from what the server and the release ship, and the permissions
+// a tool needs include every one its routes' handlers check. The web app's Connect panel reads the
+// same commands. `make docs-mcp` rewrites them.
 func TestGeneratedDocsMatchTheCatalog(t *testing.T) {
+	t.Run("every permission a handler checks is in the docs of its tools", handlerChecksAreInTheToolDocs)
 	for path, want := range generated(t) {
 		if *update {
 			if err := os.WriteFile(path, []byte(want), 0o644); err != nil {

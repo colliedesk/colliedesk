@@ -1340,7 +1340,7 @@ test('a conversation whose channel is off says its reply waits, and an admin is 
   const ref = { id: '44444444-4444-4444-8444-444444444444', type: 'web_form', name: 'Web form', enabled: true, deleted: false,
     replies_via: { id: '55555555-5555-4555-8555-555555555555', name: 'Email', enabled: false } };
   const alpha = { ...conversation('11111111-1111-4111-8111-111111111111', 'Alpha conversation'), channel: 'web_form' as const, channel_ref: ref };
-  api.me.mockResolvedValue({ timezone: 'UTC', agent: { id: '66666666-6666-4666-8666-666666666666', email: 'sam@example.com', display_name: 'Sam', roles: rolesOf('admin'), timezone_override: null }, permissions: permissionsOf('admin'), workspace: { id: '77777777-7777-4777-8777-777777777777', slug: 'beta', name: 'Beta', timezone: 'UTC' } });
+  api.me.mockResolvedValue({ timezone: 'UTC', agent: { id: '66666666-6666-4666-8666-666666666666', email: 'sam@example.com', display_name: 'Sam', roles: rolesOf('admin'), timezone_override: null, public_name: null }, permissions: permissionsOf('admin'), workspace: { id: '77777777-7777-4777-8777-777777777777', slug: 'beta', name: 'Beta', timezone: 'UTC' } });
   api.conversations.mockReset();
   api.conversations.mockResolvedValue({ items: [alpha], page: 1, page_size: 50 });
   api.conversation.mockReset();
@@ -1364,7 +1364,7 @@ test('a web form conversation with no email connected can still be answered, and
   const ref = { id: '44444444-4444-4444-8444-444444444444', type: 'web_form', name: 'Web form', enabled: true, deleted: false,
     replies_via: null };
   const alpha = { ...conversation('11111111-1111-4111-8111-111111111111', 'Alpha conversation'), channel: 'web_form' as const, channel_ref: ref };
-  api.me.mockResolvedValue({ timezone: 'UTC', agent: { id: '66666666-6666-4666-8666-666666666666', email: 'sam@example.com', display_name: 'Sam', roles: rolesOf('admin'), timezone_override: null }, permissions: permissionsOf('admin'), workspace: { id: '77777777-7777-4777-8777-777777777777', slug: 'beta', name: 'Beta', timezone: 'UTC' } });
+  api.me.mockResolvedValue({ timezone: 'UTC', agent: { id: '66666666-6666-4666-8666-666666666666', email: 'sam@example.com', display_name: 'Sam', roles: rolesOf('admin'), timezone_override: null, public_name: null }, permissions: permissionsOf('admin'), workspace: { id: '77777777-7777-4777-8777-777777777777', slug: 'beta', name: 'Beta', timezone: 'UTC' } });
   api.conversations.mockReset();
   api.conversations.mockResolvedValue({ items: [alpha], page: 1, page_size: 50 });
   api.conversation.mockReset();
@@ -1389,7 +1389,7 @@ test('a conversation whose channel was removed takes private notes but no reply'
   const ref = { id: '44444444-4444-4444-8444-444444444444', type: 'email', name: 'Email', enabled: false, deleted: true,
     replies_via: null };
   const alpha = { ...conversation('11111111-1111-4111-8111-111111111111', 'Alpha conversation'), channel: 'email' as const, channel_ref: ref };
-  api.me.mockResolvedValue({ timezone: 'UTC', agent: { id: '66666666-6666-4666-8666-666666666666', email: 'sam@example.com', display_name: 'Sam', roles: rolesOf('admin'), timezone_override: null }, permissions: permissionsOf('admin'), workspace: { id: '77777777-7777-4777-8777-777777777777', slug: 'beta', name: 'Beta', timezone: 'UTC' } });
+  api.me.mockResolvedValue({ timezone: 'UTC', agent: { id: '66666666-6666-4666-8666-666666666666', email: 'sam@example.com', display_name: 'Sam', roles: rolesOf('admin'), timezone_override: null, public_name: null }, permissions: permissionsOf('admin'), workspace: { id: '77777777-7777-4777-8777-777777777777', slug: 'beta', name: 'Beta', timezone: 'UTC' } });
   api.conversations.mockReset();
   api.conversations.mockResolvedValue({ items: [alpha], page: 1, page_size: 50 });
   api.conversation.mockReset();
@@ -1418,7 +1418,7 @@ test('a conversation synced from Freshdesk, opened from the list, takes private 
   const navigate = vi.spyOn(testRouter, 'navigate');
   const origin = { system: 'freshdesk', external_id: '10482', type: null, source: 'email', due_at: null, first_response_due_at: null, cc: [], forwarded_to: [] };
   const row = { ...conversation('11111111-1111-4111-8111-111111111111', 'Refund never arrived'), channel: 'imported' as const, origin };
-  api.me.mockResolvedValue({ timezone: 'UTC', agent: { id: '66666666-6666-4666-8666-666666666666', email: 'sam@example.com', display_name: 'Sam', roles: rolesOf('agent'), timezone_override: null }, permissions: permissionsOf('agent'), workspace: { id: '77777777-7777-4777-8777-777777777777', slug: 'beta', name: 'Beta', timezone: 'UTC' } });
+  api.me.mockResolvedValue({ timezone: 'UTC', agent: { id: '66666666-6666-4666-8666-666666666666', email: 'sam@example.com', display_name: 'Sam', roles: rolesOf('agent'), timezone_override: null, public_name: null }, permissions: permissionsOf('agent'), workspace: { id: '77777777-7777-4777-8777-777777777777', slug: 'beta', name: 'Beta', timezone: 'UTC' } });
   api.conversations.mockReset();
   api.conversations.mockResolvedValue({ items: [row], page: 1, page_size: 50 });
   api.conversation.mockReset();
@@ -1445,7 +1445,7 @@ test('a conversation synced from Freshdesk, opened from the list, takes private 
 test('an admin is led from a synced conversation to Settings > Data, and a conversation no longer synced replies again', async () => {
   const navigate = vi.spyOn(testRouter, 'navigate');
   const row = { ...conversation('11111111-1111-4111-8111-111111111111', 'Refund never arrived'), channel: 'imported' as const };
-  api.me.mockResolvedValue({ timezone: 'UTC', agent: { id: '66666666-6666-4666-8666-666666666666', email: 'sam@example.com', display_name: 'Sam', roles: rolesOf('admin'), timezone_override: null }, permissions: permissionsOf('admin'), workspace: { id: '77777777-7777-4777-8777-777777777777', slug: 'beta', name: 'Beta', timezone: 'UTC' } });
+  api.me.mockResolvedValue({ timezone: 'UTC', agent: { id: '66666666-6666-4666-8666-666666666666', email: 'sam@example.com', display_name: 'Sam', roles: rolesOf('admin'), timezone_override: null, public_name: null }, permissions: permissionsOf('admin'), workspace: { id: '77777777-7777-4777-8777-777777777777', slug: 'beta', name: 'Beta', timezone: 'UTC' } });
   api.conversations.mockReset();
   api.conversations.mockResolvedValue({ items: [row], page: 1, page_size: 50 });
   api.conversation.mockReset();
@@ -1476,7 +1476,7 @@ test('with two mailboxes the composer names the one a reply leaves from', async 
   const beta = { ...conversation('22222222-2222-4222-8222-222222222223', 'Beta conversation'),
     channel_ref: { ...ref, id: '33333333-3333-4333-8333-333333333334', name: 'Careers', enabled: false, deleted: true,
       replies_via: { id: '44444444-4444-4444-8444-444444444445', name: 'Support', enabled: true, instead_of: { id: '33333333-3333-4333-8333-333333333334', name: 'Careers' } } } };
-  api.me.mockResolvedValue({ timezone: 'UTC', agent: { id: '66666666-6666-4666-8666-666666666666', email: 'sam@example.com', display_name: 'Sam', roles: rolesOf('admin'), timezone_override: null }, permissions: permissionsOf('admin'), workspace: { id: '77777777-7777-4777-8777-777777777777', slug: 'beta', name: 'Beta', timezone: 'UTC' } });
+  api.me.mockResolvedValue({ timezone: 'UTC', agent: { id: '66666666-6666-4666-8666-666666666666', email: 'sam@example.com', display_name: 'Sam', roles: rolesOf('admin'), timezone_override: null, public_name: null }, permissions: permissionsOf('admin'), workspace: { id: '77777777-7777-4777-8777-777777777777', slug: 'beta', name: 'Beta', timezone: 'UTC' } });
   api.emailChannel.mockResolvedValue({ channel: { support_address: 'support@desk.example', domain_verified_at: '2026-10-01T00:00:00Z' }, inbound_url: 'https://desk.example.com/x',
     smtp: { configured: true, host: '', port: 587, starttls: true, authenticated: false }, from_policy: 'verified', sending_from: 'support@desk.example' } as never);
   api.channelCounts.mockResolvedValue({ types: [{ type: 'email', count: 2 }] });
@@ -1514,7 +1514,7 @@ test('the composer warns about the mailbox a reply leaves from, and leads to tha
     smtp: { configured: true, host: '', port: 587, starttls: true, authenticated: false }, from_policy: 'verified', sending_from: gmail === 'connected' ? address : null,
     gmail: { available: true, missing_settings: [], redirect_uri: 'https://desk.example.com/cb', connection: { provider: 'google', address, status: gmail, error_code: gmail === 'failed' ? 'revoked' : null,
       error: null, failed_at: null, connected_at: '2026-09-01T00:00:00Z' } } });
-  api.me.mockResolvedValue({ timezone: 'UTC', agent: { id: '66666666-6666-4666-8666-666666666666', email: 'sam@example.com', display_name: 'Sam', roles: rolesOf('admin'), timezone_override: null }, permissions: permissionsOf('admin'), workspace: { id: '77777777-7777-4777-8777-777777777777', slug: 'beta', name: 'Beta', timezone: 'UTC' } });
+  api.me.mockResolvedValue({ timezone: 'UTC', agent: { id: '66666666-6666-4666-8666-666666666666', email: 'sam@example.com', display_name: 'Sam', roles: rolesOf('admin'), timezone_override: null, public_name: null }, permissions: permissionsOf('admin'), workspace: { id: '77777777-7777-4777-8777-777777777777', slug: 'beta', name: 'Beta', timezone: 'UTC' } });
   api.channelCounts.mockResolvedValue({ types: [{ type: 'email', count: 2 }] });
   api.conversations.mockReset();
   api.conversations.mockResolvedValue({ items: [alpha], page: 1, page_size: 50 });
@@ -1936,7 +1936,7 @@ test('a channel list whose channel names could not be read still has a title: ne
 const MAIN_CENTER = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const HARDWARE_CENTER = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const helpCenter = (id: string, name: string, primary: boolean) => ({
-  id, name, handle: primary ? null : 'hardware', primary, enabled: true, title: name, locale: 'en', require_approval: false, show_tags: false,
+  id, name, handle: primary ? null : 'hardware', primary, enabled: true, title: name, locale: 'en', require_approval: false, show_tags: false, show_author: false,
   content_version: 1, updated_at: null, url: primary ? 'https://desk.example.com/help/acme' : 'https://desk.example.com/help/acme/hardware',
 });
 const formConversation = (id: string, subject: string, center: string, name: string, primary: boolean) => ({

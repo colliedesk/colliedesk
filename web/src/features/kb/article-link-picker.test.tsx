@@ -6,7 +6,7 @@ import { json, refusal, serve, summary } from './kb.test.fixture';
 
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
-const center = (enabled: boolean) => ({ enabled, title: '', locale: 'en', require_approval: false, content_version: 3, updated_at: null, show_tags: false, feedback_conversations: false, url: 'https://desk.example.com/help/acme' });
+const center = (enabled: boolean) => ({ enabled, title: '', locale: 'en', require_approval: false, content_version: 3, updated_at: null, show_tags: false, show_author: false, feedback_conversations: false, url: 'https://desk.example.com/help/acme' });
 const reset = summary(7, 'Reset your password', 'published');
 const refund = summary(8, 'Refund steps', 'published');
 
@@ -128,6 +128,7 @@ test('typing before the help center answered is still the search, and Enter link
   expect(onInsert).not.toHaveBeenCalled();
   answer(json(200, center(true)));
   await waitFor(() => expect(calls.some((call) => call.path === '/api/v1/kb/articles' && call.search.get('q') === 'refund')).toBe(true));
+  // The reply carries the address a reader gets, never the team's preview mark (team-link.ts).
   await waitFor(() => expect(onInsert).toHaveBeenCalledExactlyOnceWith('Refund steps\nhttps://desk.example.com/help/acme/a/8-refund-steps'));
   expect(screen.getAllByRole('option').map((option) => option.firstElementChild?.textContent)).toEqual(['Refund steps']);
   expect(onInsert).toHaveBeenCalledExactlyOnceWith('Refund steps\nhttps://desk.example.com/help/acme/a/8-refund-steps');

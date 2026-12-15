@@ -51,13 +51,14 @@ var helpChatAppRoleFuncs = map[string]string{
 // helpChatRouteCalls are the calls of the help chat's routes (httpapi/help-chat-handlers.go, with
 // helpChatAdditions) that do not reach the help chat files above, each with its reason.
 var helpChatRouteCalls = map[string]string{
-	"kit.Channel":            "reads the help chat channel that serves the help center (channels), which the reader has no grant on; it reads no article",
-	"kit.Receive":            "the hand-off opens or joins a conversation through the channel's intake, which the reader must never reach",
-	"store.ChannelConfigOf":  "reads the channel's settings (its instructions for the AI); it reads no article",
-	"store.StartLiveChat":    "records the live chat a hand-off starts (live_chats, live_chat_agents); it reads no article",
-	"store.EndLiveChat":      "ends the browser's live chat with its chat (live_chats); it reads no article",
-	"store.LiveChatRunning":  "reads whether the browser's chat has a live chat going, so the AI does not answer over a person (live_chats)",
-	"store.LiveReplyMinutes": "reads the team's usual first reply in a live chat for the chat page's header (live_chats); it reads no article",
+	"kit.Channel":                 "reads the help chat channel that serves the help center (channels), which the reader has no grant on; it reads no article",
+	"kit.Receive":                 "the hand-off opens or joins a conversation through the channel's intake, which the reader must never reach",
+	"store.ChannelConfigOf":       "reads the channel's settings (its instructions for the AI); it reads no article",
+	"store.StartLiveChat":         "records the live chat a hand-off starts (live_chats, live_chat_agents); it reads no article",
+	"store.EndLiveChat":           "ends the browser's live chat with its chat (live_chats); it reads no article",
+	"store.LiveChatRunning":       "reads whether the browser's chat has a live chat going, so the AI does not answer over a person (live_chats)",
+	"store.RecordHelpChatRequest": "after a hand-off, records the request opened from the article the end user read (kb_article_requests_opened); it resolves the article number to an id among articles the help center shows and returns nothing to the chat",
+	"store.LiveReplyMinutes":      "reads the team's usual first reply in a live chat for the chat page's header (live_chats); it reads no article",
 }
 
 // TestHelpChatReadsTheKnowledgeBaseAsTheHelpCenterReader: every read of an article or translation in

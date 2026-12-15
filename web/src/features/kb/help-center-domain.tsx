@@ -10,6 +10,7 @@ import { HelpTip } from '../../ui/help-tip';
 import { addressCause, domainMessages } from './help-center-domain-messages';
 import { keyOf, onHelpCenter, useHelpCenterTarget } from './help-center-target';
 import { helpCentersKey } from './help-centers-api';
+import { teamLink, teamRel } from './team-link';
 
 const domainPath = '/api/v1/help-center/domain';
 const date = z.string().datetime().nullable();
@@ -119,7 +120,7 @@ export function HelpCenterDomainSection({ canManage, timezone }: { canManage: bo
       {domain.status === 'active' && domain.address_checked_at && domain.address_url && (domain.address_error
         ? <p className="warning-note">{domain.address_error}</p>
         : <p className="muted-copy">{domain.address_url.startsWith('https://') && <>{domainMessages.httpsWorks} </>}
-            <a href={domain.address_url} target="_blank" rel="noopener noreferrer">{domain.address_url}</a> {domainMessages.addressOpens}</p>)}
+            <a href={teamLink(domain.address_url)} target="_blank" rel={teamRel}>{domain.address_url}</a> {domainMessages.addressOpens}</p>)}
       {domain.status === 'pending' && domain.pending_reason && domain.hostname && <p className="warning-note">{domainMessages.released(domain.pending_reason, domain.hostname)}</p>}
       {domain.status === 'active' && domain.failing_since && domain.hostname && <p className="warning-note">{domainMessages.failing(
         formatDate(domain.failing_since, timezone), formatDate(new Date(Date.parse(domain.failing_since) + releaseAfterMs).toISOString(), timezone), domain.hostname)}</p>}

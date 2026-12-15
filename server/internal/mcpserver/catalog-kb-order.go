@@ -13,7 +13,7 @@ func kbOrderSetSpec() Spec {
 			`and, under a collection, its articles first to last, drafts included (article_ids; the top holds no articles). Name every one outside the trash, each once: ` +
 			`read them with colliedesk_kb_collections_list (parent_id) and colliedesk_kb_articles_search (collection_id, which lists them in their current order). ` +
 			`When the lists miss one or name another, nothing changes and you are told to read them again. The help center, the collection's article list and the reply box's article picker follow the order. ` +
-			`Each help center's home keeps an order of its own: at the top, help_center_id orders the collections shown on that help center (left out, the primary's). ` +
+			`Each help center's home keeps an order of its own: at the top, help_center_id orders the collections shown on that help center (left out, the primary's; colliedesk_kb_collections_list with help_center_id reads them). ` +
 			`To undo, send the earlier order. It is safe to repeat.`,
 		Idempotent: true,
 		REST:       []string{"PUT /api/v1/kb/order"},

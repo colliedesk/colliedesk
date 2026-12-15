@@ -329,25 +329,32 @@ retention `cmd/collie/kb-search-retention.go`, export `store/export-kb-searches.
 - **What a row holds.** `query` is `textmask.Mask` (emails, runs of 6+ digits) with spaces collapsed;
   `query_key` is `FoldForAIRetrieval` of it (case and accents), the report's grouping. Words empty once
   masked keep nothing. No address, cookie, user agent or email is stored, so a row names no reader.
-  `help_center_id` is the help center that served the search (`v.site.HelpCenterID`, written as `$H`
-  through `onHelpCenter`; "" is the primary). The FK `(workspace_id, help_center_id)` refuses a help
-  center of another workspace, and deleting a help center deletes its searches. Searches kept before
+  `help_center_id` is the help center that served the search (`v.site.HelpCenterID`; "" is the
+  primary). The search is written as that help center's reader (`helpCenterScoped`, #787): row
+  security refuses a row naming another help center or workspace, and the FK
+  `(workspace_id, help_center_id)` still refuses a help center of another workspace. The reader may
+  insert the words but never read them back. A workspace without a help center keeps no search.
+  Deleting a help center deletes its searches. Searches kept before
   the column belong to the primary. The report and the export still cover every help center of the
   workspace together, and the export carries no help center id: it carries only the primary.
 - **The signature.** `HMAC-SHA256(kb_search_link_key, workspace_id + "\x00" + id)`, cut to 16 base64url
   characters (96 bits). The key is a server secret (`ServerSecret`) like the vote key, shared by every
   replica, never exported. A link of another workspace, a forged one or one older than 24 hours
-  (`kbSearchOpenWindow`) changes nothing; only the first open of a search counts. The update joins
-  `kb_articles` in the same workspace.
+  (`kbSearchOpenWindow`) changes nothing; only the first open of a search counts. The open runs as the
+  reader of the help center serving it (`OpenKBSearch`), so a link of another help center's search
+  changes nothing either; the update joins `kb_articles` as that reader, so it records only an article
+  the help center shows.
 - **Cache.** A kept search is a new row each time, so its page has no ETag and is never a 304; it is
   `private, max-age=300`, so Back in the reader's browser shows the same links without a new row and a
   shared cache never stores it. A browser that prefetches result links, or a 304 from an earlier
   page, undercounts opens; the report never overcounts.
-- **The cap.** The search limiter (per client address) is unchanged. On top of it a workspace keeps at
-  most `KBSearchesPerMinute` (120) searches a minute, with one `INSERT … SELECT … WHERE count < cap`:
-  the count and the insert read one snapshot, so searches at the same instant can pass it by as many
-  as run at once. A search past the cap, or one whose write failed, is still answered; it is only not
-  kept and its links carry no `s`.
+- **The cap.** The search limiter (per client address) is unchanged. On top of it a workspace keeps
+  at most `KBSearchesPerMinute` (120) searches a minute, over all its help centers, with one
+  `INSERT … SELECT … WHERE kb_searches_in_last_minute() < cap`. The reader sees one help center's
+  rows, so the count runs as the app role (`SECURITY DEFINER`, the workspace in `app.workspace_id` only, a
+  number and never a row). The function is `STABLE`: the count and the insert read one snapshot, so
+  searches at the same instant can pass it by as many as run at once. A search past the cap, or one
+  whose write failed, is still answered; it is only not kept and its links carry no `s`.
 - **Retention.** `DeleteOldKBSearches` (`PrivilegeKBSearchRetention`) deletes rows older than
   `kb_searches.retention_days` (default 180, 1 to 3650, `kb_search_retention_invalid`), at start and
   daily from `serve`. The FK to the article is `ON DELETE SET NULL`: a purged article leaves the search.
@@ -355,8 +362,21 @@ retention `cmd/collie/kb-search-retention.go`, export `store/export-kb-searches.
   The last `KBSearchReportDays` (7) up to the read, three lists of at most `MaxKBSearchReportRows` (20)
   groups: top, no results (`results = 0`), nothing opened (`results > 0`, nothing opened). Each group
   shows its newest words and result count. A search shows as soon as its row is written.
-- **Export.** `kb-searches.ndjson` (query, results, opened article, `created_at` UTC), after the article
-  views; `query_key` is not exported, it is derived.
+- **Contact clicks (#804).** Under a kept search that found nothing, the contact link goes through
+  `<root>/search/contact?s=<id>.<signature>&q=<words>` (`helpcenter/search-contact.go`, `rel=nofollow`); a
+  search not kept links the address directly. The route answers 303, no body, `no-store`, `noindex`, to the
+  help center's own contact link (`brand.contact`: off, else `contact_url`, else mailto: the default email
+  channel's support address) with the words as a mailto subject; the destination never comes from the
+  request, so it is no open redirect. A help center with no link answers its 404 page. A reader's first
+  click (same `pageview.IsReader` and signature rules as opens, within `kbSearchOpenWindow`) on a search
+  with `results = 0` sets `contacted_at`. `ContactKBSearch` runs as the help center's reader
+  (`helpCenterScoped`): `kb_searches` has the `help_center_isolation` policy and the reader may read
+  only `workspace_id, id, help_center_id, results, created_at, opened_article_id, contacted_at` and
+  update `opened_article_id` and `contacted_at`, so a search of another help center or workspace is
+  never touched and the stored words stay out of the reader's reach. The report's `contacted` is
+  `count(contacted_at)` of each group.
+- **Export.** `kb-searches.ndjson` (query, results, opened article, `created_at`, `contacted_at` UTC),
+  after the article views; `query_key` is not exported, it is derived.
 
 ## Gaps
 
@@ -370,17 +390,19 @@ reads), `store/kb-gaps-place.go` (filing a signal, the automatic fix), `store/kb
   (`kb_searches`, `kb_article_votes`, `ai_chat_sessions`, `ai_chat_turns`, `ai_chat_feedback`,
   `kb_articles` on publish) that queues a row in `kb_gap_pending`; the worker reads the source, masks
   and folds the text and files it. A new place that writes a source needs no gap code.
-- **The reader writes votes.** The help center reader has no grant on the gap tables. The vote
-  trigger's function is `SECURITY DEFINER`, owned by the app role with a fixed search path, so the
-  reader fires it and the app role's workspace isolation still binds the row it queues. It queues
-  only inside the voting workspace's own transaction. Never widen the reader's grants for a gap.
+- **The reader writes votes and searches.** The help center reader has no grant on the gap tables.
+  The vote and search triggers' functions (`kb_gap_vote_changed`, `kb_gap_search_logged`, #787) are
+  `SECURITY DEFINER`, owned by the app role with a fixed search path, so the reader fires them and
+  the app role's workspace isolation still binds the row they queue. Each queues only inside the
+  writing workspace's own transaction: a row written outside one (an owner fixture, a restore)
+  queues nothing. Never widen the reader's grants for a gap.
 - **Agent-side tables.** `kb_gap_pending`, `kb_gaps` and `kb_gap_signals` use
   `secure_workspace_table`, not `secure_help_center_table`: they cover every help center of the
   workspace and the public help center never reads them.
 - **Workspace deletion.** Every trigger that writes guards with `WHERE EXISTS` on `workspaces`, so a
   cascade from a workspace being deleted writes nothing; the chat delete trigger likewise skips the
   recount while its workspace goes.
-- **The worker.** `serve` runs `RunKBGaps` every 30 s. One transaction at a time changes a
+- **The worker.** `serve` runs `RunKBGaps` every 30 s (`store.KBGapsEvery`; `TestTheGapsJobRunsAtLeastOnceAMinute` holds it to at most a minute, the bound docs/user promises, and proves the job runs again each interval). One transaction at a time changes a
   workspace's gaps (`lockKBGaps`, a transaction advisory lock); another process skips that workspace.
   A failing workspace keeps its queue and does not hold up the others. A source still held by
   another transaction stays queued.
@@ -393,11 +415,68 @@ reads), `store/kb-gaps-place.go` (filing a signal, the automatic fix), `store/kb
 - **Fixed and reopened.** Publishing an article whose title scores at least the threshold against an
   open gap marks it fixed automatically. A fixed gap asked for more than 7 days after the fix
   (`kbGapReopenAfter`) opens again; a person's change clears `fixed_automatically`.
-- **Recurring topics.** Once a day per workspace, only with at least 20 conversations resolved in 30
-  days (`kbGapTopicsMinConversations`), a resolved conversation whose subject no published article
-  title matches becomes a signal. No AI is called.
+- **Recurring topics.** Once a day per workspace, only with at least 20 conversations resolved or
+  closed in 30 days (`kbGapTopicsMinConversations`), such a conversation whose subject no published
+  article title matches becomes a signal. No AI is called. One time rule for every conversation:
+  `COALESCE(last_public_at, created_at)` (`kbGapConversationAt`), the newest public message as the
+  source wrote it, never `ai_retrieval_docs.updated_at`: that is when it was indexed, which turned
+  years of imported history into "the last 30 days". The subject goes in without the reply and
+  forward prefixes mail adds (`withoutReplyPrefixes`, one list); the other kinds keep `kbGapKey` as is.
 - **Retention and export.** Signals stay after their search ages out or their article is purged
   (they are already masked). A deleted chat deletes its signals. Gaps are not in the export.
+
+### Drafts after an import
+
+#349. Migration `20261215200000-kb-import-drafts`; code `store/kb-import-drafts.go` (queue, topics,
+read), `ai/kb_import_drafts.go` (estimate, start, stop, the task), `httpapi/kb-import-drafts-handlers.go`,
+MCP `catalog-kb-import-drafts.go`.
+
+- **Hook.** Next to `MarkImportFinished`, in the importer's transaction (`freshdesk.markResults`, a full
+  run only; Help Scout's end of run), `store.QueueKBImportDrafts` writes an offer `waiting` and a
+  `kb_gap_pending` row of kind `import_finished` naming it. A FAILED run queues nothing; a run again
+  while one waits moves its finish; while one runs, nothing changes. The CLI has no AI: it only queues,
+  and the gaps worker of `serve` reads the topics, so no new privileged path was needed.
+- **Topics at once, no AI, no index.** The worker reads the import's conversations (`import_items`,
+  entity `ticket`, of the offer's source) resolved or closed with their newest public message in the
+  90 days before the finish, files them as `recurring_topic` signals (the shared `fileRecurringTopics`),
+  and keeps up to 10 open gaps asked from 2 of them or more, most distinct askers first, that no
+  published title matches. It never waits for the whole workspace to be indexed: mail keeps arriving.
+  A large import is filed `kbImportTopicsPerPass` (200) conversations per transaction, so the gaps
+  lock and the transaction stay short; the queue row stays until the last share, `conversations_read`
+  is the cursor (and the progress the page shows), and a share that moved asks for the next batch at
+  once (up to `kbGapBatchesPerWorkspace` per tick).
+- **Never offered twice.** An earlier offer of the same import that nobody started (every topic still
+  pending) gives way: it is deleted in the transaction that reads the new topics, and its gaps are
+  weighed again with the new ones, so a run again never hides the top questions. A gap that is a topic
+  of an offer someone started (`kb_import_draft_topics` rows are kept) or has an article drafted from
+  it (`source_meta.gap.id`, the trash included) is not a topic. An offer with nothing new is deleted,
+  so the earlier one stays shown.
+- **Which offer shows.** `GET /kb/gaps` carries one running or waiting first, so its Stop never goes
+  away, else the newest one (`ShownKBImportDrafts`), unless it ended more than 30 days ago, or waits
+  for a start with no topic still open. A topic not started whose gap was fixed or dismissed reads
+  as `skipped_closed` (a published title that covers it: `skipped_covered`) and is neither priced nor
+  drafted. The task records the same two reasons (`store.KBGapNoLongerNeeded`). If the draft provider cannot be opened, the
+  offer shows without its cost and `ai.on` false rather than failing the list.
+- **Cost from prices only.** `per_draft_micro_usd` is `estimateMicroUSD` of the reply-draft model at
+  6,000 tokens in and 4,000 out, the bound `typicalCallFits` holds each draft to; never an average of
+  past calls, which moves between a read and a start. A start sends the cost back: a mismatch is 409
+  `estimate_changed` with the estimate; more than the allowance left is 402 with `fits`.
+- **The task.** One `ai_tasks` row per topic, kind `kb_import_draft`, `kb_import_draft_id` set (CHECK);
+  it resolves the draft slot (`slotOf`) and meters as feature `draft`. It is claimed with backtests,
+  after people's tasks, so ten queued drafts never hold back a person's reply draft, and one at a time
+  per workspace (the claim skips the others while one holds a live lease), so a Stop loses at most
+  the call under way. It waits (released
+  without an attempt, 30 s, at most 6 h) while a conversation of its topic is in
+  `ai_retrieval_pending`; skips a topic a published title covers by now (`skipped_covered`, no call);
+  checks `typicalCallFits` before the call; and writes the article (`store.InsertKBArticle`, the same
+  `writeKBGapDraft` as a person's press) and the topic in `Run.Record`, so a Stop that lands during the
+  call records nothing. A failed task marks its topic failed (`kbImportDraftTaskEnded`, from the
+  worker's `finish`); `ai_allowance_reached` stops the offer and puts the queued topics back to pending.
+- **Way out.** PATCH `status: stopped` cancels the queued tasks and puts their topics back to pending;
+  a start drafts pending and failed topics again. `hidden` folds the offer and is undone the same way.
+  `import undo` deletes the offers of its source in its transaction; the articles stay.
+- **Not exported.** An offer is derived state of gaps, which are not exported either; the drafts it
+  wrote are articles, exported with `source_meta.gap`.
 
 ### Drafting an article from a gap
 
@@ -475,7 +554,12 @@ Migration `20261123082931-kb-article-conflicts`; code `store/kb-conflicts-match.
   removes its conversation for a caller without `conversations:read`. MCP puts the subject under
   `untrusted_customer_content`.
 - **Agent-side tables.** Both tables use `secure_workspace_table`; the help center never reads
-  them. Rolling back drops them with the trigger. They are not in the export yet.
+  them. Rolling back drops them with the trigger.
+- **Export.** `kb_article_conflicts` is in the export (`kb-article-conflicts.ndjson`,
+  `store/export-kb-conflicts.go`), open and cleared flags with who cleared them; `kb_conflict_checks`
+  is the worker's queue and daily count, not the team's data, and is not. Nothing reads the file
+  back: a restored workspace keeps its flags because `restore-workspace.sh` copies every table with a
+  `workspace_id` from the dump.
 
 ## Views and uses
 
@@ -483,7 +567,9 @@ Migration `20261121091907-kb-article-views-and-uses`; code `pageview/` (who is a
 `helpcenter/page-views.go` (emits it), `kbviews/counter.go` (counts in memory), `store/kb-article-views.go`
 (the write), `kblinks/find.go` and `store/kb-article-uses.go` (uses), `store/kb-article-stats.go`
 (`GET /api/v1/kb/articles/{id}/stats`), MCP `catalog-kb-stats.go`, web `features/kb/article-stats.tsx`.
-Results reads the same tables (docs/internals/results.md › Help center).
+Requests opened from an article: migration `20261215100000-kb-article-requests-opened`,
+`store/kb-article-requests-opened.go`; the team's own visits on the help center's hosts:
+`helpcenter/team-mark.go`. Results reads the same tables (docs/internals/results.md › Help center).
 
 - **One rule for a reader.** `pageview.IsReader` is the only check: GET (not HEAD), status 200, not a
   bot (`pageview/bots.go`, one list, matched on the lower-cased User-Agent; an empty User-Agent is a
@@ -491,11 +577,29 @@ Results reads the same tables (docs/internals/results.md › Help center).
   analytics consumer takes the same `pageview.Event`, so two numbers never disagree on what a visit is.
 - **HeadlessChrome is a bot.** It is in the list, and Playwright's default User-Agent says it: an e2e test
   that expects a view sets a desktop browser's User-Agent.
-- **The team is the session cookie.** `Config.Team` is `signedIn`: a request that carries a Colliedesk
+- **The team is a cookie.** `Config.Team` is `signedIn`: a request that carries a Colliedesk
   session cookie is a team member previewing, without a database read on the public page. A reader who
   is also signed in to the app in the same browser is not counted; that is the price of no query.
-  The cookie is host-only, so on a custom domain or a `<slug>.<domain>` host the browser does not send
-  it and a signed-in team member's view counts as a reader's.
+  The session cookie is host-only, so on a custom domain or a `<slug>.<domain>` host the browser does not
+  send it. There the help center keeps its own host-only cookie, `cd_team` (`helpcenter.TeamCookie`, named like `cd_reader`,
+  30 days, HttpOnly, SameSite=Lax, Secure on https, never `Domain=`): the app's links that open a help
+  center page carry `colliedesk_team=1` and `rel="noopener"` (not `noreferrer`, so the browser sends the
+  app's origin as `Referer` under the app's `strict-origin-when-cross-origin`). A GET of a page (home,
+  collection, article, search, print) on a custom domain or the workspace's host with that parameter and
+  a `Referer` on the app (`APP_ORIGIN`, or this workspace's own desk `<slug>.<HELP_CENTER_DOMAIN>`, where
+  a server with a help center domain runs each workspace's app; never another workspace's host) answers 303 to the same path and the rest of the query, sets the cookie and
+  counts nothing. `Location` is built from the request's own escaped path, with any leading run of `/` and
+  `\` cut to one `/`, and its query: never from `Host`, `Referer` or a parameter, so it is always a path on
+  the same host. It runs after the channel routes, the vote and the moves to a help center's current
+  address (which keep the query), and before the home page drops its query. The parameter without the
+  app's `Referer` (a link copied and shared, or a browser that sends none) is ignored: the reader is
+  served and counted. Nothing else reads the cookie; forged, it only leaves its own visits uncounted.
+  `reader` checks the cookie with `Config.Team`, so views, the search log and analytics all skip it.
+  Decided, not built: a team member who opens a custom domain without going through the app, or whose
+  browser sends no `Referer`, is still counted; one who leaves the team stops being counted up to 30 days
+  later. Left out: a signed token in the API (every link schema changes, and it expires) and a redirect
+  route in the app (a person-only route, and that list only shrinks). `Referer` alone would mark a
+  reader who reaches `/help/<slug>` on the app's own host from another app page.
 - **Only article pages count today.** Home, collection and search pages emit the event too (with the
   search words); the counter keeps only `Kind == Article`. Help-chat-only and agents-only articles answer
   404 and emit nothing.
@@ -524,7 +628,8 @@ Results reads the same tables (docs/internals/results.md › Help center).
   message (a note, a notice or an unsent draft never does). `link` is an article address in the body on
   one of the workspace's own help center hosts only (`kblinks.Site`): `/help/<slug>/a/<number>-…` on this
   server's origin, `/help/a/<number>-…` on `<slug>.<HELP_CENTER_DOMAIN>`, any path on a verified custom
-  domain. A host that merely starts with the slug, or the help center path on another host, is not one.
+  domain; below each, an other help center's `/<handle>` is cut first (`kblinks.Site.Handles`: a handle is
+  never a page segment, so it never changes a primary address). A host that merely starts with the slug, or the help center path on another host, is not one.
   An old Freshdesk address (`/support/solutions/articles/<id>`) counts on those hosts and on the hosts the
   workspace imported from (`import_jobs.domain` and `options.old_help_center_domain`), when the import
   ledger maps the id (`import_items`, `kb_article`, status `done`). An import run with the CLI leaves no
@@ -532,14 +637,39 @@ Results reads the same tables (docs/internals/results.md › Help center).
   `ai_draft_sources` article of the draft the reply was sent from. One row per message, article and
   kind; a reply that both links and quotes an article has two rows and is counted once (`count(DISTINCT
   message_id)`). A reply whose delivery fails later still counts: the agent used the article.
+- **A request opened from an article** is a row of `kb_article_requests_opened` (article, conversation,
+  `via`, `created_at`; one per conversation and article). `help_chat`: "Talk to a person" in a help
+  chat whose page was about an article (`article_number`, from Still need help?'s Ask AI or the chat box
+  at the end of an article) records it after the hand-off stored its conversation
+  (`RecordHelpChatRequest`, the app's role in the workspace's transaction, not the help chat reader); a
+  second hand-off joins the same conversation and the row is not repeated. A failed write is logged and
+  the hand-off still answers 201: the team has the conversation. `email`: inside the transaction that
+  opens a new conversation of the email channel (`ResultCreated`; a reply in its thread never does), the
+  first email's text (`in.Text`, the plain part, or the text of the HTML part when there is none) is read
+  for a line that starts with an About line of Still need help? in any language (`helpcenter.AboutLines`,
+  given to the store with `WithArticleAboutLines`, also in the journal worker's store); only what follows
+  it on that line goes to `kblinks.Find`, so an address pasted elsewhere, an address on another host, a
+  quoted line (`>`) and an address a mail client broke across lines count nothing. Text without such a
+  line costs no query. Both ways record only an article the help center shows (`shownKBArticle` on the
+  chat's help center, `publicKBArticle` for email): a draft, an article for the team or for help chat
+  only, a number of none and another workspace's article record nothing. The customer sends the article
+  (the chat's `article_number`, the mail's line), so a customer can name another article or delete the
+  line: the count is what customers said, like votes, an undercount when the line is gone. Not counted: a
+  `contact_url` to another site, a phone number, a web form (#290 will add `via='form'`). Reads leave
+  spam out. A conversation whose messages moved to another and was closed as no new request
+  (`merged_into_id`) is not deleted, so its row stays with it; a deleted conversation or a purged article
+  takes its rows (FK cascade). Imported conversations never get a row.
 - **A trashed article keeps its stats.** The stats route reads it; a purge cascades the rows away.
 - **The stats route** is `kb_articles:read`. Without `from`/`to` it is the last 30 days, today included
   (`KBArticleStatsDefaultDays`); with them, the days `[from, to)` in the workspace timezone, at most 366.
-  It lists the newest 50 replies (`MaxKBArticleStatsReplies`) and `replies_total`. Another workspace's
-  id is 404, like an unknown one. `colliedesk_kb_article_get` carries `views_30d` and `uses_30d` from
-  the same read.
-- **Export.** `kb-article-views.ndjson` (article, locale, day, views) and `kb-article-uses.ndjson`
-  (article, conversation, message, kind, `created_at` UTC), after the votes.
+  It lists the newest 50 replies (`MaxKBArticleStatsReplies`) and `replies_total`, and the newest 50
+  requests opened and `requests_total` (spam left out), with `requests` per day. Another workspace's
+  id is 404, like an unknown one. `colliedesk_kb_article_get` carries `views_30d`, `uses_30d` and
+  `requests_30d` from the same read.
+- **Export.** `kb-article-views.ndjson` (article, locale, day, views), `kb-article-uses.ndjson`
+  (article, conversation, message, kind, `created_at` UTC) and `kb-article-requests-opened.ndjson`
+  (article, conversation, via, `created_at` UTC), after the votes. The bundle restore does not bring
+  any of the three back, like the views.
 
 ## Analytics
 
@@ -594,8 +724,8 @@ docs/user/knowledge-base.md › Analytics.
   - With several server instances, the others pick a save up at their next full load, within 30 s.
   - The full load reads each enabled workspace in its own transaction (N+1). It runs every 30 s,
     only for enabled workspaces, and keeps each secret opened in its own workspace.
-  - A team member is recognised by the `colliedesk_session` cookie alone, as the view counter does
-    (#347). On a custom domain or `<slug>.<domain>` that cookie is absent, so their views are sent too.
+  - A team member is recognised as the view counter does: the `colliedesk_session` cookie, or on a
+    custom domain or `<slug>.<domain>` the `cd_team` cookie an app link sets (Views and uses).
   - The test event may go to any public `https` host and port. It needs `help_center:update`, the
     address must pass `netguard` and its errors name no answer body, so it is not limited to port 443.
 - **Outbound guard.** The client dials through `netguard`, so a Plausible base URL whose name resolves
@@ -1028,6 +1158,29 @@ Migration `20261121202017-kb-bulk-operations`; code `httpapi/kb-bulk-handlers.go
 
 ## Traps
 
+- **A forward's header block is found by its structure, and only the outermost one goes.** Mail to the
+  knowledge base address (`kb-email-forward.go`) drops Gmail's `div.gmail_attr` only when it opens with
+  dashes (a reply's "On …, X wrote:" stays), Outlook's `#divRplyFwdMsg` (with the `<hr>` and
+  `#appendonsend` before it), Word HTML's top-bordered div with bold labels, and Apple Mail's
+  `blockquote type=cite` that opens with "Begin forwarded message:" (unwrapped, or the text becomes a
+  quote). Plain text needs one of those opening lines, so a mail with its own "From:" lines keeps them.
+  The sender comes from the first labelled line (an address, or a sender label from
+  `kbForwardFromLabels`), and a block is cut only when a date label from `kbForwardDateLabels` names its
+  date: a language missing from the table keeps its block in the text, never loses the date. Apple
+  Mail's labels are one bold-labelled element each, back to back; a `<br>` ends them, so text starting
+  "Problem: …" stays. The blocks inside are the forwarded thread's text: removing them would lose their
+  senders and dates. Nothing inside a `blockquote` is cut: a quote that is not a forward is a reply's
+  history. A mail whose subject starts with a reply prefix (`kbReplySubjectPrefixes`, first prefix only:
+  `Fw: Re:` is a forward) is not cut at all: Outlook writes the same block (and plain
+  `-----Original Message-----`) above a reply's quote as above a forward.
+- **A forward's date is kept as written.** `source_meta.email.date` is the client's text, at most 100
+  characters, not a timestamp: Gmail and Outlook write it without a time zone, so converting it to UTC
+  would invent one. Sender and address are hidden, with the conversations of `gap_source` and
+  `reply_source`, from a caller without `conversations:read` (`hideGapConversations`), and the MCP
+  answer puts all three under `untrusted_customer_content`, since the mail wrote them.
+- **`source_meta` with a source key is not an import.** `AdoptImportedPrimaryLanguage` treats an article
+  whose `source_meta` is null or holds `gap`, `reply` or `email` as written here; a new source key joins
+  that list, or a Freshdesk import changes the primary language under the team's own articles.
 - **Default privileges grant UPDATE and DELETE on every new table.** The schema's default privileges
   give the app role all four rights, so `GRANT SELECT, INSERT` alone does not make a table append-only.
   The migration revokes all rights on `kb_article_versions` first; `TestKnowledgeBaseVersionsAreAppendOnlyForTheAppRole`

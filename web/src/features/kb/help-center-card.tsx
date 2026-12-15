@@ -14,6 +14,7 @@ import { HelpCenterFreshdeskRedirectSection } from './help-center-freshdesk-redi
 import { HelpCenterSearchConsoleSection } from './help-center-search-console';
 import { kbMessages } from './kb-messages';
 import './help-center-card.css';
+import { teamLink, teamRel } from './team-link';
 
 // The brand settings are a chunk of their own (with their styles and the preview), asked for as soon as this
 // card's chunk runs, so the card's switch and title never wait for them. A plain import rather than
@@ -64,7 +65,7 @@ export function HelpCenterSettings({ canManage, workspaceName, timezone = 'UTC' 
   const on = settings.data.enabled;
   return <>
     <p role="status" className="saved-state" data-on={on ? 'true' : 'false'}>{on ? kbMessages.helpCenterOn : kbMessages.helpCenterOff}</p>
-    <p className="muted-copy hc-address">{kbMessages.helpCenterAddress} <a href={settings.data.url} target="_blank" rel="noopener noreferrer">{settings.data.url}</a></p>
+    <p className="muted-copy hc-address">{kbMessages.helpCenterAddress} <a href={teamLink(settings.data.url)} target="_blank" rel={teamRel}>{settings.data.url}</a></p>
     {canManage
       ? <form className="stacked-form" onSubmit={(event) => { event.preventDefault(); if (!feedback.pending) save.mutate({ enabled, title: title.trim() }); }}>
           <label className="field-inline"><input type="checkbox" checked={enabled} onChange={(event) => { feedback.touch(); setEnabled(event.target.checked); }} /><span>{kbMessages.helpCenterEnable}</span></label>
@@ -77,6 +78,7 @@ export function HelpCenterSettings({ canManage, workspaceName, timezone = 'UTC' 
       : <p className="muted-copy">{kbMessages.helpCenterAdminsOnly}</p>}
     <HelpCenterApproval settings={settings.data} canManage={canManage} />
     <HelpCenterShowTags settings={settings.data} canManage={canManage} />
+    <HelpCenterShowTags field="show_author" settings={settings.data} canManage={canManage} />
     <HelpCenterFeedbackConversations settings={settings.data} canManage={canManage} />
     <HelpCenterDomainSection canManage={canManage} timezone={timezone} />
     <HelpCenterSearchConsoleSection canManage={canManage} />

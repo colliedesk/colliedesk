@@ -44,6 +44,7 @@ type restAgent struct {
 	Roles       []restRoleRef `json:"roles"`
 	// TimezoneOverride is set only in the answer of /auth/me.
 	TimezoneOverride *string `json:"timezone_override"`
+	PublicName       *string `json:"public_name"`
 }
 
 type restRoleRef struct {

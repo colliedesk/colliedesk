@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -87,4 +88,29 @@ func stillHelpOf(data page, number int64, title, address, locale string) *stillH
 // mailtoEscape escapes a mailto: header value: spaces are %20, never + (RFC 6068).
 func mailtoEscape(value string) string {
 	return strings.ReplaceAll(url.QueryEscape(value), "+", "%20")
+}
+
+// ContactWords are the words of the pages' contact link in every language they are written in
+// ("Contact us", "Nous contacter", …): the import reads a link of the old help center with one of them as
+// its contact page.
+func ContactWords() []string {
+	words := make([]string, 0, len(stillHelpTexts))
+	for _, text := range stillHelpTexts {
+		words = append(words, text.Contact)
+	}
+	return words
+}
+
+// AboutLines are the starts of the line the Still need help? email link writes first in a mail, in
+// every language ("About this article:", "Về bài viết này:", …), each followed by the article's address:
+// a new conversation whose first email has one counts as a request opened from the article.
+func AboutLines() []string {
+	lines := make([]string, 0, len(stillHelpTexts))
+	for _, text := range stillHelpTexts {
+		start, _, _ := strings.Cut(text.About, "%s")
+		if start = strings.TrimSpace(start); start != "" && !slices.Contains(lines, start) {
+			lines = append(lines, start)
+		}
+	}
+	return lines
 }

@@ -176,6 +176,20 @@ Colliedesk reads only the topmost `Authentication-Results` header with that name
 receiving server removes any `Authentication-Results` header that arrives with its own name before it
 adds its result. Otherwise a sender can write one and pass as a teammate.
 
+Two settings cap how many mails to the address make drafts in a sliding hour, so a looping
+auto-reply or a script cannot fill a knowledge base:
+
+| Setting | Default | What it caps |
+|---|---|---|
+| `kb_email.max_per_sender_per_hour` | 20 | Drafts from one member's mail |
+| `kb_email.max_per_workspace_per_hour` | 100 | Drafts from all the workspace's mail |
+
+Each is a whole number from 1 to 10000; set it in the operator console (Limits) or with
+`collie config set kb_email.max_per_sender_per_hour=40`. A change applies to the next mail. Mail over a
+cap is dropped with `sender_hourly_cap` or `workspace_hourly_cap` (the sender's cap is checked first),
+nothing is stored or sent back, and the workspace sees it on **Settings → Channels → Email** for 7
+days. Only mail that made a draft counts; a duplicate `Message-ID` still answers its draft.
+
 ### AI that sends replies by itself
 
 AI sends a reply by itself (Auto on reply drafts, [docs/user/ai.md](../user/ai.md)) only to mail whose

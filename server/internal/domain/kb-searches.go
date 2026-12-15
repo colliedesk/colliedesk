@@ -31,4 +31,7 @@ type KBSearchTerm struct {
 	// Results is how many articles the newest search of the group listed.
 	Results        int       `json:"results"`
 	LastSearchedAt time.Time `json:"last_searched_at"`
+	// Contacted counts the searches of the group from which the reader clicked the contact link under
+	// no results.
+	Contacted int64 `json:"contacted"`
 }

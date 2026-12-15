@@ -106,8 +106,10 @@ type restKBArticle struct {
 	VisibilityFrom *kbVisibilityFromOut         `json:"visibility_from"`
 	Views30d       *int64                       `json:"views_30d"`
 	Uses30d        *int64                       `json:"uses_30d"`
+	Requests30d    *int64                       `json:"requests_30d"`
 	GapSource      *domain.KBArticleGapSource   `json:"gap_source"`
 	ReplySource    *domain.KBArticleReplySource `json:"reply_source"`
+	EmailSource    *domain.KBArticleEmailSource `json:"email_source"`
 	OpenConflicts  int                          `json:"open_conflicts"`
 	AIExclusion    *struct {
 		At string      `json:"at"`
@@ -220,9 +222,10 @@ type kbArticleOut struct {
 	OpenConflicts int                   `json:"open_conflicts"`
 	kbVisibilityOut
 	VisibilityFrom *kbVisibilityFromOut `json:"visibility_from"`
-	// Views30d and Uses30d come with one article read on its own, not with a change.
-	Views30d *int64 `json:"views_30d,omitempty"`
-	Uses30d  *int64 `json:"uses_30d,omitempty"`
+	// Views30d, Uses30d and Requests30d come with one article read on its own, not with a change.
+	Views30d    *int64 `json:"views_30d,omitempty"`
+	Uses30d     *int64 `json:"uses_30d,omitempty"`
+	Requests30d *int64 `json:"requests_30d,omitempty"`
 }
 
 // kbTeamText is what the team wrote of an article: its title, text and search fields.
@@ -243,7 +246,8 @@ func kbArticleView(article restKBArticle) map[string]any {
 	out := kbArticleOut{ID: article.ID, Number: article.Number, CollectionID: article.CollectionID, CollectionIDs: kbCollectionIDs(article), Status: article.Status, Slug: article.Slug,
 		PublishedAt: article.PublishedAt, UpdatedAt: article.UpdatedAt, LastChange: changeOut(article.LastChange), URL: article.URL, TeamText: kbTeamText{article.Title, article.BodyMD, article.SEOTitle, article.SEODesc},
 		ShowContents: article.ShowContents, InTrash: article.DeletedAt != nil, HasSourceHTML: article.HasSourceHTML, Translations: []kbTranslationRowOut{}, Attachments: kbAttachmentsView(article.Attachments),
-		Tags: kbTags(article.Tags), Author: article.Author, OpenConflicts: article.OpenConflicts, kbVisibilityOut: article.kbVisibilityOut, VisibilityFrom: article.VisibilityFrom, Views30d: article.Views30d, Uses30d: article.Uses30d}
+		Tags: kbTags(article.Tags), Author: article.Author, OpenConflicts: article.OpenConflicts, kbVisibilityOut: article.kbVisibilityOut, VisibilityFrom: article.VisibilityFrom, Views30d: article.Views30d, Uses30d: article.Uses30d,
+		Requests30d: article.Requests30d}
 	for _, translation := range article.Translations {
 		out.Translations = append(out.Translations, kbTranslationRow(translation))
 	}
@@ -273,11 +277,11 @@ func (c *call) forCollection(id string) {
 	c.notFound = "No knowledge base collection " + id + " in this workspace. List them with colliedesk_kb_collections_list (trash true for deleted ones)."
 }
 
-func kbCollectionsOut(c *call, path string) (any, error) {
+func kbCollectionsOut(c *call, path string, query url.Values) (any, error) {
 	var page struct {
 		Items []restKBCollection `json:"items"`
 	}
-	if err := c.get(path, nil, &page); err != nil {
+	if err := c.get(path, query, &page); err != nil {
 		return nil, err
 	}
 	out := make([]kbCollectionOut, 0, len(page.Items))
@@ -288,10 +292,18 @@ func kbCollectionsOut(c *call, path string) (any, error) {
 }
 
 func kbCollectionsList(c *call, arguments map[string]any) (any, error) {
-	if trash, _ := arguments["trash"].(bool); trash {
-		return kbCollectionsOut(c, "/api/v1/kb/collections/trash")
+	trash, _ := arguments["trash"].(bool)
+	helpCenterID, _ := arguments["help_center_id"].(string)
+	switch {
+	case trash && helpCenterID != "":
+		return nil, &toolError{"help_center_id lists a help center's home, which holds no collection in the trash; leave trash out, or leave help_center_id out to list the trash."}
+	case trash:
+		return kbCollectionsOut(c, "/api/v1/kb/collections/trash", nil)
+	case helpCenterID != "":
+		c.notFound = helpCenterNotFound(helpCenterID)
+		return kbCollectionsOut(c, "/api/v1/kb/collections", url.Values{"help_center_id": {helpCenterID}})
 	}
-	return kbCollectionsOut(c, "/api/v1/kb/collections")
+	return kbCollectionsOut(c, "/api/v1/kb/collections", nil)
 }
 
 func kbCollectionCreate(c *call, arguments map[string]any) (any, error) {
@@ -444,6 +456,9 @@ func kbArticleGet(c *call, arguments map[string]any) (any, error) {
 	}
 	if article.ReplySource != nil {
 		answer["reply_source"] = kbReplySourceView(*article.ReplySource)
+	}
+	if article.EmailSource != nil {
+		answer["email_source"] = kbEmailSourceView(*article.EmailSource)
 	}
 	return answer, nil
 }

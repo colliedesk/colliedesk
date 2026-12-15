@@ -1,6 +1,7 @@
 package mcpserver_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -140,5 +141,45 @@ func TestCollectionToolsChooseHelpCentersAndOrderEachHome(t *testing.T) {
 		"updated_at": at(t, billing, "collection", "updated_at"), "help_center_ids": both})
 	if ids, _ := at(t, moved, "collection", "help_center_ids").([]any); len(ids) != 2 {
 		t.Fatalf("billing shown on both = %v", moved)
+	}
+}
+
+// colliedesk_kb_collections_list with help_center_id reads a help center's home order, the
+// collection_ids colliedesk_kb_order_set takes for it, by name; another workspace's help center is not found.
+func TestCollectionsListReadsAHelpCentersHomeOrder(t *testing.T) {
+	e := newEnv(t)
+	w := e.newWorkspace("Home Order Tools", "admin@home-order-tools.example.com")
+	other := e.newWorkspace("Home Order Other", "admin@home-order-other.example.com")
+	admin := e.connect(w.adminTier, "")
+	hardware, _ := at(t, e.ok(admin, "colliedesk_help_center_create", map[string]any{"name": "Hardware", "handle": "hardware", "locale": "en"}), "help_center", "id").(string)
+	routers := e.ok(admin, "colliedesk_kb_collection_create", map[string]any{"name": "Routers", "help_center_ids": []string{hardware}})
+	switches := e.ok(admin, "colliedesk_kb_collection_create", map[string]any{"name": "Switches", "help_center_ids": []string{hardware}})
+	e.ok(admin, "colliedesk_kb_collection_create", map[string]any{"name": "Billing"})
+	names := func(listed map[string]any) []string {
+		var out []string
+		for _, item := range listed["collections"].([]any) {
+			out = append(out, item.(map[string]any)["name"].(string))
+		}
+		return out
+	}
+
+	if got := names(e.ok(admin, "colliedesk_kb_collections_list", map[string]any{"help_center_id": hardware})); !slices.Equal(got, []string{"Routers", "Switches"}) {
+		t.Fatalf("hardware's home = %v", got)
+	}
+	e.ok(admin, "colliedesk_kb_order_set", map[string]any{"help_center_id": hardware,
+		"collection_ids": []any{at(t, switches, "collection", "id"), at(t, routers, "collection", "id")}})
+	if got := names(e.ok(admin, "colliedesk_kb_collections_list", map[string]any{"help_center_id": hardware})); !slices.Equal(got, []string{"Switches", "Routers"}) {
+		t.Errorf("hardware's home after the order = %v", got)
+	}
+	if got := names(e.ok(admin, "colliedesk_kb_collections_list", map[string]any{})); len(got) != 3 {
+		t.Errorf("every collection = %v", got)
+	}
+	if message := e.fails(admin, "colliedesk_kb_collections_list", map[string]any{"help_center_id": hardware, "trash": true}); !strings.Contains(message, "trash") {
+		t.Errorf("trash with help_center_id = %q, want how to fix it", message)
+	}
+	stranger := e.connect(other.adminTier, "")
+	if message := e.fails(stranger, "colliedesk_kb_collections_list", map[string]any{"help_center_id": hardware}); !strings.Contains(message, "colliedesk_help_centers_list") ||
+		strings.Contains(message, "Routers") {
+		t.Errorf("another workspace's help center = %q, want not found and where to list them", message)
 	}
 }

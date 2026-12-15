@@ -66,9 +66,12 @@ export const importListSchema = z.object({ items: z.array(importJobSchema) }) sa
 // The report is the importer's own JSON; the page reads the counts it shows and keeps the rest opaque.
 const countSchema = z.object({ source: z.number(), imported: z.number(), failed: z.number() }).partial();
 // links is the section on the old Freshdesk help center: where its addresses and the links inside
-// imported content lead now (server/internal/freshdesk/report-links.go).
+// imported content lead now (server/internal/freshdesk/report-links.go). help_center is the primary help center's
+// address; help_centers lists each help center an old address or a link leads to (older reports have none).
+const linksHelpCenterSchema = z.object({ help_center_id: z.string(), name: z.string(), address: z.string(), open: z.boolean(), redirected: z.number() }).partial().passthrough();
 const linksSchema = z.object({
   status: z.string(), detail: z.array(z.string()).nullable().optional(), help_center: z.string(),
+  help_centers: z.array(linksHelpCenterSchema).nullable().optional(),
   old_addresses: z.object({ found: z.number(), redirected: z.number() }).passthrough(),
   rewritten: z.object({ articles: z.number(), translations: z.number().optional(), saved_replies: z.number(), links: z.number() }),
   left: z.array(z.object({ entity: z.string(), freshdesk_id: z.string(), url: z.string(), reason: z.string() })).nullable().optional(),

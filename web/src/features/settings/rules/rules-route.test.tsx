@@ -13,7 +13,7 @@ vi.mock('../../../api/arrival-rules', async (actual) => ({ ...(await actual<obje
 vi.mock('../settings-nav', () => ({ SettingsNav: () => null }));
 
 const admin = {
-  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: '', roles: rolesOf('admin'), timezone_override: null }, permissions: permissionsOf('admin'),
+  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: '', roles: rolesOf('admin'), timezone_override: null, public_name: null }, permissions: permissionsOf('admin'),
   workspace: { id: '22222222-2222-4222-8222-222222222222', slug: 'beta-desk', name: 'Beta Desk', timezone: 'UTC' }, timezone: 'UTC', plan: null,
 };
 const person = (id: string, email: string, display_name: string, deactivated_at: string | null = null) =>

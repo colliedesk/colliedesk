@@ -37,4 +37,13 @@ export const helpCentersMessages = {
   shownOn: 'Shown on',
   shownOnHelp: 'Their home pages list it. Choose at least one.',
   shownOnNested: 'Shown where its top-level collection is.',
+  homeOrder: 'Home order',
+  homeOrderDescription: 'The order of collections on this help center\'s home page.',
+  homeOrderTip: 'The top-level collections shown on this help center, first to last. Once ordered here, a collection newly shown goes last; until then they follow by name. Agents only and Help chat only ones keep their place but are not listed on the public page.',
+  homeOrderLoading: 'Loading the home order…',
+  homeOrderLoadFailed: 'The home order could not be loaded.',
+  homeOrderEmptyBefore: 'No collection is shown on this help center yet. Edit a top-level collection in ',
+  homeOrderEmptyLink: 'Knowledge base',
+  homeOrderEmptyAfter: ' and check this help center under Shown on.',
+  homeOrderMoveFailed: 'Could not be moved. Try again.',
 };

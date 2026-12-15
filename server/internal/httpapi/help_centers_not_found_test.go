@@ -47,6 +47,7 @@ var helpCenterRoutes = []helpCenterRoute{
 	{http.MethodPut, "/api/v1/kb/order", func(id string) any {
 		return map[string]any{"parent_id": nil, "help_center_id": id, "collection_ids": []string{}, "article_ids": []string{}}
 	}},
+	{http.MethodGet, "/api/v1/kb/collections?help_center_id=%s", nil},
 	{http.MethodGet, "/api/v1/help-centers/%s", nil},
 	{http.MethodPatch, "/api/v1/help-centers/%s", func(string) any { return map[string]any{"title": "Taken"} }},
 	{http.MethodDelete, "/api/v1/help-centers/%s", nil},

@@ -380,6 +380,9 @@ func (s *Site) serve(response http.ResponseWriter, request *http.Request, at add
 	if _, rest, _, ok := view.splitLanguage(sub); ok && languagePage(rest) {
 		pageSub = rest
 	}
+	if !vote && s.markTeam(response, request, at, view, pageSub) {
+		return
+	}
 	if s.config.Additions != nil && !vote && (pageSub == "/" || pageSub == "" || pageSub == "/search" || strings.HasPrefix(pageSub, "/c/") || strings.HasPrefix(pageSub, "/a/")) {
 		additions, err := s.config.Additions(ctx, reached)
 		if err != nil {
@@ -441,6 +444,8 @@ func (s *Site) serve(response http.ResponseWriter, request *http.Request, at add
 		s.home(response, request, view)
 	case sub == "/search":
 		s.search(response, request, view)
+	case sub == searchContactPath:
+		s.searchContactClick(response, request, view)
 	case strings.HasPrefix(sub, "/c/"):
 		s.collection(response, request, view, strings.TrimPrefix(sub, "/c/"))
 	case strings.HasPrefix(sub, "/a/"):
@@ -490,7 +495,7 @@ type helpCenterKey struct{}
 // channelRoute is the channel types' route that answers a request at sub, the path below the help
 // center's root, or nil. The built-in pages never move: a type cannot claim one of their paths.
 func (s *Site) channelRoute(request *http.Request, sub string) http.Handler {
-	if sub == "" || sub == "/" || sub == "/search" || sub == "/robots.txt" {
+	if sub == "" || sub == "/" || sub == "/search" || sub == searchContactPath || sub == "/robots.txt" {
 		return nil
 	}
 	for _, prefix := range []string{"/c/", "/a/", "/images/", "/media/", filesPath, stylePath} {
@@ -541,6 +546,8 @@ type view struct {
 	lang              string
 	root, rootAddress string
 	text              uiText
+	// tabsRow: the pages show a tab label the admin wrote (page.TabsRow).
+	tabsRow bool
 	// tag is the part of the ETag every language shares.
 	tag string
 }
@@ -564,6 +571,20 @@ func (v view) in(lang string) view {
 		v.home = "/"
 	}
 	v.text = textFor(v.locale())
+	// The header's labels are written in the primary language, so its pages alone show them; every
+	// other language keeps its translation.
+	v.tabsRow = false
+	if lang == "" {
+		v.tabsRow = v.site.Theme.HomeLabel != nil || v.site.Theme.SolutionsLabel != nil
+		if label := v.site.Theme.HomeLabel; label != nil {
+			v.text.Home = *label
+		}
+		if label := v.site.Theme.SolutionsLabel; label != nil {
+			v.text.Solutions = *label
+		}
+	}
+	// The admin's header links show in every language and share the tab row.
+	v.tabsRow = v.tabsRow || len(v.site.Theme.HeaderLinks) > 0
 	sum := sha256.Sum256([]byte(v.tag + "\x00" + lang))
 	v.etag = `"` + hex.EncodeToString(sum[:12]) + `"`
 	return v
@@ -610,7 +631,8 @@ func (s *Site) newView(site domain.HelpCenterSite, base string, additions channe
 	brand := newBrand(site)
 	address := s.siteAddress(site)
 	sum := sha256.Sum256([]byte(strings.Join([]string{site.Slug, site.HelpCenterID, strconv.FormatInt(site.ContentVersion, 10), strconv.FormatBool(site.Trial),
-		site.Title, site.Locale, site.Name, base, address, s.config.Version, s.pages.fingerprint, chatVersion, brand.key, additions.Version, strings.Join(site.Languages, ",")}, "\x00")))
+		site.Title, site.Locale, site.Name, base, address, s.config.Version, s.pages.fingerprint, chatVersion, brand.key, additions.Version, strings.Join(site.Languages, ","),
+		strconv.FormatBool(site.ShowAuthor)}, "\x00")))
 	v := view{site: site, base: base, home: home, address: address, brand: brand, additions: additions, tag: hex.EncodeToString(sum[:12])}
 	return v.in("")
 }

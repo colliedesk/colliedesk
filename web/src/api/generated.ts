@@ -2440,7 +2440,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** @description Change a member's display name or active state; send at least one of `display_name` and `active`. Roles change with `PUT /api/v1/agents/{id}/roles` (a `role` here is refused with 400). The caller needs `team:manage_roles` and every permission the member holds (403 `member_outranks_you`), and the workspace keeps at least one active member with the Admin role (409 `last_admin`). Deactivating an agent, in one transaction: sets `deactivated_at`, revokes the agent's sessions and unused sign-in links and invites, and moves the agent's open and pending conversations to `reassign_to` (to Unassigned when it is absent). Resolved and closed conversations keep their assignee. A deactivated agent cannot sign in and holds no seat. Reactivating clears `deactivated_at`, takes a seat again and does not restore assignments; the agent signs in through a new link. Sending the state an agent already has changes nothing. */
+        /** @description Change a member's display name, public name or active state; send at least one of `display_name`, `public_name` and `active`. Roles change with `PUT /api/v1/agents/{id}/roles` (a `role` here is refused with 400). The caller needs `team:manage_roles` and every permission the member holds (403 `member_outranks_you`), and the workspace keeps at least one active member with the Admin role (409 `last_admin`). Deactivating an agent, in one transaction: sets `deactivated_at`, revokes the agent's sessions and unused sign-in links and invites, and moves the agent's open and pending conversations to `reassign_to` (to Unassigned when it is absent). Resolved and closed conversations keep their assignee. A deactivated agent cannot sign in and holds no seat. Reactivating clears `deactivated_at`, takes a seat again and does not restore assignments; the agent signs in through a new link. Sending the state an agent already has changes nothing. `public_name` is the name customers see on the help center articles the member wrote, when a help center shows authors (`show_author`); a deactivated member's articles keep showing it. */
         patch: operations["updateAgent"];
         trace?: never;
     };
@@ -2611,7 +2611,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** @description Set the display name of the agent signed in (or the person an agent token acts as). It is shown instead of the email address in the team list, on assignments and on notes. An empty string clears it, and the email address is shown again. */
+        /** @description Set the display name of the agent signed in (or the person an agent token acts as). It is shown instead of the email address in the team list, on assignments and on notes. An empty string clears it, and the email address is shown again. `public_name` is the name customers see on the help center articles you wrote, when a help center shows authors (`show_author`); null or an empty string clears it and `display_name` is shown; it is never an email address. Send at least one of the two; a field left out stays as it is. */
         patch: operations["updateAgentDisplayName"];
         trace?: never;
     };
@@ -3224,7 +3224,11 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** @description The reconcile report of the import (`status` OK, FAILED or UNVERIFIED), or while only the recent tickets are in, the interim report (`status` INTERIM, never OK; no Markdown yet). For an undo, what it removed. `format=markdown` answers the report as a Markdown file to download. 404 `report_not_ready` before there is one. `knowledge_base.help_centers` lists each Freshdesk portal and the help center its categories went to (items as in ImportPortalHelpCenter). An undo report counts the help centers it removed in `kb_help_centers` and names the ones it kept in `kept_kb_help_centers` (they have a custom domain, or a help chat or web form serves them). */
+        /**
+         * @description The reconcile report of the import (`status` OK, FAILED or UNVERIFIED), or while only the recent tickets are in, the interim report (`status` INTERIM, never OK; no Markdown yet). For an undo, what it removed. `format=markdown` answers the report as a Markdown file to download. 404 `report_not_ready` before there is one. `knowledge_base.help_centers` lists each Freshdesk portal and the help center its categories went to (items as in ImportPortalHelpCenter; a dry run lists the help centers earlier runs mapped, `planned` for a portal no run mapped yet). An undo report counts the help centers it removed in `kb_help_centers` and names the ones it kept in `kept_kb_help_centers` (they have a custom domain, or a help chat or web form serves them). When Freshdesk shows a category only on other portals, a run takes its collection off the primary help center where an import put it there: `knowledge_base.taken_off_primary` lists them (a dry run: would take off), each with `collection_id`, `name`, `freshdesk_id` and `help_centers` (`help_center_id`, `name`) it stays on; in a dry run a help center not made yet has no `help_center_id` and its `name` is the portal's. `kept_on_primary` lists those left there, with `reason` placed_by_person (not placed by an import: a person chose where it is shown, or changed the collection before this version, or it was imported from the command line before this version) or help_center_off (`help_centers` names those to turn on, a help center without a custom domain also needs the primary on; then run the import again). `back_on_primary` lists those a run took off and put back as Freshdesk shows them on the primary portal again, `kept_off_primary` those it left off because a person placed them since. An undo report counts the collections it put back on the primary in `kb_collections_back_on_primary` and names those it left off in `kept_kb_collections_off_primary` (a person chose where they are shown). `portal_home` says what the import carried of the old portal's home page (`/support/home`, read once, after `search_console`'s tokens): `status` OK or UNVERIFIED with the reason in `detail` (it never changes the import's status), `source` the host read, `tabs.home` and `tabs.solutions` each carried, already_set (the help center's label was kept), same_as_default (the label is the help center's own word, so it stays translated), not_copied or not_found, `contact.state` carried, already_set (the help center's contact link was kept), not_found or invalid (found, not carried over: an address the contact link refuses, or Freshdesk's own mailbox) with `contact.kind` mailto or https when one was used, `links` (`header`, `footer` and `social`, how many links were carried over to the help center's header_links, footer_links and social_links, each group only while the help center had none, never the old contact link (a contact page kept out because the help center has a contact link is in `not_copied`); `linkback`, the logo's link when it became the help center's linkback_url; `already_set`, the groups the help center already had), and `not_copied`, the links of the old header and footer it did not copy (a page Colliedesk does not have, such as Tickets or the request form, a label it cannot hold, a link the help center has no place for, or a contact link it did not carry), each with `label`, `url` and `reason`. `article_counts` says whether the help center now shows each topic's number of articles: `state` turned_on (the old home page showed a number beside its folders), already_set (the setting was saved before and is kept), not_shown_on_old_portal, or unverified (the page could not be read), with `detail`, `folders_seen` (the folders the import read that the old home page links; categories and folders it does not know are left out) and `folders_with_count` (those that showed a number).
+         *     `portal_home.author` says whether the import turned on `show_author` on the primary help center: it reads one public article page of the old portal (`/support/solutions/articles/<id>`) and looks for the author's name outside the article's text; `state` turned_on, already_set (the help center's setting was kept), not_shown_on_old_portal or unverified (no article to check, or the page could not be read), `detail` the page read or why it was not checked, and `unlinked` how many imported articles have a Freshdesk author who is not on the team (they show no author until that person is invited and the import runs again).
+         *     `links` is the section on the old Freshdesk help center addresses and the Freshdesk links in imported articles, translations and saved replies. Each article or collection leads to the help center that shows it (`<primary address>/<handle>/…` for a portal's help center, or that help center's own custom domain once active): for a link inside an article, the help center showing that article when it shows the item too, else the primary, else the other help centers in the order of `GET /api/v1/help-centers`. A help center counts only while it is on and serves its address (the primary, one with an active custom domain once the workspace is past its Cloud trial, or one below the primary while the primary is on); an item shown only on help centers that are off is left with reason `help_center_off`, and `detail` names the help centers to turn on before running the import again. A link an earlier run wrote to a help center that no longer shows the article (`<help center address>/a/<number>`), or, inside an article, to another help center than the article's own while that one is on and shows both, is written again to the one picked as above, while the item is unchanged since the import. `help_center` stays the primary's address; `help_centers` lists every help center an old address or link leads to, each with `help_center_id`, `name`, `address`, `open` (it serves its address now) and `redirected` (how many old addresses lead to it); a help center that shows an item but is off is listed with `open` false and `redirected` 0, and `detail` names it. `old_addresses` (`found`, `redirected`, `languages`, `unmapped` with `path` and `reason`), `rewritten` (`articles`, `translations`, `saved_replies`, `links`) and `left` (`entity`, `freshdesk_id`, `url`, `reason`) count the old addresses and list the links left as written; a reason is not_imported, not_public, changed_in_colliedesk, help_center_off, no_server_address, no_new_page, unknown_host or write_failed.
+         */
         get: operations["getImportReport"];
         put?: never;
         post?: never;
@@ -4728,7 +4732,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The knowledge base collections of the workspace that are not in the trash, as a flat list ordered by parent, position and name. A collection sits at most six levels deep. `article_count` counts its articles outside the trash, drafts included. */
+        /** @description The knowledge base collections of the workspace that are not in the trash, as a flat list ordered by parent, position and name. A collection sits at most six levels deep. `article_count` counts its articles outside the trash, drafts included. With `help_center_id`, only the top-level collections shown on that help center, agents-only ones included, and the order of the array is that help center's home order (each `position` stays the collection's place in the knowledge base, not on that help center): send these ids, in your new order, as `collection_ids` of `PUT /api/v1/kb/order` with this `help_center_id`. A help center whose home was never ordered by hand lists them by name. */
         get: operations["listKBCollections"];
         put?: never;
         /** @description Needs `kb_articles:create`. Without `slug` one is made from the name. The slug is unique among the collections of the same parent outside the trash (409 `duplicate_slug`). A parent in the trash, or one already six levels deep, is 400. A workspace holds at most 1,000 collections, counting the ones in the trash (409 `kb_limit`). Without `position`, or with 0, it goes after its siblings once they were ordered by hand (`PUT /api/v1/kb/order`); until then it stays 0 and falls in by name. */
@@ -4943,7 +4947,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description What readers searched for on the public help center in the last 7 days, up to now: the most searched words (`top`), the words that found no article (`no_results`, the articles to write) and the words whose results nobody opened (`nothing_opened`, the titles or excerpts to fix). Each list has at most 20 rows, most searched first; searches whose words differ only in case or accents are one row, shown with the newest words. A search is in the report as soon as it is made. The words are masked (no email address, no run of 6 or more digits) and nothing about the reader is kept. Bots, prefetches and signed-in team members are not counted; searches are kept for 180 days unless the server sets `kb_searches.retention_days`. */
+        /** @description What readers searched for on the public help center in the last 7 days, up to now: the most searched words (`top`), the words that found no article (`no_results`, the articles to write) and the words whose results nobody opened (`nothing_opened`, the titles or excerpts to fix). `contacted` counts the searches that found nothing whose reader then clicked the contact link. Each list has at most 20 rows, most searched first; searches whose words differ only in case or accents are one row, shown with the newest words. A search is in the report as soon as it is made. The words are masked (no email address, no run of 6 or more digits) and nothing about the reader is kept. Bots, prefetches and signed-in team members are not counted; searches are kept for 180 days unless the server sets `kb_searches.retention_days`. */
         get: operations["getKBSearchReport"];
         put?: never;
         post?: never;
@@ -4960,7 +4964,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The knowledge gaps: what readers asked for and did not find, grouped by their words. A gap collects signals: a help center search that found no article (`search_no_result`), a "No" vote with its "What was missing?" line (`vote_no`), a help chat handed off to a person (`chat_handoff`), a help chat answer that used no article or was rated not helpful (`chat_unanswered`) and a resolved conversation no article title matches (`recurring_topic`, read nightly in workspaces with 20 or more resolved in 30 days) and a team member's request for an article from a conversation (`requested`, `POST /api/v1/conversations/{id}/article-request`). A signal joins a gap within a minute. The list is ranked by `recent_askers` (distinct askers in the last 30 days), then by `last_seen`. Open gaps by default; `status` and `kind` filter. `similar` lists only the open gaps whose title is close to these words, closest first, to see whether an article was asked for already. `GET /api/v1/kb/gaps/{id}` lists a gap's signals; `PATCH` links it to an article or dismisses it. */
+        /** @description The knowledge gaps: what readers asked for and did not find, grouped by their words. A gap collects signals: a help center search that found no article (`search_no_result`), a "No" vote with its "What was missing?" line (`vote_no`), a help chat handed off to a person (`chat_handoff`), a help chat answer that used no article or was rated not helpful (`chat_unanswered`) and a resolved conversation no article title matches (`recurring_topic`, read nightly in workspaces with 20 or more resolved in 30 days) and a team member's request for an article from a conversation (`requested`, `POST /api/v1/conversations/{id}/article-request`). A signal joins a gap within a minute. The list is ranked by `recent_askers` (distinct askers in the last 30 days), then by `last_seen`. Open gaps by default; `status` and `kind` filter. `similar` lists only the open gaps whose title is close to these words, closest first, to see whether an article was asked for already. `GET /api/v1/kb/gaps/{id}` lists a gap's signals; `PATCH` links it to an article or dismisses it. `import_drafts` is the offer of drafts after an import (`POST /api/v1/kb/gaps/import-drafts/{id}/start`), on the open list without `kind` or `similar` only. */
         get: operations["listKBGaps"];
         put?: never;
         post?: never;
@@ -4968,6 +4972,44 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/gaps/import-drafts/{id}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Drafts an article for each chosen topic of an import's offer (`import_drafts` in `GET /api/v1/kb/gaps`), one after another, with the reply-draft model, the way `POST /api/v1/kb/gaps/{id}/draft` drafts one: each article stays a draft, never published, and names the resolved conversations it was written from. `gap_ids` are the topics to draft (pending or failed ones; all of them when left out). `cost_micro_usd` must be the cost the offer's estimate gives for those topics (its `per_draft_micro_usd` times their number; null when drafts run on the workspace's own provider, which bills them): a person or agent saw it before the run starts. 409 `estimate_changed` carries the new estimate when the model or the prices changed since; 409 `ai_feature_off` when no model writes reply drafts; 409 `already_running` while the offer runs; 402 `ai_allowance_reached` when this month's included AI cannot pay for them all, with `fits`, how many it pays for; 400 when the workspace has no collection, or a topic is not one of the offer's to draft. A topic a published article covers by then is skipped without a call. Stop it with `PATCH /api/v1/kb/gaps/import-drafts/{id}`. */
+        post: operations["startKBImportDrafts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/gaps/import-drafts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** @description Stops a running offer (`status: stopped`): the topics not drafted yet go back to pending and the articles already drafted stay; start it again to draft the rest. `hidden: true` folds the offer to one line on Knowledge gaps, `hidden: false` shows it again. 404 when the offer is not in this workspace. */
+        patch: operations["updateKBImportDrafts"];
         trace?: never;
     };
     "/api/v1/kb/gaps/{id}": {
@@ -5001,7 +5043,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Has the reply-draft model write an article for the gap and keeps it as a draft, never published: publish it with the normal publish call (`kb_articles:publish`, review gate and approvals). The model reads the gap's masked signals and up to 8 resolved conversations of the workspace that match it best, masked (no email address, no run of 6 or more digits); the answer names them in `gap_source`. The article goes to `collection_id`, else to the first collection; 400 when the workspace has none. It counts against the workspace's AI limits like a reply draft: 409 `ai_feature_off` when no model writes reply drafts, 402 `ai_allowance_reached` when the server's provider spent this month's allowance, 429 `ai_drafts_rate_limited` past 30 drafts a minute, 502 `ai_failed` when the model gave no usable answer. */
+        /** @description Has the reply-draft model write an article for the gap and keeps it as a draft, never published: publish it with the normal publish call (`kb_articles:publish`, review gate and approvals). The model reads the gap's masked signals and up to 8 resolved conversations of the workspace that match it best, masked (no email address, no run of 6 or more digits); the answer names them in `gap_source`. The article goes to `collection_id`, else to the first collection; 400 when the workspace has none. It counts against the workspace's AI limits like a reply draft: 409 `ai_feature_off` when no model writes reply drafts, 402 `ai_allowance_reached` when the server's provider spent this month's allowance, 429 `ai_drafts_rate_limited` past 30 drafts a minute, 502 `ai_failed` when the model gave no usable answer. 404 `not_found` when the gap is not in this workspace, checked before the AI settings. */
         post: operations["draftKBGapArticle"];
         delete?: never;
         options?: never;
@@ -5209,7 +5251,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** @description How much an article was read and used: its help center views and the sent replies that used it, per calendar day in the workspace's timezone, for the days [from, to) (to excluded). Without `from` and `to` it is the last 30 days, today included, the same days as `views_30d` and `uses_30d` on the article. A view is one reader opening the article in a browser, counted once per 30 minutes; bots, link previews, prefetches and the team's own previews are not counted. A use is a sent reply that linked the article (on any of the help center's addresses, old Freshdesk addresses included) or was an AI draft quoting it, each reply once. `replies` lists the newest 50 of those replies with their conversation. */
+        /** @description How much an article was read and used: its help center views, the sent replies that used it and the requests opened from it, per calendar day in the workspace's timezone, for the days [from, to) (to excluded). Without `from` and `to` it is the last 30 days, today included, the same days as `views_30d`, `uses_30d` and `requests_30d` on the article. A view is one reader opening the article in a browser, counted once per 30 minutes; bots, link previews, prefetches and the team's own previews (opened from the app) are not counted. A use is a sent reply that linked the article (on any of the help center's addresses, old Freshdesk addresses included) or was an AI draft quoting it, each reply once. A request is a conversation opened from the article: a help chat handed off to the team about it, or an email whose "About this article" line the article's Still need help? link wrote, each conversation once. `replies` and `requests` list the newest 50 of each with their conversation. */
         get: operations["getKBArticleStats"];
         put?: never;
         post?: never;
@@ -6008,7 +6050,7 @@ export interface paths {
         };
         /** @description Whether the public help center is on, its title and language. `content_version` grows with every change to the knowledge base, so a cached page can tell it is stale. Until an admin turns it on, it is off and nothing of the knowledge base is public. */
         get: operations["getHelpCenter"];
-        /** @description Turn the public help center on or off, and set its title and language (a BCP 47 tag such as `en` or `pt-BR`). Needs `help_center:update`. Turning it off takes every page off line at once; turning it on again publishes the articles marked published. `require_approval` makes publishing need an approved review in every collection that inherits it; sending it needs `kb_articles:publish` too (403 `permission_missing`, nothing changes). `show_tags` shows each article's tags on its page; left out, it stays as it is. `feedback_conversations` makes a "No" vote ask for an email address and open a conversation when the reader leaves one with their line; sending it needs `channels:update` too (403 `permission_missing`, nothing changes), since it opens a way for anyone to write in. */
+        /** @description Turn the public help center on or off, and set its title and language (a BCP 47 tag such as `en` or `pt-BR`). Needs `help_center:update`. Turning it off takes every page off line at once; turning it on again publishes the articles marked published. `require_approval` makes publishing need an approved review in every collection that inherits it; sending it needs `kb_articles:publish` too (403 `permission_missing`, nothing changes). `show_tags` shows each article's tags on its page; left out, it stays as it is. `show_author` shows each article's author on its page and in its JSON-LD, by their public name (never an email address); left out, it stays as it is. `feedback_conversations` makes a "No" vote ask for an email address and open a conversation when the reader leaves one with their line; sending it needs `channels:update` too (403 `permission_missing`, nothing changes), since it opens a way for anyone to write in. */
         put: operations["putHelpCenter"];
         post?: never;
         delete?: never;
@@ -6445,7 +6487,7 @@ export interface paths {
         delete: operations["deleteHelpCenter"];
         options?: never;
         head?: never;
-        /** @description Change a help center's name, handle, title, language, whether it is on, or whether article pages show tags; a field left out stays as it is. The primary has no handle (400 for one). Changing the handle changes the help center's address; the old one is not redirected. Needs `help_center:update`; turning a help center on or off needs `kb_articles:publish` too. */
+        /** @description Change a help center's name, handle, title, language, whether it is on, or whether article pages show tags or their author (`show_author`: the author's public name, never an email address); a field left out stays as it is. The primary has no handle (400 for one). Changing the handle changes the help center's address; the old one is not redirected. Needs `help_center:update`; turning a help center on or off needs `kb_articles:publish` too. */
         patch: operations["updateHelpCenter"];
         trace?: never;
     };
@@ -6474,9 +6516,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The brand of the public help center: logo, favicon, website and contact links, colors and fonts, with the contrast `checks` of the colors it shows. A null color or font is the default. */
+        /** @description The brand of the public help center: logo, favicon, website and contact links, colors and fonts, the header's tab labels, with the contrast `checks` of the colors it shows. A null color or font is the default; a null label shows `tab_defaults`. */
         get: operations["getHelpCenterTheme"];
-        /** @description Replace the brand of the public help center. A field left out or null goes back to its default, so send the whole theme (read it first). `custom_css` is the exception: it is required, and null or an empty string clears it; a body without it is refused (422 `validation_failed`, with `fields.custom_css`) and changes nothing, so a client that does not know the field, or an agent request filed before it existed, cannot remove the custom CSS. It needs `help_center:update` and `kb_articles:publish`; without either nothing changes (403 `permission_missing`). Every color pair must meet WCAG AA (4.5:1 for text, 3:1 for the primary color against the background): 422 `contrast_too_low` names each failing color in `fields` with a color that passes, and nothing is saved. A logo or favicon must be an image of the workspace's media library outside the trash (422 `media_not_found` otherwise); it is marked kept, so the library never deletes it while the help center names it. `custom_css` is checked as its schema says (422 `custom_css_refused`). A save changes `content_version`, so every page is new. */
+        /** @description Replace the brand of the public help center. A field left out or null goes back to its default, so send the whole theme (read it first). `home_label` and `solutions_label` are the exception that keeps: left out, each keeps what is saved (null or an empty string removes it), so a client that does not know them cannot remove them. `custom_css` is the other exception: it is required, and null or an empty string clears it; a body without it is refused (422 `validation_failed`, with `fields.custom_css`) and changes nothing, so a client that does not know the field, or an agent request filed before it existed, cannot remove the custom CSS. `contact_off` is kept as saved when left out (null turns the contact link back on). It needs `help_center:update` and `kb_articles:publish`; without either nothing changes (403 `permission_missing`). Every color pair must meet WCAG AA (4.5:1 for text, 3:1 for the primary color against the background): 422 `contrast_too_low` names each failing color in `fields` with a color that passes, and nothing is saved. A logo or favicon must be an image of the workspace's media library outside the trash (422 `media_not_found` otherwise); it is marked kept, so the library never deletes it while the help center names it. `custom_css` is checked as its schema says (422 `custom_css_refused`). A save changes `content_version`, so every page is new. */
         put: operations["putHelpCenterTheme"];
         post?: never;
         delete?: never;
@@ -8109,7 +8151,7 @@ export interface components {
                 at: string;
             };
         };
-        /** @description Help center article views next to the conversations opened, read live (not from the snapshot). A view is one reader opening an article in a browser, counted once per 30 minutes; bots, link previews, prefetches and the team's own previews are not counted. */
+        /** @description Help center article views next to the conversations opened, read live (not from the snapshot). A view is one reader opening an article in a browser, counted once per 30 minutes; bots, link previews, prefetches and the team's own previews (opened from the app) are not counted. */
         ResultsHelpCenter: {
             /** @description The workspace's timezone (IANA); every day and week is a calendar day or week there. */
             timezone: string;
@@ -8155,7 +8197,7 @@ export interface components {
                 views: number;
                 requests: number;
             }[];
-            /** @description The articles viewed or used in a sent reply in the window, most viewed first, at most 50. */
+            /** @description The articles viewed, used in a sent reply or that led to a request in the window, most viewed first, at most 50. */
             articles: {
                 /** Format: uuid */
                 id: string;
@@ -8170,8 +8212,10 @@ export interface components {
                 helpful_percent: number | null;
                 /** @description Sent replies in the window that linked it or were an AI draft quoting it. */
                 uses: number;
+                /** @description Conversations opened from it in the window (spam left out): a help chat handed off about it, or an email from its Still need help? link. GET /api/v1/kb/articles/{id}/stats lists them. */
+                requests_opened: number;
             }[];
-            /** @description All the articles viewed or used in the window. */
+            /** @description All the articles viewed, used or that led to a request in the window; one outside the first 50 is read with GET /api/v1/kb/articles/{id}/stats. */
             articles_total: number;
         };
         /** @description One group of the team report: group agent carries total and by_agent, group tag carries by_tag and tags_total; the other group's fields are left out, never sent empty. */
@@ -10360,9 +10404,14 @@ export interface components {
             /** @description The roles the person holds: Admin first, then Agent, then by name. */
             roles: components["schemas"]["RoleRef"][];
             timezone_override: string | null;
+            public_name: components["schemas"]["PublicName"];
         };
         /** @description Leading and trailing spaces are removed; the rest may be at most 80 characters and may not hold control characters or text-direction overrides. An empty string clears the name. */
         DisplayNameInput: string;
+        /** @description The name customers see on the help center articles the member wrote, when a help center shows authors (`show_author`). Null: the display name is shown, unless it is empty or looks like an email address, and then no author is shown. An email address is never shown. */
+        PublicName: string | null;
+        /** @description The name customers see on the help center articles the member wrote. Leading and trailing spaces are removed; the rest may be at most 80 characters, may not hold control characters or text-direction overrides, and may not hold `@` (400: write a name, not an email address). Null or an empty string clears it, and the display name is shown. */
+        PublicNameInput: string | null;
         TeamMember: {
             /** Format: uuid */
             id: string;
@@ -10370,7 +10419,7 @@ export interface components {
             email: string;
             display_name: string;
             roles: components["schemas"]["RoleRef"][];
-            /** @description The caller may change this member (roles, name, active): holds team:manage_roles and every permission the member holds. */
+            /** @description The caller may change this member (roles, names, active): holds team:manage_roles and every permission the member holds. */
             manageable: boolean;
             timezone_override: string | null;
             /**
@@ -10385,6 +10434,7 @@ export interface components {
             last_active_at: string | null;
             /** @description Open and pending conversations assigned to the agent; a deactivation moves them. */
             open_conversations: number;
+            public_name: components["schemas"]["PublicName"];
         };
         Redeemed: {
             token?: string;
@@ -10900,7 +10950,7 @@ export interface components {
             default_template_id?: string | null;
             /** @description Who can see the collection and every article in it, its collections included. Left out, everyone. */
             visibility?: components["schemas"]["KBVisibility"];
-            /** @description Top-level only: the help centers whose home shows it (GET /api/v1/help-centers). Left out, the primary on create and as it is on PATCH. A collection under another one is shown where its top-level collection is (400 when sent with a parent). A help center that is not this workspace's is 400. */
+            /** @description Top-level only: the help centers whose home shows it (GET /api/v1/help-centers). Left out, the primary on create and as it is on PATCH. A collection under another one is shown where its top-level collection is (400 when sent with a parent). A help center that is not this workspace's is 400. On a help center other than the primary whose home was ordered by hand, a collection newly shown there goes last; until then it falls in by name. */
             help_center_ids?: string[];
         };
         /**
@@ -11065,7 +11115,7 @@ export interface components {
             parent_id: string | null;
             /**
              * Format: uuid
-             * @description With parent_id null: the help center whose home order this is, listing the top-level collections shown on it; the order of one help center leaves the others as they are. Left out or null, the order of the collections themselves, which the primary's home follows. With a parent_id it is 400; another workspace's help center is 404.
+             * @description With parent_id null: the help center whose home order this is, listing the top-level collections shown on it, as GET /api/v1/kb/collections with this help_center_id lists them; the order of one help center leaves the others as they are. Left out or null, the order of the collections themselves, which the primary's home follows. With a parent_id it is 400; another workspace's help center is 404.
              */
             help_center_id?: string | null;
             /** @description Its collections outside the trash, first to last. */
@@ -11348,6 +11398,8 @@ export interface components {
             views_30d?: number;
             /** @description Only when one article is read (GET): the sent replies in the last 30 days that linked it or were an AI draft quoting it. */
             uses_30d?: number;
+            /** @description Only when one article is read (GET): the conversations opened from it in the last 30 days (a help chat handed off about it, or an email from its Still need help? link). */
+            requests_30d?: number;
             /** Format: uuid */
             id: string;
             number: number;
@@ -11409,6 +11461,16 @@ export interface components {
             missing_media?: string[];
             gap_source?: components["schemas"]["KBArticleGapSource"];
             reply_source?: components["schemas"]["KBArticleReplySource"];
+            email_source?: components["schemas"]["KBArticleEmailSource"];
+        };
+        /** @description Only on an article made from mail forwarded to the knowledge base address: the original sender and date from the forwarded-header block, which the draft body leaves out. from_name and from_address are empty for a caller without conversations:read; the date stays. */
+        KBArticleEmailSource: {
+            /** @description The original sender's name; empty when the block had none. */
+            from_name: string;
+            /** @description The original sender's address; empty when the block had none. */
+            from_address: string;
+            /** @description The date as the forwarding mail program wrote it, not converted (it often has no time zone); empty when the block had none. */
+            date: string;
         };
         /** @description Only on an article made from a sent reply (POST /api/v1/conversations/{id}/messages/{messageId}/article): the conversation and the customer question the reply answered, masked. Left out for a caller without conversations:read. */
         KBArticleReplySource: {
@@ -11598,6 +11660,8 @@ export interface components {
                 day: string;
                 views: number;
                 uses: number;
+                /** @description Conversations opened from the article that day. */
+                requests: number;
             }[];
             /** @description The newest 50 replies that used the article, newest first. */
             replies: {
@@ -11615,6 +11679,27 @@ export interface components {
             }[];
             /** @description All the replies that used it in the days; equals uses. */
             replies_total: number;
+            /** @description The newest 50 conversations opened from the article in the days, newest first, spam left out. The customer sent the article with the request (the help chat's article, the email's "About this article" line), so a customer could name another article; a customer who deletes the line is not counted. */
+            requests: components["schemas"]["KBArticleRequestOpened"][];
+            /** @description All the conversations opened from it in the days, spam left out. */
+            requests_total: number;
+        };
+        KBArticleRequestOpened: {
+            /** Format: uuid */
+            conversation_id: string;
+            /** @description The conversation's code, as the inbox shows it. */
+            display_ref: string;
+            subject: string;
+            /**
+             * @description `help_chat`: a help chat about the article was handed off to the team; `email`: the first email of the conversation carried the "About this article" line of the article's Still need help? link.
+             * @enum {string}
+             */
+            via: "email" | "help_chat";
+            /**
+             * Format: date-time
+             * @description When the conversation was opened from the article.
+             */
+            at: string;
         };
         KBArticleVotes: {
             /** Format: uuid */
@@ -11712,6 +11797,97 @@ export interface components {
             /** @description True when the request joined a gap that was there before. */
             added_to_existing: boolean;
         };
+        /** @description What drafting the topics costs: one reply-draft call each. */
+        KBImportDraftsEstimate: {
+            /** @description The topics left to draft (pending or failed); what cost_micro_usd prices. */
+            drafts: number;
+            /** @description drafts times per_draft_micro_usd, in millionths of a US dollar; null when the workspace's own provider bills the calls. */
+            cost_micro_usd: number | null;
+            /** @description One draft at most; a start with fewer topics sends this times their number. Null on the workspace's own provider. */
+            per_draft_micro_usd: number | null;
+            /** @description Tokens one draft reads at most. */
+            input_tokens: number;
+            /** @description Tokens one draft writes at most. */
+            output_tokens: number;
+            /**
+             * @description server: this month's included AI pays; workspace: the workspace's own provider bills it.
+             * @enum {string}
+             */
+            billed_to: "server" | "workspace";
+            /** @description What is left of this month's included AI; null when billed to the workspace or the plan has no limit. */
+            allowance_left_micro_usd: number | null;
+            /** @description How many drafts what is left pays for; null when nothing limits it. */
+            fits: number | null;
+        };
+        KBImportDraftsTopic: {
+            rank: number;
+            /** Format: uuid */
+            gap_id: string;
+            /** @description The gap's title: customers' words, masked ("[email removed]", "[number removed]"). */
+            title: string;
+            /** @description The import's solved conversations of the 90 days in the topic. */
+            conversations: number;
+            /** @description The distinct contacts who asked them; the rank. */
+            askers: number;
+            /**
+             * @description skipped_covered: a published article's title covers it by now; skipped_closed: its gap was fixed or dismissed. Neither is drafted or priced.
+             * @enum {string}
+             */
+            status: "pending" | "queued" | "drafted" | "skipped_covered" | "skipped_closed" | "failed";
+            /** @description The draft written for it; null until then, and while it is in the trash or deleted. */
+            article: null | {
+                /** Format: uuid */
+                id: string;
+                title: string;
+                /** @enum {string} */
+                status: "draft" | "published";
+            };
+            /** @description Why a failed topic failed: ai_allowance_reached, ai_failed, feature_off, no_collection, internal or a provider's code. */
+            error_code: string | null;
+        };
+        /** @description After a full Freshdesk or Help Scout import, Colliedesk groups the import's conversations resolved or closed in the 90 days before it finished by their subjects (no AI, within a minute of the import) and offers drafts for the 10 topics asked by the most people that no published article's title matches. A person or agent reads the cost and starts it; nothing is published. A topic that was drafted or offered once is never offered again by a later import. */
+        KBImportDrafts: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            source_name: "freshdesk" | "helpscout";
+            /** Format: date-time */
+            import_finished_at: string;
+            /**
+             * @description waiting: the topics are being read; too_few: fewer than min_conversations solved conversations, so no topic; ready: topics to start; running; done: every chosen topic ended; stopped: by a person, or when the included AI ran out (stop_reason).
+             * @enum {string}
+             */
+            status: "waiting" | "too_few" | "ready" | "running" | "done" | "stopped";
+            /** @enum {string|null} */
+            stop_reason: "stopped" | "ai_allowance_reached" | null;
+            /** @description The team member who stopped it; null when nobody did, the included AI ran out, or they were removed. */
+            stopped_by: null | components["schemas"]["SavedReplyPerson"];
+            /** @description How many topics the last start drafted; 0 before a start. */
+            chosen: number;
+            /** @description How many of the last start's topics ended (drafted, skipped or failed); 0 before a start. */
+            ended: number;
+            /** @description Folded to one line by a person (PATCH hidden). */
+            hidden: boolean;
+            /** @description The import's solved conversations of the 90 days grouped so far: it grows while the offer waits (a large import is read a share at a time) and is their number after. */
+            conversations_read: number;
+            /** @description How many solved conversations a topic list needs (20). */
+            min_conversations: number;
+            topics: components["schemas"]["KBImportDraftsTopic"][];
+            estimate: components["schemas"]["KBImportDraftsEstimate"];
+            ai: {
+                /** @description false when no model writes reply drafts: a start is refused with ai_feature_off until an admin picks one in Settings → Built-in AI. */
+                on: boolean;
+            };
+            /**
+             * Format: uuid
+             * @description Where the drafts go: the collection the run started with; null before.
+             */
+            collection_id: string | null;
+            /** Format: date-time */
+            started_at: string | null;
+            /** Format: date-time */
+            finished_at: string | null;
+        };
         KBConversationRef: {
             /** Format: uuid */
             conversation_id: string;
@@ -11730,6 +11906,8 @@ export interface components {
             results: number;
             /** Format: date-time */
             last_searched_at: string;
+            /** @description The searches of the group from which the reader clicked the contact link under no results (counted once a search, within 24 hours). */
+            contacted: number;
         };
         /** @description One anonymous reader's current vote. */
         KBArticleVote: {
@@ -11989,7 +12167,10 @@ export interface components {
              * @description Its public address: its active custom domain, else the primary's address followed by `/<handle>`.
              */
             url: string;
+            show_author: components["schemas"]["HelpCenterShowAuthor"];
         };
+        /** @description An article page shows its author's public name (the member's `public_name`, else their display name; never an email address) in its meta line and in its JSON-LD `author`. Off by default. */
+        HelpCenterShowAuthor: boolean;
         HelpCenterList: {
             help_centers: components["schemas"]["HelpCenterSummary"][];
             /** @description How many help centers the workspace may have, the primary included. */
@@ -12005,6 +12186,8 @@ export interface components {
             /** @description Left out, off: nothing of it is public until it is turned on. */
             enabled?: boolean;
             show_tags?: boolean;
+            /** @description Left out, off. */
+            show_author?: boolean;
         };
         HelpCenterPatch: {
             name?: string;
@@ -12013,6 +12196,8 @@ export interface components {
             locale?: string;
             enabled?: boolean;
             show_tags?: boolean;
+            /** @description Whether an article page shows its author's public name. Left out, it stays as it is. */
+            show_author?: boolean;
         };
         HelpCenterInput: {
             enabled: boolean;
@@ -12026,6 +12211,8 @@ export interface components {
             show_tags?: boolean;
             /** @description Whether a "No" vote asks for an email address and opens a conversation when the reader leaves one with their line. Left out, it stays as it is. Sending it needs channels:update too. */
             feedback_conversations?: boolean;
+            /** @description Whether an article page shows its author's public name. Left out, it stays as it is. */
+            show_author?: boolean;
         };
         HelpCenter: {
             enabled: boolean;
@@ -12048,6 +12235,7 @@ export interface components {
              * @description The public address of the help center, also while it is off: `https://<custom domain>` once the workspace's custom domain is active (GET /api/v1/help-center/domain), else `<APP_ORIGIN>/help/<slug>` on a self-hosted server, or `https://<slug>.<HELP_CENTER_DOMAIN>/help` when the server sets that variable and the slug can be a host name (the root of that host leads to the workspace's desk). The older addresses redirect to the custom domain while it is active. Changing the workspace slug changes the slug addresses, and links to the old slug stop working.
              */
             url: string;
+            show_author: components["schemas"]["HelpCenterShowAuthor"];
         };
         HelpCenterLanguage: {
             locale: string;
@@ -12266,10 +12454,24 @@ export interface components {
             colors?: components["schemas"]["HelpCenterThemeColors"];
             body_font?: components["schemas"]["ThemeFont"];
             heading_font?: components["schemas"]["ThemeFont"];
+            /** @description Left out: unchanged. True: no page shows a contact link (footer, Still need help?, a search that found nothing), whatever contact_url says; the phone number still shows. False or null: the pages link contact_url, else contact_default. */
+            contact_off?: boolean | null;
             /** @description CSS served after the theme's colors and fonts on every public page, for details the other fields do not cover; empty or null is none. At most 32,768 bytes of UTF-8, counted by the server (a character outside ASCII takes 2 to 4 bytes; a JSON schema can only count characters, so the limit is not a maxLength here). Refused (422 `custom_css_refused`, with the line and column) when it could load anything or leave its style sheet: `url()` and the image functions (`image()`, `image-set()`, `cross-fade()`, `element()`, `src()`, `paint()`), `expression()`, the properties `behavior` and `-moz-binding` (a class such as `.behavior` is fine), at-rules other than `@media`, `@supports`, `@keyframes`, `@layer` and `@container`, a backslash outside quotes, `</`, `<!--`, a control character other than tab, newline, carriage return and form feed, an unbalanced bracket, an unclosed string or comment, and `url(`, `@import`, `image-set(`, `image(`, `cross-fade(`, `element(`, `src(`, `paint(`, `expression(`, `javascript:` or `vbscript:` anywhere once escapes are read. It is stored and served exactly as sent. The contrast checks do not cover it. */
             custom_css?: string | null;
+            /** @description The header's Home, 1 to 40 characters after trimming, no control characters (422 `validation_failed`, `fields.home_label`). Left out: unchanged. Null or empty: the translated Home (`tab_defaults.home`). Shown on the pages of the help center's primary language, in the header, the breadcrumb and the structured data; other languages keep their translation. */
+            home_label?: string | null;
+            /** @description The header's Solutions, also the title of the page of every collection (`/c/`); the same rules as `home_label`. */
+            solutions_label?: string | null;
+            /** @description Links in the header after Home and Solutions, in this order. Left out: unchanged. Null or []: none. */
+            header_links?: components["schemas"]["ThemeLink"][] | null;
+            /** @description Links in the footer row, in this order. Left out: unchanged. Null or []: none. */
+            footer_links?: components["schemas"]["ThemeLink"][] | null;
+            /** @description Social accounts shown as icons in the footer. Left out: unchanged. Null: none; inside it, a network left out, null or empty has no icon. */
+            social_links?: components["schemas"]["ThemeSocialLinks"] | null;
+            /** @description Left out: unchanged. True: home cards and the Solutions page show the number of published articles beside each topic and section, and every home card ends with View all N. False or null: no number shows. */
+            show_article_counts?: boolean | null;
         };
-        /** @description The body of a save: the theme with `custom_css` required (null or an empty string for none), so a body that leaves it out cannot remove it by accident. */
+        /** @description The body of a save: the theme with `custom_css` required (null or an empty string for none), so a body that leaves it out cannot remove it by accident. Fields added after it (`home_label`, `solutions_label`, `show_article_counts`) are optional: left out, they keep what is saved. */
         HelpCenterThemeSave: WithRequired<components["schemas"]["HelpCenterThemeInput"], "custom_css">;
         HelpCenterTheme: {
             /** Format: uuid */
@@ -12285,6 +12487,24 @@ export interface components {
             heading_font: components["schemas"]["ThemeFont"];
             /** @description The custom CSS, empty for none. */
             custom_css: string;
+            /** @description The header's Home on the primary language's pages; null shows tab_defaults.home. */
+            home_label: string | null;
+            /** @description The header's Solutions on the primary language's pages; null shows tab_defaults.solutions. */
+            solutions_label: string | null;
+            /** @description The help center's own Home and Solutions in its primary language, which its pages show where a label is null. */
+            tab_defaults: {
+                home: string;
+                solutions: string;
+            };
+            /** @description True when no page shows a contact link. */
+            contact_off: boolean;
+            /** @description Read only: mailto: and the support address of the default email channel (on, not removed), the link the pages show while contact_url is null and contact_off is false; null when there is none. */
+            contact_default: string | null;
+            /** @description Links in the header after Home and Solutions, in order; empty for none. */
+            header_links: components["schemas"]["ThemeLink"][];
+            /** @description Links in the footer row, in order; empty for none. */
+            footer_links: components["schemas"]["ThemeLink"][];
+            social_links: WithRequired<components["schemas"]["ThemeSocialLinks"], "x" | "linkedin" | "facebook" | "youtube" | "github" | "instagram">;
             content_version: number;
             /**
              * Format: date-time
@@ -12293,6 +12513,29 @@ export interface components {
             updated_at: string | null;
             /** @description The contrast of every color pair the pages show, with defaults filled in. */
             checks: components["schemas"]["ThemeContrastCheck"][];
+            /** @description True when home cards and the Solutions page show each topic's and section's number of published articles and every home card ends with View all N. */
+            show_article_counts: boolean;
+        };
+        ThemeLink: {
+            /** @description What the link says, shown as written in every language: 1 to 40 characters once trimmed, no control characters. */
+            label: string;
+            /** @description An absolute https address with a host name and no user name. */
+            url: string;
+        };
+        /** @description One https address per network, on that network's host or a subdomain of it; null is no icon. Icons show in this order. */
+        ThemeSocialLinks: {
+            /** @description On x.com or twitter.com. */
+            x?: string | null;
+            /** @description On linkedin.com. */
+            linkedin?: string | null;
+            /** @description On facebook.com or fb.com. */
+            facebook?: string | null;
+            /** @description On youtube.com or youtu.be. */
+            youtube?: string | null;
+            /** @description On github.com. */
+            github?: string | null;
+            /** @description On instagram.com. */
+            instagram?: string | null;
         };
         HelpCenterThemeChecks: {
             /** @description True when every pair passes and the theme can be saved. */
@@ -13069,8 +13312,10 @@ export interface components {
             domain_verification: "txt" | "provider";
             /** @description Forwarding address of this email channel on the hosted cloud, `<local>@<slug>.<HOSTED_MAIL_DOMAIN>`: `support@` for the workspace's first channel (and while none is connected), a local part of its own for a channel added beside it. Null when the server has no HOSTED_MAIL_DOMAIN (self-host) or the slug cannot be a mail subdomain; change the slug with `PATCH /api/v1/workspace/slug`. */
             hosted_address: string | null;
-            /** @description The workspace's knowledge base address on the hosted cloud, `kb@<slug>.<HOSTED_MAIL_DOMAIN>`, the same on every email channel's settings and present without one. Mail a member whose roles hold `kb_articles:create` forwards or copies there becomes a draft article in the first collection: the subject (without Fwd:/Re:) is its title, the body its Markdown, attachments its files. Only mail whose From domain the receiving server vouched for (DMARC pass, or a DKIM pass signed by that domain) counts; anything else is dropped. Null on a server without HOSTED_MAIL_DOMAIN or a trusted receiving server, when the slug cannot be a mail subdomain, or while an email channel of the workspace still forwards to kb@. */
+            /** @description The workspace's knowledge base address on the hosted cloud, `kb@<slug>.<HOSTED_MAIL_DOMAIN>`, the same on every email channel's settings and present without one. Mail a member whose roles hold `kb_articles:create` forwards or copies there becomes a draft article in the first collection: the subject (without Fwd:/Re:) is its title, the body its Markdown without the forwarded-header block of a Gmail, Outlook or Apple Mail forward (its sender and date become the article's `email_source`), attachments its files. Only mail whose From domain the receiving server vouched for (DMARC pass, or a DKIM pass signed by that domain) counts; anything else is dropped. Null on a server without HOSTED_MAIL_DOMAIN or a trusted receiving server, when the slug cannot be a mail subdomain, or while an email channel of the workspace still forwards to kb@. */
             kb_address: string | null;
+            /** @description Mail to the knowledge base address dropped in the last 7 days because a member, or the whole workspace, sent more in an hour than the server takes (kb_email.max_per_sender_per_hour, 20 by default; kb_email.max_per_workspace_per_hour, 100 by default; an operator can raise them). One row per sender, reason and hour, newest first, at most 20; nothing is sent back to the sender. Empty when nothing was dropped; null when `kb_address` is null. */
+            kb_address_drops: components["schemas"]["KBAddressDrop"][] | null;
             /**
              * @description `verified`: send as the support address only after domain verification. `any`: always (operator owns the relay).
              * @enum {string}
@@ -13082,6 +13327,29 @@ export interface components {
             /** Format: uri */
             inbound_url: string;
             smtp: components["schemas"]["SMTPStatus"];
+        };
+        /** @description Mail to the knowledge base address dropped over an hourly cap, counted per sender, reason and hour (UTC). */
+        KBAddressDrop: {
+            /**
+             * @description `sender_hourly_cap`: this member's mail made as many drafts in the last hour as one sender may. `workspace_hourly_cap`: the workspace's mail did.
+             * @enum {string}
+             */
+            reason: "sender_hourly_cap" | "workspace_hourly_cap";
+            /** @description The member whose mail was dropped; null once that member's account is gone. */
+            sender: null | {
+                /** Format: uuid */
+                id: string;
+                /** @description The member's display name, or their email address when they have none. */
+                name: string;
+            };
+            /** @description The cap of that reason, mail per hour, when the last of these mails was dropped. */
+            limit: number;
+            /** @description How many mails were dropped. */
+            count: number;
+            /** Format: date-time */
+            first_at: string;
+            /** Format: date-time */
+            last_at: string;
         };
         /** @description The workspace's support mailboxes whose customer mail does not arrive here yet, the same on every email channel's settings. The inbox shows one line while `mailboxes` is not empty. */
         EmailMailSwitch: {
@@ -13585,7 +13853,7 @@ export interface components {
              * @enum {string}
              */
             status: "created" | "threaded" | "duplicate" | "dropped" | "held";
-            /** @description Why a message was dropped: auto_submitted, bulk, mailer_daemon, own_message, own_address, channel_removed, unknown_recipient (no conversation for a reply+<token>@MAIL_FROM_DOMAIN recipient); for the knowledge base address: sender_not_verified (the trusted receiving server did not vouch for the From domain), sender_not_member, sender_not_permitted (the member's roles lack kb_articles:create), no_collection, invalid_content (the body is too long for an article), plan_limit (the plan's articles or storage are used up). Why it was held: channel_off. */
+            /** @description Why a message was dropped: auto_submitted, bulk, mailer_daemon, own_message, own_address, channel_removed, unknown_recipient (no conversation for a reply+<token>@MAIL_FROM_DOMAIN recipient); for the knowledge base address: sender_not_verified (the trusted receiving server did not vouch for the From domain), sender_not_member, sender_not_permitted (the member's roles lack kb_articles:create), no_collection, invalid_content (the body is too long for an article), plan_limit (the plan's articles or storage are used up), sender_hourly_cap (the member's mail made as many drafts in the last hour as the server's kb_email.max_per_sender_per_hour), workspace_hourly_cap (the workspace's mail made as many drafts in the last hour as kb_email.max_per_workspace_per_hour). A drop over a cap is listed in `kb_address_drops` of the email settings. Why it was held: channel_off. */
             reason: string | null;
             /**
              * Format: uuid
@@ -13869,7 +14137,7 @@ export interface components {
          * @description The code of a message the operator console shows from the server, beside its English text: the console translates by code and params, and falls back to the text (docs/internals/operator-console.md › Message codes). A code is stable.
          * @enum {string}
          */
-        OperatorMessageCode: "ai_allow_private_invalid" | "ai_server_allowance_format" | "ai_server_allowance_not_number" | "ai_server_allowance_unknown" | "ai_server_allowance_unpriced" | "ai_server_base_url_invalid" | "ai_server_half_configured" | "ai_server_label_too_long" | "ai_server_models_bad_model" | "ai_server_models_format" | "ai_server_models_twice" | "ai_server_prices_format" | "ai_server_prices_not_number" | "ai_server_prices_twice" | "ai_server_provider_invalid" | "audit_unreadable" | "authenticator_needs_key_ring" | "billing_alert_email_invalid" | "body_invalid" | "body_not_a_change" | "body_not_a_product" | "body_not_json" | "body_unreadable" | "change_empty" | "change_unsaved" | "cloud_sign_in_not_configured" | "code_unchecked" | "config_changed" | "config_unreadable" | "config_unsaved" | "confirm_mismatch" | "confirm_mismatch_request" | "csrf_rejected" | "email_from_policy_invalid" | "feature_incomplete_refused" | "feature_needs_settings" | "feature_switch_invalid" | "field_choose_period" | "field_choose_plan" | "field_enter_it" | "field_no_key_ring" | "field_not_a_secret" | "field_product_id" | "field_reenter" | "field_secret_goes_in_secrets" | "field_totp_cli_only" | "field_type_phrase" | "field_type_the_phrase" | "field_unknown_setting" | "github_private_key_invalid" | "guard_ai_server_off" | "guard_ai_server_uncountable" | "guard_autofix_off" | "guard_billing_off" | "guard_billing_on" | "guard_billing_on_again" | "guard_billing_switch_off" | "guard_billing_uncountable" | "guard_cloud_auth" | "guard_cloud_sign_in_off" | "guard_from_policy_any" | "guard_help_center_back" | "guard_help_center_moves" | "guard_help_center_no_wildcard" | "guard_hosted_mail_off" | "guard_kb_video" | "guard_mail_domain_moves" | "guard_mailbox_off" | "guard_mailbox_uncountable" | "guard_no_workspace" | "guard_private_addresses" | "guard_problem_reports" | "guard_proxies_none" | "guard_proxies_read" | "guard_refused_nothing_saved" | "guard_retention_billing_off" | "guard_retention_on" | "guard_retention_uncountable" | "guard_signup_off" | "guard_workspace_unlooked" | "help_center_domain_invalid" | "history_unreadable" | "hosted_mail_domain_invalid" | "hosted_mail_needs_inbound_secret" | "idempotency_key_reused" | "internal_signup_email_invalid" | "invalid_limit" | "invalid_since" | "kb_search_retention_invalid" | "kb_video_max_invalid" | "link_expired" | "link_invalid" | "link_used" | "mail_from_domain_invalid" | "mail_from_domain_slug" | "mail_from_inbound_secret_needs" | "mail_image_cache_invalid" | "microsoft_tenant_invalid" | "network_entry_invalid" | "no_such_operator" | "no_such_product" | "no_such_request" | "no_such_session" | "no_such_version" | "no_trial" | "not_a_secret_setting" | "nothing_added" | "nothing_changes" | "operator_locked" | "operator_session_required" | "operator_unrevoked" | "operators_unreadable" | "person_only" | "polar_api_url_invalid" | "polar_partly_configured" | "product_exists" | "product_unchanged" | "products_unreadable" | "reauth_code_invalid" | "reauth_needs_new_link" | "reauth_required" | "reenter_secret" | "request_decided" | "request_in_progress" | "request_uncancelled" | "request_unreadable" | "request_unstored" | "requests_unreadable" | "resend_webhook_needs_mail_from" | "restore_not_changeable" | "retention_delete_invalid" | "retention_max_invalid" | "retention_max_range" | "secret_in_request" | "secret_in_request_example" | "secret_in_set" | "secret_keys_missing" | "secret_missing" | "secret_not_asked" | "secret_not_valid" | "send_base_version" | "send_link_token" | "send_on_sale" | "send_operator_email" | "send_trial_version" | "session_unended" | "sessions_unreadable" | "setting_not_changeable" | "sign_in_failed" | "sign_in_refused" | "smtp_port_implicit_tls" | "smtp_port_invalid" | "smtp_port_range" | "smtp_starttls_invalid" | "status_unreadable" | "test_ai_models_failed" | "test_ai_models_needs_base_url" | "test_ai_models_needs_key" | "test_ai_models_needs_provider" | "test_ai_models_ok" | "test_ai_models_refused" | "test_ai_needs_settings" | "test_ai_ok" | "test_ai_refused" | "test_jwks_failed" | "test_jwks_needs_settings" | "test_jwks_no_rsa" | "test_jwks_ok" | "test_needs_a_person" | "test_polar_archived" | "test_polar_needs_settings" | "test_polar_ok" | "test_polar_refused" | "test_reenter_secret" | "test_smtp_needs_host" | "test_smtp_ok" | "test_smtp_refused" | "test_smtp_unwritable" | "token_needs_name" | "too_many_tries" | "trial_pending" | "trial_pending_first" | "unknown_setting" | "version_runs_already" | "version_unreadable";
+        OperatorMessageCode: "ai_allow_private_invalid" | "ai_server_allowance_format" | "ai_server_allowance_not_number" | "ai_server_allowance_unknown" | "ai_server_allowance_unpriced" | "ai_server_base_url_invalid" | "ai_server_half_configured" | "ai_server_label_too_long" | "ai_server_models_bad_model" | "ai_server_models_format" | "ai_server_models_twice" | "ai_server_prices_format" | "ai_server_prices_not_number" | "ai_server_prices_twice" | "ai_server_provider_invalid" | "audit_unreadable" | "authenticator_needs_key_ring" | "billing_alert_email_invalid" | "body_invalid" | "body_not_a_change" | "body_not_a_product" | "body_not_json" | "body_unreadable" | "change_empty" | "change_unsaved" | "cloud_sign_in_not_configured" | "code_unchecked" | "config_changed" | "config_unreadable" | "config_unsaved" | "confirm_mismatch" | "confirm_mismatch_request" | "csrf_rejected" | "email_from_policy_invalid" | "feature_incomplete_refused" | "feature_needs_settings" | "feature_switch_invalid" | "field_choose_period" | "field_choose_plan" | "field_enter_it" | "field_no_key_ring" | "field_not_a_secret" | "field_product_id" | "field_reenter" | "field_secret_goes_in_secrets" | "field_totp_cli_only" | "field_type_phrase" | "field_type_the_phrase" | "field_unknown_setting" | "github_private_key_invalid" | "guard_ai_server_off" | "guard_ai_server_uncountable" | "guard_autofix_off" | "guard_billing_off" | "guard_billing_on" | "guard_billing_on_again" | "guard_billing_switch_off" | "guard_billing_uncountable" | "guard_cloud_auth" | "guard_cloud_sign_in_off" | "guard_from_policy_any" | "guard_help_center_back" | "guard_help_center_moves" | "guard_help_center_no_wildcard" | "guard_hosted_mail_off" | "guard_kb_video" | "guard_mail_domain_moves" | "guard_mailbox_off" | "guard_mailbox_uncountable" | "guard_no_workspace" | "guard_private_addresses" | "guard_problem_reports" | "guard_proxies_none" | "guard_proxies_read" | "guard_refused_nothing_saved" | "guard_retention_billing_off" | "guard_retention_on" | "guard_retention_uncountable" | "guard_signup_off" | "guard_workspace_unlooked" | "help_center_domain_invalid" | "history_unreadable" | "hosted_mail_domain_invalid" | "hosted_mail_needs_inbound_secret" | "idempotency_key_reused" | "internal_signup_email_invalid" | "invalid_limit" | "invalid_since" | "kb_email_cap_invalid" | "kb_search_retention_invalid" | "kb_video_max_invalid" | "link_expired" | "link_invalid" | "link_used" | "mail_from_domain_invalid" | "mail_from_domain_slug" | "mail_from_inbound_secret_needs" | "mail_image_cache_invalid" | "microsoft_tenant_invalid" | "network_entry_invalid" | "no_such_operator" | "no_such_product" | "no_such_request" | "no_such_session" | "no_such_version" | "no_trial" | "not_a_secret_setting" | "nothing_added" | "nothing_changes" | "operator_locked" | "operator_session_required" | "operator_unrevoked" | "operators_unreadable" | "person_only" | "polar_api_url_invalid" | "polar_partly_configured" | "product_exists" | "product_unchanged" | "products_unreadable" | "reauth_code_invalid" | "reauth_needs_new_link" | "reauth_required" | "reenter_secret" | "request_decided" | "request_in_progress" | "request_uncancelled" | "request_unreadable" | "request_unstored" | "requests_unreadable" | "resend_webhook_needs_mail_from" | "restore_not_changeable" | "retention_delete_invalid" | "retention_max_invalid" | "retention_max_range" | "secret_in_request" | "secret_in_request_example" | "secret_in_set" | "secret_keys_missing" | "secret_missing" | "secret_not_asked" | "secret_not_valid" | "send_base_version" | "send_link_token" | "send_on_sale" | "send_operator_email" | "send_trial_version" | "session_unended" | "sessions_unreadable" | "setting_not_changeable" | "sign_in_failed" | "sign_in_refused" | "smtp_port_implicit_tls" | "smtp_port_invalid" | "smtp_port_range" | "smtp_starttls_invalid" | "status_unreadable" | "test_ai_models_failed" | "test_ai_models_needs_base_url" | "test_ai_models_needs_key" | "test_ai_models_needs_provider" | "test_ai_models_ok" | "test_ai_models_refused" | "test_ai_needs_settings" | "test_ai_ok" | "test_ai_refused" | "test_jwks_failed" | "test_jwks_needs_settings" | "test_jwks_no_rsa" | "test_jwks_ok" | "test_needs_a_person" | "test_polar_archived" | "test_polar_needs_settings" | "test_polar_ok" | "test_polar_refused" | "test_reenter_secret" | "test_smtp_needs_host" | "test_smtp_ok" | "test_smtp_refused" | "test_smtp_unwritable" | "token_needs_name" | "too_many_tries" | "trial_pending" | "trial_pending_first" | "unknown_setting" | "version_runs_already" | "version_unreadable";
         /** @description What the message names (a setting, a model, a count). Never a secret's value. */
         OperatorMessageParams: {
             [key: string]: string | number;
@@ -20201,6 +20469,7 @@ export interface operations {
                 "application/json": {
                     display_name?: components["schemas"]["DisplayNameInput"];
                     active?: boolean;
+                    public_name?: components["schemas"]["PublicNameInput"];
                     /**
                      * Format: uuid
                      * @description Only with `active: false`. An active agent of this workspace other than the one being deactivated; an invalid target is `invalid_reassign_target` and nothing changes.
@@ -20549,7 +20818,8 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    display_name: components["schemas"]["DisplayNameInput"];
+                    display_name?: components["schemas"]["DisplayNameInput"];
+                    public_name?: components["schemas"]["PublicNameInput"];
                 };
             };
         };
@@ -25525,7 +25795,10 @@ export interface operations {
     };
     listKBCollections: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Lists the home of this help center (GET /api/v1/help-centers lists them), the primary's included. Left out, every collection, as before. Not a uuid is 400; a help center that is not this workspace's, or was deleted, is 404. */
+                help_center_id?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -25543,7 +25816,9 @@ export interface operations {
                     };
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
         };
     };
     createKBCollection: {
@@ -25665,7 +25940,7 @@ export interface operations {
                     /** @description Whether its articles need an approved version before they are published. Changing it also needs help_center:update. */
                     require_approval?: components["schemas"]["KBApprovalMode"];
                     article_order?: components["schemas"]["KBArticleOrder"];
-                    /** @description Top-level only: the help centers whose home shows it; left out, as it is. Needs kb_articles:publish, as it changes what the help centers show. */
+                    /** @description Top-level only: the help centers whose home shows it; left out, as it is. Needs kb_articles:publish, as it changes what the help centers show. On a help center other than the primary whose home was ordered by hand, a collection newly shown there goes last; until then it falls in by name. */
                     help_center_ids?: string[];
                     /** @description Who can see the collection and every article in it. Keeping it from more people, sent alone, needs only kb_articles:update and applies at once. Letting more people see it, like every other change here, needs kb_articles:publish; it is 409 approval_required, naming each article, when a published article it would show to more people is in a collection that needs approval and no review approved its published text. */
                     visibility?: components["schemas"]["KBVisibility"];
@@ -26150,12 +26425,124 @@ export interface operations {
                 content: {
                     "application/json": {
                         items: components["schemas"]["KBGap"][];
+                        /** @description The newest import's offer of drafts, while it is worth showing; null otherwise, and always null with status other than open, kind or similar. */
+                        import_drafts: null | components["schemas"]["KBImportDrafts"];
                     };
                 };
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    startKBImportDrafts: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The topics to draft, by gap id; every pending or failed topic when left out. */
+                    gap_ids?: string[];
+                    /**
+                     * Format: uuid
+                     * @description A live collection of the workspace; the offer's, else the first collection, when left out.
+                     */
+                    collection_id?: string;
+                    /** @description The estimate for the chosen topics, as read; null when the estimate has no price. */
+                    cost_micro_usd: number | null;
+                };
+            };
+        };
+        responses: {
+            /** @description The offer an earlier request with the same Idempotency-Key started; nothing new was started */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBImportDrafts"];
+                };
+            };
+            /** @description The offer, running */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBImportDrafts"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            /** @description This month's included AI cannot pay for every chosen draft (`ai_allowance_reached`); `fits` says how many it pays for */
+            402: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"] & {
+                        fits: number;
+                        estimate: components["schemas"]["KBImportDraftsEstimate"];
+                    };
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Reply drafts have no model (`ai_feature_off`), the offer is running (`already_running`), or the estimate changed (`estimate_changed`, with `estimate`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"] & {
+                        estimate?: components["schemas"]["KBImportDraftsEstimate"];
+                    };
+                };
+            };
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    updateKBImportDrafts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    status?: "stopped";
+                    hidden?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description The offer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBImportDrafts"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     getKBGap: {

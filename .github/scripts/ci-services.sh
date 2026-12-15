@@ -15,6 +15,9 @@ STATE=${CI_SERVICES_DIR:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/ci-services}
 # production does: 17.12 made AI retrieval about six times slower than 17.11 on the same rows.
 # PGDATA stays on the tmpfs (the image's default moved to /var/lib/postgresql/19/docker). PostgreSQL 19
 # changed how the lock table is sized: its release notes double a setting to keep the same capacity.
+# max_connections is 200, not 100: an e2e shard runs the main, mail and cloud servers plus one chat
+# server per running spec, and each server holds about 16 connections as soon as it starts, so three
+# chat specs at once passed 100 and failed with "too many clients already".
 POSTGRES_IMAGE=postgres:19.0-bookworm@sha256:f4859caf96de494e38efa69ed703b08a5bbd9605e152e604f2daec8841c87c41
 
 run_service() {
@@ -24,7 +27,7 @@ run_service() {
         --tmpfs /var/lib/postgresql/data:rw,size=2g -e PGDATA=/var/lib/postgresql/data \
         -e POSTGRES_DB=colliedesk_test -e POSTGRES_USER=colliedesk -e POSTGRES_PASSWORD=colliedesk \
         "$POSTGRES_IMAGE" \
-        postgres -c max_locks_per_transaction=512 ;;
+        postgres -c max_locks_per_transaction=512 -c max_connections=200 ;;
     mailpit) "$DOCKER" run -d --name ci-mailpit -p 1025:1025 -p 8025:8025 axllent/mailpit:v1.27 ;;
   esac
 }

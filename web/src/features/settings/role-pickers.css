@@ -19,3 +19,9 @@
   .role-checkbox label { min-height: var(--touch); }
   .role-checkbox input { width: 20px; height: 20px; }
 }
+/* Settings → Members: the rename form under a member's row holds two named fields, the display name and the public name. */
+.team-rename-names { display: grid; grid-template-columns: repeat(2, minmax(0, 18rem)); justify-content: start; align-items: start; gap: var(--space-2) var(--space-3); }
+.team-rename-names > .field { display: grid; gap: var(--space-1); min-width: 0; }
+.team-rename-names > .field small { color: var(--text-3); font-size: var(--fs-label); line-height: 1.45; }
+.team-rename-names > :is(.button-row, [role="alert"]) { grid-column: 1 / -1; }
+@media (max-width: 44rem) { .team-rename-names { grid-template-columns: minmax(0, 1fr); } }

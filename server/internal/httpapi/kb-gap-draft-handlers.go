@@ -87,8 +87,9 @@ func (a *API) gapDraftCollection(response http.ResponseWriter, request *http.Req
 	return "", false
 }
 
-// hideGapConversations leaves out the conversations an article was drafted or made from for a caller
-// who may not read conversations; the gap stays named.
+// hideGapConversations leaves out the conversations an article was drafted or made from, and the
+// sender of the mail it was forwarded from, for a caller who may not read conversations; the gap stays
+// named and the forward's date stays.
 func hideGapConversations(who auth.Principal, article *domain.KBArticle) {
 	if who.Can(auth.PermConversationsRead) {
 		return
@@ -97,4 +98,7 @@ func hideGapConversations(who auth.Principal, article *domain.KBArticle) {
 		article.GapSource.Conversations = []domain.KBArticleGapConversation{}
 	}
 	article.ReplySource = nil
+	if article.EmailSource != nil {
+		article.EmailSource = &domain.KBArticleEmailSource{Date: article.EmailSource.Date}
+	}
 }

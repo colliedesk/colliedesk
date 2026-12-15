@@ -18,7 +18,7 @@ beforeAll(async () => {
 
 const member = (id: string, display_name: string, email: string, extra: Partial<TeamMember> = {}): TeamMember => ({
   id, email, display_name, roles: [{ id: '00000000-0000-4000-8000-000000000001', name: 'Agent', system: 'agent' }], manageable: false,
-  timezone_override: null, deactivated_at: null, last_active_at: null, open_conversations: 0, ...extra,
+  timezone_override: null, public_name: null, deactivated_at: null, last_active_at: null, open_conversations: 0, ...extra,
 });
 const me = member('10000000-0000-4000-8000-000000000001', 'Hoàng Tú', 'tu@northwind.example');
 const long = member('10000000-0000-4000-8000-000000000002', 'Long Bui', 'long@northwind.example');

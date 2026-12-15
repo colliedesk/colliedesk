@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"bytes"
 	"encoding/base64"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -64,6 +65,12 @@ var kbPartsCSV = []byte("sku,name\nA-1,Kettle\n")
 // kbForward is a member's forward of a mail to the workspace's knowledge base address: an HTML body
 // with a style sheet and an inline image, and a CSV attachment.
 func kbForward(slug, from, messageID string, stamps ...string) string {
+	return kbForwardOf(slug, from, messageID, "<p>Open <b>Settings</b> and press <a href=\"https://example.com/reset\">Reset</a>.</p>"+
+		"<p><img src=\"cid:logo@customer.example\"></p>", stamps...)
+}
+
+// kbForwardOf is kbForward with bodyHTML as the HTML body's content.
+func kbForwardOf(slug, from, messageID, bodyHTML string, stamps ...string) string {
 	headers := []string{"X-Original-To: kb@" + slug + "." + hostedDomain}
 	for _, stamp := range stamps {
 		headers = append(headers, "Authentication-Results: "+stamp)
@@ -71,8 +78,7 @@ func kbForward(slug, from, messageID string, stamps ...string) string {
 	headers = append(headers, "From: Ann Member <"+from+">", "To: kb@"+slug+"."+hostedDomain, "Subject: Fwd: How to reset the kettle",
 		"Message-ID: <"+messageID+">", "MIME-Version: 1.0", `Content-Type: multipart/mixed; boundary="outer"`)
 	return mail(headers, "--outer\nContent-Type: text/html; charset=utf-8\n\n"+
-		"<html><head><style>p { color: red }</style></head><body><p>Open <b>Settings</b> and press <a href=\"https://example.com/reset\">Reset</a>.</p>"+
-		"<p><img src=\"cid:logo@customer.example\"></p></body></html>\n"+
+		"<html><head><style>p { color: red }</style></head><body>"+bodyHTML+"</body></html>\n"+
 		"--outer\nContent-Type: text/csv; name=\"parts.csv\"\nContent-Disposition: attachment; filename=\"parts.csv\"\nContent-Transfer-Encoding: base64\n\n"+
 		base64.StdEncoding.EncodeToString(kbPartsCSV)+"\n--outer--\n")
 }
@@ -151,6 +157,105 @@ func TestAMembersForwardToTheKBAddressBecomesADraftArticle(t *testing.T) {
 	if files := desk.storedFiles(t); files != 1 {
 		t.Fatalf("stored files after the same mail twice = %d, want 1", files)
 	}
+}
+
+type kbEmailSourceView struct {
+	FromName    string `json:"from_name"`
+	FromAddress string `json:"from_address"`
+	Date        string `json:"date"`
+}
+
+// A forward from Gmail, Outlook or Apple Mail becomes a draft without the forwarded-header block: the
+// note above it and the forwarded text stay, and the original sender and date are the article's
+// email_source. A caller who may not read conversations sees the date but not the sender, and the
+// published article on the help center names neither.
+func TestAForwardToTheKBAddressKeepsItsSenderAsTheSourceNotInTheBody(t *testing.T) {
+	desk := newKBMailDesk(t)
+	admin := createSession(t, desk.api, desk.service, "KB Mail", "admin@kb-mail.example.com")
+	kbCollection(t, desk.api, admin, map[string]any{"name": "Kettles"})
+	agentSession(t, desk.api, admin, "ann@kb-mail.example.com")
+	stamp := alignedStamp("kb-mail.example.com")
+	forwards := map[string]struct{ html, date string }{
+		"gmail": {`<div dir="ltr">Worth an article.<br><br><div class="gmail_quote"><div dir="ltr" class="gmail_attr">---------- Forwarded message ---------<br>` +
+			`From: <strong class="gmail_sendername" dir="auto">Bob Customer</strong> <span dir="auto">&lt;<a href="mailto:bob@customer.example">bob@customer.example</a>&gt;</span><br>` +
+			`Date: Mon, Dec 8, 2026 at 10:00 AM<br>Subject: Kettle<br>To: &lt;<a href="mailto:ann@kb-mail.example.com">ann@kb-mail.example.com</a>&gt;<br></div><br><br>` +
+			`<div dir="ltr">Hold <b>Reset</b> for five seconds.</div></div></div>`, "Mon, Dec 8, 2026 at 10:00 AM"},
+		"outlook": {`<div>Worth an article.</div><div id="appendonsend"></div><hr style="display:inline-block;width:98%" tabindex="-1">` +
+			`<div id="divRplyFwdMsg" dir="ltr"><font face="Calibri, sans-serif" color="#000000"><b>From:</b> Bob Customer &lt;bob@customer.example&gt;<br>` +
+			`<b>Sent:</b> Monday, December 8, 2026 10:00 AM<br><b>To:</b> Ann &lt;ann@kb-mail.example.com&gt;<br><b>Subject:</b> Kettle</font><div>&nbsp;</div></div>` +
+			`<div>Hold <b>Reset</b> for five seconds.</div>`, "Monday, December 8, 2026 10:00 AM"},
+		"apple": {`<div dir="auto">Worth an article.<br><div dir="ltr"><br><blockquote type="cite"><div dir="ltr">Begin forwarded message:</div><br>` +
+			`<div style="margin: 0px;"><span><b>From: </b></span><span>Bob Customer &lt;<a href="mailto:bob@customer.example">bob@customer.example</a>&gt;<br></span></div>` +
+			`<div style="margin: 0px;"><span><b>Subject: </b></span><span><b>Kettle</b><br></span></div>` +
+			`<div style="margin: 0px;"><span><b>Date: </b></span><span>8 December 2026 at 10:00:00 GMT<br></span></div>` +
+			`<div style="margin: 0px;"><span><b>To: </b></span><span>Ann &lt;ann@kb-mail.example.com&gt;<br></span></div><br>` +
+			`<div dir="ltr">Hold <b>Reset</b> for five seconds.</div></blockquote></div></div>`, "8 December 2026 at 10:00:00 GMT"},
+	}
+	reader := customToken(t, desk.api, admin, "KB reader", "kb_articles:read")
+	for client, forward := range forwards {
+		result := kbInbound(t, desk.api, kbForwardOf("kb-mail", "ann@kb-mail.example.com", client+"@kb-mail.example.com", forward.html, stamp))
+		if result.Status != "created" || result.ArticleID == nil {
+			t.Fatalf("%s: result = %+v, want created", client, result)
+		}
+		var article struct {
+			BodyMD      string             `json:"body_md"`
+			EmailSource *kbEmailSourceView `json:"email_source"`
+		}
+		kbCall(t, desk.api, http.MethodGet, "/api/v1/kb/articles/"+*result.ArticleID, nil, admin, http.StatusOK, &article)
+		if article.BodyMD != "Worth an article.\n\nHold **Reset** for five seconds." {
+			t.Errorf("%s: body =\n%s\nwant the note and the forwarded text only", client, article.BodyMD)
+		}
+		want := kbEmailSourceView{FromName: "Bob Customer", FromAddress: "bob@customer.example", Date: forward.date}
+		if article.EmailSource == nil || *article.EmailSource != want {
+			t.Errorf("%s: email_source = %+v, want %+v", client, article.EmailSource, want)
+		}
+		var hidden struct {
+			EmailSource *kbEmailSourceView `json:"email_source"`
+		}
+		kbCall(t, desk.api, http.MethodGet, "/api/v1/kb/articles/"+*result.ArticleID, nil, reader, http.StatusOK, &hidden)
+		if hidden.EmailSource == nil || *hidden.EmailSource != (kbEmailSourceView{Date: forward.date}) {
+			t.Errorf("%s: a reader without conversations:read sees %+v, want the date alone", client, hidden.EmailSource)
+		}
+	}
+
+	// A forward of a file alone keeps the file and the source, with no text.
+	bare := kbInbound(t, desk.api, kbForwardOf("kb-mail", "ann@kb-mail.example.com", "bare@kb-mail.example.com",
+		`<div dir="ltr"><br><div class="gmail_quote"><div dir="ltr" class="gmail_attr">---------- Forwarded message ---------<br>From: Bob Customer &lt;bob@customer.example&gt;<br>`+
+			`Date: Mon, Dec 8, 2026 at 10:00 AM<br>Subject: Parts<br></div><br><br></div></div>`, stamp))
+	if bare.Status != "created" || bare.ArticleID == nil {
+		t.Fatalf("a forward of a file alone = %+v, want created", bare)
+	}
+	var withFile struct {
+		BodyMD      string             `json:"body_md"`
+		EmailSource *kbEmailSourceView `json:"email_source"`
+		Attachments []struct {
+			Name string `json:"name"`
+		} `json:"attachments"`
+	}
+	kbCall(t, desk.api, http.MethodGet, "/api/v1/kb/articles/"+*bare.ArticleID, nil, admin, http.StatusOK, &withFile)
+	if withFile.BodyMD != "" || len(withFile.Attachments) != 1 || withFile.EmailSource == nil || withFile.EmailSource.FromAddress != "bob@customer.example" {
+		t.Fatalf("a forward of a file alone = %+v, want no text, parts.csv and Bob's mail as the source", withFile)
+	}
+
+	// Mail that is not a forward has no source.
+	plain := kbInbound(t, desk.api, kbForward("kb-mail", "ann@kb-mail.example.com", "plain@kb-mail.example.com", stamp))
+	var article struct {
+		EmailSource *kbEmailSourceView `json:"email_source"`
+	}
+	kbCall(t, desk.api, http.MethodGet, "/api/v1/kb/articles/"+*plain.ArticleID, nil, admin, http.StatusOK, &article)
+	if article.EmailSource != nil {
+		t.Errorf("a mail that is not a forward has email_source %+v", article.EmailSource)
+	}
+
+	// Published, the article's page on the help center shows the text and not where it came from.
+	enableHelpCenter(t, desk.api, admin, "Kettle Answers", true)
+	var draft kbArticleView
+	result := kbInbound(t, desk.api, kbForwardOf("kb-mail", "ann@kb-mail.example.com", "publish@kb-mail.example.com", forwards["gmail"].html, stamp))
+	kbCall(t, desk.api, http.MethodGet, "/api/v1/kb/articles/"+*result.ArticleID, nil, admin, http.StatusOK, &draft)
+	kbCall(t, desk.api, http.MethodPatch, "/api/v1/kb/articles/"+*result.ArticleID, map[string]any{"status": "published", "updated_at": draft.UpdatedAt}, admin, http.StatusOK, &draft)
+	page := fmt.Sprintf("/help/%s/a/%d-%s", workspaceSlug(t, desk.api, admin), draft.Number, draft.Slug)
+	wantPage(t, visit(helpCenterSite(desk.api), page, "192.0.2.91"), http.StatusOK, []string{"Hold", "Worth an article."},
+		[]string{"Bob Customer", "bob@customer.example", "Forwarded message", "Dec 8, 2026"})
 }
 
 // Mail to kb@ that does not prove it comes from a member who may write articles is dropped: nothing is

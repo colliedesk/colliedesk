@@ -659,3 +659,13 @@ request, so a guide the session says is hidden has cost one small request. The e
 when a link to it is pointed at, focused or followed (`channels-preload.ts`). The e2e test
 `setup-loads-in-parallel.spec.ts` adds 150 ms to every request and fails when one of these requests
 waits for another to come back. A new page with a lazy chunk and a query follows the same rule.
+
+The knowledge base pages with the tab row (`KBHead`) follow it too: their route loader (`kbHeadPage`, `app.tsx`)
+asks the three answers the Reviews tab waits for (`prefetchReviewsTab`, in the KB chunk) together with the chunk,
+on a hover, a focus or a click, so moving inside the app draws the row once with no tab moving (issue #789). The
+loader waits for them at most 150 ms (`prefetchWaitMs`): a hung request must never hold up the move, and past that
+the page draws with the Reviews tab undecided, its place kept (`routes-never-blank.test.tsx` leaves every request
+unanswered and catches a loader that waits without a cap). Measured on 2026-12-10 with Playwright on a local
+`collie serve` (Chromium, 1,280 px, Apple M4, 3 runs): Inbox → rail Knowledge base, click to the tabs on screen
+99–119 ms without a hover first, 24–63 ms with one; the row never waited in either. First bundle 204,327 → 204,394
+bytes (the loader and its dynamic import).

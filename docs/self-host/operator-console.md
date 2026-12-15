@@ -288,7 +288,8 @@ applies it within a few seconds (it checks every 5 seconds and is woken at once 
 closing its port:
 
 1. Settings read at each use apply at once: internal sign-up addresses and networks, the billing alert
-   address, the problem report workspace, the video and email image limits.
+   address, the problem report workspace, the video and email image limits, the hourly caps of the
+   knowledge base address.
 2. The others restart the server's workers inside the process (re-serve): requests in progress finish,
    new ones use the new settings, and email, AI and sync pause for a moment (their queues are in the
    database). A long MCP connection keeps the old settings until its client connects again.

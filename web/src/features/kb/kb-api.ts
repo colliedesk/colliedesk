@@ -96,6 +96,9 @@ const gapSourceSchema = z.object({
 const replySourceSchema = z.object({
   conversation_id: z.string().uuid(), display_ref: z.string(), subject: z.string(), message_id: z.string().uuid(), question: z.string(),
 }) satisfies z.ZodType<Generated<'KBArticleReplySource'>>;
+// The forwarded mail an article was made from: the original sender and the date as the forward wrote it (no time
+// zone, never converted). Name and address are empty for a member who may not read conversations.
+const emailSourceSchema = z.object({ from_name: z.string(), from_address: z.string(), date: z.string() }) satisfies z.ZodType<Generated<'KBArticleEmailSource'>>;
 export const kbArticleSchema = z.object({
   ...summaryFields, open_conflicts: openConflicts, body_md: z.string(), seo_title: z.string(), seo_description: z.string(), show_contents: z.boolean(), has_source_html: z.boolean(), deleted_at: nullableDate,
   ai_exclusion: z.object({ at: z.string().datetime(), by: personSchema.nullable() }).nullable(),
@@ -107,6 +110,7 @@ export const kbArticleSchema = z.object({
   visibility_from: z.object({ id: z.string().uuid(), name: z.string(), visibility: visibilitySchema }).nullable(),
   gap_source: gapSourceSchema.optional(),
   reply_source: replySourceSchema.optional(),
+  email_source: emailSourceSchema.optional(),
 }) satisfies z.ZodType<Generated<'KBArticle'>>;
 // The unpublished changes of a published translation: what publishing them puts live.
 const translationDraftSchema = z.object({
@@ -151,12 +155,16 @@ const helpCenterSchema = z.object({
   enabled: z.boolean(), title: z.string(), locale: z.string(), require_approval: z.boolean(), content_version: z.number().int(), updated_at: nullableDate, url: z.string(),
   // Readers see an article's tags only while this is on.
   show_tags: z.boolean(),
+  // Readers see an article's author, by their public name, only while this is on.
+  show_author: z.boolean(),
   // A "No" vote that leaves an address opens a conversation only while this is on (workspace-wide).
   feedback_conversations: z.boolean(),
 }) satisfies z.ZodType<Generated<'HelpCenter'>>;
 
 const orderSchema = z.object({
   parent_id: z.string().uuid().nullable(), collection_ids: z.array(z.string().uuid()), article_ids: z.array(z.string().uuid()),
+  // With parent_id null: the help center whose home order this is; left out, the primary's.
+  help_center_id: z.string().uuid().nullable().optional(),
 }) satisfies z.ZodType<Generated<'KBOrder'>>;
 const collectionListSchema = z.object({ items: z.array(kbCollectionSchema) }) satisfies z.ZodType<JsonResponse<'listKBCollections', 200>>;
 const trashedCollectionListSchema = z.object({ items: z.array(trashedCollectionSchema) }) satisfies z.ZodType<JsonResponse<'listTrashedKBCollections', 200>>;
@@ -170,6 +178,7 @@ export type KBArticleSummary = z.infer<typeof summarySchema>;
 export type KBArticle = z.infer<typeof kbArticleSchema>;
 export type KBArticleGapSource = z.infer<typeof gapSourceSchema>;
 export type KBArticleReplySource = z.infer<typeof replySourceSchema>;
+export type KBArticleEmailSource = z.infer<typeof emailSourceSchema>;
 export type KBArticleDraft = z.infer<typeof draftSchema>;
 export type KBAttachment = z.infer<typeof attachmentSchema>;
 export type TrashedKBArticle = z.infer<typeof trashedArticleSchema>;
@@ -217,6 +226,12 @@ const before = (beforeVersion?: number) => query({ before_version: beforeVersion
 
 export const kbApi = {
   collections: () => request('/api/v1/kb/collections', collectionListSchema),
+  // The top-level collections shown on one help center, in its home order: the collection_ids setOrder takes with it.
+  // A function of its own, not a parameter of collections, which pages pass as a query function as it is.
+  homeCollections: (helpCenterId: string) => {
+    const on = query({ help_center_id: helpCenterId });
+    return request(`/api/v1/kb/collections${on}`, collectionListSchema);
+  },
   trashedCollections: () => request('/api/v1/kb/collections/trash', trashedCollectionListSchema),
   createCollection: (value: RequestBody<'createKBCollection'>, key: string) => request('/api/v1/kb/collections', kbCollectionSchema, { method: 'POST', headers: { 'Idempotency-Key': key }, body: json<'createKBCollection'>(value) }),
   updateCollection: (id: string, value: RequestBody<'updateKBCollection'>) => request(`/api/v1/kb/collections/${id}`, kbCollectionSchema, { method: 'PATCH', body: json<'updateKBCollection'>(value) }),

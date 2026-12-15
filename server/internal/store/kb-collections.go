@@ -81,9 +81,26 @@ func readKBCollection(ctx context.Context, tx pgx.Tx, workspaceID, id string) (d
 
 // ListKBCollections returns the live collections of the workspace by parent, position and name.
 func (s *Store) ListKBCollections(ctx context.Context, workspaceID string) ([]domain.KBCollection, error) {
+	return s.ListKBCollectionsOn(ctx, workspaceID, "")
+}
+
+// ListKBCollectionsOn is ListKBCollections, or with helpCenterID the live top-level collections shown on
+// that help center in its home order (agents-only ones included, as PUT /api/v1/kb/order names them
+// all). A help center that is not the workspace's, or was deleted, is domain.ErrHelpCenterNotFound.
+func (s *Store) ListKBCollectionsOn(ctx context.Context, workspaceID, helpCenterID string) ([]domain.KBCollection, error) {
 	items, err := scoped(ctx, s, workspaceID, func(tx pgx.Tx) ([]domain.KBCollection, error) {
-		rows, err := tx.Query(ctx, `SELECT `+kbCollectionColumns+` FROM kb_collections c WHERE c.workspace_id=$1 AND c.deleted_at IS NULL
-			ORDER BY c.parent_id NULLS FIRST, c.position, lower(c.name), c.id`, workspaceID)
+		var rows pgx.Rows
+		var err error
+		if helpCenterID == "" {
+			rows, err = tx.Query(ctx, `SELECT `+kbCollectionColumns+` FROM kb_collections c WHERE c.workspace_id=$1 AND c.deleted_at IS NULL
+				ORDER BY c.parent_id NULLS FIRST, c.position, lower(c.name), c.id`, workspaceID)
+		} else {
+			id, resolveErr := resolveHelpCenter(ctx, tx, workspaceID, helpCenterID, false)
+			if resolveErr != nil {
+				return nil, resolveErr
+			}
+			rows, err = tx.Query(ctx, `SELECT `+kbCollectionColumns+helpCenterHome, workspaceID, id)
+		}
 		if err != nil {
 			return nil, err
 		}

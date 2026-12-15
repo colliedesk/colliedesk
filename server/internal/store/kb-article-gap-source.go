@@ -26,8 +26,8 @@ type kbArticleReplyMeta struct {
 	Question       string `json:"question"`
 }
 
-// writeKBArticleSource records the gap a draft was written for and the conversations it read, and
-// the sent reply it was made from. Without either it does nothing.
+// writeKBArticleSource records the gap a draft was written for and the conversations it read, the
+// sent reply it was made from, and the forwarded mail's sender and date. Without any it does nothing.
 func writeKBArticleSource(ctx context.Context, tx pgx.Tx, workspaceID, articleID string, input KBArticleInput) error {
 	meta := map[string]any{}
 	if input.GapID != "" {
@@ -40,6 +40,9 @@ func writeKBArticleSource(ctx context.Context, tx pgx.Tx, workspaceID, articleID
 	if reply := input.Reply; reply != nil {
 		meta["reply"] = kbArticleReplyMeta{ConversationID: reply.ConversationID, MessageID: reply.MessageID,
 			Subject: reply.Subject, Question: reply.Question}
+	}
+	if mail := input.Email; mail != nil {
+		meta["email"] = *mail
 	}
 	if len(meta) == 0 {
 		return nil
@@ -108,4 +111,17 @@ func readKBArticleReplySource(ctx context.Context, tx pgx.Tx, workspaceID string
 		return nil, fmt.Errorf("read the conversation an article was made from: %w", err)
 	}
 	return source, nil
+}
+
+// readKBArticleEmailSource turns source_meta.email into the forwarded mail's sender and date; nil
+// without one.
+func readKBArticleEmailSource(raw []byte) *domain.KBArticleEmailSource {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	var source domain.KBArticleEmailSource
+	if err := json.Unmarshal(raw, &source); err != nil {
+		return nil
+	}
+	return &source
 }

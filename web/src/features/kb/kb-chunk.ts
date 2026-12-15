@@ -19,3 +19,5 @@ export { MediaPicker } from './media-picker';
 // Knowledge base → Settings: the help center's own settings.
 export { HelpCenterSettingsRoute } from './help-center-settings-page';
 export { HelpCenterSettingsByIdRoute } from './help-center-settings-by-id-page';
+// What the Reviews tab asks, asked by the route loaders of the pages with the tabs (app.tsx).
+export { prefetchReviewsTab } from './reviews-tab';

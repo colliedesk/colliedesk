@@ -64,7 +64,7 @@ func TestTheAdminsHearWhenAnImportEnds(t *testing.T) {
 		t.Fatalf("to=%v from=%s", to, mailer.sent[0].from)
 	}
 	mail := mailer.sent[0]
-	for _, want := range []string{"Subject: Freshdesk import complete: acme.freshdesk.com", "300 of 300 tickets", "https://desk.example.com/settings/import-freshdesk", "Auto-Submitted: auto-generated"} {
+	for _, want := range []string{"Subject: Freshdesk import complete: acme.freshdesk.com", "300 of 300 tickets", "https://desk.example.com/settings/import-freshdesk", "https://desk.example.com/knowledge/gaps", "Auto-Submitted: auto-generated"} {
 		if !strings.Contains(mail.message, want) {
 			t.Errorf("mail lacks %q:\n%s", want, mail.message)
 		}

@@ -22,7 +22,7 @@ const json = (status: number, body: unknown) => Promise.resolve(new Response(JSO
 const config = { cloud_sign_in: { enabled: false, publishable_key: null }, billing: { enabled: true }, signup: { enabled: false }, app_origin: '',
   limits: { outgoing_attachments_bytes: 10485760, outgoing_attachments_files: 10 }, product_analytics: { enabled: false, key: null, host: null, realm: null }, ai: { server_provider: false } };
 const me = (role: 'admin' | 'agent' = 'admin') => ({
-  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: 'Sam', roles: rolesOf(role), timezone_override: null },
+  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: 'Sam', roles: rolesOf(role), timezone_override: null, public_name: null },
   workspace: { id: '22222222-2222-4222-8222-222222222222', slug: 'beta-desk', name: 'Beta Desk', timezone: 'UTC' }, timezone: 'UTC', token: null,
   permissions: permissionsOf(role), plan: null, ai_features: { triage: false, draft: false }, onboarding_goal: null, setup_guide_hidden: false, trial_emails: true,
 }) as Me;

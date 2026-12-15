@@ -128,6 +128,17 @@ type KnowledgeBaseCount struct {
 	Portals []int64 `json:"portals"`
 	// HelpCenters says which help center each portal became, the primary one first.
 	HelpCenters []KBPortalHelpCenter `json:"help_centers"`
+	// TakenOffPrimary are the collections this run took off the primary help center (a dry run: would
+	// take off) because Freshdesk shows their category only on other portals, whose help centers they
+	// stay on. KeptOnPrimary are those it left there, with the reason: placed_by_person (a person chose
+	// where it is shown) or help_center_off (turn on the help centers listed, then run the import again).
+	// BackOnPrimary are those an earlier run took off and this one put back, as Freshdesk shows their
+	// category on the primary portal again; KeptOffPrimary those it left off because a person chose where
+	// they are shown since.
+	TakenOffPrimary []KBPrimaryPlacement `json:"taken_off_primary"`
+	KeptOnPrimary   []KBPrimaryPlacement `json:"kept_on_primary"`
+	BackOnPrimary   []KBPrimaryPlacement `json:"back_on_primary"`
+	KeptOffPrimary  []KBPrimaryPlacement `json:"kept_off_primary"`
 	// Products is the number of Freshdesk products, nil when they could not be read.
 	Products *int     `json:"products"`
 	Notes    []string `json:"notes"`
@@ -275,6 +286,9 @@ type Report struct {
 	// SearchConsole reports the verification tokens of the old portal (search-console.go); absent from a
 	// dry run and a recent-tickets run.
 	SearchConsole *SearchConsoleReport `json:"search_console,omitempty"`
+	// PortalHome reports what the import carried of the old portal's home page besides its tokens: its
+	// tabs and the links of its header and footer (portal-home.go); absent like SearchConsole.
+	PortalHome *PortalHomeReport `json:"portal_home,omitempty"`
 	// StorageCap is set by a dry run on a workspace whose cap counts imports: whether the import would be refused.
 	StorageCap *StorageCapCheck `json:"storage_cap,omitempty"`
 }

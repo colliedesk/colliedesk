@@ -96,13 +96,17 @@ func permissionText(c *call, failure *restError) string {
 	if len(failure.MissingPermissions) > 0 {
 		text += " Missing: " + strings.Join(failure.MissingPermissions, ", ") + "."
 	}
+	it := "it"
+	if len(failure.MissingPermissions) > 1 {
+		it = "them"
+	}
 	switch failure.MissingFrom {
 	case "token":
-		text += " Your person holds it but this token was not given it: tell them, so they can make a token that includes it (Settings → External AI agents). Do not try the call again with this token."
+		text += " Your person holds " + it + " but this token was not given " + it + ": tell them, so they can make a token that includes " + it + " (Settings → External AI agents). Do not try the call again with this token."
 	case "person":
-		text += " The person you act for does not hold it either"
+		text += " The person you act for does not hold " + it + " either"
 		if len(failure.Ask) > 0 {
-			text += "; " + strings.Join(failure.Ask, ", ") + " can give them a role that includes it"
+			text += "; " + strings.Join(failure.Ask, ", ") + " can give them a role that includes " + it
 		}
 		text += ". Tell them; do not try the call again until they have it."
 	}

@@ -28,3 +28,14 @@ ai_drafts	*	20261102120000-roles.up.sql	Pending reply drafts of agent requests a
 ai_retrieval_pending	*	20261114120000-ai-retrieval-indent.up.sql	Queues every resolved or closed conversation once more so retrieval rebuilds its past-conversation text with indented later lines (a customer can no longer write a Reply: line); rows are only added, the worker drains them and nothing is lost
 channel_types	*	20261122221011-article-feedback-conversations.up.sql	Adds the article_feedback channel type for conversations opened from a "No" vote on a help center article; one row is only added, no existing row changes
 workspace_events	*	20261130100500-activated-milestone.up.sql	Backfills the new activated milestone (#242) for workspaces whose team already answered a customer who wrote in; existing rows are not touched
+
+# Migrations with no fixture file of their own, and why (no data line: none changes a row on purpose).
+#   20261122031331-kb-collection-visibility-every-level: views and a function only. It runs on the
+#     team-only collection chain of 20261121015817-kb-visibility.sql, whose article must stay off the
+#     help center after it (tests/upgrade-test.sh, check_help_center).
+#   20261122081247-help-center-row-security: fills the new kb_collections.top_collection_id from the
+#     parent tree, which the snapshot does not compare (a new column). It runs on acme's nested
+#     collections and beta's four-level chain; check.sql's help center check finds each collection's
+#     top again through parent_id and reads each tree through its help center's reader, so a wrong
+#     top fails there.
+#   20261122220740-help-center-table-release: a function for down migrations only.

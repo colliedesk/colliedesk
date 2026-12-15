@@ -172,7 +172,9 @@ test('under the status, one line says whether the address really opens with the 
   serve({ 'GET /api/v1/help-center/domain': () => json(200, state) });
   open(true);
   const works = await screen.findByText((_, element) => element?.tagName === 'P' && element.textContent === 'HTTPS works: https://help.acme.example opens this help center.');
-  expect(within(works).getByRole('link', { name: 'https://help.acme.example' })).toHaveAttribute('href', 'https://help.acme.example');
+  const address = within(works).getByRole('link', { name: 'https://help.acme.example' });
+  expect(address).toHaveAttribute('href', 'https://help.acme.example/?colliedesk_team=1');
+  expect(address).toHaveAttribute('rel', 'noopener');
   expect(screen.getByRole('status').nextElementSibling).toBe(works);
   cleanup();
   state = { ...active, address_checked_at: '2026-10-22T08:05:01Z', address_error: 'https://help.acme.example has no valid certificate yet, so browsers refuse it. One is requested on the first visit: check again in a minute.' };

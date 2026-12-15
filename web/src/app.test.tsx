@@ -40,7 +40,7 @@ afterEach(async () => {
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 const locked = { error: { code: 'workspace_locked', message: 'This workspace is locked because its trial or subscription ended.' } };
 const meBody = (role: 'admin' | 'agent', plan: unknown) => ({
-  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: '', roles: rolesOf(role), timezone_override: null },
+  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: '', roles: rolesOf(role), timezone_override: null, public_name: null },
   workspace: { id: '22222222-2222-4222-8222-222222222222', slug: 'beta-desk', name: 'Beta Desk', timezone: 'UTC' },
   timezone: 'UTC', token: null, permissions: permissionsOf(role), plan,
 });
@@ -891,7 +891,7 @@ test('a role that runs the help center without reading articles opens its settin
     '/api/v1/config': () => json(200, selfHostedConfig),
     '/api/v1/kb/media': () => json(200, { items: [], next_cursor: null }),
     '/api/v1/kb/media-uploads': () => json(200, { items: [] }),
-    '/api/v1/help-center': () => json(200, { enabled: false, title: '', locale: 'en', require_approval: false, content_version: 1, updated_at: null, show_tags: false, feedback_conversations: false, url: 'https://desk.example.com/help/beta-desk' }),
+    '/api/v1/help-center': () => json(200, { enabled: false, title: '', locale: 'en', require_approval: false, content_version: 1, updated_at: null, show_tags: false, show_author: false, feedback_conversations: false, url: 'https://desk.example.com/help/beta-desk' }),
     '/api/v1/auth/sessions': () => json(200, { items: [] }),
   });
   const router = open('/');
@@ -916,7 +916,7 @@ test('a role that reads only the help center finds Knowledge on the rail, at its
   serve({
     '/api/v1/auth/me': () => json(200, narrow(['help_center:read', 'profile:update'])),
     '/api/v1/config': () => json(200, selfHostedConfig),
-    '/api/v1/help-center': () => json(200, { enabled: false, title: '', locale: 'en', require_approval: false, content_version: 1, updated_at: null, show_tags: false, feedback_conversations: false, url: 'https://desk.example.com/help/beta-desk' }),
+    '/api/v1/help-center': () => json(200, { enabled: false, title: '', locale: 'en', require_approval: false, content_version: 1, updated_at: null, show_tags: false, show_author: false, feedback_conversations: false, url: 'https://desk.example.com/help/beta-desk' }),
   });
   const router = open('/');
   await waitFor(() => expect(router.state.location.pathname).toBe('/knowledge/settings'));

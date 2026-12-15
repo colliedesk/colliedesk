@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"slices"
 	"strings"
@@ -173,13 +174,70 @@ func TestADraftFromAGapIsCreatedOncePerIdempotencyKeyAndOnlyInItsWorkspace(t *te
 		t.Fatalf("first=%d again=%d ids %q %q calls %d, want one article written once", first.Code, again.Code, one.ID, two.ID, len(d.articleRequests()))
 	}
 	// Another workspace's gap is not there; nothing is written or sent for it.
-	wantResponse(t, request(t, d.api, http.MethodPost, d.draftPath(), map[string]any{}, d.adminB, nil), http.StatusNotFound, "")
-	wantResponse(t, request(t, d.api, http.MethodPost, "/api/v1/kb/gaps/not-a-gap/draft", map[string]any{}, d.adminA, nil), http.StatusNotFound, "")
+	wantResponse(t, request(t, d.api, http.MethodPost, d.draftPath(), map[string]any{}, d.adminB, nil), http.StatusNotFound, "not_found")
+	wantResponse(t, request(t, d.api, http.MethodPost, "/api/v1/kb/gaps/not-a-gap/draft", map[string]any{}, d.adminA, nil), http.StatusNotFound, "not_found")
 	if len(d.articleRequests()) != 1 {
 		t.Fatalf("article calls = %d after refusals, want 1", len(d.articleRequests()))
 	}
 	// B reads A's draft as missing, sources and all.
 	wantResponse(t, request(t, d.api, http.MethodGet, "/api/v1/kb/articles/"+one.ID, nil, d.adminB, nil), http.StatusNotFound, "")
+}
+
+// A gap id that names nothing in the workspace is a mistake in the request, and it says so whether
+// reply drafts are on or off: a caller is never sent to change a setting for a wrong id. Another
+// workspace's gap reads exactly like one that does not exist. The refusal sends nothing to a model,
+// writes nothing and does not hold its Idempotency-Key.
+func TestADraftFromAnUnknownGapIsNotFoundWhateverTheAISetting(t *testing.T) {
+	d := newGapDraftDesk(t)
+	d.fake.Answer = func(aiprovider.Request) (aiprovider.Response, error) {
+		return articleAnswer("Clear a paper jam", "Open the tray.").Response, nil
+	}
+	providerA := queryString(t, d.pool, `SELECT id::text FROM ai_providers WHERE workspace_id=$1`, d.workspaceA)
+	for _, admin := range []string{d.adminA, d.adminB} {
+		if response := request(t, d.api, http.MethodPut, "/api/v1/ai/slots/draft", map[string]any{"source": "none", "enabled": false}, admin, nil); response.Code != http.StatusOK {
+			t.Fatalf("turn drafts off: %d %s", response.Code, response.Body.String())
+		}
+	}
+	articles := func() string {
+		return queryString(t, d.pool, `SELECT count(*)::text FROM kb_articles WHERE workspace_id IN ($1, $2)`, d.workspaceA, d.workspaceB)
+	}
+	before := articles()
+
+	unknown := postWithKey(t, d.api, d.adminA, "/api/v1/kb/gaps/6f1c2b9e-0d4a-4c1e-9a77-3e5b8d2f1a60/draft", "gap-mistake-1", map[string]any{})
+	wantResponse(t, unknown, http.StatusNotFound, "not_found")
+	wantResponse(t, request(t, d.api, http.MethodPost, "/api/v1/kb/gaps/not-a-gap/draft", map[string]any{}, d.adminA, nil), http.StatusNotFound, "not_found")
+	// A's gap asked for by B, whose reply drafts are off too, answers exactly as a gap that never was.
+	theirs := request(t, d.api, http.MethodPost, d.draftPath(), map[string]any{}, d.adminB, nil)
+	wantResponse(t, theirs, http.StatusNotFound, "not_found")
+	refusal := func(response *httptest.ResponseRecorder) string {
+		var body struct {
+			Error struct{ Code, Message string } `json:"error"`
+		}
+		decode(t, response, &body)
+		return body.Error.Code + " " + body.Error.Message
+	}
+	if refusal(theirs) != refusal(unknown) {
+		t.Fatalf("another workspace's gap = %s, an unknown gap = %s; want the same answer", theirs.Body.String(), unknown.Body.String())
+	}
+	// A gap that is there still says the setting is off.
+	wantResponse(t, request(t, d.api, http.MethodPost, d.draftPath(), map[string]any{}, d.adminA, nil), http.StatusConflict, "ai_feature_off")
+	if len(d.articleRequests()) != 0 || articles() != before {
+		t.Fatalf("article calls = %d, articles %s → %s; want nothing sent or written for a refusal", len(d.articleRequests()), before, articles())
+	}
+	if held := queryString(t, d.pool, `SELECT count(*)::text FROM request_idempotency_keys WHERE workspace_id=$1 AND key='gap-mistake-1'`, d.workspaceA); held != "0" {
+		t.Fatalf("idempotency keys held after the not-found = %s, want 0", held)
+	}
+
+	// With the right id and reply drafts back on, the same key writes the draft.
+	if response := request(t, d.api, http.MethodPut, "/api/v1/ai/slots/draft", map[string]any{"source": "provider", "provider_id": providerA, "enabled": true}, d.adminA, nil); response.Code != http.StatusOK {
+		t.Fatalf("turn drafts on: %d %s", response.Code, response.Body.String())
+	}
+	wantResponse(t, postWithKey(t, d.api, d.adminA, d.draftPath(), "gap-mistake-1", map[string]any{}), http.StatusCreated, "")
+	// On, an unknown gap is still not found, and no model is asked about it.
+	wantResponse(t, request(t, d.api, http.MethodPost, "/api/v1/kb/gaps/6f1c2b9e-0d4a-4c1e-9a77-3e5b8d2f1a60/draft", map[string]any{}, d.adminA, nil), http.StatusNotFound, "not_found")
+	if len(d.articleRequests()) != 1 {
+		t.Fatalf("article calls = %d, want only the one for the gap that is there", len(d.articleRequests()))
+	}
 }
 
 func TestADraftFromAGapIsNeverPublishedByAnAgentWithoutThePublishPermission(t *testing.T) {

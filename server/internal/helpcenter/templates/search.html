@@ -21,7 +21,7 @@
 {{- with .SearchContact}}
 <section class="search-contact" aria-labelledby="search-contact-title">
 <h2 id="search-contact-title" class="search-contact-title">{{.Title}}</h2>
-<p><a class="search-contact-link" href="{{.URL}}">{{.Label}}</a></p>
+<p><a class="search-contact-link" href="{{.URL}}"{{if .Counted}} rel="nofollow"{{end}}>{{.Label}}</a></p>
 </section>
 {{- end}}
 {{- end}}

@@ -6,7 +6,7 @@ import type { Generated } from '../../api/schemas';
 
 const termSchema = z.object({
   query: z.string().min(1), searches: z.number().int(), opened: z.number().int(), results: z.number().int(),
-  last_searched_at: z.string().datetime(),
+  last_searched_at: z.string().datetime(), contacted: z.number().int(),
 }) satisfies z.ZodType<Generated<'KBSearchTerm'>>;
 const reportSchema = z.object({
   from: z.string().datetime(), to: z.string().datetime(), searches: z.number().int(),

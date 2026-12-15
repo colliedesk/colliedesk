@@ -47,6 +47,9 @@ type Agent struct {
 	// DeactivatedAt is null for an active agent. A deactivated agent stays in the archive because
 	// conversations and messages still name it.
 	DeactivatedAt *time.Time `json:"deactivated_at"`
+	// PublicName is the name customers see on the help center articles the agent wrote (null: the
+	// display name).
+	PublicName *string `json:"public_name"`
 }
 
 type Contact struct {
@@ -800,6 +803,16 @@ type KBArticleUse struct {
 	CreatedAt      time.Time `json:"created_at"`
 }
 
+// KBArticleRequestOpened is a conversation opened from an article: Via is help_chat (a help chat about
+// the article was handed off to the team) or email (its first email carried the article's Still need
+// help? line).
+type KBArticleRequestOpened struct {
+	ArticleID      string    `json:"article_id"`
+	ConversationID string    `json:"conversation_id"`
+	Via            string    `json:"via"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
 // HelpCenter is the public help center's settings, its theme and the knowledge base counters. A null
 // theme field is the default look; the logo and favicon are kb-images.ndjson ids.
 type HelpCenter struct {
@@ -835,6 +848,17 @@ type HelpCenter struct {
 	BodyFont              *string   `json:"body_font"`
 	HeadingFont           *string   `json:"heading_font"`
 	CustomCSS             string    `json:"custom_css"`
+	// HomeLabel and SolutionsLabel name the header's tabs on the primary language's pages (null: the
+	// translated Home and Solutions).
+	HomeLabel      *string `json:"home_label"`
+	SolutionsLabel *string `json:"solutions_label"`
+	// ContactOff: no page shows a contact link, whatever contact_url says.
+	ContactOff bool `json:"contact_off"`
+	// HeaderLinks and FooterLinks are the admin's links ([] when none); SocialLinks one address per
+	// network (null when none).
+	HeaderLinks []domain.ThemeLink `json:"header_links"`
+	FooterLinks []domain.ThemeLink `json:"footer_links"`
+	SocialLinks domain.ThemeSocial `json:"social_links"`
 	// GoogleSiteVerification and BingSiteVerification are the Search Console tokens (null when none).
 	GoogleSiteVerification *string `json:"google_site_verification"`
 	BingSiteVerification   *string `json:"bing_site_verification"`
@@ -845,6 +869,12 @@ type HelpCenter struct {
 	CustomDomainVerifiedAt *time.Time `json:"custom_domain_verified_at"`
 	// Analytics is where the help center sends its page views (null before the first save).
 	Analytics *HelpCenterAnalytics `json:"analytics"`
+	// ShowArticleCounts: home cards and the Solutions page show each topic's number of articles. Null
+	// is never set, which shows none, like false (an import turns on only a null one).
+	ShowArticleCounts *bool `json:"show_article_counts"`
+	// ShowAuthor: an article's page shows its author's public name; null until someone set it (no
+	// author shown), so a later Freshdesk import may still turn it on.
+	ShowAuthor *bool `json:"show_author"`
 }
 
 // HelpCenterAnalytics is the workspace's own GA4 or Plausible target. The GA4 API secret is never
@@ -1560,9 +1590,11 @@ type Sink interface {
 	KBArticleVote(KBArticleVote) error
 	KBArticleView(KBArticleView) error
 	KBArticleUse(KBArticleUse) error
+	KBArticleRequestOpened(KBArticleRequestOpened) error
 	KBSearch(KBSearch) error
 	KBReview(KBReview) error
 	KBReviewReviewer(KBReviewReviewer) error
+	KBArticleConflict(KBArticleConflict) error
 	HelpCenter(HelpCenter) error
 	AgentRequest(AgentRequest) error
 	ImportJob(ImportJob) error

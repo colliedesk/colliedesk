@@ -11,6 +11,7 @@ import { Part, PartUnavailable } from '../../ui/lazy-part';
 import { SavedReplyHistory } from '../settings/saved-reply-panels';
 import { ArticleTranslationsBox } from './article-translations';
 import { ArticleConflictsBox } from './article-conflicts';
+import { conflictsMessages } from './conflicts-messages';
 import { ArticleVotesBox } from './article-votes';
 import { ArticleStatsBox } from './article-stats';
 import { ArticleAIBox, ArticleAINote } from './article-ai';
@@ -46,6 +47,7 @@ import { baseName, fileProblem, kindOf, uploadVideo } from './media-uploads';
 import { addPoster } from './video-poster';
 import { InsertTemplateMenu, useTemplateStart } from './article-template';
 import { reviewMessages as r } from './review-messages';
+import { teamLink, teamRel } from './team-link';
 
 // The limits the server checks (server/internal/domain/kb.go), counted in characters like the server.
 export const maxTitle = 300;
@@ -551,6 +553,23 @@ export function ArticleEditor({ article, collections, defaultCollection, timezon
     requestAnimationFrame(() => document.getElementById(`${id}-ai-button`)?.focus());
   };
 
+  // The open flags as the server last counted them (a clear here, or the replies read again after one elsewhere): only
+  // that count changes, so what is typed and the version every save sends stay. At none the box goes; the list's mark
+  // goes with it, and the focus moves on to the next box when this member pressed Clear or was in the box.
+  const conflictsChanged = useCallback((open: number, cleared: boolean) => {
+    const now = rawNow.current;
+    if (!now || open === now.open_conflicts) return;
+    const inBox = document.getElementById(`${id}-conflicts`)?.closest('section')?.contains(document.activeElement) ?? false;
+    const counted = (article: KBArticle) => ({ ...article, open_conflicts: open });
+    rawNow.current = counted(now);
+    setBase((current) => current && counted(current));
+    client.setQueryData<KBArticle>(['kb-article', now.id], (current) => current && counted(current));
+    void client.invalidateQueries({ queryKey: ['kb-articles'] });
+    if (open > 0) return;
+    if (cleared) setNotice(conflictsMessages.clearedNotice);
+    if (cleared || inBox) requestAnimationFrame(() => document.getElementById(`${id}-votes`)?.focus());
+  }, [client, id]);
+
   const status = base?.status ?? 'draft';
   const heading = base ? kbMessages.editArticleHeading(base.title) : kbMessages.newArticleHeading;
   const phone = usePhone();
@@ -613,7 +632,7 @@ export function ArticleEditor({ article, collections, defaultCollection, timezon
   const actions: MenuItem[] = [
     ...(base ? [
       { label: kbMessages.viewOnHelpCenter, icon: 'external' as const, hint: status !== 'published' ? kbMessages.draft : isPublic === false ? kbMessages.helpCenterOffShort : undefined,
-        disabled: status !== 'published' || isPublic !== true, onSelect: () => window.open(base.url, '_blank', 'noopener') },
+        disabled: status !== 'published' || isPublic !== true, onSelect: () => window.open(teamLink(base.url), '_blank', teamRel) },
       { label: kbMessages.copyLink, icon: 'copy' as const, onSelect: () => void navigator.clipboard.writeText(base.url).then(() => setNotice(kbMessages.linkCopied)) },
       { label: kbMessages.versionHistory, icon: 'history' as const, onSelect: () => setHistoryOpen(true) },
     ] : []),
@@ -639,10 +658,10 @@ export function ArticleEditor({ article, collections, defaultCollection, timezon
       {base && !phone && <ArticleAIBox article={base} timezone={timezone} headingId={`${id}-ai`} onChanged={aiChanged} />}
       {(!base || status !== 'published' || raw?.has_draft || dirty) && <ArticleReviewBox articleId={base?.id} approval={approval} dirty={dirty} saved={base !== undefined}
         headingId={`${id}-review`} reasonId={reasonId} />}
-      {raw && <ArticleSourcesBox source={raw.gap_source} reply={raw.reply_source} headingId={`${id}-sources`} />}
+      {raw && <ArticleSourcesBox source={raw.gap_source} reply={raw.reply_source} email={raw.email_source} headingId={`${id}-sources`} />}
       {base && <ArticleTranslationsBox article={base} headingId={`${id}-translations`} />}
       {base && <ArticleStatsBox articleId={base.id} headingId={`${id}-stats`} />}
-      {base && base.open_conflicts > 0 && <ArticleConflictsBox articleId={base.id} timezone={timezone} headingId={`${id}-conflicts`} />}
+      {base && base.open_conflicts > 0 && <ArticleConflictsBox articleId={base.id} timezone={timezone} headingId={`${id}-conflicts`} onOpenChange={conflictsChanged} />}
       {base && <ArticleVotesBox articleId={base.id} title={base.title} timezone={timezone} headingId={`${id}-votes`} />}
       {missing.length > 0 && <section className="kb-alt-warn" aria-labelledby={`${id}-alt-warn`}>
         <strong id={`${id}-alt-warn`}>{kbMessages.imagesWithoutAlt(missing.length)}</strong>

@@ -41,7 +41,10 @@ var helpCenterPolicies = map[string]string{
 		"(id IN ( SELECT help_centers.logo_media_id\n   FROM help_centers)) OR " +
 		"(id IN ( SELECT help_centers.favicon_media_id\n   FROM help_centers)))",
 	"import_items": "((target_id IN ( SELECT kb_articles.id\n   FROM kb_articles)) OR " +
-		"(target_id IN ( SELECT kb_collections.id\n   FROM kb_collections)))",
+		"(target_id IN ( SELECT kb_collections.id\n   FROM kb_collections)))", // A search's contact click is written on the help center the search was made on.
+	"kb_searches": "(help_center_id = " + helpCenterScope + ")",
+	// An article page names its author: only the team members who wrote an article the reader sees.
+	"agents": "(EXISTS ( SELECT 1\n   FROM kb_articles a\n  WHERE ((a.workspace_id = agents.workspace_id) AND (a.author_agent_id = agents.id))))",
 }
 
 const articleScope = "(article_id IN ( SELECT kb_articles.id\n   FROM kb_articles))"
@@ -66,6 +69,11 @@ var readerPrivileges = map[string]string{
 	// Help chat reads which version an article's text is at by the columns readerColumns names, never
 	// an older text or who wrote it.
 	"kb_article_versions": "",
+	// A reader's search is kept, and the article opened from it and a contact click under it are
+	// recorded, by the columns readerColumns names; the reader never reads the stored search words.
+	"kb_searches": "",
+	// An article page reads its author's names by the columns readerColumns names, never an email.
+	"agents": "",
 }
 
 func readerPrivilegesOn(name string) string {

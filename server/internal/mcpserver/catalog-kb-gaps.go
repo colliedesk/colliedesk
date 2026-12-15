@@ -39,12 +39,13 @@ func kbGapsListSpec() Spec {
 			`A gap gathers help center searches with no result, "No" votes with their "What was missing?" line, help chats handed to a person or not answered from an article, ` +
 			`resolved conversations no article title matches, and conversations a team member asked an article for. Open gaps unless status says otherwise; kind keeps the gaps with a signal of that kind; ` +
 			`similar lists instead the open gaps close to those words, closest first, which a request for an article with them would join. ` +
-			`Read one's signals with colliedesk_kb_gap_get; write the missing article with colliedesk_kb_article_create, then link it with colliedesk_kb_gap_update.` + "\n\n" + untrustedNotice,
+			`Read one's signals with colliedesk_kb_gap_get; write the missing article with colliedesk_kb_article_create, then link it with colliedesk_kb_gap_update. ` +
+			`On the open list, import_drafts is the newest import's offer of drafts for its most frequent questions, with their cost: start it with colliedesk_kb_import_drafts_start.` + "\n\n" + untrustedNotice,
 		REST: []string{"GET /api/v1/kb/gaps"},
 		Input: `{"type":"object","additionalProperties":false,"properties":{"status":{"type":"string","enum":["open","fixed","dismissed"],"description":"Default open."},` +
 			`"kind":{"type":"string","enum":` + kbGapKinds + `},"similar":{"type":"string","minLength":1,"maxLength":300,"description":"Words of a request for an article."},` +
 			`"limit":{"type":"integer","minimum":1,"maximum":200,"description":"Default 50."}}}`,
-		Output: `{"type":"object","required":["items"],"properties":{"items":{"type":"array","items":` + kbGapOutput + `}}}`,
+		Output: `{"type":"object","required":["items","import_drafts"],"properties":{"items":{"type":"array","items":` + kbGapOutput + `},"import_drafts":` + kbImportDraftsOutput + `}}`,
 		run:    kbGapsList,
 	}
 }
@@ -104,7 +105,8 @@ func kbGapsList(c *call, arguments map[string]any) (any, error) {
 		query.Set("limit", strconv.Itoa(args.Limit))
 	}
 	var page struct {
-		Items []domain.KBGap `json:"items"`
+		Items        []domain.KBGap         `json:"items"`
+		ImportDrafts *domain.KBImportDrafts `json:"import_drafts"`
 	}
 	if err := c.get("/api/v1/kb/gaps", query, &page); err != nil {
 		return nil, err
@@ -113,7 +115,7 @@ func kbGapsList(c *call, arguments map[string]any) (any, error) {
 	for _, gap := range page.Items {
 		items = append(items, kbGapAnswer(gap))
 	}
-	return map[string]any{"items": items}, nil
+	return map[string]any{"items": items, "import_drafts": kbImportDraftsView(page.ImportDrafts)}, nil
 }
 
 func kbGapGet(c *call, arguments map[string]any) (any, error) {

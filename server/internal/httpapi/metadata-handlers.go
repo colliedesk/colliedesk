@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"net/http"
 	"regexp"
 
@@ -31,10 +32,11 @@ func callerOf(who auth.Principal) store.Caller {
 // that takes over the open and pending conversations.
 func (a *API) updateAgent(response http.ResponseWriter, request *http.Request) {
 	var input struct {
-		DisplayName *string `json:"display_name,omitempty"`
-		Role        *string `json:"role,omitempty"`
-		Active      *bool   `json:"active,omitempty"`
-		ReassignTo  *string `json:"reassign_to,omitempty"`
+		DisplayName *string         `json:"display_name,omitempty"`
+		Role        *string         `json:"role,omitempty"`
+		Active      *bool           `json:"active,omitempty"`
+		ReassignTo  *string         `json:"reassign_to,omitempty"`
+		PublicName  json.RawMessage `json:"public_name,omitempty"`
 	}
 	if err := decodeJSON(request, &input); err != nil {
 		writeError(response, http.StatusBadRequest, "invalid_request", "Agent changes are invalid.")
@@ -52,8 +54,13 @@ func (a *API) updateAgent(response http.ResponseWriter, request *http.Request) {
 		writeStoreError(response, domain.ErrInvalidReassignTarget)
 		return
 	}
-	if input.DisplayName == nil && input.Active == nil {
-		writeError(response, http.StatusBadRequest, "invalid_request", "Send a display name or an active flag.")
+	if input.DisplayName == nil && input.Active == nil && input.PublicName == nil {
+		writeError(response, http.StatusBadRequest, "invalid_request", "Send a display name, a public name or an active flag.")
+		return
+	}
+	publicName, refusal := publicNameOf(input.PublicName)
+	if refusal != "" {
+		writeError(response, http.StatusBadRequest, "invalid_request", refusal)
 		return
 	}
 	if input.DisplayName != nil {
@@ -70,7 +77,7 @@ func (a *API) updateAgent(response http.ResponseWriter, request *http.Request) {
 	}
 	who := principal(request)
 	member, err := a.store.UpdateAgent(request.Context(), who.Workspace.ID, callerOf(who), request.PathValue("id"),
-		store.AgentUpdate{DisplayName: input.DisplayName, Active: input.Active, ReassignTo: input.ReassignTo})
+		store.AgentUpdate{DisplayName: input.DisplayName, Active: input.Active, ReassignTo: input.ReassignTo, PublicName: publicName})
 	if err != nil {
 		writeStoreError(response, err)
 		return

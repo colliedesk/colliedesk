@@ -449,8 +449,8 @@ numbering and versions as the API (`docs/internals/knowledge-base.md`).
   row `kb_help_center` per portal id, the primary's included (not `Created`), so a rerun reuses it
   even when another portal has more categories now. A help center deleted in Colliedesk is not made
   again (`trashed`, its categories on the primary), and a portal past `domain.MaxHelpCenters` goes on
-  the primary (`over_limit`). A dry run cannot read the ledger, so it reports `planned` for every
-  non-primary portal. Undo moves the help centers with a `Created` row to the trash and keeps one
+  the primary (`over_limit`). A dry run reads that mapping without writing (`dryPortalPlan`, below).
+  Undo moves the help centers with a `Created` row to the trash and keeps one
   with a custom domain or a live channel on it (`kept_kb_help_centers`): the domain claim would
   otherwise go with it, and the channel would serve a help center in the trash.
   `help_center_portal` (CLI flag, import option) is accepted from earlier clients and ignored.
@@ -462,12 +462,54 @@ numbering and versions as the API (`docs/internals/knowledge-base.md`).
   (`help_centers`), and a run adds only the ones not listed, so taking it off a portal's help center
   lasts too. A row from before that list gets its portal links once. A collection made again, after
   the trash purged the old one, always writes a new list, even an empty one. A category whose portals no longer include the primary while its
-  collection is still on it stays there too (`kb.alsoOnPrimary`) and a note names it; taking it off
-  is the team's call (#768). No run makes `category_in_another_portal` drafts now; one an earlier
+  collection is still on it leaves the primary (#768, `placeOnPrimary`, after `addCollectionHelpCenters`
+  in one transaction that locks the collection), only when `kb_collection_help_centers.placed_by_import`
+  is true for the primary row (every import writer sets it: `ImportKBCollection` for every row of a new
+  collection, the trigger's primary row too, `AddImportedKBCollectionHelpCenters`, `TrashImportedHelpCenter`;
+  a person's `placeKBCollection` upserts false for every id they save; the default false is a person, so
+  the trigger and an older image are safe) and a help center the category is on, where the collection
+  is placed, serves its address (`store.ServingHelpCenterSQL`: on, and primary, own active domain or
+  primary on; with `Options.Cloud` a trial workspace's custom domain does not count and a locked one
+  serves nothing). Otherwise `kept_on_primary` says `placed_by_person` (the row is not the import's: a person's, a
+  row of a collection changed before the column (the backfill reads any change), or a command line
+  import's from before the column) or `help_center_off`: an imported
+  portal help center starts off, and taking the collection off at once would hide its articles from
+  every public site. Taking it off sets `off_primary` (the primary id) in the category's ledger meta
+  (SQL `meta||`, not `ledger.mark`, so the run's `help_centers` list is not overwritten; `ticketMeta`
+  carries the field so later marks keep it). With the mark, Freshdesk showing the category on the
+  primary portal again puts the row back (`back_on_primary`) unless a person placement exists
+  (`kept_off_primary`), and clears the mark; without it the team took it off and it stays off. Undo
+  (`undoKBOffPrimary`, after `undoKBHelpCenters`) puts each marked collection that stays back on the
+  primary unless it has a person placement (`kept_kb_collections_off_primary`), and clears the mark.
+  A dry run skips the knowledge base, so `planPrimaryPlacements` reads the portal mapping from the
+  ledger (`dryPortalPlan`, which follows `ensurePortalHelpCenters` without writing) and reports what a
+  run would do; `knowledge_base.help_centers` of a dry run is that mapping (the portal an earlier run
+  put on the primary stays there, `existing` with the help center's name and handle, `trashed` on the
+  primary, `planned` for a portal no run mapped, which counts as a help center that is off, or
+  `over_limit` once the workspace would have `domain.MaxHelpCenters`; no portal named, no mapping), and only with no mapping yet the category count
+  order of a first run (`plannedPortalHelpCenters`, also the preview's). The migration that added the column
+  (`20261209700000`) backfills true only where nobody could have chosen the placement: a done
+  `kb_category` target, top-level, `kb_collections.updated_at` before the account's first in-app
+  import job (`min(import_jobs.created_at)` of that workspace and `account_source`; an import writes
+  Freshdesk's older timestamps, a person's save moves `updated_at` to now, `import_items.updated_at`
+  moves on every mark and cannot tell), on the primary or a help center the ledger's `help_centers`
+  lists (so undo can still give it back). A command line import writes no job: its rows stay false and
+  its collections stay on the primary, as before; a restricted collection also moved `updated_at`.
+  Known gap: an account imported from the command line, then placed by a person ("Shown on"), then
+  imported in the app for the first time, has the person's rows backfilled true (nothing records
+  when a placement was made); a run may take it off the primary, lists it in `taken_off_primary`,
+  and undo or "Shown on" puts it back. Old Colliedesk addresses of its articles on the primary
+  (`/a/<n>`) answer 404 after the take-off; old Freshdesk addresses (`/support/...`) redirect to the
+  primary's search (`legacy.go`). Links an earlier run wrote to `<primary>/a/<n>` are written again by
+  the same run's link step (`writtenLinkPattern`, after the knowledge base) to the help center that
+  shows the article. A dry run (`dryPortalPlan`) maps each portal as the run would, so
+  its `taken_off_primary`, `kept_on_primary`, `back_on_primary` and `kept_off_primary` are the run's
+  (`TestADryRunSaysWhatTheRunDoesWithThePortals`); a help center it would make has no id yet: no `help_center_id` or `help_center_name` in
+  `help_centers`, and in the placement lists an empty `help_center_id` with the portal's name. No run makes `category_in_another_portal` drafts now; one an earlier
   import made for that reason alone is imported again, published, on the unchanged-article path
   (`keptForAnotherPortal`). A `kb_help_center` row that failed fails the report; a portal now over
-  the limit marks its row `skipped`, so an earlier failure stops counting. Links still resolve
-  against the primary (#769).
+  the limit marks its row `skipped`, so an earlier failure stops counting. Links resolve to the help
+  center that shows each item (see "Old help center links").
 - **Images** go through the same host allowlist, type sniffing, 5 MiB limit and SHA-256 as message
   images, into `kb_media` with `counted` false (an imported file, like imported attachments), and
   the `src` becomes `/api/v1/kb/images/<id>` before converting. 404/410 is gone (ledger `skipped`,
@@ -541,22 +583,72 @@ numbering and versions as the API (`docs/internals/knowledge-base.md`).
   article links, with their files. `targetExists` covers every `kb_*` entity, so a kept article keeps
   its ledger row and a later import does not add it twice.
 
-### Search Console tokens
+### Old help center home page
 
-Code: `search-console.go`, `store.CarryOverSearchConsole`. Step "reading Search Console tokens" runs in
-the full run after the links step (never in a dry run or `ModeRecent`).
+Code: `portal-home.go` (one read, the parser, the report's `portal_home`), `search-console.go`,
+`portal-tabs.go`, `store.CarryOverSearchConsole`, `store.CarryOverHelpCenterTabs`. Step "reading the
+old help center's home page" runs in the full run after the links step (never in a dry run,
+`ModeRecent` or a sync pass). It was "reading Search Console tokens" before; the web app's step map
+keeps the old key for a job already running.
 
+- **One read, several parts.** `carryOverPortal` reads `/support/home` once and hands the parsed page
+  (`portalPage`) to each part: the Search Console tokens, then the tabs. A part added later (the
+  contact link, the header and footer links) is one more call there and one more field of
+  `PortalHomeReport`; it never fetches again. The page cannot be read: the import stays OK, both
+  sections are UNVERIFIED with the reason. A cancelled import stops there.
 - **The page is read without the key.** `client.readPortal` builds its own request on the download
   client rather than `client.do`, which sends the API key to the account host. Redirects may only stay on
   the account host. Only `/support/home` is read, from `client.base` (the account host the API uses); the
-  old custom domain serves the same head and may already point elsewhere.
-- **Only the head counts.** `portalTokens` walks the `golang.org/x/net/html` tokens and stops at
-  `</head>` or `<body>`; a `<script>` is raw text to the tokenizer, so a tag written by a script is never
-  seen. The first tag of each name wins.
-- **Never replace.** `CarryOverSearchConsole` locks the help center row and writes only the tokens that are
-  NULL, in one `content_version` bump. A token that fails `domain.ValidSearchConsoleToken` is reported as
-  `invalid` and not stored.
-- **Undo leaves the tokens**, like the help center settings; they hold no customer data.
+  old custom domain serves the same page and may already point elsewhere. So only the primary help
+  center is written; an account with several portals gets a line saying only the main one was read.
+- **Only the head counts for tokens.** `parsePortalHome` walks the `golang.org/x/net/html` tokens; a
+  meta tag counts until `</head>` or `<body>`. A `<script>` or `<style>` is raw text to the tokenizer, so
+  a tag or a link written by a script is never seen; links inside `<template>` are skipped too. The
+  first tag of each name wins.
+- **Header and footer by element and class.** An anchor counts inside `<header>` or `<footer>`, or an
+  element whose class has the word `banner` or `page-tabs` (header: Freshdesk's default theme puts the
+  tab bar outside `<header>`), `footer` or `copyright` (footer: the credit line follows the footer).
+  Anything else on the page is content and left out. Its text is the visible text, else `aria-label`,
+  `title`, then an image's `alt`; `Image` marks a logo or icon.
+- **A tab is known by its path, not its class.** `client.portalPageOf` names `/support/<page>` with an
+  optional language segment (`/fr/support/home`) on any host (a portal on a custom domain writes its
+  links absolute). Home and Solutions are the first such anchors of the header that hold no image (a
+  logo linking home is not the tab). Every other page of the old portal the header links (Tickets,
+  Forums, sign in, sign up) has no page here and is listed in `not_copied`, once
+  (`PortalHomeReport.notCopied` drops a repeat); a link out of the portal is not a tab and is left
+  to the header links.
+- **A default word is not stored.** A label equal, ignoring case, to the help center's own word in its
+  primary language (`helpcenter.TabLabels`) stays NULL, so every other language keeps its translation
+  (`same_as_default`). One the theme would refuse (empty, over 40 characters, a control character) is
+  `not_copied` with the reason, never cut.
+- **Never replace.** Both carry-overs lock the primary help center row (`FOR UPDATE`) and write only
+  NULL columns, in one `content_version` bump. A token that fails `domain.ValidSearchConsoleToken` is
+  reported as `invalid` and not stored.
+- **The contact link (#804, `portal-contact.go`, `store.CarryOverHelpCenterContact`).** Where the
+  primary help center has no `contact_url`, the first `mailto:` of the header or footer becomes it (its
+  `?subject=` or other fields dropped; it must pass the theme's one-plain-address rule). A mail to
+  Freshdesk's own mailbox (`*.freshdesk.com`) is listed, never carried: it stops with the account, and
+  the help center's default (the email channel's support address) is the one to keep; without one, the
+  first absolute https link to another host (not the account host, not `*.freshdesk.com`, not a
+  `/support/` page) whose text is a contact word ("Contact us", "Submit a ticket", the help center's
+  contact link in its 15 languages, `helpcenter.ContactWords`). An http one or a refused address is
+  `invalid` and listed in `not_copied`. `/support/tickets/new` (the request form) is listed, never
+  copied (#290). `contact_off` is never changed. States: carried (with `kind` mailto or https),
+  already_set, not_found, invalid.
+- **Undo leaves them**, like the help center settings; they hold no customer data.
+- **The article author (#822, `portal-author.go`, `store.CarryOverHelpCenterShowAuthor`).** The home
+  page does not tell whether the old theme shows authors, and the API has no such setting, so one more
+  public page is read without the key (`readPortalPage`, the same 1 MiB limit and host-only redirects):
+  `/support/solutions/articles/<id>` of the lowest-id article that is published, on the main portal,
+  in folders of visibility 1 all the way up, by an agent with a name that is not in its title or text.
+  The page counts only when that name is found outside the article's text (the smallest element holding
+  its first and last 40 characters, or a class `article-body`), the header and footer (`regionOf`),
+  scripts, styles and templates. The name, not a word or a class, is searched: themes word the line in
+  every language. A hit writes `show_author=true` only while it is NULL (Q-B: a save that turns it off
+  after on stores false and is kept), with a bump. States: turned_on, already_set,
+  not_shown_on_old_portal, unverified (no such article; the page could not be read). `unlinked` counts
+  the listed articles whose Freshdesk agent matched no account by email: their `author_agent_id` is
+  NULL until the person is invited and the import runs again. Full runs only.
 
 ### Old help center links
 
@@ -592,6 +684,44 @@ Code: `solutions-links.go`, `solutions-link-targets.go`, `report-links.go`; the 
   kept. A collection link points at its slug path (`/c/billing/cards`): the help center has no address
   for a collection by id, so a later rename or move breaks the rewritten link (not redirected), while
   the old Freshdesk address keeps resolving through the ledger. Accepted and stated in the user doc.
+- **Which help center.** `linkSite` reads every live help center (primary first, then by handle: the
+  order of `GET /api/v1/help-centers`), its address (`helpcenter.HelpCenterAddress`, the one the site
+  pages use) and whether it serves (`store.ServingHelpCenterSQL`: on, and the primary, or with an
+  active custom domain, or the primary on, since `<primary>/<handle>` 404s while the primary is off).
+  `linkTargets` reads, in one query, the help centers each imported article is on (its home collection
+  or another listing, through every placed collection's subtree) and per help center the collection
+  paths (`HelpCenterCollectionsIn`, `PublicCollectionPaths`: a sub-collection placed alone has a
+  shorter path there). `linkSite.lead` picks: the first serving help center that shows both the item
+  and the article holding the link (a reader stays on that help center), else the first serving one
+  that shows the item; none serving is `help_center_off`, and the detail names the non-primary ones to
+  turn on. Home and search stay the primary's. Old addresses are counted the same way without a
+  holder; one whose item only off non-primary help centers show is listed (`help_center_off`), while
+  one the off primary shows is counted as the primary's own addresses always were (neither). On the
+  hosted cloud (`Options.Cloud`) the run reads the workspace's plan as the site does
+  (`OpenHelpCenterAt`): on its trial no custom domain serves (`store.CustomDomainsServe`), so links go
+  to `<primary>/<handle>` and the primary's own address, and a locked workspace serves nothing. The
+  detail names only non-primary help centers that are off themselves; one on below the off primary
+  needs the primary on, which its own sentence says. `links.help_centers` lists each help center an address or link led to (or
+  would, while off), with `redirected` per help center.
+- **Links an earlier run wrote.** `writtenLinkPattern` finds `<base>/a/<number>[-slug][#frag]` below
+  every address a run may have written for a live help center of the workspace (the primary's
+  workspace address, path address and active custom domain; `/<handle>` below each; a help center's
+  own active custom domain). Only a number the ledger of this account and workspace holds counts, and
+  only when the help center in the link no longer shows the article, or the article holding the link
+  is not on that help center while a serving one shows both (a portal's help center starts off, so
+  the first run writes such a link to the primary; once it is on, the link joins its holder's help
+  center): it is written again to the one `lead` picks, fragment kept, under the same
+  unchanged-content rule. A link still leading to its article on its holder's help center is not
+  touched or listed, so reruns never move it back and forth, also after that help center is turned off. The item queries pick texts with `/a/` and `/c/` as well as `/support`. Collection
+  links (`/c/<slugs>`, no id) are re-read only on the primary's bases (`writtenCollectionPattern`) and
+  only when the path is exactly the one an imported collection of this account has on a help center
+  now (a path names one live collection of the workspace, `kb_collections_slug_idx`) and the primary no
+  longer shows it (#768 took it off): written again to the one `lead` picks, query and fragment kept,
+  listed `help_center_off` when none serves (a path exists only for a collection with a public article,
+  so `not_public` cannot happen). A link the primary still serves, or a path
+  no imported collection has, is not touched. The legacy redirect (`helpcenter/legacy.go`) is
+  unchanged: it reads the help center serving the host, so an old portal address redirects to a
+  portal help center's article only on that help center's own domain or below its handle.
 - **Translations** (`kb_article_translations`) by their own history: rewritten
   (`RewriteImportedKBTranslationBody`, article row locked first, text compared) while the
   translation's newest version is `import`, as a new `import` version; listed `changed_in_colliedesk`
@@ -605,11 +735,12 @@ Code: `solutions-links.go`, `solutions-link-targets.go`, `report-links.go`; the 
   (`RewriteImportedSavedReplyBody`): the version kind is `create` with no person (the kind the importer
   writes; the CHECK has no import kind) and `updated_at` does not move, so undo still removes it and a
   rerun may still rewrite it. Anything else is listed (`changed_in_colliedesk`).
-- **Only to pages public now, only while the help center is on.** A link to a draft, an item in the
-  trash or a collection with nothing published is left (`not_public`), one to an id this account's
-  ledger lacks too (`not_imported`); the next run rewrites it once it is public. With the help center
-  off (`help_center_off`) or no Origin (`no_server_address`) nothing is rewritten: a saved reply would
-  send customers to a 404 while the Freshdesk link still works.
+- **Only to pages public now, only while a help center showing them serves.** A link to a draft, an
+  item in the trash, an item no live help center shows or a collection with nothing published is left
+  (`not_public`), one to an id this account's ledger lacks too (`not_imported`); the next run rewrites
+  it once it is public. With every help center showing the item off (`help_center_off`) or no Origin
+  (`no_server_address`) it is not rewritten: a saved reply would send customers to a 404 while the
+  Freshdesk link still works.
 - **Idempotent.** A rerun finds the new addresses, which are not Freshdesk's, and writes nothing;
   `links.rewritten` counts this run's changes only.
 - **Report `links`.** Its own `OK`/`UNVERIFIED`; links are not data, so the import's status ignores it.
@@ -622,6 +753,52 @@ Code: `solutions-links.go`, `solutions-link-targets.go`, `report-links.go`; the 
 - **Trap: an edit open in a browser.** The saved reply rewrite does not move `updated_at`, so an agent
   who opened the reply before the import and saves after overwrites the rewritten text without a
   conflict. The rewrite is in the history and a rerun rewrites again.
+
+### Old help center header and footer links
+
+Code: `portal-links.go`, `store.CarryOverHelpCenterLinks`; it reads the page `carryOverPortal` read
+(`portal-home.go`) and reports in `portal_home.links`.
+
+- **Sorted by address, not by class.** An anchor of the old header or footer that names a page of the
+  old portal (`portalPageOf`) is left to the tabs; a `mailto:` to the contact link. The rest: a link to
+  the portal's own host or a relative one is a page Colliedesk has no copy of; `freshdesk.com` is
+  Freshdesk's credit; `http:` and other schemes are not https. All are listed in `not_copied`.
+- **A social account is known by its host** (`domain.SocialNetworkOf`), with or without text, so an
+  icon linking `twitter.com` becomes the X account; the first account of each network is taken, a
+  second is listed. An icon of any other host has no label and is listed.
+- **The logo's link becomes the website link.** The first header anchor holding an image, https to
+  another host, fills `linkback_url`; the help center's header already shows that link.
+- **The rest keep their order** as header links (first 5) or footer links (first 10); the label is the
+  anchor's text and is never cut: one the theme would refuse is listed with the reason.
+- **Group by group, never replace.** `CarryOverHelpCenterLinks` locks the primary help center row and
+  writes each of header links, footer links, social links and the website link only while the help
+  center has none, in one `content_version` bump. A group it kept is named in `already_set`, and the
+  old portal's links of that group are listed as not copied, so nothing disappears unexplained.
+- **Undo leaves them**, like the tabs.
+
+### Old help center article counts
+
+Code: `portal-counts.go`, `portal-setting.go`, `store.CarryOverHelpCenterArticleCounts`; it reads the
+page `carryOverPortal` read and reports in `portal_home.article_counts` (`PortalSettingReport`, shared
+with the other settings the import reads off the old portal).
+
+- **Folder links, not classes.** `parsePortalHome` also keeps each anchor outside the header and footer
+  whose path is `/support/solutions/folders/<id>` or `/support/solutions/<id>` (a category), with its
+  text, the text of a child element holding a whole number alone (`CountText`), and the text of its
+  nearest parent when at most 200 bytes (`Lead`, for a number outside the link). Script, style and
+  template text is not read. A link counts only for a folder the API listed.
+- **A number beside the name decides.** A folder shows a count when `CountText` is a number, or when its
+  text or `Lead` without its name (known from the API) is one number, maybe in brackets. "View all 7"
+  counts a folder only alongside such a name, never alone, since its words depend on the portal's
+  language, and alone it reports no count at all. Turned on when one folder's name shows a number and
+  at least half the folders do. Category links are kept by the parser but never counted, on either
+  side: Freshdesk shows the count beside folders only, so a portal with more categories than folders
+  would otherwise fall under half (decision of run10, #821). The numbers are never compared with
+  Colliedesk's: the portal counts what an anonymous visitor may read.
+- **Nullable, never replace.** The column is NULL until someone sets it; the import writes `true` only
+  into NULL (one `UPDATE … WHERE show_article_counts IS NULL`, one `content_version` bump), so a re-run
+  or a sync never turns back on what an admin turned off (`already_set`). Undo leaves it.
+- **Seen in HTML only.** A count a portal's custom CSS hides is still seen, one it draws with CSS is not.
 
 ### Not verified against a live account
 

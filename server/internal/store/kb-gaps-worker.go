@@ -20,6 +20,11 @@ const (
 	kbGapTopicsEvery = 24 * time.Hour
 )
 
+// KBGapsEvery is how often queued knowledge gap signals are grouped: `serve` passes this to RunKBGaps.
+// It stays at most a minute, because docs/user/knowledge-base.md promises a signal shows within a
+// minute (TestTheGapsJobRunsAtLeastOnceAMinute).
+const KBGapsEvery = 30 * time.Second
+
 // BuildKBGaps files the queued knowledge gap signals of every workspace under their gaps, marks the
 // gaps a newly published article answers fixed, and returns how many queued rows it finished. A
 // workspace another process is grouping is left to it.
@@ -93,19 +98,22 @@ func (s *Store) buildKBGapBatch(ctx context.Context, workspaceID string) (done i
 			return err
 		}
 		var finished []int64
+		progressed := false
 		for _, p := range pending {
-			ok, err := handleKBGapPending(ctx, tx, workspaceID, p)
+			ok, moved, err := handleKBGapPending(ctx, tx, workspaceID, p)
 			if err != nil {
 				return fmt.Errorf("%s %s: %w", p.kind, p.sourceID, err)
 			}
 			if ok {
 				finished = append(finished, p.id)
 			}
+			progressed = progressed || moved
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM kb_gap_pending WHERE workspace_id=$1 AND id=ANY($2)`, workspaceID, finished); err != nil {
 			return err
 		}
-		done, more = len(finished), len(pending) == kbGapBatch && len(finished) > 0
+		// An import's topics filed a share at a time ask for the next batch at once.
+		done, more = len(finished), (len(pending) == kbGapBatch && len(finished) > 0) || progressed
 		return nil
 	})
 	if err != nil {
@@ -123,16 +131,21 @@ func lockKBGaps(ctx context.Context, tx pgx.Tx, workspaceID string) (bool, error
 
 // handleKBGapPending reads one queued row's source and files its signal, or marks the gaps a
 // published article answers; false leaves the row queued because its source is held by another
-// transaction.
-func handleKBGapPending(ctx context.Context, tx pgx.Tx, workspaceID string, p kbGapPendingRow) (bool, error) {
-	if p.kind == "article_published" {
-		return fixKBGapsByArticle(ctx, tx, workspaceID, p.sourceID)
+// transaction, or (moved) because an import's topics are filed a share at a time and more is left.
+func handleKBGapPending(ctx context.Context, tx pgx.Tx, workspaceID string, p kbGapPendingRow) (ok, moved bool, err error) {
+	switch p.kind {
+	case "article_published":
+		ok, err = fixKBGapsByArticle(ctx, tx, workspaceID, p.sourceID)
+		return ok, false, err
+	case "import_finished":
+		ok, err = readKBImportTopics(ctx, tx, workspaceID, p.sourceID)
+		return ok, !ok && err == nil, err
 	}
 	signal, ok, err := readKBGapSource(ctx, tx, workspaceID, p.kind, p.sourceID)
 	if err != nil || !ok || signal == nil {
-		return ok, err
+		return ok, false, err
 	}
-	return true, placeKBGapSignal(ctx, tx, workspaceID, *signal)
+	return true, false, placeKBGapSignal(ctx, tx, workspaceID, *signal)
 }
 
 // RunKBGaps groups queued signals every interval and looks for recurring topics once a day, until

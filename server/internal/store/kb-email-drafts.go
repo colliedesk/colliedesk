@@ -24,24 +24,37 @@ type KBEmailSender struct {
 	CollectionID string
 	// ArticleID is the draft this Message-ID made before; "" when it is new.
 	ArticleID string
+	// SenderRecent and WorkspaceRecent count the drafts mail of that member, and of the whole
+	// workspace, made in the last hour (kbEmailRecent).
+	SenderRecent, WorkspaceRecent int
 }
 
+// kbEmailRecent counts, in one row, the drafts mail to the knowledge base address made in the last
+// hour: from the member $2 and from the whole workspace $1. A member of "" counts 0.
+const kbEmailRecent = `SELECT count(*) FILTER (WHERE sender_agent_id::text=$2), count(*) FROM kb_email_articles
+	WHERE workspace_id=$1 AND created_at > clock_timestamp() - interval '1 hour'`
+
 // KBEmailSenderOf reads, in one query, who sent mail from the address from with messageID to the
-// workspace's knowledge base address, whether they hold permission, and where a draft of it would go.
+// workspace's knowledge base address, whether they hold permission, where a draft of it would go, and
+// how many drafts mail made in the last hour.
 func (s *Store) KBEmailSenderOf(ctx context.Context, workspaceID, from, messageID, permission string) (KBEmailSender, error) {
 	sender, err := scoped(ctx, s, workspaceID, func(tx pgx.Tx) (KBEmailSender, error) {
 		var agentID, collectionID, articleID *string
 		var permitted *bool
-		err := tx.QueryRow(ctx, `SELECT m.id, m.permitted, c.id, e.article_id::text
+		var sender KBEmailSender
+		err := tx.QueryRow(ctx, `SELECT m.id, m.permitted, c.id, e.article_id::text, r.sender, r.workspace
 			FROM (SELECT 1) one
 			LEFT JOIN LATERAL (SELECT a.id::text AS id, `+HoldsPermission("$3")+` AS permitted FROM agents a
 				WHERE a.workspace_id=$1 AND lower(a.email)=lower($2) AND a.deactivated_at IS NULL ORDER BY a.id LIMIT 1) m ON true
 			LEFT JOIN LATERAL (SELECT c.id::text AS id FROM kb_collections c WHERE c.workspace_id=$1 AND c.deleted_at IS NULL
 				ORDER BY c.parent_id NULLS FIRST, c.position, lower(c.name), c.id LIMIT 1) c ON true
-			LEFT JOIN kb_email_articles e ON e.workspace_id=$1 AND e.message_id=$4`,
-			workspaceID, from, permission, messageID).Scan(&agentID, &permitted, &collectionID, &articleID)
-		return KBEmailSender{AgentID: deref(agentID), Permitted: permitted != nil && *permitted,
-			CollectionID: deref(collectionID), ArticleID: deref(articleID)}, err
+			LEFT JOIN kb_email_articles e ON e.workspace_id=$1 AND e.message_id=$4
+			CROSS JOIN LATERAL (SELECT count(*) FILTER (WHERE r.sender_agent_id::text=m.id) AS sender, count(*) AS workspace
+				FROM kb_email_articles r WHERE r.workspace_id=$1 AND r.created_at > clock_timestamp() - interval '1 hour') r`,
+			workspaceID, from, permission, messageID).Scan(&agentID, &permitted, &collectionID, &articleID, &sender.SenderRecent, &sender.WorkspaceRecent)
+		sender.AgentID, sender.Permitted = deref(agentID), permitted != nil && *permitted
+		sender.CollectionID, sender.ArticleID = deref(collectionID), deref(articleID)
+		return sender, err
 	})
 	if err != nil {
 		return KBEmailSender{}, fmt.Errorf("read knowledge base mail sender: %w", err)
@@ -62,6 +75,8 @@ type KBEmailDraft struct {
 	MessageID string
 	Article   KBArticleInput
 	Files     []KBEmailFile
+	// Caps are the hourly caps in force; the actor is the member the mail was proven to come from.
+	Caps domain.KBEmailCaps
 }
 
 // KBEmailResult is what CreateKBEmailDraft did: the article, false in Created when the Message-ID had
@@ -76,7 +91,9 @@ var errKBEmailSeen = errors.New("the mail already made a draft")
 
 // CreateKBEmailDraft writes the draft a member's mail makes, with its files in the media library and
 // listed on it, in one transaction, so a failure leaves nothing. Mail whose Message-ID made a draft
-// before answers that draft. A file whose bytes are an image or video of the library, or that the
+// before answers that draft. Mail over an hourly cap, counted under the knowledge base's lock so two
+// mails at once cannot both take the last place, makes nothing: the drop is recorded and the answer
+// is a *domain.KBEmailCapError. A file whose bytes are an image or video of the library, or that the
 // library has no room for, is left out and named in Skipped. When it fails, the caller owns the
 // stored bytes; on success the bytes of skipped files and of a duplicate are the caller's to discard.
 func (s *Store) CreateKBEmailDraft(ctx context.Context, workspaceID string, actor Actor, draft KBEmailDraft) (KBEmailResult, error) {
@@ -84,13 +101,32 @@ func (s *Store) CreateKBEmailDraft(ctx context.Context, workspaceID string, acto
 	if err != nil {
 		return KBEmailResult{}, err
 	}
+	var dropped string
 	result, err := scoped(ctx, s, workspaceID, func(tx pgx.Tx) (KBEmailResult, error) {
+		dropped = ""
+		if err := lockKB(ctx, tx, workspaceID); err != nil {
+			return KBEmailResult{}, err
+		}
+		var seen bool
+		var sender, workspace int
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM kb_email_articles WHERE workspace_id=$1 AND message_id=$3), r.*
+			FROM (`+kbEmailRecent+`) r`, workspaceID, actor.AgentID, draft.MessageID).Scan(&seen, &sender, &workspace); err != nil {
+			return KBEmailResult{}, err
+		}
+		if seen {
+			return KBEmailResult{}, errKBEmailSeen
+		}
+		// The drop commits: the transaction wrote nothing else.
+		if reason, limit := draft.Caps.Over(sender, workspace); reason != "" {
+			dropped = reason
+			return KBEmailResult{}, recordKBEmailDrop(ctx, tx, workspaceID, reason, actor.AgentID, limit)
+		}
 		article, err := insertKBArticle(ctx, tx, workspaceID, actor, title, draft.Article)
 		if err != nil {
 			return KBEmailResult{}, err
 		}
-		tag, err := tx.Exec(ctx, `INSERT INTO kb_email_articles(workspace_id,message_id,article_id) VALUES($1,$2,$3)
-			ON CONFLICT (workspace_id, message_id) DO NOTHING`, workspaceID, draft.MessageID, article.ID)
+		tag, err := tx.Exec(ctx, `INSERT INTO kb_email_articles(workspace_id,message_id,article_id,sender_agent_id) VALUES($1,$2,$3,$4)
+			ON CONFLICT (workspace_id, message_id) DO NOTHING`, workspaceID, draft.MessageID, article.ID, optionalID(actor.AgentID))
 		if err != nil {
 			return KBEmailResult{}, err
 		}
@@ -115,6 +151,9 @@ func (s *Store) CreateKBEmailDraft(ctx context.Context, workspaceID string, acto
 			return KBEmailResult{}, err
 		}
 		return KBEmailResult{ArticleID: sender.ArticleID}, nil
+	}
+	if err == nil && dropped != "" {
+		return KBEmailResult{}, &domain.KBEmailCapError{Reason: dropped}
 	}
 	return result, kbError("create knowledge base draft from mail", err)
 }

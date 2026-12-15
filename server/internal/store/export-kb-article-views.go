@@ -10,8 +10,8 @@ import (
 )
 
 // exportKBArticleViewsAndUses writes the views of each article per language and local day, then each
-// sent reply that used an article, so the help center numbers on Reports can be worked out again from
-// the archive.
+// sent reply that used an article and each conversation opened from one, so the help center numbers on
+// Reports can be worked out again from the archive.
 func exportKBArticleViewsAndUses(ctx context.Context, tx pgx.Tx, workspaceID string, sink export.Sink) error {
 	rows, err := tx.Query(ctx, `SELECT kb_article_id::text, locale, to_char(day, 'YYYY-MM-DD'), views
 		FROM kb_article_views WHERE workspace_id=$1 ORDER BY day, kb_article_id, locale`, workspaceID)
@@ -50,5 +50,26 @@ func exportKBArticleViewsAndUses(ctx context.Context, tx pgx.Tx, workspaceID str
 			return err
 		}
 	}
-	return rowsError("export knowledge base article uses", rows)
+	if err := rowsError("export knowledge base article uses", rows); err != nil {
+		return err
+	}
+
+	rows, err = tx.Query(ctx, `SELECT kb_article_id::text, conversation_id::text, via, created_at
+		FROM kb_article_requests_opened WHERE workspace_id=$1 ORDER BY created_at, conversation_id, kb_article_id`, workspaceID)
+	if err != nil {
+		return fmt.Errorf("export requests opened from articles: %w", err)
+	}
+	for rows.Next() {
+		var record export.KBArticleRequestOpened
+		if err := rows.Scan(&record.ArticleID, &record.ConversationID, &record.Via, &record.CreatedAt); err != nil {
+			rows.Close()
+			return fmt.Errorf("export requests opened from articles: %w", err)
+		}
+		record.CreatedAt = domain.UTC(record.CreatedAt)
+		if err := sink.KBArticleRequestOpened(record); err != nil {
+			rows.Close()
+			return err
+		}
+	}
+	return rowsError("export requests opened from articles", rows)
 }

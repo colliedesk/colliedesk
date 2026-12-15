@@ -200,26 +200,6 @@ test('AI & agents has the tabs Built-in AI and External AI agents in the address
   await expect(page.getByRole('heading', { level: 2, name: 'External AI agents' })).toHaveCount(0);
 });
 
-// A real key press: focus is on the Roles button that opened the picker, not inside the picker. Esc must close the
-// picker and neither drop the typed email nor leave Settings.
-test('Esc with focus on the Roles button closes the invite role picker and Settings stays on Members', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await newDesk(page, 'E2E settings esc roles');
-  await page.goto(`${baseURL}/settings/members?tab=invites`);
-  const email = page.getByLabel('Invite email');
-  await email.fill('half-typed@example.com');
-  const roles = page.getByRole('button', { name: /^Roles: / });
-  await roles.click();
-  const picker = page.locator('#invite-roles');
-  await expect(picker).toBeVisible();
-  await expect(roles).toBeFocused();
-  await page.keyboard.press('Escape');
-  await expect(picker).toHaveCount(0);
-  await expect(roles).toHaveAttribute('aria-expanded', 'false');
-  await expect(page).toHaveURL(`${baseURL}/settings/members?tab=invites`);
-  await expect(email).toHaveValue('half-typed@example.com');
-});
-
 test('on a phone the list of settings shows the new menu, and a page goes back to it', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await newDesk(page, 'E2E settings phone menu');

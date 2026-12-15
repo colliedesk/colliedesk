@@ -125,13 +125,27 @@ test('names who answered', () => {
   expect(document.querySelector('[aria-live="polite"]')).toHaveTextContent('Ana Nguyen is in the chat');
 });
 
+test('the article the customer asked from opens on the help center as the team\'s preview, not as a reader\'s view', () => {
+  const words = visitorLine('The reset link in the email expired before I could use it.', '2026-11-29T10:00:00Z',
+    { handoff: { ...handoff, article: { title: 'Reset your password', url: 'https://help.example/a/7-reset-your-password' } } });
+  render(<TimelinePanel conversation={conversation()} items={[words]} timezone="UTC" />);
+  const card = screen.getByRole('region', { name: 'Help chat summary' });
+  const article = within(card).getByText('Asked about').nextElementSibling!;
+  const link = within(article as HTMLElement).getByRole('link', { name: 'Reset your password' });
+  expect(link).toHaveAttribute('href', 'https://help.example/a/7-reset-your-password?colliedesk_team=1');
+  expect(link).toHaveAttribute('rel', 'noopener');
+});
+
 test('the summary note shows the question and articles and folds the AI chat', () => {
   const words = visitorLine('The reset link in the email expired before I could use it.', '2026-11-29T10:00:00Z', { handoff });
   render(<TimelinePanel conversation={conversation()} items={[words]} timezone="UTC" />);
   const card = screen.getByRole('region', { name: 'Help chat summary' });
   expect(within(card).getByText('Only your team sees this')).toBeInTheDocument();
   expect(within(card).getByText('Question').nextElementSibling).toHaveTextContent(handoff.question);
-  expect(within(card).getByRole('link', { name: 'Reset your password' })).toHaveAttribute('href', 'https://help.example/articles/reset');
+  // The articles the AI cited open on the help center as the team's preview, not as a reader's view.
+  const cited = within(card).getByRole('link', { name: 'Reset your password' });
+  expect(cited).toHaveAttribute('href', 'https://help.example/articles/reset?colliedesk_team=1');
+  expect(cited).toHaveAttribute('rel', 'noopener');
   expect(within(card).getByText('Asked for a person at 10:00 AM')).toBeInTheDocument();
   const toggle = within(card).getByRole('button', { name: 'Show AI chat (4 messages)' });
   expect(toggle).toHaveAttribute('aria-expanded', 'false');

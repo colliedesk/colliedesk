@@ -7,7 +7,7 @@ import { json, me, serve } from './kb.test.fixture';
 vi.mock('@tanstack/react-router', () => ({ useNavigate: () => vi.fn() }));
 afterEach(() => { vi.unstubAllGlobals(); });
 
-const term = (query: string, searches: number, results: number, opened = 0) => ({ query, searches, results, opened, last_searched_at: '2026-11-21T09:00:00Z' });
+const term = (query: string, searches: number, results: number, opened = 0, contacted = 0) => ({ query, searches, results, opened, contacted, last_searched_at: '2026-11-21T09:00:00Z' });
 const exportInvoices = term('export invoices', 4, 0);
 const resetPassword = term('reset password', 3, 2);
 const report = {
@@ -41,4 +41,15 @@ test('a week without searches says where they come from', async () => {
   open();
   expect(await screen.findByText('No one searched the help center in the last 7 days. A search shows here as soon as a reader makes it.')).toBeInTheDocument();
   expect(screen.queryByRole('list', { name: 'Top searches' })).not.toBeInTheDocument();
+});
+
+test('a search that found nothing says how many readers then pressed the contact link, and only when some did', async () => {
+  const refund = term('refund policy', 4, 0, 0, 1);
+  serve({ 'GET /api/v1/auth/me': () => json(200, me), 'GET /api/v1/kb/searches/report': () => json(200, { ...report, no_results: [refund, exportInvoices], top: [refund] }) });
+  open();
+  const nothing = await screen.findByRole('list', { name: 'Searches that found no article' });
+  expect(within(nothing).getByText('4 searches · 1 contacted you')).toBeInTheDocument();
+  expect(within(nothing).getByText('4 searches')).toBeInTheDocument();
+  // The other lists never show it: a click is counted only under a search that found nothing.
+  expect(within(screen.getByRole('list', { name: 'Top searches' })).getByText('4 searches · 0 results · 0 opened')).toBeInTheDocument();
 });

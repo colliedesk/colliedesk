@@ -33,6 +33,9 @@ type Store struct {
 	// appHost and helpCenterDomain name the help center hosts a reply's links are read on; see
 	// WithHelpCenterHosts.
 	appHost, helpCenterDomain string
+	// aboutLines start the line of a customer's email that names the article it was written from; see
+	// WithArticleAboutLines.
+	aboutLines []string
 	// surveyLinks says this server has an address a customer can open, so it asks for ratings; see
 	// WithSurveyLinks.
 	surveyLinks bool

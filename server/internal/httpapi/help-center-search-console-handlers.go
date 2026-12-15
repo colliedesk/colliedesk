@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/colliedesk/colliedesk/server/internal/auth"
 	"github.com/colliedesk/colliedesk/server/internal/domain"
 )
 
@@ -50,9 +49,6 @@ func (a *API) putHelpCenterSearchConsole(response http.ResponseWriter, request *
 	}
 	if err := domain.CheckSearchConsole(change); err != nil {
 		writeThemeError(response, err)
-		return
-	}
-	if a.refuseUnlessHeld(response, request, principal(request), auth.PermKBArticlesPublish, nil) {
 		return
 	}
 	view, err := a.store.PutHelpCenterSearchConsoleIn(request.Context(), principal(request).Workspace.ID, helpCenterID, change)

@@ -9,7 +9,7 @@ afterEach(() => { vi.unstubAllGlobals(); });
 
 const quiet = (views: number, requests: number, title: string): HelpCenterWindow => ({
   from: '2026-11-13T23:00:00Z', to: '2026-11-20T23:00:00Z', views, requests, score: null, weeks: [], days: [],
-  articles: [{ id: '33333333-3333-4333-8333-333333333333', number: 3, title, views, helpful: 0, votes: 0, helpful_percent: null, uses: 0 }], articles_total: 1,
+  articles: [{ id: '33333333-3333-4333-8333-333333333333', number: 3, title, views, helpful: 0, votes: 0, helpful_percent: null, uses: 0, requests_opened: 0 }], articles_total: 1,
 });
 const block = (window: HelpCenterWindow): Results['help_center'] => ({ timezone: 'UTC', windows: { '30d': window, '7d': window } });
 const answer = (window: HelpCenterWindow): Results => ({

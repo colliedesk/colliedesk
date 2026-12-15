@@ -161,8 +161,13 @@ func TestEveryToolNeedsWhatItsRoutesNeed(t *testing.T) {
 			if access.Closed == httpapi.PersonOnly {
 				t.Errorf("%s calls %s, which only a person may call: drop the route or the tool", spec.Name, rest)
 			}
-			if !access.Anyone && access.Permission != "" && !slices.Contains(want, access.Permission) {
-				want = append(want, access.Permission)
+			if access.Anyone || access.Permission == "" {
+				continue
+			}
+			for _, permission := range append([]string{access.Permission}, access.Also...) {
+				if !slices.Contains(want, permission) {
+					want = append(want, permission)
+				}
 			}
 		}
 		for _, need := range spec.BodyNeeds {

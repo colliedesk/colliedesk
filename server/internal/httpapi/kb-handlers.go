@@ -108,9 +108,17 @@ func seenInBody(response http.ResponseWriter, request *http.Request) (time.Time,
 }
 
 func (a *API) listKBCollections(response http.ResponseWriter, request *http.Request) {
-	items, err := a.store.ListKBCollections(request.Context(), principal(request).Workspace.ID)
+	helpCenterID := request.URL.Query().Get("help_center_id")
+	if helpCenterID != "" && !isUUID(helpCenterID) {
+		writeError(response, http.StatusBadRequest, "invalid_request",
+			"help_center_id is the id of one of the workspace's help centers (GET /api/v1/help-centers lists them); leave it out to list every collection.")
+		return
+	}
+	items, err := a.store.ListKBCollectionsOn(request.Context(), principal(request).Workspace.ID, helpCenterID)
 	if err != nil {
-		writeStoreError(response, err)
+		if !writeHelpCenterError(response, err) {
+			writeStoreError(response, err)
+		}
 		return
 	}
 	writeJSON(response, http.StatusOK, map[string]any{"items": items})
@@ -241,9 +249,6 @@ func (a *API) updateKBCollection(response http.ResponseWriter, request *http.Req
 }
 
 func (a *API) deleteKBCollection(response http.ResponseWriter, request *http.Request) {
-	if a.refuseUnlessHeld(response, request, principal(request), auth.PermKBArticlesPublish, nil) {
-		return
-	}
 	seen, ok := seenAt(response, request)
 	if !ok {
 		return
@@ -257,9 +262,6 @@ func (a *API) deleteKBCollection(response http.ResponseWriter, request *http.Req
 }
 
 func (a *API) restoreKBCollection(response http.ResponseWriter, request *http.Request) {
-	if a.refuseUnlessHeld(response, request, principal(request), auth.PermKBArticlesPublish, nil) {
-		return
-	}
 	seen, ok := seenInBody(response, request)
 	if !ok {
 		return
@@ -279,10 +281,6 @@ func (a *API) restoreKBCollection(response http.ResponseWriter, request *http.Re
 
 // setKBOrder puts the collections and articles directly under one parent in the order given.
 func (a *API) setKBOrder(response http.ResponseWriter, request *http.Request) {
-	// The order is public navigation, like a collection's name and place.
-	if a.refuseUnlessHeld(response, request, principal(request), auth.PermKBArticlesPublish, nil) {
-		return
-	}
 	var input struct {
 		ParentID      json.RawMessage `json:"parent_id"`
 		HelpCenterID  *string         `json:"help_center_id"`
@@ -433,7 +431,7 @@ func (a *API) getKBArticle(response http.ResponseWriter, request *http.Request) 
 		writeKBError(response, err)
 		return
 	}
-	article.Views30d, article.Uses30d = &stats.Views, &stats.Uses
+	article.Views30d, article.Uses30d, article.Requests30d = &stats.Views, &stats.Uses, &stats.RequestsTotal
 	hideGapConversations(principal(request), &article)
 	writeJSON(response, http.StatusOK, article)
 }
@@ -900,6 +898,7 @@ func (a *API) putHelpCenter(response http.ResponseWriter, request *http.Request)
 		ShowTags        *bool   `json:"show_tags"`
 		// FeedbackConversations lets anyone reading an article open a conversation, as a channel does.
 		FeedbackConversations *bool `json:"feedback_conversations"`
+		ShowAuthor            *bool `json:"show_author"`
 	}
 	if err := decodeJSON(request, &input); err != nil || input.Enabled == nil || input.Title == nil || input.Locale == nil {
 		writeError(response, http.StatusBadRequest, "invalid_request", "Send enabled, title and locale.")
@@ -915,7 +914,8 @@ func (a *API) putHelpCenter(response http.ResponseWriter, request *http.Request)
 		return
 	}
 	center, err := a.store.PutHelpCenter(request.Context(), who.Workspace.ID, store.HelpCenterChange{Enabled: *input.Enabled, Title: *input.Title,
-		Locale: *input.Locale, RequireApproval: input.RequireApproval, ShowTags: input.ShowTags, FeedbackConversations: input.FeedbackConversations})
+		Locale: *input.Locale, RequireApproval: input.RequireApproval, ShowTags: input.ShowTags, FeedbackConversations: input.FeedbackConversations,
+		ShowAuthor: input.ShowAuthor})
 	if err != nil {
 		writeKBError(response, err)
 		return

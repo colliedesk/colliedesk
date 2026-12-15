@@ -38,6 +38,7 @@ func (r *run) reconcile(ctx context.Context, report *Report) (*Report, error) {
 	report.Warnings = r.reportWarnings()
 	report.Links = r.links
 	report.SearchConsole = r.searchConsole
+	report.PortalHome = r.portalHome
 	report.Missing = missing(report)
 	switch {
 	case r.opts.DryRun:

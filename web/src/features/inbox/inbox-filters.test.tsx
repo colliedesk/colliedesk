@@ -15,7 +15,7 @@ const billing = { id: '33333333-3333-4333-8333-333333333333', name: 'Billing', c
 const vip = { id: '44444444-4444-4444-8444-444444444444', name: 'VIP', color: '#64748b' };
 const tags = [billing, vip];
 // Ann is the signed-in agent; Bo is her teammate.
-const ann = { id: '22222222-2222-4222-8222-222222222222', email: 'ann@example.com', display_name: 'Ann', roles: rolesOf('agent'), manageable: true, timezone_override: null, deactivated_at: null, last_active_at: null, open_conversations: 0 };
+const ann = { id: '22222222-2222-4222-8222-222222222222', email: 'ann@example.com', display_name: 'Ann', roles: rolesOf('agent'), manageable: true, timezone_override: null, public_name: null, deactivated_at: null, last_active_at: null, open_conversations: 0 };
 const bo = { ...ann, id: '99999999-9999-4999-8999-999999999999', email: 'bo@example.com', display_name: 'Bo' };
 
 // The workspace's channels and saved views, as the sidebar lists them: they name the place the list is in.

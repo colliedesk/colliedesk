@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, expect, test, vi } from 'vitest';
 import { createQueryClient } from '../../query-client';
 import { permissionsOf, rolesOf } from '../../test-roles';
-import { hardwareCenter, json, primaryCenter, serve } from './kb.test.fixture';
+import { collection, hardwareCenter, ids, json, primaryCenter, serve } from './kb.test.fixture';
 import type { Call } from './kb.test.fixture';
 
 vi.mock('@clerk/clerk-react', () => ({
@@ -17,7 +17,7 @@ vi.mock('@clerk/clerk-react', () => ({
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 const me = {
-  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: 'Sam', roles: rolesOf('admin'), timezone_override: null },
+  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: 'Sam', roles: rolesOf('admin'), timezone_override: null, public_name: null },
   workspace: { id: '22222222-2222-4222-8222-222222222222', slug: 'acme', name: 'Acme', timezone: 'UTC' },
   timezone: 'UTC', token: null, permissions: permissionsOf('admin'), plan: null,
   kb_list_columns: { columns: ['status', 'author', 'updated'], default: true },
@@ -29,7 +29,9 @@ const config = { cloud_sign_in: { enabled: false, publishable_key: null }, billi
 const noColors = { primary: null, header: null, header_text: null, background: null, text: null, link: null, footer: null };
 const theme = (primary: string | null) => ({
   logo_media_id: null, favicon_media_id: null, logo_alt: '', linkback_url: null, contact_url: null, contact_phone: null,
-  colors: { ...noColors, primary }, body_font: null, heading_font: null, custom_css: '', content_version: 1, updated_at: null, checks: [],
+  colors: { ...noColors, primary }, body_font: null, heading_font: null, custom_css: '', home_label: null, solutions_label: null, tab_defaults: { home: 'Home', solutions: 'Solutions' }, content_version: 1, updated_at: null, checks: [],
+  contact_off: false, contact_default: null, show_article_counts: false,
+  header_links: [], footer_links: [], social_links: { x: null, linkedin: null, facebook: null, youtube: null, github: null, instagram: null },
 });
 const noDomain = { hostname: null, status: 'none', records: [], created_at: null, verified_at: null, checked_at: null, check_error: null, certificate_requested_at: null,
   failing_since: null, pending_reason: null, awaiting_payment: false, address_url: null, address_checked_at: null, address_error: null };
@@ -37,7 +39,7 @@ const noTokens = { google_site_verification: null, bing_site_verification: null,
 const noAnalytics = { provider: null, enabled: false, ga4_measurement_id: null, ga4_api_secret_set: false, plausible_domain: null, plausible_base_url: 'https://plausible.io',
   last_sent_at: null, last_error: null, last_error_at: null, updated_at: null, updated_by_name: null };
 const noLanguages = { primary: 'en', languages: [], unlisted: [] };
-const primarySettings = { enabled: true, title: '', locale: 'en', require_approval: false, content_version: 3, updated_at: null, show_tags: false, feedback_conversations: false, url: primaryCenter.url };
+const primarySettings = { enabled: true, title: '', locale: 'en', require_approval: false, content_version: 3, updated_at: null, show_tags: false, show_author: false, feedback_conversations: false, url: primaryCenter.url };
 
 const onHardware = (call: Call) => call.search.get('help_center_id') === hardwareCenter.id;
 
@@ -53,6 +55,7 @@ async function openSettings(routes: Parameters<typeof serve>[0] = {}) {
     'GET /api/v1/help-center/search-console': () => json(200, noTokens),
     'GET /api/v1/help-center/analytics': () => json(200, noAnalytics),
     'GET /api/v1/help-center/languages': () => json(200, noLanguages),
+    'GET /api/v1/kb/collections': () => json(200, { items: [] }),
     ...routes,
   });
   vi.resetModules();
@@ -101,6 +104,10 @@ test('the general settings of a second help center are saved on it by id, withou
   const calls = await openHardware({
     'PATCH /api/v1/help-centers/99999999-9999-4999-8999-999999999992': (call) => json(200, { ...hardwareCenter, ...(call.body as object) }),
   });
+  // Its address opens as the team's preview (team-link.ts); the words shown are the reader's address.
+  const address = screen.getByRole('link', { name: hardwareCenter.url });
+  expect(address).toHaveAttribute('href', `${hardwareCenter.url}?colliedesk_team=1`);
+  expect(address).toHaveAttribute('rel', 'noopener');
   const general = screen.getByRole('region', { name: 'General' });
   fireEvent.change(within(general).getByRole('textbox', { name: 'Title' }), { target: { value: 'Hardware answers' } });
   fireEvent.click(within(general).getByRole('checkbox', { name: 'Publish the help center' }));
@@ -110,4 +117,31 @@ test('the general settings of a second help center are saved on it by id, withou
   expect(calls.some((call) => call.method === 'PUT' && call.path === '/api/v1/help-center')).toBe(false);
   expect(screen.queryByRole('heading', { name: /Freshdesk/ })).not.toBeInTheDocument();
   expect(screen.queryByRole('checkbox', { name: /approv/i })).not.toBeInTheDocument();
+}, 30_000);
+
+test('a second help center shows its articles\' author by id, never through the primary', async () => {
+  const calls = await openHardware({
+    'PATCH /api/v1/help-centers/99999999-9999-4999-8999-999999999992': (call) => json(200, { ...hardwareCenter, ...(call.body as object) }),
+  });
+  const general = screen.getByRole('region', { name: 'General' });
+  fireEvent.click(within(general).getByRole('checkbox', { name: 'Show the author on articles' }));
+  await waitFor(() => expect(calls.some((call) => call.method === 'PATCH')).toBe(true));
+  expect(calls.find((call) => call.method === 'PATCH')?.body).toEqual({ show_author: true });
+  expect(calls.some((call) => call.method === 'PUT' && call.path === '/api/v1/help-center')).toBe(false);
+}, 30_000);
+
+test('a second help center\'s Home order sits after General and a move there is saved with its id', async () => {
+  const first = { ...collection(ids.guides, 'Guides', null, 1), help_center_ids: [hardwareCenter.id] };
+  const second = { ...collection(ids.billing, 'Billing', null, 0), help_center_ids: [hardwareCenter.id] };
+  const calls = await openHardware({
+    'GET /api/v1/kb/collections': (call) => json(200, { items: onHardware(call) ? [first, second] : [] }),
+    'PUT /api/v1/kb/order': (call) => json(200, call.body),
+  });
+  const regions = screen.getAllByRole('region').map((region) => region.getAttribute('aria-labelledby'));
+  expect(regions.indexOf('help-center-home-order-heading')).toBe(regions.indexOf('help-center-general-heading') + 1);
+  const list = await screen.findByRole('list', { name: 'Home order' }, { timeout: 10_000 });
+  await act(async () => { fireEvent.click(within(list).getByRole('button', { name: 'Move Guides down' })); });
+  await waitFor(() => expect(calls.some((call) => call.method === 'PUT' && call.path === '/api/v1/kb/order')).toBe(true));
+  expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({ parent_id: null, help_center_id: hardwareCenter.id, collection_ids: [ids.billing, ids.guides], article_ids: [] });
+  expect(calls.filter((call) => call.path === '/api/v1/kb/collections').every(onHardware)).toBe(true);
 }, 30_000);

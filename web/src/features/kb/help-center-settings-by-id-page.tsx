@@ -8,6 +8,7 @@ import { Icon } from './editor/icons';
 import { HelpCenterAnalyticsSection } from './help-center-analytics';
 import { Brand } from './help-center-card';
 import { HelpCenterDomainSection } from './help-center-domain';
+import { HelpCenterHomeOrderSection } from './help-center-home-order';
 import { HelpCenterSearchConsoleSection } from './help-center-search-console';
 import { HelpCenterShowTags } from './help-center-show-tags';
 import { HelpCenterTarget } from './help-center-target';
@@ -19,6 +20,7 @@ import { KBHead } from './kb-ui';
 import { reason } from './kb-tree';
 import { LanguagesSection } from './languages-page';
 import './help-center-card.css';
+import { teamLink, teamRel } from './team-link';
 
 // Knowledge base → Settings → one help center other than the primary (/knowledge/settings/help-centers/<id>):
 // the same sections as the primary's card, each reading and saving this help center's settings by its id.
@@ -42,6 +44,7 @@ export function HelpCenterSettingsByIdRoute({ helpCenterId }: { helpCenterId: st
           <div className="section-heading"><h2 id="help-center-general-heading">{text.general}</h2><p>{text.settingsDescription}</p></div>
           <div className="settings-body"><General center={center} canManage={canManage} workspaceName={me.data.workspace.name} /></div>
         </section>
+        <HelpCenterHomeOrderSection />
         <section className="settings-card" aria-label={text.settingsOf(heading)}>
           <div className="settings-body">
             <HelpCenterDomainSection canManage={canManage} timezone={timezone} />
@@ -71,7 +74,7 @@ function General({ center, canManage, workspaceName }: { center: HelpCenterSumma
   const feedback = useSaveFeedback({ pending: save.isPending, saved: save.isSuccess, error: save.isError ? reason(save.error, messages.settingsActionFailed) : undefined });
   return <>
     <p role="status" className="saved-state" data-on={center.enabled ? 'true' : 'false'}>{center.enabled ? kbMessages.helpCenterOn : kbMessages.helpCenterOff}</p>
-    <p className="muted-copy hc-address">{kbMessages.helpCenterAddress} <a href={center.url} target="_blank" rel="noopener noreferrer">{center.url}</a></p>
+    <p className="muted-copy hc-address">{kbMessages.helpCenterAddress} <a href={teamLink(center.url)} target="_blank" rel={teamRel}>{center.url}</a></p>
     {canManage
       ? <form className="stacked-form" onSubmit={(event) => { event.preventDefault(); if (!feedback.pending) save.mutate({ title: title.trim(), enabled }); }}>
           <label className="field-inline"><input type="checkbox" checked={enabled} onChange={(event) => { feedback.touch(); setEnabled(event.target.checked); }} /><span>{kbMessages.helpCenterEnable}</span></label>
@@ -83,5 +86,6 @@ function General({ center, canManage, workspaceName }: { center: HelpCenterSumma
         </form>
       : <p className="muted-copy">{kbMessages.helpCenterAdminsOnly}</p>}
     <HelpCenterShowTags settings={center} canManage={canManage} saveOn={async (on) => { await helpCentersApi.update(center.id, { show_tags: on }); await refresh(); }} />
+    <HelpCenterShowTags field="show_author" settings={center} canManage={canManage} saveOn={async (on) => { await helpCentersApi.update(center.id, { show_author: on }); await refresh(); }} />
   </>;
 }

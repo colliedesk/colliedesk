@@ -355,19 +355,25 @@ func (s *Store) HelpCenterHostPending(ctx context.Context, host string) (bool, e
 	return pending, nil
 }
 
-// HelpCenterHostProvenClaims lists the workspaces, oldest claim first, whose pending claim of host the
-// proof proves: its CNAME target or its token. However many workspaces claim a name, only the ones
+// ProvenHelpCenterClaim names a help center whose pending claim of a host name DNS proves.
+type ProvenHelpCenterClaim struct {
+	WorkspaceID, HelpCenterID string
+}
+
+// HelpCenterHostProvenClaims lists the help centers, oldest claim first, whose pending claim of host
+// the proof proves: its CNAME target or its token. However many workspaces claim a name, only the ones
 // DNS proves are returned, so no claim can crowd out another. The claims and tokens are compared in
-// the database; only workspace ids leave the transaction.
-func (s *Store) HelpCenterHostProvenClaims(ctx context.Context, host string, proof domain.HelpCenterDomainProof) ([]string, error) {
-	var claims []string
+// the database; only workspace and help center ids leave the transaction.
+func (s *Store) HelpCenterHostProvenClaims(ctx context.Context, host string, proof domain.HelpCenterDomainProof) ([]ProvenHelpCenterClaim, error) {
+	var claims []ProvenHelpCenterClaim
 	err := s.db.Privileged(ctx, database.PrivilegeHelpCenterHost, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT workspace_id::text FROM help_center_domains WHERE lower(hostname)=lower($1) AND status='pending'
-			AND (claim = $2 OR token = ANY($3::text[])) ORDER BY created_at, workspace_id`, host, proof.Claim, proof.Tokens)
+		rows, err := tx.Query(ctx, `SELECT workspace_id::text, help_center_id::text FROM help_center_domains
+			WHERE lower(hostname)=lower($1) AND status='pending' AND (claim = $2 OR token = ANY($3::text[]))
+			ORDER BY created_at, workspace_id, help_center_id`, host, proof.Claim, proof.Tokens)
 		if err != nil {
 			return err
 		}
-		claims, err = pgx.CollectRows(rows, pgx.RowTo[string])
+		claims, err = pgx.CollectRows(rows, pgx.RowToStructByPos[ProvenHelpCenterClaim])
 		return err
 	}, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 	if err != nil {

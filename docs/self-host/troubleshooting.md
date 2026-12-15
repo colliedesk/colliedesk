@@ -21,6 +21,12 @@ The server applies database migrations when it starts, so a failed migration or 
 `DATABASE_URL` shows here first. Startup warnings, for example about `trusted_proxies`, are here
 too.
 
+A request to the API or to the MCP endpoints that does not succeed writes one `api request` line
+with `request_id` (see [request ids](../user/problem-reports.md#request-ids)), `method`, `path`
+(never the query string, which can carry a customer's search words), `status` and `duration_ms`. A
+`4xx` status is `WARN` and a `5xx` is `ERROR`. A request the browser or client left before the
+answer (a page closed or left) is `status=499 client_closed=true` at `INFO`: nothing failed.
+
 ## See which MCP tools an AI app called
 
 Every call of an MCP tool (`/mcp` and `/mcp/operator`) writes one line to the server log:

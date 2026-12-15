@@ -8,8 +8,8 @@ import (
 	"time"
 )
 
-// The archive keeps the help center searches: the masked words, the result count and the article
-// opened from them, and nothing about the reader.
+// The archive keeps the help center searches: the masked words, the result count, the article opened
+// from them and when the reader clicked the contact link, and nothing about the reader.
 func TestTheExportKeepsTheHelpCenterSearches(t *testing.T) {
 	api, service, pool, _ := testAPIWithStorage(t)
 	d := newSearchSite(t, api, pool, createSession(t, api, service, "Search Export", "admin@search-export.example.com"))
@@ -27,8 +27,8 @@ func TestTheExportKeepsTheHelpCenterSearches(t *testing.T) {
 		t.Fatalf("searches = %+v, want 2", searches)
 	}
 	first, second := searches[0], searches[1]
-	if first["query"] != "password" || first["results"] != float64(1) || first["opened_article_id"] != d.article.ID || len(first) != 4 {
-		t.Fatalf("first search = %+v, want query, results, opened_article_id and created_at only", first)
+	if first["query"] != "password" || first["results"] != float64(1) || first["opened_article_id"] != d.article.ID || first["contacted_at"] != nil || len(first) != 5 {
+		t.Fatalf("first search = %+v, want query, results, opened_article_id, created_at and contacted_at (null) only", first)
 	}
 	if second["query"] != "[email removed]" || second["results"] != float64(0) || second["opened_article_id"] != nil {
 		t.Fatalf("second search = %+v, want the masked address, no result, nothing opened", second)

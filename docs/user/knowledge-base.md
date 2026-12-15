@@ -27,7 +27,8 @@ one, for example "Getting started". An article can also be listed in more collec
   articles** lists every one. The number next to a collection counts the articles directly in it, drafts included, not those of the collections inside it.
 - **Edit**: select the collection, then **Edit**. You can rename it, change its description, move it
   under another collection (or to the top), change the help centers it is **Shown on** (a top-level
-  collection only; at least one), and change its **Address name**, the part of its help
+  collection only; at least one; a [Freshdesk import](import-freshdesk.md) run again may take a
+  collection it imported off the primary help center, but never one whose **Shown on** you changed), and change its **Address name**, the part of its help
   center address. Changing the address name changes the help center addresses of the collection and
   of the collections inside it; old addresses are not redirected, so the page warns you before you
   save.
@@ -47,8 +48,10 @@ box's **Articles** list use.
   the collections beside it (in the same collection, or at the top).
 
 With several help centers, each one's home page can list its top-level collections in an order of
-its own; an AI agent or the API sets it (see [For developers and AI agents](#for-developers-and-ai-agents)).
-Until then a help center follows the order above, and so does the primary's home.
+its own: set it on that help center's **Settings** page, under **Home order** (see
+[Several help centers](#several-help-centers)), or through the API or an AI agent. The primary's home
+follows the order above. A collection newly shown on another help center goes last there once its
+home was ordered by hand; until then it falls in by name.
 
 The buttons are reached with `Tab` like any other, and a screen reader hears where the row went
 ("Moved Billing to place 2 of 5."). Once a collection is ordered by hand, an article that is new,
@@ -730,8 +733,16 @@ What the draft holds:
 - **Title:** the subject without `Fwd:`, `Fw:` and `Re:`. A mail without a subject is called
   **Forwarded mail**.
 - **Text:** the mail's text as Markdown, with its headings, lists, links and tables. Images inside the
-  text are left out. A forward keeps the lines your mail program adds (the original sender, date and
-  subject): remove them before you publish.
+  text are left out. A note you write above a forward stays. The block a forward starts with
+  ("Forwarded message", From, Date, Subject, To) is left out when Gmail, Outlook or Apple Mail wrote
+  it; the subject is already the title, and the To and Cc lines are not kept. In a forward of a
+  forward, only the outermost block goes: the ones inside are part of the thread you forwarded. A
+  reply keeps its quoted mail as is (a subject starting with `Re:` or the same in another language,
+  such as `AW:` or `SV:`). A block written another way, such as by another mail program, in a language
+  whose date label Colliedesk does not know, or retyped by hand, stays in the text, so no date is lost.
+- **Source:** the original sender and date of a forward. **Sources** beside the draft shows them, with
+  the date as the mail program wrote it (it often has no time zone). A team member who may not read
+  conversations sees the date without the sender. Neither is ever shown on the help center.
 - **Files:** each attachment of a type an article accepts ([Attach files](#attach-files)) is listed under
   the article and added to the [media library](#media-library). Other attachments are left out.
 - **Author:** you. The draft is never published until someone publishes it.
@@ -752,10 +763,16 @@ The mail is dropped, and no draft is made, when:
 - that member's roles do not hold `kb_articles:create` (Admin and Agent hold it);
 - the knowledge base has no collection (add one first);
 - the text is longer than an article holds;
-- the workspace is at its plan's limit of articles or storage, or locked.
+- the workspace is at its plan's limit of articles or storage, or locked;
+- the sender's mail already made 20 drafts in the last hour, or the whole workspace's mail made 100. A
+  looping auto-reply or a script stops there. The server sets these numbers, and an operator can raise
+  them ([configuring email](../self-host/email.md#knowledge-base-address)).
 
 Nothing is sent back to the sender. The server's log records each dropped mail with the reason and the
-sender's domain, never the address.
+sender's domain, never the address. Mail dropped over the hourly limit is also listed on
+**Settings → Channels → Email**, below the knowledge base address: who sent it, which limit it passed,
+how many mails and when, for the last 7 days. The mails themselves stay in the sender's mailbox: forward
+them again an hour later.
 
 On your own server the address exists only with a hosted mail domain and a trusted receiving server:
 see [configuring email](../self-host/email.md#knowledge-base-address). Without them, write the draft in
@@ -957,11 +974,22 @@ without `help_center_id`.
 ## Views and replies
 
 **Last 30 days** (on the right of the editor; on a phone, under the text) shows how many readers opened
-the article on the help center and how many sent replies used it: replies that linked it, and AI drafts
-that quoted it and were sent. Each reply opens its conversation; the newest 50 are listed. The same
-reader counts once per 30 minutes, and bots, link previews and your team's previews never count.
-[Reports](results.md#help-center) shows every article side by side. An article in the trash keeps its
-numbers.
+the article on the help center, how many sent replies used it (replies that linked it, and AI drafts
+that quoted it and were sent) and how many requests customers opened from it (a help chat about it
+handed to your team, or an email from its **Still need help?** link; see
+[Reports](results.md#help-center)). Each reply and request opens its conversation; the newest 50 of
+each are listed. The same reader counts once per 30 minutes, and bots, link previews and your team's
+previews never count. [Reports](results.md#help-center) shows every article side by side. An article in
+the trash keeps its numbers.
+
+Your team's previews: anyone signed in to Colliedesk in that browser is not counted on your help
+center's Colliedesk address. On a custom domain, or on your workspace's own address, the browser does
+not send that sign-in, so a link in Colliedesk that opens the help center (from the editor, the help
+center settings, a conversation) marks the browser on that address with a cookie, `cd_team`,
+kept 30 days; its visits are not counted. The mark works only when the link is opened from Colliedesk:
+the same address copied and sent to a customer is counted as usual. A teammate who opens your custom
+domain directly the first time, or whose browser hides where a link came from, is counted until they
+open it once from Colliedesk.
 
 ## Searches
 
@@ -969,7 +997,10 @@ numbers.
 searched for on your public help centers in the last 7 days, in three lists of up to 20:
 
 - **Searches that found no article**: each is an article to write. **Write an article** opens a new
-  one (with the right to create articles).
+  one (with the right to create articles). "1 contacted you" counts the searches whose reader then
+  pressed the contact link under **Can’t find it?** (the first press of a search, within 24 hours of
+  it; shown only when some did). The API and `colliedesk_kb_search_report` give it as `contacted` on
+  every list.
 - **Searches whose results nobody opened**: the articles were found but their titles did not match
   what the reader wanted.
 - **Top searches**: the words searched most, with how many results they found and how many times a
@@ -999,9 +1030,12 @@ conversations; open it to see each one, linked. A gap gathers:
 - **Voted No**: a "No" vote on an article, with its "What was missing?" line when the reader wrote one.
 - **Chat handed to a person**: a help chat handed to a person on your team.
 - **Chat not answered**: a help chat answer that used no article, or that the reader rated not helpful.
-- **Recurring topic**: a conversation resolved in the last 30 days whose subject no published
-  article title matches. It is looked for once a day, only in a workspace that resolved at least 20
-  conversations in 30 days, and it uses no AI.
+- **Recurring topic**: a conversation resolved or closed whose subject no published article title
+  matches, by when it was last asked or answered (an imported conversation keeps its own dates). It
+  is looked for once a day among the last 30 days, only in a workspace with at least 20 of them, and
+  right after an import among its last 90 days ([Drafts after an import](#drafts-after-an-import)).
+  "Re:", "Fwd:" and the like at the start of a subject are left out, so a reply joins its question.
+  It uses no AI.
 - **Requested from a conversation**: someone on your team asked for an article from a conversation
   ([Request an article](inbox.md#request-an-article)), with its note when they wrote one.
 - **AI could not answer**: an automatic AI draft found information missing and a person answered the
@@ -1048,6 +1082,39 @@ The editor of such a draft shows **Sources**: the conversations it was written f
 A team member who may not read conversations sees that it was drafted from them, without the links.
 The gap stays open until you link it to the article or publish an article with a matching title.
 
+### Drafts after an import
+
+A full import from [Freshdesk](import-freshdesk.md) or [Help Scout](import-helpscout.md) brings years
+of solved conversations and few articles. Within a minute of it, the top of **Knowledge → Gaps** offers
+drafts for the questions the import asked most:
+
+- Colliedesk reads the import's conversations resolved or closed in the 90 days before it finished
+  and groups them by subject, without AI. It needs at least 20; with fewer it says so and offers
+  nothing.
+- It lists up to 10 topics asked in 2 conversations or more, the topics asked by the most people
+  first, with how many conversations and people asked each. A topic a published article's title
+  already matches is not listed.
+- Each topic has a checkbox, all checked at first. Uncheck the vague ones ("Help"). The cost shows
+  before anything starts: on Colliedesk's AI, what the checked drafts cost at most and what is left of
+  this month's AI, and how many fit when not all do; on your own provider, the tokens each draft uses
+  at most, billed by that provider.
+- **Draft** writes one article per checked topic, one after another, with the model of
+  [Reply drafts](ai.md#reply-drafts), the same way as
+  [Draft an article from a gap](#draft-an-article-from-a-gap). Each article is a **draft** in the
+  collection you chose (your first one by default) and names the conversations it was written from
+  under **Sources**. Nothing is published until someone publishes it the usual way.
+- A topic whose article someone publishes meanwhile, or whose gap someone dismisses or links to an
+  article, is skipped without using AI, and says which. A topic's draft waits
+  until its conversations are ready for AI, which takes a few minutes after a large import.
+- **Stop** stops the drafts not written yet; the ones written stay. **Draft** again writes the rest.
+  If this month's AI runs out during the run, it stops by itself and says so.
+- **Not now** folds the offer to one line; **Show** opens it again. It goes away 30 days after it
+  ended, or once none of its topics is open any more.
+
+Running the same import again offers only topics it never offered or drafted before. Undoing the
+import removes the offer; the drafts it wrote stay, since they are your team's now. With Reply drafts
+off, the offer shows its topics and links to Settings → Built-in AI instead of **Draft**.
+
 ### Start a draft from a gap
 
 An open gap that conversations asked for also has **Start a draft** (`kb_articles:create`). It opens
@@ -1070,7 +1137,9 @@ A deleted help chat takes its signals with it. Gaps are not in the [export](expo
 searches, votes and chats they come from are. An AI agent works the same list with the MCP tools
 `colliedesk_kb_gaps_list`, `colliedesk_kb_gap_get` and `colliedesk_kb_gap_update`, drafts an
 article with `colliedesk_kb_gap_draft`, starts an empty one with `colliedesk_kb_gap_article_start`, and
-makes one from a sent reply with `colliedesk_kb_article_from_reply`.
+makes one from a sent reply with `colliedesk_kb_article_from_reply`. After an import it reads the offer
+and its cost as `import_drafts` of `colliedesk_kb_gaps_list`, starts it with
+`colliedesk_kb_import_drafts_start` and stops or folds it with `colliedesk_kb_import_drafts_update`.
 
 ## Out of date articles
 
@@ -1094,16 +1163,17 @@ and when, the model's sentence and its conversation. A teammate who may not read
 (`conversations:read`) sees the reply without the link. Fix the article if the reply is right.
 
 **Clear the flag** (with the right to edit articles, `kb_articles:update`) marks the article up to
-date again. The box then says who cleared it and when; the next time the article opens, the box is
-gone. The cleared replies stay on record, with who cleared them and when, for an AI agent
-(`colliedesk_kb_article_conflicts_list`). A clear cannot be undone; a new reply that contradicts the
+date again. The box goes at once, and so does the mark in the list of articles; no reload is needed.
+If a reply that contradicts the article came in meanwhile, the box stays with the count of the
+replies still open. The cleared replies stay on record, with who cleared them and when, for an AI
+agent (`colliedesk_kb_article_conflicts_list`). A clear cannot be undone; a new reply that contradicts the
 article marks it again.
 
 At most 50 replies of a workspace are checked a day (UTC); past that, the day's other replies are
 not checked. Each check counts in **Settings → AI & agents → Usage** as triage, like a suggestion.
 A check does not count toward the automatic runs of [Limits](ai.md#limits). With no provider for
-triage, or with the month's included AI used up, nothing is checked and nothing fails. The flags are
-not in the [export](export.md) yet.
+triage, or with the month's included AI used up, nothing is checked and nothing fails. The
+[export](export.md) keeps every flag, open and cleared, with who cleared it.
 
 An AI agent reads the replies with `colliedesk_kb_article_conflicts_list` and clears the flag with
 `colliedesk_kb_article_conflicts_clear`. `colliedesk_kb_article_get` and the article lists carry
@@ -1240,6 +1310,13 @@ Turning it off takes every page offline at once; turning it on again publishes t
 published. **Show tags on article pages** shows each article's published [tags](#tags) on its page; search
 finds articles by tag either way.
 
+**Show the author on articles** shows who wrote each article in a line under its date ("By Jane Doe") and in
+the page's structured data (JSON-LD `author`). It is off until an admin turns it on, and each help center has
+its own. The name shown is the author's **public name** ([Team](team.md#set-a-public-name)), else their
+display name; it is never an email address. An author with neither (or whose display name is an email
+address) is not shown, and neither is an article with no author. A translated page shows the author of the
+article. The setting saves when you select it; Agents without `help_center:update` read whether it is on.
+
 ### Brand
 
 An admin sets the help center's brand in **Knowledge base → Settings → Brand**. Every page
@@ -1254,9 +1331,28 @@ see the saved brand and its preview, without the controls. A brand has:
   the trash (the answer is `in_use`) until the brand names another image. Once the brand names
   another image, the old one is no longer kept: **Remove unused** can take it, and the purge deletes
   it 30 days after its last upload unless you keep it.
+- **Header**: the **Home label** and **Solutions label**, the words of the two links in the header (see
+  [tab labels](#home-and-solutions-labels)).
 - **Website link** (an `http` or `https` address) and **contact**: an `https` address or `mailto:`
   followed by one plain email address (`mailto:help@example.com`; no name, no `?subject=` or `?bcc=`,
   no `%` encoding), and a phone number (digits, spaces and `+ - ( )`).
+- **Show a contact link** (on by default; the API's `contact_off` is its opposite). With no contact
+  link written, the pages link `mailto:` and the support address of your default
+  [email channel](email-channel.md) (on, not removed; the hosted forwarding address is never used). With
+  several email channels, the default one wins. With no email channel there is no link. Turned off, no
+  page shows a contact link (the footer, **Still need help?**, a search that found nothing), whatever the
+  link says; the phone number still shows. The API and the MCP tool give the address in use as
+  `contact_default`. A body or tool call that leaves `contact_off` out keeps it as saved.
+- **Header links** (up to 5, after Home and Solutions) and **footer links** (up to 10, after the
+  contact link and phone number), in the order you set: each has a label of 1 to 40 characters,
+  shown as written in every language, and an `https` address. They open in the same tab.
+- **Social accounts**: one `https` address for each of X, LinkedIn, Facebook, YouTube, GitHub and
+  Instagram, on that network's own site (`x.com` or `twitter.com`, `linkedin.com`, `facebook.com` or
+  `fb.com`, `youtube.com` or `youtu.be`, `github.com`, `instagram.com`, or a subdomain such as
+  `www.`). Each shows as an icon in the footer, in that order, named for screen readers. The icons
+  are drawn in the page itself: nothing loads from the networks.
+- **Topics**: **Show the number of articles beside each topic** (off by default; `show_article_counts`).
+  See [article counts](#article-counts).
 - **Colors**: primary, header, header text, background, text, links and footer, each `#rrggbb`. Any
   color set makes the help center light only.
 - **Fonts** for text and headings, from fonts already on the reader's device, so nothing is
@@ -1281,8 +1377,24 @@ In Settings:
   greyed in the field. Under each color is its contrast; one that would be refused says why and
   which color passes. **Reset** clears one color; **Reset to default look** clears the whole brand
   in the form (nothing changes until you save).
+- **Home label** and **Solutions label**: each shows the help center's own word as a hint; leave it
+  empty to keep that word.
 - **Your website**, **Contact link** and **Phone number**: while one is not yet a complete address
   or number, the preview leaves it out and its field says what shape it needs.
+- **Contact link**: empty, its hint names the support address the pages use instead ("Empty uses
+  help@acme.com."), or says there is none and links **Open email channels**. Untick **Show a contact
+  link** to hide it on every page; the field stays editable and its hint says it is hidden. **Reset to
+  default look** ticks it again.
+- **Header links** and **Footer links**: **Add header link** or **Add footer link** adds a row with a
+  **Label** and an **Address**; the arrows move a row up or down and the bin removes it (nothing
+  changes until you save). A row still missing its label or `https://` address stays out of the
+  preview and says so; a row left empty is not saved. At the limit, the add button says so.
+- **Social accounts**: write the full address, such as `https://x.com/acme`. An address on another
+  site says which site it must be on, and stays out of the preview. Empty means no icon.
+- **Topics**: tick **Show the number of articles beside each topic** (its hint says sections show
+  theirs too and home cards end with "View all 12"). The preview's home page shows the numbers before
+  you save; **Reset to default look** unticks it. An agent who is not an admin reads **Article
+  counts**: On or Off.
 - **Advanced** holds **Custom CSS**. It is folded until the brand has some.
 - **Save brand** saves it. A refused save shows each message under its field and moves the focus to
   the first one; editing a field clears its message.
@@ -1293,6 +1405,37 @@ your collections and published articles (never drafts), also while the help cent
 nothing published, the article page shows a sample text, and a video in the article shows as a box
 that says it plays on the live help center. Links in the preview do not open, and the preview runs
 no script; custom CSS cannot change that. Each person may ask for 600 previews a minute.
+
+#### Home and Solutions labels
+
+The header of every page links **Home** and **Solutions**. To use your own words, such as the ones
+your Freshdesk portal's tabs had, write them in **Header** under Brand: 1 to 40 characters, no line
+breaks. A label shows on the pages in the help center's primary language: in the header, in the
+breadcrumb, as the title of the Solutions page and in the page's structured data. Pages in the other
+languages keep their translation, so a reader never sees a word in the wrong language. Empty, or
+**Reset to default look**, brings the translated word back. An
+[import from Freshdesk](import-freshdesk.md#header-and-footer-of-the-old-help-center) copies the old
+portal's tab labels when they differ from these words.
+
+#### Article counts
+
+Tick **Show the number of articles beside each topic** under **Topics** in Brand, then save, and:
+
+- each home page card shows its number of published articles beside its name, counting its sections
+  too, and each section chip on the card shows its own;
+- every home page card ends with **View all N**, also when it already lists all of them;
+- the Solutions page shows each topic's and section's own number beside its name (a topic that holds
+  only sections shows none).
+
+Only published articles that readers can see are counted: drafts, articles only the team sees and
+articles of another help center never are. An article listed in two topics counts in both. A page in
+another language counts the articles published in that language, and the words ("View all 7",
+"7 articles" for a screen reader) are in the page's language. The collection pages do not change.
+Each help center has its own setting. Turned off (the default), the pages are exactly as without it.
+
+An AI agent sets it with `show_article_counts` (see
+[For developers and AI agents](#for-developers-and-ai-agents)). An [import from Freshdesk](import-freshdesk.md#article-counts) turns it on when the old
+portal showed its folders' counts, unless someone already set it.
 
 #### Custom CSS
 
@@ -1308,10 +1451,10 @@ both `help_center:update` and `kb_articles:publish`, for a person and an agent t
 either it is refused and the public pages stay unchanged.
 
 Each topic name on the home page and on the Solutions page carries its number of published articles
-in `data-count`, which the default pages do not show; so does the link under each home page card. On
-the home page it counts the topic's sections
-too; on the Solutions page, which lists each section apart, it counts the topic's own articles. To show
-it beside the name, as a Freshdesk portal does:
+in `data-count`; so does the link under each home page card. On the home page it counts the topic's
+sections too; on the Solutions page, which lists each section apart, it counts the topic's own
+articles. [Article counts](#article-counts) shows it beside the name without any CSS; to style it
+your own way instead, leave that off and write, for example:
 
 ```css
 .card-tab a::after, .solutions-name a::after { content: attr(data-count); margin-left: 8px; color: #767676; }
@@ -1408,9 +1551,16 @@ whether it is on. Everyone who opens Settings sees the list; an admin changes it
   Approval before publishing and the Freshdesk redirect belong to the primary, so they are not on it.
   A host name serves one help center on the whole server: a name another help center of the
   workspace uses is refused, and it is free again once that help center removes it or is deleted.
+  This help center's custom domain goes live the same way as the primary's: on **Check now**, or on
+  the first visit after DNS is set.
 
-Its home order is set through the API or by an AI agent for now (see
-[For developers and AI agents](#for-developers-and-ai-agents)).
+**Home order**, on the **Settings** page of a help center other than the primary, lists the
+top-level collections shown on it in the order its home page shows them, including those its public
+page does not list (marked **Agents only** or **Help chat only**). **Move up** and **Move down**
+move one; the help center's home follows on its next load, and the other help centers keep their
+order. Moving needs `kb_articles:publish`; without it the list is read-only and says so. A
+collection you then show on it goes last. With no collection shown on it yet, the section says how
+to add one (**Shown on**, above).
 
 ### In other languages
 
@@ -1549,9 +1699,11 @@ to serve on the domain again.
   appear: not in a page, a count, a search or an address.
 - The header of every page links **Home** and **Solutions**, like the tabs of a Freshdesk portal, and
   marks the one the reader is in: Home on the home page, Solutions on the Solutions page and on every
-  collection and article. The words are in the page's language. **Solutions** (`/c/`) lists every
+  collection and article. The words are in the page's language, or the
+  [labels](#home-and-solutions-labels) set in Brand on the primary language's pages. **Solutions** (`/c/`) lists every
   collection, the ones inside another set in under it, each with its first 50 articles and a link to
-  the rest. On a phone both links stay in the header row.
+  the rest. On a phone both links stay in the header row; with labels of your own, they get a row of
+  their own under the title and search.
 - The home page lists the top-level collections, each with its first articles and the collections
   inside it. A collection page lists those collections, each with its first articles, and its own
   articles in their [order](#order), 50 a page. An article page lists the other articles of its
@@ -1566,7 +1718,10 @@ to serve on the domain again.
 - A search that finds nothing shows **Can’t find it?** with **Contact us** (in the page's language),
   your **Contact link** from the [brand](#brand). A `mailto:` link opens an email whose subject holds the
   words searched for ("Can’t find: refund order"); another link opens as it is. With no contact link
-  there is no block. The footer of every page, a missing one included, has the contact link too.
+  written, it is your support address (see [brand](#brand)); with none, or with **Show a contact link**
+  off, there is no block. The footer of every page, a missing one included, has the contact link too.
+  A kept search's link goes through the help center (`/search/contact`, not indexed) so the press counts
+  on [Searches](#searches), then on to the same address.
 - Search also finds words in the text of an article's [files](#attach-files) (PDF, TXT, CSV).
 - Files listed under an article are offered for download below its text, while a published article lists them.
 - Images you added to an article are shown while a published article uses them. An image from
@@ -1586,7 +1741,8 @@ to serve on the domain again.
   reader can remove, and **Talk to a person** from there starts the message with the article's title
   and address. A `mailto:` contact link opens an email whose subject is "Question about: <title>" and
   whose text starts with the article's address (a link that already has its own `?subject=` is left as
-  you wrote it). Another contact link opens as it is. An article that is not published or is
+  you wrote it). A request that starts from either one is counted for the article in
+  [Reports](results.md#help-center) (**Led to requests**). Another contact link opens as it is. An article that is not published or is
   [kept away from AI](#keep-an-article-away-from-ai) is never named in the chat.
 - **Print** under an article's title opens its print page, at the article's address followed by
   `/print` (`/a/12-reset-your-password/print`): the title, the date and the text, without the header,
@@ -1603,7 +1759,9 @@ before the first question is an introduction and is left out.
 Pages have no scripts, no cookies and no tracking, with two exceptions: a reader who votes gets one
 cookie of the help center's own (`cd_reader`, kept a year, never read by script), so a second vote
 changes the first; with the [help chat](help-chat.md) on, article pages and the chat page load the
-chat's one script from the help center itself, and the chat keeps one cookie once a customer asks.
+chat's one script from the help center itself, and the chat keeps one cookie once a customer asks. A
+teammate who opens the help center from Colliedesk gets one more, `cd_team`, so their own
+visits are not counted (see [Views and replies](#views-and-replies)).
 The server counts the [views](#views-and-replies) of each article without a script or a cookie, and
 stores only the number per article, language and day.
 Pages follow the visitor's light or dark setting, and
@@ -1688,8 +1846,8 @@ What is sent, for each page a reader opens (the home page, a collection, an arti
   and browser in the request headers. Plausible turns them into its own daily visitor id and does not
   keep them.
 
-Bots, crawlers, link previews, prefetches, `HEAD` requests, the theme preview and a team member signed
-in on the same address send nothing. These are the visits that the article
+Bots, crawlers, link previews, prefetches, `HEAD` requests, the theme preview, a team member signed
+in on the same address and one who opened a custom domain from Colliedesk send nothing. These are the visits that the article
 [views](#views-and-replies) leave out too.
 
 Whether your readers must consent first is for your team to judge. Colliedesk does not ask them.
@@ -1795,9 +1953,10 @@ token. Without the permission the call is refused and names what is missing
 | To | Needs |
 |---|---|
 | Read, search, history, trash, templates | `kb_articles:read`, `kb_media:read`, `help_center:read` |
-| Write a draft, save or discard unpublished changes, order, restore a version | `kb_articles:create`, `kb_articles:update` |
+| Write a draft, save or discard unpublished changes, restore a version | `kb_articles:create`, `kb_articles:update` |
+| Order collections and articles, name a collection in another language | `kb_articles:update` and `kb_articles:publish` |
 | Add, edit, delete and restore templates | `kb_articles:update` |
-| Delete and restore from the trash | `kb_articles:delete` |
+| Delete and restore from the trash | `kb_articles:delete` (and `kb_articles:publish` for a collection) |
 | Anything that changes the public help center (publish, publish changes, unpublish or trash a published article, a published collection) | `kb_articles:publish` as well |
 | Send a text for review, withdraw your own review | `kb_articles:update` |
 | Approve, request changes, withdraw anyone's review, set whether publishing needs approval | `kb_articles:publish` |
@@ -1821,7 +1980,8 @@ Articles and collections:
 - Order: `colliedesk_kb_order_set` or `PUT /api/v1/kb/order` puts collections and articles in
   [order](#order). With `parent_id` null and a `help_center_id`, it sets the order of that help
   center's home page, listing the top-level collections shown on it; the other help centers keep
-  theirs.
+  theirs. `colliedesk_kb_collections_list` or `GET /api/v1/kb/collections` with that
+  `help_center_id` reads them in that home order: send those ids, reordered, as `collection_ids`.
 - [Several help centers](#several-help-centers): `colliedesk_help_centers_list`
   (`GET /api/v1/help-centers`) lists them with their ids, names, handles and addresses, and `limit`.
   `colliedesk_help_center_create` (`POST /api/v1/help-centers`) adds one.
@@ -1971,7 +2131,13 @@ Help center:
 - Its address: `GET /api/v1/help-center` and `colliedesk_help_center_get` give it in `url`.
 - Brand: `PUT /api/v1/help-center/theme` or `colliedesk_help_center_theme_update` saves it;
   `colliedesk_help_center_theme_get` reads it. A field left out of a save goes back to its default, so
-  send the whole brand. Every save changes `content_version`.
+  send the whole brand; `home_label` and `solutions_label` are the exception: left out, each keeps what
+  is saved, and `null` or `""` goes back to the translated word, which `tab_defaults` gives. Every save
+  changes `content_version`.
+- Article counts: `show_article_counts` on the theme (`?help_center_id=` for another help center).
+  Left out of a save, it keeps what is saved; `true` turns it on, `null` or `false` off. A save of the
+  value already in effect changes nothing, so sending back `false` for a help center that never set it
+  still lets a Freshdesk import turn it on.
 - Fonts: besides `system-sans` and `classic-serif`, the API takes `humanist-sans`, `geometric-sans`,
   `transitional-serif`, `rounded-sans` and `mono`.
 - Contrast check: `POST /api/v1/help-center/theme/check` (`colliedesk_help_center_theme_check`) runs the

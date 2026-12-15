@@ -25,6 +25,9 @@ type Site struct {
 	// FreshdeskHosts are the old Freshdesk portal hosts it imported from: an old article path counts
 	// there, and on the help center's own hosts, never on any other host.
 	FreshdeskHosts []string
+	// Handles name the workspace's other help centers, each below /<handle> of the primary's addresses
+	// until it has a custom domain of its own (helpcenter.HelpCenterAddress).
+	Handles []string
 }
 
 // Links are the articles a text links to, each once, in the order they first appear.
@@ -76,15 +79,26 @@ func Find(text string, site Site) Links {
 
 // helpCenterPath is the path below the help center's address when host and path are on it.
 func helpCenterPath(host, path string, site Site) (string, bool) {
+	below, ok := "", false
 	switch {
 	case hostIn(host, site.Hosts):
-		return path, true
+		below, ok = path, true
 	case site.SlugHost != "" && strings.EqualFold(host, site.SlugHost):
-		return cutBase(path, "/help")
+		below, ok = cutBase(path, "/help")
 	case site.Slug != "" && site.AppHost != "" && strings.EqualFold(host, site.AppHost):
-		return cutBase(path, "/help/"+site.Slug)
+		below, ok = cutBase(path, "/help/"+site.Slug)
 	}
-	return "", false
+	if !ok {
+		return "", false
+	}
+	// Another help center's pages are below its /<handle>: a handle is never one of the pages' own
+	// first segments (a, c, search…), so cutting a known one never changes a primary address.
+	if first, rest, _ := strings.Cut(strings.TrimPrefix(below, "/"), "/"); first != "" && slices.ContainsFunc(site.Handles, func(handle string) bool {
+		return handle != "" && strings.EqualFold(first, handle)
+	}) {
+		below = "/" + rest
+	}
+	return below, true
 }
 
 // hostIn reports whether host is one of hosts, ignoring case.

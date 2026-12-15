@@ -9,10 +9,10 @@ import { hardwareCenter, json, primaryCenter, refusal, serve } from './kb.test.f
 afterEach(() => vi.unstubAllGlobals());
 
 const me = (role: 'admin' | 'agent') => ({
-  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: '', roles: rolesOf(role), timezone_override: null }, permissions: permissionsOf(role),
+  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: '', roles: rolesOf(role), timezone_override: null, public_name: null }, permissions: permissionsOf(role),
   workspace: { id: '22222222-2222-4222-8222-222222222222', slug: 'acme', name: 'Acme', timezone: 'UTC' }, timezone: 'UTC', token: null, plan: null,
 });
-const primarySettings = { enabled: true, title: '', locale: 'en', require_approval: false, content_version: 3, updated_at: null, show_tags: false, feedback_conversations: false, url: primaryCenter.url };
+const primarySettings = { enabled: true, title: '', locale: 'en', require_approval: false, content_version: 3, updated_at: null, show_tags: false, show_author: false, feedback_conversations: false, url: primaryCenter.url };
 
 function open(role: 'admin' | 'agent', routes: Parameters<typeof serve>[0]) {
   const calls = serve({ 'GET /api/v1/auth/me': () => json(200, me(role)), 'GET /api/v1/help-center': () => json(200, primarySettings), ...routes });
@@ -29,7 +29,8 @@ test('the help centers are listed, the primary first, each with its address and 
   expect(rows[0]).toHaveTextContent('Acme help');
   expect(rows[0]).toHaveTextContent('Primary');
   expect(rows[0]).toHaveTextContent('On');
-  expect(within(rows[1]!).getByRole('link', { name: hardwareCenter.url })).toHaveAttribute('href', hardwareCenter.url);
+  // The address shown is the reader's; the link marks the team's own preview (team-link.ts).
+  expect(within(rows[1]!).getByRole('link', { name: hardwareCenter.url })).toHaveAttribute('href', `${hardwareCenter.url}?colliedesk_team=1`);
   expect(rows[1]).toHaveTextContent('Hardware');
   expect(rows[1]).toHaveTextContent('Off');
   expect(within(rows[0]!).queryByRole('button', { name: /Delete/ })).not.toBeInTheDocument();

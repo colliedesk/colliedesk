@@ -13,7 +13,7 @@ it runs only by hand and never in CI.
 ## Run it
 
 ```sh
-docker compose --profile test up -d postgres
+docker compose --profile test up -d test-postgres
 ANTHROPIC_API_KEY=... make eval-mcp
 ```
 

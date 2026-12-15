@@ -807,6 +807,12 @@ func (s *Store) ingestInbound(ctx context.Context, request IngestRequest) (chann
 	if err != nil {
 		return result, err
 	}
+	// The first email of a new conversation may say which help center article it was written from.
+	if result.Status == channels.ResultCreated && channel.Type == channels.Type(domain.ChannelEmail) {
+		if err := s.recordEmailArticleRequest(ctx, tx, workspaceID, conversationID, in.Text); err != nil {
+			return result, err
+		}
+	}
 	if err := milestones.RecordCustomerMessage(ctx, tx, workspaceID, messageID); err != nil {
 		return result, err
 	}

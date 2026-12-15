@@ -111,21 +111,41 @@ If your Freshdesk account has several portals, each portal becomes a
 The preview lists the help center each portal will get, and the report lists the one it got (Settings
 → Import, the Markdown report, and `knowledge_base.help_centers` in the JSON). Running the import again
 keeps each portal on its help center and makes no new ones; the preview does not read that, so it
-can list a portal as getting a help center that an earlier run already made. A help center your team
+can list a portal as getting a help center that an earlier run already made (a dry run on the command
+line does read it). A help center your team
 deleted is not made again: that portal's categories go on the primary. `import undo` deletes the help
 centers the import made, unless your team gave one a custom domain or pointed a help chat or web
 form at it (undo then names it), and never
 touches the primary or the help centers your team made.
 
-When Freshdesk moves a category to another portal after an import, the next run shows its collection
-on that portal's help center too. It stays on the primary help center, where the earlier import put
-it, because your team may have placed it there; the report names the category. To take it off the
-primary, change the collection's **Shown on** setting (#768). A help center your team takes a
-collection off stays that way when you import again. Articles that an import from before
+When Freshdesk moves a category to another portal after an import (or an import from before portals
+had help centers put every category on the primary), the next run shows its collection on that
+portal's help center and takes it off the primary help center, where the earlier import put it. The
+report lists each collection it took off (`knowledge_base.taken_off_primary`). On the primary help
+center, its articles' old Freshdesk addresses (`/support/...`) now lead to the search, and their
+Colliedesk addresses there (`/a/...`) are not found. Links an earlier run wrote to those articles, or
+to the collection on the primary (`/c/...`), in articles and saved replies nobody changed, are written
+again in the same run to the help center that shows them; while that help center is off they stay
+and the report lists them (see "Old help center links"). A collection stays on the primary, and
+the report says why (`kept_on_primary`), when:
+
+- it was not placed by an import: someone on your team chose where it is shown (saved its **Shown
+  on** setting) since the import, or changed the collection before this version, or it was imported
+  from the command line before this version;
+  change that setting to take it off yourself, or
+- the portal's help center does not serve its address yet: it is off (the import makes new help
+  centers off), or it has no custom domain while the primary help center is off. Turn it on, then
+  run the import again to take the collection off the primary.
+
+A dry run lists what an import would do with each collection and changes nothing. When Freshdesk shows
+the category on the primary portal again, the next run puts the collection back on the primary
+(`back_on_primary`), unless your team chose where it is shown since. `import undo` puts a collection
+it keeps back on the primary too, unless your team placed it since (undo names it). A help center
+your team takes a collection off stays that way when you import again. Articles that an import from before
 this change kept as drafts only because their category was in another portal are published by the
 next run, unless your team changed them since. A portal that failed to get its help center on an
-earlier run and is now past the limit no longer fails the report. Old portal links still lead to the
-primary help center's address (#769).
+earlier run and is now past the limit no longer fails the report. Old portal links lead to the help
+center that shows each article or collection (see "Old help center links").
 
 A Freshdesk callout card becomes a [callout](knowledge-base.md#callouts): Note and Info as Note, Tip
 and Idea as Tip, Warning as Warning. A card of another type becomes a plain quote.
@@ -211,6 +231,28 @@ links are rewritten too: `--old-help-center-domain support.acme.com` on the comm
 help center address** when you import in the app. A `/support/solutions/...` link on a host the
 import does not know is listed with that advice, and the section stays `UNVERIFIED`.
 
+With [several help centers](knowledge-base.md#several-help-centers), each article, folder or category
+leads to the help center that shows it: `<primary address>/<handle>/a/...` for a portal's help center,
+or that help center's own custom domain once it is active.
+
+- A link inside an article goes to the help center that shows that article, when it shows the linked
+  item too, so readers stay on the same help center. Otherwise, and in saved replies, the primary help
+  center comes first, then the others in the order of Knowledge base → Settings → Help centers.
+- A help center counts while it is on. One at `<primary address>/<handle>` also needs the primary on,
+  since its pages are below the primary's address; one with its own active custom domain does not. A
+  link to something only help centers that are off show stays as written and is listed; the report
+  names the help centers to turn on. Turn them on, then run the import again.
+- A link an earlier import wrote to a help center that does not show the article (before this,
+  every link went to the primary) is written again to one that does, on the next run, while nobody
+  changed the article or saved reply holding it. So is a link inside an article that went to the
+  primary while the article's own help center was still off: once you turn that help center on and
+  run the import again, the link moves there. A link that already leads to the article on its
+  article's help center is left as it is, also when that help center is turned off later.
+- An old address of a portal (`/support/solutions/articles/<id>`) is counted for the help center
+  that shows its item. It redirects there when the old portal's domain points at that help center
+  (its custom domain), or below its handle (`<primary address>/<handle>/support/...`). On the
+  primary's address, an article the primary does not show goes to the search.
+
 A link to a folder or category points at the collection's address, which is made of collection
 names (`/c/billing/cards`). If you rename or move that collection later, the link breaks, since that
 change is not redirected. The old Freshdesk address keeps leading to the collection.
@@ -246,6 +288,113 @@ for Google and for Bing, whether the token was carried over, the help center alr
 head had none, or the token had the wrong shape. It never prints a token. If the old home page could
 not be read, the section is `UNVERIFIED` and says why; add the tokens in Settings by hand. This does
 not change the import's status.
+
+### Header and footer of the old help center
+
+The same read of the old home page (`/support/home`, once, without your API key) carries the
+labels of its tabs into [Brand](knowledge-base.md#home-and-solutions-labels):
+
+- The **Home** and **Solutions** tabs keep their words as the help center's Home and Solutions labels.
+  A label is copied only when the help center has none yet: one you set in Brand is never replaced.
+  A word the help center already uses in its primary language (Home, Solutions, in any case) is not
+  copied, so every language keeps its translation. A label longer than 40 characters, or empty, is not
+  copied.
+- Tabs that lead to a page Colliedesk does not have, such as **Tickets** (customers write to your
+  support address; a request form is [#290](https://github.com/colliedesk/colliedesk/issues/290)),
+  **Forums**, and the sign-in and sign-up links, are not copied.
+- A dry run reads nothing. `import undo` leaves the labels; change or clear them in Brand.
+- Only the account's main portal is read, and only the main help center is written. With several
+  portals, the report says so; set the others in Brand.
+
+The report has a section **Old help center home page** (`portal_home` in the JSON and in the app). It
+says, for each tab, whether its label was carried over, the help center already had one, it was the
+same as the help center's own word, or the tab was not there, and lists under **Not copied** each tab
+and link it did not copy (Tickets, Forums, sign-in and sign-up links, a label it cannot use), with the reason. If the old home
+page could not be read, the section is `UNVERIFIED` and says why; set the labels in Brand by hand. This
+does not change the import's status.
+
+### Contact link
+
+The same read of the old home page also carries its contact link to the help center's
+[brand](knowledge-base.md#brand), when the brand has none yet:
+
+- the first `mailto:` link in the old header or footer (a subject it carries is dropped: the help
+  center writes its own), else
+- a link to a page on another site (not `*.freshdesk.com`, not the portal itself) whose text is
+  **Contact us**, **Submit a ticket** or the word for Contact in a language the help center speaks.
+
+A link to Freshdesk's request form (`/support/tickets/new`) is not copied: Colliedesk has no request
+form yet, so readers write to your support address. A contact link you already set is never
+replaced, and **Show a contact link** is left as it is. `import undo` leaves the link. The report's
+section **Old help center home page** (`portal_home.contact` in the JSON) says whether the link was
+carried over (an email address or a contact page), the brand already had one, the old page had none,
+or one was found but not carried over (**Not copied** says why); **Open Brand settings** goes on from there.
+Without a contact link the pages link your support address anyway (see
+[brand](knowledge-base.md#brand)).
+
+### Header, footer and social links
+
+From the same home page, the import copies the links of the old portal's header and footer to
+[Knowledge base → Settings → Brand](knowledge-base.md#brand) of the primary help center:
+
+- A link in the header to another site becomes a **header link** (up to 5), one in the footer a
+  **footer link** (up to 10), with the text it showed as its label. The old
+  [contact link](#contact-link) is never also a footer link; when Brand already has a contact link,
+  the old contact page is listed under **Not copied**.
+- A link to X (or Twitter), LinkedIn, Facebook, YouTube, GitHub or Instagram becomes that network's
+  **social account**; the first one of each network wins.
+- The website the old logo opened becomes **Your website**.
+- Each group is copied only while Brand has nothing in it: links you set are never replaced. A dry
+  run reads nothing, and `import undo` leaves the links.
+
+The report's section **Old help center home page** (`portal_home` in the JSON) says how many header,
+footer and social links were carried over, and lists each link it did not copy with the reason: an
+`http://` address, no text to use as a label (an icon that is not a social network), a label longer
+than 40 characters, more links than Brand holds, a page of the old portal Colliedesk does not have,
+or Freshdesk's own link. Add those by hand in Brand if you need them. An account with several portals
+has only its main portal's home page read; the section says so. If the page could not be read, the
+section is `UNVERIFIED` and says why; this does not change the import's status.
+
+### Article counts
+
+A Freshdesk portal can show each folder's number of articles beside its name ("Getting Started 7").
+When the old home page did, for the folders that the import brought over (a number beside at least
+half of the folders it lists; category headings, which Freshdesk shows without a number, do not
+count), the import turns on
+[article counts](knowledge-base.md#article-counts) in **Knowledge base → Settings → Brand → Topics** of
+the primary help center. It reads the same home page as above, once, and only its HTML: a number the
+old portal hid with its own CSS still counts as shown, and one it added with CSS is not seen. A "View
+all 7" link alone never turns it on.
+
+The setting is turned on only while nobody set it. Once someone turns it on, or turns it off after it
+was on, in Brand or through the API, an import or a sync never changes it again. Saving Brand with the
+box left unticked on a help center that never had it on changes nothing, so an import can still turn
+it on. A dry run reads nothing, and `import undo`
+leaves it. The report's section **Old help center home page** (`portal_home.article_counts` in the
+JSON) says whether it was turned on (and for how many of the old page's folders a number showed),
+Brand already had it set, it was left off (the old page showed no number, or lists no folder), or the
+page could not be read.
+
+### Article author
+
+Freshdesk shows an article's author on its page only when the portal's theme turns it on, and the API does
+not say whether it does. After the knowledge base, a full import reads one public article page of the old
+main portal (no API key; the lowest-numbered published article everyone may read, whose author is a named
+agent whose name is not in its title or text) and looks for the author's name outside the article's text,
+header and footer. When the page names the author, the import turns on **Show the author on articles**
+([help center settings](knowledge-base.md#help-center-settings)) on the main help center. It does so only
+while nobody has set it: a help center whose setting was turned on, or turned on and off again, keeps it, and
+a re-run or a sync never turns it back on. A dry run reads nothing, and `import undo` leaves the setting.
+
+Every imported article keeps its Freshdesk author when that agent has an account here (matched by email
+address); the help center shows their [public name](team.md#set-a-public-name), never the email address.
+
+The **Old help center home page** card of the report adds **Article author**: turned on, as on the old article
+page; kept (help center settings already had it); left off (the old article page showed no author); or not
+checked, with the reason. A line counts the articles whose Freshdesk author has no account here: invite them,
+then run the import again to show their names. **Open help center settings** leads to the switch. In the
+JSON it is `portal_home.author`: `state` (`turned_on`, `already_set`, `not_shown_on_old_portal`,
+`unverified`), `detail` and `unlinked` (that count). It never changes the import's status.
 
 ### Old `*.freshdesk.com` addresses
 
@@ -638,6 +787,13 @@ tools.
   contact without an email or a Freshdesk agent who has no Colliedesk account.
 
 Do not close the Freshdesk account until the last report says `OK`.
+
+## After the import
+
+A report that says `OK` or `UNVERIFIED`, and what the command prints, end with the next step: **Knowledge → Gaps** offers, within a
+minute, drafts for the questions your solved conversations of the last 90 days asked most, with their
+cost shown before anything is written. Nothing is drafted or published until someone starts it
+([Drafts after an import](knowledge-base.md#drafts-after-an-import)).
 
 ## Limits
 

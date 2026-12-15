@@ -50,7 +50,7 @@ func (o WorkerOptions) withDefaults() WorkerOptions {
 	}
 	if o.Timeouts == nil {
 		o.Timeouts = map[string]time.Duration{SlotTriage: 30 * time.Second, SlotDraft: 90 * time.Second, SlotIntake: 75 * time.Second,
-			TaskBacktestDraft: 90 * time.Second, TaskBacktestJudge: 90 * time.Second, TaskBacktestSort: 30 * time.Second}
+			TaskBacktestDraft: 90 * time.Second, TaskBacktestJudge: 90 * time.Second, TaskBacktestSort: 30 * time.Second, TaskKBImportDraft: 90 * time.Second}
 	}
 	return o
 }
@@ -188,16 +188,22 @@ func (w *Worker) claim(ctx context.Context, limit int) ([]claimedTask, error) {
 	now := w.service.now().UTC()
 	var out []claimedTask
 	err := w.db.Privileged(ctx, database.PrivilegeAIJobClaim, func(tx pgx.Tx) error {
+		// An import's article drafts run one at a time per workspace (a Stop then loses at most one call):
+		// a workspace with one under a live lease gets no other, and only its first due one is ranked.
 		rows, err := tx.Query(ctx, `WITH running AS (
-				SELECT workspace_id, count(*) AS n FROM ai_tasks WHERE state='running' AND lease_until>$1 GROUP BY workspace_id),
+				SELECT workspace_id, count(*) AS n, count(*) FILTER (WHERE kind='`+TaskKBImportDraft+`') AS imports
+				FROM ai_tasks WHERE state='running' AND lease_until>$1 GROUP BY workspace_id),
 			ranked AS (
-				SELECT t.id, t.automatic, t.next_run_at, t.backtest_run_id IS NOT NULL AS backtest,
-					row_number() OVER (PARTITION BY t.workspace_id ORDER BY t.backtest_run_id IS NOT NULL, t.automatic, t.automatic AND t.kind='draft',
-						t.next_run_at) + COALESCE(r.n, 0) AS place
+				SELECT t.id, t.automatic, t.next_run_at, t.backtest_run_id IS NOT NULL OR t.kb_import_draft_id IS NOT NULL AS backtest,
+					row_number() OVER (PARTITION BY t.workspace_id ORDER BY t.backtest_run_id IS NOT NULL OR t.kb_import_draft_id IS NOT NULL, t.automatic,
+						t.automatic AND t.kind='draft',
+						t.next_run_at) + COALESCE(r.n, 0) AS place,
+					t.kind<>'`+TaskKBImportDraft+`' OR (COALESCE(r.imports, 0)=0
+						AND row_number() OVER (PARTITION BY t.workspace_id, t.kind ORDER BY t.next_run_at, t.id)=1) AS allowed
 				FROM ai_tasks t LEFT JOIN running r ON r.workspace_id=t.workspace_id
 				WHERE t.state IN ('queued','running') AND t.next_run_at<=$1 AND (t.lease_until IS NULL OR t.lease_until<=$1)),
 			due AS (
-				SELECT t.id FROM ai_tasks t JOIN ranked k ON k.id=t.id WHERE k.place<=$4
+				SELECT t.id FROM ai_tasks t JOIN ranked k ON k.id=t.id WHERE k.place<=$4 AND k.allowed
 				ORDER BY k.backtest, k.automatic, k.automatic AND t.kind='draft', k.next_run_at LIMIT $2 FOR UPDATE OF t SKIP LOCKED)
 			UPDATE ai_tasks t SET state='running', claim_token=gen_random_uuid(), lease_until=$1+$3::interval, attempts=t.attempts+1
 			FROM due WHERE t.id=due.id RETURNING t.id::text, t.workspace_id::text, t.claim_token::text`, now, limit, w.options.Lease.String(), w.options.PerWorkspace)
@@ -355,7 +361,7 @@ func (w *Worker) run(ctx context.Context, item claimedTask) {
 			return
 		}
 	} else {
-		binding, err = w.service.Resolve(ctx, task.WorkspaceID, task.Kind)
+		binding, err = w.service.Resolve(ctx, task.WorkspaceID, slotOf(task.Kind))
 	}
 	if errors.Is(err, ErrFeatureOff) {
 		stop(TaskCancelled, CodeFeatureOff)
@@ -391,6 +397,11 @@ func (w *Worker) run(ctx context.Context, item claimedTask) {
 		w.release(ctx, item, w.service.now().UTC().Add(heldRetry))
 	case errors.Is(err, ErrAllowanceHeld):
 		stop(TaskFailed, CodeAllowanceReached)
+	case errors.Is(err, errNotIndexedYet) && w.service.now().Sub(task.CreatedAt) < notIndexedWait:
+		// The conversations it reads are still being indexed: try again soon, without counting an attempt.
+		w.release(ctx, item, w.service.now().UTC().Add(notIndexedRetry))
+	case errors.Is(err, errNotIndexedYet):
+		stop(TaskFailed, CodeNoProgress)
 	case errors.As(err, new(*TaskError)):
 		var taskErr *TaskError
 		errors.As(err, &taskErr)
@@ -412,15 +423,15 @@ func (w *Worker) run(ctx context.Context, item claimedTask) {
 func (w *Worker) load(ctx context.Context, item claimedTask) (Task, error) {
 	task := Task{ID: item.id, WorkspaceID: item.workspaceID}
 	err := w.db.InWorkspace(ctx, item.workspaceID, func(tx pgx.Tx) error {
-		var conversation, gathering, agent, token, backtest *string
+		var conversation, gathering, agent, token, backtest, importDrafts *string
 		if err := tx.QueryRow(ctx, `SELECT kind,conversation_id::text,gathering_id::text,automatic,requested_by_agent_id::text,requested_by_token_id::text,attempts,created_at,
-				backtest_run_id::text
+				backtest_run_id::text,kb_import_draft_id::text
 			FROM ai_tasks WHERE workspace_id=$1 AND id=$2 AND claim_token=$3`, item.workspaceID, item.id, item.token).
-			Scan(&task.Kind, &conversation, &gathering, &task.Automatic, &agent, &token, &task.Attempts, &task.CreatedAt, &backtest); err != nil {
+			Scan(&task.Kind, &conversation, &gathering, &task.Automatic, &agent, &token, &task.Attempts, &task.CreatedAt, &backtest, &importDrafts); err != nil {
 			return err
 		}
 		task.ConversationID, task.GatheringID, task.Actor.AgentID, task.Actor.TokenID = deref(conversation), deref(gathering), deref(agent), deref(token)
-		task.BacktestRunID = deref(backtest)
+		task.BacktestRunID, task.KBImportDraftID = deref(backtest), deref(importDrafts)
 		return nil
 	})
 	return task, err
@@ -590,6 +601,10 @@ func (w *Worker) finish(ctx context.Context, item claimedTask, state, code strin
 		}
 		// A backtest's call that did not end well moves its run on (or stops it) in the same transaction.
 		if err := w.service.backtestTaskEnded(ctx, tx, item.workspaceID, item.id, code); err != nil {
+			return err
+		}
+		// So does a topic of an offer of drafts after an import.
+		if err := kbImportDraftTaskEnded(ctx, tx, item.workspaceID, item.id, state, code, now); err != nil {
 			return err
 		}
 		// An intake card AI will not decide (a limit, the feature off, a failure) goes to the sweep now, not

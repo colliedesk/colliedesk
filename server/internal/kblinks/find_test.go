@@ -35,3 +35,17 @@ func TestFindWithoutLinksFindsNothing(t *testing.T) {
 		t.Fatalf("links = %+v", links)
 	}
 }
+
+// Another help center of the workspace is below /<handle> of the primary's addresses until it has a
+// custom domain of its own: its article addresses name the article too, and an unknown first segment
+// still names nothing.
+func TestFindReadsTheArticlesOfAnotherHelpCenterBelowItsHandle(t *testing.T) {
+	site := kblinks.Site{Slug: "acme", AppHost: "desk.example.com", SlugHost: "acme.colliedesk.example", Hosts: []string{"help.acme.example"},
+		Handles: []string{"hardware", "eu"}}
+	body := `https://desk.example.com/help/acme/hardware/a/8-swap-a-cable https://acme.colliedesk.example/help/hardware/de/a/9
+https://help.acme.example/Hardware/a/10-x https://desk.example.com/help/acme/eu/a/11 https://desk.example.com/help/acme/hardware
+https://desk.example.com/help/acme/software/a/12 https://desk.example.com/help/acme/hardware/c/3-cables`
+	if links := kblinks.Find(body, site); !slices.Equal(links.Numbers, []int64{8, 9, 10, 11}) {
+		t.Fatalf("numbers = %v, want 8 9 10 11", links.Numbers)
+	}
+}

@@ -461,9 +461,6 @@ var (
 
 func (a *API) acceptAITriage(response http.ResponseWriter, request *http.Request) {
 	identity := principal(request)
-	if a.refuseUnlessHeld(response, request, identity, auth.PermConversationsUpdate, nil) {
-		return
-	}
 	var want ai.TriageSet
 	// A call from MCP without arguments has no body at all.
 	if request.Body == nil {
@@ -484,9 +481,6 @@ func (a *API) acceptAITriage(response http.ResponseWriter, request *http.Request
 // undoAITriage takes back what AI applied of a suggestion by itself: the parts named (tags, priority,
 // assignee), or all of it without a body.
 func (a *API) undoAITriage(response http.ResponseWriter, request *http.Request) {
-	if a.refuseUnlessHeld(response, request, principal(request), auth.PermConversationsUpdate, nil) {
-		return
-	}
 	var input struct {
 		Parts []string `json:"parts"`
 	}

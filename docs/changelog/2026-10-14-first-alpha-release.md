@@ -6,6 +6,8 @@ prs: []
 guid: colliedesk-v0.0.1
 ---
 
+This entry is history. Colliedesk has been generally available since 1.0.0 on 5 November 2026: see [Colliedesk 1.0.0 is generally available](https://colliedesk.com/changelog/generally-available).
+
 First public alpha, released and running on Colliedesk Cloud. The interface and database schema may change between releases.
 
 - **Email channel.** Inbound and outbound mail with threading, and protection against spoofing and mail loops. See [Connect email](../user/email-channel.md).

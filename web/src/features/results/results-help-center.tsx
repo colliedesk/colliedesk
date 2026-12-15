@@ -8,7 +8,7 @@ import { helpCenterMessages as m } from './results-help-center-messages';
 
 // The help center next to the inbox: article views, the conversations customers opened, and the
 // self-service score per week. Each number opens what it counts: the views their days, the requests
-// the inbox, an article's uses the replies that used it.
+// the inbox, an article's uses the replies that used it, the requests it led to their conversations.
 
 export interface HelpCenterLinks {
   // search, when set, keeps the inbox on one help center (help_center:hardware).
@@ -27,24 +27,33 @@ const dayRange = (first: string, last: string) => `${formatDay(first)} – ${for
 const nextDay = (value: string) => new Date(Date.parse(`${value}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 const score = (value: number | null) => (value === null ? m.noRequests : value.toFixed(1));
 
-function ArticleReplies({ article, range, links }: { article: Article; range: Range; links: HelpCenterLinks }) {
+type List = 'uses' | 'requests';
+
+// ArticleList opens what one count of an article counts: the replies that used it or the conversations opened from it.
+// Both read the article's stats for the window, one call for the two.
+function ArticleList({ article, list, range, links }: { article: Article; list: List; range: Range; links: HelpCenterLinks }) {
   const stats = useQuery({ queryKey: ['kb-article-stats', article.id, range.from, range.to], queryFn: () => articleStats(article.id, range) });
-  if (stats.isError) return <p role="alert" className="error-copy">{m.repliesFailed}</p>;
-  if (!stats.data) return <p className="results-muted" role="status">{m.loadingReplies}</p>;
-  const { replies, replies_total: total } = stats.data;
+  const uses = list === 'uses';
+  if (stats.isError) return <p role="alert" className="error-copy">{uses ? m.repliesFailed : m.requestsFailed}</p>;
+  if (!stats.data) return <p className="results-muted" role="status">{uses ? m.loadingReplies : m.loadingRequests}</p>;
+  const items = uses
+    ? stats.data.replies.map((reply) => ({ key: reply.message_id, id: reply.conversation_id, name: <>{reply.display_ref} {reply.subject}</>, detail: formatDay(reply.at.slice(0, 10)) }))
+    : stats.data.requests.map((request) => ({ key: request.conversation_id, id: request.conversation_id, name: <>{request.display_ref} {request.subject}</>,
+      detail: `${m.via[request.via]} · ${formatDay(request.at.slice(0, 10))}` }));
+  const total = uses ? stats.data.replies_total : stats.data.requests_total;
   return <>
-    <ul className="results-helpcenter-replies" aria-label={m.repliesOf(article.title)}>
-      {replies.map((reply) => <li key={reply.message_id}>{links.conversation(reply.conversation_id, <>{reply.display_ref} {reply.subject}</>)}
-        <span className="results-muted">{formatDay(reply.at.slice(0, 10))}</span></li>)}
+    <ul className="results-helpcenter-replies" aria-label={uses ? m.repliesOf(article.title) : m.requestsOf(article.title)}>
+      {items.map((item) => <li key={item.key}>{links.conversation(item.id, item.name)}<span className="results-muted">{item.detail}</span></li>)}
     </ul>
-    {total > replies.length && <p className="results-muted">{m.moreReplies(replies.length, total)}</p>}
+    {total > items.length && <p className="results-muted">{uses ? m.moreReplies(items.length, total) : m.moreRequests(items.length, total)}</p>}
   </>;
 }
 
 // choice, where the workspace has two help centers, picks the one the section reads.
 export function ResultsHelpCenter({ help, links, choice }: { help: HelpCenterWindow; links: HelpCenterLinks; choice?: ReactNode }) {
   const [daysOpen, setDaysOpen] = useState(false);
-  const [usesOf, setUsesOf] = useState<string>();
+  // One list open at a time for the whole table: the replies or the requests of one article.
+  const [open, setOpen] = useState<{ id: string; list: List }>();
   const first = help.days[0]?.day;
   const last = help.days[help.days.length - 1]?.day;
   const range: Range | undefined = first && last ? { from: first, to: nextDay(last) } : undefined;
@@ -72,15 +81,21 @@ export function ResultsHelpCenter({ help, links, choice }: { help: HelpCenterWin
       <tbody>{help.weeks.map((week) => <tr key={week.first_day}><td>{dayRange(week.first_day, week.last_day)}</td><td>{week.views}</td><td>{week.requests}</td>
         <td>{score(week.score)}</td></tr>)}</tbody>
     </table>}
-    {help.articles.length === 0 ? <p className="results-muted">{m.noArticles}</p> : <table className="results-helpcenter-table" aria-label={m.articles}>
-      <thead><tr><th scope="col">{m.article}</th><th scope="col">{m.views}</th><th scope="col">{m.helpful}</th><th scope="col">{m.usedInReplies}</th></tr></thead>
-      <tbody>{help.articles.map((article) => <Fragment key={article.id}>
-        <tr><td>{links.article(article.id, article.title)}</td><td>{article.views}</td>
-          <td>{article.helpful_percent === null ? m.noVotes : m.helpfulOf(article.helpful_percent, article.helpful, article.votes)}</td>
-          <td>{article.uses > 0 && range ? <button type="button" className="link-button" aria-expanded={usesOf === article.id}
-            onClick={() => setUsesOf(usesOf === article.id ? undefined : article.id)}>{article.uses}</button> : article.uses}</td></tr>
-        {usesOf === article.id && range && <tr><td colSpan={4}><ArticleReplies article={article} range={range} links={links} /></td></tr>}
-      </Fragment>)}</tbody>
+    {help.articles.length === 0 ? <p className="results-muted">{m.noArticles}</p> : <table className="results-helpcenter-table results-helpcenter-articles" aria-label={m.articles}>
+      <thead><tr><th scope="col">{m.article}</th><th scope="col">{m.views}</th><th scope="col">{m.helpful}</th><th scope="col">{m.usedInReplies}</th><th scope="col">{m.ledToRequests}</th></tr></thead>
+      <tbody>{help.articles.map((article) => {
+        const count = (list: List, n: number, label: string) => (n > 0 && range
+          ? <button type="button" className="link-button" aria-label={label} aria-expanded={open?.id === article.id && open.list === list}
+            onClick={() => setOpen(open?.id === article.id && open.list === list ? undefined : { id: article.id, list })}>{n}</button>
+          : n);
+        return <Fragment key={article.id}>
+          <tr><td>{links.article(article.id, article.title)}</td><td><span className="results-narrow">{m.views}</span>{article.views}</td>
+            <td><span className="results-narrow">{m.helpful}</span>{article.helpful_percent === null ? m.noVotes : m.helpfulOf(article.helpful_percent, article.helpful, article.votes)}</td>
+            <td><span className="results-narrow">{m.usedInReplies}</span>{count('uses', article.uses, m.usesCount(article.uses, article.title))}</td>
+            <td><span className="results-narrow">{m.ledToRequests}</span>{count('requests', article.requests_opened, m.requestsCount(article.requests_opened, article.title))}</td></tr>
+          {open?.id === article.id && range && <tr data-detail=""><td colSpan={5}><ArticleList article={article} list={open.list} range={range} links={links} /></td></tr>}
+        </Fragment>;
+      })}</tbody>
     </table>}
     {help.articles_total > help.articles.length && <p className="results-muted">{m.more(help.articles.length, help.articles_total)}</p>}
   </section>;

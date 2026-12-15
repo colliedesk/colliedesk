@@ -3,6 +3,15 @@ package mcpserver
 import "net/http"
 
 const (
+	// One link of the header or footer; the input and the answer share it.
+	themeLinkSchema       = `{"type":"object","additionalProperties":false,"required":["label","url"],"properties":{"label":{"type":"string","minLength":1,"maxLength":40},"url":{"type":"string","maxLength":2000}}}`
+	themeSocialURL        = `{"type":["string","null"],"maxLength":2000}`
+	themeSocialProperties = `{"x":` + themeSocialURL + `,"linkedin":` + themeSocialURL + `,"facebook":` + themeSocialURL +
+		`,"youtube":` + themeSocialURL + `,"github":` + themeSocialURL + `,"instagram":` + themeSocialURL + `}`
+	themeLinkFields = `"header_links":{"type":["array","null"],"maxItems":5,"items":` + themeLinkSchema + `,"description":"After Home and Solutions: label (shown as written in every language) and https url. Left out: unchanged; null or []: none."},` +
+		`"footer_links":{"type":["array","null"],"maxItems":10,"items":` + themeLinkSchema + `,"description":"In the footer row, like header_links."},` +
+		`"social_links":{"type":["object","null"],"additionalProperties":false,"properties":` + themeSocialProperties + `,"description":"Footer icons: one https address per network, on its own host (X: x.com or twitter.com). Left out: unchanged; null: none."}`
+
 	themeColorSchema = `{"type":["string","null"],"pattern":"^#[0-9a-fA-F]{6}$"}`
 	themeFontSchema  = `{"type":["string","null"],"enum":["system-sans","humanist-sans","geometric-sans","classic-serif","transitional-serif","rounded-sans","mono",null]}`
 	themeColors      = `"colors":{"type":"object","additionalProperties":false,"description":"Each #rrggbb or null for the default; any color set makes the pages light only.","properties":{` +
@@ -21,12 +30,17 @@ const (
 		`"linkback_url":{"type":["string","null"],"maxLength":2000,"description":"Your website, absolute http or https."},` +
 		`"contact_url":{"type":["string","null"],"maxLength":2000,"description":"An https address, or mailto: and one plain email address (no name, no ?subject= or ?bcc=, no %-encoding)."},` +
 		`"contact_phone":{"type":["string","null"],"maxLength":40,"description":"Digits, spaces and + - ( )."},` +
+		`"contact_off":{"type":["boolean","null"],"description":"Left out: unchanged. True: no page shows a contact link, whatever contact_url says; null or false: contact_url, else contact_default."},` +
 		themeColors + `,"body_font":` + themeFontSchema + `,"heading_font":` + themeFontSchema +
 		`,"custom_css":{"type":["string","null"],"description":"CSS served after the colors and fonts on every public page; empty or null is none. Required by the update, which would otherwise remove it. ` +
 		`At most 32,768 bytes of UTF-8 (a character outside ASCII takes 2 to 4), stored and served exactly as sent. ` +
 		`Refused with its line and column when it could load anything or leave its style sheet: url() and image functions, expression(), the properties behavior and -moz-binding, ` +
 		`at-rules other than @media, @supports, @keyframes, @layer and @container, a backslash outside quotes, </, <!--, a control character other than tab and line ends, ` +
-		`unbalanced brackets, unclosed strings or comments. The contrast checks do not cover it."}`
+		`unbalanced brackets, unclosed strings or comments. The contrast checks do not cover it."}` +
+		`,"home_label":` + themeLabelSchema + `,"solutions_label":` + themeLabelSchema + `,` + themeLinkFields +
+		`,"show_article_counts":{"type":["boolean","null"],"description":"Left out: unchanged. True: home and Solutions show each topic's number of published articles and home cards end with View all N; null or false: off."}`
+	// A tab label left out keeps what is saved, unlike the older fields.
+	themeLabelSchema = `{"type":["string","null"],"maxLength":40,"description":"The header's tab on the primary language's pages, 1 to 40 characters; left out keeps it, null or \"\" shows tab_defaults."}`
 
 	themeCheckSchema = `{"type":"object","required":["pair","field","foreground","background","ratio","required","passes","suggestion"],"properties":{` +
 		`"pair":{"type":"string"},"field":{"type":"string"},"foreground":{"type":"string"},"background":{"type":"string"},` +
@@ -35,8 +49,13 @@ const (
 	themeSchema = `{"type":"object","required":["colors","content_version","checks"],"properties":{` +
 		`"logo_media_id":{"type":["string","null"]},"favicon_media_id":{"type":["string","null"]},"logo_alt":{"type":"string"},` +
 		`"linkback_url":{"type":["string","null"]},"contact_url":{"type":["string","null"]},"contact_phone":{"type":["string","null"]},` +
+		`"contact_off":{"type":"boolean"},"contact_default":{"type":["string","null"],"description":"Read only: mailto: the default email channel's support address, the link shown while contact_url is null."},` +
 		themeColors + `,"body_font":` + themeFontSchema + `,"heading_font":` + themeFontSchema + `,"custom_css":{"type":"string"},` +
-		`"content_version":{"type":"integer"},"updated_at":{"type":["string","null"]},"checks":{"type":"array","items":` + themeCheckSchema + `}}}`
+		`"home_label":{"type":["string","null"]},"solutions_label":{"type":["string","null"]},` +
+		`"tab_defaults":{"type":"object","properties":{"home":{"type":"string"},"solutions":{"type":"string"}}},` +
+		`"header_links":{"type":"array","items":{"type":"object"}},"footer_links":{"type":"array","items":{"type":"object"}},"social_links":{"type":"object"},` +
+		`"content_version":{"type":"integer"},"updated_at":{"type":["string","null"]},"checks":{"type":"array","items":` + themeCheckSchema + `},` +
+		`"show_article_counts":{"type":"boolean"}}}`
 
 	themeContrastRule = `Every color pair must meet WCAG AA: 4.5:1 for text, links, header text, button text on the primary color and footer text, 3:1 for the primary color against the background. `
 )
@@ -45,8 +64,8 @@ func helpCenterThemeGetSpec() Spec {
 	return Spec{
 		Name:  "colliedesk_help_center_theme_get",
 		Title: "Read the help center's brand",
-		Description: `Return the brand of the public help center: logo and favicon (media library ids), logo text, website and contact links, colors, fonts and custom CSS, ` +
-			`with the contrast of every color pair (checks). A null color or font is the default look.`,
+		Description: `Return the brand of the public help center: logo and favicon (media library ids), logo text, website and contact links, colors, fonts, custom CSS, the header's Home and Solutions labels and the header, footer and social links, ` +
+			`with the contrast of every color pair (checks). A null color or font is the default look; a null label shows tab_defaults, the words of the primary language.`,
 		REST:   []string{"GET /api/v1/help-center/theme"},
 		Input:  helpCenterOnlyInput,
 		Output: `{"type":"object","required":["theme"],"properties":{"theme":` + themeSchema + `}}`,
@@ -72,10 +91,14 @@ func helpCenterThemeUpdateSpec() Spec {
 	return Spec{
 		Name:  "colliedesk_help_center_theme_update",
 		Title: "Set the help center's brand",
-		Description: `Replace the brand of the public help center: a field left out or null goes back to its default, so read it first with colliedesk_help_center_theme_get and send the whole theme. ` +
+		Description: `Replace the brand of the public help center: a field left out or null goes back to its default, so read it first with colliedesk_help_center_theme_get and send the whole theme; ` +
+			`header_links, footer_links and social_links left out keep what is saved too. ` +
+			`home_label and solutions_label left out keep what is saved; they show on the primary language's pages, other languages keep their translation. ` +
 			themeContrastRule + `A failing pair is refused with the nearest passing color; colliedesk_help_center_theme_check tries a theme first. ` +
 			`The logo and favicon must be images of the media library outside its trash; one the theme already has may stay while it is in the trash, so sending the theme back whole still saves. They are kept while the help center names them and kept no more once it names another. Fonts are stacks of the reader's own system fonts. ` +
 			`Custom CSS follows the theme on every page; one that could load anything is refused with its line and column. custom_css is required: send the CSS to keep, or null or "" to clear it. ` +
+			`contact_off left out keeps what is saved; true hides the contact link on every page. ` +
+			`show_article_counts left out keeps what is saved. ` +
 			`It changes every public page, so it needs kb_articles:publish as well as help_center:update. ` +
 			`It is safe to repeat.`,
 		Idempotent: true,

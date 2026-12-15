@@ -1,6 +1,6 @@
 .PHONY: test build e2e e2e-cross-browser eval-chat eval-mcp dev clean docs-mcp
 
-TEST_DATABASE_URL ?= postgres://colliedesk:colliedesk@127.0.0.1:55441/colliedesk_test?sslmode=disable
+TEST_DATABASE_URL ?= postgres://colliedesk:colliedesk@127.0.0.1:55442/colliedesk_test?sslmode=disable
 
 test:
 	sh tests/mail-pipe-test.sh
@@ -19,7 +19,7 @@ build:
 	mkdir -p .cache
 	cd server && go build -o ../.cache/collie ./cmd/collie
 
-# e2e needs PostgreSQL and Mailpit: docker compose --profile test up -d postgres mailpit
+# e2e needs PostgreSQL and Mailpit: docker compose --profile test up -d test-postgres mailpit
 # E2E_ARGS selects tests, for example E2E_ARGS='--grep @onboarding'.
 e2e:
 	cd web && corepack pnpm build

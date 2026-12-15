@@ -102,6 +102,9 @@ type HotSettings struct {
 	MailImageCacheBytes    int64
 	// KBSearchRetention is kb_searches.retention_days: the daily job deletes help center searches older.
 	KBSearchRetention time.Duration
+	// KBEmailPerSender and KBEmailPerWorkspace are kb_email.max_per_sender_per_hour and
+	// kb_email.max_per_workspace_per_hour; 0 is the default (domain.KBEmailCaps).
+	KBEmailPerSender, KBEmailPerWorkspace int
 	// RequireTOTP is operator.require_totp: an operator must set up an authenticator to sign in.
 	RequireTOTP bool
 }

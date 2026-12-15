@@ -208,7 +208,7 @@ test('trying again keeps the address that was typed', () => {
 
 test('a finished import says where the old help center addresses and links lead now', () => {
   const links = {
-    status: 'UNVERIFIED', detail: ['1 Freshdesk link(s) were left as written; they stop working when the Freshdesk account closes.'],
+    status: 'UNVERIFIED', detail: ['1 link(s) were left as written; a Freshdesk one stops working when the Freshdesk account closes.'],
     help_center: 'https://acme.help.example.net',
     old_addresses: { found: 36, redirected: 36, languages: ['en', 'es'], unmapped: [] },
     rewritten: { articles: 2, saved_replies: 1, links: 5 },
@@ -218,7 +218,7 @@ test('a finished import says where the old help center addresses and links lead 
   const section = screen.getByRole('region', { name: 'Old help center links' });
   expect(section).toHaveTextContent('36 of 36 old addresses lead to their new page on https://acme.help.example.net.');
   expect(section).toHaveTextContent('5 Freshdesk links in 2 articles and 1 saved reply now point at the help center.');
-  expect(section).toHaveTextContent('1 Freshdesk link(s) were left as written');
+  expect(section).toHaveTextContent('1 link(s) were left as written');
   expect(within(section).getByText('Needs a look')).toBeInTheDocument();
 });
 
@@ -234,6 +234,75 @@ test('a finished import says which Search Console tokens it carried over from th
   expect(await screen.findByRole('region', { name: 'Search Console' })).toHaveTextContent('answered HTTP 404');
 });
 
+test('a finished import says which tabs of the old help center it carried over to Brand and lists the links it had no place for', async () => {
+  const notCopied = Array.from({ length: 7 }, (_, at) => ({ label: at ? `Link ${at}` : 'Tickets', url: at ? `http://acme.example/${at}` : '/support/tickets', reason: at ? 'not https' : 'Colliedesk has no such page' }));
+  const portalHome = { status: 'OK', source: 'acme.freshdesk.com', tabs: { home: 'carried', solutions: 'same_as_default', home_label: 'Start' }, not_copied: notCopied, detail: [] };
+  page({ job: job({ state: 'finished', phase: 'full', status: 'OK', has_report: true }), report: { status: 'OK', portal_home: portalHome } });
+  const section = await screen.findByRole('region', { name: 'Old help center home page' });
+  expect(section).toHaveTextContent('All good');
+  expect(section).toHaveTextContent('Home tab: "Start" carried over to Brand.');
+  expect(section).toHaveTextContent('Solutions tab: same as the default, nothing to change.');
+  expect(section).toHaveTextContent('Not copied (7)');
+  expect(within(section).getByText('/support/tickets').closest('li')).toHaveTextContent('Tickets /support/tickets — Colliedesk has no such page');
+  // Five are listed; the rest wait behind Show 2 more.
+  expect(within(section).getByText('Show 2 more')).toBeInTheDocument();
+  expect(within(section).getByRole('link', { name: 'Open Brand settings' })).toHaveAttribute('href', '/knowledge/settings');
+  cleanup();
+  page({ job: job({ state: 'finished', phase: 'full', status: 'OK', has_report: true }), report: { status: 'OK', portal_home: { status: 'UNVERIFIED', source: 'acme.freshdesk.com', not_copied: [],
+    detail: ['The old help center\'s home page answered HTTP 404, so nothing of its look was carried over.'] } } });
+  const unread = await screen.findByRole('region', { name: 'Old help center home page' });
+  expect(unread).toHaveTextContent('Needs a look');
+  expect(unread).toHaveTextContent('The old home page could not be read, so nothing here was copied.');
+  expect(unread).toHaveTextContent('answered HTTP 404');
+  expect(unread).not.toHaveTextContent('Home tab');
+  cleanup();
+  // Nothing to change and nothing left behind: no way on is offered.
+  page({ job: job({ state: 'finished', phase: 'full', status: 'OK', has_report: true }), report: { status: 'OK', portal_home: { status: 'OK', source: 'acme.freshdesk.com',
+    tabs: { home: 'same_as_default', solutions: 'already_set' }, not_copied: [], detail: [] } } });
+  const quiet = await screen.findByRole('region', { name: 'Old help center home page' });
+  expect(quiet).toHaveTextContent('Solutions tab: Brand already had a label, so it was kept.');
+  expect(within(quiet).queryByRole('link')).not.toBeInTheDocument();
+});
+
+test('a finished import says what became of the old help center\'s contact link, and where to check it', async () => {
+  const home = (contact: object | undefined, more: object = {}) => ({ status: 'OK', source: 'acme.freshdesk.com', ...(contact ? { contact } : {}), not_copied: [], detail: [], ...more });
+  const said = async (section: object) => {
+    page({ job: job({ state: 'finished', phase: 'full', status: 'OK', has_report: true }), report: { status: 'OK', portal_home: section } });
+    const region = await screen.findByRole('region', { name: 'Old help center home page' });
+    const text = region.textContent;
+    const brand = within(region).queryByRole('link', { name: 'Open Brand settings' })?.getAttribute('href');
+    cleanup();
+    return { text, brand };
+  };
+  const mailto = await said(home({ state: 'carried', kind: 'mailto' }));
+  expect(mailto.text).toContain('All good');
+  expect(mailto.text).toContain('Contact link: the old email address carried over to Brand.');
+  expect(mailto.brand).toBe('/knowledge/settings');
+  expect((await said(home({ state: 'carried', kind: 'https' }))).text).toContain('Contact link: the old contact page carried over to Brand.');
+  expect((await said(home({ state: 'already_set', kind: 'mailto' }))).text).toContain('Contact link: Brand already had one, so it was kept.');
+  const none = await said(home({ state: 'not_found' }));
+  expect(none.text).toContain('Contact link: none on the old help center.');
+  expect(none.brand).toBeUndefined();
+  const refused = await said(home({ state: 'invalid' }, {
+    not_copied: [{ label: 'Submit a ticket', url: 'https://acme.freshdesk.com/support/tickets/new', reason: 'Colliedesk has no request form; customers write to your support address (a request form is #290)' }],
+  }));
+  expect(refused.text).toContain('Contact link: found, but not carried over (see Not copied).');
+  expect(refused.text).toContain('Not copied (1)');
+  expect(refused.text).toContain('Submit a ticket https://acme.freshdesk.com/support/tickets/new — Colliedesk has no request form');
+  expect(refused.brand).toBe('/knowledge/settings');
+});
+
+test('an old home page that could not be read says so, with why, and nothing about the contact link', async () => {
+  page({ job: job({ state: 'finished', phase: 'full', status: 'OK', has_report: true }), report: { status: 'OK', portal_home: {
+    status: 'UNVERIFIED', source: 'acme.freshdesk.com', contact: { state: 'not_found' }, not_copied: [], detail: ['The old help center\'s home page answered HTTP 404.'] } } });
+  const region = await screen.findByRole('region', { name: 'Old help center home page' });
+  expect(region).toHaveTextContent('Needs a look');
+  expect(region).toHaveTextContent('The old home page could not be read, so nothing here was copied.');
+  expect(region).toHaveTextContent('answered HTTP 404');
+  expect(region).not.toHaveTextContent('Contact link');
+  expect(within(region).getByRole('link', { name: 'Open Brand settings' })).toHaveAttribute('href', '/knowledge/settings');
+});
+
 test('links rewritten in translations are counted where they were', () => {
   const links = {
     status: 'OK', detail: [], help_center: 'https://acme.help.example.net',
@@ -242,6 +311,38 @@ test('links rewritten in translations are counted where they were', () => {
   };
   page({ job: job({ state: 'finished', phase: 'full', status: 'OK', has_report: true }), report: { status: 'OK', links } });
   expect(screen.getByRole('region', { name: 'Old help center links' })).toHaveTextContent('4 Freshdesk links in 2 articles, 1 translation and 0 saved replies now point at the help center.');
+});
+
+test('old addresses that lead to more than one help center are counted by help center, not named by the primary address', () => {
+  const links = {
+    status: 'OK', detail: [], help_center: 'https://acme.help.example.net',
+    old_addresses: { found: 36, redirected: 36, languages: ['en'], unmapped: [] },
+    rewritten: { articles: 2, saved_replies: 1, links: 5 }, left: [],
+    help_centers: [
+      { help_center_id: '11111111-1111-4111-8111-111111111111', name: 'Acme support', address: 'https://acme.help.example.net', open: true, redirected: 30 },
+      { help_center_id: '33333333-3333-4333-8333-333333333333', name: 'Partners', address: 'https://acme.help.example.net/partners', open: true, redirected: 6 },
+    ],
+  };
+  page({ job: job({ state: 'finished', phase: 'full', status: 'OK', has_report: true }), report: { status: 'OK', links } });
+  const section = screen.getByRole('region', { name: 'Old help center links' });
+  expect(section).toHaveTextContent('36 of 36 old addresses lead to their new page on 2 help centers.');
+  expect(section).not.toHaveTextContent('on https://acme.help.example.net');
+  cleanup();
+  page({ job: job({ state: 'finished', phase: 'full', status: 'OK', has_report: true }), report: { status: 'OK', links: { ...links, help_centers: links.help_centers.slice(0, 1) } } });
+  expect(screen.getByRole('region', { name: 'Old help center links' })).toHaveTextContent('36 of 36 old addresses lead to their new page on https://acme.help.example.net.');
+  cleanup();
+  page({ job: job({ state: 'finished', phase: 'full', status: 'OK', has_report: true }), report: { status: 'OK', links: { ...links, help_centers: null } } });
+  expect(screen.getByRole('region', { name: 'Old help center links' })).toHaveTextContent('36 of 36 old addresses lead to their new page on https://acme.help.example.net.');
+  // A help center that is off, or that only links lead to, takes no old address, so it is not counted.
+  cleanup();
+  const off = { help_center_id: '44444444-4444-4444-8444-444444444444', name: 'Hardware store', address: 'https://acme.help.example.net/hardware', open: false, redirected: 0 };
+  const linksOnly = { ...links.help_centers[1], redirected: 0 };
+  page({ job: job({ state: 'finished', phase: 'full', status: 'OK', has_report: true }), report: { status: 'OK', links: { ...links, help_centers: [{ ...links.help_centers[0], redirected: 36 }, off, linksOnly] } } });
+  expect(screen.getByRole('region', { name: 'Old help center links' })).toHaveTextContent('36 of 36 old addresses lead to their new page on https://acme.help.example.net.');
+  // When every old address leads to one help center that is not the primary, the sentence names that one.
+  cleanup();
+  page({ job: job({ state: 'finished', phase: 'full', status: 'OK', has_report: true }), report: { status: 'OK', links: { ...links, help_centers: [{ ...links.help_centers[0], redirected: 0 }, { ...links.help_centers[1], redirected: 36 }] } } });
+  expect(screen.getByRole('region', { name: 'Old help center links' })).toHaveTextContent('36 of 36 old addresses lead to their new page on https://acme.help.example.net/partners.');
 });
 
 test('without a help center address the links section names none', () => {

@@ -86,14 +86,14 @@ func (s *Service) Authenticate(ctx context.Context, raw string, viaCookie bool) 
 			a.timezone_override,a.setup_guide_hidden,a.trial_emails_off,a.kb_list_columns,a.kb_editor,s.id::text,w.trial_ends_at,COALESCE(s.scope,''),s.permissions,s.legacy,
 			w.trial_extended_at IS NOT NULL,s.created_at,s.last_seen_at,`+countAgents+`,
 			`+personRolesColumn+`,
-			COALESCE(sr.id::text,''),COALESCE(sr.name,''),sr.system,sr.permissions,COALESCE(s.oauth_resource,'')
+			COALESCE(sr.id::text,''),COALESCE(sr.name,''),sr.system,sr.permissions,COALESCE(s.oauth_resource,''),a.public_name
 			FROM sessions s JOIN agents a ON a.id=s.agent_id AND a.workspace_id=s.workspace_id JOIN workspaces w ON w.id=s.workspace_id
 			LEFT JOIN roles sr ON sr.workspace_id=s.workspace_id AND sr.id=s.role_id
 			WHERE s.workspace_id=$3 AND `+match+` AND s.revoked_at IS NULL AND s.expires_at>$2 AND a.deactivated_at IS NULL`, args...).
 			Scan(&principal.Workspace.ID, &principal.Workspace.Slug, &principal.Workspace.Name, &principal.Workspace.Timezone,
 				&principal.Agent.ID, &principal.Agent.Email, &principal.Agent.DisplayName,
 				&principal.Agent.TimezoneOverride, &principal.Agent.SetupGuideHidden, &principal.Agent.TrialEmailsOff, &principal.Agent.KBListColumns, &principal.Agent.KBEditor, &principal.SessionID, &trialEndsAt, &scope, &tokenPermissions, &legacy,
-				&trialExtended, &createdAt, &lastSeenAt, &activeAgents, &roles, &limit.ID, &limit.Name, &limit.System, &limit.Permissions, &principal.Resource)
+				&trialExtended, &createdAt, &lastSeenAt, &activeAgents, &roles, &limit.ID, &limit.Name, &limit.System, &limit.Permissions, &principal.Resource, &principal.Agent.PublicName)
 		if errors.Is(err, pgx.ErrNoRows) {
 			if viaCookie && !oauthAccess {
 				revoked, err := sessionRevokedHere(ctx, tx, workspaceID, hash)

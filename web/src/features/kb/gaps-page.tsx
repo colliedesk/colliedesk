@@ -9,6 +9,7 @@ import { useHolds } from '../../lib/permissions-context';
 import { messages } from '../../messages';
 import { HelpTip } from '../../ui/help-tip';
 import { GapSignals } from './gap-signals';
+import { ImportDrafts } from './import-drafts';
 import { gapKinds, gapsApi } from './gaps-api';
 import type { KBGap, KBGapKind, KBGapStatus } from './gaps-api';
 import { gapsMessages as g } from './gaps-messages';
@@ -32,7 +33,9 @@ export function GapsRoute() {
   const [kind, setKind] = useState<KBGapKind | ''>('');
   const [opened, setOpened] = useState<string>();
   const [toast, setToast] = useState<Toast>();
-  const gaps = useQuery({ queryKey: ['kb-gaps', status, kind], queryFn: ({ signal }) => gapsApi.list(status, kind || undefined, signal), placeholderData: keepPreviousData });
+  // While an import's topics are read or drafted, the page asks again every 3 seconds; it stops once that ends.
+  const gaps = useQuery({ queryKey: ['kb-gaps', status, kind], queryFn: ({ signal }) => gapsApi.list(status, kind || undefined, signal), placeholderData: keepPreviousData,
+    refetchInterval: (query) => (['waiting', 'running'].includes(query.state.data?.import_drafts?.status ?? '') ? 3000 : false) });
   const update = useMutation({
     mutationFn: ({ gap, body }: { gap: KBGap; body: Change; toast: (saved: KBGap) => Toast | undefined }) => gapsApi.update(gap.id, body),
     onSuccess: (saved, { toast: next }) => { setToast(next(saved)); setOpened(undefined); },
@@ -85,6 +88,7 @@ export function GapsRoute() {
               {gapKinds.map((value) => <option key={value} value={value}>{g.kinds[value]}</option>)}
             </select>
           </div>
+          {gaps.data?.import_drafts && <ImportDrafts offer={gaps.data.import_drafts} timeZone={timeZone} />}
           {gaps.isError && <p role="alert" className="error-copy">{g.loadFailed}{' '}
             <button type="button" className="link-action" onClick={() => void gaps.refetch()}>{kbMessages.retry}</button></p>}
           {gaps.isPending && <p role="status" className="muted-copy">{messages.loading}</p>}

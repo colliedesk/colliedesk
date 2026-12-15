@@ -10,6 +10,7 @@ import { kbMessages } from './kb-messages';
 import { listMessages } from './list-messages';
 import { languageName } from './translation-messages';
 import { VisibilityBadge } from './visibility-badge';
+import { teamLink, teamRel } from './team-link';
 
 interface ArticleRowProps {
   article: KBArticleSummary;
@@ -31,7 +32,7 @@ export function ArticleRow({ article, columns, collection, timezone, isPublic, o
   const everyone = article.effective_visibility === 'everyone';
   const open = published && everyone && isPublic === true;
   const openButton = open
-    ? <a className="kb-article-open icon-button" href={article.url} target="_blank" rel="noreferrer" aria-label={kbMessages.openPublic(article.title)} data-tip={kbMessages.openOnHelpCenter}><Icon name="external" /></a>
+    ? <a className="kb-article-open icon-button" href={teamLink(article.url)} target="_blank" rel={teamRel} aria-label={kbMessages.openPublic(article.title)} data-tip={kbMessages.openOnHelpCenter}><Icon name="external" /></a>
     : <span className="kb-article-open" aria-hidden="true" title={published && everyone ? kbMessages.turnOnToOpen : undefined}><Icon name="external" /></span>;
   const meta = [columns.includes('collection') ? undefined : collection, kbMessages.articleNumber(article.number)];
   return (

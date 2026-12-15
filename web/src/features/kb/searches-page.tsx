@@ -26,7 +26,7 @@ export function SearchesRoute() {
           {data && data.searches === 0 && <p className="empty-copy">{s.empty}</p>}
           {data && data.searches > 0 && <>
             <p className="muted-copy">{s.total(data.searches)} <HelpTip label={s.heading} text={s.tip} /></p>
-            <Terms label={s.noResults} lead={s.noResultsLead} empty={s.noResultsEmpty} terms={data.no_results} stats={(term) => s.stats(term.searches, null, null)}
+            <Terms label={s.noResults} lead={s.noResultsLead} empty={s.noResultsEmpty} terms={data.no_results} stats={(term) => s.stats(term.searches, null, null, term.contacted)}
               write={holds('kb_articles:create')} />
             <Terms label={s.nothingOpened} lead={s.nothingOpenedLead} empty={s.nothingOpenedEmpty} terms={data.nothing_opened} stats={(term) => s.stats(term.searches, term.results, null)} />
             <Terms label={s.top} lead={s.topLead} terms={data.top} stats={(term) => s.stats(term.searches, term.results, term.opened)} />

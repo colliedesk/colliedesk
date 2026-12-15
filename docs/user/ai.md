@@ -526,8 +526,9 @@ Drafts, triage and replies:
 - With `ai_assist:create`, an agent asks for a reply draft, reads it and discards it like a person
   (`colliedesk_ai_draft_create`, `colliedesk_ai_draft_get`, `colliedesk_ai_drafts_list`,
   `colliedesk_ai_draft_discard`).
-- With the same permission, it reads, asks for, applies and dismisses triage suggestions
-  (`colliedesk_ai_triage_get`, `_create`, `_accept`, `_dismiss`).
+- With the same permission, it reads, asks for and dismisses triage suggestions
+  (`colliedesk_ai_triage_get`, `_create`, `colliedesk_ai_triage_decide`); applying or undoing one
+  changes the conversation, so `colliedesk_ai_triage_decide` also needs `conversations:update`.
 - It can leave its own written reply as a draft for a person to send (`colliedesk_reply_draft`).
 - Sending a reply needs `messages:send`. A token that replies from a draft passes its id (`ai_draft_id`
   on `colliedesk_reply_send`), so the draft records how close the reply stayed to it, as when a person

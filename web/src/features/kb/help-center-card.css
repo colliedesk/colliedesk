@@ -26,3 +26,30 @@
 /* The help center's address follows its custom domain (up to 253 characters with no space): it breaks anywhere
    rather than widen the page. */
 .hc-address { overflow-wrap: anywhere; }
+/* Home order of one help center (help-center-home-order.tsx): its top-level collections, first to last, each
+   with Move up / Move down. The list never scrolls on its own: the page scrolls (25 rows and more). */
+.hc-home-body { position: relative; }
+/* The announcement (.sr-only) sits at the body's corner, so it never widens the card by a pixel (#269). */
+.hc-home-body > .sr-only { left: 0; top: 0; }
+.hc-home-list { display: grid; margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.hc-home-row { display: grid; grid-template-columns: 3ch minmax(0, 1fr) auto; align-items: center; gap: var(--space-1) var(--space-3);
+  min-height: calc(var(--control) + 2 * var(--space-2)); padding: var(--space-2) 0; border-bottom: 1px solid var(--line); }
+/* The place is a number the eye can follow down 25 rows; the list (ol) already tells it to a screen reader. */
+.hc-home-place { align-self: start; color: var(--text-3); font-size: var(--fs-label); font-variant-numeric: tabular-nums; line-height: 20px; text-align: right; }
+.hc-home-name { display: grid; gap: 2px; min-width: 0; }
+/* A name has up to 200 characters, with or without spaces, in any script: it wraps, never widens the page. */
+.hc-home-name > strong { color: var(--text-1); font-size: var(--fs-ui); font-weight: 500; line-height: 20px; overflow-wrap: anywhere; }
+.hc-home-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); color: var(--text-3); font-size: var(--fs-label); line-height: 16px; }
+.hc-home-meta > .badge { line-height: 16px; }
+.hc-home-row > .kb-order { align-self: center; padding-right: 0; }
+/* A move that failed says so under the row it was asked on. */
+.hc-home-row > .error-copy { grid-column: 2 / -1; margin: 0; font-size: var(--fs-small); overflow-wrap: anywhere; }
+/* The arrows sit at the card's right edge: their tips open leftward, and take no room while hidden. */
+.hc-home-row .kb-order [data-tip]::after { left: auto; right: 0; translate: 0 0; }
+.hc-home-row .kb-order [data-tip]:not(:hover, :focus-visible)::after { display: none; }
+.hc-home-body > .error-copy, .hc-home-body > .muted-copy { margin: 0; overflow-wrap: anywhere; }
+.hc-home-retry { justify-self: start; }
+/* Touch: the arrows (and the gap that keeps them lined up) are 44 px; the row grows with them. */
+@media (pointer: coarse) {
+  .hc-home-row .kb-order .icon-button, .hc-home-row .kb-order-gap { width: var(--touch); height: var(--touch); min-height: var(--touch); }
+}

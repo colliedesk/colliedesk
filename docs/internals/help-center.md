@@ -262,6 +262,48 @@ Decisions and traps only. Code: `server/internal/helpcenter` (routing, pages, Ma
   whole theme, so a body without the field, from a web bundle loaded before it existed or an agent
   that does not know the field, would clear the CSS silently. It is 422 `validation_failed` instead;
   null or `""` clears it. The check and the preview save nothing and keep it optional.
+- **Fields added after `custom_css` keep what is saved when left out** (`domain.ThemeKept`,
+  `sent[T]` in the handler). A newer field that a whole-replace save reset when left out would let a
+  page loaded before it, or an agent's saved request, wipe what an admin or the Freshdesk import set,
+  and making it required like `custom_css` would break those clients. So `home_label` and
+  `solutions_label` (and later fields) are: left out, kept; null or `""`, removed. The save writes
+  `CASE WHEN keep THEN column ELSE value END` in the row it locked; the preview reads the saved value in
+  its one transaction (`store.HelpCenterPreview`); the check only validates. The older fields keep the
+  whole-replace rule, so an agent still reads the theme before an update.
+- **Tab labels are one string, shown on the primary language's pages.** `view.in("")` puts
+  `home_label` and `solutions_label` in place of the translated Home and Solutions, so the header, the
+  breadcrumb, the Solutions page's heading and title and the structured data all follow; a page in
+  another language keeps its translation (an admin writes in one language, and the import reads one
+  label). With a label shown, the tabs take a row of their own after the header's first
+  (`page.TabsRow`, template `siteNav`, `.masthead-tabs`): a 40-character label would otherwise squeeze
+  the title. The labels are part of `brand.key`, so the ETag changes with them. The API answers
+  `tab_defaults`, the words a null label shows.
+- **The contact link defaults to the support address and has an off switch (#804).** `contactOf`
+  (`theme.go`) decides it once per view: `contact_off` hides it on every page (footer, "Still need
+  help?", the empty search; the phone number stays); else `contact_url`; else mailto: the
+  `support_address` of the workspace's default email channel, on and not removed
+  (`helpCenterContactDefault`, read in `OpenHelpCenterAt`'s own query, so no extra transaction), and
+  only when it is one plain address (`domain.ContactDefaultLink`). Email channels belong to no help
+  center, so every help center of a workspace has the same default. The resolved link is part of
+  `brand.key`: a changed default address changes the ETag, never a stale 304. The theme API answers it
+  as `contact_default`. `contact_off` is a field added after `custom_css`, so a save or preview that
+  leaves it out keeps what is saved (`domain.ThemeKept`).
+- **Article counts are `data-count`, shown (#821).** `show_article_counts` adds a badge beside each home
+  card's name and section chip and each Solutions name, and ends every home card with `ViewAllN`. The
+  number is the `Count` the element already carries in `data-count` (home: `node.total`, topic and
+  sections; chip: the section's `total`; Solutions: `Published`, its own), so no query is added and a
+  team's old `attr(data-count)` CSS still matches. A Solutions topic with no article of its own shows no
+  0. The digits are `aria-hidden` and a `.visually-hidden` `ArticlesN` follows the link, so the link's
+  name stays the topic's. Every new class (`has-count`, `topic-count`) is printed only while it is on,
+  so a help center that never turned it on renders byte for byte as before, and its ETag is unchanged:
+  `brand.key` gains `counts` only while on. The column is nullable: NULL (nobody set it) reads false,
+  and the theme save writes a value only when it differs from the one in effect (`keptOrChanged`), so a
+  form or an agent sending `false` back for a box it did not touch keeps NULL for an import to turn on
+  (`store.CarryOverHelpCenterArticleCounts` writes only a NULL one).
+- **A click on the empty search's contact link is counted at `/search/contact`.** It lies below
+  `/search`, a reserved handle, so no other help center can shadow it (`/contact` could, since
+  `contact` is a valid handle). The route is a 303 with no body, so the CSP is unchanged, and its
+  target is built from the settings only (see `knowledge-base.md`, "Contact clicks").
 - **Search Console tokens are their own resource** (`/api/v1/help-center/search-console`), not theme
   fields. A field left out stays, because two optional tokens in a whole-replace body would let a
   client that knows only one erase the other, and losing a token breaks a verified property. The
@@ -270,6 +312,26 @@ Decisions and traps only. Code: `server/internal/helpcenter` (routing, pages, Ma
   to `[A-Za-z0-9_-]{16,100}` in the domain, the SQL check and the template's attribute escaping;
   any one of the three keeps a quote or angle bracket out of the head. A save bumps
   `content_version`, which is in every page's ETag.
+- **Header, footer and social links are theme fields, rendered by the server** (`domain/theme-links.go`,
+  `helpcenter/theme-links.go`, columns `header_links`, `footer_links`, `social_links`). Up to 5 header
+  links join Home and Solutions in the tab row (`page.TabsRow`, so a 40-character label never squeezes
+  the title), up to 10 footer links take a row under the footer's first, and the social accounts are
+  icons at the end of that first row, in the fixed order of `domain.SocialNetworks`. Every address is
+  an absolute `https` one with a host and no user name (`checkThemeURL`), and a social address must be
+  on its network's host or a subdomain of it, so the footer never shows an "X" icon that opens
+  somewhere else; `html/template` escapes them again. The icons are inline SVG paths, constants of
+  `socialIcons` (Simple Icons, CC0; LinkedIn is not in Simple Icons and is drawn here), named by
+  `aria-label` on the link: no sr-only span, which overflowed a wrapping flex row by 1 px (#269).
+  Nothing loads from another origin and the CSP is unchanged. Labels are one string shown as written
+  in every language: no translation exists for them. Like the tab labels, the three fields keep what
+  is saved when a save leaves them out (`ThemeKept`), and an error names the item, 0-based:
+  `header_links.2.url`, `footer_links` (too many), `social_links.x`. The JSON body decoder's
+  `DisallowUnknownFields` does not reach into a custom `UnmarshalJSON`, so `sent[T]` decodes its value
+  with its own strict decoder: an unknown key inside a link or `social_links` is a 400, not dropped.
+  The body decoder does not say which field a custom unmarshaler refused, so the two lists are types
+  of their own (`headerLinkList`, `footerLinkList`) and `themeShapes` maps the refused type to a line
+  that names the field and its shape.
+  The links are in `brand.key` and every save bumps `content_version`, so the ETag follows them.
 - **The Freshdesk head snippet is built from `SiteURL` and the ledger** (`FreshdeskHeadSnippet`,
   `Site.LegacyRedirects`, `GET /api/v1/help-center/freshdesk-redirect`). The script's target is a JSON
   string of the help center address plus either a path from the map (collection and article paths the
@@ -567,6 +629,13 @@ Decisions and traps only. Code: `server/internal/helpcenter` (routing, pages, Ma
   `codeLanguages`, never `lexers.Get`, and `highlightTime` counts only the token reads: the first use
   of a lexer compiles its rules, which is not the article's cost.
 
+- **The author line never reads an email (#822).** An article page with `show_author` names its author
+  by `public_name`, else `display_name` when it holds no `@`, else nothing (`helpCenterAuthorName`,
+  `shownKBAuthor`); the reader has column `SELECT` on `agents` without `email`, so a query that falls back
+  to the email fails with permission denied instead of publishing it. The name is its own `p.meta.meta-author`
+  line (a " · " separator would clash with the `In` word of Korean and Chinese), and JSON-LD `author` appears
+  only with that line. A rename or a new public name of an agent who wrote an article, a changed author and
+  the setting itself bump `content_version`, and `show_author` is in the ETag.
 - **A build without a version still changes its ETag.** Development builds have an empty version;
   the template hash in the ETag keeps an edited page from being revalidated as the old one.
 - **The labels follow the page's language.** `locale` (or the language of a `/<locale>/` page) sets

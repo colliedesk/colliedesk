@@ -13,7 +13,7 @@ const key = 'colliedesk-survey-switch-blocker-v1';
 
 function meWith(overrides: { role?: 'admin' | 'agent'; plan?: string; endsIn?: number; internal?: boolean } = {}) {
   return {
-    agent: { id: '11111111-1111-4111-8111-111111111111', email: 'ada@example.com', display_name: '', roles: rolesOf(overrides.role ?? 'admin'), timezone_override: null }, permissions: permissionsOf(overrides.role ?? 'admin'),
+    agent: { id: '11111111-1111-4111-8111-111111111111', email: 'ada@example.com', display_name: '', roles: rolesOf(overrides.role ?? 'admin'), timezone_override: null, public_name: null }, permissions: permissionsOf(overrides.role ?? 'admin'),
     workspace: { id: '22222222-2222-4222-8222-222222222222', slug: 'beta-desk', name: 'Beta Desk', timezone: 'UTC' },
     timezone: 'UTC', token: null,
     plan: { plan: overrides.plan ?? 'trial', trial_ends_at: inDays(overrides.endsIn ?? 5), locked: false, trial_extended: false, agents_over: 0, seat_paused: false, internal: overrides.internal ?? false },

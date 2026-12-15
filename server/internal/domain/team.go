@@ -21,6 +21,8 @@ type TeamMember struct {
 	LastActiveAt *time.Time `json:"last_active_at"`
 	// OpenConversations counts the open and pending conversations assigned to the agent.
 	OpenConversations int `json:"open_conversations"`
+	// PublicName is the name customers see on the help center articles the agent wrote (Agent.PublicName).
+	PublicName *string `json:"public_name"`
 }
 
 // Sentinel errors of agent management; the API maps each to its own code.

@@ -556,6 +556,10 @@ Setup and forwarding:
 - `kb_address` in the same answer is the workspace's knowledge base address, or `null` where the
   server does not offer one. Mail to it becomes a draft article (see
   [knowledge base](knowledge-base.md#save-a-mail-as-a-draft-article)).
+- `kb_address_drops` lists the mail to that address dropped over an hourly limit in the last 7 days,
+  newest first, at most 20 rows: `reason` (`sender_hourly_cap` or `workspace_hourly_cap`), `sender`
+  (`id` and `name`; `null` once the member's account is gone), the `limit` it passed, `count` and
+  `first_at` / `last_at`. It is `[]` when nothing was dropped and `null` when `kb_address` is.
 - `GET /api/v1/channels/{id}/email/forwarding-confirmation` reads Gmail's forwarding confirmation code
   and link, as the step shows them. MCP: `colliedesk_email_forwarding_confirmation_get`. It answers for
   the last 24 hours.

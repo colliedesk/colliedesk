@@ -76,17 +76,28 @@ type articleLink struct {
 	Current    bool
 }
 
+// chip is a section of a home card: its link and, while the help center shows counts, its number.
+type chip struct {
+	Name, URL  string
+	Count      int
+	CountLabel string
+	ShowCount  bool
+}
+
 type collectionCard struct {
 	Name, Description, URL string
 	Count                  int
 	Articles               []articleLink
-	Children               []link
+	Children               []chip
 	More                   bool
 	// Sub is true for a collection inside another, on the Solutions page.
 	Sub bool
 	// The card's words in the page's language: how many articles, the link to all of them (or to the
 	// collection) and the name of its list of sections.
 	CountLabel, MoreLabel, SectionsLabel string
+	// ShowCount shows Count beside the name, with CountLabel for a screen reader, while the theme
+	// turns the article counts on (domain.HelpCenterTheme.ShowArticleCounts).
+	ShowCount bool
 }
 
 // languageLink is one language of the page in the language menu, or a hreflang alternate.
@@ -105,6 +116,9 @@ type page struct {
 	// SolutionsURL is the page of every collection and its articles, linked from the header beside Home;
 	// Tab is the header link of the page the reader is on: tabHome, tabSolutions or none.
 	SolutionsURL, Tab string
+	// TabsRow puts Home and Solutions in a row of their own under the header's first, for the room a
+	// label the admin wrote may need: set on the pages that show one.
+	TabsRow bool
 	// T are the help center's own words in the page's language (ui-text.go).
 	T uiText
 	// Languages are the page in every language it exists in, for the menu; Alternates the same for
@@ -156,6 +170,9 @@ type page struct {
 	Article string
 	// StillHelp is the article's "Still need help?" block (still-help.go).
 	StillHelp *stillHelp
+	// ByAuthor is the meta line's "By <author>" of an article, "" when the help center shows no
+	// author (author.go).
+	ByAuthor string
 
 	Searched bool
 	Results  []searchResult
@@ -172,6 +189,10 @@ type page struct {
 	Logo                *pageImage
 	Website, Contact    *link
 	Phone               *phoneLink
+	// The admin's own links (theme-links.go): after Home and Solutions in the header, in the footer row,
+	// and the social icons in the footer.
+	HeaderLinks, FooterLinks []link
+	Social                   []socialLink
 
 	// What a channel type adds (channels.HelpCenterAdditions): the header's link on every page, and on an
 	// article its style sheet, its script and its box, with the article it is about.
@@ -191,7 +212,7 @@ func (s *Site) page(v view, title string, crumbs []link) page {
 	if title != "" {
 		full = title + " · " + siteTitle
 	}
-	data := page{Lang: v.locale(), Title: full, SiteTitle: siteTitle, Home: v.home, SearchURL: v.root + "/search", SolutionsURL: v.root + CollectionPath(nil), T: v.text,
+	data := page{Lang: v.locale(), Title: full, SiteTitle: siteTitle, Home: v.home, SearchURL: v.root + "/search", SolutionsURL: v.root + CollectionPath(nil), T: v.text, TabsRow: v.tabsRow,
 		Style: v.base + stylePath + s.pages.styleName, NoIndex: v.site.Trial, Crumbs: crumbs,
 		GoogleVerification: v.site.SearchConsole.Google, BingVerification: v.site.SearchConsole.Bing}
 	v.brand.fill(&data, v)
@@ -351,7 +372,7 @@ func (v view) articleLinks(articles []domain.PublicKBArticle, current int64) []a
 func (v view) card(n *node, articles []articleLink) collectionCard {
 	card := collectionCard{Name: n.Name, Description: n.Description, URL: v.collectionURL(n), Count: n.total, Articles: articles}
 	for _, child := range visible(n.children) {
-		card.Children = append(card.Children, link{Name: child.Name, URL: v.collectionURL(child)})
+		card.Children = append(card.Children, chip{Name: child.Name, URL: v.collectionURL(child), Count: child.total, CountLabel: v.count(child.total)})
 	}
 	card.More = n.total > len(articles)
 	card.CountLabel = v.count(n.total)
@@ -420,8 +441,17 @@ func (s *Site) homeOf(v view, t tree, articles []domain.PublicKBArticle) page {
 	data := s.page(v, "", nil)
 	data.HeroSearch, data.Canonical, data.Tab = true, v.homeURL(), tabHome
 	data.StructuredData = []template.JS{v.breadcrumbs(nil, link{Name: v.text.Home, URL: v.home})}
+	counts := v.site.Theme.ShowArticleCounts
 	for _, root := range visible(t.roots) {
-		data.Collections = append(data.Collections, v.card(root, byCollection[root.ID]))
+		card := v.card(root, byCollection[root.ID])
+		if counts {
+			// Every card ends with View all N, even when it lists all of them, as a Freshdesk portal's do.
+			card.ShowCount, card.MoreLabel = true, fmt.Sprintf(v.text.ViewAllN, root.total)
+			for index := range card.Children {
+				card.Children[index].ShowCount = true
+			}
+		}
+		data.Collections = append(data.Collections, card)
 	}
 	// The home of every language with something published in it; the primary one always.
 	paths := pagePaths{"": ""}
@@ -713,6 +743,7 @@ func (s *Site) articleOf(v view, t tree, article domain.PublicKBArticle, neighbo
 		data.Files = v.fileLinks(article.Attachments)
 	}
 	data.Tags = article.Tags
+	data.ByAuthor = v.byAuthor(article)
 	paths := pagePaths{}
 	for lang, slug := range article.Alternates {
 		paths[lang] = ArticlePath(article.Number, slug)
@@ -726,13 +757,19 @@ func (s *Site) articleOf(v view, t tree, article domain.PublicKBArticle, neighbo
 	return data, rendered.plain
 }
 
-func (s *Site) search(response http.ResponseWriter, request *http.Request, v view) {
-	// Postgres refuses NUL and invalid UTF-8 in text; neither can be part of a word anyway.
+// searchWords are the words of a request's q: valid UTF-8, without NUL (Postgres refuses both in text,
+// and neither can be part of a word), spaces folded, at most maxSearchChars.
+func searchWords(request *http.Request) string {
 	query := strings.ReplaceAll(strings.ToValidUTF8(request.URL.Query().Get("q"), ""), "\x00", "")
 	query = strings.Join(strings.Fields(query), " ")
 	if utf8.RuneCountInString(query) > maxSearchChars {
 		query = string([]rune(query)[:maxSearchChars])
 	}
+	return query
+}
+
+func (s *Site) search(response http.ResponseWriter, request *http.Request, v view) {
+	query := searchWords(request)
 	// A kept search is a new row each time: its page is never answered 304 from an ETag.
 	logged := s.logsSearch(request, query)
 	if !logged && fresh(response, request, v.etag) {
@@ -783,7 +820,7 @@ func (s *Site) search(response http.ResponseWriter, request *http.Request, v vie
 		switch len(data.Results) {
 		case 0:
 			data.ResultsLabel = fmt.Sprintf(v.text.NoResults, query)
-			data.SearchContact = searchContactOf(data, query, v.locale())
+			data.SearchContact = searchContactOf(data, query, v.locale(), v.root, opened)
 		case 1:
 			data.ResultsLabel = fmt.Sprintf(v.text.ResultOne, 1, query)
 		default:

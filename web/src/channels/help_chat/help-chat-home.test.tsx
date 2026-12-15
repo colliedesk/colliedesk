@@ -24,7 +24,7 @@ const CHAT = '88888888-8888-4888-8888-888888888888';
 const OTHER = '99999999-9999-4999-8999-999999999999';
 const CENTER = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const me = (role: 'admin' | 'agent') => ({
-  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: 'Sam', roles: rolesOf(role), timezone_override: null }, permissions: permissionsOf(role),
+  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: 'Sam', roles: rolesOf(role), timezone_override: null, public_name: null }, permissions: permissionsOf(role),
   workspace: { id: '22222222-2222-4222-8222-222222222222', slug: 'acme', name: 'Acme', timezone: 'UTC' }, timezone: 'UTC', plan: null,
 });
 const config = { channel_id: CHAT, enabled: true, greeting: 'Hello from Acme', suggestions: ['Where is my order?'], instructions: '', widget_origins: [], live: false };
@@ -205,7 +205,10 @@ test('the test chat answers as the customer sees it, and Yes, No and Talk to a p
   expect(pane.querySelector('[role="tabpanel"]')?.textContent).not.toContain('**');
   expect(pane.textContent).toContain('[1]');
   const sources = within(pane).getByRole('list', { name: 'Learn more in these articles' });
-  expect(within(sources).getByRole('link', { name: /Reset your password/ })).toHaveAttribute('href', 'https://help.acme.test/a/12');
+  // The article opens on the help center as the team's preview, not counted as a reader's view.
+  const source = within(sources).getByRole('link', { name: /Reset your password/ });
+  expect(source).toHaveAttribute('href', 'https://help.acme.test/a/12?colliedesk_team=1');
+  expect(source).toHaveAttribute('rel', 'noopener');
   const calls = aiApi.chatPreview.mock.calls.length + helpChatApi.setLive.mock.calls.length + channelsApi.update.mock.calls.length;
   fireEvent.click(within(pane).getByRole('button', { name: 'Yes' }));
   expect(within(pane).getByRole('button', { name: 'Yes' })).toHaveAttribute('aria-pressed', 'true');

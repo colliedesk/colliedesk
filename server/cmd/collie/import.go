@@ -93,6 +93,11 @@ func importCommand(ctx context.Context, pool *pgxpool.Pool, args []string, outpu
 			return err
 		}
 	}
+	if next := report.NextStep(); next != "" {
+		if _, err := fmt.Fprintf(output, "Next: %s\n", next); err != nil {
+			return err
+		}
+	}
 	switch report.Status {
 	case freshdesk.StatusFailed:
 		return fmt.Errorf("import FAILED: %d failure(s); see %s, fix the cause and run the same command again", len(report.Failures), markdownPath)

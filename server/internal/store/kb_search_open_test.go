@@ -25,8 +25,8 @@ func searchArticle(t *testing.T, s *store.Store, workspace, slug string) string 
 	return article.ID
 }
 
-// The first article a reader opens from a search is kept; a later open, or an article or search of
-// another workspace, changes nothing.
+// The first article a reader opens from a search is kept; a later open, an open on another help
+// center of the workspace, or an article or search of another workspace, changes nothing.
 func TestOnlyTheFirstArticleOpenedFromASearchOfTheSameWorkspaceIsKept(t *testing.T) {
 	pool := databasetest.Pool(t)
 	s := store.New(pool)
@@ -38,17 +38,20 @@ func TestOnlyTheFirstArticleOpenedFromASearchOfTheSameWorkspaceIsKept(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.OpenKBSearch(ctx, other, id, foreign); err != nil {
+	if err := s.OpenKBSearch(ctx, other, "", id, foreign); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.OpenKBSearch(ctx, workspace, id, foreign); err != nil {
+	if err := s.OpenKBSearch(ctx, workspace, "", id, foreign); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.OpenKBSearch(ctx, workspace, secondHelpCenter(t, pool, workspace, "second"), id, first); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, _, opened := searchRow(t, pool, id); opened != "" {
-		t.Fatalf("opened = %q after opens across workspaces, want nothing", opened)
+		t.Fatalf("opened = %q after opens across workspaces and help centers, want nothing", opened)
 	}
 	for _, article := range []string{first, second} {
-		if err := s.OpenKBSearch(ctx, workspace, id, article); err != nil {
+		if err := s.OpenKBSearch(ctx, workspace, "", id, article); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -68,7 +71,7 @@ func TestPurgingTheOpenedArticleKeepsTheSearch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.OpenKBSearch(ctx, workspace, id, article); err != nil {
+	if err := s.OpenKBSearch(ctx, workspace, "", id, article); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `DELETE FROM kb_articles WHERE id=$1`, article); err != nil {
@@ -85,6 +88,7 @@ func TestSearchesOlderThanTheRetentionAreDeleted(t *testing.T) {
 	s := store.New(pool)
 	ctx := context.Background()
 	workspace := testWorkspace(t, pool, "kb-search-retention")
+	primaryHelpCenter(t, pool, workspace)
 	old, err := s.LogKBSearch(ctx, workspace, "", "old words", 0)
 	if err != nil {
 		t.Fatal(err)

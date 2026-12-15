@@ -122,6 +122,10 @@ var keys = []Key{
 	{Name: "kb_video.max_bytes", Env: "KB_VIDEO_MAX_BYTES", Default: "209715200", Hot: true, Group: GroupLimits, Import: "limits", Guards: []Guard{GuardPreview}},
 	// How long help center searches are kept for the search report; a daily job deletes older ones.
 	{Name: "kb_searches.retention_days", Default: "180", Hot: true, Group: GroupLimits},
+	// How many mails to the knowledge base address make drafts in an hour, from one member and from the
+	// whole workspace; mail over either is dropped and listed in the email settings.
+	{Name: "kb_email.max_per_sender_per_hour", Default: "20", Hot: true, Group: GroupLimits},
+	{Name: "kb_email.max_per_workspace_per_hour", Default: "100", Hot: true, Group: GroupLimits},
 	{Name: "problem_report.workspace", Env: "PROBLEM_REPORT_WORKSPACE", Hot: true, Group: GroupLimits, Import: "problem-report", Guards: []Guard{GuardPreview}},
 	// The environment can still turn the usage report off (DISABLE_TELEMETRY, DO_NOT_TRACK), never on.
 	{Name: "telemetry.enabled", Default: "true", Group: GroupLimits},

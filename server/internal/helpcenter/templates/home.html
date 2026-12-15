@@ -12,14 +12,14 @@
 <ul class="cards">
 {{- range .Collections}}
 <li class="card">
-<h3 class="card-tab"><a href="{{.URL}}" data-count="{{.Count}}">{{.Name}}</a></h3>
+<h3 class="card-tab{{if .ShowCount}} has-count{{end}}"><a href="{{.URL}}" data-count="{{.Count}}">{{.Name}}</a>{{template "topicCount" .}}</h3>
 <div class="card-body">
 {{- with .Description}}<p class="card-desc">{{.}}</p>{{end}}
 {{- if .Articles}}
 <ul class="card-list">{{range .Articles}}<li><a href="{{.URL}}">{{.Title}}</a></li>{{end}}</ul>
 {{- end}}
 {{- if .Children}}
-<ul class="chips" aria-label="{{.SectionsLabel}}">{{range .Children}}<li><a href="{{.URL}}">{{.Name}}</a></li>{{end}}</ul>
+<ul class="chips" aria-label="{{.SectionsLabel}}">{{range .Children}}<li{{if .ShowCount}} class="has-count"{{end}}><a href="{{.URL}}">{{.Name}}</a>{{template "topicCount" .}}</li>{{end}}</ul>
 {{- end}}
 <a class="card-more" href="{{.URL}}" data-count="{{.Count}}">{{.MoreLabel}}<span aria-hidden="true"> →</span></a>
 </div>

@@ -220,3 +220,13 @@ a.ch-type::after, button.ch-type::after { content: ""; flex: none; width: 16px; 
 .live-row .live-row-line { grid-column: 1; color: var(--text-3); font-size: var(--fs-small); }
 .live-row .live-row-line.error-copy { color: var(--danger); }
 .live-row .live-row-switch { grid-column: 2; grid-row: 1 / span 4; justify-self: end; }
+
+/* Mail to the knowledge base address dropped over an hourly cap (kb-address-drops.tsx): the History's rows in a
+   panel; a long name or a big number wraps, never widens the page. */
+.kb-drops { display: grid; gap: var(--space-2); min-width: 0; }
+.kb-drops h3 { margin: 0; color: var(--text-2); font-size: var(--fs-small); font-weight: 600; }
+.kb-drops .ch-history li > span { min-width: 0; overflow-wrap: anywhere; }
+.kb-drops .ch-history .kb-drops-former { color: var(--text-2); font-weight: 500; }
+.kb-drops .button-row { margin: 0; }
+/* The page of a workspace with no email address: the knowledge base address in its own card under the setup. */
+.kb-address-card .settings-body { gap: var(--space-3); }

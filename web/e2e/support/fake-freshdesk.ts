@@ -51,7 +51,12 @@ const requesterIndex = (id: number) => (id - 1) % fixture.contacts;
 export const contactEmail = (index: number) => index === fixture.contacts - 1 ? null : `customer${index + 1}@shop${index % 7}.example`;
 export const requesterEmail = (id: number) => contactEmail(requesterIndex(id));
 
-interface Options { apiKey: string; agentEmail: string; archiveForbidden?: boolean; cannedUnavailable?: boolean; knowledgeBase?: boolean; links?: boolean; fixed?: boolean }
+// recentTopics (#349, drafts after an import): every ticket solved in the 25 days before now, its subject one of four
+// questions asked again and again (a reply or a forward of them too): 40% refunds, 30% delivery, 20% login, 10% invoices.
+interface Options { apiKey: string; agentEmail: string; archiveForbidden?: boolean; cannedUnavailable?: boolean; knowledgeBase?: boolean; links?: boolean; fixed?: boolean; recentTopics?: boolean }
+export const recentTopics = ['How do I get a refund for a cancelled order', 'My parcel has not arrived yet', 'I cannot log in to my account', 'Please send a copy of my invoice'] as const;
+const recentTopicOf = (id: number) => recentTopics[id % 10 < 4 ? 0 : id % 10 < 7 ? 1 : id % 10 < 9 ? 2 : 3];
+const recentPrefix = (id: number) => ['', 'Re: ', 'RE: Fwd: '][id % 3];
 
 // The main server imports in the app (`collie serve`, built with -tags e2e) from this fake at fixed
 // addresses: the server reads them once at start, while the fake starts with its test. The
@@ -264,11 +269,15 @@ export class FakeFreshdesk {
 
   private ticketIDs() { return Array.from({ length: fixture.tickets }, (_, index) => index + 1); }
 
+  // created is when ticket id was opened: in 2024, or with recentTopics in the 25 days before the fake started.
+  private created(id: number) { return this.options.recentTopics ? this.startedAt - (fixture.tickets - id + 1) * 2 * 3_600_000 : epoch + id * 3_600_000; }
+  private readonly startedAt = Date.now();
+
   private ticket(id: number, full: boolean, stats = false) {
-    const created = epoch + id * 3_600_000;
-    const subject = ticketSubject(id);
+    const created = this.created(id);
+    const subject = this.options.recentTopics ? `${recentPrefix(id)}${recentTopicOf(id)}` : ticketSubject(id);
     const ticket: Record<string, unknown> = {
-      id, subject, status: [2, 3, 4, 5][id % 4], priority: [1, 2, 3, 4][id % 4], source: 1, type: id % 2 ? 'Question' : 'Problem',
+      id, subject, status: this.options.recentTopics ? [4, 5][id % 2] : [2, 3, 4, 5][id % 4], priority: [1, 2, 3, 4][id % 4], source: 1, type: id % 2 ? 'Question' : 'Problem',
       spam: false, deleted: false, requester_id: 1001 + requesterIndex(id), responder_id: id % 4 === 0 ? 101 : null,
       company_id: null, group_id: null, tags: [...(id % 3 === 0 ? ['billing'] : []), ...(id % 3 === 1 ? ['shipping', 'vip'] : [])],
       due_by: null, fr_due_by: null, cc_emails: [], fwd_emails: [], to_emails: null,
@@ -294,7 +303,7 @@ export class FakeFreshdesk {
   }
 
   private conversations(id: number) {
-    const created = epoch + id * 3_600_000;
+    const created = this.created(id);
     const customer = this.contacts()[(id - 1) % fixture.contacts];
     const items: unknown[] = [
       { id: 100_000 + id * 10 + 1, body: `<div>Customer follow-up on ${id}</div>`, body_text: `Customer follow-up on ${id}`, incoming: true, private: false,

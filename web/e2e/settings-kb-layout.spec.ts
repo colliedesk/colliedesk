@@ -90,7 +90,9 @@ async function frameOf(page: Page) {
     const rules = Array.from(document.querySelectorAll<HTMLElement>('main *')).filter((element) => {
       const rect = element.getBoundingClientRect();
       const style = getComputedStyle(element);
-      const drawn = parseFloat(style.borderBottomWidth) > 0 && style.borderBottomStyle !== 'none' || parseFloat(style.borderTopWidth) > 0 && style.borderTopStyle !== 'none';
+      // A rule is a border, or a 1 px inset shadow (the tab row's line, drawn inside its scroll box).
+      const drawn = parseFloat(style.borderBottomWidth) > 0 && style.borderBottomStyle !== 'none' || parseFloat(style.borderTopWidth) > 0 && style.borderTopStyle !== 'none'
+        || /\b0px -1px 0px( 0px)? inset/.test(style.boxShadow);
       return drawn && rect.width >= 600 && rect.height < 500 && rect.bottom <= first.getBoundingClientRect().top + 1 && rect.top >= tabsBottom - 40;
     }).length;
     return { title: box(document.querySelector('main h1')!), tabs: box(tabs), rules };

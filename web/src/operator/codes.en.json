@@ -471,6 +471,14 @@
     "text": "since is an RFC 3339 time.",
     "message": "since is an RFC 3339 time."
   },
+  "kb_email_cap_invalid": {
+    "text": "{key} must be a whole number of mails from 1 to {max}",
+    "params": {
+      "key": "kb_email.max_per_sender_per_hour",
+      "max": 10000
+    },
+    "message": "kb_email.max_per_sender_per_hour must be a whole number of mails from 1 to 10000"
+  },
   "kb_search_retention_invalid": {
     "text": "kb_searches.retention_days must be a whole number of days from 1 to {max}",
     "params": {

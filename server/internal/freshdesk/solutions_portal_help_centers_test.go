@@ -413,9 +413,10 @@ func TestACategoryMovedToAnotherPortalIsShownOnThatPortalsHelpCenter(t *testing.
 	if got := env.shownTitles(t, hardware); !strings.Contains(got, "Pair the printer") || !strings.Contains(got, "Clean the printer") {
 		t.Fatalf("hardware store publishes %s", got)
 	}
-	// The earlier import put the collection on the primary; taking it off is the team's call, and the note says so.
-	if notes := strings.Join(report.KnowledgeBase.Notes, "\n"); !strings.Contains(notes, "Hardware") {
-		t.Fatalf("notes = %s", notes)
+	// The earlier import put the collection on the primary. The Hardware store is off, as the import made
+	// it, so the collection stays on the primary until it is on (TestACategoryStaysOnThePrimaryUntilItsPortalsHelpCenterServesIt).
+	if kept := report.KnowledgeBase.KeptOnPrimary; len(kept) != 1 || kept[0].Name != "Hardware" || kept[0].Reason != "help_center_off" {
+		t.Fatalf("kept on the primary: %+v", kept)
 	}
 }
 

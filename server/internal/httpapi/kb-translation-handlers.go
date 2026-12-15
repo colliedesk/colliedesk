@@ -409,10 +409,6 @@ func (a *API) restoreKBTranslationVersion(response http.ResponseWriter, request 
 }
 
 func (a *API) putKBCollectionTranslation(response http.ResponseWriter, request *http.Request) {
-	// A collection's name is the help center's navigation.
-	if a.refuseUnlessHeld(response, request, principal(request), auth.PermKBArticlesPublish, nil) {
-		return
-	}
 	var input struct {
 		Name        *string `json:"name"`
 		Description string  `json:"description"`
@@ -430,9 +426,6 @@ func (a *API) putKBCollectionTranslation(response http.ResponseWriter, request *
 }
 
 func (a *API) deleteKBCollectionTranslation(response http.ResponseWriter, request *http.Request) {
-	if a.refuseUnlessHeld(response, request, principal(request), auth.PermKBArticlesPublish, nil) {
-		return
-	}
 	collection, err := a.store.DeleteKBCollectionTranslation(request.Context(), principal(request).Workspace.ID, request.PathValue("id"), request.PathValue("locale"))
 	if errors.Is(err, domain.ErrKBTranslationNotFound) {
 		writeError(response, http.StatusNotFound, "not_found", "The collection has no name in that language.")

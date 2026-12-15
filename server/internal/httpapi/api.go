@@ -426,7 +426,7 @@ func New(pool *pgxpool.Pool, config Config) *Server {
 		alerted: carry.alerted, kbUploads: carry.kbUploads, kbUploadStart: carry.kbUploadStart, dispatches: carry.dispatches, founding: carry.founding, helpChat: carry.helpChat,
 		auth: auth.NewWithDB(db, config.Origin).WithWorkspaceHosts(config.HelpCenterDomain).WithClock(clock).WithPlanLimits(limits).WithPlansOnSale(config.Billing.PlansOnSale()),
 		store: store.NewWithDB(db).WithObjects(config.Attachments).WithOutbound(outbound).WithClock(clock).WithPlanLimits(limits).WithPlansOnSale(config.Billing.PlansOnSale()).
-			WithSealKeys(config.Google.Keys).WithHelpCenterHosts(config.Origin, config.HelpCenterDomain).
+			WithSealKeys(config.Google.Keys).WithHelpCenterHosts(config.Origin, config.HelpCenterDomain).WithArticleAboutLines(helpcenter.AboutLines()).
 			WithSurveyLinks(netguard.LinkableOrigin(config.Origin, config.AI.AllowPrivateBaseURLs))}
 	api.store = api.store.WithChannels(Channels(config, outbound, helpchat.Config{HelpCenterRoutes: api.helpChatRoutes(), HelpCenterAdditions: api.helpChatAdditions,
 		ChatActive: func(ctx context.Context, tx pgx.Tx, workspaceID string) (bool, error) {
@@ -994,6 +994,9 @@ func Routes() []Route {
 		{http.MethodPatch, "/api/v1/kb/gaps/{id}", auth.PermissionSession},
 		// A draft article written by the AI from a gap and the resolved conversations that match it.
 		{http.MethodPost, "/api/v1/kb/gaps/{id}/draft", auth.PermissionSession},
+		// An import's offer of drafts for its most frequent questions: started once its cost is read, stopped, folded.
+		{http.MethodPost, "/api/v1/kb/gaps/import-drafts/{id}/start", auth.PermissionSession},
+		{http.MethodPatch, "/api/v1/kb/gaps/import-drafts/{id}", auth.PermissionSession},
 		// A conversation's request for an article, filed as a knowledge gap, and taking it back.
 		{http.MethodPost, "/api/v1/conversations/{id}/article-request", auth.PermissionSession},
 		{http.MethodDelete, "/api/v1/conversations/{id}/article-request", auth.PermissionSession},

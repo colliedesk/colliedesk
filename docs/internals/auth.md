@@ -39,8 +39,13 @@ set of them. Code: `auth/principal.go`, `auth/permissions.go`, `auth/legacy.go`,
   `anyone`, `personOnly(why)`/`personOnlyNeeding(p, why)`, or `notForPeople`. `refuseByAccess` runs
   right after `Authenticate`, before CSRF and the lock: a route missing from the table is closed to
   everyone. There is no second, role-based table any more, and no handler checks `Role == "admin"`.
-  `kb_articles:publish` is still checked in the handlers (`refuseUnlessHeld`) on every change the help
-  center shows.
+  A route that always takes a second permission says so on its row, `need(p).and(q)` (`Also`):
+  `refuseByAccess` checks both and one 403 names every one the call lacks, the contract repeats it in
+  `x-also-permissions`, and MCP `Needs` lists it (#790). A handler does not check an unconditional
+  second permission by itself: `TestGeneratedDocsMatchTheCatalog` scans the handlers and fails on one
+  that its route's row does not declare or its tools' `Needs` do not list. What depends on the body or the article (publishing a change to
+  a published article, a visibility raise) stays in the handler (`refuseUnlessHeld` with a condition,
+  `byHandler` rows and `BodyNeeds`).
 - **A call may do what person ∩ token allows.** `Principal.person` is the union of the person's roles
   (cut to `LimitedTo` for a limited session); `given` is what a token was given; `Can(p)` needs both.
   Both are read on every call, so a role change, a role taken away or a deactivation applies to every

@@ -73,6 +73,25 @@ func TestAddresses(t *testing.T) {
 	if got := ArticleURL("https://d.example", "help.example.com", "acme", "help.acme.example", 3, "start"); got != "https://help.acme.example/a/3-start" {
 		t.Errorf("ArticleURL with a custom domain = %q", got)
 	}
+	// A help center's own address: the primary's, /<handle> below it (on the primary's custom domain
+	// when that is active), or its own custom domain once active. A trial reads no custom domain.
+	for _, c := range []struct {
+		site domain.HelpCenterSite
+		want string
+	}{
+		{domain.HelpCenterSite{Slug: "acme"}, "https://app.example.com/help/acme"},
+		{domain.HelpCenterSite{Slug: "acme", CustomHost: "help.acme.example"}, "https://help.acme.example"},
+		{domain.HelpCenterSite{Slug: "acme", Handle: "printers"}, "https://app.example.com/help/acme/printers"},
+		{domain.HelpCenterSite{Slug: "acme", Handle: "printers", PrimaryHost: "help.acme.example"}, "https://help.acme.example/printers"},
+		{domain.HelpCenterSite{Slug: "acme", Handle: "printers", PrimaryHost: "help.acme.example", CustomHost: "printers.acme.example"}, "https://printers.acme.example"},
+	} {
+		if got := HelpCenterAddress("https://app.example.com", "", c.site); got != c.want {
+			t.Errorf("HelpCenterAddress(%+v) = %q, want %q", c.site, got, c.want)
+		}
+	}
+	if got := HelpCenterAddress("https://app.example.com", "help.example.com", domain.HelpCenterSite{Slug: "acme", Handle: "printers"}); got != "https://acme.help.example.com/help/printers" {
+		t.Errorf("HelpCenterAddress on a workspace host = %q", got)
+	}
 	for host, want := range map[string]string{"acme.help.example.com": "acme", "ACME.help.example.com:443": "acme", "acme.help.example.com.": "acme",
 		"app.help.example.com": "", "a.b.help.example.com": "", "help.example.com": "", "acme.example.com": "", "xn--abc.help.example.com": ""} {
 		if got, _ := hostSlug(host, "help.example.com", "desk.example.com"); got != want {

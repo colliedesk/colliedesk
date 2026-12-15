@@ -10,6 +10,7 @@ import { PartUnavailable } from '../../ui/lazy-part';
 import type { MailboxProvider, MailboxReturn } from './gmail-return';
 import { CopyButton } from './copy-button';
 import { QuietNote } from './quiet-note';
+import { KBAddressDrops } from './kb-address-drops';
 import { InboundURLGuide } from './inbound-url-guide';
 import { ServerDetails } from './server-details';
 import { NameForm } from './name-form';
@@ -120,6 +121,7 @@ export function EmailChannelSection({ settings, timezone, canManage, workspaceSl
           <QuietNote note={settingsMessages.forwardingSteps} label={settingsMessages.forwardingStepsLabel} tip={settingsMessages.forwardingStepsWhy}
             link={{ href: settingsMessages.emailGuideURL, label: settingsMessages.learnMore }} />
           {settings?.kb_address && <QuietNote note={settingsMessages.kbAddressHelp(settings.kb_address)} label={settingsMessages.kbAddressLabel} tip={settingsMessages.kbAddressWhy} />}
+          {settings?.kb_address && <KBAddressDrops drops={settings.kb_address_drops} timezone={timezone} />}
           {canManage && onSaveSlug && <form className="form-row" onSubmit={(event) => { event.preventDefault(); if (!slugFeedback.pending) onSaveSlug(slug.trim()); }}>
             <label className="field"><span>{settingsMessages.workspaceAddressName}</span><input value={slug} onChange={(event) => { slugFeedback.touch(); setSlug(event.target.value); }} required /></label>
             <button type="submit" disabled={slugFeedback.pending}>{slugFeedback.saveLabel(settingsMessages.saveAddressName)}</button>

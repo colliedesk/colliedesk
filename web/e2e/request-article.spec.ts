@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext } from '@playwright/test';
 import { createWorkspace, servers, uniqueSuffix } from './support/cli';
-import { redeemLink } from './support/browser';
+import { redeemLink, watchAPIErrors } from './support/browser';
 
 // docs/user/inbox.md "Request an article" and docs/user/knowledge-base.md "Knowledge gaps", on the real server:
 // a request from a conversation is two presses, shows in Knowledge gaps linked back to the conversation, and
@@ -16,6 +16,15 @@ async function openConversation(request: APIRequestContext, suffix: string, subj
   expect(conversation.status()).toBe(201);
   return (await conversation.json() as { id: string }).id;
 }
+
+// The page must not get an API error the test does not expect (#796).
+let apiErrors: ReturnType<typeof watchAPIErrors> | undefined;
+test.beforeEach(({ page }) => { apiErrors = watchAPIErrors(page); });
+test.afterEach(() => {
+  const watched = apiErrors;
+  apiErrors = undefined; // a test whose page never opened checks nothing, not the test before it
+  watched?.expectNone();
+});
 
 test('request article: a request from a conversation takes two presses and shows in Knowledge gaps, linked back to the conversation', async ({ page }) => {
   const suffix = uniqueSuffix();

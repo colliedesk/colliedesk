@@ -10,6 +10,9 @@ type KBSearch struct {
 	Results         int       `json:"results"`
 	OpenedArticleID *string   `json:"opened_article_id"`
 	CreatedAt       time.Time `json:"created_at"`
+	// ContactedAt is when the reader of a search that found nothing clicked the contact link under it
+	// (null when they did not).
+	ContactedAt *time.Time `json:"contacted_at"`
 }
 
 func (w *Writer) KBSearch(record KBSearch) error {

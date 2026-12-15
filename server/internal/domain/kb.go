@@ -329,12 +329,29 @@ type KBArticle struct {
 	// replies that used it in the last KBArticleStatsDefaultDays days, today included.
 	Views30d *int64 `json:"views_30d,omitempty"`
 	Uses30d  *int64 `json:"uses_30d,omitempty"`
+	// Requests30d is set with them: the conversations opened from it in the same days.
+	Requests30d *int64 `json:"requests_30d,omitempty"`
 	// GapSource is set on an article AI drafted from a knowledge gap: the gap and the resolved
 	// conversations it was written from.
 	GapSource *KBArticleGapSource `json:"gap_source,omitempty"`
 	// ReplySource is set on an article made from a reply the team sent: the conversation and the
 	// customer question the reply answered, masked.
 	ReplySource *KBArticleReplySource `json:"reply_source,omitempty"`
+	// EmailSource is set on an article made from mail forwarded to the knowledge base address: the
+	// original sender and date the forwarded-header block named.
+	EmailSource *KBArticleEmailSource `json:"email_source,omitempty"`
+}
+
+// MaxKBEmailSourceDate is the most characters of a forwarded mail's date an article keeps.
+const MaxKBEmailSourceDate = 100
+
+// KBArticleEmailSource is the original mail a forward to the knowledge base address carried, from
+// the forwarded-header block the draft body leaves out. Date is as the mail program wrote it: it
+// often has no time zone, so it is quoted, not converted. Each is empty when the block had none.
+type KBArticleEmailSource struct {
+	FromName    string `json:"from_name"`
+	FromAddress string `json:"from_address"`
+	Date        string `json:"date"`
 }
 
 // KBArticleGapSource is the knowledge gap an article was drafted from and the conversations the draft
@@ -414,6 +431,8 @@ type HelpCenter struct {
 	UpdatedAt             *time.Time `json:"updated_at"`
 	// URL is the public address; the API sets it, the store leaves it empty.
 	URL string `json:"url"`
+	// ShowAuthor shows readers each article's author by their public name, never an email address.
+	ShowAuthor bool `json:"show_author"`
 }
 
 // KBImagePath is the API path of an image; articles link images by it.
@@ -595,6 +614,12 @@ type HelpCenterSite struct {
 	// FeedbackConversations: a "No" on an article asks for an email address, and one left opens a
 	// conversation (HelpCenter.FeedbackConversations of the primary help center).
 	FeedbackConversations bool
+	// ContactDefault is the support address of the workspace's default email channel, on and not
+	// removed, that the pages link while the theme sets no contact_url and the contact link is on; "" when
+	// there is none.
+	ContactDefault string
+	// ShowAuthor: an article's page and its JSON-LD name the article's author (HelpCenter.ShowAuthor).
+	ShowAuthor bool
 }
 
 // PublicKBCollection is a live collection as the help center lists it; Published counts its own
@@ -642,6 +667,10 @@ type PublicKBArticle struct {
 	// Tags are the article's published tags, read with the article page only and only when the help
 	// center shows tags (HelpCenter.ShowTags).
 	Tags []string
+	// Author is the public name of the article's author, read with the article page only and only
+	// when the help center shows authors (HelpCenter.ShowAuthor); "" when it shows none. Never an
+	// email address (helpCenterAuthorName).
+	Author string
 }
 
 // PublicKBTranslation is a published translation the help center shows, for sitemap.xml.

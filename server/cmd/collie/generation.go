@@ -28,6 +28,7 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/emailoutbox"
 	"github.com/colliedesk/colliedesk/server/internal/gmailinbox"
 	"github.com/colliedesk/colliedesk/server/internal/hcanalytics"
+	"github.com/colliedesk/colliedesk/server/internal/helpcenter"
 	"github.com/colliedesk/colliedesk/server/internal/httpapi"
 	"github.com/colliedesk/colliedesk/server/internal/importjobs"
 	"github.com/colliedesk/colliedesk/server/internal/intake"
@@ -156,7 +157,8 @@ func (g *generation) Busy() string {
 func hotSettings(config builtConfig) httpapi.HotSettings {
 	return httpapi.HotSettings{AlertEmail: config.BillingAlertEmail, InternalSignups: config.InternalSignups,
 		ProblemReportWorkspace: config.ProblemReportWorkspace, KBVideoMaxBytes: config.KBVideoMaxBytes, MailImageCacheBytes: config.MailImageCacheBytes,
-		KBSearchRetention: config.KBSearchRetention, RequireTOTP: config.RequireTOTP}
+		KBSearchRetention: config.KBSearchRetention, RequireTOTP: config.RequireTOTP,
+		KBEmailPerSender: config.KBEmailCaps.PerSender, KBEmailPerWorkspace: config.KBEmailCaps.PerWorkspace}
 }
 
 // newGeneration builds the API and the workers of config, read from loaded. It starts nothing.
@@ -194,7 +196,9 @@ func newGeneration(p *process, loaded serverconfig.Loaded, config builtConfig, l
 	// replies that need them fail with the reason. The journal worker processes what Async channels received.
 	channelConfig := httpapi.Config{Email: emailConfig, Google: googleConfig, Microsoft: microsoftConfig, Billing: billing, ExtraChannelTypes: e2eChannelTypes, Zalo: e2eZalo}
 	channelStore := store.NewWithDB(db).WithObjects(storage).WithChannels(httpapi.Channels(channelConfig, httpapi.Outbound(channelConfig), helpchat.Config{})).
-		WithSealKeys(googleConfig.Keys).WithPlanLimits(billingOn).WithSurveyLinks(netguard.LinkableOrigin(origin, config.AllowPrivateBaseURLs))
+		WithSealKeys(googleConfig.Keys).WithPlanLimits(billingOn).WithSurveyLinks(netguard.LinkableOrigin(origin, config.AllowPrivateBaseURLs)).
+		// Mail the journal worker ingests (a connected mailbox) counts the article its Still need help? line names.
+		WithHelpCenterHosts(origin, helpCenterDomain).WithArticleAboutLines(helpcenter.AboutLines())
 	var sender emailoutbox.Sender
 	if emailConfig.SMTP.Configured() {
 		sender = email.SMTPSender{Config: emailConfig.SMTP}
@@ -427,6 +431,7 @@ func newGeneration(p *process, loaded serverconfig.Loaded, config builtConfig, l
 	aiWorker.Handle(ai.TaskBacktestDraft, api.AI().BacktestDraftHandler())
 	aiWorker.Handle(ai.TaskBacktestJudge, api.AI().BacktestJudgeHandler())
 	aiWorker.Handle(ai.TaskBacktestSort, api.AI().BacktestSortHandler())
+	aiWorker.Handle(ai.TaskKBImportDraft, api.AI().KBImportDraftHandler())
 	aiWorker.SendWith(api.Store())
 	g.Go(aiWorker.Run)
 	// Sent replies are checked against the published articles they are about, a capped number a day.

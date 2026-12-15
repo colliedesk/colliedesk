@@ -81,14 +81,6 @@ func TestPaidPlanRankFollowsTheLimitsTheyGive(t *testing.T) {
 	}
 }
 
-func TestPlanNamesOfTheLadder(t *testing.T) {
-	for plan, want := range map[string]string{domain.PlanSolo: "Solo", domain.PlanSmall: "Small", domain.PlanTeam: "Team", domain.PlanTeam25: "Team 25", domain.PlanFounding: "Founding"} {
-		if got := domain.PlanName(plan); got != want {
-			t.Errorf("PlanName(%s)=%q, want %q", plan, got, want)
-		}
-	}
-}
-
 func TestSmallerPlansRankBelowFoundingAndTeam(t *testing.T) {
 	future := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
 	held := func(plans ...string) string {

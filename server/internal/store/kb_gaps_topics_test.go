@@ -57,3 +57,30 @@ func TestRecurringTopicsNeedTwentyResolvedConversations(t *testing.T) {
 		t.Fatalf("signals of another kind = %d, %v; want 0", kinds, err)
 	}
 }
+
+// The nightly pass reads when a conversation was asked and answered (its newest public message, as an
+// import keeps it), not when it was indexed: years of imported history are not "the last 30 days".
+// A reply's or forward's prefix does not make a topic of its own, and a closed conversation counts as
+// solved like a resolved one.
+func TestNightlyTopicsSkipOldImportedConversations(t *testing.T) {
+	pool := databasetest.Pool(t)
+	s := store.New(pool)
+	workspace := testWorkspace(t, pool, "kb-gaps-topics-old")
+	contacts := []string{"ana", "ben", "cai", "dee", "eli"}
+	subjects := []string{"Where is my parcel", "Re: Where is my parcel", "FWD: where is my parcel", "AW: Re: Where is my parcel"}
+	for index := range 20 {
+		resolvedConversation(t, pool, workspace, contacts[index%len(contacts)], subjects[index%len(subjects)])
+	}
+	for index := range 25 {
+		resolvedConversation(t, pool, workspace, contacts[index%len(contacts)], "Old question from the import")
+	}
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `UPDATE conversations SET status='closed' WHERE workspace_id=$1 AND subject LIKE 'AW:%'`, workspace); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE conversations SET last_public_at=now() - interval '2 years', last_public_kind='outgoing' WHERE workspace_id=$1 AND subject='Old question from the import'`, workspace); err != nil {
+		t.Fatal(err)
+	}
+	findTopics(t, s)
+	wantGaps(t, storedGaps(t, pool, workspace), gapRow{title: "Where is my parcel", status: "open", askers: 5, signals: 20})
+}
