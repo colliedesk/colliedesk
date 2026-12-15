@@ -50,7 +50,7 @@ func (s *Site) articlePrint(response http.ResponseWriter, request *http.Request,
 	rendered := s.renders.article(v.site.WorkspaceID, article.Number, v.base, textKey(v.locale()), article.BodyMD, article.Videos...)
 	data := s.page(v, article.Title, nil)
 	// No masthead, footer or chat: the layout shows them only with a home link or the chat box.
-	data.Home, data.AskLink = "", ""
+	data.Home, data.AskLink, data.SuggestScript, data.SuggestURL = "", "", "", ""
 	data.Heading, data.Body, data.NoIndex = article.Title, rendered.body, true
 	data.Article = v.root + ArticlePath(article.Number, article.Slug)
 	data.Canonical = v.rootAddress + ArticlePath(article.Number, article.Slug)

@@ -6,7 +6,21 @@ Decisions and traps only. Code: `server/internal/helpcenter` (routing, pages, Ma
 
 ## Decisions
 
-- **Rendered on the server, no script.** A single-page app would load the web app's bundle (about
+- **One script, on the pages with a search box (#733).** `static/suggest.js` is served at
+  `<help center>/_/suggest.<hash>.js` (hash of its bytes in the name, `immutable`, `nosniff`). A page
+  whose markup names it (home, search, solutions, collection, article; not print, 404, busy, preview)
+  gets `helpcenter.SearchPolicy`: the page policy with `script-src <that file's full address>` (plus the
+  chat's on an article that has its box), `connect-src 'self'` and `require-trusted-types-for 'script'`;
+  never `'self'` (the help center shares the app's origin at `/help/<slug>`, and any other file there
+  would run). `writePage` decides from the body: a page that names a script has exactly that script in
+  its policy (`TestOnlyPagesWithASearchBoxAllowTheSearchScript`). The script builds the DOM with
+  `createElement` and `textContent` only, sets no `style` (style-src has no `unsafe-inline`), and the
+  server sends segments (`{t, m}`), never HTML. Without it the forms work as before. It writes
+  nothing: see knowledge-base.md › Searches. Its limiter (`helpCenterSuggestionsPerAddress`, 120 a
+  minute, besides the pages') exists because the searches' 30 a minute ends after three typed
+  questions; it is about four times the database work of 30 searches.
+
+- **Rendered on the server; the one script is the search box's.** A single-page app would load the web app's bundle (about
   204 KB) before the first request, which misses the 200 ms budget and indexes poorly. On a
   self-hosted server the help center shares the app's origin, and the session cookie has `Path=/`
   and no `Domain`, so a script running there could act as a signed-in agent. Pages are Go

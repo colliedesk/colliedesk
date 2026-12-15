@@ -405,8 +405,9 @@ the request then acts on that workspace only:
   to another workspace's host is not extended.
 - A path a sign-in opens (`next`) is refused when it holds a control character: a browser drops tabs
   and line breaks, so `/\t/evil.com` would open `//evil.com`.
-- The help center under `/help` shares the host with the desk session, so its pages run no script:
-  `script-src 'none'`.
+- The help center under `/help` shares the host with the desk session, so its pages run no script
+  but the help center's own search script, allowed by its full address (never `'self'`); every other
+  page, and every page without a search box, has `script-src 'none'` (help-center.md).
 
 Tests: `workspace_host_test.go`, `workspace_host_sign_in_test.go`, `workspace_host_sign_out_test.go`,
 `workspace_host_switch_test.go`, `workspace_host_hardening_test.go` in `internal/httpapi`.

@@ -1,5 +1,5 @@
 // Package helpcenter serves the public help center of every workspace: plain HTML rendered on the
-// server from the published knowledge base articles, with no script. A self-hosted server answers on
+// server from the published knowledge base articles, with no script but the search box's own. A self-hosted server answers on
 // <origin>/help/<slug>; a server with a help center domain answers on <slug>.<domain>/help, whose root
 // leads to the workspace's desk, and redirects the path there. docs/internals/help-center.md records the decisions.
 package helpcenter
@@ -69,6 +69,14 @@ func ScriptPolicy(script, frameAncestors string) string {
 		frameAncestors + "; base-uri 'none'"
 }
 
+// SearchPolicy is contentSecurityPolicy for a page with a search box, which runs the help center's
+// own search script (and the chat's on an article that has it): exactly those scripts by their full
+// address, hash-pinned in the search script's name, calls to the help center's own origin, Trusted
+// Types so the script cannot write HTML, and nothing else of the page's policy changes.
+func SearchPolicy(scripts ...string) string {
+	return ScriptPolicy(strings.Join(scripts, " "), "")
+}
+
 // slugShape is the shape the workspaces table enforces; anything else cannot be a workspace.
 var slugShape = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 
@@ -86,6 +94,12 @@ type Config struct {
 	// Allow reports whether the client of request may load one more page (or run one more search),
 	// and how long to wait when not. Nil allows everything.
 	Allow func(request *http.Request, search bool) (bool, time.Duration)
+	// Now is the clock the search box's links expire by; nil is the system clock.
+	Now func() time.Time
+	// AllowSuggest reports whether the client of request may ask for one more list of suggestions, and
+	// how long to wait when not: a limit of its own (a key typed is a request), charged besides the pages'.
+	// Nil allows everything.
+	AllowSuggest func(request *http.Request) (bool, time.Duration)
 	// AllowVote reports whether the client of request may post one more vote, and how long to wait
 	// when not. Nil allows everything.
 	AllowVote func(request *http.Request) (bool, time.Duration)
@@ -292,6 +306,10 @@ func (s *Site) serve(response http.ResponseWriter, request *http.Request, at add
 		s.writeStyle(response, request, s.pages.style)
 		return
 	}
+	if inner == stylePath+s.pages.scriptName || base == pathPrefix+"_" && sub == "/"+s.pages.scriptName {
+		s.writeScript(response, request, s.pages.script)
+		return
+	}
 	if at.host == "" && !slugShape.MatchString(slug) {
 		s.writeNotFound(response, base == "")
 		return
@@ -299,6 +317,12 @@ func (s *Site) serve(response http.ResponseWriter, request *http.Request, at add
 	if s.config.Allow != nil {
 		// A vote is charged to its own limiter once its origin passes (votes.go).
 		if allowed, wait := s.config.Allow(request, sub == "/search"); !allowed {
+			s.writeBusy(response, wait, base)
+			return
+		}
+	}
+	if s.config.AllowSuggest != nil && isSuggestPath(sub) {
+		if allowed, wait := s.config.AllowSuggest(request); !allowed {
 			s.writeBusy(response, wait, base)
 			return
 		}
@@ -444,6 +468,8 @@ func (s *Site) serve(response http.ResponseWriter, request *http.Request, at add
 		s.home(response, request, view)
 	case sub == "/search":
 		s.search(response, request, view)
+	case sub == suggestPath:
+		s.suggest(response, request, view)
 	case sub == searchContactPath:
 		s.searchContactClick(response, request, view)
 	case strings.HasPrefix(sub, "/c/"):
@@ -495,7 +521,7 @@ type helpCenterKey struct{}
 // channelRoute is the channel types' route that answers a request at sub, the path below the help
 // center's root, or nil. The built-in pages never move: a type cannot claim one of their paths.
 func (s *Site) channelRoute(request *http.Request, sub string) http.Handler {
-	if sub == "" || sub == "/" || sub == "/search" || sub == searchContactPath || sub == "/robots.txt" {
+	if sub == "" || sub == "/" || sub == "/search" || sub == suggestPath || sub == searchContactPath || sub == "/robots.txt" {
 		return nil
 	}
 	for _, prefix := range []string{"/c/", "/a/", "/images/", "/media/", filesPath, stylePath} {
@@ -670,9 +696,18 @@ func securityHeaders(header http.Header) {
 func (s *Site) writePage(response http.ResponseWriter, request *http.Request, v view, status int, body []byte) {
 	header := response.Header()
 	securityHeaders(header)
-	if v.additions.ArticleScript != "" && v.additions.ArticleBox && bytes.Contains(body, []byte(`<script src="`)) {
+	// A page runs the scripts its own markup names and no other: the chat's on an article that has its
+	// box, the search box's on a page that has one. Each is allowed by its full address.
+	var scripts []string
+	if v.additions.ArticleScript != "" && v.additions.ArticleBox && bytes.Contains(body, []byte(`<script src="`+v.base+v.additions.ArticleScript)) {
 		script, _, _ := strings.Cut(v.additions.ArticleScript, "?")
-		header.Set("Content-Security-Policy", ScriptPolicy(v.address+script, ""))
+		scripts = append(scripts, v.address+script)
+	}
+	if bytes.Contains(body, []byte(`<script src="`+v.base+stylePath+s.pages.scriptName+`"`)) {
+		scripts = append(scripts, v.address+stylePath+s.pages.scriptName)
+	}
+	if len(scripts) > 0 {
+		header.Set("Content-Security-Policy", SearchPolicy(scripts...))
 	}
 	header.Set("Content-Type", "text/html; charset=utf-8")
 	header.Set("Content-Length", strconv.Itoa(len(body)))
@@ -708,7 +743,9 @@ func (s *Site) writeNotFound(response http.ResponseWriter, onHost bool) {
 }
 
 func (s *Site) writeSiteNotFound(response http.ResponseWriter, v view) {
-	body := s.pages.render("missing", s.page(v, "Page not found", nil))
+	missing := s.page(v, "Page not found", nil)
+	missing.SuggestScript, missing.SuggestURL = "", ""
+	body := s.pages.render("missing", missing)
 	header := response.Header()
 	header.Del("ETag")
 	securityHeaders(header)
@@ -752,6 +789,20 @@ func (s *Site) writeStyle(response http.ResponseWriter, request *http.Request, s
 	response.WriteHeader(http.StatusOK)
 	if request.Method != http.MethodHead {
 		_, _ = response.Write(style)
+	}
+}
+
+// writeScript sends the search box's script. Its name holds the content's hash, so it never changes
+// under the same address.
+func (s *Site) writeScript(response http.ResponseWriter, request *http.Request, script []byte) {
+	header := response.Header()
+	header.Set("Content-Type", "text/javascript; charset=utf-8")
+	header.Set("X-Content-Type-Options", "nosniff")
+	header.Set("Cache-Control", "public, max-age=31536000, immutable")
+	header.Set("Content-Length", strconv.Itoa(len(script)))
+	response.WriteHeader(http.StatusOK)
+	if request.Method != http.MethodHead {
+		_, _ = response.Write(script)
 	}
 }
 

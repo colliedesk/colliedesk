@@ -31,8 +31,8 @@ func TestAnArticleListsRelatedArticlesBelowItsText(t *testing.T) {
 
 	page := visit(site, path(source), "192.0.2.80")
 	wantPage(t, page, http.StatusOK, []string{`<section class="related" aria-labelledby="related-title">`, "In Billing"}, nil)
-	if got := page.Header().Get("Content-Security-Policy"); got != pageCSP {
-		t.Fatalf("Content-Security-Policy = %q, want %q", got, pageCSP)
+	if got := page.Header().Get("Content-Security-Policy"); got != helpCenterPolicy(page) {
+		t.Fatalf("Content-Security-Policy = %q, want %q", got, helpCenterPolicy(page))
 	}
 	body := page.Body.String()
 	start := strings.Index(body, `<section class="related"`)

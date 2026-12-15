@@ -361,7 +361,8 @@ a database with two channels of a type, naming them.
   other address once a custom domain is active, a claim's CNAME target) moves a GET with a 301; a write
   to a type's help center route gets the help center's 404 there instead, because a browser follows a
   301 with a GET and would drop the body. A page posts to the address it was served from.
-- Every help center answer carries the help center's headers (`script-src 'none'`,
+- Every help center answer carries the help center's headers (`script-src 'none'` except on a page with a
+  search box, which allows the search script by its address: help-center.md,
   `frame-ancestors 'none'`, `X-Frame-Options: DENY`); a route that serves a page with a script or one
   meant for a frame sets its own policy on that answer only.
 
