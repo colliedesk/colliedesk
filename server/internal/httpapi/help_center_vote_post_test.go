@@ -53,12 +53,13 @@ func TestAReaderVotesWithoutScriptAndASecondVoteChangesTheFirst(t *testing.T) {
 
 	before := visit(site, page, "192.0.2.61")
 	wantPage(t, before, http.StatusOK, []string{`<form class="helpful-form" method="post" action="` + page + `/vote">`, `name="helpful" value="yes"`, `name="helpful" value="no"`}, nil)
-	policy, tag := before.Header().Get("Content-Security-Policy"), before.Header().Get("ETag")
+	tag := before.Header().Get("ETag")
 
 	yes := postVote(site, page+"/vote", url.Values{"helpful": {"yes"}}, testOrigin, "192.0.2.61")
 	wantSeeOther(t, yes, page+"?voted=yes#helpful")
-	if got := yes.Header().Get("Content-Security-Policy"); got != policy {
-		t.Fatalf("the vote's CSP = %q, want the page's %q", got, policy)
+	// The vote answers with a redirect and no body, so it carries the strict policy: no script at all.
+	if got := yes.Header().Get("Content-Security-Policy"); got != strictHelpCenterPolicy || got != helpCenterPolicy(yes) {
+		t.Fatalf("the vote's CSP = %q, want the strict %q", got, strictHelpCenterPolicy)
 	}
 	reader := chatCookie(t, yes)
 	if !strings.HasPrefix(reader.Name, "__Secure-") || reader.Path != "/help/"+slug || !reader.HttpOnly || !reader.Secure || reader.SameSite != http.SameSiteLaxMode {

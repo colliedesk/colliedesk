@@ -98,7 +98,10 @@ func TestANotHelpfulVoteWithAnAddressOpensAConversationTheAuthorIsAskedOn(t *tes
 	}
 
 	on := visit(site, page+"?voted=no", "192.0.2.72")
-	wantPage(t, on, http.StatusOK, []string{`<input type="email" id="helpful-email" name="email"`, `autocomplete="email"`}, []string{"<script src", "<script>"})
+	wantPage(t, on, http.StatusOK, []string{`<input type="email" id="helpful-email" name="email"`, `autocomplete="email"`}, []string{"<script>"})
+	if strings.Contains(withoutSearchScript(on.Body.String()), "<script src") {
+		t.Fatal("the article page runs a script other than the search box's")
+	}
 	if got := on.Header().Get("Content-Security-Policy"); got != policy {
 		t.Fatalf("the CSP with the address field = %q, want the page's %q", got, policy)
 	}
