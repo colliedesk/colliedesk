@@ -39,10 +39,22 @@ func newFunnelEnv(t *testing.T) (*env, *recordingFunnel) {
 	return newEnvMCP(t, nil, nil, func(config *mcpserver.Config) { config.Funnel = funnel }), funnel
 }
 
+// named keeps the events called name.
+func named(events []funnelEvent, name string) []funnelEvent {
+	var kept []funnelEvent
+	for _, event := range events {
+		if event.event == name {
+			kept = append(kept, event)
+		}
+	}
+	return kept
+}
+
 // wantOneToolCall checks the single mcp_tool_called event against values written out by hand.
 func wantOneToolCall(t *testing.T, label string, events []funnelEvent, workspace string, want map[string]any) {
 	t.Helper()
-	if len(events) != 1 || events[0].event != "mcp_tool_called" {
+	events = named(events, "mcp_tool_called")
+	if len(events) != 1 {
 		t.Fatalf("%s: recorded %+v, want exactly one mcp_tool_called", label, events)
 	}
 	if events[0].workspace != workspace {
@@ -97,8 +109,13 @@ func TestToolCallFunnelEventNeverCarriesTheArguments(t *testing.T) {
 	e.ok(session, "colliedesk_inbox_search", map[string]any{"q": marker})
 	events := funnel.take()
 	wantOneToolCall(t, "search", events, w.id, map[string]any{"tool": "colliedesk_inbox_search", "outcome": "ok"})
-	if strings.Contains(fmt.Sprint(events[0].properties), marker) {
-		t.Errorf("the event carries the arguments: %v", events[0].properties)
+	if len(events) < 2 {
+		t.Errorf("recorded %+v, want mcp_tool_called and $mcp_tool_call", events)
+	}
+	for _, event := range events {
+		if strings.Contains(fmt.Sprint(event.properties), marker) {
+			t.Errorf("%s carries the arguments: %v", event.event, event.properties)
+		}
 	}
 }
 

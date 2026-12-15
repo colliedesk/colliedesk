@@ -40,8 +40,9 @@ type Config struct {
 	// Origin is APP_ORIGIN; its scheme starts the address of the protected resource metadata a 401 names
 	// (on the host the app asked).
 	Origin string
-	// Funnel receives one mcp_tool_called event per tool call of a workspace (Colliedesk Cloud only, as
-	// telemetry.Funnel decides); nil records nothing.
+	// Funnel receives one mcp_tool_called and one $mcp_tool_call event per tool call of a workspace, and
+	// one $mcp_initialize per connection (Colliedesk Cloud only, as telemetry.Funnel decides); nil
+	// records nothing.
 	Funnel httpapi.FunnelRecorder
 }
 
@@ -91,15 +92,19 @@ func New(config Config) http.Handler {
 	rest := &restClient{api: config.API}
 	docSections() // build the guide index now, so a bad embed stops the server at start
 	specs := listedSpecs(false)
+	events := analytics{funnel: config.Funnel, version: config.Version}
 	registered := map[string]*mcp.Tool{}
 	for _, spec := range specs {
-		registered[spec.Name] = register(server, spec, json.RawMessage(spec.Output), rest, config.Funnel)
+		registered[spec.Name] = register(server, spec, json.RawMessage(spec.Output), rest, events)
 	}
 	lists := &toolLists{specs: specs, registered: registered}
 	lists.get([]string{DefaultToolset}) // a bad catalog stops the server at start
 	server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, request mcp.Request) (mcp.Result, error) {
 			result, err := next(ctx, method, request)
+			if method == "initialize" && err == nil {
+				events.initialize(ctx, request, result)
+			}
 			if page, ok := result.(*mcp.ListToolsResult); ok && err == nil {
 				page.Tools = lists.get(loadedToolsets(ctx))
 			}
@@ -194,7 +199,7 @@ func NewOperator(config Config) http.Handler {
 	rest := &restClient{api: config.API}
 	// The operator list is small and has no budget, so each tool spells out its whole output.
 	for _, spec := range listedSpecs(true) {
-		register(server, spec, json.RawMessage(spec.Output), rest, nil)
+		register(server, spec, json.RawMessage(spec.Output), rest, analytics{})
 	}
 	streamable := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server },
 		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, DisableLocalhostProtection: true})

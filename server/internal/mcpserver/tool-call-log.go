@@ -17,12 +17,16 @@ type caller struct {
 	workspace string // the workspace id; empty on the operator endpoint
 	token     string // oauth (an AI app's OAuth grant), agent_token, or operator
 	requestID string // the X-Request-Id that httpapi.WithRequestID gave the request
+	userAgent string // the client's User-Agent header, truncated to headerLimit
+	vendor    string // the client's X-Anthropic-Client header, truncated to headerLimit
 }
 
 // withCaller hands the caller on to the tool handlers. The SDK's stateless handler runs each call in a
 // session made from the request's context, so the value reaches execute.
 func withCaller(response http.ResponseWriter, request *http.Request, who caller) *http.Request {
 	who.requestID = response.Header().Get("X-Request-Id")
+	who.userAgent = truncate(request.Header.Get("User-Agent"), headerLimit)
+	who.vendor = truncate(request.Header.Get("X-Anthropic-Client"), headerLimit)
 	return request.WithContext(context.WithValue(request.Context(), callerKey{}, who))
 }
 
