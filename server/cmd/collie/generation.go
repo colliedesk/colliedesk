@@ -35,6 +35,7 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/kbreviewmail"
 	"github.com/colliedesk/colliedesk/server/internal/kbviews"
 	"github.com/colliedesk/colliedesk/server/internal/lifecycle"
+	"github.com/colliedesk/colliedesk/server/internal/mailboxquiet"
 	"github.com/colliedesk/colliedesk/server/internal/mcpserver"
 	"github.com/colliedesk/colliedesk/server/internal/mentionmail"
 	"github.com/colliedesk/colliedesk/server/internal/metaconversions"
@@ -237,6 +238,14 @@ func newGeneration(p *process, loaded serverconfig.Loaded, config builtConfig, l
 	// It queues an email as a reply does, so its store knows how this server sends email.
 	surveys := channelStore.WithOutbound(httpapi.Outbound(channelConfig))
 	g.Go(func(ctx context.Context) { autoclose.Surveys{Store: surveys}.Run(ctx, 30*time.Second) })
+	// An email channel that usually gets mail every day and had none for a day shows a warning; the people
+	// who can change channels hear of it once, from the platform address, on a server that sends mail
+	// (docs/user/email-channel.md "When no email arrives").
+	quiet := mailboxquiet.Worker{Store: channelStore, Origin: origin, HelpCenterDomain: helpCenterDomain, HostedMailDomain: emailConfig.HostedMailDomain}
+	if emailConfig.SMTP.Configured() && emailConfig.MailFromDomain != "" {
+		quiet.Mailer, quiet.From = email.SMTPSender{Config: emailConfig.SMTP}, "noreply@"+emailConfig.MailFromDomain
+	}
+	g.Go(func(ctx context.Context) { quiet.Run(ctx, 15*time.Minute) })
 	// Their reminder and overdue emails go from the platform address, on a server that sends mail.
 	if emailConfig.SMTP.Configured() && emailConfig.MailFromDomain != "" {
 		alerts := sla.Alerts{Store: channelStore, Mailer: email.SMTPSender{Config: emailConfig.SMTP}, From: "noreply@" + emailConfig.MailFromDomain,

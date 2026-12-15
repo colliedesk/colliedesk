@@ -174,6 +174,11 @@ const (
 	// emails to their admins. Only workspace ids leave the transaction; each workspace's access is read, its
 	// admins found, their reminders claimed and settled in its own scope.
 	PrivilegeTrialReminder Privilege = "trial-reminder"
+	// PrivilegeQuietMailbox lists, in every workspace, the live email channels that were busy before a
+	// silence of 24 hours or more, for the quiet-mailbox warning. Only workspace ids, channel ids and the
+	// time of the last email leave the transaction; each channel is checked again, its spell recorded and
+	// its admins found and emailed in its own scope.
+	PrivilegeQuietMailbox Privilege = "quiet-mailbox"
 	// PrivilegeLifecycleEmail lists the cloud sign-ups in the trial email sequence (#242) and their setup steps,
 	// for the sequence's passes and the operator console's Trials screen: workspace ids, names, slugs, times,
 	// the emails' keys, status, the drafts' text and the name and address of a draft's recipient leave the transaction; each workspace's facts are read and

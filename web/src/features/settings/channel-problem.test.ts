@@ -19,6 +19,10 @@ test('a channel that has received something and now needs attention is a problem
   for (const reason of ['no_origins', 'ai_chat_off', 'domain_unverified', 'cannot_send', null]) expect(channelNeedsAction(channel('needs_attention', reason, seen)), String(reason)).toBe(true);
 });
 
+test('an address that stopped receiving mail is a problem: it had mail, so the dot lights', () => {
+  expect(channelNeedsAction(channel('needs_attention', 'no_recent_mail', seen))).toBe(true);
+});
+
 test('a lost connection is a problem even before any message arrived', () => {
   for (const reason of ['gmail_broken', 'microsoft_broken', 'signature_failed', 'sending_paused']) expect(channelNeedsAction(channel('needs_attention', reason, null)), reason).toBe(true);
 });
