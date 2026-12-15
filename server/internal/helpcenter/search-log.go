@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/colliedesk/colliedesk/server/internal/pageview"
 )
@@ -88,4 +89,63 @@ func (s *Site) searchSignature(workspaceID, id string) string {
 	mac := hmac.New(sha256.New, s.config.SearchKey)
 	mac.Write([]byte(workspaceID + "\x00" + id))
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))[:searchSignatureChars]
+}
+
+// suggestParam carries the search a suggestion's link stands for: <query>.<results>.<expires>.<signature>.
+// The suggestions write nothing, so a search is kept when a reader opens one of them, never for a key
+// typed. The canonical address of an article never has it; an article opened with it moves there.
+const suggestParam = "sq"
+
+// suggestToken is the query string of a suggestion's link, "" on a server that signs no search link.
+// The signature has its own domain, so a value of a result link (searchParam) is no token and the
+// other way round; it names the help center, so a token opens nothing on another one. It is the same
+// for every visitor (the answer is cached), so a reader is told from a bot only when the link opens.
+func (s *Site) suggestToken(v view, query string, results int, bucket int64) string {
+	if len(s.config.SearchKey) == 0 {
+		return ""
+	}
+	value := base64.RawURLEncoding.EncodeToString([]byte(query)) + "." + strconv.Itoa(results) + "." + strconv.FormatInt((bucket+2)*3600, 10)
+	return "?" + suggestParam + "=" + value + "." + s.suggestSignature(v, value)
+}
+
+func (s *Site) suggestSignature(v view, value string) string {
+	mac := hmac.New(sha256.New, s.config.SearchKey)
+	mac.Write([]byte("sq\x00" + v.site.WorkspaceID + "\x00" + v.site.HelpCenterID + "\x00" + value))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))[:searchSignatureChars]
+}
+
+// openedFromSuggestion keeps the search a suggestion's token stands for, and that the reader opened
+// articleID from it, as a result link does (openedFromSearch). A token that expired, was signed for
+// another workspace or help center, or is forged, and a request that is not a reader's, change nothing.
+func (s *Site) openedFromSuggestion(request *http.Request, v view, value, articleID string) {
+	if len(s.config.SearchKey) == 0 || !s.reader(request) {
+		return
+	}
+	at := strings.LastIndexByte(value, '.')
+	if at < 0 || !hmac.Equal([]byte(value[at+1:]), []byte(s.suggestSignature(v, value[:at]))) {
+		return
+	}
+	parts := strings.Split(value[:at], ".")
+	if len(parts) != 3 {
+		return
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(parts[0])
+	results, resultsErr := strconv.Atoi(parts[1])
+	expires, expiresErr := strconv.ParseInt(parts[2], 10, 64)
+	query := string(raw)
+	if err != nil || resultsErr != nil || expiresErr != nil || results < 0 || results > suggestResults || expires < s.now().Unix() ||
+		query == "" || !utf8.ValidString(query) || utf8.RuneCountInString(query) > maxSearchChars {
+		return
+	}
+	id, err := s.config.Store.LogKBSearch(request.Context(), v.site.WorkspaceID, v.site.HelpCenterID, query, results)
+	if err != nil {
+		log.Printf("help center: keep a search of workspace %s: %v", v.site.WorkspaceID, err)
+		return
+	}
+	if id == 0 {
+		return
+	}
+	if err := s.config.Store.OpenKBSearch(request.Context(), v.site.WorkspaceID, v.site.HelpCenterID, id, articleID); err != nil {
+		log.Printf("help center: record an article opened from a search of workspace %s: %v", v.site.WorkspaceID, err)
+	}
 }

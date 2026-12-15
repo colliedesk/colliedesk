@@ -241,6 +241,18 @@ one transaction sent as one batch (`TestHelpCenterThemePreviewReadsInOneTransact
 transactions: as many as reading the saved theme). `site.css` is linked by its immutable address
 instead of being inlined in every answer.
 
+## Help center suggestions budget
+
+`GET <help center>/search/suggest?q=` runs `SearchHelpCenterIn` with limit 8: the results page's query,
+so it reads every vector of the workspace and costs time linear in the number of articles.
+`TestHelpCenterPagesLatencyBudget` (the search budget's fixture, 1,000 published articles; five suggest paths) and
+`TestHelpCenterSuggestionsAt5000ArticlesLatencyBudget` (5,000 short articles seeded by SQL; Done-when
+of #733) hold p95 under 100 ms and 200 ms (measured with `max_parallel_workers_per_gather=0` and
+`pool_max_conns=1`, as CI is slower and has no parallel query). CI runs no `Benchmark*`, so the
+Done-when's "Go benchmark" is that latency test. The cap is still `domain.MaxKBArticles` (2,000);
+5,000 is a safety margin, not a promise, and no budget was raised. An answer for the same words, help
+center and hour is a 304 before the database is touched.
+
 ## Help chat page budget
 
 `TestHelpChatSetupReadLatencyBudget` reads `GET /api/v1/help-chat`, what Settings → Help chat opens on,

@@ -448,19 +448,19 @@ func TestTheChatPageAndTheArticleBoxRunOnlyWhileTheChatIsOn(t *testing.T) {
 	articlePath := d.base + "/a/" + num(d.article.Number) + "-" + d.article.Slug
 	on := helpCenterCall(d.site, http.MethodGet, testOriginHost, articlePath)
 	if on.Code != http.StatusOK || !strings.Contains(on.Body.String(), `<script src="`+d.base+`/chat/chat.js?v=`) || !strings.Contains(on.Body.String(), `class="chatbox"`) ||
-		!strings.Contains(on.Header().Get("Content-Security-Policy"), "script-src "+script+";") {
+		!strings.Contains(on.Header().Get("Content-Security-Policy"), "script-src "+script+" "+searchScriptAddress(on)+";") {
 		t.Fatalf("article with the chat on: status=%d csp=%q", on.Code, on.Header().Get("Content-Security-Policy"))
 	}
 	home := helpCenterCall(d.site, http.MethodGet, testOriginHost, d.base)
-	if !strings.Contains(home.Body.String(), `class="ask-link" href="`+d.base+`/chat"`) || strings.Contains(home.Body.String(), "<script src") ||
-		!strings.Contains(home.Header().Get("Content-Security-Policy"), "script-src 'none'") {
+	if !strings.Contains(home.Body.String(), `class="ask-link" href="`+d.base+`/chat"`) || strings.Contains(withoutSearchScript(home.Body.String()), "<script src") ||
+		home.Header().Get("Content-Security-Policy") != helpCenterPolicy(home) || strings.Contains(home.Header().Get("Content-Security-Policy"), "chat.js") {
 		t.Fatalf("home with the chat on: %.400s", home.Body.String())
 	}
 
 	kbCall(t, d.api, http.MethodPut, "/api/v1/ai/slots/chat", map[string]any{"source": "server", "enabled": false}, d.admin, http.StatusOK, nil)
 	off := helpCenterCall(d.site, http.MethodGet, testOriginHost, articlePath)
-	if off.Code != http.StatusOK || strings.Contains(off.Body.String(), "<script src") || strings.Contains(off.Body.String(), "ask-link") ||
-		!strings.Contains(off.Header().Get("Content-Security-Policy"), "script-src 'none'") || off.Header().Get("ETag") == on.Header().Get("ETag") {
+	if off.Code != http.StatusOK || strings.Contains(withoutSearchScript(off.Body.String()), "<script src") || strings.Contains(off.Body.String(), "ask-link") ||
+		off.Header().Get("Content-Security-Policy") != helpCenterPolicy(off) || off.Header().Get("ETag") == on.Header().Get("ETag") {
 		t.Fatalf("article with the chat off: csp=%q etag on=%s off=%s", off.Header().Get("Content-Security-Policy"), on.Header().Get("ETag"), off.Header().Get("ETag"))
 	}
 }
@@ -907,7 +907,7 @@ func TestTheHelpCenterRunsWithoutTheChatWhenTheServerOffersNoModel(t *testing.T)
 	home := helpCenterCall(d.site, http.MethodGet, testOriginHost, d.base)
 	article := helpCenterCall(d.site, http.MethodGet, testOriginHost, d.base+"/a/"+num(d.article.Number)+"-"+d.article.Slug)
 	for name, page := range map[string]*httptest.ResponseRecorder{"home": home, "article": article} {
-		if page.Code != http.StatusOK || strings.Contains(page.Body.String(), "ask-link") || strings.Contains(page.Body.String(), "chatbox") || strings.Contains(page.Body.String(), "<script src") {
+		if page.Code != http.StatusOK || strings.Contains(page.Body.String(), "ask-link") || strings.Contains(page.Body.String(), "chatbox") || strings.Contains(withoutSearchScript(page.Body.String()), "<script src") {
 			t.Errorf("%s: status=%d, want the page without the chat: %.300s", name, page.Code, page.Body.String())
 		}
 	}

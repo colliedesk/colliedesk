@@ -17,6 +17,12 @@ const (
 	// helpCenterSearchesPerAddress is how many help center searches one client address may run per
 	// minute, across every workspace. A search reads every article of the workspace.
 	helpCenterSearchesPerAddress = 30
+	// helpCenterSuggestionsPerAddress is how many lists of suggestions one client address may ask for per
+	// minute, across every workspace, besides the pages' limit. A key typed is a request (the script
+	// waits 200 ms and cancels the one before), so a reader who types a question sends 5 to 10: 30 a
+	// minute, a search's limit, would end after three questions. 120 is about four times the database
+	// work of the 30 searches.
+	helpCenterSuggestionsPerAddress = 120
 	// helpCenterVotesPerAddress is how many votes one client address may post per minute, across every
 	// workspace: a reader votes once or twice, a script that sends more slows down.
 	helpCenterVotesPerAddress = 20
@@ -33,7 +39,7 @@ const (
 func (a *API) newHelpCenter() *helpcenter.Site {
 	return helpcenter.New(helpcenter.Config{Store: a.store, Objects: a.config.Attachments, Origin: a.config.Origin,
 		Domain: a.config.HelpCenterDomain, Version: a.config.Version, Allow: a.allowHelpCenter, AllowLookup: a.allowHelpCenterHostLookup,
-		AllowVote: a.allowHelpCenterVote, VoteKey: a.helpCenterKey(helpCenterVoteKeyName, "vote address key"),
+		AllowSuggest: a.allowHelpCenterSuggest, Now: a.now, AllowVote: a.allowHelpCenterVote, VoteKey: a.helpCenterKey(helpCenterVoteKeyName, "vote address key"),
 		SearchKey:     a.helpCenterKey(helpCenterSearchKeyName, "search link key"),
 		Client:        func(request *http.Request) string { return clientAddress(request, a.config.TrustedProxies) },
 		ChannelRoutes: a.channelHelpCenterRoutes(), Additions: a.channelHelpCenterAdditions(),
@@ -58,6 +64,11 @@ func (a *API) allowHelpCenter(request *http.Request, search bool) (bool, time.Du
 		return a.helpCenterSearches.allow(client, now)
 	}
 	return true, 0
+}
+
+// allowHelpCenterSuggest charges a list of suggestions to its client address, besides the pages' limit.
+func (a *API) allowHelpCenterSuggest(request *http.Request) (bool, time.Duration) {
+	return a.helpCenterSuggestions.allow(clientAddress(request, a.config.TrustedProxies), a.now())
 }
 
 // allowHelpCenterVote charges a vote whose origin passed to its client address.

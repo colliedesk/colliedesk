@@ -65,6 +65,10 @@ func TestHelpCenterPagesLatencyBudget(t *testing.T) {
 		"search prefix":      base + "/search?q=" + word[:3],
 		"search no match":    base + "/search?q=zzzzqqqq",
 		"search title":       base + "/search?q=Article+1998",
+		"suggest two words":  base + "/search/suggest?q=" + word + "+" + other,
+		"suggest prefix":     base + "/search/suggest?q=" + word[:3],
+		"suggest no match":   base + "/search/suggest?q=zzzzqqqq",
+		"suggest title":      base + "/search/suggest?q=Article+1998",
 		"sitemap":            base + "/sitemap.xml",
 		"llms.txt":           base + "/llms.txt",
 		"article markdown":   base + "/a/2-article-2.md",
@@ -76,6 +80,7 @@ func TestHelpCenterPagesLatencyBudget(t *testing.T) {
 		"fr article 100k":    base + "/fr/a/2-article-fr-2",
 		"fr search":          base + "/fr/search?q=" + word + "+" + other,
 		"fr search title":    base + "/fr/search?q=Article+fr+1998",
+		"fr suggest":         base + "/fr/search/suggest?q=" + word + "+" + other,
 	}
 	for name, path := range paths {
 		p95 := helpCenterP95(t, site, path)

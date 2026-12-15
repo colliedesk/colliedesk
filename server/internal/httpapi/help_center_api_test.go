@@ -256,14 +256,14 @@ func TestHelpCenterPagesForbidScriptsFramingAndBranding(t *testing.T) {
 		for _, path := range []string{base, base + "/c/guides", fmt.Sprintf("%s/a/%d-%s", base, article.Number, article.Slug), base + "/search?q=tricky", base + "/missing", "/help/nobody"} {
 			response := visit(site, path, "192.0.2.40")
 			header := response.Header()
-			if got := header.Get("Content-Security-Policy"); got != "default-src 'none'; img-src 'self'; style-src 'self'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; media-src 'self'; script-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'" {
+			if got := header.Get("Content-Security-Policy"); got != helpCenterPolicy(response) {
 				t.Errorf("themed=%v %s CSP=%q", themed, path, got)
 			}
 			if header.Get("X-Content-Type-Options") != "nosniff" || header.Get("X-Frame-Options") != "DENY" || header.Get("Content-Type") != "text/html; charset=utf-8" {
 				t.Errorf("themed=%v %s headers=%v", themed, path, header)
 			}
 			// JSON-LD is data, never run (the CSP runs no script); every other script element is refused.
-			body := strings.ToLower(ldScripts.ReplaceAllString(response.Body.String(), ""))
+			body := strings.ToLower(ldScripts.ReplaceAllString(withoutSearchScript(response.Body.String()), ""))
 			for _, bad := range []string{"<script", "onerror", "javascript:", "style=", "colliedesk", "<b>title", "<img src=\"https://"} {
 				if strings.Contains(body, bad) {
 					t.Errorf("themed=%v %s holds %q:\n%s", themed, path, bad, body)
@@ -442,7 +442,7 @@ func TestHelpCenterSearchTakesAnyTextAndPagesDescribeThemselves(t *testing.T) {
 	for _, query := range []string{"%00", "a%00b", "%ff", "start%ff%00"} {
 		wantPage(t, visit(site, base+"/search?q="+query, "192.0.2.70"), http.StatusOK, nil, []string{"Something went wrong"})
 	}
-	wantPage(t, visit(site, base+"/search?q=start%00", "192.0.2.70"), http.StatusOK, []string{"Start here", "Sign in as an admin. Then open it.", `<meta name="robots" content="noindex">`}, nil)
+	wantPage(t, visit(site, base+"/search?q=start%00", "192.0.2.70"), http.StatusOK, []string{"<mark>Start</mark> here", "Sign in as an admin. Then open it.", `<meta name="robots" content="noindex">`}, nil)
 	articleAddress := fmt.Sprintf("%s%s/a/%d-%s", testOrigin, base, article.Number, article.Slug)
 	wantPage(t, visit(site, fmt.Sprintf("%s/a/%d-%s", base, article.Number, article.Slug), "192.0.2.70"), http.StatusOK,
 		[]string{`<link rel="canonical" href="` + articleAddress + `">`, `<meta name="description" content="Sign in as an admin. Then open it.">`}, []string{"noindex"})

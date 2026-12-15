@@ -107,7 +107,7 @@ The help center's AI chat: end users ask, an AI answers from the published artic
   `TestTheChatFilesStayInTheirBudget`, which also refuses
   `innerHTML` and friends in chat.js and a color of chat.css's own (it uses only site.css's properties,
   so the theme and custom CSS apply).
-- **CSP**: `helpcenter.ScriptPolicy` allows the script by its full address (`script-src
+- **CSP**: `helpcenter.ScriptPolicy` (or `SearchPolicy` with several scripts, which an article page with a box uses: the chat's and the search box's) allows the script by its full address (`script-src
   <help center>/chat/chat.js`, not `'self'`: a custom CSS file or an attachment on the same origin must
   never run), `connect-src 'self'` and `require-trusted-types-for 'script'` (chat.js writes the DOM with
   elements and `textContent` only). The page sends `X-Frame-Options: DENY` and `frame-ancestors 'none'`;

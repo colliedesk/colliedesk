@@ -38,6 +38,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/search/suggest": {
+        parameters: {
+            query?: {
+                /** @description The words typed so far. Fewer than 2 characters (after folding spaces) give no suggestions; text beyond 200 characters is cut. */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Up to 8 articles for the words typed so far, for the search box's list: the first 8 of what the results page (`/search?q=`) shows for the same words, help center and language (below `/<locale>` it is that language), never an article the results page would not show. Every answer is the same for every visitor, so it is cached like the pages (ETag, 304). It writes nothing and counts no search: a link carries `sq`, and opening that link, by a reader, counts one search. It has its own limit per address, 120 a minute, besides the pages' limit. */
+        get: operations["getHelpCenterSuggestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/_/suggest.{hash}.js": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The hash of the script, in its name: another hash is a 404. */
+                hash: string;
+            };
+            cookie?: never;
+        };
+        /** @description The script that shows the suggestions under the search box. The pages that have a search box allow this script by its full address and calls to the help center's own origin (Content-Security-Policy), nothing else; the other pages allow no script. Kept a year (immutable). */
+        get: operations["getHelpCenterSuggestScript"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/chat/session": {
         parameters: {
             query?: {
@@ -7937,6 +7977,29 @@ export interface components {
             /** @description The visitor's lines since the cursor, oldest first. */
             lines: components["schemas"]["Message"][];
         };
+        /** @description A piece of a title or an excerpt; the pieces joined in order are the whole text. */
+        HelpCenterSuggestionSegment: {
+            /** @description The text of the piece: plain text, never HTML. */
+            t: string;
+            /** @description The piece is a matched word, shown with `<mark>`. */
+            m: boolean;
+        };
+        HelpCenterSuggestion: {
+            title: components["schemas"]["HelpCenterSuggestionSegment"][];
+            /** @description The article's address on the help center; with `?sq=` when searches are kept. Opening it by a reader counts one search, then moves to the address without `sq`. */
+            url: string;
+            /** @description The name of the article's collection, empty when it has none the reader sees. */
+            collection: string;
+            /** @description The first line of the article, as the results page shows it, cut at 120 characters. */
+            excerpt: components["schemas"]["HelpCenterSuggestionSegment"][];
+        };
+        HelpCenterSuggestions: {
+            /** @description The words searched, spaces folded. */
+            query: string;
+            /** @description The count in the page's language, for a screen reader: "8 results are available". */
+            label: string;
+            results: components["schemas"]["HelpCenterSuggestion"][];
+        };
         HelpChatSession: {
             status: components["schemas"]["AIChatStatus"];
             /** @description Hours since the last turn; a chat idle more than 24 asks the end user to continue it. */
@@ -15333,6 +15396,81 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Readiness"];
                 };
+            };
+        };
+    };
+    getHelpCenterSuggestions: {
+        parameters: {
+            query?: {
+                /** @description The words typed so far. Fewer than 2 characters (after folding spaces) give no suggestions; text beyond 200 characters is cut. */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The suggestions (an empty list for fewer than 2 characters or no match) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HelpCenterSuggestions"];
+                };
+            };
+            /** @description Not modified */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The help center does not exist or is off: its own 404 page. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Too many requests from this address; wait `Retry-After` seconds. The page's form still works. */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getHelpCenterSuggestScript: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The hash of the script, in its name: another hash is a 404. */
+                hash: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The script */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/javascript": string;
+                };
+            };
+            /** @description Another hash. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

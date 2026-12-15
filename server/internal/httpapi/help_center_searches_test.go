@@ -143,7 +143,7 @@ func TestASearchPastTheWorkspaceCapIsAnsweredWithoutASearchInItsLinks(t *testing
 		t.Fatal(err)
 	}
 	wantPage(t, visit(d.site, "/help/"+d.slug+"/search?q=password", "192.0.2.84", "User-Agent", browserAgent), http.StatusOK,
-		[]string{d.page, "Reset a password"}, []string{"?s="})
+		[]string{d.page, "Reset a <mark>password</mark>"}, []string{"?s="})
 	if count, _ := searchesOf(t, pool, d.id); count != 120 {
 		t.Fatalf("searches = %d, want the 120 kept before", count)
 	}
