@@ -1,6 +1,6 @@
 # Not listed
 
-Pull requests merged from 2026-11-09 to 2026-12-03 that have no changelog entry, and why.
+Pull requests merged from 2026-11-09 to 2026-12-06 that have no changelog entry, and why.
 
 | PR | Title | Why not listed |
 |---|---|---|
@@ -89,3 +89,6 @@ Pull requests merged from 2026-11-09 to 2026-12-03 that have no changelog entry,
 | [#856](https://github.com/colliedesk/colliedesk/pull/856) | Inbox docs: the Send and resolve line no longer links to a missing anchor | docs only |
 | [#859](https://github.com/colliedesk/colliedesk/pull/859) | Measure knowledge base writing in the MCP task eval | internal: eval |
 | [#863](https://github.com/colliedesk/colliedesk/pull/863) | Changelog: one entry per change, 50 entries since 1.0.0 | the changelog itself |
+| [#864](https://github.com/colliedesk/colliedesk/pull/864) | Changelog: no merged pull request falls out, security fixes wait for a release | the changelog itself |
+| [#866](https://github.com/colliedesk/colliedesk/pull/866) | Empty help center search: contact link reads "Contact us", not the workspace name | fix to a help center search link |
+| [#869](https://github.com/colliedesk/colliedesk/pull/869) | Tablet width: Help no longer covers the search field, and the bulk bar never scrolls sideways | fix to the layout at tablet width |
