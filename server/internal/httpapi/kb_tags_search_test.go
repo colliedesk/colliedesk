@@ -37,7 +37,7 @@ func TestHelpCenterFindsArticlesByTagAndShowsTagsOnlyWhenTurnedOn(t *testing.T) 
 		"body_md": "Unfinished.", "tags": []string{"quillwort"}}, admin, http.StatusCreated, nil)
 
 	wantPage(t, visit(site, base+"/search?q=zephyrine", "192.0.2.80"), http.StatusOK, []string{"1 result for “zephyrine”", "Returns policy"}, nil)
-	wantPage(t, visit(site, base+"/search?q=zephyrine+returns", "192.0.2.80"), http.StatusOK, []string{"1 result for “zephyrine returns”", "Returns policy"}, nil)
+	wantPage(t, visit(site, base+"/search?q=zephyrine+returns", "192.0.2.80"), http.StatusOK, []string{"1 result for “zephyrine returns”", "<mark>Returns</mark> policy"}, nil)
 	wantPage(t, visit(site, base+"/search?q=quillwort", "192.0.2.80"), http.StatusOK, []string{"No results for “quillwort”"}, []string{"Draft notes"})
 
 	var saved kbTaggedArticle

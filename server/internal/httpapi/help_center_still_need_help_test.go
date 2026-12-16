@@ -58,8 +58,8 @@ func TestAnArticleEndsWithTheWaysToReachTheTeamThatAreSetUp(t *testing.T) {
 	if !strings.Contains(page.Body.String(), `class="still-help-contact"`) {
 		t.Fatalf("article without the chat lacks the contact page:\n%s", page.Body.String())
 	}
-	if got := page.Header().Get("Content-Security-Policy"); got != strictHelpCenterPolicy {
-		t.Fatalf("article CSP with Still need help = %q, want %q", got, strictHelpCenterPolicy)
+	if got := page.Header().Get("Content-Security-Policy"); got != helpCenterPolicy(page) {
+		t.Fatalf("article CSP with Still need help = %q, want %q", got, helpCenterPolicy(page))
 	}
 
 	// Nothing set up: no block.

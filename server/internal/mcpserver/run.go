@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/colliedesk/colliedesk/server/internal/httpapi"
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -21,7 +20,7 @@ type handler func(c *call, arguments map[string]any) (any, error)
 // mapping that every tool shares, and returns the tool as registered.
 // output is the schema the tool list carries, which may name another tool for a shared shape
 // (advertisedOutputs); spec.Output stays the full schema the tests check results against.
-func register(server *mcp.Server, spec Spec, output json.RawMessage, rest *restClient, funnel httpapi.FunnelRecorder) *mcp.Tool {
+func register(server *mcp.Server, spec Spec, output json.RawMessage, rest *restClient, events analytics) *mcp.Tool {
 	var schema jsonschema.Schema
 	if err := json.Unmarshal([]byte(spec.Input), &schema); err != nil {
 		panic(fmt.Errorf("tool %s: input schema: %w", spec.Name, err))
@@ -41,12 +40,12 @@ func register(server *mcp.Server, spec Spec, output json.RawMessage, rest *restC
 	tool := &mcp.Tool{Name: spec.Name, Title: spec.Title, Description: spec.Description, Annotations: annotations,
 		InputSchema: json.RawMessage(spec.Input), OutputSchema: output}
 	server.AddTool(tool, func(ctx context.Context, request *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		return execute(ctx, request, spec, resolved, rest, funnel), nil
+		return execute(ctx, request, spec, resolved, rest, events), nil
 	})
 	return tool
 }
 
-func execute(ctx context.Context, request *mcp.CallToolRequest, spec Spec, input *jsonschema.Resolved, rest *restClient, funnel httpapi.FunnelRecorder) (result *mcp.CallToolResult) {
+func execute(ctx context.Context, request *mcp.CallToolRequest, spec Spec, input *jsonschema.Resolved, rest *restClient, events analytics) (result *mcp.CallToolResult) {
 	c := &call{rest: rest, spec: spec, toolsets: loadedToolsets(ctx)}
 	who, started, end := callerOf(ctx), time.Now(), ending{outcome: outcomeOK}
 	defer func() {
@@ -56,7 +55,8 @@ func execute(ctx context.Context, request *mcp.CallToolRequest, spec Spec, input
 		}
 		took := time.Since(started)
 		end.log(ctx, who, spec.Name, took)
-		end.record(funnel, who, spec.Name, took)
+		end.record(events.funnel, who, spec.Name, took)
+		events.toolCall(who, request, spec, end, took)
 	}()
 	token, ok := bearerFrom(request)
 	if !ok {

@@ -29,7 +29,7 @@ func channelsListSpec() Spec {
 	return Spec{
 		Name:  "colliedesk_channels_list",
 		Title: "List the channels",
-		Description: `List the workspace's channels (its support email, its web form...) with their state (working, waiting for its first message, off, needs_attention with a reason code; a help chat's ai_chat_off is fixed by colliedesk_help_chat_live_set), ` +
+		Description: `List the workspace's channels (its support email, its web form...) with their state (working, waiting for its first message, off, needs_attention with a reason code; a help chat's ai_chat_off is fixed by colliedesk_help_chat_live_set; no_recent_mail: a busy support address got no email for 24h), ` +
 			`how many messages each holds because it was off, how many replies were not sent while it was off, and the channel types this server runs with how many of each the workspace has. A workspace may have several channels of a type (two support mailboxes, two web forms); one of each type is its default (is_default), which an admin can move.`,
 		REST:   []string{"GET /api/v1/channels"},
 		Input:  noArguments,

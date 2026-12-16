@@ -10,9 +10,9 @@
 <ol class="results">
 {{- range .Results}}
 <li>
-<a class="result-title" href="{{.URL}}">{{.Title}}</a>
+<a class="result-title" href="{{.URL}}">{{range .Title}}{{if .M}}<mark>{{.T}}</mark>{{else}}{{.T}}{{end}}{{end}}</a>
 {{- with .Collection}}<span class="result-where">{{.}}</span>{{end}}
-{{- with .Excerpt}}<p>{{.}}</p>{{end}}
+{{- with .Excerpt}}<p>{{range .}}{{if .M}}<mark>{{.T}}</mark>{{else}}{{.T}}{{end}}{{end}}</p>{{end}}
 </li>
 {{- end}}
 </ol>

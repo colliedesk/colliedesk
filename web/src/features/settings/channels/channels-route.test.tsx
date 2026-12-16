@@ -115,6 +115,25 @@ test('a channel that needs attention says why with a link to fix it; one that is
   expect(screen.getAllByText('Off').length).toBeGreaterThan(0);
 });
 
+test('a quiet email address says what the server worded, and a plain line when it worded nothing', async () => {
+  const long = 'customer-success-and-onboarding-team-international@very-long-company-name-example.com';
+  const said = `No email has arrived at ${long} since Mon 14 Dec 09:15 NZDT. Check that forwarding to inbound-4f9a8c1d2e7b@mail.colliedesk.example is still on. This clears by itself when the next email arrives.`;
+  channelsApi.list.mockResolvedValue({ items: [channel('email', { status: { state: 'needs_attention', reason_code: 'no_recent_mail', message: said } })], types: types(1, 0) });
+  show('');
+  const notice = (await screen.findByText('Needs attention:')).closest('.notice') as HTMLElement;
+  expect(notice).toHaveTextContent(`Email: ${said}`);
+  channelsApi.list.mockResolvedValue({ items: [channel('email', { status: { state: 'needs_attention', reason_code: 'no_recent_mail', message: null } })], types: types(1, 0) });
+  show('');
+  expect((await screen.findAllByText(/No email has arrived for a day or more/)).length).toBeGreaterThan(0);
+});
+
+test('the page of a quiet email channel shows the same words', async () => {
+  const said = 'No email has arrived at support@example.com since Mon 14 Dec 09:15 UTC. Check that forwarding to a@b.example is still on. This clears by itself when the next email arrives.';
+  channelsApi.get.mockResolvedValue({ ...channel('email', { status: { state: 'needs_attention', reason_code: 'no_recent_mail', message: said } }), config: withChannel.channel });
+  show(EMAIL);
+  expect(await screen.findByText(said)).toBeInTheDocument();
+});
+
 test('a channel set up but with nothing received yet reads Waiting for first message, never Working, and says how to test it', async () => {
   const waiting = channel('email', { status: { state: 'waiting', reason_code: 'no_message_yet', message: null } });
   channelsApi.list.mockResolvedValue({ items: [waiting], types: types(1, 0) });

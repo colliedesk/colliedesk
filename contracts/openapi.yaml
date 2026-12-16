@@ -84,6 +84,50 @@ paths:
         '503':
           description: At least one check failed.
           content: {application/json: {schema: {$ref: '#/components/schemas/Readiness'}}}
+  /search/suggest:
+    servers: [{url: '{helpCenter}', description: 'A help center''s own address (helpcenter.SiteURL): https://<slug>.<HELP_CENTER_DOMAIN>, its custom domain, or <APP_ORIGIN>/help/<slug>. Never /api/v1.', variables: {helpCenter: {default: 'https://acme.colliedesk.com'}}}]
+    parameters:
+      - {name: q, in: query, required: false, schema: {type: string, maxLength: 200}, description: 'The words typed so far. Fewer than 2 characters (after folding spaces) give no suggestions; text beyond 200 characters is cut.'}
+    get:
+      operationId: getHelpCenterSuggestions
+      tags: [HelpCenterSearch]
+      x-colliedesk-surface: help-center
+      x-permission: public
+      security: []
+      description: >
+        Up to 8 articles for the words typed so far, for the search box's list: the first 8 of what the results page
+        (`/search?q=`) shows for the same words, help center and language (below `/<locale>` it is that language), never
+        an article the results page would not show. Every answer is the same for every visitor, so it is cached like the
+        pages (ETag, 304). It writes nothing and counts no search: a link carries `sq`, and opening that link, by a
+        reader, counts one search. It has its own limit per address, 120 a minute, besides the pages' limit.
+      responses:
+        '200':
+          description: The suggestions (an empty list for fewer than 2 characters or no match)
+          content: {application/json: {schema: {$ref: '#/components/schemas/HelpCenterSuggestions'}}}
+        '304': {description: Not modified}
+        '404': {description: 'The help center does not exist or is off: its own 404 page.'}
+        '429':
+          description: Too many requests from this address; wait `Retry-After` seconds. The page's form still works.
+          headers: {Retry-After: {schema: {type: integer}}}
+  /_/suggest.{hash}.js:
+    servers: [{url: '{helpCenter}', description: 'A help center''s own address (helpcenter.SiteURL): https://<slug>.<HELP_CENTER_DOMAIN>, its custom domain, or <APP_ORIGIN>/help/<slug>. Never /api/v1.', variables: {helpCenter: {default: 'https://acme.colliedesk.com'}}}]
+    parameters:
+      - {name: hash, in: path, required: true, schema: {type: string}, description: 'The hash of the script, in its name: another hash is a 404.'}
+    get:
+      operationId: getHelpCenterSuggestScript
+      tags: [HelpCenterSearch]
+      x-colliedesk-surface: help-center
+      x-permission: public
+      security: []
+      description: >
+        The script that shows the suggestions under the search box. The pages that have a search box allow this script
+        by its full address and calls to the help center's own origin (Content-Security-Policy), nothing else; the other
+        pages allow no script. Kept a year (immutable).
+      responses:
+        '200':
+          description: The script
+          content: {text/javascript: {schema: {type: string}}}
+        '404': {description: Another hash.}
   /chat/session:
     servers: [{url: '{helpCenter}', description: 'A help center''s own address (helpcenter.SiteURL): https://<slug>.<HELP_CENTER_DOMAIN>, its custom domain, or <APP_ORIGIN>/help/<slug>. Never /api/v1.', variables: {helpCenter: {default: 'https://acme.colliedesk.com'}}}]
     parameters:
@@ -13510,6 +13554,28 @@ components:
             seen_at: {type: [string, 'null'], format: date-time}
         latest_reply_number: {type: integer, minimum: 0, description: Send it as seen_reply_number with the reply.}
         lines: {type: array, items: {$ref: '#/components/schemas/Message'}, description: 'The visitor''s lines since the cursor, oldest first.'}
+    HelpCenterSuggestionSegment:
+      type: object
+      required: [t, m]
+      description: A piece of a title or an excerpt; the pieces joined in order are the whole text.
+      properties:
+        t: {type: string, description: 'The text of the piece: plain text, never HTML.'}
+        m: {type: boolean, description: 'The piece is a matched word, shown with `<mark>`.'}
+    HelpCenterSuggestion:
+      type: object
+      required: [title, url, collection, excerpt]
+      properties:
+        title: {type: array, maxItems: 80, items: {$ref: '#/components/schemas/HelpCenterSuggestionSegment'}}
+        url: {type: string, description: 'The article''s address on the help center; with `?sq=` when searches are kept. Opening it by a reader counts one search, then moves to the address without `sq`.'}
+        collection: {type: string, description: 'The name of the article''s collection, empty when it has none the reader sees.'}
+        excerpt: {type: array, maxItems: 80, items: {$ref: '#/components/schemas/HelpCenterSuggestionSegment'}, description: 'The first line of the article, as the results page shows it, cut at 120 characters.'}
+    HelpCenterSuggestions:
+      type: object
+      required: [query, label, results]
+      properties:
+        query: {type: string, description: 'The words searched, spaces folded.'}
+        label: {type: string, description: 'The count in the page''s language, for a screen reader: "8 results are available".'}
+        results: {type: array, maxItems: 8, items: {$ref: '#/components/schemas/HelpCenterSuggestion'}}
     HelpChatSession:
       type: object
       required: [status, idle_hours, turns]
@@ -19276,8 +19342,15 @@ components:
           description: >-
             Why a channel needs attention, a fixed code the web app explains: email `sending_paused`,
             `cannot_send`, `gmail_broken`, `microsoft_broken`, `domain_unverified`, `no_inbound_secret`; web form `no_origins`; help chat `ai_chat_off` (neither the AI nor live answers are on), `live_no_email` (it answers live, but no email channel can send, so replies to a visitor who left cannot go out).
-            A waiting channel has `no_message_yet`.
-        message: {type: [string, 'null']}
+            A waiting channel has `no_message_yet`. Email `no_recent_mail`: an address that received email on at least 5 of 7 days
+            (and on the same stretch of the week before) has had none for 24 hours; the next email clears it by itself, and the
+            people who can change channels are emailed once per silence.
+        message:
+          type: [string, 'null']
+          description: >-
+            The reason in words when the server words it. For `no_recent_mail`: the address, the time of its last email in the
+            workspace's timezone, and the forwarding address to check (or, on a server without one, that its mail must still be
+            forwarded to Colliedesk).
     Channel:
       type: object
       required: [id, type, name, enabled, status, summary, capabilities, held_count, unsent_count, last_inbound_at, created_at, updated_at]

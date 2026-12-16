@@ -320,10 +320,18 @@ signed link, the open), `helpcenter/pages.go` (`search`, `article`), `store/kb-s
 retention `cmd/collie/kb-search-retention.go`, export `store/export-kb-searches.go`, web
 `features/kb/searches-page.tsx`.
 
-- **No script.** The open is counted from the link, not from the page: result links of a kept search
-  carry `?s=<id base36>.<signature>`, and the article handler records the open, then answers 302 with
-  `Cache-Control: no-store` to the canonical address. The canonical link, the sitemap and
-  `rel=canonical` never carry `s`. The CSP is unchanged.
+- **No script for the count itself.** The open is counted from the link, not from the page: result links
+  of a kept search carry `?s=<id base36>.<signature>`, and the article handler records the open, then
+  answers 302 with `Cache-Control: no-store` to the canonical address. The canonical link, the sitemap
+  and `rel=canonical` never carry `s`.
+- **Search as you type writes nothing** (#733). `GET <root>/search/suggest` is cached for everyone, so it
+  cannot tell a reader from a bot and keeps no search. Its links carry `?sq=<base64url query>.<results>.
+  <expires>.<signature>` (`search-log.go`, `suggestToken`): the signature has its own domain prefix
+  (`sq\x00`, not interchangeable with `s`), names the workspace and the help center, and expires 1 to 2
+  hours after the answer (the ETag changes every hour, so a cached list never keeps a dead link). A
+  reader who opens it (checked at that moment, as for `s`) gets one `LogKBSearch` and `OpenKBSearch`, then
+  the same 302. Opening the same list link twice counts two searches; the canonical address never counts.
+  The CSP of pages with a search box is `helpcenter.SearchPolicy` (see help-center.md).
 - **Only readers.** A search is kept only for `pageview.IsReader` (no bot, prefetch, HEAD or signed-in
   teammate previewing) and only with words. A team member's search page has plain links.
 - **What a row holds.** `query` is `textmask.Mask` (emails, runs of 6+ digits) with spaces collapsed;

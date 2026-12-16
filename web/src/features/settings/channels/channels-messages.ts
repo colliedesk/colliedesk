@@ -227,6 +227,7 @@ const reasons: Record<string, string> = {
   microsoft_broken: 'The Microsoft 365 connection stopped working.',
   domain_unverified: 'The domain is not verified yet.',
   no_inbound_secret: 'Customer email sent to your support address cannot arrive yet: whoever manages your email needs an inbound secret to send it here (a password for this only). A test message works without it.',
+  no_recent_mail: 'No email has arrived for a day or more. Check that its mail is still forwarded to Colliedesk. This clears by itself when the next email arrives.',
   no_origins: 'No website can send messages through this form yet. Add your website address below.',
   ai_chat_off: 'Customers see no chat: AI chat is off.',
   live_no_email: 'Answer live is on, but no email channel can send: a visitor who leaves gets no reply.',

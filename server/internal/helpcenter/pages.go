@@ -21,15 +21,18 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/pageview"
 )
 
-//go:embed templates/*.html static/site.css
+//go:embed templates/*.html static/site.css static/suggest.js
 var files embed.FS
 
 // pages are the parsed templates and the style sheet, named by its hash. fingerprint changes with
 // any template or style, so a page's ETag does too even on a build without a version.
 type pages struct {
-	templates   map[string]*template.Template
-	style       []byte
-	styleName   string
+	templates map[string]*template.Template
+	style     []byte
+	styleName string
+	// script is the search box's script and scriptName its address below stylePath, with its hash.
+	script      []byte
+	scriptName  string
 	fingerprint string
 }
 
@@ -42,6 +45,12 @@ func parsePages() pages {
 	}
 	sum := sha256.Sum256(style)
 	parsed := pages{templates: map[string]*template.Template{}, style: style, styleName: "site-" + hex.EncodeToString(sum[:6]) + ".css"}
+	script, err := files.ReadFile("static/suggest.js")
+	if err != nil {
+		panic(err)
+	}
+	scriptSum := sha256.Sum256(script)
+	parsed.script, parsed.scriptName = script, "suggest."+hex.EncodeToString(scriptSum[:6])+".js"
 	all := sha256.New()
 	for _, name := range append([]string{"layout"}, pageNames...) {
 		source, err := files.ReadFile("templates/" + name + ".html")
@@ -54,6 +63,7 @@ func parsePages() pages {
 		}
 	}
 	all.Write(style)
+	all.Write(script)
 	parsed.fingerprint = hex.EncodeToString(all.Sum(nil)[:8])
 	return parsed
 }
@@ -107,7 +117,9 @@ type languageLink struct {
 }
 
 type searchResult struct {
-	Title, URL, Excerpt, Collection string
+	URL, Collection string
+	// Title and Excerpt hold the words the search matched apart (mark.go); the template makes the <mark>.
+	Title, Excerpt []Segment
 }
 
 // page is what a template shows; each page fills its own part.
@@ -174,6 +186,10 @@ type page struct {
 	// author (author.go).
 	ByAuthor string
 
+	// SuggestScript is the address of the search box's script, SuggestURL where it asks for suggestions;
+	// "" on a page that has no search box (or runs no script).
+	SuggestScript, SuggestURL string
+
 	Searched bool
 	Results  []searchResult
 	// SearchContact is the team's contact link under a search that found nothing (search-contact.go).
@@ -215,6 +231,7 @@ func (s *Site) page(v view, title string, crumbs []link) page {
 	data := page{Lang: v.locale(), Title: full, SiteTitle: siteTitle, Home: v.home, SearchURL: v.root + "/search", SolutionsURL: v.root + CollectionPath(nil), T: v.text, TabsRow: v.tabsRow,
 		Style: v.base + stylePath + s.pages.styleName, NoIndex: v.site.Trial, Crumbs: crumbs,
 		GoogleVerification: v.site.SearchConsole.Google, BingVerification: v.site.SearchConsole.Bing}
+	data.SuggestScript, data.SuggestURL = v.base+stylePath+s.pages.scriptName, v.root+suggestPath
 	v.brand.fill(&data, v)
 	if v.additions.Link != "" {
 		data.AskLink, data.AskLabel = v.base+v.additions.Link, v.additions.LinkLabel
@@ -645,6 +662,13 @@ func (s *Site) article(response http.ResponseWriter, request *http.Request, v vi
 		http.Redirect(response, request, v.root+ArticlePath(article.Number, article.Slug), http.StatusFound)
 		return
 	}
+	if value := request.URL.Query().Get(suggestParam); value != "" && voted == "" && !asMarkdown && !asPrint {
+		// Opened from the search box's list: counted, then the canonical address, as from a result.
+		s.openedFromSuggestion(request, v, value, article.ID)
+		response.Header().Set("Cache-Control", "no-store")
+		http.Redirect(response, request, v.root+ArticlePath(article.Number, article.Slug), http.StatusFound)
+		return
+	}
 	if match[2] != article.Slug || request.URL.RawQuery != "" && voted == "" {
 		kept := ""
 		if voted != "" {
@@ -811,7 +835,8 @@ func (s *Site) search(response http.ResponseWriter, request *http.Request, v vie
 			response.Header().Set("Cache-Control", loggedSearchCache)
 		}
 		for _, article := range articles {
-			result := searchResult{Title: article.Title, URL: v.root + ArticlePath(article.Number, article.Slug) + opened, Excerpt: excerpt(article.Excerpt, excerptChars)}
+			result := searchResult{Title: markWords(article.Title, query, true), URL: v.root + ArticlePath(article.Number, article.Slug) + opened,
+				Excerpt: markWords(excerpt(article.Excerpt, excerptChars), query, false)}
 			if collection := t.byID[article.CollectionID]; collection != nil {
 				result.Collection = collection.Name
 			}

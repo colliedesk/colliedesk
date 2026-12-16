@@ -1006,7 +1006,9 @@ searched for on your public help centers in the last 7 days, in three lists of u
 - **Top searches**: the words searched most, with how many results they found and how many times a
   reader opened one.
 
-A search shows here as soon as a reader makes it. Words that differ only in case or accents count as
+A search shows here as soon as a reader makes it: pressing Search or Enter counts once, and so does opening
+an article from the list that appears as the reader types (the search box's **search as you type**);
+typing and then leaving counts nothing. Words that differ only in case or accents count as
 one. Emails and numbers of 6 digits or more are replaced with "[email removed]" and "[number removed]"
 before a search is kept, and nothing about the reader (address, cookie, email) is stored. Bots, link
 previews and your team's own searches never count. A workspace keeps at most 120 searches a
@@ -1714,7 +1716,17 @@ to serve on the domain again.
   no list. In a [language](#languages), it lists only articles published in that language. The list
   is plain links and follows every change to the knowledge base at once.
 - **Search** works like the search in the editor: whole words and the start of words in titles and
-  text, and any part of a title. It shows the best 25 matches.
+  text, and any part of a title. It shows the best 25 matches, with the words that matched marked
+  (highlighted) in each title and first line.
+- **Search as you type.** After two characters and a short pause, the search box on every page that has
+  one (the big one on the home and search pages, the small one in the header) lists up to 8 articles
+  under it: the title, the collection and the first line of each. They are the first 8 of what
+  pressing Search shows for the same words, in the same language, never an article the results page
+  would not show. **Down** and **Up** move through the list, **Enter** opens the chosen article, **Esc**
+  closes the list; **Enter** with nothing chosen opens the results page, as before. A screen reader
+  hears "8 results are available". Without scripts (or when the browser blocks them) the search box
+  works as it always did. The list asks for at most 120 lists a minute from one address; past that it
+  closes and the form still works.
 - A search that finds nothing shows **Can’t find it?** with **Contact us** (in the page's language),
   your **Contact link** from the [brand](#brand). A `mailto:` link opens an email whose subject holds the
   words searched for ("Can’t find: refund order"); another link opens as it is. With no contact link
@@ -1756,10 +1768,13 @@ written as a list of questions also carries a `FAQPage`: it has at least two hea
 level, every one of them ends with `?`, and each is followed by its answer before the next one. Text
 before the first question is an introduction and is left out.
 
-Pages have no scripts, no cookies and no tracking, with two exceptions: a reader who votes gets one
-cookie of the help center's own (`cd_reader`, kept a year, never read by script), so a second vote
-changes the first; with the [help chat](help-chat.md) on, article pages and the chat page load the
-chat's one script from the help center itself, and the chat keeps one cookie once a customer asks. A
+Pages have no cookies and no tracking, and every page works without scripts. Pages with a search box
+load one small script of the help center's own, which lists articles as a visitor types (see
+[what visitors see](#what-visitors-see)); no other script runs, and the browser is allowed that one by its address
+only. A reader who votes gets one cookie of the help center's own (`cd_reader`, kept a year, never read
+by script), so a second vote changes the first; with the [help chat](help-chat.md) on, article pages
+and the chat page also load the chat's one script from the help center itself, and the chat keeps one
+cookie once a customer asks. A
 teammate who opens the help center from Colliedesk gets one more, `cd_team`, so their own
 visits are not counted (see [Views and replies](#views-and-replies)).
 The server counts the [views](#views-and-replies) of each article without a script or a cookie, and
@@ -1832,7 +1847,8 @@ Then press **Verify** in Search Console or Bing.
 
 The help center can send its page views to your own Google Analytics 4 property or Plausible site.
 The Colliedesk server sends them itself, after it served the page. The pages get no script, no
-cookie and no change to their Content-Security-Policy, and a reader never waits for the service.
+cookie and no change to their Content-Security-Policy (the analytics adds nothing; the search box's own script is
+the one described under [what visitors see](#what-visitors-see)), and a reader never waits for the service.
 
 What is sent, for each page a reader opens (the home page, a collection, an article, a search):
 
