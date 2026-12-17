@@ -1561,6 +1561,7 @@
  "TestHelpCenterPortalPicksThePortalWhoseArticlesStayPublished": 0.01,
  "TestHelpCenterPublicViewsMatchTheWorkspaceViews": 7.84,
  "TestHelpCenterRenderedPagesAreNeverSharedAcrossWorkspaces": 0.57,
+ "TestHelpCenterRequestPagesLatencyBudget": 68.06,
  "TestHelpCenterSearchAndTextCopiesIncludeAnArticlesFiles": 0.77,
  "TestHelpCenterSearchConsoleToolsReadSaveAndPropose": 2.46,
  "TestHelpCenterSearchIsLimitedPerAddress": 0.59,

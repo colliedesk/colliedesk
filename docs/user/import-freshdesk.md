@@ -221,7 +221,10 @@ this only:
   even when its article was not;
 - for links to a page that is public now. A link to a draft, or to something not imported, stays as
   written and is listed. So does a link to an old portal page the help center has no counterpart for,
-  such as `/support/tickets/new`.
+  such as the sign-in page. A link to the old ticket form (`/support/tickets/new`) or to the old
+  ticket list (`/support/tickets`, `/support/tickets/<number>`) points at the help center's
+  **Submit a request** or **My requests** page while its [request form](#request-form) is on; while
+  it is off, the link stays as written and is listed.
 
 An address written as code (`` `https://acme.freshdesk.com/support/...` `` or in a code block) is an
 example, not a link: it is left as written.
@@ -299,9 +302,10 @@ labels of its tabs into [Brand](knowledge-base.md#home-and-solutions-labels):
   A word the help center already uses in its primary language (Home, Solutions, in any case) is not
   copied, so every language keeps its translation. A label longer than 40 characters, or empty, is not
   copied.
-- Tabs that lead to a page Colliedesk does not have, such as **Tickets** (customers write to your
-  support address; a request form is [#290](https://github.com/colliedesk/colliedesk/issues/290)),
-  **Forums**, and the sign-in and sign-up links, are not copied.
+- The **Tickets** tab is not copied as a label: it turns on the help center's
+  [request form](#request-form), whose **Submit a request** and **My requests** links the header
+  shows. Tabs that lead to a page Colliedesk does not have, such as **Forums**, and the sign-in and
+  sign-up links, are not copied.
 - A dry run reads nothing. `import undo` leaves the labels; change or clear them in Brand.
 - Only the account's main portal is read, and only the main help center is written. With several
   portals, the report says so; set the others in Brand.
@@ -309,7 +313,8 @@ labels of its tabs into [Brand](knowledge-base.md#home-and-solutions-labels):
 The report has a section **Old help center home page** (`portal_home` in the JSON and in the app). It
 says, for each tab, whether its label was carried over, the help center already had one, it was the
 same as the help center's own word, or the tab was not there, and lists under **Not copied** each tab
-and link it did not copy (Tickets, Forums, sign-in and sign-up links, a label it cannot use), with the reason. If the old home
+and link it did not copy (Forums, sign-in and sign-up links, a label it cannot use, the ticket links
+while the request form is off), with the reason. If the old home
 page could not be read, the section is `UNVERIFIED` and says why; set the labels in Brand by hand. This
 does not change the import's status.
 
@@ -323,8 +328,8 @@ The same read of the old home page also carries its contact link to the help cen
 - a link to a page on another site (not `*.freshdesk.com`, not the portal itself) whose text is
   **Contact us**, **Submit a ticket** or the word for Contact in a language the help center speaks.
 
-A link to Freshdesk's request form (`/support/tickets/new`) is not copied: Colliedesk has no request
-form yet, so readers write to your support address. A contact link you already set is never
+A link to Freshdesk's ticket form (`/support/tickets/new`) is not the contact link: it turns on the
+help center's [request form](#request-form) instead. A contact link you already set is never
 replaced, and **Show a contact link** is left as it is. `import undo` leaves the link. The report's
 section **Old help center home page** (`portal_home.contact` in the JSON) says whether the link was
 carried over (an email address or a contact page), the brand already had one, the old page had none,
@@ -354,6 +359,33 @@ than 40 characters, more links than Brand holds, a page of the old portal Collie
 or Freshdesk's own link. Add those by hand in Brand if you need them. An account with several portals
 has only its main portal's home page read; the section says so. If the page could not be read, the
 section is `UNVERIFIED` and says why; this does not change the import's status.
+
+### Request form
+
+When the old home page's header or footer links Freshdesk's ticket pages (**Submit a ticket** at
+`/support/tickets/new`, the **Tickets** tab, **Check ticket status** at `/support/tickets`), your
+customers sent requests from the old help center. The import then turns on the primary help center's
+[request form](help-center-requests.md) (**Customer requests** in **Knowledge base → Settings → Help
+center**): its pages **Submit a request** and **My requests**, which the help center's header links.
+Those old links are not also copied as header or footer links.
+
+- The form sends a confirmation email, so the server must be able to send email (SMTP and
+  `MAIL_FROM_DOMAIN`, see [email](../self-host/email.md)). When it cannot, the import does not turn
+  the form on and the report says what to set.
+- It is turned on only while the help center has no request form yet. Once someone turned it on or
+  off, an import or a sync never changes it again: a form you turned off stays off, and the old
+  ticket links are then listed under **Not copied** with how to turn it on.
+- Links to the old ticket pages in imported articles and saved replies point at the new pages while
+  the form is on (see [Old help center links](#old-help-center-links)), and the old addresses
+  redirect there: `/support/tickets/new` to **Submit a request**, `/support/tickets` and
+  `/support/tickets/<number>` to **My requests**. While the form is off they go to the help center's
+  home page.
+- A dry run reads nothing, and `import undo` leaves the form as it is: turn it off in the help
+  center settings.
+
+The report's section **Old help center home page** (`portal_home.request_form` in the JSON) says
+whether the form was turned on, the help center already had it (on, or kept off), the old page had no
+ticket form, the server cannot send email (`needs_email`), or the page could not be read.
 
 ### Article counts
 

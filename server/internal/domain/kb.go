@@ -433,6 +433,8 @@ type HelpCenter struct {
 	URL string `json:"url"`
 	// ShowAuthor shows readers each article's author by their public name, never an email address.
 	ShowAuthor bool `json:"show_author"`
+	// RequestForm: the primary help center takes requests (its request channel is live and on).
+	RequestForm bool `json:"request_form"`
 }
 
 // KBImagePath is the API path of an image; articles link images by it.
@@ -620,6 +622,9 @@ type HelpCenterSite struct {
 	ContactDefault string
 	// ShowAuthor: an article's page and its JSON-LD name the article's author (HelpCenter.ShowAuthor).
 	ShowAuthor bool
+	// RequestForm: the help center takes requests (its request channel is live and on): every page links
+	// Submit a request and My requests.
+	RequestForm bool
 }
 
 // PublicKBCollection is a live collection as the help center lists it; Published counts its own

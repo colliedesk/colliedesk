@@ -208,9 +208,12 @@ func (s *Store) GetHelpCenter(ctx context.Context, workspaceID string) (domain.H
 
 func readHelpCenter(ctx context.Context, tx pgx.Tx, workspaceID string) (domain.HelpCenter, error) {
 	center := domain.HelpCenter{Locale: "en"}
-	err := tx.QueryRow(ctx, `SELECT enabled,title,locale,require_approval,show_tags,feedback_conversations,content_version,updated_at,COALESCE(show_author,false)
-		FROM help_centers WHERE workspace_id=$1 AND primary_help_center`, workspaceID).
-		Scan(&center.Enabled, &center.Title, &center.Locale, &center.RequireApproval, &center.ShowTags, &center.FeedbackConversations, &center.ContentVersion, &center.UpdatedAt, &center.ShowAuthor)
+	err := tx.QueryRow(ctx, `SELECT h.enabled,h.title,h.locale,h.require_approval,h.show_tags,h.feedback_conversations,h.content_version,h.updated_at,COALESCE(h.show_author,false),
+			EXISTS (SELECT 1 FROM channels r WHERE r.workspace_id=h.workspace_id AND r.type='help_center_request' AND r.help_center_id=h.id
+				AND r.deleted_at IS NULL AND r.enabled)
+		FROM help_centers h WHERE h.workspace_id=$1 AND h.primary_help_center`, workspaceID).
+		Scan(&center.Enabled, &center.Title, &center.Locale, &center.RequireApproval, &center.ShowTags, &center.FeedbackConversations, &center.ContentVersion, &center.UpdatedAt, &center.ShowAuthor,
+			&center.RequestForm)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return center, nil
 	}
@@ -226,6 +229,11 @@ type HelpCenterChange struct {
 	Title, Locale                                    string
 	RequireApproval, ShowTags, FeedbackConversations *bool
 	ShowAuthor                                       *bool
+	// RequestForm turns the primary's request form on or off (SetHelpCenterRequestForm); MailReady says
+	// the server sends email. Actor is who, for the channel's history.
+	RequestForm *bool
+	MailReady   bool
+	Actor       ChannelActor
 }
 
 // PutHelpCenter turns the help center on or off and sets its title, language and whether articles need
@@ -243,6 +251,11 @@ func (s *Store) PutHelpCenter(ctx context.Context, workspaceID string, change He
 		title = cleaned
 	}
 	center, err := scoped(ctx, s, workspaceID, func(tx pgx.Tx) (domain.HelpCenter, error) {
+		if change.RequestForm != nil {
+			if _, err := s.SetHelpCenterRequestFormTx(ctx, tx, workspaceID, "", *change.RequestForm, change.MailReady, change.Actor); err != nil {
+				return domain.HelpCenter{}, err
+			}
+		}
 		// The primary language is the articles' own: it cannot also be one of the other languages.
 		var listed bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM help_center_languages WHERE workspace_id=$1 AND help_center_id=primary_help_center_id($1) AND lower(locale)=lower($2))`, workspaceID, locale).Scan(&listed); err != nil {

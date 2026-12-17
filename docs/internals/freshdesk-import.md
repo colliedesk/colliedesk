@@ -658,7 +658,8 @@ Code: `solutions-links.go`, `solutions-link-targets.go`, `report-links.go`; the 
 
 - **One pass after everything it may link is written.** Step "rewriting help center links" runs after
   the knowledge base (saved replies are written before it), so a link to an article imported later
-  than the one holding it is found. It runs in the full run only, never in a dry run or `ModeRecent`,
+  than the one holding it is found, and after the old home page is read, so a link to the old ticket
+  form finds the request form that page turned on (`portal-request-form.go`). It runs in the full run only, never in a dry run or `ModeRecent`,
   so the CLI and the in-app job (the same `Run`) do the same thing; `Options.Origin` and
   `HelpCenterDomain` (APP_ORIGIN, HELP_CENTER_DOMAIN, passed by `collie import` and the worker) give
   `helpcenter.SiteURL`, the address every new link uses. `collie import` passes APP_ORIGIN as set,
@@ -679,8 +680,11 @@ Code: `solutions-links.go`, `solutions-link-targets.go`, `report-links.go`; the 
   are neither changed nor listed; a span over two lines is not seen as one. `source_html` is left as
   Freshdesk sent it.
 - **Where they lead.** Home, `/support/home`, `/support/solutions`: the help center's address. The old
-  search: `helpcenter.SearchPath` of its `term`. An item: `linkTargets`. Any other old portal page
-  (`/support/tickets/new`, sign-in) has no counterpart and is listed (`no_new_page`). The fragment is
+  search: `helpcenter.SearchPath` of its `term`. An item: `linkTargets`. The old ticket form
+  (`/support/tickets/new`) and ticket list (`/support/tickets`, `/support/tickets/<n>`,
+  `LegacyNewRequest` / `LegacyRequests`): the primary's `/requests/new` and `/requests` while its request
+  form is on (`linkSite.requests`), else listed (`request_form_off`). Any other old portal page (sign-in)
+  has no counterpart and is listed (`no_new_page`). The fragment is
   kept. A collection link points at its slug path (`/c/billing/cards`): the help center has no address
   for a collection by id, so a later rename or move breaks the rewritten link (not redirected), while
   the old Freshdesk address keeps resolving through the ledger. Accepted and stated in the user doc.

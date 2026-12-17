@@ -694,3 +694,147 @@ a:hover { text-decoration-thickness: 2px; }
   .masthead, .rail, .contents, .foot, .skip, .search, .helpful-form, .helpful-missing, .article-tools, .print-tools, .still-help, .search-contact { display: none; }
   body { background: #fff; color: #000; }
 }
+
+/* ======================================================================================================
+   Request pages /requests/* (#290): no script, no style attribute; site tokens only, so a brand sheet (light or dark)
+   needs nothing more. Every target ≥ 44 px. Fonts: --font-body / --font-head as the rest of the site.
+   ====================================================================================================== */
+/* The title block of a request page sits lower than an article's, under the header's row of tabs. */
+.page-head.request-head { margin-top: 2rem; }
+.request-form.request-form-narrow { max-width: 30rem; }
+
+/* Page with a form: one column of 40 rem; from 60 rem an aside (18 rem) sits beside it, as the article rail. */
+.request-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2rem 4rem; padding-bottom: 1rem; }
+@media (min-width: 60rem) { .request-layout { grid-template-columns: minmax(0, 40rem) 18rem; } }
+.request-aside { padding-top: 0.5rem; }
+@media (min-width: 60rem) { .request-aside { padding-top: 2.75rem; } }
+.request-aside .section-label { margin: 0 0 0.5rem; }
+.request-aside p { margin: 0 0 0.75rem; color: var(--muted); }
+.request-aside ul { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--rule); }
+.request-aside li { border-bottom: 1px solid var(--rule); }
+.request-aside li a { display: flex; align-items: center; min-height: 2.75rem; padding: 0.375rem 0; overflow-wrap: anywhere; }
+
+/* The form. Labels above fields; a field's note and its error under it; the error also tied by aria-describedby. */
+.request-form { display: grid; gap: 1.5rem; margin: 2rem 0 0; }
+.request-field { display: grid; gap: 0.375rem; min-width: 0; }
+.request-field > label, .request-field > .request-label { font-weight: 600; overflow-wrap: anywhere; }
+.request-optional { font-weight: 400; color: var(--muted); }
+.request-field input[type="email"], .request-field input[type="text"], .request-field textarea {
+  width: 100%; min-width: 0; font: 1rem/1.5 var(--font-body); color: var(--ink); background: var(--surface);
+  border: 1px solid var(--muted); border-radius: 0.5rem; padding: 0.625rem 0.75rem; }
+/* A field's edge is --muted, not --rule: --rule is ~1.4:1 on --surface, a field needs 3:1 (WCAG 1.4.11). --rule stays for dividers. */
+.request-field input[type="email"], .request-field input[type="text"] { min-height: 3rem; }
+.request-field textarea { min-height: 12rem; resize: vertical; }
+.request-field :is(input, textarea):focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
+/* An invalid field: a thicker ink edge and the words under it; the ring colour is the brand's, so the cue is the
+   2 px edge, the "!" mark and the text, never colour alone. */
+.request-field :is(input, textarea)[aria-invalid="true"] { border-width: 2px; border-color: var(--ink); }
+.request-hint { margin: 0; color: var(--muted); font-size: 0.9375rem; overflow-wrap: anywhere; }
+.request-error { display: flex; gap: 0.5rem; margin: 0; font-weight: 600; font-size: 0.9375rem; overflow-wrap: anywhere; }
+.request-error::before { content: "!" / ""; flex: none; display: inline-grid; place-items: center; width: 1.25rem; height: 1.25rem; margin-top: 0.125rem;
+  border-radius: 50%; background: var(--ink); color: var(--surface); font: 700 0.8125rem/1 var(--sans); }
+/* The native file input, made to fit: the button part is a site button; the file names stay the browser's. */
+.request-field input[type="file"] { width: 100%; min-width: 0; min-height: 3rem; padding: 0.375rem; font: 0.9375rem/1.4 var(--font-body); color: var(--muted);
+  background: var(--surface); border: 1px dashed var(--muted); border-radius: 0.5rem; }
+.request-field input[type="file"]::file-selector-button { min-height: 2.75rem; margin-right: 0.75rem; padding: 0 1rem; font: 600 1rem/1 var(--font-body); cursor: pointer;
+  color: var(--ink); background: var(--surface); border: 1px solid var(--muted); border-radius: 999px; }
+.request-field input[type="file"]::file-selector-button:hover { border-color: var(--ink); }
+.request-field input[type="file"]:focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
+.request-field input[type="file"][aria-invalid="true"] { border: 2px solid var(--ink); }
+/* The trap for robots: out of sight and out of the tab order (the input also has tabindex=-1 and autocomplete=off). */
+.request-trap { position: absolute; left: -100vw; width: 1px; height: 1px; overflow: hidden; }
+
+/* Buttons of these pages: the site's primary (ink pill, as Search) and secondary (outlined pill, as Still need help). */
+.request-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1rem; margin: 0; }
+.request-primary, .request-secondary {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 3rem; padding: 0 1.5rem; max-width: 100%;
+  font: 600 1rem/1.25 var(--font-body); text-align: center; text-decoration: none; cursor: pointer; border-radius: 999px; overflow-wrap: anywhere; }
+.request-primary { border: 0; background: var(--accent); color: var(--accent-ink); }
+.request-primary:hover { background: var(--accent-hover); text-decoration: none; }
+.request-secondary { border: 1px solid var(--muted); background: var(--surface); color: var(--ink); }
+.request-secondary:hover { border-color: var(--ink); text-decoration: none; }
+.request-primary:focus-visible, .request-secondary:focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
+/* Sign out is a form with one button that looks like a link (POST, no script). */
+.request-linkish { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0; border: 0; background: none; color: var(--link);
+  font: inherit; text-decoration: underline; text-underline-offset: 0.18em; text-decoration-thickness: 1px; cursor: pointer; }
+.request-linkish:hover { text-decoration-thickness: 2px; }
+.request-linkish:focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
+.request-inline-form { display: inline; margin: 0; }
+/* A button that posts (Confirm request) sits in its form; the form gives its place in the row to the button. */
+.request-actions > .request-inline-form { display: contents; }
+
+/* The error summary at the top of a refused form: a box the page focuses (tabindex=-1), each line a link to its field. */
+.request-summary { margin: 1.5rem 0 0; padding: 1rem 1.25rem; border: 2px solid var(--ink); border-radius: var(--radius); background: var(--surface); }
+.request-summary h2 { margin: 0 0 0.5rem; font: 600 1.125rem/1.35 var(--font-head); }
+.request-summary ul { margin: 0; padding-left: 1.25rem; }
+.request-summary li { margin: 0.125rem 0; }
+.request-summary li a { display: inline-flex; align-items: center; min-height: 2.75rem; overflow-wrap: anywhere; }
+.request-summary p { margin: 0.5rem 0 0; color: var(--muted); }
+.request-summary:focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
+
+/* A status line on top of a page (confirmed, signed out): ink on --accent-soft (the palette guarantees --ink there). */
+.request-banner { display: flex; gap: 0.625rem; align-items: flex-start; margin: 1.5rem 0 0; padding: 0.875rem 1.125rem; border-radius: var(--radius); background: var(--accent-soft); color: var(--ink); overflow-wrap: anywhere; }
+.request-banner::before { content: "\2713" / ""; flex: none; display: inline-grid; place-items: center; width: 1.375rem; height: 1.375rem; border-radius: 50%; background: var(--ink); color: var(--accent-soft); font: 700 0.8125rem/1 var(--sans); margin-top: 0.0625rem; }
+.request-banner p { margin: 0; }
+
+/* Notice pages (Check your inbox, Confirm, link expired): the .notice of the 404 page, with an icon over the title. */
+.notice-icon { display: inline-grid; place-items: center; width: 3rem; height: 3rem; margin: 0 0 1rem; border-radius: 50%; background: var(--accent-soft); color: var(--ink); }
+.notice-icon svg { width: 1.5rem; height: 1.5rem; }
+.notice .request-actions { margin-top: 1.5rem; }
+.notice .request-quote { margin: 1.25rem 0 0; padding: 0.75rem 1rem; border-left: 3px solid var(--rule); background: var(--surface); border-radius: 0 0.5rem 0.5rem 0; color: var(--ink); }
+.notice .request-quote strong { display: block; overflow-wrap: anywhere; }
+.notice .request-quote span { color: var(--muted); font-size: 0.9375rem; }
+.notice .request-fine { margin-top: 1.5rem; font-size: 0.9375rem; }
+
+/* My requests: the signed-in line, then the list. */
+.requests-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 1rem 2rem; max-width: 46rem; }
+.requests-head .page-head { margin-bottom: 0; }
+.requests-who { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.75rem; margin: 0.5rem 0 0; color: var(--muted); font-size: 0.9375rem; overflow-wrap: anywhere; }
+.requests-who strong { color: var(--ink); font-weight: 600; }
+.request-list { list-style: none; margin: 1.5rem 0 0; padding: 0; max-width: 46rem; border-top: 1px solid var(--rule); }
+.request-list li { border-bottom: 1px solid var(--rule); }
+.request-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.25rem 1rem; align-items: start; padding: 1rem 0.25rem; color: var(--ink); text-decoration: none; }
+.request-row:hover .request-subject { text-decoration: underline; text-decoration-thickness: 1px; }
+.request-row:focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
+.request-subject { font: 600 1.125rem/1.35 var(--font-head); overflow-wrap: anywhere; color: var(--link); }
+.request-meta { grid-column: 1; color: var(--muted); font-size: 0.9375rem; }
+.request-row > .request-status { grid-column: 2; grid-row: 1; }
+/* The status a customer reads: words in a pill. "Awaiting your reply" asks something of them, so it is the one
+   filled pill (ink on --accent-soft); the others are outlined. Words carry it, never colour alone. */
+.request-status { display: inline-flex; align-items: center; gap: 0.375rem; min-height: 1.75rem; padding: 0 0.75rem; border: 1px solid var(--rule); border-radius: 999px;
+  background: var(--surface); color: var(--ink); font-size: 0.875rem; font-weight: 600; white-space: nowrap; }
+.request-status::before { content: "" / ""; width: 0.5rem; height: 0.5rem; border-radius: 50%; border: 1.5px solid currentColor; }
+.request-status[data-status="awaiting"] { border-color: transparent; background: var(--accent-soft); }
+.request-status[data-status="awaiting"]::before { background: currentColor; }
+.request-status[data-status="resolved"]::before, .request-status[data-status="closed"]::before { content: "\2713" / ""; width: auto; height: auto; border: 0; font-size: 0.75rem; line-height: 1; }
+.request-status[data-status="resolved"], .request-status[data-status="closed"] { color: var(--muted); font-weight: 500; }
+
+/* One request: its messages oldest first. The team's replies are cards; the customer's own sit on the paper with a rule. */
+.request-thread { list-style: none; margin: 2rem 0 0; padding: 0; max-width: 46rem; display: grid; gap: 1rem; }
+.request-message { min-width: 0; padding: 1rem 1.25rem; border-radius: var(--radius); }
+.request-message[data-from="team"] { background: var(--surface); border: 1px solid var(--rule); }
+.request-message[data-from="you"] { border-left: 3px solid var(--rule); border-radius: 0; padding-block: 0.5rem; }
+.request-message h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.75rem; margin: 0 0 0.5rem; font: 600 1rem/1.4 var(--font-body); overflow-wrap: anywhere; }
+.request-message h3 time { color: var(--muted); font-weight: 400; font-size: 0.875rem; }
+.request-body { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.65; }
+.request-files { display: flex; flex-wrap: wrap; gap: 0.5rem; list-style: none; margin: 0.75rem 0 0; padding: 0; }
+.request-files li { display: inline-flex; align-items: center; gap: 0.375rem; max-width: 100%; padding: 0.25rem 0.75rem; border: 1px solid var(--rule); border-radius: 999px; font-size: 0.875rem; color: var(--ink); overflow-wrap: anywhere; }
+.request-files-note { margin: 0.375rem 0 0; color: var(--muted); font-size: 0.875rem; }
+/* The way to answer: there is no reply box (no script, no portal replies); the next step is said, not hidden. */
+.request-next { max-width: 46rem; margin: 2rem 0 0; padding: 1rem 1.25rem; border: 1px dashed var(--rule); border-radius: var(--radius); color: var(--ink); }
+.request-next p { margin: 0; }
+.request-next p + p { margin-top: 0.25rem; color: var(--muted); }
+
+/* A narrow screen: buttons take the whole line, the status pill goes under the subject. */
+@media (max-width: 40rem) {
+  .request-actions > :is(.request-primary, .request-secondary), .request-actions > .request-inline-form > :is(.request-primary, .request-secondary) { flex: 1 1 100%; }
+  .request-row { grid-template-columns: minmax(0, 1fr); }
+  .request-row > .request-status { grid-column: 1; grid-row: auto; justify-self: start; }
+  .request-message { padding: 0.875rem 1rem; }
+  .request-message[data-from="you"] { padding: 0.5rem 0 0.5rem 0.875rem; }
+}
+@media (forced-colors: active) {
+  .request-status[data-status="awaiting"] { border-color: CanvasText; }
+  .request-banner, .request-summary, .notice-icon { border: 1px solid CanvasText; }
+}
+@media print { .request-form, .request-actions, .request-next, .request-inline-form { display: none; } }

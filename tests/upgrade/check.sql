@@ -321,6 +321,8 @@ BEGIN
                 WHEN t.name = 'import_items' THEN format('target_id = ANY (%L::uuid[])', articles || collections)
                 WHEN t.name IN ('kb_collection_translations', 'kb_article_collections')
                     THEN format('collection_id = ANY (%L::uuid[])', collections)
+                WHEN t.name = 'help_center_request_files'
+                    THEN format('request_id IN (SELECT r.id FROM help_center_requests r WHERE r.help_center_id = %L::uuid)', h.id)
                 WHEN 'help_center_id' = ANY (t.columns) THEN format('help_center_id = %L::uuid', h.id)
                 WHEN 'article_id' = ANY (t.columns) THEN format('article_id = ANY (%L::uuid[])', articles)
                 WHEN 'kb_article_id' = ANY (t.columns) THEN format('kb_article_id = ANY (%L::uuid[])', articles)

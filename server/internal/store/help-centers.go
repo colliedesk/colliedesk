@@ -14,7 +14,9 @@ import (
 // and content_version are the knowledge base's, kept on the primary row.
 const helpCenterSummaryQuery = `SELECT h.id::text, h.name, h.handle, h.primary_help_center, h.enabled, h.title, h.locale,
 		p.require_approval, h.show_tags, p.content_version, h.updated_at, COALESCE(d.hostname, ''),
-		COALESCE(h.show_author, false)
+		COALESCE(h.show_author, false),
+		EXISTS (SELECT 1 FROM channels r WHERE r.workspace_id=h.workspace_id AND r.type='help_center_request' AND r.help_center_id=h.id
+			AND r.deleted_at IS NULL AND r.enabled)
 	FROM help_centers h
 	JOIN help_centers p ON p.workspace_id=h.workspace_id AND p.primary_help_center
 	LEFT JOIN help_center_domains d ON d.workspace_id=h.workspace_id AND d.help_center_id=h.id AND d.status='active'
@@ -23,7 +25,7 @@ const helpCenterSummaryQuery = `SELECT h.id::text, h.name, h.handle, h.primary_h
 func scanHelpCenterSummary(row pgx.Row) (domain.HelpCenterSummary, error) {
 	var h domain.HelpCenterSummary
 	err := row.Scan(&h.ID, &h.Name, &h.Handle, &h.Primary, &h.Enabled, &h.Title, &h.Locale,
-		&h.RequireApproval, &h.ShowTags, &h.ContentVersion, &h.UpdatedAt, &h.Hostname, &h.ShowAuthor)
+		&h.RequireApproval, &h.ShowTags, &h.ContentVersion, &h.UpdatedAt, &h.Hostname, &h.ShowAuthor, &h.RequestForm)
 	h.UpdatedAt = domain.UTCOptional(h.UpdatedAt)
 	return h, err
 }
@@ -160,6 +162,11 @@ func (s *Store) DeleteHelpCenter(ctx context.Context, workspaceID, id string) (r
 		if !savedReplyID.MatchString(id) {
 			return nil, domain.ErrHelpCenterNotFound
 		}
+		// The help center's request channel goes with it, so its type's lock comes first, as every channel
+		// write takes it before the help center's row.
+		if err := lockChannelType(ctx, tx, workspaceID, helpCenterRequestType); err != nil {
+			return nil, err
+		}
 		var primary bool
 		err := tx.QueryRow(ctx, `SELECT primary_help_center FROM help_centers WHERE workspace_id=$1 AND id=$2 AND deleted_at IS NULL FOR UPDATE`, workspaceID, id).Scan(&primary)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -173,7 +180,9 @@ func (s *Store) DeleteHelpCenter(ctx context.Context, workspaceID, id string) (r
 		}
 		// A channel that names the help center holds its row FOR SHARE until it commits, so the row lock
 		// above has waited for it and the channel is seen here.
-		serving, err := tx.Query(ctx, `SELECT id::text,name FROM channels WHERE workspace_id=$1 AND help_center_id=$2 AND deleted_at IS NULL ORDER BY name,id`, workspaceID, id)
+		// Its request channel is the help center's own pages: it is removed with it, not in the way.
+		serving, err := tx.Query(ctx, `SELECT id::text,name FROM channels WHERE workspace_id=$1 AND help_center_id=$2 AND deleted_at IS NULL
+			AND type<>$3 ORDER BY name,id`, workspaceID, id, string(helpCenterRequestType))
 		if err != nil {
 			return nil, err
 		}
@@ -183,6 +192,13 @@ func (s *Store) DeleteHelpCenter(ctx context.Context, workspaceID, id string) (r
 		}
 		if len(inUse) > 0 {
 			return nil, &domain.HelpCenterInUseError{Channels: inUse}
+		}
+		if requests, _, found, err := helpCenterRequestChannel(ctx, tx, workspaceID, id, false); err != nil {
+			return nil, err
+		} else if found {
+			if err := s.RemoveChannelTx(ctx, tx, workspaceID, requests, ChannelActor{}); err != nil {
+				return nil, err
+			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE help_centers SET deleted_at=clock_timestamp(), updated_at=clock_timestamp() WHERE workspace_id=$1 AND id=$2`, workspaceID, id); err != nil {
 			return nil, err

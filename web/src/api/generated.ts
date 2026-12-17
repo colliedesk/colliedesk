@@ -3323,9 +3323,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * @description The reconcile report of the import (`status` OK, FAILED or UNVERIFIED), or while only the recent tickets are in, the interim report (`status` INTERIM, never OK; no Markdown yet). For an undo, what it removed. `format=markdown` answers the report as a Markdown file to download. 404 `report_not_ready` before there is one. `knowledge_base.help_centers` lists each Freshdesk portal and the help center its categories went to (items as in ImportPortalHelpCenter; a dry run lists the help centers earlier runs mapped, `planned` for a portal no run mapped yet). An undo report counts the help centers it removed in `kb_help_centers` and names the ones it kept in `kept_kb_help_centers` (they have a custom domain, or a help chat or web form serves them). When Freshdesk shows a category only on other portals, a run takes its collection off the primary help center where an import put it there: `knowledge_base.taken_off_primary` lists them (a dry run: would take off), each with `collection_id`, `name`, `freshdesk_id` and `help_centers` (`help_center_id`, `name`) it stays on; in a dry run a help center not made yet has no `help_center_id` and its `name` is the portal's. `kept_on_primary` lists those left there, with `reason` placed_by_person (not placed by an import: a person chose where it is shown, or changed the collection before this version, or it was imported from the command line before this version) or help_center_off (`help_centers` names those to turn on, a help center without a custom domain also needs the primary on; then run the import again). `back_on_primary` lists those a run took off and put back as Freshdesk shows them on the primary portal again, `kept_off_primary` those it left off because a person placed them since. An undo report counts the collections it put back on the primary in `kb_collections_back_on_primary` and names those it left off in `kept_kb_collections_off_primary` (a person chose where they are shown). `portal_home` says what the import carried of the old portal's home page (`/support/home`, read once, after `search_console`'s tokens): `status` OK or UNVERIFIED with the reason in `detail` (it never changes the import's status), `source` the host read, `tabs.home` and `tabs.solutions` each carried, already_set (the help center's label was kept), same_as_default (the label is the help center's own word, so it stays translated), not_copied or not_found, `contact.state` carried, already_set (the help center's contact link was kept), not_found or invalid (found, not carried over: an address the contact link refuses, or Freshdesk's own mailbox) with `contact.kind` mailto or https when one was used, `links` (`header`, `footer` and `social`, how many links were carried over to the help center's header_links, footer_links and social_links, each group only while the help center had none, never the old contact link (a contact page kept out because the help center has a contact link is in `not_copied`); `linkback`, the logo's link when it became the help center's linkback_url; `already_set`, the groups the help center already had), and `not_copied`, the links of the old header and footer it did not copy (a page Colliedesk does not have, such as Tickets or the request form, a label it cannot hold, a link the help center has no place for, or a contact link it did not carry), each with `label`, `url` and `reason`. `article_counts` says whether the help center now shows each topic's number of articles: `state` turned_on (the old home page showed a number beside its folders), already_set (the setting was saved before and is kept), not_shown_on_old_portal, or unverified (the page could not be read), with `detail`, `folders_seen` (the folders the import read that the old home page links; categories and folders it does not know are left out) and `folders_with_count` (those that showed a number).
+         * @description The reconcile report of the import (`status` OK, FAILED or UNVERIFIED), or while only the recent tickets are in, the interim report (`status` INTERIM, never OK; no Markdown yet). For an undo, what it removed. `format=markdown` answers the report as a Markdown file to download. 404 `report_not_ready` before there is one. `knowledge_base.help_centers` lists each Freshdesk portal and the help center its categories went to (items as in ImportPortalHelpCenter; a dry run lists the help centers earlier runs mapped, `planned` for a portal no run mapped yet). An undo report counts the help centers it removed in `kb_help_centers` and names the ones it kept in `kept_kb_help_centers` (they have a custom domain, or a help chat or web form serves them). When Freshdesk shows a category only on other portals, a run takes its collection off the primary help center where an import put it there: `knowledge_base.taken_off_primary` lists them (a dry run: would take off), each with `collection_id`, `name`, `freshdesk_id` and `help_centers` (`help_center_id`, `name`) it stays on; in a dry run a help center not made yet has no `help_center_id` and its `name` is the portal's. `kept_on_primary` lists those left there, with `reason` placed_by_person (not placed by an import: a person chose where it is shown, or changed the collection before this version, or it was imported from the command line before this version) or help_center_off (`help_centers` names those to turn on, a help center without a custom domain also needs the primary on; then run the import again). `back_on_primary` lists those a run took off and put back as Freshdesk shows them on the primary portal again, `kept_off_primary` those it left off because a person placed them since. An undo report counts the collections it put back on the primary in `kb_collections_back_on_primary` and names those it left off in `kept_kb_collections_off_primary` (a person chose where they are shown). `portal_home` says what the import carried of the old portal's home page (`/support/home`, read once, after `search_console`'s tokens): `status` OK or UNVERIFIED with the reason in `detail` (it never changes the import's status), `source` the host read, `tabs.home` and `tabs.solutions` each carried, already_set (the help center's label was kept), same_as_default (the label is the help center's own word, so it stays translated), not_copied or not_found, `contact.state` carried, already_set (the help center's contact link was kept), not_found or invalid (found, not carried over: an address the contact link refuses, or Freshdesk's own mailbox) with `contact.kind` mailto or https when one was used, `links` (`header`, `footer` and `social`, how many links were carried over to the help center's header_links, footer_links and social_links, each group only while the help center had none, never the old contact link (a contact page kept out because the help center has a contact link is in `not_copied`); `linkback`, the logo's link when it became the help center's linkback_url; `already_set`, the groups the help center already had), and `not_copied`, the links of the old header and footer it did not copy (a page Colliedesk does not have, such as Forums or the sign-in page, the old ticket links while the request form is off, a label it cannot hold, a link the help center has no place for, or a contact link it did not carry), each with `label`, `url` and `reason`. `article_counts` says whether the help center now shows each topic's number of articles: `state` turned_on (the old home page showed a number beside its folders), already_set (the setting was saved before and is kept), not_shown_on_old_portal, or unverified (the page could not be read), with `detail`, `folders_seen` (the folders the import read that the old home page links; categories and folders it does not know are left out) and `folders_with_count` (those that showed a number). `request_form` says whether the import turned on the primary help center's request form (Submit a request and My requests, the help center's `request_form`), read off the old header's and footer's links to its ticket pages (`/support/tickets/new`, `/support/tickets`): `state` turned_on, already_set (the help center had a request form channel, on or off, and it was kept; `detail` starts with `already on` or `kept off`), not_shown_on_old_portal (no ticket link), needs_email (the server cannot send email, so it was not turned on) or unverified (the page could not be read), with `detail`. While the form is on the ticket links are not listed in `not_copied` (the help center's header links its own pages); while it is off they are, with the reason.
          *     `portal_home.author` says whether the import turned on `show_author` on the primary help center: it reads one public article page of the old portal (`/support/solutions/articles/<id>`) and looks for the author's name outside the article's text; `state` turned_on, already_set (the help center's setting was kept), not_shown_on_old_portal or unverified (no article to check, or the page could not be read), `detail` the page read or why it was not checked, and `unlinked` how many imported articles have a Freshdesk author who is not on the team (they show no author until that person is invited and the import runs again).
-         *     `links` is the section on the old Freshdesk help center addresses and the Freshdesk links in imported articles, translations and saved replies. Each article or collection leads to the help center that shows it (`<primary address>/<handle>/…` for a portal's help center, or that help center's own custom domain once active): for a link inside an article, the help center showing that article when it shows the item too, else the primary, else the other help centers in the order of `GET /api/v1/help-centers`. A help center counts only while it is on and serves its address (the primary, one with an active custom domain once the workspace is past its Cloud trial, or one below the primary while the primary is on); an item shown only on help centers that are off is left with reason `help_center_off`, and `detail` names the help centers to turn on before running the import again. A link an earlier run wrote to a help center that no longer shows the article (`<help center address>/a/<number>`), or, inside an article, to another help center than the article's own while that one is on and shows both, is written again to the one picked as above, while the item is unchanged since the import. `help_center` stays the primary's address; `help_centers` lists every help center an old address or link leads to, each with `help_center_id`, `name`, `address`, `open` (it serves its address now) and `redirected` (how many old addresses lead to it); a help center that shows an item but is off is listed with `open` false and `redirected` 0, and `detail` names it. `old_addresses` (`found`, `redirected`, `languages`, `unmapped` with `path` and `reason`), `rewritten` (`articles`, `translations`, `saved_replies`, `links`) and `left` (`entity`, `freshdesk_id`, `url`, `reason`) count the old addresses and list the links left as written; a reason is not_imported, not_public, changed_in_colliedesk, help_center_off, no_server_address, no_new_page, unknown_host or write_failed.
+         *     `links` is the section on the old Freshdesk help center addresses and the Freshdesk links in imported articles, translations and saved replies. Each article or collection leads to the help center that shows it (`<primary address>/<handle>/…` for a portal's help center, or that help center's own custom domain once active): for a link inside an article, the help center showing that article when it shows the item too, else the primary, else the other help centers in the order of `GET /api/v1/help-centers`. A help center counts only while it is on and serves its address (the primary, one with an active custom domain once the workspace is past its Cloud trial, or one below the primary while the primary is on); an item shown only on help centers that are off is left with reason `help_center_off`, and `detail` names the help centers to turn on before running the import again. A link an earlier run wrote to a help center that no longer shows the article (`<help center address>/a/<number>`), or, inside an article, to another help center than the article's own while that one is on and shows both, is written again to the one picked as above, while the item is unchanged since the import. `help_center` stays the primary's address; `help_centers` lists every help center an old address or link leads to, each with `help_center_id`, `name`, `address`, `open` (it serves its address now) and `redirected` (how many old addresses lead to it); a help center that shows an item but is off is listed with `open` false and `redirected` 0, and `detail` names it. `old_addresses` (`found`, `redirected`, `languages`, `unmapped` with `path` and `reason`), `rewritten` (`articles`, `translations`, `saved_replies`, `links`) and `left` (`entity`, `freshdesk_id`, `url`, `reason`) count the old addresses and list the links left as written; a reason is not_imported, not_public, changed_in_colliedesk, help_center_off, no_server_address, no_new_page, request_form_off (a link to the old ticket form or ticket list while the primary's request form is off; while it is on such a link points at `<primary address>/requests/new` or `/requests`), unknown_host or write_failed.
          */
         get: operations["getImportReport"];
         put?: never;
@@ -6148,7 +6148,7 @@ export interface paths {
         };
         /** @description Whether the public help center is on, its title and language. `content_version` grows with every change to the knowledge base, so a cached page can tell it is stale. Until an admin turns it on, it is off and nothing of the knowledge base is public. */
         get: operations["getHelpCenter"];
-        /** @description Turn the public help center on or off, and set its title and language (a BCP 47 tag such as `en` or `pt-BR`). Needs `help_center:update`. Turning it off takes every page off line at once; turning it on again publishes the articles marked published. `require_approval` makes publishing need an approved review in every collection that inherits it; sending it needs `kb_articles:publish` too (403 `permission_missing`, nothing changes). `show_tags` shows each article's tags on its page; left out, it stays as it is. `show_author` shows each article's author on its page and in its JSON-LD, by their public name (never an email address); left out, it stays as it is. `feedback_conversations` makes a "No" vote ask for an email address and open a conversation when the reader leaves one with their line; sending it needs `channels:update` too (403 `permission_missing`, nothing changes), since it opens a way for anyone to write in. */
+        /** @description Turn the public help center on or off, and set its title and language (a BCP 47 tag such as `en` or `pt-BR`). Needs `help_center:update`. Turning it off takes every page off line at once; turning it on again publishes the articles marked published. `require_approval` makes publishing need an approved review in every collection that inherits it; sending it needs `kb_articles:publish` too (403 `permission_missing`, nothing changes). `show_tags` shows each article's tags on its page; left out, it stays as it is. `show_author` shows each article's author on its page and in its JSON-LD, by their public name (never an email address); left out, it stays as it is. `feedback_conversations` makes a "No" vote ask for an email address and open a conversation when the reader leaves one with their line; sending it needs `channels:update` too (403 `permission_missing`, nothing changes), since it opens a way for anyone to write in. `request_form` turns the Submit a request and My requests pages on or off; sending it needs `channels:update` too, and turning it on a server that sends email (409 `request_form_needs_email`, nothing changes). */
         put: operations["putHelpCenter"];
         post?: never;
         delete?: never;
@@ -6581,12 +6581,31 @@ export interface paths {
         get: operations["getHelpCenterByID"];
         put?: never;
         post?: never;
-        /** @description Delete a help center that is not the primary (409 `primary_help_center` for the primary). While a live help chat or web form serves it, the delete is refused with 409 `help_center_in_use`, whose message and `error.channels` name those channels: move each to another help center or remove it first. Its pages go off line at once and its custom domain is released, so another help center can claim the host name; its collections and articles stay, and keep showing on the other help centers they are placed on. It cannot be restored: make a new one and place the collections on it again. Needs `help_center:update`; one that serves on a custom domain needs `kb_articles:publish` too. */
+        /** @description Delete a help center that is not the primary (409 `primary_help_center` for the primary). While a live help chat or web form serves it, the delete is refused with 409 `help_center_in_use`, whose message and `error.channels` name those channels: move each to another help center or remove it first; its own request channel (its Submit a request and My requests pages) is not in the way and is removed with it. Its pages go off line at once and its custom domain is released, so another help center can claim the host name; its collections and articles stay, and keep showing on the other help centers they are placed on. It cannot be restored: make a new one and place the collections on it again. Needs `help_center:update`; one that serves on a custom domain needs `kb_articles:publish` too. */
         delete: operations["deleteHelpCenter"];
         options?: never;
         head?: never;
-        /** @description Change a help center's name, handle, title, language, whether it is on, or whether article pages show tags or their author (`show_author`: the author's public name, never an email address); a field left out stays as it is. The primary has no handle (400 for one). Changing the handle changes the help center's address; the old one is not redirected. Needs `help_center:update`; turning a help center on or off needs `kb_articles:publish` too. */
+        /** @description Change a help center's name, handle, title, language, whether it is on, or whether article pages show tags or their author (`show_author`: the author's public name, never an email address); a field left out stays as it is. The primary has no handle (400 for one). Changing the handle changes the help center's address; the old one is not redirected. Needs `help_center:update`; turning a help center on or off needs `kb_articles:publish` too. `request_form` turns its Submit a request and My requests pages on or off (needs `channels:update` too; 409 `request_form_needs_email` on a server that sends no email). */
         patch: operations["updateHelpCenter"];
+        trace?: never;
+    };
+    "/api/v1/help-centers/{id}/pending-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        /** @description The requests sent from the help center's Submit a request form that wait for the visitor to confirm them from the email sent to the address they typed, newest first: how many, and the newest 50 with the address, subject, when they were sent and when they expire. A waiting request is not a conversation, and the team cannot open it: it becomes one when the visitor confirms it, and is deleted after 7 days otherwise. Needs `help_center:read` and `contacts:read` (the addresses are a contact's). Another workspace's, a deleted or an unknown help center is 404. */
+        get: operations["listHelpCenterPendingRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/help-center/languages": {
@@ -9911,7 +9930,7 @@ export interface components {
         SettableConversationStatus: "open" | "pending" | "resolved" | "closed";
         /** @enum {string} */
         Priority: "low" | "normal" | "high" | "urgent";
-        /** @description How the conversation started: a channel type this server runs, or an origin that comes through no channel. Values: email, web_form, help_chat, zalo, imported, agent, problem_report, article_feedback. A test build may run another type (the loopback chat stand-in), so a client names a value it does not know by itself. email: a customer's mail. web_form: the public web form. help_chat: an end user handed a chat with the help center's AI to the team (the address was typed, never verified). zalo: a customer wrote to a Zalo Official Account, alone or in a group it is in. imported: brought over from another helpdesk (its original channel is in origin.source). agent: a team member started it in Colliedesk; an older image that does not know this field also writes agent. problem_report: an agent's Report a problem. article_feedback: a reader's "No" on a help center article that left a line and an email address (never verified), when the workspace turns on `feedback_conversations`. */
+        /** @description How the conversation started: a channel type this server runs, or an origin that comes through no channel. Values: email, web_form, help_chat, help_center_request, zalo, imported, agent, problem_report, article_feedback. A test build may run another type (the loopback chat stand-in), so a client names a value it does not know by itself. email: a customer's mail. web_form: the public web form. help_chat: an end user handed a chat with the help center's AI to the team (the address was typed, never verified). help_center_request: a visitor sent the help center's Submit a request form and confirmed it from the email sent to the address they typed (proven: the message is `email.via = help_center`, authentication `pass`). zalo: a customer wrote to a Zalo Official Account, alone or in a group it is in. imported: brought over from another helpdesk (its original channel is in origin.source). agent: a team member started it in Colliedesk; an older image that does not know this field also writes agent. problem_report: an agent's Report a problem. article_feedback: a reader's "No" on a help center article that left a line and an email address (never verified), when the workspace turns on `feedback_conversations`. */
         ConversationChannel: string;
         /**
          * @default updated_desc
@@ -12417,6 +12436,33 @@ export interface components {
              */
             url: string;
             show_author: components["schemas"]["HelpCenterShowAuthor"];
+            request_form: components["schemas"]["HelpCenterRequestForm"];
+        };
+        /** @description The help center takes requests (docs/user/help-center-requests.md): every page links Submit a request (`<url>/requests/new`: email, subject, description and up to 5 files) and My requests (`<url>/requests`, where a customer signs in with a one-time email link and sees the requests of their address, their status and the replies). A request waits until the visitor confirms it from the email sent to the address they typed, then opens a conversation on the help center's request channel (channel `help_center_request`); one not confirmed in 7 days is deleted. It is the help center's request channel being on (Settings → Channels shows it too). Off by default. */
+        HelpCenterRequestForm: boolean;
+        HelpCenterPendingRequests: {
+            /** @description Requests of the help center waiting for their confirmation. */
+            count: number;
+            /** @description The newest waiting requests, newest first (at most 50). */
+            requests: components["schemas"]["HelpCenterPendingRequest"][];
+        };
+        HelpCenterPendingRequest: {
+            /** Format: uuid */
+            id: string;
+            /** @description The address the visitor typed; not proven until they confirm. */
+            email: string;
+            subject: string;
+            /**
+             * Format: date-time
+             * @description When the visitor sent the form.
+             */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description When it is deleted unless confirmed (7 days after it was sent).
+             */
+            expires_at: string;
+            file_count: number;
         };
         /** @description An article page shows its author's public name (the member's `public_name`, else their display name; never an email address) in its meta line and in its JSON-LD `author`. Off by default. */
         HelpCenterShowAuthor: boolean;
@@ -12447,6 +12493,8 @@ export interface components {
             show_tags?: boolean;
             /** @description Whether an article page shows its author's public name. Left out, it stays as it is. */
             show_author?: boolean;
+            /** @description Turn the help center's Submit a request and My requests pages on or off (HelpCenterRequestForm); left out, it stays as it is. The first time it adds the help center's request channel. Sending it needs `channels:update` too (403 `permission_missing`, nothing changes), since it opens a way for anyone to write in. Turning it on needs a server that sends email (SMTP and MAIL_FROM_DOMAIN set, docs/self-host/email.md): otherwise 409 `request_form_needs_email`, nothing changes. */
+            request_form?: boolean;
         };
         HelpCenterInput: {
             enabled: boolean;
@@ -12462,6 +12510,8 @@ export interface components {
             feedback_conversations?: boolean;
             /** @description Whether an article page shows its author's public name. Left out, it stays as it is. */
             show_author?: boolean;
+            /** @description Turn the primary help center's Submit a request and My requests pages on or off (HelpCenterRequestForm); left out, it stays as it is. Sending it needs `channels:update` too (403 `permission_missing`, nothing changes); turning it on needs a server that sends email (409 `request_form_needs_email`). */
+            request_form?: boolean;
         };
         HelpCenter: {
             enabled: boolean;
@@ -12485,6 +12535,7 @@ export interface components {
              */
             url: string;
             show_author: components["schemas"]["HelpCenterShowAuthor"];
+            request_form: components["schemas"]["HelpCenterRequestForm"];
         };
         HelpCenterLanguage: {
             locale: string;
@@ -13438,10 +13489,15 @@ export interface components {
             /** @description The receiving server vouched for the From domain itself (DMARC passed for it, or a DKIM signature of exactly that domain). AI sends by itself only to such mail. Absent on mail stored before it was kept, and when false. */
             sender_aligned?: boolean;
             /**
-             * @description Door the message came through; absent on mail stored before this was recorded. `web_form` is text typed into the public web form: the address is unverified (authentication `none`). `help_center` is a line left with a "No" on a help center article, also unverified. `gmail` was read from the channel's connected Gmail inbox; authentication is Gmail's verdict. Trial replies need `platform`.
+             * @description Door the message came through; absent on mail stored before this was recorded. `web_form` is text typed into the public web form: the address is unverified (authentication `none`). `help_center` is a line left with a "No" on a help center article, also unverified (authentication `none`), or a request sent from the help center's Submit a request form and confirmed from the email sent to its address: authentication `pass`, the address is proven, and a trial may reply to it. Only the server sets it, when the visitor confirms; no route takes it. `gmail` was read from the channel's connected Gmail inbox; authentication is Gmail's verdict. Trial replies need `platform`.
              * @enum {string}
              */
             via?: "platform" | "workspace" | "gmail" | "web_form" | "help_center";
+            /**
+             * Format: date-time
+             * @description Only on a request sent from a help center's Submit a request form: when the visitor sent the form. The message and its conversation are dated when the visitor confirmed it (up to 7 days later).
+             */
+            submitted_at?: string;
             /** @description Other addresses on the Cc line of the email (not the sender, not our own addresses), as the reply box offers them to copy. Absent on mail stored before Cc was kept. */
             cc?: string[];
             /**
@@ -13711,7 +13767,7 @@ export interface components {
             /** Format: date-time */
             connected_at: string;
         };
-        /** @description A channel type this server runs, by the name its registry gives it. Shipped types: email, web_form, help_chat, zalo. A test build may run another (the loopback chat stand-in), so a client shows a type it does not know by its name. A new type adds its value to the shipped types here and its configuration to ChannelConfig. */
+        /** @description A channel type this server runs, by the name its registry gives it. Shipped types: email, web_form, help_chat, help_center_request, zalo. A help_center_request channel is a help center's Submit a request and My requests pages: it is added and turned on with `request_form` on PATCH /api/v1/help-centers/{id}, never with POST /api/v1/channels (400). A test build may run another (the loopback chat stand-in), so a client shows a type it does not know by its name. A new type adds its value to the shipped types here and its configuration to ChannelConfig. */
         ChannelType: string;
         ChannelState: {
             /**
@@ -13752,7 +13808,7 @@ export interface components {
             paused_count?: number;
             /**
              * Format: uuid
-             * @description The help center a help chat or web form serves: its articles are the ones the chat answers from, and a conversation it opens is marked with it. null serves the workspace's primary help center, and is always null for another type.
+             * @description The help center a help chat, web form or help center request channel serves: its articles are the ones the chat answers from, and a conversation it opens is marked with it. null serves the workspace's primary help center, and is always null for another type. A help center request channel always names its help center, the primary's too, and cannot move to another one.
              */
             help_center_id?: string | null;
             /** @description The name of the help center the channel serves (the primary's when help_center_id is null); null for a type that serves none. */
@@ -13879,6 +13935,15 @@ export interface components {
                 help_center_turned_off: boolean;
             };
         };
+        /** @description A help center's request channel (docs/user/help-center-requests.md): its Submit a request page (`form_url`) and My requests (`requests_url`), on the help center's address. It has nothing to set: turn it on or off with `request_form` on PATCH /api/v1/help-centers/{id}, or its `enabled` here. */
+        HelpCenterRequestChannelConfig: {
+            /** Format: uuid */
+            help_center_id: string;
+            /** Format: uri */
+            form_url: string;
+            /** Format: uri */
+            requests_url: string;
+        };
         /** @description The help chat's surface (docs/user/help-chat.md): what the chat says first, the questions it offers, what is added to the AI's instructions, and the sites whose pages may embed the chat. The chat answers on the help center's own address (`<help center>/chat`); a site embeds it with `<script src="<help center>/chat/widget.js" data-channel="<channel_id>" async></script>`. */
         HelpChatChannelConfig: {
             /** Format: uuid */
@@ -13925,7 +13990,7 @@ export interface components {
             }[];
         };
         /** @description A channel's configuration, by its type. A type this document does not describe yet (a test build's loopback chat stand-in, a chat type before its schema is written here) answers its own object, which a client shows nothing of. */
-        ChannelConfig: components["schemas"]["EmailChannelConfig"] | components["schemas"]["WebFormChannelConfig"] | components["schemas"]["HelpChatChannelConfig"] | components["schemas"]["ZaloChannelConfig"] | {
+        ChannelConfig: components["schemas"]["EmailChannelConfig"] | components["schemas"]["WebFormChannelConfig"] | components["schemas"]["HelpChatChannelConfig"] | components["schemas"]["ZaloChannelConfig"] | components["schemas"]["HelpCenterRequestChannelConfig"] | {
             [key: string]: unknown;
         };
         ChannelDetail: components["schemas"]["Channel"] & {
@@ -30510,6 +30575,31 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    listHelpCenterPendingRequests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The waiting requests */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HelpCenterPendingRequests"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     getHelpCenterLanguages: {

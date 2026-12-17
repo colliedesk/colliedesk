@@ -6,6 +6,58 @@ Decisions and traps only. Code: `server/internal/helpcenter` (routing, pages, Ma
 
 ## Decisions
 
+- **Requests: Submit a request and My requests (#290).** Pages below every help center's root at
+  `/requests` (in any language customers see, `/<locale>/requests`; the handle `requests` is reserved
+  with them): `/requests/new` (form), `/requests/sent`, `/requests/confirm/<token>`, `/requests`
+  (sign-in form or the list, `?page=`), `/requests/check`, `/requests/sign-in/<token>`,
+  `/requests/<number>`, `POST /requests/sign-out` (`internal/helpcenter/requests.go`). They are not under
+  `/api/v1` and not in the contract, like a vote. The switch is the help center's request channel
+  (`channels.type = help_center_request`, one live per help center, `help_center_id` always set):
+  `HelpCenterSite.RequestForm` is its being live and on, read with the site; a change bumps
+  `content_version` (every page links the two tabs, and the ETag holds it), and turns `TabsRow` on, since
+  two more tabs do not fit beside the search on a phone. No script, like every page: each state is
+  rendered by the server, each action a form that posts and answers 303. Every request page sends
+  `Cache-Control: no-store`, `Referrer-Policy: same-origin` (a token in the address never leaves in a
+  Referer to another site; `no-referrer` would make a browser send `Origin: null` with the pages' own posts,
+  which the Origin check refuses) and `X-Robots-Tag: noindex`, has no search box script (`script-src 'none'` stays), emits no
+  page view and is in no sitemap or `llms.txt`.
+  - **Proof before a conversation.** A post (Origin checked and the client address charged, 5 a minute,
+    before the body is read) is read as a stream: each file goes to storage as it arrives, bounded
+    (10 MB each, 25 MB together, 5 files, 20 parts); a refused post discards what it stored
+    (`DiscardObject`: unless another row uses the bytes). It writes `help_center_requests` as the reader,
+    with `mail_status = queued` and no token. The email sender (`internal/requestmail`, every 5 seconds on
+    a server that sends email) claims the row, makes the token, keeps its SHA-256 and sends the link: a
+    token never waits in the database, and a retry sends a new one. The email names the help center's
+    host and never repeats what was typed. Opening the link (GET) shows the request and confirms nothing;
+    the button (POST) runs it through the channel's pipeline (`hcrequest.Confirmed`, the message's
+    external id `request:<id>`, so a second confirmation finds the same conversation), marked
+    `via = help_center`, `authentication = pass`, `submitted_at`. Only that path writes the mark: the
+    trial's `customerWroteFirst` counts it, and a feedback line (`via = help_center`, `none`) never.
+    The request then keeps no text (it is in the conversation); its row names the conversation. No
+    transaction is held while the pipeline writes (it takes a connection of its own).
+  - **Caps.** One address gets 3 emails an hour and 10 a day from every workspace (a privileged count of
+    `help_center_requests` and the sign-in links, `PrivilegeHelpCenterRequestEmails`); a workspace sends 50
+    a day on its trial, 500 otherwise; its waiting files take at most 200 MB (not counted as storage until
+    confirmed); one address has at most 5 requests waiting; the same address, subject and description
+    within 10 minutes is the request already waiting. A refused cap keeps nothing.
+  - **My requests.** The session cookie `cd_requests_<8 hex of the help center id>` (`__Host-` on a host of
+    its own, `__Secure-` below a path, `HttpOnly`, `SameSite=Lax`, never `Domain`) carries a token whose
+    hash is a `help_center_request_sessions` row of that help center, read as the reader on every request:
+    two help centers on one origin never read each other's. A sign-in link works once for 30 minutes; a
+    session 7 days; a confirmation signs in once (posting its link again shows "already confirmed" and
+    opens no session, or an old email would be a key for good). Asking for a link answers the same 303 for
+    every address: only an address with something to see is queued a link, and a cap reached holds it back
+    silently (an answer of its own would tell which addresses have requests). What shows is `myRequestConversation` and
+    `myRequestMessage` (`store/help-center-my-requests.go`): what went through the address, never a note,
+    a draft, a failed reply, a message moved in (`message_moves`, `other_contact_id`), what was written
+    before a contact merge brought the conversation to the address's contact (`contact_merges`), or an
+    address typed into a form or a chat. Bodies are
+    text in `<pre>`, escaped by the template; times print in UTC (the page has no script to know the
+    visitor's timezone).
+  - **Expiry.** The daily sweep deletes requests 7 days old and not confirmed, with their files, ended
+    sessions, and sign-in links a day old (the caps count them a day). A confirmation checks `expires_at`
+    itself, so a request past it is gone to the visitor before the sweep runs.
+
 - **One script, on the pages with a search box (#733).** `static/suggest.js` is served at
   `<help center>/_/suggest.<hash>.js` (hash of its bytes in the name, `immutable`, `nosniff`). A page
   whose markup names it (home, search, solutions, collection, article; not print, 404, busy, preview)

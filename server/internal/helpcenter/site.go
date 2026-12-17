@@ -123,6 +123,12 @@ type Config struct {
 	// Team reports whether request comes from a team member previewing the help center, whose views
 	// are not counted; nil means nobody does.
 	Team func(request *http.Request) bool
+	// AllowRequest reports whether the client of request may post one more time to the request pages (a
+	// request, a sign-in link, a confirmation), and how long to wait when not. Nil allows everything.
+	AllowRequest func(request *http.Request) (bool, time.Duration)
+	// ReceiveRequest runs a request its visitor confirmed through its channel's pipeline and returns the
+	// conversation it opened ("" when the channel's rules held or dropped it); nil confirms nothing.
+	ReceiveRequest func(ctx context.Context, channel channels.Channel, request store.HelpCenterRequestConfirmation) (string, error)
 }
 
 // ChannelRoute is a channel type's help center route with the handler the API built for it.
@@ -295,10 +301,11 @@ func (s *Site) serve(response http.ResponseWriter, request *http.Request, at add
 	if _, rest, ok := handlePath(sub); ok {
 		inner = rest
 	}
-	// The one form the help center's own pages post: a vote on an article.
+	// The forms the help center's own pages post: a vote on an article, and the request pages'.
 	vote := request.Method == http.MethodPost && votePath.MatchString(inner)
+	requestPost := request.Method == http.MethodPost && requestPostPath.MatchString(inner)
 	routed := route != nil || inner != sub && s.channelRoute(request, inner) != nil
-	if !routed && !vote && request.Method != http.MethodGet && request.Method != http.MethodHead {
+	if !routed && !vote && !requestPost && request.Method != http.MethodGet && request.Method != http.MethodHead {
 		notAllowed(response)
 		return
 	}
@@ -392,7 +399,7 @@ func (s *Site) serve(response http.ResponseWriter, request *http.Request, at add
 	reached := s.helpCenterAt(view, base)
 	// Another help center's channel routes are below its /<handle>.
 	route = s.channelRoute(request, sub)
-	if route == nil && !vote && request.Method != http.MethodGet && request.Method != http.MethodHead {
+	if route == nil && !vote && !requestPost && request.Method != http.MethodGet && request.Method != http.MethodHead {
 		s.writeNotFound(response, base == "")
 		return
 	}
@@ -434,6 +441,15 @@ func (s *Site) serve(response http.ResponseWriter, request *http.Request, at add
 		return
 	} else if _, rest, segment, _ := view.splitLanguage(sub); len(view.site.Languages) > 0 && strings.EqualFold(segment, view.site.Locale) && rest == "" {
 		moveTo(response, request, view.home+query(request))
+		return
+	}
+	if sub == requestsPath || strings.HasPrefix(sub, requestsPath+"/") {
+		s.requests(response, request, at, view, strings.TrimPrefix(sub, requestsPath))
+		return
+	}
+	if requestPost {
+		// requestPostPath lets in /<segment>/requests...; only a language customers see takes the post.
+		notAllowed(response)
 		return
 	}
 	if vote {
@@ -521,7 +537,8 @@ type helpCenterKey struct{}
 // channelRoute is the channel types' route that answers a request at sub, the path below the help
 // center's root, or nil. The built-in pages never move: a type cannot claim one of their paths.
 func (s *Site) channelRoute(request *http.Request, sub string) http.Handler {
-	if sub == "" || sub == "/" || sub == "/search" || sub == suggestPath || sub == searchContactPath || sub == "/robots.txt" {
+	if sub == "" || sub == "/" || sub == "/search" || sub == suggestPath || sub == searchContactPath || sub == "/robots.txt" || sub == requestsPath ||
+		strings.HasPrefix(sub, requestsPath+"/") {
 		return nil
 	}
 	for _, prefix := range []string{"/c/", "/a/", "/images/", "/media/", filesPath, stylePath} {
@@ -609,8 +626,9 @@ func (v view) in(lang string) view {
 			v.text.Solutions = *label
 		}
 	}
-	// The admin's header links show in every language and share the tab row.
-	v.tabsRow = v.tabsRow || len(v.site.Theme.HeaderLinks) > 0
+	// The admin's header links show in every language and share the tab row; so do the request pages'
+	// two tabs, which do not fit beside the search on a phone.
+	v.tabsRow = v.tabsRow || len(v.site.Theme.HeaderLinks) > 0 || v.site.RequestForm
 	sum := sha256.Sum256([]byte(v.tag + "\x00" + lang))
 	v.etag = `"` + hex.EncodeToString(sum[:12]) + `"`
 	return v

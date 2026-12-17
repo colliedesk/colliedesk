@@ -138,6 +138,11 @@ help center it serves, the primary to begin with. An admin changes it there.
 - A help center that a channel still serves cannot be deleted; see
   [Several help centers](knowledge-base.md#several-help-centers).
 
+A help center's **request channel** (*Help center requests*, its [Submit a request and My
+requests](help-center-requests.md) pages) always serves its own help center and cannot move. It is
+added by turning requests on in **Knowledge base → Settings**, never with **Add channel**, and it is
+removed with its help center: it never keeps one from being deleted.
+
 Email and Zalo OA channels serve no help center.
 
 ## History

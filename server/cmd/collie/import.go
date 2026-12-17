@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/colliedesk/colliedesk/server/internal/email"
 	"io"
 	"os"
 	"strings"
@@ -58,6 +59,13 @@ func importCommand(ctx context.Context, pool *pgxpool.Pool, args []string, outpu
 		return err
 	}
 	options.Origin = strings.TrimSpace(os.Getenv("APP_ORIGIN"))
+	// The old portal's ticket form turns the help center's request form on only where this server sends
+	// the confirmation emails it needs.
+	emailConfig, err := email.ConfigFromEnv(settings)
+	if err != nil {
+		return err
+	}
+	options.SystemMail = emailConfig.SMTP.Configured() && emailConfig.MailFromDomain != ""
 	options.Progress = progressOutput
 	if !options.DryRun {
 		storage, err := attachmentStorage()

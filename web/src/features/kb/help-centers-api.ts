@@ -9,6 +9,8 @@ import type { Generated, JsonResponse } from '../../api/schemas';
 const helpCenterSummarySchema = z.object({
   id: z.string().uuid(), name: z.string(), handle: z.string().nullable(), primary: z.boolean(), enabled: z.boolean(), title: z.string(), locale: z.string(),
   require_approval: z.boolean(), show_tags: z.boolean(), show_author: z.boolean(), content_version: z.number().int(), updated_at: z.string().datetime().nullable(), url: z.string(),
+  // Its Submit a request and My requests pages are on: the help center's request channel is.
+  request_form: z.boolean(),
 }) satisfies z.ZodType<Generated<'HelpCenterSummary'>>;
 const helpCenterListSchema = z.object({ help_centers: z.array(helpCenterSummarySchema), limit: z.number().int() }) satisfies z.ZodType<JsonResponse<'listHelpCenters', 200>>;
 

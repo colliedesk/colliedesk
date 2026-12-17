@@ -169,8 +169,10 @@ func Run(ctx context.Context, pool *pgxpool.Pool, options Options) (*Report, err
 	steps := []step{{"loading agents", r.loadAgents}, {"loading companies", r.loadCompanies}, {"importing contacts", r.importContacts}, {"importing saved replies", r.importSavedReplies},
 		{"listing tickets", r.listTickets}, {"checking ticket ids", r.classifyTickets}, {"verifying totals", r.verifyTotals}}
 	if !options.DryRun {
-		// Links are pointed at the new help center once every article and saved reply they may name is written.
-		steps = append(steps, step{"importing knowledge base", r.importKnowledgeBase}, step{"rewriting help center links", r.rewriteFreshdeskLinks}, step{"reading the old help center's home page", r.carryOverPortal},
+		// Links are pointed at the new help center once every article and saved reply they may name is
+		// written, and once the old home page turned on the request form a link to the old ticket form
+		// may lead to.
+		steps = append(steps, step{"importing knowledge base", r.importKnowledgeBase}, step{"reading the old help center's home page", r.carryOverPortal}, step{"rewriting help center links", r.rewriteFreshdeskLinks},
 			step{"importing tickets", r.importTickets})
 	} else {
 		steps = append(steps, step{"planning the knowledge base", r.planPrimaryPlacements})

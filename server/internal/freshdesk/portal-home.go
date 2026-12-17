@@ -350,6 +350,9 @@ type PortalHomeReport struct {
 	ArticleCounts *PortalSettingReport `json:"article_counts,omitempty"`
 	// Author is what became of show_author, read off one article page of the old portal (portal-author.go).
 	Author *PortalAuthorReport `json:"author,omitempty"`
+	// RequestForm is whether the help center now takes requests (Submit a request and My requests),
+	// read off the old header's and footer's ticket links (portal-request-form.go).
+	RequestForm *PortalSettingReport `json:"request_form,omitempty"`
 }
 
 // PortalNotCopied is a link of the old portal's header or footer that was not carried over, and why.
@@ -397,6 +400,9 @@ func (r *run) carryOverPortal(ctx context.Context) error {
 	if err := r.carryOverLinks(ctx, page, readErr); err != nil {
 		return err
 	}
+	if err := r.carryOverRequestForm(ctx, page, readErr); err != nil {
+		return err
+	}
 	if err := r.carryOverArticleCounts(ctx, page, readErr); err != nil {
 		return err
 	}
@@ -415,6 +421,7 @@ func writePortalHome(b *strings.Builder, s *PortalHomeReport) {
 	writePortalTabs(b, s.Tabs)
 	writePortalContact(b, s.Contact)
 	writePortalLinks(b, s.Links)
+	writePortalSetting(b, "Request form", s.RequestForm)
 	writePortalSetting(b, "Article counts", s.ArticleCounts)
 	writePortalAuthor(b, s.Author)
 	for _, detail := range s.Detail {

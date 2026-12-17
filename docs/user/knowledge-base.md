@@ -1491,6 +1491,9 @@ The help center is a public website made from your published articles. Customers
 signing in, on Colliedesk Cloud and on your own server alike. It is off until an admin turns it on
 in **Knowledge base → Settings** (see [Help center settings](#help-center-settings)).
 
+It can also take requests: **Customer requests** on the help center's card adds **Submit a request** and
+**My requests** to every page ([Help center requests](help-center-requests.md)).
+
 ### Its address
 
 **Knowledge base → Settings** shows the address as a link, even while the help center is off.

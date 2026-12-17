@@ -165,6 +165,18 @@ gate shares its CI runner with every other latency gate. The design asked for 10
 other workspace too; the measured workspace stays at the cap, but the others hold 2,000 because 10,000
 took 4 s more of seeding on the latency runner, against the 120-second CI budget.
 
+## Help center request pages budget
+
+`TestHelpCenterRequestPagesLatencyBudget` (#290) holds the request pages to 100 ms p95, HTML included, on
+a workspace of 50,000 conversations from 5,000 contacts where the signed-in address has 200 (each with its
+own mail, a private note on each) and one of 100 messages, beside a second workspace where the same address
+has 200 more: Submit a request, the sign-in form, My requests' first page and its tenth (`?page=10`, past
+the 200) and the request of 100 messages. My requests reads the address's contact first (unique
+`(workspace_id, email)`), then its conversations by `conversations_workspace_contact_updated_idx` and their
+messages by `messages_workspace_conversation_idx`, so the workspace's size does not count. Locally with
+`max_parallel_workers_per_gather = 0` and one pooled connection, as CI runs: 2–8 ms p95 on 2026-12-17. The
+pages send no email in the request: they queue it (`TestPublicPagesMakeNoExternalCall`).
+
 ## Help center pages budget
 
 `TestHelpCenterPagesLatencyBudget` reads the knowledge base search budget's fixture, seeded once per

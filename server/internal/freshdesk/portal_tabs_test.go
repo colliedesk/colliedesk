@@ -37,7 +37,7 @@ func (e *importEnv) tabLabels(t *testing.T) (home, solutions *string, version in
 }
 
 // Freshdesk's own words are the help center's own, in any case: nothing is stored, so every language
-// keeps its translation. Tickets has no page here and is listed, once, though the footer names it too.
+// keeps its translation. Tickets is the request form's, listed once while the form is off.
 func TestImportLeavesTheDefaultTabLabelsTranslated(t *testing.T) {
 	env := newImportEnv(t).withSolutions()
 	env.setHelpCenter(t, true)
@@ -57,7 +57,7 @@ func TestImportLeavesTheDefaultTabLabelsTranslated(t *testing.T) {
 	for _, link := range section.NotCopied {
 		if strings.HasPrefix(link.URL, "/support/tickets") && link.Label == "Tickets" {
 			tickets++
-			if !strings.Contains(link.Reason, "no such page") {
+			if !strings.Contains(link.Reason, "request form") {
 				t.Errorf("reason = %q", link.Reason)
 			}
 		}
@@ -85,7 +85,7 @@ func TestImportLeavesTheDefaultTabLabelsTranslated(t *testing.T) {
 	if report.SearchConsole == nil || report.SearchConsole.Google != freshdesk.TokenCarried || env.fake.count("/support/home") != 1 {
 		t.Errorf("search console = %+v, home page read %d times", report.SearchConsole, env.fake.count("/support/home"))
 	}
-	for _, want := range []string{"## Old help center home page: OK", "- Home tab: its label is the help center's own word", "Tickets (/support/tickets): Colliedesk has no such page"} {
+	for _, want := range []string{"## Old help center home page: OK", "- Home tab: its label is the help center's own word", "Tickets (/support/tickets): the help center's request form needs this server to send email"} {
 		if !strings.Contains(report.Markdown(), want) {
 			t.Errorf("markdown lacks %q:\n%s", want, report.Markdown())
 		}

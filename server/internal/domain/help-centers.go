@@ -21,6 +21,9 @@ var (
 	ErrPrimaryHelpCenter = errors.New("the primary help center cannot be deleted and has no handle")
 	// ErrHelpCenterHandleTaken refuses a handle another live help center of the workspace has.
 	ErrHelpCenterHandleTaken = errors.New("another help center of this workspace has this handle")
+	// ErrRequestFormNeedsEmail refuses turning a help center's request form on while the server sends no
+	// email: every request waits for the confirmation email sent to its address.
+	ErrRequestFormNeedsEmail = errors.New("the request form needs a server that sends email")
 )
 
 // HelpCenterInUseError refuses deleting a help center that live channels serve; Channels names them.
@@ -51,6 +54,8 @@ type HelpCenterSummary struct {
 	Hostname string `json:"-"`
 	// ShowAuthor: an article's page shows its author's public name (null in the table reads false).
 	ShowAuthor bool `json:"show_author"`
+	// RequestForm: the help center takes requests (its request channel is live and on).
+	RequestForm bool `json:"request_form"`
 }
 
 // NewHelpCenter is a new help center: Name, Handle and Locale are required, Title defaults to empty
@@ -68,6 +73,12 @@ type HelpCenterPatch struct {
 	Enabled, ShowTags           *bool
 	// ShowAuthor is written only when it differs from what the help center shows (ShowAuthorSQL).
 	ShowAuthor *bool
+	// RequestForm turns the help center's request form on or off (its request channel); MailReady says
+	// the server sends email, without which it is never turned on.
+	RequestForm *bool
+	MailReady   bool
+	// Actor is who changes it, for the channel's history.
+	ActorAgentID, ActorTokenID string
 }
 
 // CleanHelpCenterName trims a help center's name and bounds it.
@@ -84,4 +95,20 @@ func CleanHelpCenterTitle(title string) (string, error) {
 		return "", nil
 	}
 	return CleanKBText("title", title, MaxHelpCenterTitle)
+}
+
+// HelpCenterPendingRequests are the requests of a help center that wait for their visitor to confirm them.
+type HelpCenterPendingRequests struct {
+	Count    int                        `json:"count"`
+	Requests []HelpCenterPendingRequest `json:"requests"`
+}
+
+// HelpCenterPendingRequest is a request waiting for its confirmation, as the team sees it.
+type HelpCenterPendingRequest struct {
+	ID        string    `json:"id"`
+	Email     string    `json:"email"`
+	Subject   string    `json:"subject"`
+	CreatedAt time.Time `json:"created_at"`
+	ExpiresAt time.Time `json:"expires_at"`
+	FileCount int       `json:"file_count"`
 }

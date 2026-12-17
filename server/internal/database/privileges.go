@@ -129,6 +129,17 @@ const (
 	// question, the help centers still waiting to prove they own it. Only workspace and help center ids
 	// leave the transaction; the token, the check and the pages run scoped to each workspace.
 	PrivilegeHelpCenterHost Privilege = "help-center-host"
+	// PrivilegeHelpCenterRequestEmails counts the emails of help center requests (confirmations and
+	// sign-in links) one address got from every workspace of the server in the last hour and day, with the
+	// workspace's own count and its waiting files' size, to cap them. Only the numbers leave the
+	// transaction; nothing of another workspace's requests does.
+	PrivilegeHelpCenterRequestEmails Privilege = "help-center-request-emails"
+	// PrivilegeHelpCenterRequestSweep deletes, in every workspace, the help center requests not confirmed
+	// within 7 days and the ended sessions of My requests; only the workspace ids and storage keys of the
+	// deleted files leave it, each file then removed in its own workspace when nothing else uses it. It
+	// also lists the emails of help center requests that wait to be sent (workspace ids and row ids only;
+	// each is claimed, written and sent in its own workspace).
+	PrivilegeHelpCenterRequestSweep Privilege = "help-center-request-sweep"
 	// PrivilegeHelpCenterDomainTakeover moves a custom help center host name from the workspace active on
 	// it to another workspace whose claim DNS proves now, when the same DNS answer does not prove the
 	// holder's claim (its CNAME target or its TXT token). One transaction locks the holder's row,

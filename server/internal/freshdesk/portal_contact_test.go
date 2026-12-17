@@ -19,7 +19,8 @@ func (e *importEnv) contactURL(t *testing.T) (contact *string, off bool, version
 }
 
 // The old footer's mail to the support address becomes the help center's contact link, once: a rerun
-// finds it set and changes nothing. The request form has no page here and is listed.
+// finds it set and changes nothing. The old ticket form is the request form's, listed while the form
+// is off (this server sends no email here).
 func TestImportCarriesTheOldPortalsContactAddress(t *testing.T) {
 	env := newImportEnv(t).withSolutions()
 	env.setHelpCenter(t, true)
@@ -35,7 +36,7 @@ func TestImportCarriesTheOldPortalsContactAddress(t *testing.T) {
 	}
 	form := 0
 	for _, link := range section.NotCopied {
-		if link.URL == "/support/tickets/new" && link.Label == "Submit a ticket" && strings.Contains(link.Reason, "#290") {
+		if link.URL == "/support/tickets/new" && link.Label == "Submit a ticket" && strings.Contains(link.Reason, "request form") {
 			form++
 		}
 	}

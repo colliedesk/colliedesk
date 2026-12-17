@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 )
@@ -12,6 +13,11 @@ const (
 	helpCenterOnlyInput = `{"type":"object","additionalProperties":false,"properties":{` + helpCenterIDProperty + `}}`
 
 	helpCenterOutput = `{"type":"object","required":["help_center"],"properties":{"help_center":` + helpCenterSchema + `}}`
+	// helpCenterGetOutput adds the requests waiting for their sender's confirmation (left out without contacts:read).
+	helpCenterGetOutput = `{"type":"object","required":["help_center"],"properties":{"help_center":` + helpCenterSchema + `,` +
+		`"pending_requests_count":{"type":"integer","description":"Requests sent from the help center's form that wait for their sender to confirm the email."},` +
+		`"pending_requests":{"type":"array","description":"The newest 10 of them, newest first.","items":{"type":"object","required":["id","email","subject","created_at","expires_at","file_count"],` +
+		`"properties":{"id":{"type":"string"},"email":{"type":"string"},"subject":{"type":"string"},"created_at":{"type":"string"},"expires_at":{"type":"string","description":"Deleted then unless confirmed."},"file_count":{"type":"integer"}}}}}}`
 
 	helpCenterHandleRule = `handle is the path below the primary's address it is served at (hardware serves at <primary url>/hardware): 1 to 40 lowercase letters, digits or hyphens, ` +
 		`starting with a letter or digit, unique in the workspace, neither a page of the site (a, c, search, support...) nor a language tag such as vi or pt-br. `
@@ -111,7 +117,8 @@ func helpCenterDelete(c *call, arguments map[string]any) (any, error) {
 
 func helpCenterGet(c *call, arguments map[string]any) (any, error) {
 	path := "/api/v1/help-center"
-	if id, _ := arguments["help_center_id"].(string); id != "" {
+	id, _ := arguments["help_center_id"].(string)
+	if id != "" {
 		c.notFound = helpCenterNotFound(id)
 		path = "/api/v1/help-centers/" + url.PathEscape(id)
 	}
@@ -119,8 +126,48 @@ func helpCenterGet(c *call, arguments map[string]any) (any, error) {
 	if err := c.get(path, nil, &center); err != nil {
 		return nil, err
 	}
-	return map[string]any{"help_center": center}, nil
+	answer := map[string]any{"help_center": center}
+	// The requests waiting for their confirmation, so one call says whether customers are writing in.
+	// Their addresses are a contact's: without contacts:read they are left out, and the rest answers.
+	if id == "" {
+		var list struct {
+			HelpCenters []struct {
+				ID      string `json:"id"`
+				Primary bool   `json:"primary"`
+			} `json:"help_centers"`
+		}
+		if err := c.get("/api/v1/help-centers", nil, &list); err != nil {
+			return nil, err
+		}
+		for _, item := range list.HelpCenters {
+			if item.Primary {
+				id = item.ID
+			}
+		}
+	}
+	if id != "" {
+		var pending struct {
+			Count    int              `json:"count"`
+			Requests []map[string]any `json:"requests"`
+		}
+		err := c.rest.do(c.ctx, c.token, http.MethodGet, "/api/v1/help-centers/"+url.PathEscape(id)+"/pending-requests", nil, nil, &pending)
+		var refused *restError
+		switch {
+		case errors.As(err, &refused) && refused.Status == http.StatusForbidden:
+		case err != nil:
+			return nil, c.refuse(err, c.notFound)
+		default:
+			if len(pending.Requests) > helpCenterPendingShown {
+				pending.Requests = pending.Requests[:helpCenterPendingShown]
+			}
+			answer["pending_requests_count"], answer["pending_requests"] = pending.Count, pending.Requests
+		}
+	}
+	return answer, nil
 }
+
+// helpCenterPendingShown is how many waiting requests colliedesk_help_center_get shows.
+const helpCenterPendingShown = 10
 
 // helpCenterUpdate changes the primary through PUT /help-center, which also holds the workspace-wide
 // require_approval, and any help center by id through PATCH /help-centers/{id}, which also renames it.

@@ -20,6 +20,14 @@ func (s *Store) PatchHelpCenter(ctx context.Context, workspaceID, id string, pat
 		if !savedReplyID.MatchString(id) {
 			return domain.HelpCenterSummary{}, domain.ErrHelpCenterNotFound
 		}
+		// The request form first: it takes the channel type's lock before the help center's row, as every
+		// channel write does.
+		if patch.RequestForm != nil {
+			if _, err := s.SetHelpCenterRequestFormTx(ctx, tx, workspaceID, id, *patch.RequestForm, patch.MailReady,
+				ChannelActor{AgentID: patch.ActorAgentID, TokenID: patch.ActorTokenID}); err != nil {
+				return domain.HelpCenterSummary{}, err
+			}
+		}
 		var primary bool
 		err := tx.QueryRow(ctx, `SELECT primary_help_center FROM help_centers WHERE workspace_id=$1 AND id=$2 AND deleted_at IS NULL FOR UPDATE`, workspaceID, id).Scan(&primary)
 		if errors.Is(err, pgx.ErrNoRows) {

@@ -56,6 +56,11 @@ func (r *run) linkSite(ctx context.Context) (linkSite, error) {
 			}
 			customDomains, locked = store.CustomDomainsServe(true, access), access.Locked
 		}
+		requests, err := store.HelpCenterRequestFormOn(ctx, tx, r.workspaceID, "")
+		if err != nil {
+			return err
+		}
+		site.requests = requests
 		if err := tx.QueryRow(ctx, `SELECT w.slug, COALESCE((SELECT hostname FROM help_center_domains d WHERE d.workspace_id=w.id
 				AND d.help_center_id=primary_help_center_id(w.id) AND d.status='active'), '')
 			FROM workspaces w WHERE w.id=$1`, r.workspaceID).Scan(&slug, &primaryHost); err != nil {

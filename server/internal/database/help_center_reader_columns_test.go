@@ -10,8 +10,14 @@ import (
 // grant on: what finds the page an old helpdesk address of an imported item became, which version an
 // article's text is at, which help chat keeps with what it cites, the search a reader makes (it adds
 // the words, never reads them back) and the open and contact click recorded on it, and the names of
-// an article's author.
+// an article's author, and the request a visitor sends from a help center (it adds the text, never reads
+// it back).
 const readerColumns = "agents.display_name SELECT, agents.id SELECT, agents.public_name SELECT, agents.workspace_id SELECT, " +
+	"help_center_requests.channel_id INSERT, help_center_requests.confirmed_at SELECT, help_center_requests.created_at SELECT, " +
+	"help_center_requests.dedupe_hash SELECT,INSERT, help_center_requests.description INSERT, help_center_requests.email SELECT,INSERT, " +
+	"help_center_requests.expires_at SELECT,INSERT, help_center_requests.help_center_id SELECT,INSERT, help_center_requests.id SELECT, " +
+	"help_center_requests.locale INSERT, help_center_requests.page_address INSERT, help_center_requests.site_title INSERT, " +
+	"help_center_requests.subject INSERT, help_center_requests.workspace_id SELECT,INSERT, " +
 	"import_items.entity SELECT, import_items.source SELECT, import_items.source_id SELECT, " +
 	"import_items.status SELECT, import_items.target_id SELECT, import_items.updated_at SELECT, " +
 	"import_items.workspace_id SELECT, kb_article_versions.article_id SELECT, kb_article_versions.kind SELECT, " +

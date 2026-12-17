@@ -30,6 +30,7 @@ Running Colliedesk on your own server? Install, email delivery, configuration an
 - [Channels](channels.md)
 - [Web form](web-form.md)
 - [Help chat](help-chat.md)
+- [Help center requests: Submit a request and My requests](help-center-requests.md)
 - [Zalo OA](zalo.md)
 - [Knowledge base and help center](knowledge-base.md)
 

@@ -275,7 +275,7 @@ which toolset a task needs.
 | `colliedesk_kb_video_upload_complete` | kb | Checks and stores the uploaded video | `kb_media:create` |
 | `colliedesk_kb_video_poster_set` | kb | Sets a video's poster, the still picture shown before it plays | `kb_media:update` |
 | `colliedesk_help_centers_list` | help_center | Lists the workspace's help centers, the primary first, with each one's address | `help_center:read` |
-| `colliedesk_help_center_get` | help_center | Says whether the public help center is on, its title and language | `help_center:read` |
+| `colliedesk_help_center_get` | help_center | Says whether the public help center is on, its title and language | `contacts:read`, `help_center:read` |
 | `colliedesk_help_center_languages_get` | help_center | Lists the help center's languages, which are shown to customers, and how many articles are translated, outdated and missing in each | `help_center:read` |
 | `colliedesk_help_center_languages_set` | help_center | Sets the help center's languages besides the primary one, and which of them customers see | `help_center:update` |
 | `colliedesk_kb_translations_list` | kb | Lists the articles missing, outdated or translated in one language, or the translations in the trash | `kb_articles:read` |

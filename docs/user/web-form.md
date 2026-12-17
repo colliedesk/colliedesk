@@ -12,6 +12,10 @@ the address; a paid plan has no such rule. Self-hosted installs have no trial.
 
 It works the same on self-hosted installs and on Colliedesk Cloud.
 
+On your help center, use [Submit a request](help-center-requests.md) instead: it takes a subject and
+files, keeps the visitor on the help center, and asks them to confirm their address by email, so a
+trial can reply to it.
+
 ## Turn it on
 
 1. Open **Settings → Channels**, select **Add a web form** (or **Add channel → Add a web form**)

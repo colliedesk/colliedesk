@@ -233,7 +233,9 @@ func (w *Worker) importOptions(job runRow, key string, onProgress func(freshdesk
 		Cloud: w.options.Cloud, PlansOnSale: w.options.PlansOnSale, PaidStorageBytes: w.options.PaidStorageBytes, ReserveRateLimit: true,
 		IncludePersonalCannedResponses: job.Options.IncludePersonalCannedResponses, OnProgress: onProgress,
 		Origin: w.options.Origin, HelpCenterDomain: w.options.HelpCenterDomain, OldHelpCenterDomain: job.Options.OldHelpCenterDomain,
-		MilestoneByCaller: true}
+		MilestoneByCaller: true,
+		// The request form needs the confirmation emails the platform address sends.
+		SystemMail: w.options.Mailer != nil && w.options.MailFrom != ""}
 	if w.options.Configure != nil {
 		w.options.Configure(&options)
 	}
