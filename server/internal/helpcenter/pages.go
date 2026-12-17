@@ -36,7 +36,8 @@ type pages struct {
 	fingerprint string
 }
 
-var pageNames = []string{"home", "solutions", "collection", "article", "print", "search", "missing", "busy"}
+var pageNames = []string{"home", "solutions", "collection", "article", "print", "search", "missing", "busy",
+	"request-form", "request-notice", "requests", "request"}
 
 func parsePages() pages {
 	style, err := files.ReadFile("static/site.css")
@@ -59,7 +60,8 @@ func parsePages() pages {
 		}
 		all.Write(source)
 		if name != "layout" {
-			parsed.templates[name] = template.Must(template.New("layout.html").ParseFS(files, "templates/layout.html", "templates/"+name+".html"))
+			parsed.templates[name] = template.Must(template.New("layout.html").Funcs(template.FuncMap{"requestIcon": requestIcon}).
+				ParseFS(files, "templates/layout.html", "templates/"+name+".html"))
 		}
 	}
 	all.Write(style)
@@ -210,6 +212,13 @@ type page struct {
 	HeaderLinks, FooterLinks []link
 	Social                   []socialLink
 
+	// RequestURL and RequestsURL are the help center's Submit a request and My requests pages, linked
+	// from the header and Still need help? while it takes requests ("" otherwise); R is their words.
+	RequestURL, RequestsURL string
+	R                       requestText
+	// Request is what a request page shows (requests.go).
+	Request *requestPage
+
 	// What a channel type adds (channels.HelpCenterAdditions): the header's link on every page, and on an
 	// article its style sheet, its script and its box, with the article it is about.
 	AskLink, AskLabel  string
@@ -232,6 +241,10 @@ func (s *Site) page(v view, title string, crumbs []link) page {
 		Style: v.base + stylePath + s.pages.styleName, NoIndex: v.site.Trial, Crumbs: crumbs,
 		GoogleVerification: v.site.SearchConsole.Google, BingVerification: v.site.SearchConsole.Bing}
 	data.SuggestScript, data.SuggestURL = v.base+stylePath+s.pages.scriptName, v.root+suggestPath
+	data.R = requestTextFor(v.locale())
+	if v.site.RequestForm {
+		data.RequestURL, data.RequestsURL = v.root+requestFormPath, v.root+requestsPath
+	}
 	v.brand.fill(&data, v)
 	if v.additions.Link != "" {
 		data.AskLink, data.AskLabel = v.base+v.additions.Link, v.additions.LinkLabel

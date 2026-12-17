@@ -19,6 +19,8 @@ var readerStoreMethods = []string{
 	"HelpCenterFile", "HelpCenterImage", "HelpCenterIndex", "HelpCenterLegacyTarget", "HelpCenterRelatedArticlesIn",
 	"HelpCenterTranslationIndex", "HelpCenterVideo", "KBArticleVotesVersion", "LogKBSearch", "OpenKBSearch",
 	"SearchHelpCenterIn", "VoteKBArticle",
+	"EndHelpCenterRequestSession", "HelpCenterRequestLinkState", "HelpCenterRequestSession", "OpenHelpCenterRequestSession",
+	"StartHelpCenterRequestSignIn", "SubmitHelpCenterRequest", "UseHelpCenterRequestLink",
 }
 
 // appRoleStoreMethods are the reviewed store calls of the public site that stay on the app role,
@@ -36,6 +38,17 @@ var appRoleStoreMethods = map[string]string{
 	"OpenHelpCenterHandle":    "resolves a handle to its help center among the workspace's help centers",
 	"OpenHelpCenterWorkspace": "resolves the help center row; content_version and last_article_number live on the primary row; it also reads the default email channel's support address, the default contact link, and the reader has no grant on channels",
 	"WorkspaceForMailSlug":    "resolves a workspace from its slug before any help center is chosen",
+	"ConfirmHelpCenterRequest": "reads the waiting request's text and files back (the reader never reads them) and runs it through the channel's pipeline, which writes " +
+		"conversations, contacts and messages the reader has no grant on",
+	"HelpCenterRequestByToken": "reads the waiting request's subject back to show it on the confirmation page; the reader never reads a request's text",
+	"HelpCenterRequestChannel": "finds the help center's request channel; the reader has no grant on channels",
+	"HelpCenterRequestRoom": "counts the emails one address got from every workspace of the server (a privileged count: only numbers leave it), " +
+		"and the workspace's own emails and waiting files across its help centers",
+	"HasMyRequests":     "My requests reads the conversations, contacts and messages of the address signed in; the reader has no grant on the inbox",
+	"MyRequests":        "My requests reads the conversations, contacts and messages of the address signed in; the reader has no grant on the inbox",
+	"MyRequestByNumber": "My requests reads the conversations, contacts and messages of the address signed in; the reader has no grant on the inbox",
+	"DiscardObject": "removes the stored bytes of a refused request's files unless another row of the workspace uses them, which needs every table " +
+		"that points at stored bytes",
 }
 
 // TestThePublicSiteReadsTheKnowledgeBaseAsTheHelpCenterReader: every store method the public site

@@ -6,6 +6,7 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/autofixworker"
 	"github.com/colliedesk/colliedesk/server/internal/channels"
 	"github.com/colliedesk/colliedesk/server/internal/channels/channelemail"
+	"github.com/colliedesk/colliedesk/server/internal/channels/hcrequest"
 	"github.com/colliedesk/colliedesk/server/internal/channels/helpchat"
 	"github.com/colliedesk/colliedesk/server/internal/channels/pipeline"
 	"github.com/colliedesk/colliedesk/server/internal/channels/registry"
@@ -256,7 +257,10 @@ type API struct {
 	helpCenterPages, helpCenterSearches *webFormLimiter
 	helpCenterVotes                     *webFormLimiter
 	helpCenterSuggestions               *webFormLimiter
-	helpCenter                          *helpcenter.Site
+	// helpCenterRequests counts each client address's posts to the request pages (a request, a sign-in
+	// link), as the web form counts its submissions.
+	helpCenterRequests *webFormLimiter
+	helpCenter         *helpcenter.Site
 	// liveChecks bounds the DNS checks the reverse proxy's certificate question starts.
 	liveChecks *helpcenter.LiveChecks
 	// certificateNotes lets the certificate question record a certificate once an hour per host name.
@@ -377,7 +381,15 @@ func Channels(config Config, outbound store.OutboundPolicy, helpChat helpchat.Co
 	}
 	zaloConfig := config.Zalo
 	zaloConfig.Origin, zaloConfig.HostDomain = config.Origin, config.HelpCenterDomain
-	registered := registry.New(registry.Config{Email: email, HelpChat: helpChat, Zalo: zaloConfig})
+	// A help center's request channel shows the addresses of its pages, as the help center builds them.
+	requests := hcrequest.Config{Address: func(ctx context.Context, tx pgx.Tx, workspaceID, helpCenterID string) (string, error) {
+		site, found, err := store.HelpCenterSiteIn(ctx, tx, workspaceID, helpCenterID)
+		if err != nil || !found {
+			return "", err
+		}
+		return helpcenter.HelpCenterAddress(config.Origin, config.HelpCenterDomain, site), nil
+	}}
+	registered := registry.New(registry.Config{Email: email, HelpChat: helpChat, HelpCenterRequest: requests, Zalo: zaloConfig})
 	if len(config.ExtraChannelTypes) == 0 {
 		return registered
 	}
@@ -422,7 +434,7 @@ func New(pool *pgxpool.Pool, config Config) *Server {
 	}
 	api := &API{config: config, now: clock, limits: limits, exports: carry.exports, exportLinks: carry.exportLinks, webForms: carry.webForms, webFormClients: carry.webFormClients,
 		domainChecks: carry.domainChecks, providerChecks: carry.providerChecks, cursorCalls: carry.cursorCalls, problemReports: carry.problemReports, oauth: carry.oauth,
-		testMessages: carry.testMessages, migrationRequests: carry.migrationRequests, helpCenterPages: carry.helpCenterPages, helpCenterSearches: carry.helpCenterSearches, helpCenterVotes: carry.helpCenterVotes, helpCenterSuggestions: carry.helpCenterSuggestions,
+		testMessages: carry.testMessages, migrationRequests: carry.migrationRequests, helpCenterPages: carry.helpCenterPages, helpCenterSearches: carry.helpCenterSearches, helpCenterVotes: carry.helpCenterVotes, helpCenterSuggestions: carry.helpCenterSuggestions, helpCenterRequests: carry.helpCenterRequests,
 		helpCenterHostLookups: carry.helpCenterHostLookups, channelFileLookups: carry.channelFileLookups, certificateNotes: carry.certificateNotes, operatorSignIns: carry.operatorSignIns, operatorSignInIPs: carry.operatorSignInIPs, refusedLinks: carry.refusedLinks, mailImageLimits: carry.mailImageLimits, liveChecks: carry.liveChecks,
 		alerted: carry.alerted, kbUploads: carry.kbUploads, kbUploadStart: carry.kbUploadStart, dispatches: carry.dispatches, founding: carry.founding, helpChat: carry.helpChat,
 		auth: auth.NewWithDB(db, config.Origin).WithWorkspaceHosts(config.HelpCenterDomain).WithClock(clock).WithPlanLimits(limits).WithPlansOnSale(config.Billing.PlansOnSale()),
@@ -1023,6 +1035,7 @@ func Routes() []Route {
 		{http.MethodPatch, "/api/v1/workspace/satisfaction", auth.PermissionSession},
 		{http.MethodGet, satisfactionPagePath, auth.PermissionPublic},
 		{http.MethodPost, satisfactionPagePath, auth.PermissionPublic},
+		{http.MethodGet, "/api/v1/help-centers/{id}/pending-requests", auth.PermissionSession},
 	}
 }
 

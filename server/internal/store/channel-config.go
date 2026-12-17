@@ -44,6 +44,9 @@ func servedHelpCenter(ctx context.Context, tx pgx.Tx, workspaceID string, kind c
 	field := func(message string) error {
 		return &channels.FieldError{Fields: map[string]string{"help_center_id": message}, Message: "Check the help center."}
 	}
+	if kind == helpCenterRequestType {
+		return "", field("A help center's request channel serves its own help center and cannot move: turn requests on for another help center with request_form on PATCH /api/v1/help-centers/{id}.")
+	}
 	if !servesHelpCenter(kind) {
 		return "", field("Only a help chat or a web form serves a help center.")
 	}
@@ -269,6 +272,10 @@ func (s *Store) CreateChannelTx(ctx context.Context, tx pgx.Tx, workspaceID stri
 		return channels.Channel{}, err
 	}
 	definition := adapter.Definition()
+	if kind == helpCenterRequestType {
+		return channels.Channel{}, &channels.FieldError{Fields: map[string]string{"type": "A help center's request channel is added by turning requests on for the help center."},
+			Message: "Turn requests on with request_form on PATCH /api/v1/help-centers/{id} (Settings → Help center); it adds the help center's request channel."}
+	}
 	if err := lockChannelType(ctx, tx, workspaceID, kind); err != nil {
 		return channels.Channel{}, err
 	}
@@ -461,16 +468,7 @@ func (s *Store) UpdateChannelTx(ctx context.Context, tx pgx.Tx, workspaceID, id 
 		}
 	}
 	if input.Enabled != nil && *input.Enabled != current.Enabled {
-		if _, err := tx.Exec(ctx, `UPDATE channels SET enabled=$3,disabled_at=CASE WHEN $3 THEN NULL ELSE now() END,
-			disabled_by_agent_id=CASE WHEN $3 THEN NULL ELSE NULLIF($4,'')::uuid END,updated_at=now() WHERE workspace_id=$1 AND id=$2`,
-			workspaceID, id, *input.Enabled, actor.AgentID); err != nil {
-			return channels.Channel{}, fmt.Errorf("turn channel on or off: %w", err)
-		}
-		kind := "disabled"
-		if *input.Enabled {
-			kind = "enabled"
-		}
-		if err := insertChannelEvent(ctx, tx, current, kind, actor, nil); err != nil {
+		if err := setChannelEnabled(ctx, tx, current, *input.Enabled, actor); err != nil {
 			return channels.Channel{}, err
 		}
 	}
@@ -681,7 +679,7 @@ type ChannelPublic struct {
 // servesHelpCenter is whether a channel of the type serves a help center: its articles, and the mark
 // on the conversations it opens.
 func servesHelpCenter(kind channels.Type) bool {
-	return kind == channels.Type(domain.ChannelHelpChat) || kind == channels.Type(domain.ChannelWebForm)
+	return kind == channels.Type(domain.ChannelHelpChat) || kind == channels.Type(domain.ChannelWebForm) || kind == helpCenterRequestType
 }
 
 // DescribeChannel reads what the API shows of a channel: its configuration, state and counts.

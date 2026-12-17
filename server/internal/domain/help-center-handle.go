@@ -22,11 +22,11 @@ var languageSegmentShape = regexp.MustCompile(`^[a-z]{2,3}(-[a-z0-9]{1,8})*$`)
 
 // ReservedHelpCenterHandles are the first path segments the help center site routes below its root:
 // its pages, files and styles, the Freshdesk paths it keeps (/support), the channel types' routes
-// (the help chat at /chat), and b, the old place of other help centers. The database refuses them
+// (the help chat at /chat), the request pages (/requests), and b, the old place of other help centers. The database refuses them
 // too (help_centers_handle_not_a_route); a new route is added to both.
 var ReservedHelpCenterHandles = []string{
 	"a", "b", "c", "search", "images", "media", "files", "_", "robots.txt", "sitemap.xml", "llms.txt",
-	"support", "chat",
+	"support", "chat", "requests",
 }
 
 // PrimaryHelpCenterHandle is the word inbox search reads as the primary help center

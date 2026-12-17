@@ -5708,7 +5708,7 @@ paths:
         none, never the old contact link (a contact page kept out because the help center has a contact link is in `not_copied`); `linkback`, the logo's link when it became
         the help center's linkback_url; `already_set`, the groups the help center already had), and
         `not_copied`, the links of the old header and footer it did not copy (a page Colliedesk does not
-        have, such as Tickets or the request form, a label it cannot hold, a link the help center has no
+        have, such as Forums or the sign-in page, the old ticket links while the request form is off, a label it cannot hold, a link the help center has no
         place for, or a contact link it did not carry), each with `label`, `url` and `reason`.
         `article_counts` says whether the help center now shows each topic's number of articles:
         `state` turned_on (the old home page showed a number beside its folders), already_set (the
@@ -5716,6 +5716,14 @@ paths:
         not be read), with `detail`, `folders_seen` (the folders the import read that the old home page links; categories
         and folders it does not know are left out) and
         `folders_with_count` (those that showed a number).
+        `request_form` says whether the import turned on the primary help center's request form (Submit a
+        request and My requests, the help center's `request_form`), read off the old header's and footer's
+        links to its ticket pages (`/support/tickets/new`, `/support/tickets`): `state` turned_on,
+        already_set (the help center had a request form channel, on or off, and it was kept; `detail` starts
+        with `already on` or `kept off`), not_shown_on_old_portal (no ticket link), needs_email (the server
+        cannot send email, so it was not turned on) or unverified (the page could not be read), with
+        `detail`. While the form is on the ticket links are not listed in `not_copied` (the help center's
+        header links its own pages); while it is off they are, with the reason.
 
         `portal_home.author` says whether the import turned on `show_author` on the primary help center:
         it reads one public article page of the old portal (`/support/solutions/articles/<id>`) and
@@ -5744,7 +5752,9 @@ paths:
         `redirected` 0, and `detail` names it. `old_addresses` (`found`, `redirected`, `languages`, `unmapped` with `path`
         and `reason`), `rewritten` (`articles`, `translations`, `saved_replies`, `links`) and `left`
         (`entity`, `freshdesk_id`, `url`, `reason`) count the old addresses and list the links left as written; a reason is not_imported, not_public,
-        changed_in_colliedesk, help_center_off, no_server_address, no_new_page, unknown_host or write_failed.
+        changed_in_colliedesk, help_center_off, no_server_address, no_new_page, request_form_off (a link to
+        the old ticket form or ticket list while the primary's request form is off; while it is on such a link
+        points at `<primary address>/requests/new` or `/requests`), unknown_host or write_failed.
       responses:
         '200':
           description: The report
@@ -11091,6 +11101,9 @@ paths:
         `feedback_conversations` makes a "No" vote ask for an email address and open a conversation
         when the reader leaves one with their line; sending it needs `channels:update` too (403
         `permission_missing`, nothing changes), since it opens a way for anyone to write in.
+        `request_form` turns the Submit a request and My requests pages on or off; sending it needs
+        `channels:update` too, and turning it on a server that sends email (409 `request_form_needs_email`,
+        nothing changes).
       requestBody:
         required: true
         content:
@@ -11756,6 +11769,8 @@ paths:
         address); a field left out stays as it is. The primary has no handle (400 for one).
         Changing the handle changes the help center's address; the old one is not redirected. Needs
         `help_center:update`; turning a help center on or off needs `kb_articles:publish` too.
+        `request_form` turns its Submit a request and My requests pages on or off (needs `channels:update` too;
+        409 `request_form_needs_email` on a server that sends no email).
       requestBody:
         required: true
         content:
@@ -11777,7 +11792,8 @@ paths:
         Delete a help center that is not the primary (409 `primary_help_center` for the primary). While a
         live help chat or web form serves it, the delete is refused with 409 `help_center_in_use`, whose
         message and `error.channels` name those channels: move each to another help center or remove it
-        first. Its pages go off line at once and its custom domain is released, so another help center can claim
+        first; its own request channel (its Submit a request and My requests pages) is not in the way and is
+        removed with it. Its pages go off line at once and its custom domain is released, so another help center can claim
         the host name; its collections and articles stay, and keep showing on the other help centers
         they are placed on. It cannot be restored: make a new one and place the collections on it again.
         Needs `help_center:update`; one that serves on a custom domain needs `kb_articles:publish` too.
@@ -11787,6 +11803,26 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
+  /api/v1/help-centers/{id}/pending-requests:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    get:
+      operationId: listHelpCenterPendingRequests
+      x-permission: help_center:read
+      x-also-permissions: [contacts:read]
+      description: >
+        The requests sent from the help center's Submit a request form that wait for the visitor to confirm them
+        from the email sent to the address they typed, newest first: how many, and the newest 50 with the address,
+        subject, when they were sent and when they expire. A waiting request is not a conversation, and the team
+        cannot open it: it becomes one when the visitor confirms it, and is deleted after 7 days otherwise. Needs
+        `help_center:read` and `contacts:read` (the addresses are a contact's). Another workspace's, a deleted or
+        an unknown help center is 404.
+      responses:
+        '200':
+          description: The waiting requests
+          content: {application/json: {schema: {$ref: '#/components/schemas/HelpCenterPendingRequests'}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
   /api/v1/help-center/languages:
     get:
       operationId: getHelpCenterLanguages
@@ -15447,10 +15483,12 @@ components:
       pattern: '^[a-z_]{1,40}$'
       description: >-
         How the conversation started: a channel type this server runs, or an origin that comes through no
-        channel. Values: email, web_form, help_chat, zalo, imported, agent, problem_report, article_feedback. A test build may run another type
+        channel. Values: email, web_form, help_chat, help_center_request, zalo, imported, agent, problem_report, article_feedback. A test build may run another type
         (the loopback chat stand-in), so a client names a value it does not know by itself.
         email: a customer's mail. web_form: the public web form.
         help_chat: an end user handed a chat with the help center's AI to the team (the address was typed, never verified).
+        help_center_request: a visitor sent the help center's Submit a request form and confirmed it from the email sent to
+        the address they typed (proven: the message is `email.via = help_center`, authentication `pass`).
         zalo: a customer wrote to a Zalo Official Account, alone or in a group it is in.
         imported: brought over from another helpdesk (its original channel is in origin.source).
         agent: a team member started it in Colliedesk; an older image that does not know this field
@@ -18037,7 +18075,7 @@ components:
         kept_bytes: {type: integer}
     HelpCenterSummary:
       type: object
-      required: [id, name, handle, primary, enabled, title, locale, require_approval, show_tags, content_version, updated_at, url, show_author]
+      required: [id, name, handle, primary, enabled, title, locale, require_approval, show_tags, content_version, updated_at, url, show_author, request_form]
       properties:
         id: {type: string, format: uuid}
         name: {type: string, description: 'What the team calls it in the app; readers see the title. Empty: the app shows the title.'}
@@ -18052,6 +18090,36 @@ components:
         updated_at: {type: [string, 'null'], format: date-time}
         url: {type: string, format: uri, description: 'Its public address: its active custom domain, else the primary''s address followed by `/<handle>`.'}
         show_author: {$ref: '#/components/schemas/HelpCenterShowAuthor'}
+        request_form: {$ref: '#/components/schemas/HelpCenterRequestForm'}
+    HelpCenterRequestForm:
+      type: boolean
+      description: >-
+        The help center takes requests (docs/user/help-center-requests.md): every page links Submit a request
+        (`<url>/requests/new`: email, subject, description and up to 5 files) and My requests (`<url>/requests`,
+        where a customer signs in with a one-time email link and sees the requests of their address, their status
+        and the replies). A request waits until the visitor confirms it from the email sent to the address they
+        typed, then opens a conversation on the help center's request channel (channel `help_center_request`); one
+        not confirmed in 7 days is deleted. It is the help center's request channel being on (Settings → Channels
+        shows it too). Off by default.
+    HelpCenterPendingRequests:
+      type: object
+      required: [count, requests]
+      properties:
+        count: {type: integer, minimum: 0, description: 'Requests of the help center waiting for their confirmation.'}
+        requests:
+          type: array
+          description: The newest waiting requests, newest first (at most 50).
+          items: {$ref: '#/components/schemas/HelpCenterPendingRequest'}
+    HelpCenterPendingRequest:
+      type: object
+      required: [id, email, subject, created_at, expires_at, file_count]
+      properties:
+        id: {type: string, format: uuid}
+        email: {type: string, description: The address the visitor typed; not proven until they confirm.}
+        subject: {type: string}
+        created_at: {type: string, format: date-time, description: When the visitor sent the form.}
+        expires_at: {type: string, format: date-time, description: When it is deleted unless confirmed (7 days after it was sent).}
+        file_count: {type: integer, minimum: 0, maximum: 5}
     HelpCenterShowAuthor:
       type: boolean
       description: >-
@@ -18084,6 +18152,14 @@ components:
         enabled: {type: boolean}
         show_tags: {type: boolean}
         show_author: {type: boolean, description: 'Whether an article page shows its author''s public name. Left out, it stays as it is.'}
+        request_form:
+          type: boolean
+          description: >-
+            Turn the help center's Submit a request and My requests pages on or off (HelpCenterRequestForm); left
+            out, it stays as it is. The first time it adds the help center's request channel. Sending it needs
+            `channels:update` too (403 `permission_missing`, nothing changes), since it opens a way for anyone to
+            write in. Turning it on needs a server that sends email (SMTP and MAIL_FROM_DOMAIN set,
+            docs/self-host/email.md): otherwise 409 `request_form_needs_email`, nothing changes.
     HelpCenterInput:
       type: object
       required: [enabled, title, locale]
@@ -18104,9 +18180,15 @@ components:
             Whether a "No" vote asks for an email address and opens a conversation when the reader leaves
             one with their line. Left out, it stays as it is. Sending it needs channels:update too.
         show_author: {type: boolean, description: 'Whether an article page shows its author''s public name. Left out, it stays as it is.'}
+        request_form:
+          type: boolean
+          description: >-
+            Turn the primary help center's Submit a request and My requests pages on or off (HelpCenterRequestForm);
+            left out, it stays as it is. Sending it needs `channels:update` too (403 `permission_missing`, nothing
+            changes); turning it on needs a server that sends email (409 `request_form_needs_email`).
     HelpCenter:
       type: object
-      required: [enabled, title, locale, require_approval, show_tags, feedback_conversations, content_version, updated_at, url, show_author]
+      required: [enabled, title, locale, require_approval, show_tags, feedback_conversations, content_version, updated_at, url, show_author, request_form]
       properties:
         enabled: {type: boolean}
         title: {type: string}
@@ -18133,6 +18215,7 @@ components:
             redirect to the custom domain while it is active. Changing the workspace slug changes the
             slug addresses, and links to the old slug stop working.
         show_author: {$ref: '#/components/schemas/HelpCenterShowAuthor'}
+        request_form: {$ref: '#/components/schemas/HelpCenterRequestForm'}
     HelpCenterLanguage:
       type: object
       required: [locale, visible, position, published, drafts, outdated, missing]
@@ -19212,9 +19295,18 @@ components:
           description: >-
             Door the message came through; absent on mail stored before this was recorded. `web_form`
             is text typed into the public web form: the address is unverified (authentication `none`).
-            `help_center` is a line left with a "No" on a help center article, also unverified.
+            `help_center` is a line left with a "No" on a help center article, also unverified (authentication
+            `none`), or a request sent from the help center's Submit a request form and confirmed from the email
+            sent to its address: authentication `pass`, the address is proven, and a trial may reply to it. Only the
+            server sets it, when the visitor confirms; no route takes it.
             `gmail` was read from the channel's connected Gmail inbox; authentication is Gmail's verdict.
             Trial replies need `platform`.
+        submitted_at:
+          type: string
+          format: date-time
+          description: >-
+            Only on a request sent from a help center's Submit a request form: when the visitor sent the form. The
+            message and its conversation are dated when the visitor confirmed it (up to 7 days later).
         cc:
           type: array
           description: >-
@@ -19581,7 +19673,9 @@ components:
       type: string
       pattern: '^[a-z_]{1,40}$'
       description: >-
-        A channel type this server runs, by the name its registry gives it. Shipped types: email, web_form, help_chat, zalo.
+        A channel type this server runs, by the name its registry gives it. Shipped types: email, web_form, help_chat, help_center_request, zalo.
+        A help_center_request channel is a help center's Submit a request and My requests pages: it is added and
+        turned on with `request_form` on PATCH /api/v1/help-centers/{id}, never with POST /api/v1/channels (400).
         A test build may run another (the loopback chat stand-in), so a client shows a type it does not know
         by its name. A new type adds its value to the shipped types here and its configuration to ChannelConfig.
     ChannelState:
@@ -19637,9 +19731,10 @@ components:
           type: [string, 'null']
           format: uuid
           description: >-
-            The help center a help chat or web form serves: its articles are the ones the chat answers from, and a
-            conversation it opens is marked with it. null serves the workspace's primary help center, and is always
-            null for another type.
+            The help center a help chat, web form or help center request channel serves: its articles are the ones the
+            chat answers from, and a conversation it opens is marked with it. null serves the workspace's primary help
+            center, and is always null for another type. A help center request channel always names its help center,
+            the primary's too, and cannot move to another one.
         help_center_name:
           type: [string, 'null']
           description: 'The name of the help center the channel serves (the primary''s when help_center_id is null); null for a type that serves none.'
@@ -19756,6 +19851,17 @@ components:
             ai_chat_turned_off: {type: boolean}
             help_center_turned_on: {type: boolean}
             help_center_turned_off: {type: boolean}
+    HelpCenterRequestChannelConfig:
+      type: object
+      required: [help_center_id, form_url, requests_url]
+      description: >-
+        A help center's request channel (docs/user/help-center-requests.md): its Submit a request page (`form_url`)
+        and My requests (`requests_url`), on the help center's address. It has nothing to set: turn it on or off with
+        `request_form` on PATCH /api/v1/help-centers/{id}, or its `enabled` here.
+      properties:
+        help_center_id: {type: string, format: uuid}
+        form_url: {type: string, format: uri}
+        requests_url: {type: string, format: uri}
     HelpChatChannelConfig:
       type: object
       required: [channel_id, enabled, greeting, suggestions, instructions, widget_origins, live]
@@ -19819,6 +19925,7 @@ components:
         - {$ref: '#/components/schemas/WebFormChannelConfig'}
         - {$ref: '#/components/schemas/HelpChatChannelConfig'}
         - {$ref: '#/components/schemas/ZaloChannelConfig'}
+        - {$ref: '#/components/schemas/HelpCenterRequestChannelConfig'}
         - {type: object, additionalProperties: true}
     ChannelDetail:
       allOf:

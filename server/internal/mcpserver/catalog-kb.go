@@ -108,7 +108,8 @@ const (
 
 	helpCenterSchema = `{"type":"object","required":["enabled","title","locale","content_version","url"],"properties":{"id":{"type":"string"},"name":{"type":"string"},` +
 		`"handle":{"type":["string","null"]},"primary":{"type":"boolean"},"enabled":{"type":"boolean"},"title":{"type":"string"},` +
-		`"locale":{"type":"string"},"content_version":{"type":"integer"},"updated_at":{"type":["string","null"]},"url":{"type":"string"},` + kbHelpCenterApprovalProperty + `,` + kbHelpCenterShowTagsProperty + `,` + kbHelpCenterFeedbackProperty + `,` + kbHelpCenterShowAuthorProperty + `}}`
+		`"locale":{"type":"string"},"content_version":{"type":"integer"},"updated_at":{"type":["string","null"]},"url":{"type":"string"},` + kbHelpCenterApprovalProperty + `,` + kbHelpCenterShowTagsProperty + `,` + kbHelpCenterFeedbackProperty + `,` + kbHelpCenterShowAuthorProperty + `,` +
+		kbHelpCenterRequestFormProperty + `}}`
 
 	kbHelpCenterApprovalProperty = `"require_approval":{"type":"boolean","description":"true: an article is published only once a teammate approved exactly its text ` +
 		`(colliedesk_kb_article_send_for_review); a collection's require_approval can override it."}`
@@ -116,6 +117,9 @@ const (
 	kbHelpCenterShowTagsProperty = `"show_tags":{"type":"boolean","description":"true: an article's page shows its published tags to readers. Search finds articles by tag either way."}`
 
 	kbHelpCenterShowAuthorProperty = `"show_author":{"type":"boolean","description":"true: an article's page and its JSON-LD name its author by their public name (colliedesk_my_settings_set public_name), never an email address."}`
+
+	kbHelpCenterRequestFormProperty = `"request_form":{"type":"boolean","description":"true: the help center shows Submit a request and My requests; a request opens a conversation ` +
+		`(channel help_center_request) once its sender confirms the email sent to the address they typed."}`
 
 	kbHelpCenterFeedbackProperty = `"feedback_conversations":{"type":"boolean","description":"true: a reader who answers No, writes what was missing and leaves an email address ` +
 		`opens a conversation, and the article's author is asked on it. Off by default; a few per network and per workspace every 10 minutes."}`
@@ -394,10 +398,11 @@ func helpCenterGetSpec() Spec {
 		Name:  "colliedesk_help_center_get",
 		Title: "Read the help center settings",
 		Description: `Say whether the public help center is on, its title and language, its public address (url), and content_version, which grows with every change to the knowledge base. ` +
-			`While it is off, nothing of the knowledge base is public. An article's public address is url + "/a/<number>-<slug>". With help_center_id, the same of that help center with its name and handle.`,
-		REST:   []string{"GET /api/v1/help-center", "GET /api/v1/help-centers/{id}"},
+			`While it is off, nothing of the knowledge base is public. An article's public address is url + "/a/<number>-<slug>". With help_center_id, the same of that help center with its name and handle. ` +
+			`request_form says customers can send requests from it (Submit a request, My requests); pending_requests_count and the newest 10 pending_requests are the requests waiting for their sender to confirm the email (needs contacts:read; a waiting request is not a conversation yet).`,
+		REST:   []string{"GET /api/v1/help-center", "GET /api/v1/help-centers/{id}", "GET /api/v1/help-centers", "GET /api/v1/help-centers/{id}/pending-requests"},
 		Input:  helpCenterOnlyInput,
-		Output: helpCenterOutput,
+		Output: helpCenterGetOutput,
 		run:    helpCenterGet,
 	}
 }
@@ -410,12 +415,14 @@ func helpCenterUpdateSpec() Spec {
 			`Turning it on publishes every article marked published; turning it off takes every page off line at once. ` +
 			`require_approval (needs kb_articles:publish; left out, it stays as it is) makes every article need a teammate's approval before it is published. show_tags and show_author (each left out, it stays as it is) show each article's tags or author on its page. ` +
 			`feedback_conversations (needs channels:update; left out, it stays as it is) opens a conversation from a not-helpful vote that leaves an email address. ` +
+			`request_form (needs channels:update; left out, it stays as it is) turns on the help center's Submit a request and My requests pages: a request becomes a conversation once its sender confirms the email sent to them; a server that sends no email refuses it (request_form_needs_email). ` +
 			`With help_center_id it changes that help center, and name and handle rename it; require_approval and feedback_conversations are workspace-wide, so leave help_center_id out for them. ` + helpCenterHandleRule + `It is safe to repeat.`,
 		Idempotent: true,
 		REST:       []string{"PUT /api/v1/help-center", "PATCH /api/v1/help-centers/{id}"},
 		Input: `{"type":"object","additionalProperties":false,"required":["enabled","title","locale"],"properties":{` + helpCenterIDProperty + `,"enabled":{"type":"boolean"},` +
 			`"title":{"type":"string","maxLength":200},"locale":{"type":"string","minLength":2,"maxLength":35},"name":{"type":"string","minLength":1,"maxLength":200},` +
-			`"handle":{"type":"string","minLength":1,"maxLength":40},` + kbHelpCenterApprovalProperty + `,` + kbHelpCenterShowTagsProperty + `,` + kbHelpCenterFeedbackProperty + `,` + kbHelpCenterShowAuthorProperty + `}}`,
+			`"handle":{"type":"string","minLength":1,"maxLength":40},` + kbHelpCenterApprovalProperty + `,` + kbHelpCenterShowTagsProperty + `,` + kbHelpCenterFeedbackProperty + `,` + kbHelpCenterShowAuthorProperty + `,` +
+			kbHelpCenterRequestFormProperty + `}}`,
 		Output: helpCenterOutput,
 		run:    helpCenterUpdate,
 	}

@@ -159,6 +159,8 @@ const helpCenterSchema = z.object({
   show_author: z.boolean(),
   // A "No" vote that leaves an address opens a conversation only while this is on (workspace-wide).
   feedback_conversations: z.boolean(),
+  // The primary's Submit a request and My requests pages are on (changed by id: help-centers-api).
+  request_form: z.boolean(),
 }) satisfies z.ZodType<Generated<'HelpCenter'>>;
 
 const orderSchema = z.object({

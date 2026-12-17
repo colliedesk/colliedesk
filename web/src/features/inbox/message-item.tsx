@@ -110,7 +110,7 @@ function FullMessage({ item, timezone, onRetryDelivery, approvedBy, label, menu,
         {menu}
       </header>
       {note}
-      {item.email && <EmailEnvelope email={item.email} storedFiles={stored.length} />}
+      {item.email && <EmailEnvelope email={item.email} storedFiles={stored.length} timezone={timezone} />}
       {item.origin && <OriginLine origin={item.origin} />}
       {showHTML && item.body_html
         ? <EmailFrame title={messages.originalMessage} html={item.body_html} />
@@ -137,9 +137,10 @@ function kindLabel({ kind, notice_kind }: Pick<Message, 'kind' | 'notice_kind'>)
   return kind === 'incoming' ? messages.incoming : messages.replyMode;
 }
 
-function EmailEnvelope({ email, storedFiles }: { email: NonNullable<Message['email']>; storedFiles: number }) {
-  // Anyone can type any address into a web form or under a help center article, so that label replaces the generic one.
-  const kind = email.via === 'web_form' || email.via === 'help_center' ? email.via : email.authentication;
+function EmailEnvelope({ email, storedFiles, timezone }: { email: NonNullable<Message['email']>; storedFiles: number; timezone: string }) {
+  // Anyone can type any address into a web form or under a help center article, so that label replaces the generic one;
+  // a help center request the visitor confirmed from its email proved the address (pass), marked from the presence chunk.
+  const kind = email.via === 'web_form' || email.via === 'help_center' && email.authentication !== 'pass' ? email.via : email.authentication;
   const warning = kind === 'web_form' ? messages.webFormSender
     : kind === 'help_center' ? messages.helpCenterSender
     : kind === 'fail' ? messages.senderFailedVerification
@@ -149,6 +150,7 @@ function EmailEnvelope({ email, storedFiles }: { email: NonNullable<Message['ema
     <div className="message-envelope">
       <span>{email.from}</span>
       {email.cc && email.cc.length > 0 && <span>{messages.ccLine(email.cc)}</span>}
+      {email.via === 'help_center' && kind === 'pass' && <Part part={presenceViewPart} render={(view) => <view.ConfirmedSender email={email} timezone={timezone} />} />}
       {warning && <span className={`badge badge-${email.authentication}`} title={help}>{warning}<span className="sr-only"> {help}</span></span>}
       {email.attachments.length > 0 && storedFiles === 0 && <span>{messages.attachmentsNotImported(email.attachments.map((item) => item.filename))}</span>}
       {email.original_attachment_id && <a href={`/api/v1/attachments/${email.original_attachment_id}`} download="original-message.eml.gz">{messages.downloadOriginalEmail}</a>}

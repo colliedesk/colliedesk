@@ -78,6 +78,8 @@ work together, keep the knowledge base. Tag `@journey`; CI job `e2e`.
 - `live chat on a trial: the reply in the chat is delivered, and the email after the visitor leaves is refused with the trial reason` (`web/e2e/live-chat.spec.ts`)
 - `help chat goes live in one step: the admin opens Help chat, tests an answer with its source, turns it on, a customer is answered, Undo puts it all back, and the switch pauses it` (`web/e2e/help-chat-live.spec.ts`)
 - `arrival rules: an admin adds a rule, mail from that domain arrives assigned, tagged and urgent with the rule named on its timeline; turned off, the next mail arrives untouched` (`web/e2e/arrival-rules.spec.ts`)
+- `help center requests: an admin turns them on in one click, a customer submits with two files, confirms from the email and sees the trial team's reply in My requests; another browser sees nothing (1280 px)` (`web/e2e/help-center-request.spec.ts`)
+- `help center requests on a phone: the same at 390 px, and no page scrolls sideways` (`web/e2e/help-center-request.spec.ts`)
 
 ## Running them
 

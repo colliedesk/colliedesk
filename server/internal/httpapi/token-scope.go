@@ -227,6 +227,7 @@ var routeAccess = map[string]TokenAccess{
 	"GET /api/v1/help-centers":                                                       need(auth.PermHelpCenterRead),
 	"POST /api/v1/help-centers":                                                      need(auth.PermHelpCenterUpdate),
 	"GET /api/v1/help-centers/{id}":                                                  need(auth.PermHelpCenterRead),
+	"GET /api/v1/help-centers/{id}/pending-requests":                                 need(auth.PermHelpCenterRead).and(auth.PermContactsRead),
 	"PATCH /api/v1/help-centers/{id}":                                                need(auth.PermHelpCenterUpdate),
 	"DELETE /api/v1/help-centers/{id}":                                               need(auth.PermHelpCenterUpdate),
 	"POST /api/v1/conversations":                                                     need(auth.PermMessagesSend),

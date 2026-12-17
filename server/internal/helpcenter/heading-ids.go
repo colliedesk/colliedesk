@@ -25,6 +25,9 @@ var reservedIDs = []string{
 	"cn-t", "cn-d", "h-article-email", "h-article-name", "h-article-note", "h-article-email-err",
 	"h-article-note-hint", "h-article-t", "downloads-title", "tags-title", "related-title", "search-contact-title",
 	"still-help-title",
+	// The request pages' (requests.go), which share the layout.
+	"r-email", "r-email-error", "r-subject", "r-subject-error", "r-description", "r-description-error", "r-description-hint",
+	"r-files", "r-files-error", "r-files-hint", "r-website", "request-aside-title", "request-summary-title", "s-email", "s-email-error",
 }
 
 func newHeadingIDs() *headingIDs {

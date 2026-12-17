@@ -19,6 +19,7 @@ var secondPermissionRoutes = []struct {
 	{http.MethodDelete, "/api/v1/conversations/{id}/article-request", auth.PermConversationsRead, auth.PermKBArticlesRead},
 	{http.MethodPost, "/api/v1/conversations/{id}/messages/{messageId}/article", auth.PermKBArticlesCreate, auth.PermConversationsRead},
 	{http.MethodPost, "/api/v1/conversations/{id}/saved-replies/{replyId}/apply", auth.PermConversationsUpdate, auth.PermSavedRepliesRead},
+	{http.MethodGet, "/api/v1/help-centers/{id}/pending-requests", auth.PermHelpCenterRead, auth.PermContactsRead},
 	{http.MethodPost, "/api/v1/conversations/{id}/ai-triage/{suggestionId}/accept", auth.PermAIAssistCreate, auth.PermConversationsUpdate},
 	{http.MethodPost, "/api/v1/conversations/{id}/ai-triage/{suggestionId}/undo", auth.PermAIAssistCreate, auth.PermConversationsUpdate},
 	{http.MethodPut, "/api/v1/help-center/domain", auth.PermHelpCenterUpdate, auth.PermKBArticlesPublish},

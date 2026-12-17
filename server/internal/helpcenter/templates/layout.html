@@ -137,5 +137,7 @@
 {{- define "topicCount"}}{{if .ShowCount}} <span class="topic-count"><span aria-hidden="true">{{.Count}}</span><span class="visually-hidden">{{.CountLabel}}</span></span>{{end}}{{end}}
 {{- define "siteNav"}}
 <nav class="site-nav" aria-label="{{.T.HelpCenterMenu}}"><ul><li><a href="{{.Home}}"{{if eq .Tab "home"}} aria-current="page"{{end}}>{{.T.Home}}</a></li><li><a href="{{.SolutionsURL}}"{{if eq .Tab "solutions"}} aria-current="page"{{end}}>{{.T.Solutions}}</a></li>
+{{- if .RequestURL}}<li><a href="{{.RequestURL}}"{{if eq .Tab "request"}} aria-current="page"{{end}}>{{.R.Submit}}</a></li><li><a href="{{.RequestsURL}}"{{if eq .Tab "requests"}} aria-current="page"{{end}}>{{.R.MyRequests}}</a></li>{{end}}
 {{- range .HeaderLinks}}<li><a href="{{.URL}}">{{.Name}}</a></li>{{end}}</ul></nav>
 {{- end}}
+{{- define "signedIn"}}<div class="requests-who"><span>{{.Request.SignedBefore}}<strong>{{.Request.SignedIn}}</strong>{{.Request.SignedAfter}}</span><form class="request-inline-form" method="post" action="{{.Request.SignOutURL}}"><button type="submit" class="request-linkish">{{.R.SignOut}}</button></form></div>{{end}}

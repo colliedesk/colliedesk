@@ -108,14 +108,22 @@ func (a *API) patchHelpCenter(response http.ResponseWriter, request *http.Reques
 		Enabled    *bool   `json:"enabled"`
 		ShowTags   *bool   `json:"show_tags"`
 		ShowAuthor *bool   `json:"show_author"`
+		// RequestForm turns the Submit a request and My requests pages on or off (the request channel).
+		RequestForm *bool `json:"request_form"`
 	}
 	if err := decodeJSON(request, &input); err != nil {
-		writeError(response, http.StatusBadRequest, "invalid_request", "Send the fields to change: name, handle, title, locale, enabled, show_tags or show_author.")
+		writeError(response, http.StatusBadRequest, "invalid_request", "Send the fields to change: name, handle, title, locale, enabled, show_tags, show_author or request_form.")
 		return
 	}
-	changed, err := a.store.PatchHelpCenter(request.Context(), principal(request).Workspace.ID, request.PathValue("id"), domain.HelpCenterPatch{
+	who := principal(request)
+	// The request form is a way for anyone to write in, so it is a channel decision too.
+	if input.RequestForm != nil && a.refuseUnlessHeld(response, request, who, auth.PermChannelsUpdate, nil) {
+		return
+	}
+	actor := channelActor(request)
+	changed, err := a.store.PatchHelpCenter(request.Context(), who.Workspace.ID, request.PathValue("id"), domain.HelpCenterPatch{
 		Name: input.Name, Handle: input.Handle, Title: input.Title, Locale: input.Locale, Enabled: input.Enabled, ShowTags: input.ShowTags,
-		ShowAuthor: input.ShowAuthor})
+		ShowAuthor: input.ShowAuthor, RequestForm: input.RequestForm, MailReady: a.sendsSystemMail(), ActorAgentID: actor.AgentID, ActorTokenID: actor.TokenID})
 	if err != nil {
 		writeKBError(response, err)
 		return
@@ -148,4 +156,28 @@ func (a *API) deleteHelpCenter(response http.ResponseWriter, request *http.Reque
 		a.helpCenter.ForgetDomain(workspaceID, d.Hostname, d.Claim)
 	}
 	response.WriteHeader(http.StatusNoContent)
+}
+
+// sendsSystemMail is whether this server sends email from its platform address (SMTP and
+// MAIL_FROM_DOMAIN set): a help center's request form needs it for every request's confirmation.
+func (a *API) sendsSystemMail() bool {
+	return a.config.Email.SMTP.Configured() && a.config.Email.MailFromDomain != ""
+}
+
+// listHelpCenterPendingRequests lists the requests of a help center that wait for their visitor's
+// confirmation: read only, the team cannot open them.
+func (a *API) listHelpCenterPendingRequests(response http.ResponseWriter, request *http.Request) {
+	id := request.PathValue("id")
+	workspaceID := principal(request).Workspace.ID
+	// An id of another workspace, a deleted or an unknown help center is 404, as on GET /help-centers/{id}.
+	if _, err := a.store.GetHelpCenterByID(request.Context(), workspaceID, id); err != nil {
+		writeStoreError(response, err)
+		return
+	}
+	pending, err := a.store.HelpCenterPendingRequests(request.Context(), workspaceID, id)
+	if err != nil {
+		writeStoreError(response, err)
+		return
+	}
+	writeJSON(response, http.StatusOK, pending)
 }

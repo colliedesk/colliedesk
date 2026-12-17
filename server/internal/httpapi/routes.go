@@ -97,6 +97,7 @@ func (a *API) routeSpecs() []routeSpec {
 		a.getAutoAnswerFeedback, a.postAutoAnswerFeedback, a.listAutoAnswerFeedback,
 		a.getAIBacktestAutoAnswer,
 		a.updateWorkspaceSatisfaction, a.getSatisfactionPage, a.postSatisfactionPage,
+		a.listHelpCenterPendingRequests,
 	}
 	result := make([]routeSpec, len(routes))
 	for index := range routes {

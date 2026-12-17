@@ -267,6 +267,7 @@ func kbContractCases(f contractFixture) map[string]contractCase {
 		"GET /api/v1/help-centers":                                 {"/api/v1/help-centers", nil, admin, 200, ""},
 		"POST /api/v1/help-centers":                                {"/api/v1/help-centers", map[string]any{"name": "Contract billing", "handle": "contract-billing", "locale": "en"}, admin, 201, ""},
 		"GET /api/v1/help-centers/{id}":                            {"/api/v1/help-centers/" + kb.helpCenterID, nil, admin, 200, ""},
+		"GET /api/v1/help-centers/{id}/pending-requests":           {"/api/v1/help-centers/" + kb.helpCenterID + "/pending-requests", nil, admin, 200, ""},
 		"PATCH /api/v1/help-centers/{id}":                          {"/api/v1/help-centers/" + kb.helpCenterID, map[string]any{"title": "Contract devices"}, admin, 200, ""},
 		"DELETE /api/v1/help-centers/{id}":                         {"/api/v1/help-centers/" + kb.deleteHelpCenterID, nil, admin, 204, ""},
 		"GET /api/v1/help-center":                                  {"/api/v1/help-center", nil, admin, 200, ""},

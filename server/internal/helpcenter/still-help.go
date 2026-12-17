@@ -46,17 +46,19 @@ func stillHelpTextFor(locale string) stillHelpText {
 type stillHelp struct {
 	Title            string
 	AskURL, AskLabel string
-	ContactURL       string
-	ContactLabel     string
-	PhoneURL         template.URL
-	PhoneLabel       string
+	// RequestURL is the help center's Submit a request page, while it takes requests.
+	RequestURL, RequestLabel string
+	ContactURL               string
+	ContactLabel             string
+	PhoneURL                 template.URL
+	PhoneLabel               string
 }
 
 // stillHelpOf is the block for an article whose page is data and whose address is address; nil when
 // the workspace set up no way to reach the team. The chat opens about the article, and a mail to the
 // team's address starts with its title and address.
 func stillHelpOf(data page, number int64, title, address, locale string) *stillHelp {
-	if data.AskLink == "" && data.Contact == nil && data.Phone == nil {
+	if data.AskLink == "" && data.Contact == nil && data.Phone == nil && data.RequestURL == "" {
 		return nil
 	}
 	text := stillHelpTextFor(locale)
@@ -67,6 +69,9 @@ func stillHelpOf(data page, number int64, title, address, locale string) *stillH
 			separator = "&"
 		}
 		block.AskURL, block.AskLabel = data.AskLink+separator+"article="+strconv.FormatInt(number, 10), data.AskLabel
+	}
+	if data.RequestURL != "" {
+		block.RequestURL, block.RequestLabel = data.RequestURL, data.R.Submit
 	}
 	if contact := data.Contact; contact != nil {
 		block.ContactURL, block.ContactLabel = contact.URL, text.Contact

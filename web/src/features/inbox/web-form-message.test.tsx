@@ -42,3 +42,18 @@ test('a sender that could not be verified explains what it means and what to do'
   expect(badge).toHaveAttribute('title', help);
   expect(badge).toHaveTextContent(help);
 });
+
+test('a help center request the visitor confirmed from its email is marked as a proven address, with when the form was sent in the agent\'s timezone', async () => {
+  const confirmed = messageSchema.parse({ ...typed, created_at: '2026-12-17T09:00:00Z',
+    email: { ...typed.email, via: 'help_center', authentication: 'pass', submitted_at: '2026-12-16T22:30:00Z' } });
+  render(<TimelinePanel items={[confirmed]} timezone="Asia/Ho_Chi_Minh" />);
+  const help = 'The sender opened a link sent to this address, so the address is theirs.';
+  const badge = await screen.findByText('Email confirmed (help center)');
+  expect(badge).toHaveAttribute('title', help);
+  expect(badge).toHaveClass('badge', 'badge-confirmed');
+  expect(badge).toHaveTextContent(help);
+  expect(screen.getByText(/^Sent/)).toHaveTextContent(/Sent Dec 17, 5:30\s?AM/);
+  expect(screen.getByText(/^Sent/).querySelector('time')).toHaveAttribute('dateTime', '2026-12-16T22:30:00Z');
+  expect(screen.queryByText('Unverified sender (help center)')).not.toBeInTheDocument();
+  expect(screen.queryByText('Sender not verified')).not.toBeInTheDocument();
+});

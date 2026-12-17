@@ -43,6 +43,11 @@ var helpCenterPolicies = map[string]string{
 	"import_items": "((target_id IN ( SELECT kb_articles.id\n   FROM kb_articles)) OR " +
 		"(target_id IN ( SELECT kb_collections.id\n   FROM kb_collections)))", // A search's contact click is written on the help center the search was made on.
 	"kb_searches": "(help_center_id = " + helpCenterScope + ")",
+	// A request sent from a help center, its files, and the sign-in links and sessions of its My
+	// requests belong to that help center (help center requests, #290).
+	"help_center_requests":         "(help_center_id = " + helpCenterScope + ")",
+	"help_center_request_files":    "(request_id IN ( SELECT help_center_requests.id\n   FROM help_center_requests))",
+	"help_center_request_sessions": "(help_center_id = " + helpCenterScope + ")",
 	// An article page names its author: only the team members who wrote an article the reader sees.
 	"agents": "(EXISTS ( SELECT 1\n   FROM kb_articles a\n  WHERE ((a.workspace_id = agents.workspace_id) AND (a.author_agent_id = agents.id))))",
 }
@@ -74,6 +79,11 @@ var readerPrivileges = map[string]string{
 	"kb_searches": "",
 	// An article page reads its author's names by the columns readerColumns names, never an email.
 	"agents": "",
+	// A request is added by the columns readerColumns names; the reader never reads its text back, and
+	// a file row only by its position. Sign-in links and sessions are added, read, used and deleted.
+	"help_center_requests":         "",
+	"help_center_request_files":    "INSERT",
+	"help_center_request_sessions": "SELECT,INSERT,DELETE",
 }
 
 func readerPrivilegesOn(name string) string {

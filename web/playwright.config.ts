@@ -89,6 +89,8 @@ export default defineConfig({
     server(servers.cloud, {
       ...inAppFreshdesk.env(), MAILBOX_TOKEN_KEYS: 'c1:ZTJlLWNsb3VkLWltcG9ydC1rZXktMzItYnl0ZXMhISE=',
       SMTP_HOST: '127.0.0.1', SMTP_PORT: mailpit.smtpPort, SMTP_STARTTLS: 'false', EMAIL_FROM_POLICY: 'any',
+      // The server's own mail (noreply@): a help center's request confirmations and sign-in links need it (help-center-request.spec.ts).
+      MAIL_FROM_DOMAIN: 'e2e-cloud.colliedesk.test',
       CLOUD_AUTH_ISSUER: identity.issuer, CLOUD_AUTH_JWKS_URL: jwksURL,
       CLOUD_AUTH_AUTHORIZED_PARTIES: identity.authorizedParty, CLERK_PUBLISHABLE_KEY: identity.publishableKey,
       // The hosted cloud: billing on (so trials, the lock and sign-up exist) with the settings sign-up refuses to start without.

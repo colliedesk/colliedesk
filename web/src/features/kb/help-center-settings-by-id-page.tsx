@@ -9,6 +9,7 @@ import { HelpCenterAnalyticsSection } from './help-center-analytics';
 import { Brand } from './help-center-card';
 import { HelpCenterDomainSection } from './help-center-domain';
 import { HelpCenterHomeOrderSection } from './help-center-home-order';
+import { HelpCenterRequests } from './help-center-requests';
 import { HelpCenterSearchConsoleSection } from './help-center-search-console';
 import { HelpCenterShowTags } from './help-center-show-tags';
 import { HelpCenterTarget } from './help-center-target';
@@ -42,7 +43,8 @@ export function HelpCenterSettingsByIdRoute({ helpCenterId }: { helpCenterId: st
       {center && me.data && <HelpCenterTarget.Provider value={center.id}>
         <section className="settings-card" aria-labelledby="help-center-general-heading">
           <div className="section-heading"><h2 id="help-center-general-heading">{text.general}</h2><p>{text.settingsDescription}</p></div>
-          <div className="settings-body"><General center={center} canManage={canManage} workspaceName={me.data.workspace.name} /></div>
+          <div className="settings-body"><General center={center} canManage={canManage} workspaceName={me.data.workspace.name} />
+            <HelpCenterRequests center={center} canManage={canManage} timezone={timezone} /></div>
         </section>
         <HelpCenterHomeOrderSection />
         <section className="settings-card" aria-label={text.settingsOf(heading)}>

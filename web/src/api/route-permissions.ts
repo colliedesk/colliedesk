@@ -65,6 +65,7 @@ export const routePermissions: ReadonlyArray<readonly [string, string]> = [
   ['/api/v1/help-center/theme', 'help_center:read'],
   ['/api/v1/help-centers', 'help_center:read'],
   ['/api/v1/help-centers/{id}', 'help_center:read'],
+  ['/api/v1/help-centers/{id}/pending-requests', 'help_center:read'],
   ['/api/v1/help-chat', 'channels:read'],
   ['/api/v1/imports', 'imports:read'],
   ['/api/v1/imports/{id}', 'imports:read'],

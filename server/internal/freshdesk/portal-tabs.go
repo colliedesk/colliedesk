@@ -14,8 +14,9 @@ import (
 )
 
 // The old portal's tab bar names its Home and Solutions pages; a team that renamed them ("Start",
-// "Knowledge base") keeps its words in the new help center's header. A tab whose page Colliedesk does
-// not have (Tickets, Forums) is listed, not copied.
+// "Knowledge base") keeps its words in the new help center's header. The Tickets tab becomes the help
+// center's request form (portal-request-form.go); a tab whose page Colliedesk does not have (Forums) is
+// listed, not copied.
 
 // What became of a tab of the old portal.
 const (
@@ -42,7 +43,6 @@ type PortalTabsReport struct {
 const otherPortalPage = "Colliedesk has no such page"
 
 var tabReasons = map[string]string{
-	"tickets":     "Colliedesk has no such page; customers write to your support address (a request form is #290)",
 	"discussions": "Colliedesk has no such page (no community forums)",
 }
 
@@ -82,6 +82,8 @@ func (r *run) carryOverTabs(ctx context.Context, page portalPage, readErr error)
 			if found[name] == nil {
 				found[name] = anchor
 			}
+		case name == "tickets":
+			// The Tickets tab is the request form's (portal-request-form.go), which reports it.
 		case tabReasons[name] != "":
 			section.notCopied(anchor.Text, anchor.Href, tabReasons[name])
 		case name != "":

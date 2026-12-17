@@ -25,6 +25,7 @@ const sectionSchema = z.object({
   not_copied: z.array(notCopiedSchema).nullable().optional(), detail: z.array(z.string()).nullable().optional(),
   article_counts: portalSettingSchema.optional(),
   author: authorSchema.optional(),
+  request_form: portalSettingSchema.optional(),
 });
 
 // The list shows this many links not copied; the rest open under "Show n more".
@@ -72,7 +73,23 @@ const text = {
     ? '1 article has no author here: its Freshdesk author has no account. Invite them, then run the import again.'
     : `${n} articles have no author here: their Freshdesk authors have no account. Invite them, then run the import again.`),
   openHelpCenter: 'Open help center settings',
+  requestForm: 'Request form',
 };
+
+// What the request form line says for each state (freshdesk/portal-request-form.go). Already set is on or kept
+// off, which the server's detail says first. An old home page not read has no line, as for the article counts.
+const requestFormSentences = {
+  turned_on: () => 'turned on, as the old help center had a ticket form; your help center now links Submit a request and My requests.',
+  already_set: (r: PortalSetting) => (r.detail?.startsWith('kept off')
+    ? 'kept off, as set before, though the old help center had a ticket form.'
+    : 'already on, so it was kept.'),
+  not_shown_on_old_portal: () => 'left off; the old help center had no ticket form.',
+  needs_email: () => 'not turned on: this server cannot send email yet. Set up email, then turn it on.',
+};
+
+// A request form the import turned on, or could not turn on, is one the admin may want to check in the help center settings.
+const requestFormToCheck = (report?: PortalSetting) => report?.state === 'turned_on' || report?.state === 'needs_email'
+  || (report?.state === 'already_set' && report.detail?.startsWith('kept off') === true);
 
 // What the article counts line says for each state. An old home page not read has no line: the card says
 // it was not read already.
@@ -105,7 +122,7 @@ export default function ImportPortalHomeSummary({ section }: { section: unknown 
   const heading = useId();
   const parsed = sectionSchema.safeParse(section);
   if (!parsed.success) return null;
-  const { status, tabs, contact, links, detail, article_counts: counts, author } = parsed.data;
+  const { status, tabs, contact, links, detail, article_counts: counts, author, request_form: requestForm } = parsed.data;
   const notCopied = parsed.data.not_copied ?? [];
   const ok = status === 'OK';
   const carried = (tabs !== undefined && (tabs.home === 'carried' || tabs.solutions === 'carried')) || contact?.state === 'carried'
@@ -127,6 +144,7 @@ export default function ImportPortalHomeSummary({ section }: { section: unknown 
       {links.linkback && <p>{text.linkback}</p>}
       {kept.length > 0 && <p>{text.kept(kept)}</p>}
     </>}
+    {ok && <SettingLine label={text.requestForm} report={requestForm} sentences={requestFormSentences} />}
     <SettingLine label={text.articleCounts} report={counts} sentences={countSentences} />
     <SettingLine label={text.articleAuthor} report={author} sentences={text.author} />
     {author?.unlinked ? <p>{text.unlinked(author.unlinked)}</p> : null}
@@ -140,6 +158,6 @@ export default function ImportPortalHomeSummary({ section }: { section: unknown 
     </>}
     {(detail ?? []).length > 0 && <ul>{(detail ?? []).map((line) => <li key={line}>{line}</li>)}</ul>}
     {(carried || countsToCheck || notCopied.length > 0 || !ok) && <a className="link-action" href="/knowledge/settings">{text.openBrand}</a>}
-    {authorToCheck(author?.state) && <a className="link-action" href="/knowledge/settings#help-center-heading">{text.openHelpCenter}</a>}
+    {(authorToCheck(author?.state) || requestFormToCheck(requestForm)) && <a className="link-action" href="/knowledge/settings#help-center-heading">{text.openHelpCenter}</a>}
   </section>;
 }

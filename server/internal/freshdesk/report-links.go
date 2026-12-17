@@ -116,9 +116,12 @@ const (
 	LinkHelpCenterOff = "help_center_off"
 	// LinkNoServerAddress: the run did not know the server's address (APP_ORIGIN), so no link is rewritten.
 	LinkNoServerAddress = "no_server_address"
-	// LinkNoNewPage: a page of the old portal the help center has no counterpart for (sign-in,
-	// tickets, the contact form).
+	// LinkNoNewPage: a page of the old portal the help center has no counterpart for (sign-in, a
+	// ticket's other pages).
 	LinkNoNewPage = "no_new_page"
+	// LinkRequestFormOff: the old ticket form or ticket list, while the primary help center's request
+	// form (Submit a request, My requests) is off.
+	LinkRequestFormOff = "request_form_off"
 	// LinkUnknownHost: an old help center path (/support/solutions/...) on a host this run does not
 	// know as the account's: the old portal's own custom domain, unless it was named
 	// (Options.OldHelpCenterDomain) or claimed for the help center.
@@ -135,6 +138,7 @@ var linkReasons = map[string]string{
 	LinkNoServerAddress:     "the server's address (APP_ORIGIN) was not set for this run",
 	LinkWriteFailed:         "the new text could not be saved",
 	LinkNoNewPage:           "a page of the old portal the help center has no counterpart for",
+	LinkRequestFormOff:      "the old ticket form, while the help center's request form is off",
 	LinkUnknownHost:         "a host this import does not know as the old help center's",
 }
 

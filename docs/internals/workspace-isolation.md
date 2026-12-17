@@ -261,7 +261,17 @@ The public site reaches the store only through these methods. Each runs through 
 `ContactKBSearch`, `HelpCenterArticleIn`, `HelpCenterArticlesIn`, `HelpCenterBrandImage`, `HelpCenterCollectionsIn`,
 `HelpCenterFile`, `HelpCenterImage`, `HelpCenterIndex`, `HelpCenterLegacyTarget`, `HelpCenterRelatedArticlesIn`,
 `HelpCenterTranslationIndex`, `HelpCenterVideo`, `KBArticleVotesVersion`, `LogKBSearch`, `OpenKBSearch`,
-`SearchHelpCenterIn`, `VoteKBArticle`.
+`SearchHelpCenterIn`, `VoteKBArticle`, and the request pages' (#290): `SubmitHelpCenterRequest`,
+`StartHelpCenterRequestSignIn`, `HelpCenterRequestLinkState`, `UseHelpCenterRequestLink`,
+`OpenHelpCenterRequestSession`, `HelpCenterRequestSession`, `EndHelpCenterRequestSession`.
+
+The request pages (#290, `docs/internals/help-center.md` "Requests") write as the reader too: a request
+waiting for its confirmation (`help_center_requests`), its files (`help_center_request_files`) and the
+sign-in links and sessions of My requests (`help_center_request_sessions`) belong to the help center they
+were sent from (`help_center_isolation` on `help_center_id`, the files through their request). The reader
+may add a request and read back only what finds the same request sent twice (address, hash, times), never
+its text; it adds, reads, spends (`used_at`) and deletes links and sessions of its help center only
+(`TestTheHelpCenterReaderReadsOnlyTheLedgerColumnsARedirectNeeds` names the columns).
 
 The search log (#787) writes as the reader: row security keeps a kept search, and the open recorded
 on it, to the help center being served (`help_center_isolation`) and its workspace
@@ -297,6 +307,12 @@ review; `appRoleStoreMethods` in `internal/helpcenter/store_reader_guard_test.go
 | `OpenHelpCenterHandle` | Resolves a handle among the workspace's help centers. |
 | `WorkspaceForMailSlug` | Resolves a workspace from its slug before any help center is chosen. |
 | `HelpCenterLegacyItems` | Staff only. It has no help center filter: it lists every imported article and collection of the workspace for the redirect snippet, and only the session route `GET /api/v1/help-center/freshdesk-redirect` (`PermHelpCenterRead`) calls it. The public lookup of one old address, `HelpCenterLegacyTarget`, runs as the reader. |
+| `ConfirmHelpCenterRequest` | Reads a waiting request's text and files back (the reader never reads them) and runs it through the channel's pipeline, the one writer of conversations, contacts and messages, none of which the reader may touch. Only the request the token's hash names on the help center being served is read. |
+| `HelpCenterRequestByToken` | Reads a waiting request's subject back for the confirmation page; the reader never reads a request's text. |
+| `HelpCenterRequestChannel` | Finds the help center's request channel; the reader has no grant on `channels`. |
+| `HelpCenterRequestRoom` | Counts the emails of the request pages one address got from every workspace of the server (`PrivilegeHelpCenterRequestEmails`: only numbers leave), and the workspace's own emails and waiting files across its help centers. |
+| `HasMyRequests`, `MyRequests`, `MyRequestByNumber` | My requests reads the conversations, contacts, messages, attachments and outbox of the address signed in, on the help center being served (its conversations, the primary's also those that name none); the reader has no grant on the inbox. The rule of what shows is in `store/help-center-my-requests.go`. |
+| `DiscardObject` | Removes the stored bytes of a refused request's files unless another row of the workspace uses them, which needs every table that points at stored bytes. |
 | `HelpCenterPreview` | Staff only: the theme preview of a session route (`httpapi/help-center-theme-handlers.go`). It shows the public articles of the help center it names (`help_center_id`, the primary without one; `onCenter`, `shownKBArticle`), never drafts or agents-only content; another workspace's or a deleted id is 404. It stays on the app role because it checks the candidate logo and favicon against the whole media library, trash included, as a save does; the reader sees only media its help center already uses. |
 | `OpenKBArticleFeedback` | A reader's "No" that leaves a line and an address opens a conversation, when the knowledge base turned `feedback_conversations` on (read on the primary row, like `require_approval`). The vote itself is written first, as the reader. Then this call reads that vote back by its reader hash and opens the conversation, contact and message as the app role, because the reader has no grant on `conversations`, `contacts` or `messages`. It is capped per client address and per workspace, and it links the vote (`kb_article_votes.conversation_id`), so a resend opens nothing more. |
 
@@ -451,6 +467,8 @@ transaction only resolves the workspace; the work after that runs in `InWorkspac
 | `PrivilegeAutoCloseClaim` | `store/auto-close.go` | The auto-close worker lists, in every workspace, the resolved conversations whose chat channel has `auto_close_hours` and whose time came (workspace and conversation ids only); each is then closed scoped, only while it is still resolved, so two servers close it once |
 | `PrivilegeStatusNoticeClaim` | `store/status-notices.go` | The status notice worker lists, in every workspace, the conversations a bulk status change marked to tell their customers (workspace and conversation ids only); each is then told scoped, in the transaction that takes the mark and only while the conversation still has the marked status, so two servers tell it once |
 | `PrivilegeSLAClaim` | `store/sla.go`, `store/sla-alerts.go` | The response clock worker lists the conversations of all workspaces whose clocks are stale, and the reminder and overdue thresholds they reached (ids, clock, threshold, due time only); each is then counted, claimed and sent scoped, the claim a unique row |
+| `PrivilegeHelpCenterRequestEmails` | `store/help-center-requests.go` (`HelpCenterRequestRoom`) | Counts the emails of help center request pages (confirmations and sign-in links) one address got from every workspace in the last hour and day, with the asking workspace's own count of the day and its waiting files' size, to cap them. Read only; only the numbers leave the transaction |
+| `PrivilegeHelpCenterRequestSweep` | `store/help-center-requests.go` (`SweepHelpCenterRequests`), `store/help-center-request-mail.go` (`DueHelpCenterRequestEmails`) | Deletes, in every workspace, the help center requests not confirmed within 7 days and the ended sessions of My requests (only workspace ids and storage keys of the deleted files leave; each file is then removed in its own workspace when nothing else uses it), and lists the queued emails of the request pages (workspace and row ids only; each is claimed, given its token, sent and settled scoped to its workspace) |
 | `PrivilegeMentionEmailClaim` | `store/mentions.go` | The mention email sender lists the queued mention emails of all workspaces (workspace id and mention id only); each is then claimed, read, sent and settled scoped, the claim an update of that mention row |
 | `PrivilegeKBReviewEmailClaim` | `store/kb-review-mail.go` | The review email sender lists the queued knowledge base review emails of all workspaces, to reviewers and to authors of decided reviews (workspace, review and agent ids only); each is then claimed, read, sent and settled scoped, the claim an update of that reviewer or review row |
 | `PrivilegeCallbackRouting` | `store/callback-routing.go` | A provider's callback (Google, Microsoft, GitHub) arrives on the fixed address on `APP_ORIGIN`, where the workspace host's session cookie does not exist. The hash of a live mailbox consent or GitHub authorization state, or an email channel id (Microsoft admin consent), finds only the slug of its workspace; the browser goes to the same callback on that workspace's host, which checks the session, spends the state and finishes inside the workspace. An unknown, spent or expired state finds nothing and the callback refuses it on `APP_ORIGIN` as before |

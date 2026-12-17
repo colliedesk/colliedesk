@@ -66,6 +66,11 @@ change channels only when the server has an SMTP relay and `MAIL_FROM_DOMAIN`. A
 mail shows its "cannot send" notice on the channel instead of this warning, and shows the warning once
 outgoing email works.
 
+A help center's [Submit a request and My requests](../user/help-center-requests.md) pages need the same
+two settings: every request waits for a confirmation email, and My requests signs in by email, both sent
+from `noreply@<MAIL_FROM_DOMAIN>`. Without an SMTP relay and `MAIL_FROM_DOMAIN` they cannot be turned on
+(`request_form_needs_email`), and the Freshdesk import leaves them off.
+
 When the policy is `verified`, also [verify the domain](../user/email-channel.md#send-from-your-own-domain).
 
 ## 3. Forward mail to Colliedesk

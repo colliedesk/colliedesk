@@ -301,6 +301,11 @@ func sweepDaily(ctx context.Context, data *store.Store, kbSearchRetention func()
 		} else if removed > 0 {
 			slog.Info("removed the files of reply drafts that were sent, stopped or ended more than 90 days ago", "count", removed)
 		}
+		if removed, err := data.SweepHelpCenterRequests(ctx); err != nil && ctx.Err() == nil {
+			slog.Error("sweep help center requests", "error", err)
+		} else if removed > 0 {
+			slog.Info("deleted help center requests not confirmed within 7 days, with their files", "count", removed)
+		}
 		deleteOldKBSearches(ctx, data, kbSearchRetention())
 		backfillKBMedia(ctx, data)
 		select {

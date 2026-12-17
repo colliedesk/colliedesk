@@ -284,11 +284,11 @@ test('a finished import says what became of the old help center\'s contact link,
   expect(none.text).toContain('Contact link: none on the old help center.');
   expect(none.brand).toBeUndefined();
   const refused = await said(home({ state: 'invalid' }, {
-    not_copied: [{ label: 'Submit a ticket', url: 'https://acme.freshdesk.com/support/tickets/new', reason: 'Colliedesk has no request form; customers write to your support address (a request form is #290)' }],
+    not_copied: [{ label: 'Submit a ticket', url: 'https://acme.freshdesk.com/support/tickets/new', reason: "the help center's request form is off: turn on Customer requests in Knowledge base -> Settings -> Help center (Customer requests)" }],
   }));
   expect(refused.text).toContain('Contact link: found, but not carried over (see Not copied).');
   expect(refused.text).toContain('Not copied (1)');
-  expect(refused.text).toContain('Submit a ticket https://acme.freshdesk.com/support/tickets/new — Colliedesk has no request form');
+  expect(refused.text).toContain('Submit a ticket https://acme.freshdesk.com/support/tickets/new — the help center\'s request form is off');
   expect(refused.brand).toBe('/knowledge/settings');
 });
 

@@ -39,7 +39,7 @@ const noTokens = { google_site_verification: null, bing_site_verification: null,
 const noAnalytics = { provider: null, enabled: false, ga4_measurement_id: null, ga4_api_secret_set: false, plausible_domain: null, plausible_base_url: 'https://plausible.io',
   last_sent_at: null, last_error: null, last_error_at: null, updated_at: null, updated_by_name: null };
 const noLanguages = { primary: 'en', languages: [], unlisted: [] };
-const primarySettings = { enabled: true, title: '', locale: 'en', require_approval: false, content_version: 3, updated_at: null, show_tags: false, show_author: false, feedback_conversations: false, url: primaryCenter.url };
+const primarySettings = { enabled: true, title: '', locale: 'en', require_approval: false, content_version: 3, updated_at: null, show_tags: false, show_author: false, request_form: false, feedback_conversations: false, url: primaryCenter.url };
 
 const onHardware = (call: Call) => call.search.get('help_center_id') === hardwareCenter.id;
 
@@ -137,7 +137,8 @@ test('a second help center\'s Home order sits after General and a move there is 
     'GET /api/v1/kb/collections': (call) => json(200, { items: onHardware(call) ? [first, second] : [] }),
     'PUT /api/v1/kb/order': (call) => json(200, call.body),
   });
-  const regions = screen.getAllByRole('region').map((region) => region.getAttribute('aria-labelledby'));
+  // The cards of the page, in order (a card's own sections, Customer requests in General, are regions too).
+  const regions = screen.getAllByRole('region').filter((region) => region.classList.contains('settings-card')).map((region) => region.getAttribute('aria-labelledby'));
   expect(regions.indexOf('help-center-home-order-heading')).toBe(regions.indexOf('help-center-general-heading') + 1);
   const list = await screen.findByRole('list', { name: 'Home order' }, { timeout: 10_000 });
   await act(async () => { fireEvent.click(within(list).getByRole('button', { name: 'Move Guides down' })); });

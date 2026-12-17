@@ -35,6 +35,9 @@ type linkSite struct {
 	// open: the primary is on and its address is known, so links to its home and search may point
 	// at it. origin: the run knows the server's address (APP_ORIGIN).
 	open, origin bool
+	// requests: the primary's request form is on, so a link to the old ticket form or ticket list may
+	// point at its Submit a request and My requests pages.
+	requests bool
 	// centers are the workspace's live help centers, the primary first, then by handle; primary is
 	// the primary's place there (-1 when the workspace has none yet).
 	centers []linkHelpCenter
@@ -437,6 +440,18 @@ func (r *run) resolveLink(text string, start int, raw string, links linkContext,
 		address = site.address
 		if old.Kind == helpcenter.LegacySearch {
 			address += helpcenter.SearchPath(u.Query().Get("term"))
+		}
+	case helpcenter.LegacyNewRequest, helpcenter.LegacyRequests:
+		switch {
+		case !site.open:
+			return "", LinkHelpCenterOff, true
+		case !site.requests:
+			return "", LinkRequestFormOff, true
+		}
+		report.lead(site, site.primary)
+		address = site.address + "/requests"
+		if old.Kind == helpcenter.LegacyNewRequest {
+			address += "/new"
 		}
 	case helpcenter.LegacyOther:
 		return "", LinkNoNewPage, true

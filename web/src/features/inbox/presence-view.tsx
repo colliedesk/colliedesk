@@ -158,4 +158,5 @@ export function ReplyConflict({ replies, timezone, onSendAnyway, onEdit }: { rep
   );
 }
 export { HelpChatLine } from './help-chat-line';
+export { ConfirmedSender } from './confirmed-sender';
 export { ChatDeliveryStatus, ChatTimeline, FilesGoByEmail, LiveChatLine, LiveMark, UnlessInLiveChat } from './live-chat-view';

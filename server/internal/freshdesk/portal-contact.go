@@ -14,7 +14,8 @@ import (
 
 // The old portal's footer (or header) links where readers contact the team: a mail to the support
 // address, or the team's own contact page. The first one the help center accepts becomes its contact
-// link (Knowledge base -> Settings -> Brand) where it has none; the old request form has no page here.
+// link (Knowledge base -> Settings -> Brand) where it has none. The old ticket form becomes the help
+// center's request form (portal-request-form.go), not its contact link.
 
 // What became of the old portal's contact link.
 const (
@@ -36,9 +37,6 @@ type PortalContactReport struct {
 	State string `json:"state"`
 	Kind  string `json:"kind,omitempty"`
 }
-
-// requestFormReason says why the old portal's "Submit a ticket" page is not carried over.
-const requestFormReason = "Colliedesk has no request form; customers write to your support address (a request form is #290)"
 
 // contactWords are the texts that make a link to another site the team's contact page: Freshdesk's own
 // and the help center's contact link in every language it is written in.
@@ -95,7 +93,7 @@ func themeContactProblem(address string) string {
 
 // carryOverContact sets the help center's contact link from the old portal's header or footer where
 // the help center has none: the first mail to one plain address, else the first link to the team's own
-// contact page on another site. The request form is listed, not copied.
+// contact page on another site. The old ticket pages are left to the request form.
 func (r *run) carryOverContact(ctx context.Context, page portalPage, readErr error) error {
 	section := r.portalHome
 	if readErr != nil {
@@ -108,8 +106,8 @@ func (r *run) carryOverContact(ctx context.Context, page portalPage, readErr err
 	var mailAddress, otherAddress string
 	for index := range page.Anchors {
 		anchor := &page.Anchors[index]
-		if name := r.client.portalPageOf(anchor.Href); name == "tickets" && strings.Contains(strings.ToLower(anchor.Href), "/tickets/new") {
-			section.notCopied(anchor.Text, anchor.Href, requestFormReason)
+		// The old ticket pages are the request form's (portal-request-form.go), which reports them.
+		if r.client.portalPageOf(anchor.Href) == "tickets" {
 			continue
 		}
 		address, kind, problem, ok := r.client.contactCandidate(*anchor, words)

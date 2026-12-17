@@ -47,3 +47,35 @@ test('the article counts line comes after what the card says of links, and befor
     .map((line) => within(shown).getByText(line));
   order.slice(1).forEach((line, i) => expect(order[i]!.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy());
 });
+
+const requestForm = (state: string, detail = 'the server sentence.') => ({ request_form: { state, detail } });
+
+test('a request form the import turned on says so, before the article counts, with the way on to the help center settings', () => {
+  const { card: shown } = card({ ...requestForm('turned_on'), ...counts('already_set', 1, 1) });
+  const line = within(shown).getByText('Request form: turned on, as the old help center had a ticket form; your help center now links Submit a request and My requests.');
+  expect(line.compareDocumentPosition(within(shown).getByText(/^Article counts/)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(within(shown).getByRole('link', { name: 'Open help center settings' })).toHaveAttribute('href', '/knowledge/settings#help-center-heading');
+});
+
+test('a request form already on needs nothing; one kept off, or one the server cannot send email for, leads to the help center settings', () => {
+  const on = card(requestForm('already_set', 'already on; the header links Submit a request.'));
+  expect(within(on.card).getByText('Request form: already on, so it was kept.')).toBeInTheDocument();
+  expect(within(on.card).queryByRole('link')).not.toBeInTheDocument();
+  on.unmount();
+  const off = card(requestForm('already_set', 'kept off, as set in Colliedesk before.'));
+  expect(within(off.card).getByText('Request form: kept off, as set before, though the old help center had a ticket form.')).toBeInTheDocument();
+  expect(within(off.card).getByRole('link', { name: 'Open help center settings' })).toBeInTheDocument();
+  off.unmount();
+  const mail = card(requestForm('needs_email'));
+  expect(within(mail.card).getByText('Request form: not turned on: this server cannot send email yet. Set up email, then turn it on.')).toBeInTheDocument();
+  expect(within(mail.card).getByRole('link', { name: 'Open help center settings' })).toBeInTheDocument();
+});
+
+test('an old help center without a ticket form leaves the request form off; one not read has no request form line', () => {
+  const none = card(requestForm('not_shown_on_old_portal'));
+  expect(within(none.card).getByText('Request form: left off; the old help center had no ticket form.')).toBeInTheDocument();
+  expect(within(none.card).queryByRole('link')).not.toBeInTheDocument();
+  none.unmount();
+  const unread = card({ status: 'UNVERIFIED', ...requestForm('unverified') });
+  expect(within(unread.card).queryByText(/^Request form/)).not.toBeInTheDocument();
+});

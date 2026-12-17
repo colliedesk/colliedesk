@@ -42,6 +42,7 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/netguard"
 	"github.com/colliedesk/colliedesk/server/internal/pageview"
 	"github.com/colliedesk/colliedesk/server/internal/providerdomain"
+	"github.com/colliedesk/colliedesk/server/internal/requestmail"
 	"github.com/colliedesk/colliedesk/server/internal/resend"
 	"github.com/colliedesk/colliedesk/server/internal/results"
 	"github.com/colliedesk/colliedesk/server/internal/serverconfig"
@@ -260,6 +261,10 @@ func newGeneration(p *process, loaded serverconfig.Loaded, config builtConfig, l
 		reviews := kbreviewmail.Sender{Store: channelStore, Mailer: email.SMTPSender{Config: emailConfig.SMTP}, From: "noreply@" + emailConfig.MailFromDomain,
 			Origin: origin, HelpCenterDomain: helpCenterDomain}
 		g.Go(func(ctx context.Context) { reviews.Run(ctx, 15*time.Second) })
+		// A help center's request pages email a request's confirmation and My requests' sign-in links
+		// (docs/user/help-center-requests.md); the pages only queue them.
+		requests := requestmail.Sender{Store: channelStore, Mailer: email.SMTPSender{Config: emailConfig.SMTP}, From: "noreply@" + emailConfig.MailFromDomain}
+		g.Go(func(ctx context.Context) { requests.Run(ctx, 5*time.Second) })
 	}
 	g.Go(func(ctx context.Context) { journal.Run(ctx, 2*time.Second) })
 	// A connected Gmail inbox is read for new mail once the operator turned reading on (google.read_mailbox)

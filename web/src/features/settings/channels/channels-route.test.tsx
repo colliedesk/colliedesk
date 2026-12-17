@@ -1002,7 +1002,7 @@ test('a channel tab left with text typed in it keeps the text and the bar: the p
 const PRIMARY_CENTER = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const HARDWARE_CENTER = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const helpCenter = (id: string, name: string, primary: boolean) => ({
-  id, name, handle: primary ? null : 'hardware', primary, enabled: true, title: name, locale: 'en', require_approval: false, show_tags: false, show_author: false,
+  id, name, handle: primary ? null : 'hardware', primary, enabled: true, title: name, locale: 'en', require_approval: false, show_tags: false, show_author: false, request_form: false,
   content_version: 1, updated_at: null, url: primary ? 'https://desk.example.com/help/beta-desk' : 'https://desk.example.com/help/beta-desk/hardware',
 });
 

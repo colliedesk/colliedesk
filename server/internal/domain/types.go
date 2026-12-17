@@ -304,6 +304,9 @@ const (
 	// ChannelHelpChat is the help center's AI chat: a conversation opens when an end user hands a chat
 	// to the team.
 	ChannelHelpChat = "help_chat"
+	// ChannelHelpCenterRequest is a help center's Submit a request and My requests pages: a conversation
+	// opens when a visitor confirms a request from the email sent to the address they typed.
+	ChannelHelpCenterRequest = "help_center_request"
 	// ChannelZalo is a Zalo Official Account: its one-to-one chats and the groups it is in.
 	ChannelZalo = "zalo"
 	// ChannelImported marks a conversation brought over from another helpdesk; Origin.Source keeps its own channel.
@@ -512,7 +515,9 @@ const (
 	ViaWebForm = "web_form"
 	// ViaProblemReport marks a report an agent filed with "Report a problem": the sender is a signed-in agent.
 	ViaProblemReport = "problem_report"
-	// ViaHelpCenter marks a line a reader left under a help center article: the address was never verified.
+	// ViaHelpCenter marks a line a reader left under a help center article (authentication none: the address
+	// was never verified), or a request sent from a help center's form and confirmed from the email sent to
+	// its address (authentication pass: proven). Only the server sets it.
 	ViaHelpCenter = "help_center"
 )
 
@@ -528,7 +533,10 @@ type IncomingEmail struct {
 	CC []string `json:"cc,omitempty"`
 	// Via is how the message arrived: ViaPlatform, ViaWorkspace, ViaGmail or ViaWebForm. Mail stored before this field
 	// existed has none.
-	Via         string            `json:"via,omitempty"`
+	Via string `json:"via,omitempty"`
+	// SubmittedAt is when a visitor sent a help center's request form (via help_center, authentication pass):
+	// the message is dated when they confirmed it.
+	SubmittedAt *time.Time        `json:"submitted_at,omitempty"`
 	Attachments []EmailAttachment `json:"attachments"`
 	// OriginalAttachmentID is the stored, gzip-compressed raw message (an attachment of this message).
 	OriginalAttachmentID *string `json:"original_attachment_id"`

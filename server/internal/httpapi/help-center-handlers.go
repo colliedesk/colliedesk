@@ -2,11 +2,15 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"time"
 
+	"github.com/colliedesk/colliedesk/server/internal/channels"
+	"github.com/colliedesk/colliedesk/server/internal/channels/hcrequest"
 	"github.com/colliedesk/colliedesk/server/internal/helpcenter"
+	"github.com/colliedesk/colliedesk/server/internal/store"
 )
 
 const (
@@ -43,7 +47,45 @@ func (a *API) newHelpCenter() *helpcenter.Site {
 		SearchKey:     a.helpCenterKey(helpCenterSearchKeyName, "search link key"),
 		Client:        func(request *http.Request) string { return clientAddress(request, a.config.TrustedProxies) },
 		ChannelRoutes: a.channelHelpCenterRoutes(), Additions: a.channelHelpCenterAdditions(),
-		PageViews: a.config.PageViews, Team: signedIn})
+		PageViews: a.config.PageViews, Team: signedIn,
+		AllowRequest: a.allowHelpCenterRequest, ReceiveRequest: a.receiveHelpCenterRequest})
+}
+
+// allowHelpCenterRequest charges a post to the request pages (a request, a sign-in link) to its client
+// address, as the web form charges a submission: only once its origin passed.
+func (a *API) allowHelpCenterRequest(request *http.Request) (bool, time.Duration) {
+	return a.helpCenterRequests.allow(clientAddress(request, a.config.TrustedProxies), a.now())
+}
+
+// receiveHelpCenterRequest hands a request its visitor confirmed to its channel's pipeline, the one
+// writer of conversations from a channel, and returns the conversation it opened, or found when the same
+// request was confirmed before (its message is stored once, by the request's id).
+func (a *API) receiveHelpCenterRequest(ctx context.Context, channel channels.Channel, request store.HelpCenterRequestConfirmation) (string, error) {
+	confirmed := hcrequest.Confirmed{RequestID: request.ID, Email: request.Email, Subject: request.Subject, Description: request.Description,
+		SubmittedAt: request.SubmittedAt}
+	for _, file := range request.Files {
+		confirmed.Files = append(confirmed.Files, hcrequest.File{Name: file.Name, ContentType: file.ContentType, Key: file.Object.Key,
+			Size: file.Object.Size, SHA256: file.Object.SHA256})
+	}
+	body, err := json.Marshal(confirmed)
+	if err != nil {
+		return "", err
+	}
+	results, err := a.pipeline.Receive(ctx, channel, []channels.Raw{{JSON: body, ReceivedAt: a.now()}})
+	if err != nil {
+		return "", err
+	}
+	for _, result := range results {
+		switch {
+		case result.ConversationID != nil && *result.ConversationID != "":
+			return *result.ConversationID, nil
+		// The channel's rules kept it from the inbox (a blocked sender) or hold it for a person: the
+		// request is confirmed all the same, and the team decides what it becomes.
+		case result.Status == channels.ResultDropped || result.Status == channels.ResultHeld:
+			return "", nil
+		}
+	}
+	return "", fmt.Errorf("the confirmed request opened no conversation (%+v)", results)
 }
 
 // signedIn reports whether request carries a Colliedesk session: a team member looking at the help

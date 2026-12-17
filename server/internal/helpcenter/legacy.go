@@ -19,7 +19,7 @@ import (
 type LegacyKind int
 
 const (
-	// LegacyOther is any other page of the old portal (sign-in, tickets, a malformed item): home, 302.
+	// LegacyOther is any other page of the old portal (sign-in, a malformed item): home, 302.
 	LegacyOther LegacyKind = iota
 	// LegacyHome is /support, /support/home and /support/solutions: home, 301.
 	LegacyHome
@@ -29,6 +29,12 @@ const (
 	LegacyArticle
 	// LegacySearch is the old portal's search; its term goes to the help center search.
 	LegacySearch
+	// LegacyNewRequest is the old portal's ticket form (/support/tickets/new): the Submit a request
+	// page while the help center takes requests, else home, 302.
+	LegacyNewRequest
+	// LegacyRequests is the old portal's ticket list or one ticket (/support/tickets[/<id>]): My
+	// requests while the help center takes requests, else home, 302.
+	LegacyRequests
 )
 
 // LegacyAddress is an old Freshdesk help center path, read.
@@ -57,6 +63,9 @@ func (a LegacyAddress) Entity() string {
 // legacyLanguage is the language prefix of a multilingual Freshdesk portal (/de/, /pt-BR/), in any case.
 var legacyLanguage = regexp.MustCompile(`^(?i:[a-z]{2,3}(?:-[a-z0-9]{2,8})?)$`)
 
+// legacyTicket is a Freshdesk ticket number.
+var legacyTicket = regexp.MustCompile(`^[1-9][0-9]{0,18}$`)
+
 // legacyItem is <id> or <id>-<slug>; Freshdesk ids never start with 0.
 var legacyItem = regexp.MustCompile(`^([1-9][0-9]{0,18})(?:-(.*))?$`)
 
@@ -83,6 +92,12 @@ func ParseLegacyPath(path string) (LegacyAddress, bool) {
 		return LegacyAddress{Kind: LegacyHome}, true
 	case is(0, "search"):
 		return LegacyAddress{Kind: LegacySearch}, true
+	case is(0, "tickets") && len(segments) == 1:
+		return LegacyAddress{Kind: LegacyRequests}, true
+	case is(0, "tickets") && len(segments) == 2 && is(1, "new"):
+		return LegacyAddress{Kind: LegacyNewRequest}, true
+	case is(0, "tickets") && len(segments) == 2 && legacyTicket.MatchString(segments[1]):
+		return LegacyAddress{Kind: LegacyRequests}, true
 	case !is(0, "solutions"):
 	case len(segments) == 2:
 		return legacyItemAddress(LegacyCategory, segments[1]), true
@@ -132,6 +147,16 @@ func (s *Site) legacyTarget(ctx context.Context, v view, old LegacyAddress, term
 		return v.rootAddress, http.StatusMovedPermanently, nil
 	case LegacySearch:
 		return v.searchAddress(term), http.StatusFound, nil
+	// The old ticket form and ticket list lead to the request pages while the help center takes
+	// requests (a ticket's own number means nothing here: My requests lists them), home otherwise.
+	case LegacyNewRequest, LegacyRequests:
+		switch {
+		case !v.site.RequestForm:
+			return v.rootAddress, http.StatusFound, nil
+		case old.Kind == LegacyNewRequest:
+			return v.rootAddress + requestFormPath, http.StatusFound, nil
+		}
+		return v.rootAddress + requestsPath, http.StatusFound, nil
 	case LegacyOther:
 		return v.rootAddress, http.StatusFound, nil
 	}
