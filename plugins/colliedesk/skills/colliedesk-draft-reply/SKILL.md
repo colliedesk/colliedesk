@@ -26,6 +26,9 @@ Colliedesk.
 3. If someone else is already writing a reply, or replied since you read the conversation, stop and
    show the person before anything else.
 4. Show the person the draft and where its content came from.
+5. A saved reply with actions (a macro) also changes the conversation's status, priority, assignee
+   or tags. Say what it changes; once the person approves, send the reply and apply the actions in
+   one call, as the saved replies guide says. Its undo takes the actions back; the reply stays sent.
 
 ## Before you start
 

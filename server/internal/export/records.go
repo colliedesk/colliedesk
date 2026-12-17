@@ -497,12 +497,15 @@ type Tag struct {
 
 // SavedReply is a reply the team shares; its body may hold the variables {{customer.name}} and {{agent.name}}.
 type SavedReply struct {
-	ID               string    `json:"id"`
-	Title            string    `json:"title"`
-	Body             string    `json:"body"`
-	CreatedByAgentID *string   `json:"created_by_agent_id"`
-	CreatedAt        time.Time `json:"created_at"`
-	UpdatedAt        time.Time `json:"updated_at"`
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Body  string `json:"body"`
+	// Actions is what applying it changes (a macro), by id: status, priority, assignee ("me", "nobody"
+	// or {"agent_id"}), add_tag_ids, remove_tag_ids; {} for a plain saved reply.
+	Actions          json.RawMessage `json:"actions"`
+	CreatedByAgentID *string         `json:"created_by_agent_id"`
+	CreatedAt        time.Time       `json:"created_at"`
+	UpdatedAt        time.Time       `json:"updated_at"`
 	// DeletedAt is set while the reply is in the trash; it is deleted for good 30 days later.
 	DeletedAt        *time.Time `json:"deleted_at"`
 	DeletedByAgentID *string    `json:"deleted_by_agent_id"`
@@ -523,20 +526,43 @@ type SavedView struct {
 	DeletedAt        *time.Time      `json:"deleted_at"`
 }
 
+// SavedReplyApplication is one saved reply applied to a conversation (a macro) and its undo: the
+// conversation's values before, what it changed and skipped (with names, as they were then), and what
+// the undo kept because someone changed it since.
+type SavedReplyApplication struct {
+	ID               string          `json:"id"`
+	ConversationID   string          `json:"conversation_id"`
+	SavedReplyID     *string         `json:"saved_reply_id"`
+	SavedReplyTitle  string          `json:"saved_reply_title"`
+	ReplyText        string          `json:"reply_text"`
+	MessageID        *string         `json:"message_id"`
+	AppliedByAgentID *string         `json:"applied_by_agent_id"`
+	TokenID          *string         `json:"token_id"`
+	TokenLabel       *string         `json:"token_label"`
+	Before           json.RawMessage `json:"before"`
+	Applied          json.RawMessage `json:"applied"`
+	Skipped          json.RawMessage `json:"skipped"`
+	CreatedAt        time.Time       `json:"created_at"`
+	UndoneAt         *time.Time      `json:"undone_at"`
+	UndoneByAgentID  *string         `json:"undone_by_agent_id"`
+	Kept             json.RawMessage `json:"kept"`
+}
+
 // SavedReplyVersion is one version of a saved reply: what it said after a change, who made the change,
 // through which agent token, and the agent request a person approved for it.
 type SavedReplyVersion struct {
-	SavedReplyID        string    `json:"saved_reply_id"`
-	Version             int       `json:"version"`
-	Kind                string    `json:"kind"`
-	RestoredFromVersion *int      `json:"restored_from_version"`
-	Title               string    `json:"title"`
-	Body                string    `json:"body"`
-	ChangedByAgentID    *string   `json:"changed_by_agent_id"`
-	TokenID             *string   `json:"token_id"`
-	TokenLabel          *string   `json:"token_label"`
-	AgentRequestID      *string   `json:"agent_request_id"`
-	CreatedAt           time.Time `json:"created_at"`
+	SavedReplyID        string          `json:"saved_reply_id"`
+	Version             int             `json:"version"`
+	Kind                string          `json:"kind"`
+	RestoredFromVersion *int            `json:"restored_from_version"`
+	Title               string          `json:"title"`
+	Body                string          `json:"body"`
+	Actions             json.RawMessage `json:"actions"`
+	ChangedByAgentID    *string         `json:"changed_by_agent_id"`
+	TokenID             *string         `json:"token_id"`
+	TokenLabel          *string         `json:"token_label"`
+	AgentRequestID      *string         `json:"agent_request_id"`
+	CreatedAt           time.Time       `json:"created_at"`
 }
 
 // KBCollection is a knowledge base collection, also in the trash. SourceMeta is what an import read
@@ -1558,7 +1584,7 @@ type Conversation struct {
 }
 
 // Sink receives the records of one workspace in archive order: Workspace, then Agent*, Contact*,
-// ContactMerge*, Tag*, SavedReply*, SavedReplyVersion*, SavedView*, AgentRequest*, ImportJob*, ImportPerson*, ImportItem*, AIProvider*, AISlot*, AISettingsEvent*, AISourceConsent*, AIUsage*, AIDraft*, AITriage*, AIChatSession*, LiveChat*, ResultsBaseline*, AIAutomaticLimits*, ResponseTargets*, MigrationRequest*, AutofixInstallation*, AutofixRepo*, AutofixConnector*, Fix*, FixEvent*, Channel*, ChannelEvent*, ChannelAILevel*, ChannelInboundEvent*, ChannelThread*, ChannelThreadItem*, ChannelSender*, NumberSeries*, ConversationThreadItem*, ConversationThreadKey*, IntakeGathering*, IntakeDecision*, IntakeEvalRun*, MessageMove*, AIBacktest*, then per conversation BeginConversation, Message*, EndConversation. A conversation is
+// ContactMerge*, Tag*, SavedReply*, SavedReplyVersion*, SavedView*, AgentRequest*, ImportJob*, ImportPerson*, ImportItem*, AIProvider*, AISlot*, AISettingsEvent*, AISourceConsent*, AIUsage*, AIDraft*, AITriage*, AIChatSession*, LiveChat*, ResultsBaseline*, AIAutomaticLimits*, ResponseTargets*, MigrationRequest*, AutofixInstallation*, AutofixRepo*, AutofixConnector*, Fix*, FixEvent*, Channel*, ChannelEvent*, ChannelAILevel*, ChannelInboundEvent*, ChannelThread*, ChannelThreadItem*, ChannelSender*, NumberSeries*, ConversationThreadItem*, ConversationThreadKey*, IntakeGathering*, IntakeDecision*, IntakeEvalRun*, MessageMove*, SavedReplyApplication*, AIBacktest*, then per conversation BeginConversation, Message*, EndConversation. A conversation is
 // streamed message by message because one thread can be larger than any sensible page. Writer is the Sink that builds the archive.
 type Sink interface {
 	Workspace(Workspace) error
@@ -1635,6 +1661,7 @@ type Sink interface {
 	IntakeDecision(IntakeDecision) error
 	IntakeEvalRun(IntakeEvalRun) error
 	MessageMove(MessageMove) error
+	SavedReplyApplication(SavedReplyApplication) error
 	AIBacktest(AIBacktest) error
 	BeginConversation(ConversationHead) error
 	Message(Message) error

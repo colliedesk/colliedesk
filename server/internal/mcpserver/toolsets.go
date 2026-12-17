@@ -37,7 +37,7 @@ var toolsets = []Toolset{
 		"colliedesk_reply_draft_restore", "colliedesk_conversation_create", "colliedesk_conversation_start",
 		"colliedesk_messages_move", "colliedesk_message_moves_list", "colliedesk_message_move_undo",
 		"colliedesk_contacts_find", "colliedesk_contact_get", "colliedesk_contact_create", "colliedesk_contact_update", "colliedesk_contact_merge", "colliedesk_tags_list", "colliedesk_tag_rename", "colliedesk_tag_delete", "colliedesk_agents_list",
-		"colliedesk_saved_replies_list", "colliedesk_saved_reply_get", "colliedesk_saved_reply_create", "colliedesk_saved_views_list",
+		"colliedesk_saved_replies_list", "colliedesk_saved_reply_get", "colliedesk_saved_reply_create", "colliedesk_saved_reply_apply", "colliedesk_saved_views_list",
 		"colliedesk_kb_collections_list", "colliedesk_kb_articles_search", "colliedesk_kb_article_get", "colliedesk_kb_article_ask", "colliedesk_docs_search", "colliedesk_problem_report",
 		"colliedesk_setup_progress_get", "colliedesk_setup_step_dismiss", "colliedesk_onboarding_answers_set", "colliedesk_setup_guide_set",
 		"colliedesk_email_channel_get", "colliedesk_email_channel_update", "colliedesk_email_domain_verify", "colliedesk_email_test_message_send",

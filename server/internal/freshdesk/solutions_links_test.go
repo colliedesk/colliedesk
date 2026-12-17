@@ -190,7 +190,7 @@ func TestImportLeavesChangedContentAndAnOffHelpCenterAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	replyText := reply.Body + " Edited."
-	if _, err := data.UpdateSavedReply(context.Background(), env.workspaceID, store.Actor{}, reply.ID, seen, nil, &replyText); err != nil {
+	if _, err := data.UpdateSavedReply(context.Background(), env.workspaceID, store.Actor{}, reply.ID, seen, nil, &replyText, nil); err != nil {
 		t.Fatal(err)
 	}
 	env.setHelpCenter(t, true)

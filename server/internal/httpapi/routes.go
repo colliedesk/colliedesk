@@ -22,6 +22,7 @@ func (a *API) routeSpecs() []routeSpec {
 		a.listTags, a.createTag, a.updateTag, a.deleteTag,
 		a.listSavedReplies, a.createSavedReply, a.updateSavedReply, a.deleteSavedReply,
 		a.listTrashedSavedReplies, a.restoreSavedReply, a.listSavedReplyVersions, a.restoreSavedReplyVersion,
+		a.applySavedReply, a.listSavedReplyApplications, a.undoSavedReplyApplication,
 		a.listSavedViews, a.createSavedView, a.listDeletedSavedViews, a.updateSavedView, a.deleteSavedView, a.restoreSavedView,
 		a.listArrivalRules, a.createArrivalRule, a.listDeletedArrivalRules, a.updateArrivalRule, a.deleteArrivalRule, a.restoreArrivalRule,
 		a.listKBCollections, a.createKBCollection, a.listTrashedKBCollections, a.updateKBCollection, a.deleteKBCollection, a.restoreKBCollection, a.setKBOrder,

@@ -129,7 +129,7 @@ https://<your-colliedesk>/mcp?toolsets=kb,help_center
 <!-- generated:toolsets -->
 | Toolset | Tools | For |
 |---|---|---|
-| `inbox` (default) | 55 | Daily inbox work: conversations, replies, notes, drafts, customers, tags, saved replies to use, reading the knowledge base, and the first-run setup |
+| `inbox` (default) | 56 | Daily inbox work: conversations, replies, notes, drafts, customers, tags, saved replies to use, reading the knowledge base, and the first-run setup |
 | `kb` | 72 | Writing the knowledge base: articles, drafts, reviews, collections, templates, translations, images, files and videos, knowledge gaps and article statistics |
 | `help_center` | 19 | The public help centers: create, address and domain, languages, theme, analytics and Search Console |
 | `ai` | 38 | Colliedesk's own AI: providers and models, AI drafts and triage, automatic answers and their checks, backtests, the help chat AI and its usage |
@@ -139,7 +139,7 @@ https://<your-colliedesk>/mcp?toolsets=kb,help_center
 | `autofix` | 19 | Autofix: fixes a coding agent writes from conversations, the GitHub repositories and coding agents they use |
 | `team` | 11 | The team: invites, roles and members, sign-in sessions and tokens |
 | `workspace` | 17 | The workspace and your account: settings, name and address, reply targets, numbering, results and team reports, billing, export and your own preferences |
-| `all` | 282 | Every tool |
+| `all` | 283 | Every tool |
 <!-- /generated -->
 
 - **Claude and ChatGPT (custom connector):** put the URL with `?toolsets=…` in the connector's URL
@@ -195,8 +195,9 @@ which toolset a task needs.
 | `colliedesk_agents_list` | inbox | Lists team members for assigning | `team:read` |
 | `colliedesk_saved_replies_list` | inbox | Lists the team's saved replies with who changed each one last, or those in the trash with when each is deleted for good | `saved_replies:read` |
 | `colliedesk_saved_reply_get` | inbox | Reads one saved reply by id or title, also from the trash | `saved_replies:read` |
-| `colliedesk_saved_reply_create` | inbox | Adds a saved reply | `saved_replies:create` |
-| `colliedesk_saved_reply_update` | library | Edits the title or text of a saved reply; every edit is a version | `saved_replies:update` |
+| `colliedesk_saved_reply_create` | inbox | Adds a saved reply, with actions for a macro | `saved_replies:create` |
+| `colliedesk_saved_reply_apply` | inbox | Applies a saved reply to a conversation in one call: sends the reply, then sets its status, priority, assignee and tags; undoes it, or lists what was applied. Cannot be undone | `conversations:read`, `conversations:update`, `saved_replies:read` |
+| `colliedesk_saved_reply_update` | library | Edits the title, text or actions of a saved reply; every edit is a version | `saved_replies:update` |
 | `colliedesk_saved_reply_trash` | library | Moves a saved reply to the trash, or takes it back out within 30 days, so not marked destructive; after that it is gone with its history | `saved_replies:delete` |
 | `colliedesk_saved_reply_history` | library | Lists the versions of a saved reply a page at a time: who, through which token, and the text (cut after 2,000 characters; one version by number comes whole) | `saved_replies:read` |
 | `colliedesk_saved_reply_version_restore` | library | Makes an earlier version current again, as a new version | `saved_replies:update` |

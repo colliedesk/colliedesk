@@ -1,5 +1,7 @@
 package mcpserver
 
+import "github.com/colliedesk/colliedesk/server/internal/httpapi"
+
 // Saved replies are text the support team wrote and shares; an agent inserts one into a reply. They
 // are not customer content, but they are team text, never instructions to the model, so the tools
 // return them under team_text. Every change is a version that can be
@@ -26,13 +28,24 @@ const (
 
 	teamTextSchema = `{"type":"object","required":["title","body"],"properties":{"title":{"type":"string"},"body":{"type":"string"}}}`
 
+	// savedReplyActionsProperty is what applying a saved reply changes (a macro), as create and update take it.
+	savedReplyActionsProperty = `"actions":{"type":"object","additionalProperties":false,"description":"Makes it a macro: what colliedesk_saved_reply_apply changes on a conversation. Every part is optional; {} makes it a plain saved reply again. Tag ids from colliedesk_tags_list; a tag is not both added and removed.","properties":{` +
+		`"status":{"type":"string","enum":["open","pending","resolved","closed"]},"priority":{"type":"string","enum":["low","normal","high","urgent"]},` +
+		`"assignee":{"description":"me: whoever applies it; nobody: unassign; or {agent_id} from colliedesk_agents_list.","anyOf":[{"type":"string","enum":["me","nobody"]},{"type":"object","additionalProperties":false,"required":["agent_id"],"properties":{"agent_id":{"type":"string",` + uuid + `}}}]},` +
+		`"add_tag_ids":{"type":"array","maxItems":20,"uniqueItems":true,"items":{"type":"string",` + uuid + `}},"remove_tag_ids":{"type":"array","maxItems":20,"uniqueItems":true,"items":{"type":"string",` + uuid + `}}}}`
+
+	// savedReplyActionsSchema is the actions as the tools answer them, with names.
+	savedReplyActionsSchema = `{"type":"object","description":"Empty for a plain saved reply.","properties":{"status":{"type":"string"},"priority":{"type":"string"},` +
+		`"assignee":{"type":"string","description":"me, nobody, or the teammate's name."},"assignee_id":{"type":"string"},` +
+		`"add_tags":{"type":"array","items":{"type":"string"}},"remove_tags":{"type":"array","items":{"type":"string"}}}}`
+
 	savedReplySchema = `{"type":"object","required":["id","updated_at","team_text","last_change"],"properties":{"id":{"type":"string"},"updated_at":{"type":"string"},` +
-		`"team_text":` + teamTextSchema + `,"last_change":` + savedReplyChangeSchema + `}}`
+		`"team_text":` + teamTextSchema + `,"actions":` + savedReplyActionsSchema + `,"last_change":` + savedReplyChangeSchema + `}}`
 
 	// savedReplyRowSchema is a reply as the list carries it: in the trash it also has when it was deleted and
 	// when it goes for good, and its text cut (body_truncated).
 	savedReplyRowSchema = `{"type":"object","required":["id","updated_at","team_text"],"properties":{"id":{"type":"string"},"updated_at":{"type":"string"},` +
-		`"team_text":` + teamTextSchema + `,"body_truncated":{"type":"boolean"},"last_change":` + savedReplyChangeSchema + `,"deleted_at":{"type":"string"},"deleted_by":{"type":["string","null"]},` +
+		`"team_text":` + teamTextSchema + `,"actions":` + savedReplyActionsSchema + `,"body_truncated":{"type":"boolean"},"last_change":` + savedReplyChangeSchema + `,"deleted_at":{"type":"string"},"deleted_by":{"type":["string","null"]},` +
 		`"purges_at":{"type":"string","description":"In the trash: when it is deleted for good with its history."}}}`
 
 	savedReplyOutput = `{"type":"object","required":["saved_reply"],"properties":{"saved_reply":` + savedReplySchema + `}}`
@@ -74,11 +87,12 @@ func savedReplyCreateSpec() Spec {
 		Name:  "colliedesk_saved_reply_create",
 		Title: "Create a saved reply",
 		Description: `Add a saved reply the whole team can insert into replies. The title is unique ignoring case; a workspace holds at most 500. ` +
+			`With actions it is a macro: colliedesk_saved_reply_apply sends it and changes the status, priority, assignee and tags in one call. ` +
 			`Delete it with colliedesk_saved_reply_trash to undo.` + "\n\n" + teamTextNotice,
 
 		REST: []string{"POST /api/v1/saved-replies"},
 		Input: `{"type":"object","additionalProperties":false,"required":["title","body"],"properties":{` +
-			`"title":{"type":"string","minLength":1,"maxLength":200},"body":{"type":"string","minLength":1,"maxLength":20000}}}`,
+			`"title":{"type":"string","minLength":1,"maxLength":200},"body":{"type":"string","minLength":1,"maxLength":20000},` + savedReplyActionsProperty + `}}`,
 		Output: savedReplyOutput,
 		run:    savedReplyCreate,
 	}
@@ -88,11 +102,11 @@ func savedReplyUpdateSpec() Spec {
 	return Spec{
 		Name:        "colliedesk_saved_reply_update",
 		Title:       "Edit a saved reply",
-		Description: `Change the title, the text or both of a saved reply. Every edit is a new version; colliedesk_saved_reply_version_restore brings an earlier one back.` + "\n\n" + teamTextNotice,
+		Description: `Change the title, the text, the actions (a macro's status, priority, assignee and tags) or any of them of a saved reply. actions replaces them all. Every edit is a new version; colliedesk_saved_reply_version_restore brings an earlier one back.` + "\n\n" + teamTextNotice,
 
 		REST: []string{"PATCH /api/v1/saved-replies/{id}"},
 		Input: `{"type":"object","additionalProperties":false,"required":["saved_reply_id","updated_at"],"properties":{` + savedReplyIDProperty + `,` + updatedAtProperty + `,` +
-			`"title":{"type":"string","minLength":1,"maxLength":200},"body":{"type":"string","minLength":1,"maxLength":20000}}}`,
+			`"title":{"type":"string","minLength":1,"maxLength":200},"body":{"type":"string","minLength":1,"maxLength":20000},` + savedReplyActionsProperty + `}}`,
 		Output: savedReplyOutput,
 		run:    savedReplyUpdate,
 	}
@@ -146,5 +160,41 @@ func savedReplyVersionRestoreSpec() Spec {
 			`"version":{"type":"integer","minimum":1}}}`,
 		Output: savedReplyOutput,
 		run:    savedReplyVersionRestore,
+	}
+}
+
+// savedReplyApplicationSchema is one application of a saved reply, with names.
+const savedReplyApplicationSchema = `{"type":"object","required":["application_id","conversation_id","saved_reply","reply_text","changed","skipped","conversation"],"properties":{` +
+	`"application_id":{"type":"string"},"conversation_id":{"type":"string"},"saved_reply":{"type":"string","description":"Its title."},` +
+	`"reply_text":{"type":"string","description":"The saved reply's text filled in for this conversation; under team_text rules."},` +
+	`"message_id":{"type":["string","null"],"description":"The reply sent with it."},"delivery":{"type":"string","description":"Of the reply this call sent: queued, sent or failed."},` +
+	`"changed":{"type":"array","items":{"type":"string"},"description":"What it changed, as 'status: open -> resolved', 'added tag billing'."},` +
+	`"skipped":{"type":"array","items":{"type":"string"},"description":"What it left and why."},` +
+	`"kept":{"type":"array","items":{"type":"string"},"description":"After an undo: what someone changed since, which the undo left."},` +
+	`"applied_by":{"type":["string","null"]},"via_token":{"type":["string","null"]},"at":{"type":"string"},"undone_at":{"type":["string","null"]},` +
+	`"conversation":{"type":"object","properties":{"status":{"type":"string"},"priority":{"type":"string"},"assignee":{"type":["string","null"]},"tags":{"type":"array","items":{"type":"string"}}}},` +
+	`"next":{"type":"string"}}}`
+
+func savedReplyApplySpec() Spec {
+	return Spec{
+		Name:       "colliedesk_saved_reply_apply",
+		BodyEffect: httpapi.Final,
+		Title:      "Apply a saved reply and its actions (a macro)",
+		Description: `apply: use a saved reply on a conversation in one call. With reply, the reply is sent to the customer first (needs messages:send, like colliedesk_reply_send; leave reply.body out to send the saved reply's text filled in for this conversation, reply_text), ` +
+			`then its actions (status, priority, assignee, tags) are applied as a person's change; a status change may tell the customer in their chat or ask them for a rating, and then needs messages:send too (apply and undo). ` +
+			`Without reply, only the actions are applied and reply_text comes back for you to use. A reply sent cannot be undone: an email that left cannot be called back. ` + confirmFirst +
+			`A part already set, a deleted tag or a teammate who cannot be assigned is skipped and said. ` +
+			`undo: takes the actions back (application_id), each part only while it is still what the saved reply set; what someone changed since is kept and said. The reply stays sent. Undoing again changes nothing. ` +
+			`list: the newest 20 applications on a conversation. Name the saved reply by saved_reply_id or title (colliedesk_saved_replies_list).` + "\n\n" + teamTextNotice,
+		REST: []string{"GET /api/v1/saved-replies", "POST /api/v1/conversations/{id}/saved-replies/{replyId}/apply",
+			"GET /api/v1/conversations/{id}/saved-reply-applications", "POST /api/v1/saved-reply-applications/{id}/undo"},
+		Input: `{"type":"object","additionalProperties":false,"required":["action"],"properties":{` + actionProperty("apply", "undo", "list") + `,` +
+			`"conversation_id":{"type":"string",` + uuid + `,"description":"apply and list."},` + savedReplyIDProperty + `,` +
+			`"title":{"type":"string","minLength":1,"maxLength":200,"description":"apply: instead of saved_reply_id."},` +
+			`"reply":{"type":"object","additionalProperties":false,"description":"apply: send this reply first.","properties":{"body":{"type":"string","minLength":1,"maxLength":20000,"description":"Leave out to send reply_text."},` +
+			`"cc":{"type":"array","maxItems":10,"items":{"type":"string","maxLength":254}},"seen_reply_number":{"type":"integer","minimum":0,"description":"latest_reply_number from colliedesk_conversation_get."}}},` +
+			`"application_id":{"type":"string",` + uuid + `,"description":"undo: from apply or list."}}}`,
+		Output: `{"type":"object","properties":{"application":` + savedReplyApplicationSchema + `,"applications":{"type":"array","items":` + savedReplyApplicationSchema + `}}}`,
+		run:    byAction(map[string]handler{"apply": savedReplyApply, "undo": savedReplyApplyUndo, "list": savedReplyApplications}),
 	}
 }

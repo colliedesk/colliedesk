@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import type { SavedReply } from '../../api/schemas';
+import { hasActions, onSendMessages, onSendText, useInactive } from '../../lib/on-send';
 import { savedReplyMatches } from '../../lib/saved-reply-variables';
 import { messages } from '../../messages';
 import { savedReplyMessages } from '../settings/saved-reply-messages';
@@ -34,9 +35,17 @@ interface SavedReplyPickerProps<T extends { id: string; title: string }> {
   badge?: (item: T) => ReactNode;
 }
 
+// A saved reply with actions (#117) says what sending it does under its title: the same line as everywhere else.
+const onSendDetailOf = (inactive: (agentId: string) => boolean) => (item: { id: string; title: string }) => {
+  const actions = (item as Partial<SavedReply>).actions;
+  return hasActions(actions) ? `${onSendMessages.onSend} ${onSendText(actions, { most: 3, inactive })}` : undefined;
+};
+
 // SavedReplyPicker is a searchable list the keyboard drives end to end: type to filter by title,
 // arrows to move, Enter to insert, Escape to close. The list is already in memory, so it opens at once.
-export function SavedReplyPicker<T extends { id: string; title: string } = SavedReply>({ replies, onPick, onClose, onManage, state = 'ready', texts = savedReplyTexts, onQueryChange, detail, badge }: SavedReplyPickerProps<T>) {
+export function SavedReplyPicker<T extends { id: string; title: string } = SavedReply>({ replies, onPick, onClose, onManage, state = 'ready', texts = savedReplyTexts, onQueryChange, detail: given, badge }: SavedReplyPickerProps<T>) {
+  const inactive = useInactive();
+  const detail = given ?? (texts === savedReplyTexts ? onSendDetailOf(inactive) : undefined);
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const search = useRef<HTMLInputElement>(null);

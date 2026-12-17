@@ -58,6 +58,8 @@ var routeEffects = map[string]Effect{
 	// The body decides: a note stays in the team, a reply or a started conversation reaches the customer.
 	"POST /api/v1/conversations":               ByBody,
 	"POST /api/v1/conversations/{id}/messages": ByBody,
+	// With reply, a saved reply's application emails the reply; without, it changes the conversation.
+	"POST /api/v1/conversations/{id}/saved-replies/{replyId}/apply": ByBody,
 
 	// A POST, PUT or PATCH that cannot be undone.
 	"POST /api/v1/conversations/{id}/messages/{messageId}/retry": Final, // sends the reply again
@@ -143,15 +145,17 @@ func RoutesReachingOutsideTable() map[string]string { return maps.Clone(routesRe
 // (ByBody), a tool reaches outside only when its body is Final: a reply, a started conversation.
 var routesReachingOutside = map[string]string{
 	// A customer or someone outside the team gets a message.
-	"POST /api/v1/conversations":                                 "starts the conversation by email",
-	"POST /api/v1/conversations/{id}/messages":                   "a reply is emailed",
-	"POST /api/v1/conversations/{id}/messages/{messageId}/retry": "sends the reply again",
-	"PATCH /api/v1/conversations/{id}":                           "a status change may tell the customer in their chat, or ask them for a rating by email",
-	"PATCH /api/v1/conversations":                                "status changes may tell the customers in their chats, or ask them for a rating by email",
-	"POST " + intakeDecideRoute:                                  "creating replays the chat, which may send the received notice",
-	"POST /api/v1/channels/{id}/held/replay":                     "replaying may send the received notice",
-	"POST /api/v1/billing/migration-request":                     "emails Colliedesk support",
-	"POST " + problemReportPath:                                  "files the report with Colliedesk support",
+	"POST /api/v1/conversations":                                    "starts the conversation by email",
+	"POST /api/v1/conversations/{id}/messages":                      "a reply is emailed",
+	"POST /api/v1/conversations/{id}/messages/{messageId}/retry":    "sends the reply again",
+	"PATCH /api/v1/conversations/{id}":                              "a status change may tell the customer in their chat, or ask them for a rating by email",
+	"PATCH /api/v1/conversations":                                   "status changes may tell the customers in their chats, or ask them for a rating by email",
+	"POST /api/v1/conversations/{id}/saved-replies/{replyId}/apply": "a reply is emailed, and a status change may tell the customer in their chat or ask them for a rating by email",
+	"POST /api/v1/saved-reply-applications/{id}/undo":               "a status change may tell the customer in their chat",
+	"POST " + intakeDecideRoute:                                     "creating replays the chat, which may send the received notice",
+	"POST /api/v1/channels/{id}/held/replay":                        "replaying may send the received notice",
+	"POST /api/v1/billing/migration-request":                        "emails Colliedesk support",
+	"POST " + problemReportPath:                                     "files the report with Colliedesk support",
 
 	// A drafted trial email an operator sends (#242).
 	"POST /api/v1/operator/lifecycle-emails/{workspace_id}/{key}/send": "emails the trial email to the workspace's team",

@@ -260,6 +260,7 @@ func (s idleSink) IntakeDecision(export.IntakeDecision) error                   
 func (s idleSink) IntakeEvalRun(export.IntakeEvalRun) error                             { return nil }
 func (s idleSink) AIBacktest(export.AIBacktest) error                                   { return nil }
 func (s idleSink) MessageMove(export.MessageMove) error                                 { return nil }
+func (s idleSink) SavedReplyApplication(export.SavedReplyApplication) error             { return nil }
 func (s idleSink) AISourceConsent(export.AISourceConsent) error                         { return nil }
 func (s idleSink) AIUsage(export.AIUsage) error                                         { return nil }
 func (s idleSink) AIDraft(export.AIDraft) error                                         { return nil }

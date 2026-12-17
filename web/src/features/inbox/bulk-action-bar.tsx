@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { BulkConversationChanges } from '../../api/client';
 import type { Conversation, TeamMember, Tag } from '../../api/schemas';
 import { messages } from '../../messages';
+import { bulkActionMessages } from './bulk-action-messages';
 import { BanIcon, CheckCircleIcon, CheckIcon, CircleDotIcon, MinusIcon, RotateCcwIcon, TagIcon, UserIcon, XIcon } from '../../ui/icons';
 import { ActionMenu } from './action-menu';
 import { mayTellCustomers } from './status-tell';
@@ -41,16 +42,16 @@ export function BulkActionBar({ selected, total, agents, tags, currentAgentId, b
   const offersTell = !inSpam && mayTellCustomers(selected);
   const quiet = offersTell && !tell;
   const setStatus = (changes: BulkConversationChanges) => onApply(quiet ? { ...changes, notify: false } : changes);
-  const resolveLabel = !offersTell ? messages.resolve : quiet ? messages.resolveQuietlyBulk : messages.resolveAndTellBulk;
-  const statusLabel = quiet ? messages.setStatusQuietly : messages.setStatus;
+  const resolveLabel = !offersTell ? messages.resolve : quiet ? bulkActionMessages.resolveQuietlyBulk : bulkActionMessages.resolveAndTellBulk;
+  const statusLabel = quiet ? bulkActionMessages.setStatusQuietly : bulkActionMessages.setStatus;
   const clearOnEscape = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Escape' && !busy) onClear();
   };
   return (
-    <div className="bulk-bar" role="group" aria-label={messages.bulkActions} onKeyDown={clearOnEscape}>
-      <strong className="bulk-count">{messages.selectedCount(selected.length, total)}</strong>
-      {offersTell && <label className="bulk-tell" data-tip={ratings ? messages.tellOrAskTip : messages.tellCustomersTip}>
-        <input type="checkbox" checked={tell} disabled={busy} onChange={(event) => setTell(event.target.checked)} />{messages.tellCustomers}</label>}
+    <div className="bulk-bar" role="group" aria-label={bulkActionMessages.bulkActions} onKeyDown={clearOnEscape}>
+      <strong className="bulk-count">{bulkActionMessages.selectedCount(selected.length, total)}</strong>
+      {offersTell && <label className="bulk-tell" data-tip={ratings ? bulkActionMessages.tellOrAskTip : bulkActionMessages.tellCustomersTip}>
+        <input type="checkbox" checked={tell} disabled={busy} onChange={(event) => setTell(event.target.checked)} />{bulkActionMessages.tellCustomers}</label>}
       <div className="bulk-actions">
         {inSpam ? onSpam && <button type="button" className="icon-button" aria-label={messages.notSpam} data-tip={messages.notSpamTip} disabled={busy}
           onClick={() => onSpam(false)}><RotateCcwIcon /></button>
@@ -61,7 +62,7 @@ export function BulkActionBar({ selected, total, agents, tags, currentAgentId, b
               {(apply) => settable.map((status) => <button type="button" key={status} onClick={() => apply({ status })}><StatusLabel status={status} /></button>)}
             </ActionMenu>
           </>}
-        <ActionMenu label={messages.assignTo} icon={<UserIcon />} disabled={busy} onApply={onApply}>
+        <ActionMenu label={bulkActionMessages.assignTo} icon={<UserIcon />} disabled={busy} onApply={onApply}>
           {(apply) => <>
             {currentAgentId && <button type="button" onClick={() => apply({ assignee_id: currentAgentId })}>{messages.assignToMe}</button>}
             <button type="button" onClick={() => apply({ assignee_id: null })}>{messages.unassigned}</button>
@@ -69,7 +70,7 @@ export function BulkActionBar({ selected, total, agents, tags, currentAgentId, b
           </>}
         </ActionMenu>
         <ActionMenu label={messages.tags} icon={<TagIcon />} disabled={busy} onApply={onApply}>
-          {(apply) => tags.length === 0 ? <p className="muted-copy">{messages.noTagsToPick}</p>
+          {(apply) => tags.length === 0 ? <p className="muted-copy">{bulkActionMessages.noTagsToPick}</p>
             : tags.map((tag) => {
               // A tag every selected row carries comes off; otherwise it goes on the rows that lack it.
               const state = tagState(selected, tag.id);
@@ -84,7 +85,7 @@ export function BulkActionBar({ selected, total, agents, tags, currentAgentId, b
         </ActionMenu>
         {!inSpam && onSpam && <button type="button" className="icon-button" aria-label={messages.spam} data-tip={messages.spamTip} disabled={busy}
           onClick={() => onSpam(true)}><BanIcon /></button>}
-        <button type="button" className="icon-button" aria-label={messages.clearSelection} data-tip={messages.clearSelection} disabled={busy} onClick={onClear}><XIcon /></button>
+        <button type="button" className="icon-button" aria-label={bulkActionMessages.clearSelection} data-tip={bulkActionMessages.clearSelection} disabled={busy} onClick={onClear}><XIcon /></button>
       </div>
     </div>
   );

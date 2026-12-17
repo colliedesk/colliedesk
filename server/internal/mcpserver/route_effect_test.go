@@ -93,6 +93,7 @@ func TestToolOpenWorldFollowsFromTheirRoutes(t *testing.T) {
 		"colliedesk_results_share_link_create": true,  // a public link
 		"colliedesk_email_test_message_send":   false, // the message goes from the agent to its own channel
 		"colliedesk_saved_reply_create":        false,
+		"colliedesk_saved_reply_apply":         true,  // may email a reply; a status change may tell the customer
 		"colliedesk_ai_slot_set":               false, // switches AI on; the calls come later, not from this tool
 	}
 	found := 0
