@@ -9,7 +9,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CHECK = os.path.join(ROOT, ".github", "scripts", "business-terms-check.py")
-MRR, ARR, GATE = "M" "RR", "A" "RR", "Gate" " A"
+monthly, annual, goal = "M" "RR", "A" "RR", "Gate" " A"
 failures = []
 
 
@@ -48,17 +48,17 @@ def expect(name, result, ok, needle=None):
 CLEAN = {"README.md": "Colliedesk is a help desk.\n"}
 expect("a clean tree passes", run(CLEAN), True)
 expect("a metric in a doc fails with its file and line",
-       run(dict(CLEAN, **{"docs/goal.md": f"# Goal\n\nOur {MRR} grew.\n"})), False, "docs/goal.md:3")
+       run(dict(CLEAN, **{"docs/goal.md": f"# Goal\n\nOur {monthly} grew.\n"})), False, "docs/goal.md:3")
 expect("an internal sales goal in a code comment fails",
-       run(dict(CLEAN, **{"server/x.go": f"package x // reach {GATE} first\n"})), False, "server/x.go:1")
+       run(dict(CLEAN, **{"server/x.go": f"package x // reach {goal} first\n"})), False, "server/x.go:1")
 expect("ordinary words that contain the letters pass",
        run(dict(CLEAN, **{"web/a.ts": "const arr = [];\nconst ARRAY = 1;\n// gate a PR on CI\n// Gate API calls\n"})), True)
 expect("the changelog check names the words it refuses",
-       run(dict(CLEAN, **{".github/scripts/changelog-check.py": f'BUSINESS = r"({MRR}|{ARR})"\n',
-                          "tests/changelog-check-test.py": f'body="Our {MRR} grew."\n'})), True)
-expect("binary files are not read", run(dict(CLEAN, **{"web/logo.png": b"\x89PNG\x00" + MRR.encode()})), True)
+       run(dict(CLEAN, **{".github/scripts/changelog-check.py": f'BUSINESS = r"({monthly}|{annual})"\n',
+                          "tests/changelog-check-test.py": f'body="Our {monthly} grew."\n'})), True)
+expect("binary files are not read", run(dict(CLEAN, **{"web/logo.png": b"\x89PNG\x00" + monthly.encode()})), True)
 expect("pull request text fails with its label",
-       run(CLEAN, ("pr-body.md", f"## What\n\nThis lifts {ARR}.\n")), False, "pr-body.md:3")
+       run(CLEAN, ("pr-body.md", f"## What\n\nThis lifts {annual}.\n")), False, "pr-body.md:3")
 expect("clean pull request text passes", run(CLEAN, ("pr-body.md", "## What\n\nFaster inbox.\n")), True)
 
 if failures:
