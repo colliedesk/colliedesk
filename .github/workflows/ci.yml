@@ -568,8 +568,15 @@ jobs:
         run: sh tests/brand-name-test.sh
       - name: No webhook secret literals (GitHub secret scanning)
         run: sh tests/webhook-secret-literal-test.sh
-      - name: No business metrics or internal sales goals in this public repository
-        run: python3 -I tests/business-terms-check-test.py && python3 -I .github/scripts/business-terms-check.py
+      - name: Private terms gate rules (throwaway repositories)
+        run: python3 -I tests/private-terms-check-test.py
+      # Customer names come from a secret, because a list in this public repository would publish them.
+      # A pull request from a fork cannot read secrets, so the list is required everywhere else.
+      - name: No business metrics, internal sales goals or customer names in this public repository
+        env:
+          PRIVATE_NAMES: ${{ secrets.PRIVATE_NAMES }}
+          PRIVATE_NAMES_REQUIRED: ${{ github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository }}
+        run: python3 -I .github/scripts/private-terms-check.py
       - name: Plugin version gate rules (throwaway repositories)
         run: python3 -I tests/plugin-version-check-test.py
       - name: A change to plugins/colliedesk raises its version
@@ -611,10 +618,12 @@ jobs:
         run: python3 -I tests/design-spec-check-test.py
       - name: PR body review-log rules (bodies from merged pull requests)
         run: python3 -I tests/pr-body-review-log-check-test.py
-      - name: The PR says what it did with its issue's design spec, states the review result, not its rounds, and names no business metrics
+      - name: The PR says what it did with its issue's design spec, states the review result, not its rounds, and names no private terms
         if: github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
+          PRIVATE_NAMES: ${{ secrets.PRIVATE_NAMES }}
+          PRIVATE_NAMES_REQUIRED: ${{ github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
         run: |
@@ -625,7 +634,7 @@ jobs:
           gh pr view "$PR_NUMBER" --repo "$REPO" --json title --jq .title > "$RUNNER_TEMP/pr-title.txt"
           gh pr view "$PR_NUMBER" --repo "$REPO" --json commits \
             --jq '.commits[] | .messageHeadline + "\n" + .messageBody' > "$RUNNER_TEMP/commit-messages.txt"
-          python3 -I .github/scripts/business-terms-check.py --text "$RUNNER_TEMP/pr-title.txt" \
+          python3 -I .github/scripts/private-terms-check.py --text "$RUNNER_TEMP/pr-title.txt" \
             --text "$RUNNER_TEMP/pr-body.md" --text "$RUNNER_TEMP/commit-messages.txt"
       - name: Mail pipe wrapper exit codes
         run: sh tests/mail-pipe-test.sh

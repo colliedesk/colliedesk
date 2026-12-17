@@ -142,7 +142,7 @@ test('a turn-on refused for a channel deleted since opens the editor with the se
   const saved = week('08:00', '17:00');
   api.setupProgress.mockResolvedValue({ ...setup(), reply_target_hours: { kept: true, day_minutes: 540, hours: saved } });
   responseTargetsApi.get.mockResolvedValue(off({ hours: saved, channel_ids: [gone, live], updated_at: '2026-11-10T00:00:00Z' }));
-  channelsApi.list.mockResolvedValue({ items: [channel(live, 'Hảo Đạt OA')], types: [] });
+  channelsApi.list.mockResolvedValue({ items: [channel(live, 'Bếp Mây OA')], types: [] });
   responseTargetsApi.set.mockRejectedValueOnce(refusal({ 'channel_ids.0': 'This workspace has no such channel.' }));
   show();
   const button = await screen.findByRole('button', { name: 'Turn on response targets' });

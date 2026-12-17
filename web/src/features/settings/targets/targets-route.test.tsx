@@ -53,7 +53,7 @@ beforeEach(() => {
   api.config.mockResolvedValue({ billing: { enabled: false } });
   responseTargetsApi.get.mockResolvedValue(doc());
   responseTargetsApi.set.mockImplementation(async (value: ResponseTargets) => ({ ...value, updated_at: '2026-10-31T01:00:00Z' }));
-  channelsApi.list.mockResolvedValue({ items: [channel('33333333-3333-4333-8333-333333333333', 'Hảo Đạt OA')], types: [] });
+  channelsApi.list.mockResolvedValue({ items: [channel('33333333-3333-4333-8333-333333333333', 'Bếp Mây OA')], types: [] });
 });
 
 test('business hours refuse a day that ends before it starts, copy Monday to the weekdays, and save the whole document', async () => {
@@ -210,7 +210,7 @@ test('Applies to shows only with two channels or more; every channel is saved as
   show();
   await screen.findByRole('region', { name: 'Targets' });
   expect(screen.queryByRole('region', { name: 'Applies to' })).toBeNull();
-  channelsApi.list.mockResolvedValue({ items: [channel('33333333-3333-4333-8333-333333333333', 'Hảo Đạt OA'), channel('44444444-4444-4444-8444-444444444444', 'Email')], types: [] });
+  channelsApi.list.mockResolvedValue({ items: [channel('33333333-3333-4333-8333-333333333333', 'Bếp Mây OA'), channel('44444444-4444-4444-8444-444444444444', 'Email')], types: [] });
   document.body.innerHTML = '';
   show();
   const applies = await screen.findByRole('region', { name: 'Applies to' });

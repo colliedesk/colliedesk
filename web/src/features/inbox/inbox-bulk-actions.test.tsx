@@ -287,7 +287,7 @@ test('the assign menu lists only active agents', () => {
   expect(assign.queryByRole('button', { name: 'Gone Teammate' })).not.toBeInTheDocument();
 });
 
-const zalo = { id: '12121212-1212-4212-8212-121212121212', type: 'zalo', name: 'Hảo Đạt OA', enabled: true, deleted: false, replies_via: null };
+const zalo = { id: '12121212-1212-4212-8212-121212121212', type: 'zalo', name: 'Bếp Mây OA', enabled: true, deleted: false, replies_via: null };
 const chatRow = (id: string, subject: string): Conversation => ({ ...row(id, subject), channel: 'chat' as Conversation['channel'], channel_ref: zalo });
 const chatA = chatRow('13131313-1313-4313-8313-131313131313', 'Chat one');
 const chatB = chatRow('14141414-1414-4414-8414-141414141414', 'Chat two');
