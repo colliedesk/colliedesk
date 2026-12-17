@@ -228,7 +228,7 @@ func TestExportStreamsTheWholeWorkspaceAsZip(t *testing.T) {
 		t.Fatalf("saved-replies.ndjson has %d lines, want the 2 replies and the one in the trash", len(replies))
 	}
 	for _, line := range replies {
-		if line["title"] == "Refund steps" && (line["body"] != "Hi {{customer.name}}, we refunded you." || line["created_at"] == nil || line["updated_at"] == nil || line["id"] == nil || line["deleted_at"] != nil || len(line) != 8) {
+		if line["title"] == "Refund steps" && (line["body"] != "Hi {{customer.name}}, we refunded you." || line["created_at"] == nil || line["updated_at"] == nil || line["id"] == nil || line["deleted_at"] != nil || len(line) != 9 || line["actions"] == nil) {
 			t.Errorf("saved reply record = %v", line)
 		}
 		if line["title"] == "Old macro" && (line["deleted_at"] == nil || line["deleted_by_agent_id"] == nil || line["body"] != "Retired text.") {

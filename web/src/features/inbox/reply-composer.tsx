@@ -11,6 +11,7 @@ import type { AttachmentLimits } from './attachment-picker';
 import { replyRefusalText } from './refusal-text';
 import { draftPrefix, parseDraft, readDraft, writeDraft } from './reply-draft-storage';
 import type { StoredDraft } from './reply-draft-storage';
+import type { OnSendHandle } from './on-send';
 import { ConflictError, ReplyConflictError } from '../../api/client';
 import { presenceViewPart } from './presence-part';
 import { track } from '../../lib/product-analytics';
@@ -82,6 +83,8 @@ interface ReplyComposerProps {
   draftKey?: string;
   // A help chat conversation: while its visitor is in the live chat, files or copies send the reply by email (#124).
   liveChatFor?: string;
+  // The conversation a saved reply's actions apply to (#117): with it, a reply picked with actions runs them on send.
+  macroFor?: string;
 }
 
 type Kind = 'outgoing' | 'note';
@@ -111,7 +114,7 @@ export const aiDraftPart = lazyPart(() => import('./ai-draft-part'));
 // A reply named a draft that was discarded, expired or replaced meanwhile: it goes without the draft.
 const draftGone = (error: unknown) => error instanceof ConflictError && error.detail?.code === 'ai_draft_not_ready';
 
-export function ReplyComposer({ disabled, noReplies = false, onSubmit, attachmentLimits, savedReplies = [], customerName, agentName, onManageSavedReplies, savedRepliesState, canManage, suggestedCc = noAddresses, onReplyDraft, onReplyEdited, latestReplyNumber, latestCustomerMessage, timezone = 'UTC', aiDraftsFor, aiDraftsOff = false, agentId, onResolve, onResolvePress, resolveTells, afterResolve, onUnsentChange, draftKey, findSent, teammates = noTeammates, liveChatFor }: ReplyComposerProps) {
+export function ReplyComposer({ disabled, noReplies = false, onSubmit, attachmentLimits, savedReplies = [], customerName, agentName, onManageSavedReplies, savedRepliesState, canManage, suggestedCc = noAddresses, onReplyDraft, onReplyEdited, latestReplyNumber, latestCustomerMessage, timezone = 'UTC', aiDraftsFor, aiDraftsOff = false, agentId, onResolve, onResolvePress, resolveTells, afterResolve, onUnsentChange, draftKey, findSent, teammates = noTeammates, liveChatFor, macroFor }: ReplyComposerProps) {
   // What the role holds: a reply needs messages:send, the lists under the box their own read.
   const holds = useHolds();
   const mayReply = holds('messages:send');
@@ -133,6 +136,10 @@ export function ReplyComposer({ disabled, noReplies = false, onSubmit, attachmen
     if (noReplies) setKindAsked('note');
   }
   const [body, setBody] = useState(stored?.body ?? '');
+  // The saved reply whose actions run when the reply is sent (#117); the code that runs them comes with the pickers.
+  const [macro, setMacro] = useState(stored?.macro);
+  const onSend = useRef<OnSendHandle>({});
+  const runs = kind === 'outgoing' && !macro?.denied ? macro : undefined;
   // undefined until the agent edits the list, so suggestions that load later still show up. Kept with the text, so
   // an address the agent removed is not copied after a reload or a trip to another conversation.
   const [ccEdited, setCcEdited] = useState<string[] | undefined>(stored?.cc);
@@ -152,8 +159,8 @@ export function ReplyComposer({ disabled, noReplies = false, onSubmit, attachmen
   };
   useEffect(() => {
     const send = sendOf(kind, body);
-    writeDraft(draftKey, { kind, body, ...keptCc(), ...(send ? { sendKey: send.key, sendInput: send.input } : {}) });
-  }, [draftKey, kind, body, ccEdited]);
+    writeDraft(draftKey, { kind, body, ...keptCc(), ...(send ? { sendKey: send.key, sendInput: send.input } : {}), macro });
+  }, [draftKey, kind, body, ccEdited, macro]);
   const latestBody = useRef(body);
   latestBody.current = body;
   const latestKind = useRef(kind);
@@ -292,6 +299,7 @@ export function ReplyComposer({ disabled, noReplies = false, onSubmit, attachmen
   const insertSavedReply = (reply: SavedReply) => {
     track('saved_reply_inserted');
     insertText(renderSavedReply(reply.body, { customerName, agentName }));
+    onSend.current.pick?.(reply);
   };
   const closePicker = (restoreFocus: boolean) => {
     setPicking(null);
@@ -360,7 +368,8 @@ export function ReplyComposer({ disabled, noReplies = false, onSubmit, attachmen
   // The text leaves the box only after the server accepted it; a refusal keeps it with the reason.
   // An address typed into Cc that cannot be added would otherwise be dropped from the reply unseen.
   const ccHolds = kind === 'outgoing' && showCc && ccBlocking;
-  const canResolve = kind === 'outgoing' && Boolean(onResolve);
+  // A macro that sets a status, or the actions alone (no text), have nothing for Send and resolve to add.
+  const canResolve = kind === 'outgoing' && Boolean(onResolve) && !(runs && (runs.actions.status || !body.trim()));
   // The send shortcut as the keyboard writes it: ⌘↵ on a Mac, Ctrl ↵ elsewhere.
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
   const sendKeys = mac ? '⌘↵' : 'Ctrl ↵';
@@ -372,9 +381,12 @@ export function ReplyComposer({ disabled, noReplies = false, onSubmit, attachmen
   // Whether the last reply asked to resolve too, so Send anyway after a conflict keeps that choice.
   const resolveAfter = useRef(false);
   const blocked = kind === 'outgoing' && noReplies;
-  const cannotSend = sending || !body.trim() || Boolean(fileProblem) || ccHolds || blocked;
+  const cannotSend = sending || !(body.trim() || runs) || Boolean(fileProblem) || ccHolds || blocked;
   const submit = (resolve = false) => {
-    if (!body.trim() || inFlight.current || fileProblem || ccHolds || blocked) return;
+    if (!(body.trim() || runs) || inFlight.current || fileProblem || ccHolds || blocked) return;
+    // A macro that cannot run here stops the send; no text but a macro: Apply actions sends nothing and runs them.
+    if (runs && onSend.current.stop?.()) return;
+    if (!body.trim()) { void onSend.current.run?.(); return; }
     const resolving = resolve && canResolve;
     resolveAfter.current = resolving;
     if (resolving) onResolvePress?.();
@@ -424,10 +436,11 @@ export function ReplyComposer({ disabled, noReplies = false, onSubmit, attachmen
       setBody((current) => (current.trim() === sent ? '' : current));
       setFiles((current) => current.filter((file) => !sentFiles.includes(file)));
     };
-    (result as Promise<unknown>).then(() => {
+    (result as Promise<unknown>).then((message) => {
       if (pendingSend.current?.key === key) pendingSend.current = undefined;
       clearSent();
-      return resolveNow();
+      // The macro's actions follow the reply they came with, and come before Send and resolve's status.
+      return (runs ? onSend.current.run?.(message) : undefined)?.then(resolveNow) ?? resolveNow();
     }, (error: unknown) => {
       if (error instanceof ReplyConflictError) setConflict(error);
       else setProblem(replyRefusalText(error));
@@ -461,8 +474,11 @@ export function ReplyComposer({ disabled, noReplies = false, onSubmit, attachmen
     if (event.key === '/' && (event.metaKey || event.ctrlKey) && maySavedReplies) { event.preventDefault(); setPicking('replies'); }
   };
   const held = Boolean(body.trim()) || files.length > 0 || picking !== null || assist || ccOpen || ccEdited !== undefined || Boolean(conflict || problem || otherDraft)
-    || otherTab || aiWarnings.length > 0;
+    || otherTab || aiWarnings.length > 0 || Boolean(macro);
   const compact = !active && !held;
+  const macroProps = { handle: onSend, macro, setMacro, kind, conversation: macroFor!, agentId, timezone, box: field };
+  // The box holds only a macro: the button applies its actions (#117).
+  const applyOnly = runs && !body.trim() && pickers.status === 'ready' ? pickers.module.onSendWords : undefined;
   const leave = (event: FocusEvent<HTMLDivElement>) => {
     if (event.relatedTarget && !card.current?.contains(event.relatedTarget as Node)) setActive(false);
   };
@@ -514,12 +530,14 @@ export function ReplyComposer({ disabled, noReplies = false, onSubmit, attachmen
         {problem && <p role="alert" className="composer-notice">{problem}</p>}
         {showCc && <Part part={ccFieldPart} failed={<PartUnavailable />} render={({ CcField }) => <CcField value={cc} onChange={setCcEdited} disabled={disabled || sending} onSend={submit} onBlockingChange={setCcBlocking} />} />}
         {kind === 'outgoing' && liveChatFor && (files.length > 0 || (showCc && cc.length > 0)) && <Part part={presenceViewPart} render={(view) => <view.FilesGoByEmail conversationId={liveChatFor} />} />}
+        {macroFor && pickers.status === 'ready' && <pickers.module.OnSend part="hint" {...macroProps} />}
         <div className="composer-actions">
+          {macroFor && pickers.status === 'ready' && <pickers.module.OnSend part="chip" {...macroProps} />}
           {/* The chosen files and their notes take a line above the row (components.css); Attach is among the tools. */}
           <AttachmentPicker part="files" files={files} onChange={setFiles} limits={attachmentLimits} disabled={disabled || sending} />
           {/* DOM order is reading order (#269): Send reply with its shortcut, Send and resolve, Cc, then the writing tools. */}
           <button className="primary-action" type="button" disabled={disabled || cannotSend} aria-keyshortcuts="Control+Enter Meta+Enter" onClick={() => submit()}>
-            <span className="send-label">{kind === 'note' ? messages.privateNote : messages.reply}</span><span className="send-label-short" aria-hidden="true">{messages.sendShort}</span>
+            <span className="send-label">{kind === 'note' ? messages.privateNote : applyOnly ? applyOnly.apply : messages.reply}</span><span className="send-label-short" aria-hidden="true">{applyOnly ? applyOnly.applyShort : messages.sendShort}</span>
             <kbd className="send-keys" aria-hidden="true">{sendKeys}</kbd><span className="send-icon"><ArrowUpIcon /></span>
           </button>
           {canResolve && <button type="button" className="send-and-resolve" disabled={disabled || cannotSend}

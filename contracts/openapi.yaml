@@ -4869,7 +4869,8 @@ paths:
         Needs `saved_replies:create`. The title is unique among the replies not in the trash, ignoring case (409
         `duplicate_title`). A workspace holds at most 500, counting the ones in the trash (409
         `saved_reply_limit`).
-        The new reply has version 1 in its history.
+        The new reply has version 1 in its history. `actions` makes it a macro: what applying it
+        changes on a conversation (POST /api/v1/conversations/{id}/saved-replies/{replyId}/apply).
       parameters:
         - {$ref: '#/components/parameters/CreateIdempotencyKey'}
       requestBody:
@@ -4919,7 +4920,7 @@ paths:
       operationId: updateSavedReply
       x-permission: saved_replies:update
       description: >
-        Change the title, the body or both. Needs `saved_replies:update`. Send
+        Change the title, the body, the actions or any of them. Needs `saved_replies:update`. Send
         back the `updated_at` you read; when the reply was saved since, nothing changes and the answer
         is 409 `changed_elsewhere`. A taken title is 409 `duplicate_title`. Every edit adds a version
         to the history. A reply in the trash is 404.
@@ -4934,6 +4935,7 @@ paths:
                 updated_at: {type: string, format: date-time}
                 title: {type: string, minLength: 1, maxLength: 200}
                 body: {type: string, minLength: 1, maxLength: 20000}
+                actions: {$ref: '#/components/schemas/SavedReplyActionsInput'}
       responses:
         '200':
           description: Updated saved reply
@@ -5045,6 +5047,108 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
+  /api/v1/conversations/{id}/saved-replies/{replyId}/apply:
+    parameters:
+      - {$ref: '#/components/parameters/ID'}
+      - {name: replyId, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: applySavedReply
+      x-permission: conversations:update
+      x-also-permissions: [saved_replies:read]
+      description: >
+        Applies a saved reply to the conversation in one call: its text, filled in for this conversation
+        (`reply_text`: `{{customer.name}}` and `{{agent.name}}`), and its actions (status, priority,
+        assignee, tags), as a person's change (a status change may tell the customer in their chat, or ask
+        them for a rating by email; such a status needs `messages:send` too, as on PATCH
+        /api/v1/conversations/{id}, else 403 and nothing changes). With `reply`, the reply is sent first, as POST
+        /api/v1/conversations/{id}/messages sends it (needs `messages:send`, the same trial and Cc rules;
+        `reply.body` left out sends `reply_text`), then the actions are applied; a reply that is refused
+        applies nothing and answers the reply's refusal. With `message_id`, a reply already sent in this
+        conversation is recorded with the actions. With neither, only the actions are applied. A part that
+        cannot be applied is left and listed in `skipped` with why (the value is already set, the tag was
+        deleted, the teammate cannot be assigned); the rest is applied. Undo with POST
+        /api/v1/saved-reply-applications/{id}/undo; the reply stays sent. A reply in the trash is 422
+        `saved_reply_trashed`. A repeat with the same Idempotency-Key answers the first application and
+        sends and applies nothing; the key with another body is refused with 422 `idempotency_key_reused`.
+      parameters:
+        - {$ref: '#/components/parameters/CreateIdempotencyKey'}
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SavedReplyApplyInput'}
+      responses:
+        '200':
+          description: What was sent and applied
+          content: {application/json: {schema: {$ref: '#/components/schemas/SavedReplyApplication'}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '402': {$ref: '#/components/responses/WorkspaceLocked'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409':
+          description: >-
+            The reply was refused as POST /api/v1/conversations/{id}/messages refuses it (`reply_conflict`,
+            `synced_from_freshdesk`), or a key still running (`request_in_progress`). Nothing was sent or applied.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - {$ref: '#/components/schemas/ReplyConflict'}
+                  - {$ref: '#/components/schemas/Error'}
+        '429': {$ref: '#/components/responses/TrialOutboundLimit'}
+        '422':
+          description: >-
+            saved_reply_trashed: the saved reply is in the trash (restore it first); not_a_reply: message_id
+            names a private note or a customer message, not a reply; or
+            idempotency_key_reused: the Idempotency-Key already names another application, and nothing was
+            sent or applied
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+  /api/v1/conversations/{id}/saved-reply-applications:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    get:
+      operationId: listSavedReplyApplications
+      x-permission: conversations:read
+      description: >
+        The newest 20 saved replies applied to this conversation, newest first: what each sent and changed,
+        what it skipped, and whether it was undone and what the undo kept.
+      responses:
+        '200':
+          description: The applications
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/SavedReplyApplication'}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/saved-reply-applications/{id}/undo:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    post:
+      operationId: undoSavedReplyApplication
+      x-permission: conversations:update
+      description: >
+        Takes back the actions of an applied saved reply. Each part goes back only while it is still what
+        the saved reply set: a tag it added is removed, a tag it removed is added again, the status, priority
+        and assignee return to what they were before. A part someone changed since is kept and listed in
+        `kept` with its value now. The reply it sent stays sent. A status it gives back that tells the
+        customer needs `messages:send` too (403 otherwise, nothing changes). Undoing again changes nothing and answers
+        the application as it is. A repeat with the same Idempotency-Key answers what the first one got; the
+        key with another application is refused with 422 `idempotency_key_reused`.
+      parameters:
+        - {$ref: '#/components/parameters/CreateIdempotencyKey'}
+      responses:
+        '200':
+          description: The application, undone
+          content: {application/json: {schema: {$ref: '#/components/schemas/SavedReplyApplication'}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/IdempotencyKeyReused'}
   /api/v1/billing:
     get:
       operationId: getBilling
@@ -16355,13 +16459,164 @@ components:
       properties:
         title: {type: string, minLength: 1, maxLength: 200}
         body: {type: string, minLength: 1, maxLength: 20000}
+        actions: {$ref: '#/components/schemas/SavedReplyActionsInput'}
+    SavedReplyActionsInput:
+      type: object
+      additionalProperties: false
+      description: >-
+        What applying the saved reply changes on a conversation; every part is optional, and an empty
+        object (the default) makes it a plain saved reply. A tag may not be both added and removed.
+      properties:
+        status: {$ref: '#/components/schemas/SettableConversationStatus'}
+        priority: {$ref: '#/components/schemas/Priority'}
+        assignee: {$ref: '#/components/schemas/SavedReplyAssigneeInput'}
+        add_tag_ids: {type: array, maxItems: 20, uniqueItems: true, items: {type: string, format: uuid}}
+        remove_tag_ids: {type: array, maxItems: 20, uniqueItems: true, items: {type: string, format: uuid}}
+    SavedReplyAssigneeInput:
+      description: '`me`: whoever applies it; `nobody`: unassign; or a teammate who can be assigned.'
+      oneOf:
+        - {type: string, enum: [me, nobody]}
+        - type: object
+          additionalProperties: false
+          required: [agent_id]
+          properties:
+            agent_id: {type: string, format: uuid}
+    SavedReplyNamedTag:
+      type: object
+      required: [id, name]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+    SavedReplyNamedAgent:
+      type: object
+      required: [agent_id, name]
+      properties:
+        agent_id: {type: string, format: uuid}
+        name: {type: [string, 'null'], description: Null once the teammate was removed from the workspace.}
+    SavedReplyActions:
+      type: object
+      description: >-
+        The actions with names. A tag deleted since is left out of the lists (applying skips it). All null
+        and empty: a plain saved reply.
+      required: [status, priority, assignee, add_tags, remove_tags]
+      properties:
+        status:
+          oneOf: [{$ref: '#/components/schemas/SettableConversationStatus'}, {type: 'null'}]
+        priority:
+          oneOf: [{$ref: '#/components/schemas/Priority'}, {type: 'null'}]
+        assignee:
+          description: '`me`, `nobody`, a teammate, or null when it leaves the assignee as it is.'
+          oneOf:
+            - {type: 'null'}
+            - {type: string, enum: [me, nobody]}
+            - {$ref: '#/components/schemas/SavedReplyNamedAgent'}
+        add_tags: {type: array, items: {$ref: '#/components/schemas/SavedReplyNamedTag'}}
+        remove_tags: {type: array, items: {$ref: '#/components/schemas/SavedReplyNamedTag'}}
+    SavedReplyApplyInput:
+      type: object
+      additionalProperties: false
+      description: Send `reply` or `message_id`, not both; with neither only the actions are applied.
+      properties:
+        reply:
+          type: object
+          additionalProperties: false
+          description: Send this reply first, then apply the actions.
+          properties:
+            body: {type: string, minLength: 1, description: 'The text to send; left out, the saved reply''s text filled in for this conversation.'}
+            cc: {type: array, items: {type: string}, maxItems: 20, description: 'As POST /api/v1/conversations/{id}/messages takes it.'}
+            seen_reply_number: {type: integer, minimum: 0, description: 'As POST /api/v1/conversations/{id}/messages takes it.'}
+        message_id: {type: string, format: uuid, description: 'A reply already sent in this conversation (the web app sends it first), recorded with the actions.'}
+    SavedReplyValueChange:
+      type: object
+      required: [from, to]
+      properties:
+        from: {type: [string, 'null']}
+        to: {type: [string, 'null']}
+    SavedReplyAssigneeChange:
+      type: object
+      required: [from, to]
+      properties:
+        from:
+          oneOf: [{type: 'null'}, {$ref: '#/components/schemas/SavedReplyNamedAgent'}]
+        to:
+          oneOf: [{type: 'null'}, {$ref: '#/components/schemas/SavedReplyNamedAgent'}]
+    SavedReplyApplied:
+      type: object
+      description: What applying changed; null and empty for what it left as it was.
+      required: [status, priority, assignee, added_tags, removed_tags]
+      properties:
+        status:
+          oneOf: [{type: 'null'}, {$ref: '#/components/schemas/SavedReplyValueChange'}]
+        priority:
+          oneOf: [{type: 'null'}, {$ref: '#/components/schemas/SavedReplyValueChange'}]
+        assignee:
+          oneOf: [{type: 'null'}, {$ref: '#/components/schemas/SavedReplyAssigneeChange'}]
+        added_tags: {type: array, items: {$ref: '#/components/schemas/SavedReplyNamedTag'}}
+        removed_tags: {type: array, items: {$ref: '#/components/schemas/SavedReplyNamedTag'}}
+    SavedReplyPartNote:
+      type: object
+      required: [part, name, reason]
+      properties:
+        part: {type: string, enum: [status, priority, assignee, add_tag, remove_tag]}
+        name: {type: string, description: 'The value it is about: the status, the priority, the teammate''s or the tag''s name; "a deleted tag" for a tag deleted since (its name went with it).'}
+        reason:
+          type: string
+          enum: [already_set, tag_deleted, agent_unavailable, changed_since]
+          description: 'already_set: the conversation had that value; tag_deleted: the tag was deleted; agent_unavailable: the teammate was removed or cannot be assigned; changed_since (in kept): someone changed it after the saved reply was applied, so the undo left it, and name is its value now.'
+    SavedReplyApplicationConversation:
+      type: object
+      description: The conversation after the application (or after the undo).
+      required: [status, priority, assignee, tags]
+      properties:
+        status: {type: string}
+        priority: {$ref: '#/components/schemas/Priority'}
+        assignee:
+          oneOf: [{type: 'null'}, {$ref: '#/components/schemas/SavedReplyNamedAgent'}]
+        tags: {type: array, items: {$ref: '#/components/schemas/SavedReplyNamedTag'}}
+    SavedReplyApplication:
+      type: object
+      required: [id, conversation_id, saved_reply, reply_text, message_id, message, applied, skipped, applied_by, token, created_at, undone_at, undone_by, kept, conversation]
+      properties:
+        id: {type: string, format: uuid}
+        conversation_id: {type: string, format: uuid}
+        saved_reply:
+          type: object
+          required: [id, title]
+          properties:
+            id: {type: [string, 'null'], format: uuid, description: Null once the saved reply was deleted for good; the title stays.}
+            title: {type: string}
+        reply_text: {type: string, description: 'The saved reply''s text filled in for this conversation, as it was when applied.'}
+        message_id: {type: [string, 'null'], format: uuid, description: The reply sent with it; null when only the actions were applied.}
+        message:
+          description: The reply this call sent; null in a list, on an undo, and when no reply was sent.
+          oneOf: [{type: 'null'}, {$ref: '#/components/schemas/Message'}]
+        applied: {$ref: '#/components/schemas/SavedReplyApplied'}
+        skipped: {type: array, items: {$ref: '#/components/schemas/SavedReplyPartNote'}}
+        applied_by:
+          oneOf: [{type: 'null'}, {$ref: '#/components/schemas/SavedReplyPerson'}]
+        token:
+          description: The agent token it was applied through; null when a person applied it in the web app.
+          oneOf:
+            - {type: 'null'}
+            - type: object
+              required: [id, label]
+              properties:
+                id: {type: [string, 'null'], format: uuid}
+                label: {type: string}
+        created_at: {type: string, format: date-time}
+        undone_at: {type: [string, 'null'], format: date-time}
+        undone_by:
+          oneOf: [{type: 'null'}, {$ref: '#/components/schemas/SavedReplyPerson'}]
+        kept: {type: array, items: {$ref: '#/components/schemas/SavedReplyPartNote'}, description: 'What the undo left because someone changed it since; empty until undone.'}
+        conversation: {$ref: '#/components/schemas/SavedReplyApplicationConversation'}
     SavedReply:
       type: object
-      required: [id, title, body, created_by_agent_id, created_at, updated_at, last_change]
+      required: [id, title, body, actions, created_by_agent_id, created_at, updated_at, last_change]
       properties:
         id: {type: string, format: uuid}
         title: {type: string}
         body: {type: string}
+        actions: {$ref: '#/components/schemas/SavedReplyActions'}
         created_by_agent_id: {type: [string, 'null'], format: uuid}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
@@ -16372,11 +16627,12 @@ components:
             - {$ref: '#/components/schemas/SavedReplyChange'}
     TrashedSavedReply:
       type: object
-      required: [id, title, body, created_by_agent_id, created_at, updated_at, last_change, deleted_at, deleted_by, purges_at]
+      required: [id, title, body, actions, created_by_agent_id, created_at, updated_at, last_change, deleted_at, deleted_by, purges_at]
       properties:
         id: {type: string, format: uuid}
         title: {type: string}
         body: {type: string}
+        actions: {$ref: '#/components/schemas/SavedReplyActions'}
         created_by_agent_id: {type: [string, 'null'], format: uuid}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
@@ -16513,7 +16769,7 @@ components:
         created_at: {type: string, format: date-time}
     SavedReplyVersion:
       type: object
-      required: [version, kind, restored_from_version, changed_by, token, agent_request_id, created_at, title, body]
+      required: [version, kind, restored_from_version, changed_by, token, agent_request_id, created_at, title, body, actions]
       properties:
         version: {type: integer, minimum: 1}
         kind: {type: string, enum: [baseline, create, edit, delete, restore, undelete]}
@@ -16534,6 +16790,7 @@ components:
         created_at: {type: string, format: date-time}
         title: {type: string, description: The title after this change.}
         body: {type: string, description: The text after this change.}
+        actions: {$ref: '#/components/schemas/SavedReplyActions'}
     KBTemplateInput:
       type: object
       required: [name, body]

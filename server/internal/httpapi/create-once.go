@@ -25,6 +25,8 @@ const (
 	publishKBArticleDraftOperation       = "kb_article_draft_publish"
 	publishKBTranslationDraftOperation   = "kb_translation_draft_publish"
 	createSavedReplyOperation            = "saved_reply"
+	applySavedReplyOperation             = "saved_reply_apply"
+	undoSavedReplyApplicationOperation   = "saved_reply_apply_undo"
 	createKBTemplateOperation            = "kb_template"
 	restoreKBTemplateOperation           = "kb_template_restore"
 	restoreKBTemplateVersionOperation    = "kb_template_version_restore"

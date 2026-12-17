@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { InvalidRequestError } from '../../api/client';
 import type { Generated, SavedReplyChange } from '../../api/schemas';
 import { formatDate } from '../../lib/format-date';
+import { OnSendLine } from '../../lib/on-send';
+import type { SavedReplyActions } from '../../lib/on-send';
 import { savedReplyChangeText, type HistoryKind } from '../../lib/saved-reply-change';
 import { messages } from '../../messages';
 import { QuietNote } from './quiet-note';
@@ -83,6 +85,12 @@ interface HistoryProps<V extends HistoryVersion> {
 }
 
 const replyText = (version: HistoryVersion) => ('body' in version && typeof version.body === 'string' ? version.body : '');
+// The actions of a saved reply's version or trashed reply (#117); an article has none, and a rule's are of another shape.
+const actionsOf = (item: object): SavedReplyActions | undefined => {
+  const actions = 'actions' in item ? item.actions as Partial<SavedReplyActions> | null : undefined;
+  return actions && Array.isArray(actions.add_tags) && Array.isArray(actions.remove_tags) ? actions as SavedReplyActions : undefined;
+};
+const sameActionsOf = (a: object, b: object) => JSON.stringify(actionsOf(a) ?? null) === JSON.stringify(actionsOf(b) ?? null);
 
 // SavedReplyHistory lists the versions of one reply (or article), newest first, a page at a time, with
 // what each changed and Restore on the older ones.
@@ -95,6 +103,7 @@ export function SavedReplyHistory<V extends HistoryVersion>({ title, timezone, l
   const changed = changes ?? ((version: V, previous: V) => [
     ...(previous.title !== version.title ? [savedReplyMessages.savedReplyTitleChanged] : []),
     ...(text(previous) !== text(version) ? [savedReplyMessages.savedReplyTextChanged] : []),
+    ...(sameActionsOf(previous, version) ? [] : [savedReplyMessages.savedReplyActionsChanged]),
   ]);
   const name = savedReplyMessages.savedReplyHistoryOf(title);
   return (
@@ -115,6 +124,7 @@ export function SavedReplyHistory<V extends HistoryVersion>({ title, timezone, l
                 <span className="saved-reply-meta">{savedReplyChangeText(version)} · <time dateTime={version.created_at}>{formatDate(version.created_at, timezone)}</time>
                   {previous && changed(version, previous).map((change) => <span key={change} className="saved-reply-tag">{change}</span>)}</span>
                 <FoldedText text={text(version)} label={settingsMessages.showWholeVersion(version.version)} />
+                {actionsOf(version) && <OnSendLine actions={actionsOf(version)} always />}
               </div>
               {index > 0 && <button type="button" disabled={busy} onClick={() => void run(() => onRestore(version.version), reload)}>
                 {savedReplyMessages.restoreSavedReplyVersion(version.version)}</button>}
@@ -185,6 +195,7 @@ export function SavedReplyTrash<T extends TrashedItem>({ timezone, now, load, on
               <div className="saved-reply-text">
                 <strong>{reply.title}</strong>
                 {text(reply) && <span>{text(reply)}</span>}
+                <OnSendLine actions={actionsOf(reply)} />
                 <span className="saved-reply-meta">{savedReplyMessages.savedReplyDeletedBy(reply.deleted_by?.name ?? messages.someone)} · <time dateTime={reply.deleted_at}>{formatDate(reply.deleted_at, timezone)}</time>
                   {' · '}{savedReplyMessages.savedReplyDaysLeft(Math.max(0, Math.ceil((Date.parse(reply.purges_at) - now.getTime()) / day)))}</span>
               </div>

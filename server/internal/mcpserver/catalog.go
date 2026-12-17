@@ -42,7 +42,7 @@ func Catalog() []Spec {
 		conversationUpdateSpec(), conversationsBulkUpdateSpec(), conversationsSpamSpec(), noteAddSpec(), noteMentionSpec(), mentionsListSpec(), mentionsMarkReadSpec(), replySendSpec(), replyRetrySpec(), conversationCreateSpec(),
 		conversationStartSpec(),
 		contactsFindSpec(), contactGetSpec(), contactCreateSpec(), contactUpdateSpec(), contactMergeSpec(), tagsListSpec(), tagRenameSpec(), tagDeleteSpec(), agentsListSpec(),
-		savedRepliesListSpec(), savedReplyGetSpec(), savedReplyCreateSpec(), savedReplyUpdateSpec(), savedReplyTrashSpec(),
+		savedRepliesListSpec(), savedReplyGetSpec(), savedReplyCreateSpec(), savedReplyApplySpec(), savedReplyUpdateSpec(), savedReplyTrashSpec(),
 		savedReplyHistorySpec(), savedReplyVersionRestoreSpec(),
 		savedViewsListSpec(), savedViewCreateSpec(), savedViewUpdateSpec(), savedViewTrashSpec(),
 		rulesListSpec(), ruleSaveSpec(), ruleTrashSpec(),

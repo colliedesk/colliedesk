@@ -29,6 +29,7 @@ type restSavedReply struct {
 	ID         string                `json:"id"`
 	Title      string                `json:"title"`
 	Body       string                `json:"body"`
+	Actions    restSavedReplyActions `json:"actions"`
 	UpdatedAt  string                `json:"updated_at"`
 	LastChange *restSavedReplyChange `json:"last_change"`
 	DeletedAt  string                `json:"deleted_at"`
@@ -55,6 +56,7 @@ type savedReplyOut struct {
 	ID            string               `json:"id"`
 	UpdatedAt     string               `json:"updated_at"`
 	TeamText      teamText             `json:"team_text"`
+	Actions       savedReplyActionsOut `json:"actions"`
 	BodyTruncated *bool                `json:"body_truncated,omitempty"`
 	LastChange    *savedReplyChangeOut `json:"last_change"`
 	DeletedAt     string               `json:"deleted_at,omitempty"`
@@ -77,7 +79,7 @@ func changeOut(change *restSavedReplyChange) *savedReplyChangeOut {
 }
 
 func savedReplyView(reply restSavedReply) savedReplyOut {
-	out := savedReplyOut{ID: reply.ID, UpdatedAt: reply.UpdatedAt, TeamText: teamText{reply.Title, reply.Body}, LastChange: changeOut(reply.LastChange),
+	out := savedReplyOut{ID: reply.ID, UpdatedAt: reply.UpdatedAt, TeamText: teamText{reply.Title, reply.Body}, Actions: actionsOut(reply.Actions), LastChange: changeOut(reply.LastChange),
 		DeletedAt: reply.DeletedAt, PurgesAt: reply.PurgesAt}
 	if reply.DeletedBy != nil {
 		out.DeletedBy = &reply.DeletedBy.Name
@@ -228,14 +230,19 @@ func savedReplyGet(c *call, arguments map[string]any) (any, error) {
 
 func savedReplyCreate(c *call, arguments map[string]any) (any, error) {
 	args, err := decodeArguments[struct {
-		Title string `json:"title"`
-		Body  string `json:"body"`
+		Title   string         `json:"title"`
+		Body    string         `json:"body"`
+		Actions map[string]any `json:"actions"`
 	}](arguments)
 	if err != nil {
 		return nil, err
 	}
+	body := map[string]any{"title": args.Title, "body": args.Body}
+	if args.Actions != nil {
+		body["actions"] = args.Actions
+	}
 	var created restSavedReply
-	if err := c.send(http.MethodPost, "/api/v1/saved-replies", map[string]any{"title": args.Title, "body": args.Body}, &created); err != nil {
+	if err := c.send(http.MethodPost, "/api/v1/saved-replies", body, &created); err != nil {
 		return nil, err
 	}
 	return map[string]any{"saved_reply": savedReplyView(created)}, nil
@@ -243,16 +250,17 @@ func savedReplyCreate(c *call, arguments map[string]any) (any, error) {
 
 func savedReplyUpdate(c *call, arguments map[string]any) (any, error) {
 	args, err := decodeArguments[struct {
-		ID        string  `json:"saved_reply_id"`
-		UpdatedAt string  `json:"updated_at"`
-		Title     *string `json:"title"`
-		Body      *string `json:"body"`
+		ID        string         `json:"saved_reply_id"`
+		UpdatedAt string         `json:"updated_at"`
+		Title     *string        `json:"title"`
+		Body      *string        `json:"body"`
+		Actions   map[string]any `json:"actions"`
 	}](arguments)
 	if err != nil {
 		return nil, err
 	}
-	if args.Title == nil && args.Body == nil {
-		return nil, &toolError{"Give a new title, a new body, or both."}
+	if args.Title == nil && args.Body == nil && args.Actions == nil {
+		return nil, &toolError{"Give a new title, a new body, new actions, or any of them."}
 	}
 	c.forReply(args.ID)
 	change := map[string]any{"updated_at": args.UpdatedAt}
@@ -261,6 +269,9 @@ func savedReplyUpdate(c *call, arguments map[string]any) (any, error) {
 	}
 	if args.Body != nil {
 		change["body"] = *args.Body
+	}
+	if args.Actions != nil {
+		change["actions"] = args.Actions
 	}
 	var updated restSavedReply
 	if err := c.send(http.MethodPatch, savedReplyPath(args.ID), change, &updated); err != nil {

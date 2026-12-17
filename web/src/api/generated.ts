@@ -2847,7 +2847,7 @@ export interface paths {
         /** @description The saved replies every agent in the workspace shares, ordered by title ignoring case. The body may hold the variables `{{customer.name}}` and `{{agent.name}}`; the web app fills them in when an agent inserts the reply. The API returns the text as stored. A reply in the trash is not listed here (see `GET /api/v1/saved-replies/trash`). `last_change` says who made the latest version, and through which agent token. */
         get: operations["listSavedReplies"];
         put?: never;
-        /** @description Needs `saved_replies:create`. The title is unique among the replies not in the trash, ignoring case (409 `duplicate_title`). A workspace holds at most 500, counting the ones in the trash (409 `saved_reply_limit`). The new reply has version 1 in its history. */
+        /** @description Needs `saved_replies:create`. The title is unique among the replies not in the trash, ignoring case (409 `duplicate_title`). A workspace holds at most 500, counting the ones in the trash (409 `saved_reply_limit`). The new reply has version 1 in its history. `actions` makes it a macro: what applying it changes on a conversation (POST /api/v1/conversations/{id}/saved-replies/{replyId}/apply). */
         post: operations["createSavedReply"];
         delete?: never;
         options?: never;
@@ -2888,7 +2888,7 @@ export interface paths {
         delete: operations["deleteSavedReply"];
         options?: never;
         head?: never;
-        /** @description Change the title, the body or both. Needs `saved_replies:update`. Send back the `updated_at` you read; when the reply was saved since, nothing changes and the answer is 409 `changed_elsewhere`. A taken title is 409 `duplicate_title`. Every edit adds a version to the history. A reply in the trash is 404. */
+        /** @description Change the title, the body, the actions or any of them. Needs `saved_replies:update`. Send back the `updated_at` you read; when the reply was saved since, nothing changes and the answer is 409 `changed_elsewhere`. A taken title is 409 `duplicate_title`. Every edit adds a version to the history. A reply in the trash is 404. */
         patch: operations["updateSavedReply"];
         trace?: never;
     };
@@ -2944,6 +2944,64 @@ export interface paths {
         put?: never;
         /** @description Make an earlier version the current one. The title and text of that version become a new version; nothing in the history is rewritten. Send back the `updated_at` you read (409 `changed_elsewhere` when the reply was saved since). 409 `duplicate_title` when another reply has that title now. A reply in the trash is 404: restore it from the trash first. */
         post: operations["restoreSavedReplyVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conversations/{id}/saved-replies/{replyId}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+                replyId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Applies a saved reply to the conversation in one call: its text, filled in for this conversation (`reply_text`: `{{customer.name}}` and `{{agent.name}}`), and its actions (status, priority, assignee, tags), as a person's change (a status change may tell the customer in their chat, or ask them for a rating by email; such a status needs `messages:send` too, as on PATCH /api/v1/conversations/{id}, else 403 and nothing changes). With `reply`, the reply is sent first, as POST /api/v1/conversations/{id}/messages sends it (needs `messages:send`, the same trial and Cc rules; `reply.body` left out sends `reply_text`), then the actions are applied; a reply that is refused applies nothing and answers the reply's refusal. With `message_id`, a reply already sent in this conversation is recorded with the actions. With neither, only the actions are applied. A part that cannot be applied is left and listed in `skipped` with why (the value is already set, the tag was deleted, the teammate cannot be assigned); the rest is applied. Undo with POST /api/v1/saved-reply-applications/{id}/undo; the reply stays sent. A reply in the trash is 422 `saved_reply_trashed`. A repeat with the same Idempotency-Key answers the first application and sends and applies nothing; the key with another body is refused with 422 `idempotency_key_reused`. */
+        post: operations["applySavedReply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conversations/{id}/saved-reply-applications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        /** @description The newest 20 saved replies applied to this conversation, newest first: what each sent and changed, what it skipped, and whether it was undone and what the undo kept. */
+        get: operations["listSavedReplyApplications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/saved-reply-applications/{id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Takes back the actions of an applied saved reply. Each part goes back only while it is still what the saved reply set: a tag it added is removed, a tag it removed is added again, the status, priority and assignee return to what they were before. A part someone changed since is kept and listed in `kept` with its value now. The reply it sent stays sent. A status it gives back that tells the customer needs `messages:send` too (403 otherwise, nothing changes). Undoing again changes nothing and answers the application as it is. A repeat with the same Idempotency-Key answers what the first one got; the key with another application is refused with 422 `idempotency_key_reused`. */
+        post: operations["undoSavedReplyApplication"];
         delete?: never;
         options?: never;
         head?: never;
@@ -10763,12 +10821,138 @@ export interface components {
         SavedReplyInput: {
             title: string;
             body: string;
+            actions?: components["schemas"]["SavedReplyActionsInput"];
+        };
+        /** @description What applying the saved reply changes on a conversation; every part is optional, and an empty object (the default) makes it a plain saved reply. A tag may not be both added and removed. */
+        SavedReplyActionsInput: {
+            status?: components["schemas"]["SettableConversationStatus"];
+            priority?: components["schemas"]["Priority"];
+            assignee?: components["schemas"]["SavedReplyAssigneeInput"];
+            add_tag_ids?: string[];
+            remove_tag_ids?: string[];
+        };
+        /** @description `me`: whoever applies it; `nobody`: unassign; or a teammate who can be assigned. */
+        SavedReplyAssigneeInput: ("me" | "nobody") | {
+            /** Format: uuid */
+            agent_id: string;
+        };
+        SavedReplyNamedTag: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        SavedReplyNamedAgent: {
+            /** Format: uuid */
+            agent_id: string;
+            /** @description Null once the teammate was removed from the workspace. */
+            name: string | null;
+        };
+        /** @description The actions with names. A tag deleted since is left out of the lists (applying skips it). All null and empty: a plain saved reply. */
+        SavedReplyActions: {
+            status: components["schemas"]["SettableConversationStatus"] | null;
+            priority: components["schemas"]["Priority"] | null;
+            /** @description `me`, `nobody`, a teammate, or null when it leaves the assignee as it is. */
+            assignee: null | ("me" | "nobody") | components["schemas"]["SavedReplyNamedAgent"];
+            add_tags: components["schemas"]["SavedReplyNamedTag"][];
+            remove_tags: components["schemas"]["SavedReplyNamedTag"][];
+        };
+        /** @description Send `reply` or `message_id`, not both; with neither only the actions are applied. */
+        SavedReplyApplyInput: {
+            /** @description Send this reply first, then apply the actions. */
+            reply?: {
+                /** @description The text to send; left out, the saved reply's text filled in for this conversation. */
+                body?: string;
+                /** @description As POST /api/v1/conversations/{id}/messages takes it. */
+                cc?: string[];
+                /** @description As POST /api/v1/conversations/{id}/messages takes it. */
+                seen_reply_number?: number;
+            };
+            /**
+             * Format: uuid
+             * @description A reply already sent in this conversation (the web app sends it first), recorded with the actions.
+             */
+            message_id?: string;
+        };
+        SavedReplyValueChange: {
+            from: string | null;
+            to: string | null;
+        };
+        SavedReplyAssigneeChange: {
+            from: null | components["schemas"]["SavedReplyNamedAgent"];
+            to: null | components["schemas"]["SavedReplyNamedAgent"];
+        };
+        /** @description What applying changed; null and empty for what it left as it was. */
+        SavedReplyApplied: {
+            status: null | components["schemas"]["SavedReplyValueChange"];
+            priority: null | components["schemas"]["SavedReplyValueChange"];
+            assignee: null | components["schemas"]["SavedReplyAssigneeChange"];
+            added_tags: components["schemas"]["SavedReplyNamedTag"][];
+            removed_tags: components["schemas"]["SavedReplyNamedTag"][];
+        };
+        SavedReplyPartNote: {
+            /** @enum {string} */
+            part: "status" | "priority" | "assignee" | "add_tag" | "remove_tag";
+            /** @description The value it is about: the status, the priority, the teammate's or the tag's name; "a deleted tag" for a tag deleted since (its name went with it). */
+            name: string;
+            /**
+             * @description already_set: the conversation had that value; tag_deleted: the tag was deleted; agent_unavailable: the teammate was removed or cannot be assigned; changed_since (in kept): someone changed it after the saved reply was applied, so the undo left it, and name is its value now.
+             * @enum {string}
+             */
+            reason: "already_set" | "tag_deleted" | "agent_unavailable" | "changed_since";
+        };
+        /** @description The conversation after the application (or after the undo). */
+        SavedReplyApplicationConversation: {
+            status: string;
+            priority: components["schemas"]["Priority"];
+            assignee: null | components["schemas"]["SavedReplyNamedAgent"];
+            tags: components["schemas"]["SavedReplyNamedTag"][];
+        };
+        SavedReplyApplication: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            conversation_id: string;
+            saved_reply: {
+                /**
+                 * Format: uuid
+                 * @description Null once the saved reply was deleted for good; the title stays.
+                 */
+                id: string | null;
+                title: string;
+            };
+            /** @description The saved reply's text filled in for this conversation, as it was when applied. */
+            reply_text: string;
+            /**
+             * Format: uuid
+             * @description The reply sent with it; null when only the actions were applied.
+             */
+            message_id: string | null;
+            /** @description The reply this call sent; null in a list, on an undo, and when no reply was sent. */
+            message: null | components["schemas"]["Message"];
+            applied: components["schemas"]["SavedReplyApplied"];
+            skipped: components["schemas"]["SavedReplyPartNote"][];
+            applied_by: null | components["schemas"]["SavedReplyPerson"];
+            /** @description The agent token it was applied through; null when a person applied it in the web app. */
+            token: null | {
+                /** Format: uuid */
+                id: string | null;
+                label: string;
+            };
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            undone_at: string | null;
+            undone_by: null | components["schemas"]["SavedReplyPerson"];
+            /** @description What the undo left because someone changed it since; empty until undone. */
+            kept: components["schemas"]["SavedReplyPartNote"][];
+            conversation: components["schemas"]["SavedReplyApplicationConversation"];
         };
         SavedReply: {
             /** Format: uuid */
             id: string;
             title: string;
             body: string;
+            actions: components["schemas"]["SavedReplyActions"];
             /** Format: uuid */
             created_by_agent_id: string | null;
             /** Format: date-time */
@@ -10783,6 +10967,7 @@ export interface components {
             id: string;
             title: string;
             body: string;
+            actions: components["schemas"]["SavedReplyActions"];
             /** Format: uuid */
             created_by_agent_id: string | null;
             /** Format: date-time */
@@ -10930,6 +11115,7 @@ export interface components {
             title: string;
             /** @description The text after this change. */
             body: string;
+            actions: components["schemas"]["SavedReplyActions"];
         };
         KBTemplateInput: {
             name: string;
@@ -21627,6 +21813,7 @@ export interface operations {
                     updated_at: string;
                     title?: string;
                     body?: string;
+                    actions?: components["schemas"]["SavedReplyActionsInput"];
                 };
             };
         };
@@ -21747,6 +21934,117 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    applySavedReply: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+                replyId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["SavedReplyApplyInput"];
+            };
+        };
+        responses: {
+            /** @description What was sent and applied */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedReplyApplication"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            402: components["responses"]["WorkspaceLocked"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description The reply was refused as POST /api/v1/conversations/{id}/messages refuses it (`reply_conflict`, `synced_from_freshdesk`), or a key still running (`request_in_progress`). Nothing was sent or applied. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplyConflict"] | components["schemas"]["Error"];
+                };
+            };
+            /** @description saved_reply_trashed: the saved reply is in the trash (restore it first); not_a_reply: message_id names a private note or a customer message, not a reply; or idempotency_key_reused: the Idempotency-Key already names another application, and nothing was sent or applied */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            429: components["responses"]["TrialOutboundLimit"];
+        };
+    };
+    listSavedReplyApplications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The applications */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["SavedReplyApplication"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    undoSavedReplyApplication: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The application, undone */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedReplyApplication"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
         };
     };
     getBilling: {

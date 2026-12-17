@@ -3,3 +3,5 @@
 export { SavedReplyPicker } from './saved-reply-picker';
 export { ArticleLinkPicker } from '../kb/article-link-picker';
 export { MentionPopup } from './mention-picker';
+// The actions of a saved reply (#117): the chip, the line a role without them gets, and the toast once applied.
+export { OnSend, onSendWords } from './on-send';

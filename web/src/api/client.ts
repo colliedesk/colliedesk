@@ -512,8 +512,8 @@ export const api = {
   renameTag: (id: string, name: string) => request(`/api/v1/tags/${encodeURIComponent(id)}`, tagSchema, { method: 'PATCH', body: json<'updateTag'>({ name }) }),
   deleteTag: (id: string) => request(`/api/v1/tags/${encodeURIComponent(id)}`, noContentSchema, { method: 'DELETE' }),
   savedReplies: () => request('/api/v1/saved-replies', savedReplyListSchema),
-  createSavedReply: (title: string, body: string, key: string) => request('/api/v1/saved-replies', savedReplySchema,
-    { method: 'POST', headers: { 'Idempotency-Key': key }, body: json<'createSavedReply'>({ title, body }) }),
+  createSavedReply: (title: string, body: string, key: string, actions?: RequestBody<'createSavedReply'>['actions']) => request('/api/v1/saved-replies', savedReplySchema,
+    { method: 'POST', headers: { 'Idempotency-Key': key }, body: json<'createSavedReply'>({ title, body, actions }) }),
   updateSavedReply: (id: string, value: RequestBody<'updateSavedReply'>) => request(`/api/v1/saved-replies/${id}`, savedReplySchema, { method: 'PATCH', body: json<'updateSavedReply'>(value) }),
   // updatedAt is the version the person saw; the server refuses the delete if the reply was saved since.
   deleteSavedReply: (id: string, updatedAt: string) => requestNoContent(`/api/v1/saved-replies/${id}?${new URLSearchParams({ updated_at: updatedAt })}`, { method: 'DELETE' }),

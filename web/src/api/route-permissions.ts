@@ -53,6 +53,7 @@ export const routePermissions: ReadonlyArray<readonly [string, string]> = [
   ['/api/v1/conversations/{id}/intake', 'messages:read'],
   ['/api/v1/conversations/{id}/message-moves', 'conversations:read'],
   ['/api/v1/conversations/{id}/messages', 'messages:read'],
+  ['/api/v1/conversations/{id}/saved-reply-applications', 'conversations:read'],
   ['/api/v1/conversations/{id}/time-entries', 'conversations:read'],
   ['/api/v1/export', 'workspace:export'],
   ['/api/v1/help-center', 'help_center:read'],

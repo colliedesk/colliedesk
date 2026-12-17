@@ -261,7 +261,7 @@ func exportTags(ctx context.Context, tx pgx.Tx, workspaceID string, sink export.
 }
 
 func exportSavedReplies(ctx context.Context, tx pgx.Tx, workspaceID string, sink export.Sink) error {
-	rows, err := tx.Query(ctx, `SELECT id::text,title,body,created_by_agent_id::text,created_at,updated_at,deleted_at,deleted_by_agent_id::text
+	rows, err := tx.Query(ctx, `SELECT id::text,title,body,actions,created_by_agent_id::text,created_at,updated_at,deleted_at,deleted_by_agent_id::text
 		FROM saved_replies WHERE workspace_id=$1 ORDER BY id`, workspaceID)
 	if err != nil {
 		return fmt.Errorf("export saved replies: %w", err)
@@ -269,7 +269,7 @@ func exportSavedReplies(ctx context.Context, tx pgx.Tx, workspaceID string, sink
 	defer rows.Close()
 	for rows.Next() {
 		var record export.SavedReply
-		if err := rows.Scan(&record.ID, &record.Title, &record.Body, &record.CreatedByAgentID, &record.CreatedAt, &record.UpdatedAt, &record.DeletedAt, &record.DeletedByAgentID); err != nil {
+		if err := rows.Scan(&record.ID, &record.Title, &record.Body, &record.Actions, &record.CreatedByAgentID, &record.CreatedAt, &record.UpdatedAt, &record.DeletedAt, &record.DeletedByAgentID); err != nil {
 			return fmt.Errorf("export saved replies: %w", err)
 		}
 		record.CreatedAt, record.UpdatedAt, record.DeletedAt = domain.UTC(record.CreatedAt), domain.UTC(record.UpdatedAt), domain.UTCOptional(record.DeletedAt)
@@ -375,7 +375,7 @@ func exportSavedViews(ctx context.Context, tx pgx.Tx, workspaceID string, sink e
 }
 
 func exportSavedReplyVersions(ctx context.Context, tx pgx.Tx, workspaceID string, sink export.Sink) error {
-	rows, err := tx.Query(ctx, `SELECT saved_reply_id::text,version,kind,restored_from_version,title,body,changed_by_agent_id::text,token_id::text,token_label,agent_request_id::text,created_at
+	rows, err := tx.Query(ctx, `SELECT saved_reply_id::text,version,kind,restored_from_version,title,body,actions,changed_by_agent_id::text,token_id::text,token_label,agent_request_id::text,created_at
 		FROM saved_reply_versions WHERE workspace_id=$1 ORDER BY saved_reply_id,version`, workspaceID)
 	if err != nil {
 		return fmt.Errorf("export saved reply versions: %w", err)
@@ -383,7 +383,7 @@ func exportSavedReplyVersions(ctx context.Context, tx pgx.Tx, workspaceID string
 	defer rows.Close()
 	for rows.Next() {
 		var record export.SavedReplyVersion
-		if err := rows.Scan(&record.SavedReplyID, &record.Version, &record.Kind, &record.RestoredFromVersion, &record.Title, &record.Body,
+		if err := rows.Scan(&record.SavedReplyID, &record.Version, &record.Kind, &record.RestoredFromVersion, &record.Title, &record.Body, &record.Actions,
 			&record.ChangedByAgentID, &record.TokenID, &record.TokenLabel, &record.AgentRequestID, &record.CreatedAt); err != nil {
 			return fmt.Errorf("export saved reply versions: %w", err)
 		}
@@ -1762,7 +1762,33 @@ func exportIntake(ctx context.Context, tx pgx.Tx, workspaceID string, sink expor
 	if err := exportMessageMoves(ctx, tx, workspaceID, sink); err != nil {
 		return err
 	}
+	if err := exportSavedReplyApplications(ctx, tx, workspaceID, sink); err != nil {
+		return err
+	}
 	return exportAIBacktests(ctx, tx, workspaceID, sink)
+}
+
+// exportSavedReplyApplications writes every saved reply applied to a conversation, oldest first.
+func exportSavedReplyApplications(ctx context.Context, tx pgx.Tx, workspaceID string, sink export.Sink) error {
+	rows, err := tx.Query(ctx, `SELECT id::text,conversation_id::text,saved_reply_id::text,saved_reply_title,reply_text,message_id::text,applied_by_agent_id::text,
+			token_id::text,token_label,before,applied,skipped,created_at,undone_at,undone_by_agent_id::text,kept
+		FROM saved_reply_applications WHERE workspace_id=$1 ORDER BY created_at,id`, workspaceID)
+	if err != nil {
+		return fmt.Errorf("export saved reply applications: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var record export.SavedReplyApplication
+		if err := rows.Scan(&record.ID, &record.ConversationID, &record.SavedReplyID, &record.SavedReplyTitle, &record.ReplyText, &record.MessageID, &record.AppliedByAgentID,
+			&record.TokenID, &record.TokenLabel, &record.Before, &record.Applied, &record.Skipped, &record.CreatedAt, &record.UndoneAt, &record.UndoneByAgentID, &record.Kept); err != nil {
+			return fmt.Errorf("export saved reply applications: %w", err)
+		}
+		record.CreatedAt, record.UndoneAt = domain.UTC(record.CreatedAt), domain.UTCOptional(record.UndoneAt)
+		if err := sink.SavedReplyApplication(record); err != nil {
+			return err
+		}
+	}
+	return rowsError("export saved reply applications", rows)
 }
 
 // exportAIBacktests writes every backtest with its rows and their sources, oldest run first.

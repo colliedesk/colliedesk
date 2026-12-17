@@ -99,15 +99,17 @@ const savedReplyChangeFields = {
   agent_request_id: z.string().uuid().nullable(), created_at: z.string().datetime(),
 };
 export const savedReplyChangeSchema = z.object(savedReplyChangeFields) satisfies z.ZodType<Generated<'SavedReplyChange'>>;
+// What a saved reply does on send (#117): read by the composer and Settings as the server names it.
+const savedReplyActions = { actions: z.any() as z.ZodType<Generated<'SavedReplyActions'>> };
 const savedReplyFields = {
-  id: z.string().uuid(), title: z.string(), body: z.string(), created_by_agent_id: z.string().uuid().nullable(),
+  id: z.string().uuid(), title: z.string(), body: z.string(), ...savedReplyActions, created_by_agent_id: z.string().uuid().nullable(),
   created_at: z.string().datetime(), updated_at: z.string().datetime(), last_change: savedReplyChangeSchema.nullable(),
 };
 export const savedReplySchema = z.object(savedReplyFields) satisfies z.ZodType<Generated<'SavedReply'>>;
 export const trashedSavedReplySchema = z.object({
   ...savedReplyFields, deleted_at: z.string().datetime(), deleted_by: savedReplyPersonSchema.nullable(), purges_at: z.string().datetime(),
 }) satisfies z.ZodType<Generated<'TrashedSavedReply'>>;
-export const savedReplyVersionSchema = z.object({ ...savedReplyChangeFields, title: z.string(), body: z.string() }) satisfies z.ZodType<Generated<'SavedReplyVersion'>>;
+export const savedReplyVersionSchema = z.object({ ...savedReplyChangeFields, title: z.string(), body: z.string(), ...savedReplyActions }) satisfies z.ZodType<Generated<'SavedReplyVersion'>>;
 export const tagSchema = z.object({ id: z.string().uuid(), name: z.string(), color: z.string(), conversation_count: z.number().int().nonnegative().optional() }) satisfies z.ZodType<Generated<'Tag'>>;
 export const contactIdentitySchema = z.object({
   channel_id: z.string().uuid(), kind: z.string(), value: z.string(), display_name: z.string().nullable(),

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import type { ReactNode } from 'react';
 import { messages } from '../../messages';
 import { XIcon } from '../../ui/icons';
 import { composing, isTyping } from '../../lib/typing-target';
@@ -134,13 +135,29 @@ export function ResolveToast({ state }: { state: ToastState }) {
     document.addEventListener('keydown', onKey, true);
     return () => document.removeEventListener('keydown', onKey, true);
   }, []);
+  return <ToastFrame lineId={lineId} first={first} second={second} onHold={state.onHold} onDismiss={state.onDismiss}>
+    {backOffered && <button type="button" className="link-action" onClick={onBack}>{messages.backToInbox}</button>}
+    {offersNext && <button type="button" className="link-action" aria-keyshortcuts="J" onClick={state.onNext}>{text.nextConversation}<kbd aria-hidden="true">J</kbd></button>}
+    {!shown.undone && <UndoButton busy={busy} onUndo={state.onUndo} />}
+  </ToastFrame>;
+}
+
+// Undo with its Z keycap, as every toast of the inbox offers it.
+export const UndoButton = ({ busy, onUndo }: { busy?: boolean; onUndo: () => void }) =>
+  <button type="button" className="link-action" aria-keyshortcuts="Z" disabled={busy} onClick={onUndo}>{messages.undo}<kbd aria-hidden="true">Z</kbd></button>;
+
+// ToastFrame is the toast of the inbox: two lines (what happened, then what else), its buttons and Dismiss. The resolve
+// toast and the toast of a saved reply's actions (#117) both draw it.
+// keepBox: a press on the toast leaves the reply box as it is (open, its focus kept), so on a phone the box does not fold
+// under the finger and move the toast before the click lands.
+export function ToastFrame({ lineId, first, second, onHold, onDismiss, keepBox = false, children }: { lineId: string; first: string; second: string;
+  onHold?: (held: boolean) => void; onDismiss: () => void; keepBox?: boolean; children?: ReactNode }) {
   return <div role="group" aria-labelledby={lineId} className="resolve-toast"
-    onMouseEnter={() => state.onHold(true)} onMouseLeave={() => state.onHold(false)} onFocus={() => state.onHold(true)} onBlur={() => state.onHold(false)}>
+    onPointerDown={keepBox ? (event) => event.stopPropagation() : undefined} onMouseDown={keepBox ? (event) => event.preventDefault() : undefined}
+    onMouseEnter={() => onHold?.(true)} onMouseLeave={() => onHold?.(false)} onFocus={() => onHold?.(true)} onBlur={() => onHold?.(false)}>
     <p className="toast-text"><span className="toast-subject" id={lineId}>{first}</span>{second && <>{' '}<span className="toast-more">{second}</span></>}</p>
     <span className="toast-actions">
-      {backOffered && <button type="button" className="link-action" onClick={onBack}>{messages.backToInbox}</button>}
-      {offersNext && <button type="button" className="link-action" aria-keyshortcuts="J" onClick={state.onNext}>{text.nextConversation}<kbd aria-hidden="true">J</kbd></button>}
-      {!shown.undone && <button type="button" className="link-action" aria-keyshortcuts="Z" disabled={busy} onClick={state.onUndo}>{messages.undo}<kbd aria-hidden="true">Z</kbd></button>}
-      <button type="button" className="icon-button" aria-label={messages.dismiss} onClick={state.onDismiss}><XIcon /></button>
+      {children}
+      <button type="button" className="icon-button" aria-label={messages.dismiss} onClick={onDismiss}><XIcon /></button>
     </span></div>;
 }

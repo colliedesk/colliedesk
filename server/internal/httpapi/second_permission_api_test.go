@@ -18,6 +18,7 @@ var secondPermissionRoutes = []struct {
 	{http.MethodPost, "/api/v1/conversations/{id}/article-request", auth.PermConversationsRead, auth.PermKBArticlesRead},
 	{http.MethodDelete, "/api/v1/conversations/{id}/article-request", auth.PermConversationsRead, auth.PermKBArticlesRead},
 	{http.MethodPost, "/api/v1/conversations/{id}/messages/{messageId}/article", auth.PermKBArticlesCreate, auth.PermConversationsRead},
+	{http.MethodPost, "/api/v1/conversations/{id}/saved-replies/{replyId}/apply", auth.PermConversationsUpdate, auth.PermSavedRepliesRead},
 	{http.MethodPost, "/api/v1/conversations/{id}/ai-triage/{suggestionId}/accept", auth.PermAIAssistCreate, auth.PermConversationsUpdate},
 	{http.MethodPost, "/api/v1/conversations/{id}/ai-triage/{suggestionId}/undo", auth.PermAIAssistCreate, auth.PermConversationsUpdate},
 	{http.MethodPut, "/api/v1/help-center/domain", auth.PermHelpCenterUpdate, auth.PermKBArticlesPublish},
@@ -34,7 +35,7 @@ var secondPermissionRoutes = []struct {
 
 func filledPath(pattern string) string {
 	return strings.NewReplacer("{id}", "00000000-0000-4000-8000-000000000001", "{messageId}", "00000000-0000-4000-8000-000000000002",
-		"{suggestionId}", "00000000-0000-4000-8000-000000000003", "{locale}", "fr").Replace(pattern)
+		"{suggestionId}", "00000000-0000-4000-8000-000000000003", "{replyId}", "00000000-0000-4000-8000-000000000004", "{locale}", "fr").Replace(pattern)
 }
 
 // A route that needs two permissions is refused by the route table, before its handler reads the body:

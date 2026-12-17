@@ -8,6 +8,8 @@ import { Choice } from '../../../ui/choice';
 import { HelpTip, LockedReason } from '../../../ui/help-tip';
 import { PlusIcon, TriangleAlertIcon, XIcon } from '../../../ui/icons';
 import { Sheet } from '../../../ui/sheet';
+import { TagPicker } from '../action-fields';
+import type { TagChoice } from '../action-fields';
 import { useConfirmDrop, useUnsavedText } from '../settings-edits';
 import { ruleMessages as m } from './rule-messages';
 import { priorityMark, ruleLines } from './rule-summary';
@@ -25,7 +27,7 @@ export const maxTags = 10;
 const maxHours = 8760;
 
 export interface Person { id: string; name: string }
-export interface TagChoice { id: string; name: string }
+export type { TagChoice } from '../action-fields';
 
 // What the form holds: the rule as the person is writing it.
 export type Trigger = ArrivalRule['trigger'];
@@ -365,7 +367,7 @@ export function RuleEditor({ rule, trigger = 'arrival', preset = false, agents, 
               </select>
               {inactive && <p className="field-note warn-copy" data-quiet="state"><TriangleAlertIcon /><span>{m.assigneeGone(inactive.name)}</span></p>}
             </div>
-            <TagPicker tags={tags} known={base?.actions.tags ?? []} chosen={draft.tagIds} onChange={(tagIds) => set({ tagIds })} />
+            <TagPicker tags={tags} known={base?.actions.tags ?? []} chosen={draft.tagIds} onChange={(tagIds) => set({ tagIds })} max={maxTags} fullText={m.tagsFull} />
             <div className="rule-action">
               <label htmlFor={`${ids}-priority`}>{m.priorityLabel}</label>
               <select id={`${ids}-priority`} value={draft.priority} onChange={(event) => set({ priority: event.target.value as Priority | '' })}>
@@ -385,39 +387,6 @@ export function RuleEditor({ rule, trigger = 'arrival', preset = false, agents, 
         </fieldset>
       </form>
     </Sheet>
-  );
-}
-
-// TagPicker is Add tags: the tags chosen as chips, and Add tag opening a list to find and tick tags, up to 10.
-function TagPicker({ tags, known, chosen, onChange }: { tags: TagChoice[]; known: TagChoice[]; chosen: string[]; onChange: (ids: string[]) => void }) {
-  const [open, setOpen] = useState(false);
-  const [find, setFind] = useState('');
-  const button = useRef<HTMLButtonElement>(null);
-  const labelId = useId();
-  const nameOf = (id: string) => tags.find((tag) => tag.id === id)?.name ?? known.find((tag) => tag.id === id)?.name ?? id;
-  const full = chosen.length >= maxTags;
-  const shown = tags.filter((tag) => tag.name.toLowerCase().includes(find.trim().toLowerCase()));
-  const closeMenu = () => { setOpen(false); setFind(''); button.current?.focus(); };
-  return (
-    <div className="rule-action">
-      <span className="field-label" id={labelId}>{m.addTags}</span>
-      <div className="rule-tags" role="group" aria-labelledby={labelId}>
-        {chosen.map((id) => <span key={id} className="rule-tag"><span>{nameOf(id)}</span>
-          <button type="button" className="icon-button" aria-label={m.removeTag(nameOf(id))} onClick={() => onChange(chosen.filter((other) => other !== id))}><XIcon /></button></span>)}
-        <button ref={button} type="button" aria-expanded={open} onClick={() => (open ? closeMenu() : setOpen(true))}><PlusIcon />{m.addTag}</button>
-      </div>
-      {open && <div className="rule-tag-menu" role="group" aria-label={m.tagsToAdd}
-        onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeMenu(); } }}>
-        <input type="search" aria-label={m.findTag} placeholder={m.findTag} value={find} autoFocus onChange={(event) => setFind(event.target.value)} />
-        {shown.length === 0 && <p className="field-note">{m.noTagsFound}</p>}
-        {shown.map((tag) => {
-          const on = chosen.includes(tag.id);
-          return <label key={tag.id}><input type="checkbox" checked={on} disabled={!on && full}
-            onChange={() => onChange(on ? chosen.filter((id) => id !== tag.id) : [...chosen, tag.id])} />{tag.name}</label>;
-        })}
-      </div>}
-      {full && <p className="field-note" data-quiet="state">{m.tagsFull}</p>}
-    </div>
   );
 }
 
