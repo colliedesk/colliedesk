@@ -95,6 +95,8 @@ test.describe('the most links at every width', () => {
   test.use({ bypassCSP: true });
 
   test('help center links: 5 long header links, a website, 2 languages, 10 footer links and 6 social accounts fit a phone and a tablet with no sideways scroll', async ({ page }) => {
+    // 16 page loads, each with an axe scan: about 21 s on a CI runner, so the default 30 s left no margin.
+    test.setTimeout(90_000);
     const { base, headers } = await helpCenter(page);
     const saved = await (await page.request.get(`${servers.main}/api/v1/help-center/theme`, { headers })).json() as Record<string, unknown>;
     const put = await page.request.put(`${servers.main}/api/v1/help-center/theme`, { headers, data: {
