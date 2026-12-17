@@ -202,11 +202,11 @@ test('the header button ignores presses while the change runs, keeps the focus, 
   expect(resolve).not.toHaveAttribute('aria-disabled');
 });
 
-const zaloRef = { id: '12121212-1212-4212-8212-121212121212', type: 'zalo', name: 'Hảo Đạt OA', enabled: true, deleted: false, replies_via: null };
+const zaloRef = { id: '12121212-1212-4212-8212-121212121212', type: 'zalo', name: 'Bếp Mây OA', enabled: true, deleted: false, replies_via: null };
 test('a change that would tell the customer says so on the button, and its arrow offers the quiet one', async () => {
   const onSetStatus = vi.fn().mockResolvedValue(undefined);
   render(<TimelinePanel conversation={{ ...thread, channel_ref: zaloRef, status_notices: ['resolved', 'closed'] }} items={[]} timezone="UTC" onSetStatus={onSetStatus} />);
-  const resolve = screen.getByRole('button', { name: 'Resolve and tell the customer on Hảo Đạt OA' });
+  const resolve = screen.getByRole('button', { name: 'Resolve and tell the customer on Bếp Mây OA' });
   expect(resolve).toHaveTextContent('Resolve and tell');
   expect(resolve).not.toHaveAttribute('data-tip');
   const more = screen.getByLabelText('More ways to resolve', { selector: 'summary' });
@@ -220,7 +220,7 @@ test('a change that would tell the customer says so on the button, and its arrow
 
 test('Reopen that tells offers a quiet reopen, to add a note; a change that tells nothing has no arrow', async () => {
   const { unmount } = render(<TimelinePanel conversation={{ ...thread, status: 'closed', channel_ref: zaloRef, status_notices: ['open'] }} items={[]} timezone="UTC" onSetStatus={vi.fn().mockResolvedValue(undefined)} />);
-  expect(screen.getByRole('button', { name: 'Reopen and tell the customer on Hảo Đạt OA' })).toHaveTextContent('Reopen and tell');
+  expect(screen.getByRole('button', { name: 'Reopen and tell the customer on Bếp Mây OA' })).toHaveTextContent('Reopen and tell');
   expect(within(screen.getByRole('group', { name: 'More ways to reopen' })).getByRole('button', { name: /Reopen without telling the customer/ })).toHaveTextContent('To add a note or fix a detail');
   unmount();
   render(<TimelinePanel conversation={{ ...thread, channel_ref: zaloRef, status_notices: ['open'] }} items={[]} timezone="UTC" onSetStatus={vi.fn()} />);
@@ -234,8 +234,8 @@ test('the last status change not made by a person on the team is one quiet line,
   const closed = { ...thread, status: 'closed' as const, channel_ref: zaloRef, last_status_change: { to: 'closed' as const, at: '2026-10-18T09:00:00Z', by: 'auto_close' as const } };
   const { unmount } = render(<TimelinePanel conversation={closed} items={[first, later]} timezone="UTC" canManageChannels />);
   const line = screen.getByText(/Closed by itself after staying resolved/).closest('p') as HTMLElement;
-  expect(line).toHaveTextContent('Closed by itself after staying resolved (Hảo Đạt OA setting)');
-  expect(within(line).getByRole('link', { name: 'Hảo Đạt OA' })).toHaveAttribute('href', `/settings/channels/${zaloRef.id}?tab=messages`);
+  expect(line).toHaveTextContent('Closed by itself after staying resolved (Bếp Mây OA setting)');
+  expect(within(line).getByRole('link', { name: 'Bếp Mây OA' })).toHaveAttribute('href', `/settings/channels/${zaloRef.id}?tab=messages`);
   expect(line.querySelector('time')).toHaveAttribute('datetime', '2026-10-18T09:00:00Z');
   const stack = line.parentElement as HTMLElement;
   const order = Array.from(stack.children);
@@ -243,8 +243,8 @@ test('the last status change not made by a person on the team is one quiet line,
   expect(order.indexOf(line)).toBeLessThan(order.length - 1);
   unmount();
   render(<TimelinePanel conversation={closed} items={[first]} timezone="UTC" />);
-  expect(screen.queryByRole('link', { name: 'Hảo Đạt OA' })).not.toBeInTheDocument();
-  expect(screen.getByText(/Closed by itself after staying resolved \(Hảo Đạt OA setting\)/)).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Bếp Mây OA' })).not.toBeInTheDocument();
+  expect(screen.getByText(/Closed by itself after staying resolved \(Bếp Mây OA setting\)/)).toBeInTheDocument();
 });
 
 test('a status line names who set it: a token, the customer, their Reopen command, the import; never a person on the team', () => {
@@ -308,13 +308,13 @@ test('another conversation shows neither', () => {
 
 test('a notice the channel sent by itself is written by the channel, named even when it was removed', () => {
   const notice: Message = { ...base, id: '66666666-6666-4666-8666-666666666666', kind: 'outgoing', body: 'Đã nhận yêu cầu.', notice_kind: 'received' };
-  const conversation = (deleted: boolean) => ({ id: base.conversation_id, subject: 'Máy in', channel_ref: { id: '77777777-7777-4777-8777-777777777777', type: 'zalo_oa', name: 'Hảo Đạt OA', enabled: true, deleted, replies_via: null } }) as unknown as Conversation;
+  const conversation = (deleted: boolean) => ({ id: base.conversation_id, subject: 'Máy in', channel_ref: { id: '77777777-7777-4777-8777-777777777777', type: 'zalo_oa', name: 'Bếp Mây OA', enabled: true, deleted, replies_via: null } }) as unknown as Conversation;
   const { unmount } = render(<TimelinePanel conversation={conversation(false)} items={[notice]} timezone="UTC" />);
-  expect(screen.getByText('Hảo Đạt OA')).toBeInTheDocument();
+  expect(screen.getByText('Bếp Mây OA')).toBeInTheDocument();
   expect(screen.getByText('Sent by the channel · not a reply')).toBeInTheDocument();
   unmount();
   render(<TimelinePanel conversation={conversation(true)} items={[notice]} timezone="UTC" />);
-  expect(screen.getByText('Hảo Đạt OA')).toBeInTheDocument();
+  expect(screen.getByText('Bếp Mây OA')).toBeInTheDocument();
 });
 
 // A press on a picture opens every picture, video and voice clip of the conversation, in timeline order.

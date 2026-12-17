@@ -91,9 +91,9 @@ func TestInvitePreviewShowsTheInviteAndLeavesTheLinkUsable(t *testing.T) {
 	api, clock, session, _ := clockedAPI(t, nil)
 	admin := session("Northwind Support", "mai@northwind.example.com")
 	kbCall(t, api, http.MethodPatch, "/api/v1/agents/me/display-name", map[string]any{"display_name": "Mai Tran"}, admin, http.StatusOK, nil)
-	_, link := createContractInvite(t, api, admin, "Paul@DropTrack.example.com", "agent")
+	_, link := createContractInvite(t, api, admin, "Paul@Northwind.example.com", "agent")
 	token := linkToken(t, link)
-	pending := invitePreview{State: "pending", WorkspaceName: "Northwind Support", InvitedBy: "Mai Tran", Email: "paul@droptrack.example.com",
+	pending := invitePreview{State: "pending", WorkspaceName: "Northwind Support", InvitedBy: "Mai Tran", Email: "paul@northwind.example.com",
 		Roles: []string{"Agent"}, ExpiresAt: clock.Now().Add(15 * time.Minute)}
 
 	for range 3 {

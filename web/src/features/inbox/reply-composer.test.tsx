@@ -697,8 +697,8 @@ const deferred = () => {
 };
 
 test('Send and resolve on a chat that tells says so in its tooltip', () => {
-  const { unmount } = render(<ReplyComposer onSubmit={vi.fn()} onResolve={vi.fn()} resolveTells="Hảo Đạt OA" />);
-  expect(screen.getByRole('button', { name: 'Send and resolve' })).toHaveAttribute('data-tip', expect.stringMatching(/^Send and resolve · (⌘⇧↵|Ctrl Shift ↵) · Hảo Đạt OA also tells the customer$/));
+  const { unmount } = render(<ReplyComposer onSubmit={vi.fn()} onResolve={vi.fn()} resolveTells="Bếp Mây OA" />);
+  expect(screen.getByRole('button', { name: 'Send and resolve' })).toHaveAttribute('data-tip', expect.stringMatching(/^Send and resolve · (⌘⇧↵|Ctrl Shift ↵) · Bếp Mây OA also tells the customer$/));
   unmount();
   render(<ReplyComposer onSubmit={vi.fn()} onResolve={vi.fn()} />);
   expect(screen.getByRole('button', { name: 'Send and resolve' })).toHaveAttribute('data-tip', expect.stringMatching(/^Send and resolve · (⌘⇧↵|Ctrl Shift ↵)$/));

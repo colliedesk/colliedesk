@@ -894,7 +894,7 @@ test('resolving quietly from the header sends notify false; a plain press sends 
   quietApis();
   api.conversations.mockReset();
   const alpha = conversation('11111111-1111-4111-8111-111111111111', 'Alpha conversation');
-  const zalo = { id: '12121212-1212-4212-8212-121212121212', type: 'zalo', name: 'Hảo Đạt OA', enabled: true, deleted: false, replies_via: null };
+  const zalo = { id: '12121212-1212-4212-8212-121212121212', type: 'zalo', name: 'Bếp Mây OA', enabled: true, deleted: false, replies_via: null };
   api.conversations.mockResolvedValue({ items: [{ ...alpha, channel_ref: zalo }], page: 1, page_size: 50 });
   api.conversation.mockResolvedValue({ ...alpha, channel_ref: zalo, status_notices: ['resolved'] });
   api.updateConversation.mockResolvedValue({ ...alpha, channel_ref: zalo });
@@ -903,7 +903,7 @@ test('resolving quietly from the header sends notify false; a plain press sends 
   const more = within(await screen.findByRole('group', { name: 'More ways to resolve' }));
   fireEvent.click(more.getByRole('button', { name: 'Resolve without telling the customer' }));
   await waitFor(() => expect(api.updateConversation).toHaveBeenCalledWith(alpha.id, { status: 'resolved', notify: false }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Resolve and tell the customer on Hảo Đạt OA' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Resolve and tell the customer on Bếp Mây OA' }));
   await waitFor(() => expect(api.updateConversation).toHaveBeenLastCalledWith(alpha.id, { status: 'resolved' }));
 });
 
@@ -912,7 +912,7 @@ test('a listed chat conversation cannot be resolved from the header until the se
   api.conversations.mockReset();
   api.conversation.mockReset();
   const alpha = conversation('11111111-1111-4111-8111-111111111111', 'Alpha conversation');
-  const zalo = { id: '12121212-1212-4212-8212-121212121212', type: 'zalo', name: 'Hảo Đạt OA', enabled: true, deleted: false, replies_via: null };
+  const zalo = { id: '12121212-1212-4212-8212-121212121212', type: 'zalo', name: 'Bếp Mây OA', enabled: true, deleted: false, replies_via: null };
   api.conversations.mockResolvedValue({ items: [{ ...alpha, channel_ref: zalo }], page: 1, page_size: 50 });
   api.conversation.mockReturnValue(new Promise(() => {}));
   api.updateConversation.mockClear();
@@ -930,11 +930,11 @@ test('the first row shown with nothing picked is read for its notices too, so it
   api.conversations.mockReset();
   api.conversation.mockReset();
   const alpha = conversation('11111111-1111-4111-8111-111111111111', 'Alpha conversation');
-  const zalo = { id: '12121212-1212-4212-8212-121212121212', type: 'zalo', name: 'Hảo Đạt OA', enabled: true, deleted: false, replies_via: null };
+  const zalo = { id: '12121212-1212-4212-8212-121212121212', type: 'zalo', name: 'Bếp Mây OA', enabled: true, deleted: false, replies_via: null };
   api.conversations.mockResolvedValue({ items: [{ ...alpha, channel_ref: zalo, may_tell_customer: true }], page: 1, page_size: 50 });
   api.conversation.mockResolvedValue({ ...alpha, channel_ref: zalo, may_tell_customer: true, status_notices: ['resolved'] });
   renderRoute();
-  const resolve = await screen.findByRole('button', { name: 'Resolve and tell the customer on Hảo Đạt OA' });
+  const resolve = await screen.findByRole('button', { name: 'Resolve and tell the customer on Bếp Mây OA' });
   expect(resolve).not.toHaveAttribute('aria-disabled');
   expect(api.conversation).toHaveBeenCalledWith(alpha.id);
 });

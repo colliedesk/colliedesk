@@ -82,7 +82,7 @@ test('a conversation without targets shows no Targets section', () => {
   expect(screen.queryByRole('region', { name: 'Targets' })).toBeNull();
 });
 
-const zaloRef = { id: '12121212-1212-4212-8212-121212121212', type: 'zalo', name: 'Hảo Đạt OA', enabled: true, deleted: false, replies_via: null };
+const zaloRef = { id: '12121212-1212-4212-8212-121212121212', type: 'zalo', name: 'Bếp Mây OA', enabled: true, deleted: false, replies_via: null };
 test('on a chat that tells, Status is a menu: Tell the customer first, ticked, and unticked the status is set quietly', () => {
   const onUpdate = vi.fn();
   const chat = { ...conversation(null), channel_ref: zaloRef, status_notices: ['resolved', 'closed', 'open'] } as Conversation;
@@ -93,7 +93,7 @@ test('on a chat that tells, Status is a menu: Tell the customer first, ticked, a
   const menu = within(screen.getByRole('group', { name: 'Status' }));
   const tell = menu.getByRole('checkbox', { name: 'Tell the customer' });
   expect(tell).toBeChecked();
-  expect(menu.getByText('Hảo Đạt OA tells Resolved, Closed and Reopened.')).toBeInTheDocument();
+  expect(menu.getByText('Bếp Mây OA tells Resolved, Closed and Reopened.')).toBeInTheDocument();
   expect(tell.compareDocumentPosition(menu.getByRole('button', { name: 'Resolved' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(menu.queryByRole('button', { name: 'Pending' })).not.toBeInTheDocument();
   fireEvent.click(menu.getByRole('button', { name: 'Resolved' }));
@@ -108,7 +108,7 @@ test('the menu says which statuses stay quiet, and ticks Tell the customer again
   const chat = { ...conversation(null), status: 'open', channel_ref: zaloRef, status_notices: ['resolved'] } as Conversation;
   render(<DetailsPanel conversation={chat} agents={[]} tags={[]} onUpdate={vi.fn()} />);
   const menu = within(screen.getByRole('group', { name: 'Status' }));
-  expect(menu.getByText('Hảo Đạt OA tells Resolved; Pending and Closed stay quiet.')).toBeInTheDocument();
+  expect(menu.getByText('Bếp Mây OA tells Resolved; Pending and Closed stay quiet.')).toBeInTheDocument();
   fireEvent.click(menu.getByRole('checkbox', { name: 'Tell the customer' }));
   const details = document.querySelector('.status-pick') as HTMLDetailsElement;
   details.open = true;
@@ -133,8 +133,8 @@ test('Status is a menu for email too: arrow keys change nothing, a chosen status
 
 test('every chat conversation has the Status menu: notices unknown, none for the other statuses, or no channel known', () => {
   const cases: [Partial<Conversation>, string][] = [
-    [{ channel_ref: zaloRef }, 'Hảo Đạt OA may tell the customer the status you pick.'],
-    [{ channel_ref: zaloRef, status_notices: [] }, 'Hảo Đạt OA has no words for these statuses: they are set quietly.'],
+    [{ channel_ref: zaloRef }, 'Bếp Mây OA may tell the customer the status you pick.'],
+    [{ channel_ref: zaloRef, status_notices: [] }, 'Bếp Mây OA has no words for these statuses: they are set quietly.'],
     [{ status_notices: ['open'] }, 'The channel tells Reopened; Pending and Closed stay quiet.'],
   ];
   for (const [change, words] of cases) {
@@ -327,5 +327,5 @@ test('on an email conversation that asks for a rating, Status says Resolved and 
 test('a chat that tells and an email that asks say both', () => {
   const both = { ...conversation(null), status: 'open', channel_ref: zaloRef, status_notices: ['resolved', 'closed'], rating_on: ['resolved', 'closed'], chat_notices: ['resolved'] } as Conversation;
   render(<DetailsPanel conversation={both} agents={[]} tags={[]} onUpdate={vi.fn()} />);
-  expect(within(screen.getByRole('group', { name: 'Status' })).getByText('Hảo Đạt OA tells Resolved; Pending and Closed stay quiet. Resolved and Closed also ask for a rating by email.')).toBeInTheDocument();
+  expect(within(screen.getByRole('group', { name: 'Status' })).getByText('Bếp Mây OA tells Resolved; Pending and Closed stay quiet. Resolved and Closed also ask for a rating by email.')).toBeInTheDocument();
 });

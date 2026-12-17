@@ -13,7 +13,7 @@ const row = (id: string, subject: string, status: Conversation['status'] = 'open
 });
 const refund = row('11111111-1111-4111-8111-111111111111', 'Refund for order 1042');
 const invoice = row('33333333-3333-4333-8333-333333333333', 'Invoice address');
-const zaloRef = { id: '12121212-1212-4212-8212-121212121212', type: 'zalo', name: 'Hảo Đạt OA', enabled: true, deleted: false, replies_via: null };
+const zaloRef = { id: '12121212-1212-4212-8212-121212121212', type: 'zalo', name: 'Bếp Mây OA', enabled: true, deleted: false, replies_via: null };
 // The header's Request article button reads the query cache.
 const render = (page: ReactElement) => renderPage(page, { wrapper: ({ children }) => <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider> });
 const header = () => within(screen.getByRole('region', { name: 'Timeline' }));
@@ -47,8 +47,8 @@ test('Undo of a pending conversation brings it back to Pending, not Open', async
 test('the toast names the chat that told the customer, since Undo cannot take that message back', async () => {
   const chat = { ...refund, channel_ref: zaloRef, status_notices: ['resolved' as const] };
   render(<InboxPage conversations={[chat]} selected={chat} onSetStatus={vi.fn().mockResolvedValue(undefined)} />);
-  fireEvent.click(header().getByRole('button', { name: 'Resolve and tell the customer on Hảo Đạt OA' }));
-  expect(await screen.findByRole('group', { name: /resolved/i })).toHaveTextContent('Conversation resolved. Hảo Đạt OA told the customer.');
+  fireEvent.click(header().getByRole('button', { name: 'Resolve and tell the customer on Bếp Mây OA' }));
+  expect(await screen.findByRole('group', { name: /resolved/i })).toHaveTextContent('Conversation resolved. Bếp Mây OA told the customer.');
 });
 
 test('Send and resolve confirms with the same toast once the status changed', async () => {

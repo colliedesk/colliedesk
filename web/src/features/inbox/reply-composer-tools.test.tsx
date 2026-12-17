@@ -68,8 +68,8 @@ test('Send and resolve says before the press what comes after it', () => {
   rerender(<ReplyComposer onSubmit={vi.fn()} onResolve={vi.fn()} afterResolve="last" />);
   expect(button()).toHaveAttribute('data-tip', expect.stringMatching(/^Send and resolve\. This is the last one in this list · /));
   expect(button()).toHaveAccessibleDescription('This is the last conversation in this list.');
-  rerender(<ReplyComposer onSubmit={vi.fn()} onResolve={vi.fn()} resolveTells="Hảo Đạt OA" />);
-  expect(button()).toHaveAttribute('data-tip', expect.stringMatching(/^Send and resolve · .+ · Hảo Đạt OA also tells the customer$/));
+  rerender(<ReplyComposer onSubmit={vi.fn()} onResolve={vi.fn()} resolveTells="Bếp Mây OA" />);
+  expect(button()).toHaveAttribute('data-tip', expect.stringMatching(/^Send and resolve · .+ · Bếp Mây OA also tells the customer$/));
 });
 
 test('the box reports whether it holds anything not sent: text, a note, a file or an edited Cc', () => {
