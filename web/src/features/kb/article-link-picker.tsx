@@ -39,7 +39,12 @@ export function articleLink(article: Pick<KBArticleSummary, 'title' | 'url'>, te
 // The settings open in a new tab, so the draft and the files in the reply box stay where they are.
 const openHelpCenterSettings = () => { window.open('/knowledge/settings#help-center-heading', '_blank', 'noopener'); };
 // An article only help chat or the team sees has no public page: a reply takes its text, an article links none.
+// One for signed-in customers has a page a customer reads after signing in: its address is on the primary help
+// center, so a reply links it while that help center lets customers sign in and shows it (requests on, no warning),
+// else takes its text; an article never links it (its readers may not).
 const restricted = (article: KBArticleSummary) => article.effective_visibility !== 'everyone';
+const linkable = (article: KBArticleSummary, signIn: boolean) =>
+  !restricted(article) || (signIn && article.effective_visibility === 'signed_in' && article.visibility_warning === null);
 
 export function ArticleLinkPicker({ box, onInsert, onPick, exclude, onClose, canManage = false }: ArticleLinkPickerProps) {
   const [text, setText] = useState('');
@@ -52,6 +57,11 @@ export function ArticleLinkPicker({ box, onInsert, onPick, exclude, onClose, can
   // Settings tab the list itself opens, or an article published a moment ago.
   const center = useQuery({ queryKey: ['help-center'], queryFn: kbApi.helpCenter, refetchOnMount: 'always' });
   const enabled = center.data?.enabled === true;
+  const signIn = center.data?.request_form === true;
+  const detailOf = (article: KBArticleSummary) => {
+    if (article.effective_visibility === 'signed_in') return linkable(article, signIn) ? v.linkSignedIn : v.insertSignedIn;
+    return restricted(article) ? v.insertText : article.url.replace(/^https?:\/\//, '');
+  };
   // Known to be off, not merely unanswered yet (or last seen off and being asked again): what is typed
   // meanwhile is the search once it answers.
   const off = center.data?.enabled === false && !center.isFetching;
@@ -69,7 +79,7 @@ export function ArticleLinkPicker({ box, onInsert, onPick, exclude, onClose, can
   const insert = (article: KBArticleSummary) => {
     if (onPick) { onPick(article); return; }
     // The published text, as the help center would show it; the box puts it at the cursor.
-    if (restricted(article)) {
+    if (!linkable(article, signIn)) {
       setProblem(undefined);
       kbApi.article(article.id).then((full) => onInsert?.(full.body_md), () => setProblem(v.insertFailed));
       return;
@@ -99,7 +109,7 @@ export function ArticleLinkPicker({ box, onInsert, onPick, exclude, onClose, can
     }}>
       <SavedReplyPicker replies={items} onPick={insert} onClose={onClose} state={state} texts={texts}
         onQueryChange={off ? undefined : (value) => { setText(value); setQueued(false); }} onManage={off && canManage ? openHelpCenterSettings : undefined}
-        detail={(article) => restricted(article) ? v.insertText : article.url.replace(/^https?:\/\//, '')}
+        detail={detailOf}
         badge={(article) => restricted(article) ? <VisibilityBadge visibility={article.effective_visibility} /> : undefined} />
       {problem && <p role="alert" className="error-copy">{problem}</p>}
     </div>

@@ -79,3 +79,26 @@ func TestOnlyTeamSideFilesReadThePublishedStatusDirectly(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// botSurfaceFiles serve what bots and caches read whoever asks: sitemap.xml and llms.txt (the index).
+// They read the public views only (publicKBArticle, indexedKBArticle), never what a signed-in visitor
+// may also see, so an article kept for signed-in customers never reaches a public address.
+var botSurfaceFiles = []string{"help-center-index.go"}
+
+// shownNames are what reads as a signed-in visitor when the help center says one signed in.
+var shownNames = regexp.MustCompile(`kb_help_center_shown_|visibleKBArticle|visibleKBCollection|shownKBArticle|signedInOnly`)
+
+func TestTheBotSurfacesReadOnlyThePublicViews(t *testing.T) {
+	for _, name := range botSurfaceFiles {
+		source, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if found := shownNames.FindAllString(string(source), -1); len(found) > 0 {
+			t.Errorf("%s reads %v: sitemap.xml and llms.txt read publicKBArticle (indexedKBArticle), never what a signed-in visitor may see", name, found)
+		}
+	}
+	if !shownNames.MatchString("WHERE `+shownKBArticle+`") || shownNames.MatchString("WHERE `+indexedKBArticle+`") {
+		t.Fatal("the gate does not tell the shown readers from the public ones")
+	}
+}

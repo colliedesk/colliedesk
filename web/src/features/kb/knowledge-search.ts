@@ -5,7 +5,7 @@ import type { Generated } from '../../api/schemas';
 // and its CSV export send, and back. It has no other imports, so the first bundle can read the address.
 
 export type KBArticleFilters = Generated<'KBArticleFilters'>;
-const visibilities = ['everyone', 'help_chat', 'agents'] as const;
+const visibilities = ['everyone', 'signed_in', 'help_chat', 'agents'] as const;
 type Visibility = (typeof visibilities)[number];
 
 export interface KnowledgeSearch {

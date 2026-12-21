@@ -1097,28 +1097,50 @@ Migration `20261120184320-kb-article-reviews`; code `store/kb-reviews.go`, `kb-r
 
 ## Visibility
 
-Migration `kb-visibility`; code in `server/internal/store/kb-visibility*.go`. User page:
+Migration `kb-visibility` and `kb-signed-in-visibility` (#343); code in `server/internal/store/kb-visibility*.go`. User page:
 [knowledge-base.md](../user/knowledge-base.md#visibility).
 
 - **One public definition.** `kb_articles.visibility` and `kb_collections.visibility` hold `everyone`,
-  `help_chat` or `agents`. What a customer may read is decided only by the `security_invoker` views:
+  `signed_in`, `help_chat` or `agents`. What a customer may read is decided only by the `security_invoker` views:
   `kb_article_visibility` (the effective rank), `kb_public_articles` (help center), `kb_help_chat_articles`
   (help chat) and `kb_published_articles` (team-side AI), with the `*_translations` views beside them.
   Forced row-level security still applies, since the views run as the caller.
-- **Most restrictive wins, and it fails closed.** The effective rank is the greatest of the article's
-  own, its home's and every live extra collection's, each with its live parents. A home that is not
-  live counts as `agents`, and `kb_visibility_rank` ranks any unknown value as `agents`
-  (`domain.KBVisibilityRank` agrees), so a mistake hides an article rather than showing it.
+- **A rank is a set of restrictions, and it fails closed.** `signed_in` and `help_chat` do not compare
+  (one has a page for some customers, the other no page but answers everyone), so a rank holds two bits:
+  1 no page on the help center, 2 not for a visitor who did not sign in (and never help chat). `everyone`
+  is 0, `help_chat` 1, `signed_in` 2, `agents` 3. The effective rank is the bitwise OR (`|`, `bit_or`) of
+  the article's own, its home's and every live extra collection's, each with its live parents, so
+  `signed_in` with `help_chat` is `agents`. A home that is not live counts as `agents` (3), and
+  `kb_visibility_rank` ranks any unknown value as `agents` (`domain.KBVisibilityRank` agrees), so a
+  mistake hides an article rather than showing it. Ranks are computed, never stored: `agents` moved from 2
+  to 3 without a row changing. The help chat views keep `rank <= 1`, the public ones `rank = 0`.
 - **Raising is a publish.** Any write that may show a published article to more people (its own
   value, a collection's value or parent, publishing a draft that moves it, restoring a collection from
   the trash) takes a `kbVisibilitySnapshot` first and calls `guardKBVisibilityRaise` after the write,
-  in the same transaction. An article whose rank fell, in a collection that needs approval, without an
+  in the same transaction. An article that lost a restriction (`before &^ after != 0`: between `signed_in`
+  and `help_chat` either way is a raise), in a collection that needs approval, without an
   approved review of its published text, rolls the write back: 409 `approval_required` with the ids.
   The handlers ask for `kb_articles:publish` before a raise (`KBArticleVisibilityRaises`,
   `KBCollectionVisibilityRaises`); lowering needs only `kb_articles:update`.
-- **A restricted page is a missing page.** The help center, its search, the sitemap, `llms.txt`, the
-  `.md` copy and legacy addresses read `kb_public_articles`, so a restricted article is 404 (a legacy
-  address goes to search) like an article that does not exist. Help chat quotes a `help_chat` article
+- **A restricted page is a missing page.** The help center's pages read `kb_help_center_shown_articles`
+  (`visibleKBArticle`): the public articles, plus the `signed_in` ones while `app.help_center_signed_in`
+  is on. Only `BeginHelpCenter` sets it, from `database.WithSignedInVisitor`, which the help center puts on
+  the request after `HelpCenterSignedInVisitor` checked the session (live, this help center, Customer
+  requests on, a contact not merged). A help chat transaction never sets it. The sitemap, `llms.txt`, the
+  `.md` copy and structured data read the public views only (`indexedKBArticle`,
+  `TestTheBotSurfacesReadOnlyThePublicViews`, `signedInPage`), so a restricted article is 404 (a legacy
+  address goes to search) like an article that does not exist.
+- **A signed-in visitor's answers are theirs.** The help center decides it before any ETag: with a live
+  session every answer (pages, suggestions, images, files, videos) is `private, no-store`, has no ETag,
+  is `noindex`, and the request's `If-None-Match` is dropped, so a 304 never shows what a shared cache
+  holds. The related-articles cache keys on it. A visitor with no session cookie of the help center
+  costs no query more.
+- **Results list public articles only.** `results-help-center.go` keeps `publicKBArticle` /
+  `indexedKBArticle`: an article for signed-in customers is not in Results (not in this PR).
+- **Who reads it is warned.** `visibility_warning` (article, list item, collection) is set for an
+  effective `signed_in` when no help center it is on takes requests: one query per list, only when the
+  page has such an article (`fillKBVisibilityWarnings`); collections read the help centers that take
+  requests once per statement. Help chat quotes a `help_chat` article
   as "Our help notes" with no title, collection or address. AI drafts and triage read every published
   article, restricted ones included; a draft is given no article address, so it cannot link one.
 

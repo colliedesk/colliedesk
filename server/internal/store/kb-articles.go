@@ -97,6 +97,7 @@ func readKBArticle(ctx context.Context, tx pgx.Tx, workspaceID, id string) (doma
 	if err := fillKBSummaries(ctx, tx, workspaceID, &article.KBArticleSummary); err != nil {
 		return article, err
 	}
+	article.VisibilityWarningHelpCenterID = article.WarningHelpCenterID
 	if article.GapSource, err = readKBArticleGapSource(ctx, tx, workspaceID, gap); err != nil {
 		return article, err
 	}

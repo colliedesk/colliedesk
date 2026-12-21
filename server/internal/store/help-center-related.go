@@ -28,7 +28,7 @@ import (
 // which costs more than the rows on a page opened right after an edit.
 func relatedArticlesSQL(translation, page string) string {
 	return `WITH src AS MATERIALIZED (SELECT a.id, a.collection_id, ` + page + `.search AS search, kb_search_vector(` + page + `.title) AS title
-		FROM kb_articles a` + translation + ` WHERE ` + publicKBArticle + ` AND a.number=$2),
+		FROM kb_articles a` + translation + ` WHERE ` + visibleKBArticle + ` AND a.number=$2),
 	terms AS MATERIALIZED (SELECT w.lexeme, bool_or(w.in_title) AS in_title FROM (
 			SELECT x AS lexeme, true AS in_title FROM src, unnest(tsvector_to_array(src.title)) x
 			UNION ALL SELECT b.x, false FROM (SELECT x FROM src, unnest(tsvector_to_array(src.search)) x
@@ -36,7 +36,7 @@ func relatedArticlesSQL(translation, page string) string {
 		GROUP BY w.lexeme),
 	q AS MATERIALIZED (SELECT lexeme, in_title, ('''' || replace(replace(lexeme, '\', '\\'), '''', '''''') || '''')::tsquery AS query FROM terms),
 	shown AS MATERIALIZED (SELECT a.id, a.number, a.collection_id, ` + page + `.slug, ` + page + `.title, ` + page + `.published_at, ` + page + `.updated_at, ` + page + `.search
-		FROM kb_articles a` + translation + ` WHERE ` + publicKBArticle + ` AND a.id <> (SELECT id FROM src)),
+		FROM kb_articles a` + translation + ` WHERE ` + visibleKBArticle + ` AND a.id <> (SELECT id FROM src)),
 	hits AS MATERIALIZED (SELECT shown.id, shown.number, ARRAY(SELECT q.lexeme FROM q WHERE (v.r).f1 @@ q.query) AS words
 		FROM shown CROSS JOIN LATERAL (SELECT ROW(shown.search) AS r OFFSET 0) v),
 	n AS (SELECT count(*)::float8 AS n FROM hits),
@@ -50,7 +50,7 @@ func relatedArticlesSQL(translation, page string) string {
 		WHERE a.workspace_id=$1 AND a.listed = (SELECT collection_id FROM src) AND a.id NOT IN (SELECT id FROM score)
 		ORDER BY place LIMIT $3),
 	pick AS (SELECT id, 0 AS tier, s, number AS place FROM score UNION ALL SELECT id, 1, 0, place FROM fill)
-	SELECT a.number, a.slug, a.title, a.collection_id::text, a.published_at, a.updated_at FROM pick r JOIN shown a ON a.id=r.id
+	SELECT a.number, a.slug, a.title, a.collection_id::text, a.published_at, a.updated_at, ` + signedInOnlyKBArticle + ` FROM pick r JOIN shown a ON a.id=r.id
 	ORDER BY r.tier, r.s DESC, r.place LIMIT $3`
 }
 

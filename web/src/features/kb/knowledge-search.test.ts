@@ -70,3 +70,9 @@ test('a collection in the tree keeps the other filters, written the way the rout
   expect(collectionHref({ q: '2026' })).toBe('/knowledge?q=%222026%22');
   expect(collectionHref({})).toBe('/knowledge');
 });
+
+test('the address keeps the articles for signed-in customers as an audience', () => {
+  expect(knowledgeSearchFrom({ visibility: 'signed_in' })).toEqual({ visibility: 'signed_in' });
+  expect(articleFiltersOf({ visibility: 'signed_in' })).toEqual({ visibility: 'signed_in' });
+  expect(knowledgeSearchOf({ visibility: 'signed_in' })).toEqual({ visibility: 'signed_in' });
+});

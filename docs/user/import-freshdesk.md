@@ -87,10 +87,16 @@ The whole knowledge base is imported on every run, whatever `--since` says:
 An article is **published** only when it is published in Freshdesk and its category is in a
 Freshdesk portal. Everything else is imported as a **draft**. Each folder's visibility becomes its
 collection's [visibility](knowledge-base.md#visibility), so an internal article never becomes public by
-mistake: **All Users** is Everyone, **Agents** is Agents only, **Bots** is Help chat only. A folder
-limited to some customers (logged-in users, selected companies or segments) is kept for **Agents
-only** until Colliedesk has that limit; the report lists each one under
-`kb_folder_limited_to_some_customers`. A subfolder that becomes a collection beside its parent gets
+mistake: **All Users** is Everyone, **Logged-in users** is Signed-in customers (customers read it after
+[signing in to My requests](help-center-requests.md#articles-for-signed-in-customers)), **Agents** is
+Agents only, **Bots** is Help chat only. A folder limited to selected companies or segments is kept for
+**Agents only** until Colliedesk has that limit; the report lists each one under
+`kb_folder_limited_to_some_customers`. While the help center takes no customer requests, the report lists
+the folders for logged-in users under `kb_folder_for_signed_in_customers`: customers sign in through
+Customer requests, so nobody reads them until you turn it on. Folders for logged-in users imported before Colliedesk had
+Signed-in customers stayed **Agents only**, and an import never shows a collection to more people: in the
+knowledge base list, keep **Who can see: Agents only** and set those collections to **Signed-in
+customers** (it needs the right to publish). A subfolder that becomes a collection beside its parent gets
 the most restrictive visibility of the folders it no longer sits in. The report lists the
 drafts by reason; publish the ones that should be public.
 

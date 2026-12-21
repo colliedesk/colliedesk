@@ -12,7 +12,7 @@ import (
 // author, review state and open conflicts. One query each for the whole page.
 func fillKBSummaries(ctx context.Context, tx pgx.Tx, workspaceID string, items ...*domain.KBArticleSummary) error {
 	for _, fill := range []func(context.Context, pgx.Tx, string, ...*domain.KBArticleSummary) error{
-		fillKBCollectionIDs, fillKBTags, fillKBLanguages, fillKBAuthors, fillKBReviewStates, fillKBOpenConflicts,
+		fillKBCollectionIDs, fillKBTags, fillKBLanguages, fillKBAuthors, fillKBReviewStates, fillKBOpenConflicts, fillKBVisibilityWarnings,
 	} {
 		if err := fill(ctx, tx, workspaceID, items...); err != nil {
 			return err

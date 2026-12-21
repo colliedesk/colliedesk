@@ -452,6 +452,17 @@ func (s *Site) serve(response http.ResponseWriter, request *http.Request, at add
 		notAllowed(response)
 		return
 	}
+	if signedInPage(sub) && request.Header.Get("Cookie") != "" {
+		signedIn, err := s.signedInVisitor(request, view)
+		if err != nil {
+			s.writeError(response, err)
+			return
+		}
+		if signedIn {
+			view.signedIn = true
+			response, request = asSignedIn(response, request)
+		}
+	}
 	if vote {
 		// votePath lets in /<segment>/a/...; only an article of a language customers see takes the vote.
 		if article, ok := strings.CutPrefix(sub, "/a/"); ok {
@@ -593,6 +604,9 @@ type view struct {
 	tabsRow bool
 	// tag is the part of the ETag every language shares.
 	tag string
+	// signedIn: the visitor signed in to My requests and reads the articles kept for signed-in customers
+	// (signed-in.go); the request's context says so to the store.
+	signedIn bool
 }
 
 // locale is the language tag of the view's pages.
@@ -761,8 +775,15 @@ func (s *Site) writeNotFound(response http.ResponseWriter, onHost bool) {
 }
 
 func (s *Site) writeSiteNotFound(response http.ResponseWriter, v view) {
+	s.writeNotFoundPage(response, v, nil, http.StatusNotFound)
+}
+
+// writeNotFoundPage is the help center's 404 page, with signIn, the sign-in box of a page kept for
+// signed-in customers, when it has one.
+func (s *Site) writeNotFoundPage(response http.ResponseWriter, v view, signIn *signInBox, status int) {
 	missing := s.page(v, "Page not found", nil)
 	missing.SuggestScript, missing.SuggestURL = "", ""
+	missing.SignIn = signIn
 	body := s.pages.render("missing", missing)
 	header := response.Header()
 	header.Del("ETag")
@@ -770,7 +791,7 @@ func (s *Site) writeSiteNotFound(response http.ResponseWriter, v view) {
 	header.Set("Content-Type", "text/html; charset=utf-8")
 	header.Set("Cache-Control", "no-store")
 	header.Set("X-Robots-Tag", "noindex")
-	response.WriteHeader(http.StatusNotFound)
+	response.WriteHeader(status)
 	_, _ = response.Write(body)
 }
 

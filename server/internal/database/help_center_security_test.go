@@ -65,6 +65,8 @@ var readerPrivileges = map[string]string{
 	"kb_help_center_public_translations": "SELECT",
 	"kb_help_center_chat_articles":       "SELECT",
 	"kb_help_center_chat_translations":   "SELECT",
+	"kb_help_center_shown_articles":      "SELECT",
+	"kb_help_center_shown_translations":  "SELECT",
 	"kb_collection_visibility":           "SELECT",
 	"kb_published_articles":              "SELECT",
 	"kb_published_translations":          "SELECT",

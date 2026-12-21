@@ -11,6 +11,7 @@
 {{- range .Results}}
 <li>
 <a class="result-title" href="{{.URL}}">{{range .Title}}{{if .M}}<mark>{{.T}}</mark>{{else}}{{.T}}{{end}}{{end}}</a>
+{{- with .Badge}}{{template "audienceTag" .}}{{end}}
 {{- with .Collection}}<span class="result-where">{{.}}</span>{{end}}
 {{- with .Excerpt}}<p>{{range .}}{{if .M}}<mark>{{.T}}</mark>{{else}}{{.T}}{{end}}{{end}}</p>{{end}}
 </li>

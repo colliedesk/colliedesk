@@ -11222,10 +11222,10 @@ export interface components {
             help_center_ids?: string[];
         };
         /**
-         * @description Who can see it. everyone: the help center, help chat and the team. help_chat: help chat may quote it without linking it; the help center never shows it, its search, sitemap.xml and llms.txt leave it out, and its address is 404. agents: only the team (reply suggestions and AI drafts, which never link it). An article is as restricted as the most restrictive of itself and every collection it is in, their parents included (effective_visibility).
+         * @description Who can see it. everyone: the help center, help chat and the team. signed_in: customers signed in to My requests on the help center see its page, lists and search, and the team; help chat never uses it, and sitemap.xml, llms.txt, .md copies and structured data leave it out; to anyone else its address is 404. It needs Customer requests on (HelpCenter.request_form). help_chat: help chat may quote it without linking it; the help center never shows it, its search, sitemap.xml and llms.txt leave it out, and its address is 404. agents: only the team (reply suggestions and AI drafts, which never link it). An article is as restricted as the most restrictive of itself and every collection it is in, their parents included (effective_visibility); signed_in with help_chat is agents.
          * @enum {string}
          */
-        KBVisibility: "everyone" | "help_chat" | "agents";
+        KBVisibility: "everyone" | "signed_in" | "help_chat" | "agents";
         /** @description The collection that keeps the article more restricted than its own visibility. */
         KBVisibilityFrom: {
             /** Format: uuid */
@@ -11264,8 +11264,15 @@ export interface components {
             require_approval: components["schemas"]["KBApprovalMode"];
             article_order: components["schemas"]["KBArticleOrder"];
             visibility: components["schemas"]["KBVisibility"];
-            /** @description The most restrictive of its own visibility and that of its parents: who can see what is in it. */
+            /** @description The most restrictive of its own visibility and that of its parents: who can see what is in it (signed_in with help_chat is agents). */
             effective_visibility: components["schemas"]["KBVisibility"];
+            /** @description For signed_in: when none of the help centers it is shown on has Customer requests on, why nobody can read what is in it, with the next step. null otherwise. */
+            visibility_warning: string | null;
+            /**
+             * Format: uuid
+             * @description With visibility_warning, the one help center it is shown on, whose settings turn Customer requests on; null without a warning or when it is shown on several or none.
+             */
+            visibility_warning_help_center_id: string | null;
             /** @description Articles directly in this collection and outside the trash, drafts included. */
             article_count: number;
             /** Format: date-time */
@@ -11450,8 +11457,10 @@ export interface components {
             has_draft: boolean;
             /** @description Its own visibility, as set on the article. */
             visibility: components["schemas"]["KBVisibility"];
-            /** @description Who can see it now: the most restrictive of its own visibility and that of every collection it is in, their parents included. Only everyone is on the help center; a help_chat or agents article is never linked in a reply or a chat. */
+            /** @description Who can see it now: the most restrictive of its own visibility and that of every collection it is in, their parents included (signed_in with help_chat is agents). Only everyone and signed_in are on the help center, signed_in only for signed-in customers; a help_chat or agents article is never linked in a reply or a chat. */
             effective_visibility: components["schemas"]["KBVisibility"];
+            /** @description Why nobody outside the team can read it although it is not agents only, with the next step: for signed_in, when no help center it is on has Customer requests on, so nobody can sign in. null otherwise. */
+            visibility_warning: string | null;
         };
         KBArticleAIExclusion: {
             /** Format: date-time */
@@ -11701,8 +11710,17 @@ export interface components {
             visibility: components["schemas"]["KBVisibility"];
             /** @description Who can see it now, as in KBArticleSummary. */
             effective_visibility: components["schemas"]["KBVisibility"];
-            /** @description The collection (or a parent of one) that makes it more restricted than its own visibility, shown as "Agents only because of <name>"; null when its own visibility decides. */
+            /** @description As in KBArticleSummary: why nobody outside the team can read it yet, with the next step; null otherwise. */
+            visibility_warning: string | null;
+            /**
+             * Format: uuid
+             * @description With visibility_warning, the one help center it is on, whose settings turn Customer requests on (GET /api/v1/help-centers); null without a warning or when it is on several or none.
+             */
+            visibility_warning_help_center_id: string | null;
+            /** @description The collection (or a parent of one) that makes it more restricted than its own visibility, shown as "Agents only because of <name>"; null when its own visibility decides. When a signed_in and a help_chat one meet, it names the one the article's own visibility did not already have; when two collections make it agents only together, the signed_in one (visibility_from_also names the help_chat one). */
             visibility_from: null | components["schemas"]["KBVisibilityFrom"];
+            /** @description When no one collection makes it as restricted as it is and two do together (a signed_in one and a help_chat one, so agents only): the help_chat one, shown as "Agents only: Signed-in customers on <visibility_from> and Help chat only on <this>". null otherwise. */
+            visibility_from_also: null | components["schemas"]["KBVisibilityFrom"];
             /** @description The unpublished changes of a published article; null when it has none. The help center shows the published fields until they are published. */
             draft: null | components["schemas"]["KBArticleDraft"];
             body_md: string;
@@ -26444,7 +26462,7 @@ export interface operations {
                     article_order?: components["schemas"]["KBArticleOrder"];
                     /** @description Top-level only: the help centers whose home shows it; left out, as it is. Needs kb_articles:publish, as it changes what the help centers show. On a help center other than the primary whose home was ordered by hand, a collection newly shown there goes last; until then it falls in by name. */
                     help_center_ids?: string[];
-                    /** @description Who can see the collection and every article in it. Keeping it from more people, sent alone, needs only kb_articles:update and applies at once. Letting more people see it, like every other change here, needs kb_articles:publish; it is 409 approval_required, naming each article, when a published article it would show to more people is in a collection that needs approval and no review approved its published text. */
+                    /** @description Who can see the collection and every article in it. Keeping it from more people, sent alone, needs only kb_articles:update and applies at once. Letting more people see it, like every other change here, needs kb_articles:publish; it is 409 approval_required, naming each article, when a published article it would show to more people is in a collection that needs approval and no review approved its published text. Between signed_in and help_chat, either way lets someone new see it. */
                     visibility?: components["schemas"]["KBVisibility"];
                 };
             };
@@ -27326,7 +27344,7 @@ export interface operations {
                     seo_description?: string;
                     /** @description The help center lists its H2 and H3 headings as On this page when it has 3 or more; false turns the list off for the article in every language. A version restore leaves it as it is. */
                     show_contents?: boolean;
-                    /** @description Who can see the article. It applies at once, also on a published article, and adds no version. Letting more people see a published article needs kb_articles:publish, and is 409 approval_required when a collection it is in needs approval and no review approved its published text; keeping it from more people needs only kb_articles:update. */
+                    /** @description Who can see the article. It applies at once, also on a published article, and adds no version. Letting more people see a published article needs kb_articles:publish, and is 409 approval_required when a collection it is in needs approval and no review approved its published text; keeping it from more people needs only kb_articles:update. Between signed_in and help_chat, either way lets someone new see it, so both need kb_articles:publish. */
                     visibility?: components["schemas"]["KBVisibility"];
                     /** @description Replaces every tag. On a published article the new tags wait in its unpublished changes (draft.tags), like its text; the help center and its search keep the published tags until they are published. */
                     tags?: components["schemas"]["KBArticleTags"];

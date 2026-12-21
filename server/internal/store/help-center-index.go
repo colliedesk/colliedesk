@@ -14,7 +14,7 @@ import (
 // bounds it to domain.MaxKBArticles rows.
 func (s *Store) HelpCenterIndex(ctx context.Context, workspaceID, helpCenterID string) ([]domain.PublicKBArticle, error) {
 	articles, err := helpCenterScoped(ctx, s, workspaceID, helpCenterID, func(tx pgx.Tx, helpCenterID string) ([]domain.PublicKBArticle, error) {
-		query, args := onHelpCenter(helpCenterID, `SELECT `+publicKBArticleColumns+` FROM kb_articles a`+kbArticleCollection+` WHERE `+shownKBArticle+`
+		query, args := onHelpCenter(helpCenterID, `SELECT `+publicKBArticleColumns+` FROM kb_articles a`+kbArticleCollection+` WHERE `+indexedKBArticle+`
 			ORDER BY a.collection_id NULLS LAST, `+kbArticlesBy(kbArticleMode, `a.position`, `a.title`), workspaceID)
 		rows, err := tx.Query(ctx, query, args...)
 		if err != nil {
@@ -37,7 +37,7 @@ func (s *Store) HelpCenterIndex(ctx context.Context, workspaceID, helpCenterID s
 func (s *Store) HelpCenterTranslationIndex(ctx context.Context, workspaceID, helpCenterID string) ([]domain.PublicKBTranslation, error) {
 	items, err := helpCenterScoped(ctx, s, workspaceID, helpCenterID, func(tx pgx.Tx, helpCenterID string) ([]domain.PublicKBTranslation, error) {
 		query, args := onHelpCenter(helpCenterID, `SELECT a.number, t.locale, t.slug, t.updated_at FROM kb_articles a`+shownTranslation(`t.locale`)+`
-			WHERE `+shownKBArticle+` ORDER BY a.number, hl.position, t.locale`, workspaceID)
+			WHERE `+indexedKBArticle+` ORDER BY a.number, hl.position, t.locale`, workspaceID)
 		rows, err := tx.Query(ctx, query, args...)
 		if err != nil {
 			return nil, err

@@ -104,9 +104,12 @@ func (r *run) importKnowledgeBase(ctx context.Context) error {
 			r.itemFailed(ctx, entityKBFolder, key, "", errors.New("the collection it belongs in was not imported; see its failure"))
 			continue
 		}
+		if own, _ := folderVisibility(folder.Visibility); own == domain.KBVisibleSignedIn {
+			r.signedInFolders = append(r.signedInFolders, key)
+		}
 		if _, limited := folderVisibility(folder.Visibility); limited {
 			r.warn("kb_folder_limited_to_some_customers", "This folder is limited to some customers in Freshdesk; kept for agents only until that limit exists here. "+
-				"Freshdesk limits a folder to logged-in users, selected companies or segments.", key)
+				"Freshdesk limits a folder to selected companies or segments.", key)
 		}
 		if flattened {
 			r.warn("kb_folder_flattened", "The Freshdesk import places folders three levels deep (category, folder, subfolder), as earlier imports did. This Freshdesk folder sits deeper, so it became a collection named after the folders from the third level down (\"Advanced / Deep\") beside them.", key)

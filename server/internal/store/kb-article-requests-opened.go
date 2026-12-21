@@ -36,7 +36,7 @@ func (s *Store) RecordHelpChatRequest(ctx context.Context, workspaceID, helpCent
 	}
 	return s.db.InWorkspace(ctx, workspaceID, func(tx pgx.Tx) error {
 		query, args := onHelpCenter(helpCenterID, `INSERT INTO kb_article_requests_opened(workspace_id,kb_article_id,conversation_id,via)
-			SELECT $1,a.id,$2,$3 FROM kb_articles a WHERE a.number=$4 AND `+shownKBArticle+`
+			SELECT $1,a.id,$2,$3 FROM kb_articles a WHERE a.number=$4 AND `+indexedKBArticle+`
 			ON CONFLICT DO NOTHING`, workspaceID, conversationID, domain.KBRequestViaHelpChat, number)
 		if _, err := tx.Exec(ctx, query, args...); err != nil {
 			return fmt.Errorf("record the request opened from article %d: %w", number, err)
@@ -62,7 +62,7 @@ func (s *Store) recordEmailArticleRequest(ctx context.Context, tx pgx.Tx, worksp
 		return nil
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO kb_article_requests_opened(workspace_id,kb_article_id,conversation_id,via)
-		SELECT $1,a.id,$2,$3 FROM kb_articles a WHERE a.number=ANY($4::bigint[]) AND `+publicKBArticle+`
+		SELECT $1,a.id,$2,$3 FROM kb_articles a WHERE a.number=ANY($4::bigint[]) AND `+pageKBArticle+`
 		ON CONFLICT DO NOTHING`, workspaceID, conversationID, domain.KBRequestViaEmail, numbers); err != nil {
 		return fmt.Errorf("record the request opened from an article: %w", err)
 	}

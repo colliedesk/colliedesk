@@ -76,6 +76,29 @@ Status reads as the customer understands it: **Open**, **Awaiting your reply** (
 **Closed**. Files show by name only, and customers answer by replying to your last email: My requests
 has no reply box.
 
+## Articles for signed-in customers
+
+An article or a collection whose [visibility](knowledge-base.md#visibility) is **Signed-in customers**
+is on the help center only for customers signed in to My requests on it: its page, the lists, the
+search and its images and files. Anyone who has written to you (by email too, on the primary help
+center) or sent a request there can sign in. Help chat and auto-answers never use these articles, and
+they are not for secrets: anyone who writes to you once can read them. Use **Agents only** for those.
+
+- A visitor who is not signed in gets the same "page does not exist" as for an address with nothing
+  there. While the help center takes requests, every such page of an article or a collection offers to
+  sign in: they type their email, and the link we send opens the page they were on.
+- A signed-in customer sees **Signed-in customers** on such an article and in lists, because its
+  address opens for nobody else. Pages they read while signed in are never stored by a cache or shown
+  to search engines; **Sign out** in My requests hides the articles again.
+- An old Freshdesk address of such an article or folder offers the same sign-in, and the link brings the
+  customer to the article once they signed in.
+- `sitemap.xml`, `llms.txt`, the `.md` copies and the data for search engines never list these
+  articles, even for a customer who signed in.
+- Turning **Customer requests** off hides them from everyone, the customers signed in included. The
+  editor says so, with the help center to turn it on in.
+- A contact merged into another can no longer sign in with the merged address: its session stops
+  counting.
+
 ## Requests waiting for confirmation
 
 The help center's card lists **Waiting for confirmation**: how many requests wait and the newest 10,

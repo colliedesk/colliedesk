@@ -51,8 +51,13 @@ func TestTheRequestPagesAndTheirEmailsHaveEveryWordInEveryLanguage(t *testing.T)
 	for locale, text := range requestMailTexts {
 		mails[locale] = reflect.ValueOf(text)
 	}
+	signedIn := map[string]reflect.Value{}
+	for locale, text := range signedInTexts {
+		signedIn[locale] = reflect.ValueOf(text)
+	}
 	check("request pages", pages)
 	check("request emails", mails)
+	check("signed-in customers", signedIn)
 	if requestTextFor("fr-CA").Submit != requestTexts["fr"].Submit || requestTextFor("zh-TW").Submit != requestTexts["en"].Submit {
 		t.Error("a regional locale does not fall back as the other pages do")
 	}

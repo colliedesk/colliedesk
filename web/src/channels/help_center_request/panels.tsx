@@ -1,5 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
-import { helpCentersApi, helpCentersKey } from '../../features/kb/help-centers-api';
+import { useHelpCenterSettingsHref } from '../../features/kb/help-center-settings-link';
 import { teamLink, teamRel } from '../../features/kb/team-link';
 import '../../features/kb/help-center-requests.css';
 import { HelpTip } from '../../ui/help-tip';
@@ -21,15 +20,6 @@ const text = {
 };
 
 const primaryHref = '/knowledge/settings#help-center-requests-heading';
-
-// settingsHref is where a help center's Customer requests switch is: the primary's card, or the page of another by id.
-export function useHelpCenterSettingsHref(helpCenterID: string | null | undefined) {
-  const list = useQuery({ queryKey: helpCentersKey, queryFn: helpCentersApi.list, enabled: Boolean(helpCenterID) });
-  // Until the list says which help center it is, no link: a wrong one would open the primary's card.
-  if (helpCenterID && list.isPending) return undefined;
-  const center = list.data?.help_centers.find((each) => each.id === helpCenterID);
-  return center && !center.primary ? `/knowledge/settings/help-centers/${center.id}#help-center-requests-heading` : primaryHref;
-}
 
 function Pages({ channel }: ChannelPanelProps) {
   const config = channel.config as { form_url?: string; requests_url?: string };

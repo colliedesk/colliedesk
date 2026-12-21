@@ -145,21 +145,21 @@ const (
 // read that list: reading kb_articles again would make Postgres plan its row security again. byc is
 // computed once: left to the planner, the low row counts it expects under row security make it count
 // again for every collection.
-const helpCenterCollectionsSQL = `WITH listed AS MATERIALIZED (SELECT a.id, a.listed FROM ` + listedKBArticles + ` WHERE ` + publicKBArticle + `),
+const helpCenterCollectionsSQL = `WITH listed AS MATERIALIZED (SELECT a.id, a.listed FROM ` + listedKBArticles + ` WHERE ` + visibleKBArticle + `),
 	shown AS (SELECT a.listed AS collection_id, t.locale, count(*) AS n
 		FROM listed a JOIN kb_article_translations t ON t.workspace_id=$1 AND t.article_id=a.id AND ` + shownArticleKBTranslation + `
 		JOIN help_center_languages hl ON hl.workspace_id=t.workspace_id AND hl.help_center_id=$H AND hl.locale=t.locale AND hl.visible
 		GROUP BY a.listed, t.locale),
 	byc AS MATERIALIZED (SELECT collection_id, jsonb_object_agg(locale, n) AS counts FROM shown GROUP BY collection_id)
 	SELECT c.id::text, COALESCE(c.parent_id::text, ''), COALESCE(ct.name, c.name), CASE WHEN ct.collection_id IS NULL THEN c.description ELSE ct.description END,
-		c.slug, COALESCE(n.published, 0), COALESCE(byc.counts, '{}'::jsonb)
+		c.slug, COALESCE(n.published, 0), COALESCE(byc.counts, '{}'::jsonb), ` + signedInOnlyKBCollection + `
 	FROM kb_collections c
 	LEFT JOIN (SELECT listed AS collection_id, count(*) AS published FROM listed GROUP BY listed) n
 		ON n.collection_id=c.id
 	LEFT JOIN byc ON byc.collection_id=c.id
 	LEFT JOIN kb_collection_translations ct ON ct.workspace_id=c.workspace_id AND ct.collection_id=c.id AND ct.locale=$2 AND $2 <> ''
 	LEFT JOIN kb_collection_help_centers p ON p.workspace_id=c.workspace_id AND p.collection_id=c.id AND p.help_center_id=$H
-	WHERE c.workspace_id=$1 AND c.deleted_at IS NULL AND ` + publicKBCollection + ` AND c.id IN ` + shownKBCollections + `
+	WHERE c.workspace_id=$1 AND c.deleted_at IS NULL AND ` + visibleKBCollection + ` AND c.id IN ` + shownKBCollections + `
 	ORDER BY COALESCE(p.position, c.position), lower(c.name), c.id`
 
 func scanPublicKBCollection(locale string) func(row pgx.CollectableRow) (domain.PublicKBCollection, error) {
@@ -167,7 +167,7 @@ func scanPublicKBCollection(locale string) func(row pgx.CollectableRow) (domain.
 		var collection domain.PublicKBCollection
 		var primary int
 		counts := map[string]int{}
-		err := row.Scan(&collection.ID, &collection.ParentID, &collection.Name, &collection.Description, &collection.Slug, &primary, &counts)
+		err := row.Scan(&collection.ID, &collection.ParentID, &collection.Name, &collection.Description, &collection.Slug, &primary, &counts, &collection.SignedIn)
 		counts[""] = primary
 		collection.PublishedIn, collection.Published = counts, counts[locale]
 		return collection, err
@@ -204,12 +204,12 @@ func (s *Store) HelpCenterCollectionsIn(ctx context.Context, workspaceID, helpCe
 
 func scanPublicKBArticle(row pgx.Row, extra ...any) (domain.PublicKBArticle, error) {
 	var article domain.PublicKBArticle
-	err := row.Scan(append([]any{&article.Number, &article.Slug, &article.Title, &article.CollectionID, &article.PublishedAt, &article.UpdatedAt}, extra...)...)
+	err := row.Scan(append([]any{&article.Number, &article.Slug, &article.Title, &article.CollectionID, &article.PublishedAt, &article.UpdatedAt, &article.SignedIn}, extra...)...)
 	article.PublishedAt, article.UpdatedAt = domain.UTCOptional(article.PublishedAt), domain.UTC(article.UpdatedAt)
 	return article, err
 }
 
-const publicKBArticleColumns = `a.number, a.slug, a.title, a.collection_id::text, a.published_at, a.updated_at`
+const publicKBArticleColumns = `a.number, a.slug, a.title, a.collection_id::text, a.published_at, a.updated_at, ` + signedInOnlyKBArticle
 
 // shownTranslation joins t, the published translation in language locale that customers of help
 // center $H see, of articles a. The statement must also hold publicKBArticle (or shownKBArticle) for
@@ -220,28 +220,28 @@ func shownTranslation(locale string) string {
 }
 
 // publicKBTranslationColumns read a translation t of article a as publicKBArticleColumns read the article.
-const publicKBTranslationColumns = `a.number, t.slug, t.title, a.collection_id::text, t.published_at, t.updated_at`
+const publicKBTranslationColumns = `a.number, t.slug, t.title, a.collection_id::text, t.published_at, t.updated_at, ` + signedInOnlyKBArticle
 
 // helpCenterArticlesSQL lists, for each collection of workspace $1 that collections (an SQL array
 // of ids) names, the published articles it lists in their order: its own, then those listed in it
 // from another home, each in the collection's article order (kbArticlesBy); skipping the first $2 and keeping at most $3. The
 // collection id read is the one listed in, so a list groups by it; the article page reads the home.
 func helpCenterArticlesSQL(collections string) string {
-	return `SELECT a.number, a.slug, a.title, a.listed::text, a.published_at, a.updated_at FROM (
+	return `SELECT a.number, a.slug, a.title, a.listed::text, a.published_at, a.updated_at, ` + signedInOnlyKBArticle + ` FROM (
 			SELECT a.*, row_number() OVER (PARTITION BY a.listed ORDER BY a.extra, ` + kbArticlesBy(kbListedMode, kbListedPosition, `a.title`) + `) AS place
-			FROM ` + listedKBArticles + kbListedCollection + ` WHERE ` + publicKBArticle + ` AND a.listed = ANY(` + collections + `) AND a.listed IN ` + shownKBCollections + `) a
+			FROM ` + listedKBArticles + kbListedCollection + ` WHERE ` + visibleKBArticle + ` AND a.listed = ANY(` + collections + `) AND a.listed IN ` + shownKBCollections + `) a
 		WHERE a.place > $2 AND a.place <= $2 + $3 ORDER BY a.listed, a.place`
 }
 
 // helpCenterTranslatedArticlesSQL is helpCenterArticlesSQL for the translations in language $5: only
 // the articles published in it count, in the same order.
-var helpCenterTranslatedArticlesSQL = `SELECT x.number, x.tslug, x.ttitle, x.listed::text, x.tpublished, x.tupdated FROM (
-		SELECT a.number, a.listed, t.slug AS tslug, t.title AS ttitle, t.published_at AS tpublished, t.updated_at AS tupdated,
+var helpCenterTranslatedArticlesSQL = `SELECT x.number, x.tslug, x.ttitle, x.listed::text, x.tpublished, x.tupdated, x.signed_in FROM (
+		SELECT a.number, a.listed, ` + signedInOnlyKBArticle + ` AS signed_in, t.slug AS tslug, t.title AS ttitle, t.published_at AS tpublished, t.updated_at AS tupdated,
 			row_number() OVER (PARTITION BY a.listed ORDER BY a.extra, ` + kbArticlesBy(kbListedMode, kbListedPosition, `t.title`) + `) AS place
 		FROM ` + listedKBArticles + kbListedCollection + `
 		JOIN kb_article_translations t ON t.workspace_id=a.workspace_id AND t.article_id=a.id AND t.locale=$5 AND ` + shownArticleKBTranslation + `
 		JOIN help_center_languages hl ON hl.workspace_id=t.workspace_id AND hl.help_center_id=$H AND hl.locale=t.locale AND hl.visible
-		WHERE ` + publicKBArticle + ` AND a.listed = ANY($4::uuid[]) AND a.listed IN ` + shownKBCollections + `) x
+		WHERE ` + visibleKBArticle + ` AND a.listed = ANY($4::uuid[]) AND a.listed IN ` + shownKBCollections + `) x
 	WHERE x.place > $2 AND x.place <= $2 + $3 ORDER BY x.listed, x.place`
 
 // HelpCenterArticles returns, for each of the collections, its published articles in order, skipping
@@ -327,7 +327,7 @@ func (s *Store) HelpCenterArticleIn(ctx context.Context, workspaceID, helpCenter
 		}
 		article.Alternates = map[string]string{}
 		query, args = onHelpCenter(helpCenterID, `SELECT '', a.slug FROM kb_articles a WHERE a.workspace_id=$1 AND a.id=$2
-			UNION ALL SELECT t.locale, t.slug FROM kb_articles a`+shownTranslation(`t.locale`)+` WHERE `+publicKBArticle+` AND a.id=$2`, workspaceID, id)
+			UNION ALL SELECT t.locale, t.slug FROM kb_articles a`+shownTranslation(`t.locale`)+` WHERE `+visibleKBArticle+` AND a.id=$2`, workspaceID, id)
 		rows, err := tx.Query(ctx, query, args...)
 		if err != nil {
 			return article, err
@@ -371,7 +371,7 @@ func (s *Store) HelpCenterArticleIn(ctx context.Context, workspaceID, helpCenter
 // shownTextNames is the media rule of the help center on rows a (articles) for path $3: the current
 // text of a published article outside the trash names it, or the text of one of its published
 // translations in a language help center $H shows.
-const shownTextNames = publicKBArticle + ` AND (strpos(a.body_md, $3) > 0 OR EXISTS (SELECT 1 FROM kb_article_translations t
+const shownTextNames = visibleKBArticle + ` AND (strpos(a.body_md, $3) > 0 OR EXISTS (SELECT 1 FROM kb_article_translations t
 		JOIN help_center_languages hl ON hl.workspace_id=t.workspace_id AND hl.help_center_id=$H AND hl.locale=t.locale AND hl.visible
 		WHERE t.workspace_id=a.workspace_id AND t.article_id=a.id AND ` + shownArticleKBTranslation + ` AND strpos(t.body_md, $3) > 0))`
 

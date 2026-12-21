@@ -103,15 +103,17 @@ type restKBArticle struct {
 	Languages     []kbLanguageOut       `json:"languages"`
 	Votes         *domain.KBVoteTally   `json:"votes"`
 	kbVisibilityOut
-	VisibilityFrom *kbVisibilityFromOut         `json:"visibility_from"`
-	Views30d       *int64                       `json:"views_30d"`
-	Uses30d        *int64                       `json:"uses_30d"`
-	Requests30d    *int64                       `json:"requests_30d"`
-	GapSource      *domain.KBArticleGapSource   `json:"gap_source"`
-	ReplySource    *domain.KBArticleReplySource `json:"reply_source"`
-	EmailSource    *domain.KBArticleEmailSource `json:"email_source"`
-	OpenConflicts  int                          `json:"open_conflicts"`
-	AIExclusion    *struct {
+	VisibilityFrom *kbVisibilityFromOut `json:"visibility_from"`
+	// VisibilityFromAlso: two collections together make it agents only (the help_chat one).
+	VisibilityFromAlso *kbVisibilityFromOut         `json:"visibility_from_also"`
+	Views30d           *int64                       `json:"views_30d"`
+	Uses30d            *int64                       `json:"uses_30d"`
+	Requests30d        *int64                       `json:"requests_30d"`
+	GapSource          *domain.KBArticleGapSource   `json:"gap_source"`
+	ReplySource        *domain.KBArticleReplySource `json:"reply_source"`
+	EmailSource        *domain.KBArticleEmailSource `json:"email_source"`
+	OpenConflicts      int                          `json:"open_conflicts"`
+	AIExclusion        *struct {
 		At string      `json:"at"`
 		By *restPerson `json:"by"`
 	} `json:"ai_exclusion"`
@@ -221,7 +223,8 @@ type kbArticleOut struct {
 	Author        *kbAuthorOut          `json:"author"`
 	OpenConflicts int                   `json:"open_conflicts"`
 	kbVisibilityOut
-	VisibilityFrom *kbVisibilityFromOut `json:"visibility_from"`
+	VisibilityFrom     *kbVisibilityFromOut `json:"visibility_from"`
+	VisibilityFromAlso *kbVisibilityFromOut `json:"visibility_from_also,omitempty"`
 	// Views30d, Uses30d and Requests30d come with one article read on its own, not with a change.
 	Views30d    *int64 `json:"views_30d,omitempty"`
 	Uses30d     *int64 `json:"uses_30d,omitempty"`
@@ -246,7 +249,7 @@ func kbArticleView(article restKBArticle) map[string]any {
 	out := kbArticleOut{ID: article.ID, Number: article.Number, CollectionID: article.CollectionID, CollectionIDs: kbCollectionIDs(article), Status: article.Status, Slug: article.Slug,
 		PublishedAt: article.PublishedAt, UpdatedAt: article.UpdatedAt, LastChange: changeOut(article.LastChange), URL: article.URL, TeamText: kbTeamText{article.Title, article.BodyMD, article.SEOTitle, article.SEODesc},
 		ShowContents: article.ShowContents, InTrash: article.DeletedAt != nil, HasSourceHTML: article.HasSourceHTML, Translations: []kbTranslationRowOut{}, Attachments: kbAttachmentsView(article.Attachments),
-		Tags: kbTags(article.Tags), Author: article.Author, OpenConflicts: article.OpenConflicts, kbVisibilityOut: article.kbVisibilityOut, VisibilityFrom: article.VisibilityFrom, Views30d: article.Views30d, Uses30d: article.Uses30d,
+		Tags: kbTags(article.Tags), Author: article.Author, OpenConflicts: article.OpenConflicts, kbVisibilityOut: article.kbVisibilityOut, VisibilityFrom: article.VisibilityFrom, VisibilityFromAlso: article.VisibilityFromAlso, Views30d: article.Views30d, Uses30d: article.Uses30d,
 		Requests30d: article.Requests30d}
 	for _, translation := range article.Translations {
 		out.Translations = append(out.Translations, kbTranslationRow(translation))

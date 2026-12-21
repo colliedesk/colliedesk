@@ -47,7 +47,27 @@ func (d *DB) BeginHelpCenterTx(ctx context.Context, workspaceID, helpCenterID st
 	return d.beginReader(ctx, workspaceID, helpCenterID, options, "off")
 }
 
-// beginReader starts a reader transaction with app.help_chat set to helpChat, in one statement.
+// signedInVisitorKey marks a context whose help center visitor signed in to My requests.
+type signedInVisitorKey struct{}
+
+// WithSignedInVisitor marks ctx as the request of a help center visitor whose session of My requests
+// the help center checked: a live session of that help center, Customer requests on, an address that is
+// still a customer's. A help center transaction begun with it (BeginHelpCenter, not help chat) sets
+// app.help_center_signed_in, and kb_help_center_shown_articles then returns the articles kept for
+// signed-in customers too. Only the help center's pages set it; sitemap.xml, llms.txt, the .md copies,
+// structured data and help chat never read the shown views.
+func WithSignedInVisitor(ctx context.Context) context.Context {
+	return context.WithValue(ctx, signedInVisitorKey{}, true)
+}
+
+// SignedInVisitor reports whether ctx is marked by WithSignedInVisitor.
+func SignedInVisitor(ctx context.Context) bool {
+	signedIn, _ := ctx.Value(signedInVisitorKey{}).(bool)
+	return signedIn
+}
+
+// beginReader starts a reader transaction with app.help_chat set to helpChat, in one statement. A help
+// chat transaction never reads as a signed-in visitor.
 func (d *DB) beginReader(ctx context.Context, workspaceID, helpCenterID string, options pgx.TxOptions, helpChat string) (pgx.Tx, error) {
 	if !uuidPattern.MatchString(workspaceID) {
 		return nil, ErrNoWorkspace
@@ -63,8 +83,13 @@ func (d *DB) beginReader(ctx context.Context, workspaceID, helpCenterID string, 
 	if err != nil {
 		return nil, fmt.Errorf("begin help center transaction: %w", err)
 	}
+	signedIn := "off"
+	if helpChat == "off" && SignedInVisitor(ctx) {
+		signedIn = "on"
+	}
 	if _, err := tx.Exec(ctx, `SELECT set_config('role',$1,true),set_config('app.workspace_id',$2,true),
-		set_config('app.help_center_id',$3,true),set_config('app.help_chat',$4,true)`, role, workspaceID, helpCenterID, helpChat); err != nil {
+		set_config('app.help_center_id',$3,true),set_config('app.help_chat',$4,true),set_config('app.help_center_signed_in',$5,true)`,
+		role, workspaceID, helpCenterID, helpChat, signedIn); err != nil {
 		_ = tx.Rollback(ctx)
 		return nil, fmt.Errorf("scope transaction to help center: %w", err)
 	}
@@ -140,7 +165,7 @@ func (d *DB) verifyReader(ctx context.Context, app string) error {
 // helpCenterViews decide which articles a help center shows. They are not security_invoker: they read
 // their tables as their owner, which must be the app role so workspace isolation still binds them.
 var helpCenterViews = []string{"kb_help_center_collection_ranks", "kb_help_center_public_articles", "kb_help_center_public_translations",
-	"kb_help_center_chat_articles", "kb_help_center_chat_translations"}
+	"kb_help_center_chat_articles", "kb_help_center_chat_translations", "kb_help_center_shown_articles", "kb_help_center_shown_translations"}
 
 // verifyHelpCenterViews refuses to serve when a help center view is missing or owned by another role,
 // as after a restore with --no-owner: owned by a superuser it would read every workspace's rows.

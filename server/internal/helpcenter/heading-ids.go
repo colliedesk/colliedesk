@@ -28,6 +28,8 @@ var reservedIDs = []string{
 	// The request pages' (requests.go), which share the layout.
 	"r-email", "r-email-error", "r-subject", "r-subject-error", "r-description", "r-description-error", "r-description-hint",
 	"r-files", "r-files-error", "r-files-hint", "r-website", "request-aside-title", "request-summary-title", "s-email", "s-email-error",
+	// The sign-in box of a missing page (signed-in.go).
+	"signin-title",
 }
 
 func newHeadingIDs() *headingIDs {

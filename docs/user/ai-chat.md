@@ -21,7 +21,7 @@ answers live.
 1. **Your published articles**, the ones the help center shows and those for
    [help chat only](knowledge-base.md#visibility), except those marked **Keep away from AI**. It quotes
    a help chat article as "Our help notes", with no title or link. It never reads an article for agents
-   only. On a page of another [language you show](knowledge-base.md#in-other-languages), each article
+   only, nor one for [signed-in customers](help-center-requests.md#articles-for-signed-in-customers), even when the visitor signed in to My requests. On a page of another [language you show](knowledge-base.md#in-other-languages), each article
    published in that language is read in it (and its sources link that language's pages); the others
    in their own language. Drafts, articles and translations in the trash, and languages you hide are
    never read. With no published article the
