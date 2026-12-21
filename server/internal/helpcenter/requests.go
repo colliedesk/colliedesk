@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"log"
 	"mime"
 	"mime/multipart"
 	"net/http"
@@ -41,7 +42,7 @@ const (
 )
 
 // requestPostPath matches the paths below a help center's root the request pages post to, in any language.
-var requestPostPath = regexp.MustCompile(`^(?:/[^/]+)?/requests(?:/new|/confirm/[^/]+|/sign-in/[^/]+|/sign-out)?$`)
+var requestPostPath = regexp.MustCompile(`^(?:/[^/]+)?/requests(?:/new|/avoided|/confirm/[^/]+|/sign-in/[^/]+|/sign-out)?$`)
 
 // requestToken is a token as the emails carry it: 32 random bytes, base64url without padding.
 var requestToken = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
@@ -98,6 +99,10 @@ type requestPage struct {
 	Detail                    *requestDetail
 	SignInForm                bool
 	MyRequestsAction          string
+	// Suggested is the token of the articles shown before the request (Before you send); a request sent
+	// with it skips them and takes back a request avoided they counted. Before is that page's state.
+	Suggested string
+	Before    *beforeSend
 }
 
 type requestError struct {
@@ -133,6 +138,8 @@ func (s *Site) requests(response http.ResponseWriter, request *http.Request, at 
 			return
 		}
 		s.requestForm(response, request, v, &requestPage{}, http.StatusOK)
+	case rest == "/avoided" && post:
+		s.requestAvoided(response, request, v)
 	case rest == "/sent" && !post:
 		s.requestSent(response, request, v)
 	case rest == "/check" && !post:
@@ -280,7 +287,7 @@ func (s *Site) submitRequest(response http.ResponseWriter, request *http.Request
 		return
 	}
 	form := &requestPage{Errors: map[string]string{}}
-	var trap string
+	var trap, step string
 	var files []store.HelpCenterRequestFile
 	var stored []string
 	var total int64
@@ -320,6 +327,10 @@ func (s *Site) submitRequest(response http.ResponseWriter, request *http.Request
 				form.Description = strings.TrimSpace(strings.ReplaceAll(strings.ToValidUTF8(string(value), ""), "\x00", ""))
 			case "website":
 				trap = string(value)
+			case "suggested":
+				form.Suggested = strings.ToValidUTF8(string(value), "")
+			case "step":
+				step = string(value)
 			}
 			continue
 		}
@@ -359,6 +370,13 @@ func (s *Site) submitRequest(response http.ResponseWriter, request *http.Request
 		seeOther(response, request, v.root+requestSentPath)
 		return
 	}
+	// Edit request, from Before you send: the form again with the text, and the list's token so the
+	// articles are not shown twice.
+	if step == "edit" {
+		discard()
+		s.requestForm(response, request, v, form, http.StatusOK)
+		return
+	}
 	add := func(field, message string) {
 		if _, taken := form.Errors[field]; !taken {
 			form.Errors[field] = message
@@ -391,6 +409,13 @@ func (s *Site) submitRequest(response http.ResponseWriter, request *http.Request
 	if len(form.ErrorList) > 0 {
 		discard()
 		s.requestForm(response, request, v, form, http.StatusUnprocessableEntity)
+		return
+	}
+	if shown, err := s.showBeforeSend(response, request, v, form); shown || err != nil {
+		if err != nil {
+			discard()
+			s.writeError(response, err)
+		}
 		return
 	}
 	channelID, err := s.config.Store.HelpCenterRequestChannel(ctx, v.site.WorkspaceID, v.site.HelpCenterID)
@@ -428,6 +453,12 @@ func (s *Site) submitRequest(response http.ResponseWriter, request *http.Request
 		discard()
 		s.writeError(response, err)
 		return
+	}
+	// Sent after all: a request avoided the articles shown counted is taken back.
+	if nonceHash, _, ok := s.readSuggestion(requestFormScope(v), form.Suggested); ok {
+		if err := s.config.Store.TakeBackKBRequestAvoided(ctx, v.site.WorkspaceID, v.site.HelpCenterID, nonceHash); err != nil {
+			log.Printf("help center: take back a request avoided of workspace %s: %v", v.site.WorkspaceID, err)
+		}
 	}
 	seeOther(response, request, v.root+requestSentPath)
 }

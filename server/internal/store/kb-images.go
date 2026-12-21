@@ -208,12 +208,12 @@ func (s *Store) GetHelpCenter(ctx context.Context, workspaceID string) (domain.H
 
 func readHelpCenter(ctx context.Context, tx pgx.Tx, workspaceID string) (domain.HelpCenter, error) {
 	center := domain.HelpCenter{Locale: "en"}
-	err := tx.QueryRow(ctx, `SELECT h.enabled,h.title,h.locale,h.require_approval,h.show_tags,h.feedback_conversations,h.content_version,h.updated_at,COALESCE(h.show_author,false),
+	err := tx.QueryRow(ctx, `SELECT h.enabled,h.title,h.locale,h.require_approval,h.show_tags,h.feedback_conversations,h.content_version,h.updated_at,COALESCE(h.show_author,false),h.request_suggestions,
 			EXISTS (SELECT 1 FROM channels r WHERE r.workspace_id=h.workspace_id AND r.type='help_center_request' AND r.help_center_id=h.id
 				AND r.deleted_at IS NULL AND r.enabled)
 		FROM help_centers h WHERE h.workspace_id=$1 AND h.primary_help_center`, workspaceID).
 		Scan(&center.Enabled, &center.Title, &center.Locale, &center.RequireApproval, &center.ShowTags, &center.FeedbackConversations, &center.ContentVersion, &center.UpdatedAt, &center.ShowAuthor,
-			&center.RequestForm)
+			&center.RequestSuggestions, &center.RequestForm)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return center, nil
 	}
@@ -234,6 +234,8 @@ type HelpCenterChange struct {
 	RequestForm *bool
 	MailReady   bool
 	Actor       ChannelActor
+	// RequestSuggestions turns the articles shown before a request is sent on or off; nil keeps it.
+	RequestSuggestions *bool
 }
 
 // PutHelpCenter turns the help center on or off and sets its title, language and whether articles need
@@ -269,8 +271,10 @@ func (s *Store) PutHelpCenter(ctx context.Context, workspaceID string, change He
 			ON CONFLICT (workspace_id) WHERE primary_help_center DO UPDATE SET enabled=$2, title=$3, locale=$4, require_approval=COALESCE($5,help_centers.require_approval),
 				show_tags=COALESCE($6,help_centers.show_tags), feedback_conversations=COALESCE($7,help_centers.feedback_conversations),
 				content_version=help_centers.content_version+1, updated_at=clock_timestamp(),
-				show_author=`+showAuthorWrite("help_centers.show_author", "$8")+``,
-			workspaceID, enabled, title, locale, change.RequireApproval, change.ShowTags, change.FeedbackConversations, change.ShowAuthor); err != nil {
+				show_author=`+showAuthorWrite("help_centers.show_author", "$8")+`,
+				request_suggestions=COALESCE($9,help_centers.request_suggestions)`,
+			workspaceID, enabled, title, locale, change.RequireApproval, change.ShowTags, change.FeedbackConversations, change.ShowAuthor,
+			change.RequestSuggestions); err != nil {
 			return domain.HelpCenter{}, err
 		}
 		return readHelpCenter(ctx, tx, workspaceID)

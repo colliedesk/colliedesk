@@ -66,6 +66,7 @@ func (a *API) routeSpecs() []routeSpec {
 		a.listIntakeGatherings, a.getIntakeGathering, a.getIntakeGatheringFile, a.decideIntakeGathering, a.requeueIntakeGathering, a.getIntakeSummary, a.getIntakeStats, a.getConversationIntake,
 		a.moveConversationMessages, a.listMessageMoves, a.undoMessageMove,
 		a.getEmailChannel, a.verifyEmailDomain, a.rotateEmailSecret, a.connectGmail, a.disconnectGmail, a.submitWebForm,
+		a.suggestWebFormArticles, a.avoidWebFormRequest,
 		a.connectMicrosoft, a.disconnectMicrosoft, a.finishMicrosoftConnect, a.finishMicrosoftAdminConsent,
 		a.connectMicrosoft, a.disconnectMicrosoft,
 		a.getAutofixStatus, a.listFixes, a.getFix, a.listConversationFixes,

@@ -603,6 +603,8 @@ var routeAccess = map[string]TokenAccess{
 	"GET " + helpCenterTLSAskPath:       notForPeople,
 	"POST " + webFormSubmitPattern:      notForPeople,
 	"POST " + webFormChannelPattern:     notForPeople,
+	"POST " + webFormSuggestPattern:     notForPeople,
+	"POST " + webFormAvoidedPattern:     notForPeople,
 	"GET " + exportLinkPath + "{token}": notForPeople,
 }
 
@@ -635,6 +637,8 @@ var helpCenterPublicRoutes = map[string]string{
 	"POST /chat/live/messages":              "a line an end user writes in their live chat",
 	"POST /chat/live/typing":                "an end user typing in their live chat",
 	"POST /chat/live/email":                 "the address an end user gives in their live chat",
+	"GET /chat/search":                      "an end user searching the help center's articles in the chat (#344)",
+	"GET /chat/articles/{number}":           "an article an end user opened in the chat's frame (#344)",
 }
 
 // HelpCenterPublicRoutes is helpCenterPublicRoutes for the gate test.

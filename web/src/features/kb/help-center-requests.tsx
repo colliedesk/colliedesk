@@ -37,6 +37,8 @@ const text = {
   expires: (day: string, files: number) => `Expires ${day}${files === 0 ? '' : files === 1 ? ' · 1 file' : ` · ${files} files`}`,
   more: (count: number) => `And ${count} more. Each one expires 7 days after it was sent.`,
   failed: 'The waiting requests could not be loaded.',
+  suggest: 'Suggest articles before a request is sent',
+  suggestHelp: 'When a customer writes a request, up to 3 articles that may answer it show before it is sent. Customers who say one answered them count as requests avoided in Results.',
 };
 
 // Read here only, so the first bundle (which carries help-centers-api) has none of it.
@@ -71,14 +73,32 @@ export function HelpCenterRequests({ center, canManage, timezone }: { center: He
           <div className="heading-with-tip"><label className="field-inline"><input type="checkbox" checked={on} disabled={save.isPending} aria-describedby="help-center-requests-help"
             onChange={(event) => save.mutate(event.target.checked)} /><span>{text.label}</span></label>
             <HelpTip id="help-center-requests-help" label={text.heading} text={text.help} /></div>
+          {center.request_form && !save.isPending && <Suggestions center={center} />}
           {center.request_form && !save.isPending && <Links center={center} />}
           {save.isError && <p role="alert" className="error-copy">{needsEmail
             ? <>{text.needsEmail} <a href={emailGuide} target="_blank" rel="noopener noreferrer">{text.learnMore}</a></>
             : save.error instanceof InvalidRequestError ? save.error.message : messages.settingsActionFailed}</p>}
         </div>
-      : <p className="muted-copy">{center.request_form ? text.on : text.off}</p>}
+      : <><p className="muted-copy">{center.request_form ? text.on : text.off}</p>{canManage && center.request_form && <Suggestions center={center} />}</>}
     {holds('contacts:read') && <Waiting center={center} timezone={timezone} />}
   </section>;
+}
+
+// Suggestions is the switch of the articles shown before a request is sent ("Before you send"), under the requests
+// switch while requests are on. It needs help_center:update only, so a role that cannot change channels still has it.
+function Suggestions({ center }: { center: HelpCenterSummary }) {
+  const client = useQueryClient();
+  const save = useMutation({
+    mutationFn: (on: boolean) => helpCentersApi.update(center.id, { request_suggestions: on }),
+    onSuccess: () => Promise.all([['help-centers'], ['help-center']].map((queryKey) => client.invalidateQueries({ queryKey }))),
+  });
+  const on = save.isPending ? save.variables : center.request_suggestions;
+  return <>
+    <div className="heading-with-tip field-nested"><label className="field-inline"><input type="checkbox" checked={on} disabled={save.isPending}
+      aria-describedby="help-center-suggestions-help" onChange={(event) => save.mutate(event.target.checked)} /><span>{text.suggest}</span></label>
+      <HelpTip id="help-center-suggestions-help" label={text.suggest} text={text.suggestHelp} /></div>
+    {save.isError && <p role="alert" className="error-copy field-nested">{save.error instanceof InvalidRequestError ? save.error.message : messages.settingsActionFailed}</p>}
+  </>;
 }
 
 // Links opens the two pages on the help center, and the channel's page in Settings when the role reads channels.

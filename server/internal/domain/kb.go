@@ -451,6 +451,8 @@ type HelpCenter struct {
 	ShowAuthor bool `json:"show_author"`
 	// RequestForm: the primary help center takes requests (its request channel is live and on).
 	RequestForm bool `json:"request_form"`
+	// RequestSuggestions: a request first shows the articles that may answer it (on by default).
+	RequestSuggestions bool `json:"request_suggestions"`
 }
 
 // KBImagePath is the API path of an image; articles link images by it.
@@ -641,6 +643,9 @@ type HelpCenterSite struct {
 	// RequestForm: the help center takes requests (its request channel is live and on): every page links
 	// Submit a request and My requests.
 	RequestForm bool
+	// RequestSuggestions: a request with no files whose words match articles first shows them ("Before
+	// you send", HelpCenter.RequestSuggestions).
+	RequestSuggestions bool
 }
 
 // PublicKBCollection is a live collection as the help center lists it; Published counts its own

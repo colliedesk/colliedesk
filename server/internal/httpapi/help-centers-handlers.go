@@ -110,9 +110,11 @@ func (a *API) patchHelpCenter(response http.ResponseWriter, request *http.Reques
 		ShowAuthor *bool   `json:"show_author"`
 		// RequestForm turns the Submit a request and My requests pages on or off (the request channel).
 		RequestForm *bool `json:"request_form"`
+		// RequestSuggestions shows articles before a request is sent.
+		RequestSuggestions *bool `json:"request_suggestions"`
 	}
 	if err := decodeJSON(request, &input); err != nil {
-		writeError(response, http.StatusBadRequest, "invalid_request", "Send the fields to change: name, handle, title, locale, enabled, show_tags, show_author or request_form.")
+		writeError(response, http.StatusBadRequest, "invalid_request", "Send the fields to change: name, handle, title, locale, enabled, show_tags, show_author, request_form or request_suggestions.")
 		return
 	}
 	who := principal(request)
@@ -123,7 +125,8 @@ func (a *API) patchHelpCenter(response http.ResponseWriter, request *http.Reques
 	actor := channelActor(request)
 	changed, err := a.store.PatchHelpCenter(request.Context(), who.Workspace.ID, request.PathValue("id"), domain.HelpCenterPatch{
 		Name: input.Name, Handle: input.Handle, Title: input.Title, Locale: input.Locale, Enabled: input.Enabled, ShowTags: input.ShowTags,
-		ShowAuthor: input.ShowAuthor, RequestForm: input.RequestForm, MailReady: a.sendsSystemMail(), ActorAgentID: actor.AgentID, ActorTokenID: actor.TokenID})
+		ShowAuthor: input.ShowAuthor, RequestForm: input.RequestForm, MailReady: a.sendsSystemMail(), ActorAgentID: actor.AgentID, ActorTokenID: actor.TokenID,
+		RequestSuggestions: input.RequestSuggestions})
 	if err != nil {
 		writeKBError(response, err)
 		return

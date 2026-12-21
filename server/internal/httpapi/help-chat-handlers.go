@@ -90,6 +90,81 @@ func (a *API) helpChatRoutes() []channels.HelpCenterRoute {
 		route(http.MethodPost, "/chat/live/messages", true, a.helpChatLiveLine),
 		route(http.MethodPost, "/chat/live/typing", true, a.helpChatLiveTyping),
 		route(http.MethodPost, "/chat/live/email", true, a.helpChatLiveEmail),
+		route(http.MethodGet, "/chat/search", false, a.helpChatSearch),
+		route(http.MethodGet, helpChatArticlePath+"{number}", false, a.helpChatArticle),
+	}
+}
+
+// helpChatArticlePath is where the chat's frame shows an article, followed by its number.
+const helpChatArticlePath = "/chat/articles/"
+
+// helpChatSearchChars bounds the words of a search in the chat, as the help center's search box does.
+const helpChatSearchChars = 200
+
+// helpChatSearch is Search articles in the chat's frame: the help center search's first three articles
+// for the words (?q=), as anyone reads them, each opening in the frame. A search as the visitor types
+// keeps nothing; ?log=1 (Enter) keeps it as the help center's results page does. It is charged to the
+// client address as the help center's search-as-you-type is.
+func (a *API) helpChatSearch(c *helpChat) {
+	if allowed, wait := a.helpCenterSuggestions.allow(clientAddress(c.request, a.config.TrustedProxies), a.now()); !allowed {
+		c.response.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+		writeError(c.response, http.StatusTooManyRequests, "rate_limited", "Too many searches. Try again in a minute.")
+		return
+	}
+	query := c.request.URL.Query()
+	words := strings.Join(strings.Fields(strings.ToValidUTF8(query.Get("q"), "")), " ")
+	if utf8.RuneCountInString(words) > helpChatSearchChars {
+		words = string([]rune(words)[:helpChatSearchChars])
+	}
+	frame := "embed=1&channel=" + url.QueryEscape(c.channel.ID)
+	if c.lang != "" {
+		frame += "&lang=" + url.QueryEscape(c.lang)
+	}
+	answer, err := a.helpCenter.SearchForChat(c.request, c.at, c.lang, words, query.Get("log") == "1", helpChatArticlePath, frame)
+	if err != nil {
+		a.helpChatFailed(c, err)
+		return
+	}
+	writeJSON(c.response, http.StatusOK, answer)
+}
+
+// helpChatArticle is an article in the chat's frame: the help center's page of it without its frame,
+// no script, framed only by the sites the channel lists, as the chat is. Only an article anyone may read
+// on the help center; any other number is the help center's 404. Opened from a search, it counts the
+// article opened from it and moves to its address without the search.
+func (a *API) helpChatArticle(c *helpChat) {
+	number, err := strconv.ParseInt(c.request.PathValue("number"), 10, 64)
+	if err != nil || number < 1 {
+		c.at.NotFound(c.response)
+		return
+	}
+	article, found, err := a.helpCenter.ArticleForChat(c.request, c.at, c.lang, number)
+	if err != nil {
+		a.helpChatFailed(c, err)
+		return
+	}
+	if !found {
+		c.at.NotFound(c.response)
+		return
+	}
+	if article.Kept != "" {
+		http.Redirect(c.response, c.request, article.Kept, http.StatusFound)
+		return
+	}
+	words, look := helpcenter.ChatWords(c.locale()), c.at.Look
+	body := helpchat.RenderArticle(helpchat.ArticlePage{Look: look, Lang: c.locale(), Style: c.assetPath("chat.css"), Title: article.Title,
+		Collection: article.Collection, Updated: article.Updated, UpdatedISO: article.UpdatedISO, Body: article.Body,
+		Back: c.at.Base + c.chatPage() + "&embed=1", Page: article.Page,
+		Words: helpchat.ArticleWords{BackToChat: words.BackToChat, Updated: article.UpdatedLabel, OpenInHelpCenter: words.OpenInHelpCenter, OpensNewTab: words.OpensNewTab}})
+	header := c.response.Header()
+	header.Set("Content-Security-Policy", helpcenter.ScriptPolicy("'none'", strings.Join(c.surface.WidgetOrigins, " ")))
+	header.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+	header.Set("X-Robots-Tag", "noindex")
+	header.Set("Content-Type", "text/html; charset=utf-8")
+	header.Set("Content-Length", strconv.Itoa(len(body)))
+	c.response.WriteHeader(http.StatusOK)
+	if c.request.Method != http.MethodHead {
+		_, _ = c.response.Write(body)
 	}
 }
 

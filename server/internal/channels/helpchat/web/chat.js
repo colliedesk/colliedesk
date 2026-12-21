@@ -206,6 +206,7 @@
     }
     root.appendChild(top);
     if (c.surface === 'article' || this.article) { this.chipRow = el('div', { 'class': 'chip-row' }); root.appendChild(this.chipRow); this.renderChip(); }
+    if (c.surface !== 'article') this.buildSearch(root);
     this.scroll = el('div', { 'class': 'chat-scroll' });
     this.thread = el('div', { 'class': 'thread' });
     this.scroll.appendChild(this.thread);
@@ -218,6 +219,118 @@
     this.root = root;
     this.header();
     this.buildComposer();
+  };
+  /* ---------- Search articles (the site's frame and the chat page, not an article's box): the help
+     center search's first three, as anyone reads them. Typing keeps nothing; Enter keeps the search
+     once, as the help center's results page does. ---------- */
+  Chat.prototype.buildSearch = function (root) {
+    var self = this;
+    this.searchInput = el('input', { type: 'search', placeholder: word('searchArticles'), 'aria-label': word('searchArticles'), maxlength: '200', autocomplete: 'off', enterkeyhint: 'search',
+      'aria-controls': 'found', 'aria-describedby': 'found-count' });
+    this.searchClear = iconBtn('close', word('clearSearch'), function () { self.clearSearch(true); }, { hidden: true });
+    root.appendChild(el('div', { 'class': 'chat-search', role: 'search' }, [el('label', { 'class': 'chat-search-field' },
+      [icon('search'), el('span', { 'class': 'visually-hidden', text: word('searchArticles') }), this.searchInput, this.searchClear])]));
+    this.searchInput.addEventListener('input', function () { self.searchSoon(); });
+    this.searchInput.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); self.search(true); }
+      else if (e.key === 'Escape' && self.searchInput.value) { e.preventDefault(); e.stopPropagation(); self.clearSearch(true); }
+    });
+  };
+  Chat.prototype.searchSoon = function () {
+    var self = this, q = this.searchInput.value.trim();
+    clearTimeout(this.searchTimer);
+    this.searchClear.hidden = !this.searchInput.value;
+    if (q.length < 2) { this.closeFound(); return; }
+    this.searchTimer = setTimeout(function () { self.search(false); }, 250);
+  };
+  // search asks the server; keep (Enter) keeps the search, once for the same words.
+  Chat.prototype.search = function (keep) {
+    var self = this, q = this.searchInput.value.trim();
+    clearTimeout(this.searchTimer);
+    // Enter again on the same words keeps no second search, whatever it found.
+    if (q.length < 2 || keep && this.kept === q) return;
+    if (this.searchCtl) this.searchCtl.abort();
+    var ctl = this.searchCtl = new AbortController();
+    this.openFound();
+    this.found.setAttribute('aria-busy', 'true');
+    if (this.foundCount) {
+      this.foundCount.textContent = '';
+      this.foundCount.appendChild(el('span', { 'class': 'spin', 'aria-hidden': 'true' }));
+      this.foundCount.appendChild(document.createTextNode(' ' + word('searching')));
+    }
+    this.api.call('GET', '/search', undefined, { q: q, log: keep ? '1' : null }, ctl.signal).then(function (r) {
+      if (!r.ok) throw new Error('search ' + r.status);
+      return r.json();
+    }).then(function (answer) {
+      if (ctl !== self.searchCtl) return;
+      if (keep) self.kept = q;
+      self.renderFound(answer);
+    }, function (e) {
+      if (ctl === self.searchCtl && e.name !== 'AbortError') self.renderFoundError();
+    });
+  };
+  // openFound shows the search's section in place of the thread, keeping the thread's place.
+  Chat.prototype.openFound = function () {
+    if (this.found) return;
+    this.threadTop = this.scroll.scrollTop;
+    this.found = el('section', { 'class': 'found', id: 'found', 'aria-label': word('searchArticles') });
+    this.foundCount = null;
+    this.thread.hidden = true;
+    this.scroll.appendChild(this.found);
+    this.scroll.scrollTop = 0;
+  };
+  Chat.prototype.closeFound = function () {
+    clearTimeout(this.searchTimer);
+    if (this.searchCtl) { this.searchCtl.abort(); this.searchCtl = null; }
+    this.kept = null;
+    if (!this.found) return;
+    this.found.remove(); this.found = null; this.foundCount = null;
+    this.thread.hidden = false;
+    this.scroll.scrollTop = this.threadTop || 0;
+  };
+  // clearSearch empties the field (its clear button, Esc) and brings the thread back.
+  Chat.prototype.clearSearch = function (focus) {
+    this.searchInput.value = '';
+    this.searchClear.hidden = true;
+    this.closeFound();
+    if (focus) this.searchInput.focus();
+  };
+  Chat.prototype.renderFound = function (answer) {
+    var self = this, found = this.found, results = answer.results || [];
+    found.removeAttribute('aria-busy');
+    found.textContent = '';
+    this.foundCount = null;
+    if (!results.length) {
+      found.appendChild(note('', 'search', word('noArticleMatches', { q: answer.query }), word('tryOtherWords'),
+        [el('button', { type: 'button', 'class': 'btn', text: word('askAssistant'), on: { click: function () { self.askInstead(answer.query); } } })], 'status'));
+      return;
+    }
+    this.foundCount = el('p', { 'class': 'found-count', id: 'found-count', role: 'status', text: results.length === 1 ? word('articlesOne') : word('articlesN', { n: num(results.length) }) });
+    found.appendChild(this.foundCount);
+    var list = el('ul', { 'class': 'tabs' });
+    results.forEach(function (r) {
+      list.appendChild(el('li', null, [el('a', { 'class': 'tab', href: self.c.surface === 'embed' ? r.frame : r.page },
+        [r.folder ? el('span', { 'class': 'tab-folder', text: r.folder }) : null, el('span', { 'class': 'tab-title', text: r.title })])]));
+    });
+    found.appendChild(list);
+    found.appendChild(el('div', { 'class': 'found-more' }, [el('a', { 'class': 'btn', href: answer.all, target: '_blank', rel: 'noopener' },
+      [word('allResults'), el('span', { 'class': 'visually-hidden', text: ' ' + word('opensNewTab') }), icon('open')])]));
+  };
+  Chat.prototype.renderFoundError = function () {
+    var self = this, found = this.found;
+    found.removeAttribute('aria-busy');
+    found.textContent = '';
+    this.foundCount = null;
+    found.appendChild(note('note-problem', 'alert', word('searchFailed'), word('wordsKept'),
+      [el('button', { type: 'button', 'class': 'btn', text: word('tryAgain'), on: { click: function () { self.search(false); } } })], 'alert'));
+  };
+  // askInstead puts the words in the question box and leaves the search.
+  Chat.prototype.askInstead = function (q) {
+    this.clearSearch(false);
+    if (!this.input) return;
+    this.input.value = q;
+    this.input.dispatchEvent(new Event('input', { bubbles: true }));
+    this.input.focus();
   };
   // header: "Ask Acme AI" while the AI answers; "{name} support" and the expected reply time with a person.
   Chat.prototype.header = function () {

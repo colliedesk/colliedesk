@@ -433,6 +433,8 @@ func successfulContractCases(f contractFixture) map[string]contractCase {
 		"POST /api/v1/channels/{id}/email/test-message":           {path: "/api/v1/channels/" + f.secondEmailChannelID + "/email/test-message", token: admin, status: 201},
 		"POST /api/v1/channels/email/test-message":                {path: "/api/v1/channels/email/test-message", token: admin, status: 201},
 		"POST /api/v1/public/web-forms/{channel_id}":              {path: "/api/v1/public/web-forms/" + f.webFormChannelID, body: map[string]any{"email": "visitor@contract.example.com", "source": "site:careers"}, status: 202},
+		"POST /api/v1/public/web-forms/{channel_id}/suggestions":  {path: "/api/v1/public/web-forms/" + f.webFormChannelID + "/suggestions", body: map[string]any{"subject": "Contract question", "message": "How do I export my data?"}, status: 200},
+		"POST /api/v1/public/web-forms/{channel_id}/avoided":      {path: "/api/v1/public/web-forms/" + f.webFormChannelID + "/avoided", body: map[string]any{"token": "not-a-token", "article": 1}, status: 422},
 		"POST /api/v1/agent-requests/{id}/approve":                {path: "/api/v1/agent-requests/" + f.approveRequestID + "/approve", token: admin, status: 410},
 		"POST /api/v1/agent-requests/{id}/reject":                 {path: "/api/v1/agent-requests/" + f.rejectRequestID + "/reject", body: map[string]any{"reason": "Not now"}, token: admin, status: 410},
 		"GET /api/v1/roles":                                       {path: "/api/v1/roles", token: admin, status: 200},

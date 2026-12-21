@@ -584,6 +584,61 @@ paths:
           headers:
             Retry-After: {schema: {type: integer}}
           content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+  /chat/search:
+    servers: [{url: '{helpCenter}', description: 'A help center''s own address (helpcenter.SiteURL): https://<slug>.<HELP_CENTER_DOMAIN>, its custom domain, or <APP_ORIGIN>/help/<slug>. Never /api/v1.', variables: {helpCenter: {default: 'https://acme.colliedesk.com'}}}]
+    parameters:
+      - {name: channel, in: query, required: false, schema: {type: string, format: uuid}, description: 'The help chat channel; its type''s default when left out.'}
+      - {name: lang, in: query, required: false, schema: {type: string}, description: 'The language the reader reads: one the help center shows (any case); else the primary language.'}
+      - {name: q, in: query, required: false, schema: {type: string, maxLength: 200}, description: 'The words; fewer than 2 characters find nothing.'}
+      - {name: log, in: query, required: false, schema: {type: string, enum: ['1']}, description: 'The reader pressed Enter: a reader''s search is kept as the help center''s results page keeps it.'}
+    get:
+      operationId: searchHelpChatArticles
+      tags: [HelpCenterChat]
+      x-colliedesk-surface: help-center
+      x-permission: public
+      security: []
+      description: >
+        Search articles in the chat (#344): the help center search's first 3 articles for the words, in the same order,
+        only articles anyone may read on the help center (never one kept for help chat), each with its address in the
+        chat's frame (`frame`) and on the help center (`page`). Typing keeps nothing; with `log=1` the search is kept, and
+        the links carry it so an article opened from them counts on it; otherwise they carry the signed search of
+        search-as-you-type, kept once if an article is opened. No store, 120 a minute per address (with the help center's
+        search-as-you-type).
+      responses:
+        '200':
+          description: The articles found
+          content: {application/json: {schema: {$ref: '#/components/schemas/HelpChatSearch'}}}
+        '404': {description: 'The chat is off (the help center''s own 404 page).'}
+        '429':
+          description: Too many searches from this address; wait `Retry-After` seconds.
+          headers: {Retry-After: {schema: {type: integer}}}
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+  /chat/articles/{number}:
+    servers: [{url: '{helpCenter}', description: 'A help center''s own address (helpcenter.SiteURL): https://<slug>.<HELP_CENTER_DOMAIN>, its custom domain, or <APP_ORIGIN>/help/<slug>. Never /api/v1.', variables: {helpCenter: {default: 'https://acme.colliedesk.com'}}}]
+    parameters:
+      - {name: number, in: path, required: true, schema: {type: integer, minimum: 1}}
+      - {name: channel, in: query, required: false, schema: {type: string, format: uuid}, description: 'The help chat channel; its type''s default when left out.'}
+      - {name: lang, in: query, required: false, schema: {type: string}, description: 'The language the reader reads: one the help center shows; else the primary language.'}
+      - {name: embed, in: query, required: false, schema: {type: string, enum: ['1']}}
+      - {name: s, in: query, required: false, schema: {type: string}, description: 'A kept search the link came from: counted, then 302 to the address without it.'}
+      - {name: sq, in: query, required: false, schema: {type: string}, description: 'A signed search the link came from: kept once, then 302 to the address without it.'}
+    get:
+      operationId: getHelpChatArticle
+      tags: [HelpCenterChat]
+      x-colliedesk-surface: help-center
+      x-permission: public
+      security: []
+      description: >
+        An article inside the chat's frame: the help center's page of it without the help center's frame (collection,
+        title, updated date, text), Back to chat and Open in help center. No script (`script-src 'none'`), framed only
+        by the channel's sites. Only an article anyone may read on the help center; any other number is the help
+        center's 404.
+      responses:
+        '200':
+          description: The article
+          content: {text/html: {schema: {type: string}}}
+        '302': {description: 'Opened from a search (`s` or `sq`): counted, then the address without it.'}
+        '404': {description: 'The chat is off, or no article anyone may read has that number (the help center''s own 404 page).'}
   /api/v1/config:
     get:
       operationId: getPublicConfig
@@ -7657,6 +7712,7 @@ paths:
                   type: array
                   maxItems: 20
                   items: {type: string}
+                request_suggestions: {type: boolean, description: 'Whether the form''s page may show articles before the request is sent (WebFormSettings); left out, it stays as it is.'}
       responses:
         '200': {$ref: '#/components/responses/WebFormSettings'}
         '400': {$ref: '#/components/responses/BadRequest'}
@@ -7701,6 +7757,14 @@ paths:
                 message: {type: string, maxLength: 5000}
                 source: {type: string, maxLength: 100, description: 'Where the form sits, for example site:updates'}
                 website: {type: string, description: Honeypot; leave empty}
+                suggestion_token:
+                  type: string
+                  maxLength: 400
+                  description: >-
+                    The `token` of the suggestions the visitor saw before sending
+                    (`POST /api/v1/public/web-forms/{channel_id}/suggestions`). A request sent after "This answered my
+                    question" was counted takes that count back, so a request is never also counted as avoided. A token
+                    that is not this form's, or expired, is ignored: the request is stored all the same.
       responses:
         '202':
           description: Accepted (also for a honeypot hit)
@@ -7770,6 +7834,14 @@ paths:
                 message: {type: string, maxLength: 5000}
                 source: {type: string, maxLength: 100, description: 'Where the form sits, for example site:updates'}
                 website: {type: string, description: Honeypot; leave empty}
+                suggestion_token:
+                  type: string
+                  maxLength: 400
+                  description: >-
+                    The `token` of the suggestions the visitor saw before sending
+                    (`POST /api/v1/public/web-forms/{channel_id}/suggestions`). A request sent after "This answered my
+                    question" was counted takes that count back, so a request is never also counted as avoided. A token
+                    that is not this form's, or expired, is ignored: the request is stored all the same.
       responses:
         '202':
           description: Accepted (also for a honeypot hit)
@@ -7809,6 +7881,119 @@ paths:
             Access-Control-Allow-Methods: {schema: {type: string}}
             Access-Control-Allow-Headers: {schema: {type: string}}
             Access-Control-Max-Age: {schema: {type: integer}}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/public/web-forms/{channel_id}/suggestions:
+    parameters:
+      - name: channel_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      operationId: suggestWebFormArticles
+      security: []
+      x-permission: public
+      description: >-
+        Public, unauthenticated, for the page the form sits on: up to 3 published articles of the workspace's
+        primary help center that answer what the visitor typed so far, ranked the way an article's related
+        articles are (its words weighed by how rare they are; a word in the subject counts twice), only articles
+        with a word in common, only articles everyone may read on the help center (never Signed-in customers,
+        Help chat only or Agents only ones). It reads and stores nothing: the words are not kept or logged, so
+        send them in the body, never in the address. Empty when the form's `request_suggestions` is off, the help
+        center is off, or fewer than 12 characters were typed. The answer carries a `token` the page sends back
+        with "This answered my question" (`.../avoided`) and with the request (`suggestion_token`). Call it
+        after the visitor stops typing for 400 ms or more. The same rules as the form: an unknown, removed or off
+        form answers 404, browsers may read the answer only from an allowed origin (CORS), at most 30 per client
+        address per minute (429 with Retry-After).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                subject: {type: string, maxLength: 300, description: 'What the visitor typed as the subject, if the form has one.'}
+                message: {type: string, maxLength: 5000}
+                locale: {type: string, maxLength: 35, description: 'The page''s language; an article is shown in it when the help center has it, else in the help center''s own.'}
+      responses:
+        '200':
+          description: The suggestions; `Cache-Control` no-store
+          headers:
+            Access-Control-Allow-Origin: {schema: {type: string}, description: Set only for an allowed origin}
+          content: {application/json: {schema: {$ref: '#/components/schemas/WebFormSuggestions'}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '415':
+          description: The body is not application/json
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        '429':
+          description: Too many requests; retry after the `Retry-After` seconds
+          headers:
+            Retry-After: {schema: {type: integer}}
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        '500': {$ref: '#/components/responses/InternalError'}
+    options:
+      operationId: preflightWebFormSuggestions
+      security: []
+      x-permission: public
+      description: CORS preflight, as for the form itself.
+      responses:
+        '204': {description: Preflight accepted}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/public/web-forms/{channel_id}/avoided:
+    parameters:
+      - name: channel_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      operationId: avoidWebFormRequest
+      security: []
+      x-permission: public
+      description: >-
+        Public, unauthenticated: the visitor said one of the suggested articles answered them ("This answered my
+        question") and closed the form without sending. It counts one request avoided for that article (Results,
+        `requests_avoided`), at most one per `token` whichever article and however many times it is pressed; a
+        request sent later with the same `suggestion_token` takes it back. Not counted (still 204): a bot, a link
+        preview, a post from the app's own address (the team trying the form). Nothing the visitor typed is sent
+        or kept. 422 `invalid_suggestion_token` when the token is not one this form gave in the last 2 hours or
+        does not hold that article. The same 404, CORS and content type rules as the form; at most 10 per client
+        address per hour (429 with Retry-After).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, article]
+              properties:
+                token: {type: string, maxLength: 400, description: 'The `token` of the suggestions.'}
+                article: {type: integer, minimum: 1, description: 'The `number` of the suggested article that answered.'}
+      responses:
+        '204':
+          description: Counted, counted already for this token, or not counted (a bot or the team)
+          headers:
+            Access-Control-Allow-Origin: {schema: {type: string}, description: Set only for an allowed origin}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '415':
+          description: The body is not application/json
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        '422':
+          description: '`invalid_suggestion_token`: ask for suggestions again and send the token of that answer.'
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        '429':
+          description: Too many requests; retry after the `Retry-After` seconds
+          headers:
+            Retry-After: {schema: {type: integer}}
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        '500': {$ref: '#/components/responses/InternalError'}
+    options:
+      operationId: preflightWebFormAvoided
+      security: []
+      x-permission: public
+      description: CORS preflight, as for the form itself.
+      responses:
+        '204': {description: Preflight accepted}
         '404': {$ref: '#/components/responses/NotFound'}
   /api/v1/export/link:
     post:
@@ -13716,6 +13901,26 @@ components:
         query: {type: string, description: 'The words searched, spaces folded.'}
         label: {type: string, description: 'The count in the page''s language, for a screen reader: "8 results are available".'}
         results: {type: array, maxItems: 8, items: {$ref: '#/components/schemas/HelpCenterSuggestion'}}
+    HelpChatSearch:
+      type: object
+      additionalProperties: false
+      required: [query, results, all]
+      properties:
+        query: {type: string}
+        all: {type: string, description: 'The help center''s results page for the words.'}
+        results:
+          type: array
+          maxItems: 3
+          items:
+            type: object
+            additionalProperties: false
+            required: [number, title, folder, frame, page]
+            properties:
+              number: {type: integer, minimum: 1}
+              title: {type: string}
+              folder: {type: string, description: 'Its collection on the help center; empty for none.'}
+              frame: {type: string, description: 'The article in the chat''s frame (/chat/articles/{number}), carrying the search.'}
+              page: {type: string, format: uri, description: 'The article on the help center, carrying the search.'}
     HelpChatSession:
       type: object
       required: [status, idle_hours, turns]
@@ -13914,11 +14119,19 @@ components:
       type: object
       additionalProperties: false
       description: The last 30 or 7 calendar days, today included, as [from, to).
-      required: [from, to, views, requests, score, weeks, days, articles, articles_total]
+      required: [from, to, views, requests, requests_avoided, score, weeks, days, articles, articles_total]
       properties:
         from: {type: string, format: date-time}
         to: {type: string, format: date-time, description: Excluded.}
         views: {type: integer, minimum: 0, description: Help center article views.}
+        requests_avoided:
+          type: integer
+          minimum: 0
+          description: >-
+            Requests avoided: a customer writing a request (the help center's Submit a request or a web form) saw a
+            suggested article and pressed "This answered my question" instead of sending; one per suggestion shown,
+            taken back when they sent the request after all. What customers said, not a sure count; bots and the
+            team's own tries are left out. Not part of `score`.
         requests:
           type: integer
           minimum: 0
@@ -13934,7 +14147,7 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [from, to, first_day, last_day, views, requests, score]
+            required: [from, to, first_day, last_day, views, requests, requests_avoided, score]
             properties:
               from: {type: string, format: date-time}
               to: {type: string, format: date-time}
@@ -13942,6 +14155,7 @@ components:
               last_day: {type: string, format: date}
               views: {type: integer, minimum: 0}
               requests: {type: integer, minimum: 0}
+              requests_avoided: {type: integer, minimum: 0}
               score: {type: [number, 'null'], description: Null when no conversation was opened that week.}
         days:
           type: array
@@ -13949,18 +14163,19 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [day, views, requests]
+            required: [day, views, requests, requests_avoided]
             properties:
               day: {type: string, format: date}
               views: {type: integer, minimum: 0}
               requests: {type: integer, minimum: 0}
+              requests_avoided: {type: integer, minimum: 0}
         articles:
           type: array
-          description: The articles viewed, used in a sent reply or that led to a request in the window, most viewed first, at most 50.
+          description: The articles viewed, used in a sent reply, that led to a request or avoided one in the window, most viewed first, at most 50.
           items:
             type: object
             additionalProperties: false
-            required: [id, number, title, views, helpful, votes, helpful_percent, uses, requests_opened]
+            required: [id, number, title, views, helpful, votes, helpful_percent, uses, requests_opened, requests_avoided]
             properties:
               id: {type: string, format: uuid}
               number: {type: integer, minimum: 1}
@@ -13976,7 +14191,8 @@ components:
                 description: >-
                   Conversations opened from it in the window (spam left out): a help chat handed off about it, or an
                   email from its Still need help? link. GET /api/v1/kb/articles/{id}/stats lists them.
-        articles_total: {type: integer, minimum: 0, description: 'All the articles viewed, used or that led to a request in the window; one outside the first 50 is read with GET /api/v1/kb/articles/{id}/stats.'}
+              requests_avoided: {type: integer, minimum: 0, description: 'Requests avoided in the window: customers who said it answered them when it was suggested while they wrote a request.'}
+        articles_total: {type: integer, minimum: 0, description: 'All the articles viewed, used, that led to a request or avoided one in the window; one outside the first 50 is read with GET /api/v1/kb/articles/{id}/stats.'}
     ResultsReport:
       type: object
       additionalProperties: false
@@ -17583,7 +17799,7 @@ components:
     KBArticleStats:
       type: object
       additionalProperties: false
-      required: [article_id, timezone, from, to, first_day, last_day, views, uses, days, replies, replies_total, requests, requests_total]
+      required: [article_id, timezone, from, to, first_day, last_day, views, uses, days, replies, replies_total, requests, requests_total, requests_avoided]
       properties:
         article_id: {type: string, format: uuid}
         timezone: {type: string, description: The workspace's timezone (IANA); every day is a calendar day there.}
@@ -17599,12 +17815,13 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [day, views, uses, requests]
+            required: [day, views, uses, requests, requests_avoided]
             properties:
               day: {type: string, format: date}
               views: {type: integer, minimum: 0}
               uses: {type: integer, minimum: 0}
               requests: {type: integer, minimum: 0, description: Conversations opened from the article that day.}
+              requests_avoided: {type: integer, minimum: 0, description: Requests avoided with the article that day.}
         replies:
           type: array
           description: The newest 50 replies that used the article, newest first.
@@ -17633,6 +17850,13 @@ components:
             counted.
           items: {$ref: '#/components/schemas/KBArticleRequestOpened'}
         requests_total: {type: integer, minimum: 0, description: 'All the conversations opened from it in the days, spam left out.'}
+        requests_avoided:
+          type: integer
+          minimum: 0
+          description: >-
+            Requests avoided with it in the days: customers writing a request who were shown it and pressed "This
+            answered my question" instead of sending (taken back when they sent it after all). What customers said,
+            not a sure count.
     KBArticleRequestOpened:
       type: object
       additionalProperties: false
@@ -18087,7 +18311,7 @@ components:
         kept_bytes: {type: integer}
     HelpCenterSummary:
       type: object
-      required: [id, name, handle, primary, enabled, title, locale, require_approval, show_tags, content_version, updated_at, url, show_author, request_form]
+      required: [id, name, handle, primary, enabled, title, locale, require_approval, show_tags, content_version, updated_at, url, show_author, request_form, request_suggestions]
       properties:
         id: {type: string, format: uuid}
         name: {type: string, description: 'What the team calls it in the app; readers see the title. Empty: the app shows the title.'}
@@ -18103,6 +18327,7 @@ components:
         url: {type: string, format: uri, description: 'Its public address: its active custom domain, else the primary''s address followed by `/<handle>`.'}
         show_author: {$ref: '#/components/schemas/HelpCenterShowAuthor'}
         request_form: {$ref: '#/components/schemas/HelpCenterRequestForm'}
+        request_suggestions: {$ref: '#/components/schemas/HelpCenterRequestSuggestions'}
     HelpCenterRequestForm:
       type: boolean
       description: >-
@@ -18113,6 +18338,13 @@ components:
         typed, then opens a conversation on the help center's request channel (channel `help_center_request`); one
         not confirmed in 7 days is deleted. It is the help center's request channel being on (Settings → Channels
         shows it too). Off by default.
+    HelpCenterRequestSuggestions:
+      type: boolean
+      description: >-
+        While Submit a request is on (`request_form`), a request with no files whose words match articles first
+        shows up to 3 of them ("Before you send", docs/user/help-center-requests.md), only articles the visitor
+        may read there, ranked like related articles. "This answered my question" counts a request avoided for
+        that article (Results) and sends nothing; "Send my request" sends it. On by default.
     HelpCenterPendingRequests:
       type: object
       required: [count, requests]
@@ -18172,6 +18404,7 @@ components:
             `channels:update` too (403 `permission_missing`, nothing changes), since it opens a way for anyone to
             write in. Turning it on needs a server that sends email (SMTP and MAIL_FROM_DOMAIN set,
             docs/self-host/email.md): otherwise 409 `request_form_needs_email`, nothing changes.
+        request_suggestions: {type: boolean, description: 'Show articles before a request is sent (HelpCenterRequestSuggestions); left out, it stays as it is.'}
     HelpCenterInput:
       type: object
       required: [enabled, title, locale]
@@ -18198,9 +18431,10 @@ components:
             Turn the primary help center's Submit a request and My requests pages on or off (HelpCenterRequestForm);
             left out, it stays as it is. Sending it needs `channels:update` too (403 `permission_missing`, nothing
             changes); turning it on needs a server that sends email (409 `request_form_needs_email`).
+        request_suggestions: {type: boolean, description: 'Show articles before a request of the primary help center is sent (HelpCenterRequestSuggestions); left out, it stays as it is.'}
     HelpCenter:
       type: object
-      required: [enabled, title, locale, require_approval, show_tags, feedback_conversations, content_version, updated_at, url, show_author, request_form]
+      required: [enabled, title, locale, require_approval, show_tags, feedback_conversations, content_version, updated_at, url, show_author, request_form, request_suggestions]
       properties:
         enabled: {type: boolean}
         title: {type: string}
@@ -18228,6 +18462,7 @@ components:
             slug addresses, and links to the old slug stop working.
         show_author: {$ref: '#/components/schemas/HelpCenterShowAuthor'}
         request_form: {$ref: '#/components/schemas/HelpCenterRequestForm'}
+        request_suggestions: {$ref: '#/components/schemas/HelpCenterRequestSuggestions'}
     HelpCenterLanguage:
       type: object
       required: [locale, visible, position, published, drafts, outdated, missing]
@@ -19980,6 +20215,7 @@ components:
       additionalProperties: false
       properties:
         allowed_origins: {type: array, maxItems: 20, items: {type: string, maxLength: 200}}
+        request_suggestions: {type: boolean, description: 'Whether the form suggests articles while a visitor writes (WebFormSettings); left out, it stays as it is.'}
     HelpChatChannelConfigInput:
       type: object
       additionalProperties: false
@@ -20213,14 +20449,46 @@ components:
         conversation_id: {type: [string, 'null'], format: uuid}
         message_id: {type: [string, 'null'], format: uuid}
         authentication: {$ref: '#/components/schemas/EmailAuthentication'}
+    WebFormSuggestions:
+      type: object
+      additionalProperties: false
+      required: [articles, token, help_chat_url]
+      properties:
+        articles:
+          type: array
+          maxItems: 3
+          description: Best first; empty when nothing matches.
+          items:
+            type: object
+            additionalProperties: false
+            required: [number, title, collection, excerpt, url]
+            properties:
+              number: {type: integer, minimum: 1}
+              title: {type: string}
+              collection: {type: string, description: 'The name of its collection on the help center; empty for none.'}
+              excerpt: {type: string, description: 'The start of the article, at most 120 characters.'}
+              url: {type: string, format: uri, description: 'Its page on the help center; open it in a new tab.'}
+        token:
+          type: [string, 'null']
+          description: 'Send it with "This answered my question" (`.../avoided`) and with the request (`suggestion_token`); valid 2 hours. Null without articles.'
+        help_chat_url:
+          type: [string, 'null']
+          format: uri
+          description: 'The help center''s help chat page while its help chat is on: offer it as "Ask our assistant". Null otherwise.'
     WebFormSettings:
       type: object
-      required: [enabled, allowed_origins, submit_path]
+      required: [enabled, allowed_origins, submit_path, request_suggestions]
       properties:
         channel_id: {type: string, format: uuid, description: 'The form''s channel; absent while the workspace has no form.'}
         enabled: {type: boolean}
         allowed_origins: {type: array, items: {type: string}, description: 'The origins this form may be posted from; each form has its own, and two forms may list the same.'}
         legacy_slug: {type: boolean, description: 'Whether the workspace''s older address /api/v1/public/forms/<slug> posts to this form: the form the workspace had first keeps it.'}
+        request_suggestions:
+          type: boolean
+          description: >-
+            Whether `POST /api/v1/public/web-forms/{channel_id}/suggestions` answers articles of the primary help
+            center while a visitor writes (on by default); off, it answers an empty list. The page shows them with
+            the code of Settings → Channels → the form → Embed.
         submit_path:
           type: string
           description: >

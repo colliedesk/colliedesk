@@ -56,6 +56,8 @@ type HelpCenterSummary struct {
 	ShowAuthor bool `json:"show_author"`
 	// RequestForm: the help center takes requests (its request channel is live and on).
 	RequestForm bool `json:"request_form"`
+	// RequestSuggestions: a request first shows the articles that may answer it (on by default).
+	RequestSuggestions bool `json:"request_suggestions"`
 }
 
 // NewHelpCenter is a new help center: Name, Handle and Locale are required, Title defaults to empty
@@ -77,6 +79,8 @@ type HelpCenterPatch struct {
 	// the server sends email, without which it is never turned on.
 	RequestForm *bool
 	MailReady   bool
+	// RequestSuggestions turns the articles shown before a request is sent on or off.
+	RequestSuggestions *bool
 	// Actor is who changes it, for the channel's history.
 	ActorAgentID, ActorTokenID string
 }

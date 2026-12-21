@@ -52,10 +52,16 @@ func (s *Store) KBArticleStats(ctx context.Context, workspaceID, id string, now 
 		if err != nil {
 			return domain.KBArticleStats{}, fmt.Errorf("read the requests opened from the article: %w", err)
 		}
+		avoided, err := dailyCounts(ctx, tx, `SELECT to_char(created_at AT TIME ZONE $5, 'YYYY-MM-DD'), count(*) FROM kb_requests_avoided
+			WHERE workspace_id=$1 AND kb_article_id=$2 AND created_at>=$3 AND created_at<$4 GROUP BY 1`, workspaceID, id, start, end, loc.String())
+		if err != nil {
+			return domain.KBArticleStats{}, fmt.Errorf("read the requests avoided with the article: %w", err)
+		}
 		for day := start.In(loc); day.Before(end); day = time.Date(day.Year(), day.Month(), day.Day()+1, 0, 0, 0, 0, loc) {
 			key := day.Format(results.DateLayout)
-			stats.Days = append(stats.Days, domain.KBArticleDay{Day: key, Views: views[key], Uses: uses[key], Requests: requests[key]})
+			stats.Days = append(stats.Days, domain.KBArticleDay{Day: key, Views: views[key], Uses: uses[key], Requests: requests[key], RequestsAvoided: avoided[key]})
 			stats.Views += views[key]
+			stats.RequestsAvoided += avoided[key]
 		}
 		stats.FirstDay, stats.LastDay = firstDay, stats.Days[len(stats.Days)-1].Day
 		if stats.Replies, stats.RepliesTotal, err = kbArticleReplies(ctx, tx, workspaceID, id, start, end); err != nil {

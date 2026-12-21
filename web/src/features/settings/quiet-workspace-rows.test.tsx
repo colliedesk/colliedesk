@@ -62,7 +62,7 @@ test('Sessions keeps one line, and the tip says what revoking does', () => {
 });
 
 test('Web form keeps one line, and the tip says the visitor gets no email', () => {
-  const settings: WebFormSettings = { enabled: false, allowed_origins: [], submit_path: '/api/v1/public/forms/acme' };
+  const settings: WebFormSettings = { enabled: false, allowed_origins: [], submit_path: '/api/v1/public/forms/acme', request_suggestions: true };
   render(<WebFormSection settings={settings} canManage onSave={vi.fn()} />);
   line('Let a form on your website open a conversation.');
   expect(tip('Web form')).toHaveAccessibleDescription('The visitor gets no email from Colliedesk.');

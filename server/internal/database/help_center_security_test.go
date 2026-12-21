@@ -48,6 +48,8 @@ var helpCenterPolicies = map[string]string{
 	"help_center_requests":         "(help_center_id = " + helpCenterScope + ")",
 	"help_center_request_files":    "(request_id IN ( SELECT help_center_requests.id\n   FROM help_center_requests))",
 	"help_center_request_sessions": "(help_center_id = " + helpCenterScope + ")",
+	// A request avoided is written by the help center whose request form showed the article (#344).
+	"kb_requests_avoided": "(help_center_id = " + helpCenterScope + ")",
 	// An article page names its author: only the team members who wrote an article the reader sees.
 	"agents": "(EXISTS ( SELECT 1\n   FROM kb_articles a\n  WHERE ((a.workspace_id = agents.workspace_id) AND (a.author_agent_id = agents.id))))",
 }
@@ -86,6 +88,8 @@ var readerPrivileges = map[string]string{
 	"help_center_requests":         "",
 	"help_center_request_files":    "INSERT",
 	"help_center_request_sessions": "SELECT,INSERT,DELETE",
+	// "This answered my question" adds a request avoided, and a request sent after all deletes it (#344).
+	"kb_requests_avoided": "SELECT,INSERT,DELETE",
 }
 
 func readerPrivilegesOn(name string) string {

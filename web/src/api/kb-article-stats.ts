@@ -9,7 +9,7 @@ const count = z.number().int();
 const statsSchema = z.object({
   article_id: z.string().uuid(), timezone: z.string(), from: z.string().datetime(), to: z.string().datetime(),
   first_day: z.string().date(), last_day: z.string().date(), views: count, uses: count,
-  days: z.array(z.object({ day: z.string().date(), views: count, uses: count, requests: count })),
+  days: z.array(z.object({ day: z.string().date(), views: count, uses: count, requests: count, requests_avoided: count })),
   replies: z.array(z.object({
     conversation_id: z.string().uuid(), display_ref: z.string(), subject: z.string(), message_id: z.string().uuid(),
     kinds: z.array(z.enum(['ai_source', 'link'])), at: z.string().datetime(),
@@ -19,6 +19,8 @@ const statsSchema = z.object({
     conversation_id: z.string().uuid(), display_ref: z.string(), subject: z.string(), via: z.enum(['email', 'help_chat']), at: z.string().datetime(),
   })),
   requests_total: count,
+  // Customers who said it answered them when it was suggested while they wrote a request.
+  requests_avoided: count,
 }) satisfies z.ZodType<Generated<'KBArticleStats'>>;
 export type KBArticleStats = z.infer<typeof statsSchema>;
 

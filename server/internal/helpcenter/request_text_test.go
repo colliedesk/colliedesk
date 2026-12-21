@@ -17,7 +17,7 @@ func placeholders(text string) string {
 	return strings.Join(out, ",")
 }
 
-// Every language the help center speaks has every word of the request pages and of their emails, each
+// Every language the help center speaks has every word of the request pages (Before you send included) and of their emails, each
 // with the placeholders English has, and no other language is listed.
 func TestTheRequestPagesAndTheirEmailsHaveEveryWordInEveryLanguage(t *testing.T) {
 	check := func(kind string, texts map[string]reflect.Value) {
@@ -55,9 +55,14 @@ func TestTheRequestPagesAndTheirEmailsHaveEveryWordInEveryLanguage(t *testing.T)
 	for locale, text := range signedInTexts {
 		signedIn[locale] = reflect.ValueOf(text)
 	}
+	before := map[string]reflect.Value{}
+	for locale, text := range beforeSendTexts {
+		before[locale] = reflect.ValueOf(text)
+	}
 	check("request pages", pages)
 	check("request emails", mails)
 	check("signed-in customers", signedIn)
+	check("before you send", before)
 	if requestTextFor("fr-CA").Submit != requestTexts["fr"].Submit || requestTextFor("zh-TW").Submit != requestTexts["en"].Submit {
 		t.Error("a regional locale does not fall back as the other pages do")
 	}

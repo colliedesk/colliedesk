@@ -839,6 +839,16 @@ type KBArticleRequestOpened struct {
 	CreatedAt      time.Time `json:"created_at"`
 }
 
+// KBRequestAvoided is a request avoided with an article: a customer writing a request on HelpCenterID's
+// request form (Via request_form) or on a web form (web_form, the primary help center's articles) was
+// shown it and said it answered them. Nothing they typed is kept.
+type KBRequestAvoided struct {
+	ArticleID    string    `json:"article_id"`
+	HelpCenterID string    `json:"help_center_id"`
+	Via          string    `json:"via"`
+	CreatedAt    time.Time `json:"created_at"`
+}
+
 // HelpCenter is the public help center's settings, its theme and the knowledge base counters. A null
 // theme field is the default look; the logo and favicon are kb-images.ndjson ids.
 type HelpCenter struct {
@@ -901,6 +911,8 @@ type HelpCenter struct {
 	// ShowAuthor: an article's page shows its author's public name; null until someone set it (no
 	// author shown), so a later Freshdesk import may still turn it on.
 	ShowAuthor *bool `json:"show_author"`
+	// RequestSuggestions: Submit a request shows articles that may answer a request before it is sent.
+	RequestSuggestions bool `json:"request_suggestions"`
 }
 
 // HelpCenterAnalytics is the workspace's own GA4 or Plausible target. The GA4 API secret is never
@@ -1617,6 +1629,7 @@ type Sink interface {
 	KBArticleView(KBArticleView) error
 	KBArticleUse(KBArticleUse) error
 	KBArticleRequestOpened(KBArticleRequestOpened) error
+	KBRequestAvoided(KBRequestAvoided) error
 	KBSearch(KBSearch) error
 	KBReview(KBReview) error
 	KBReviewReviewer(KBReviewReviewer) error

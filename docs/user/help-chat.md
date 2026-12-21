@@ -44,6 +44,13 @@ off, so customers see no chat*), and turning **Customers can chat** on again fix
   **Open full chat** in the panel moves the chat to your help center's chat page in a new tab; the
   link it opens works once, for 2 minutes.
 
+In the widget on your site and on the chat page, **Search articles** at the top finds articles without
+asking the AI: the same 3 first articles your help center's search shows for the same words, only those
+anyone may read on the help center (never one kept for help chat). An article opens inside the widget,
+with **Back to chat** and **Open in help center**; **All results on the help center** opens the search
+page in a new tab. Typing searches nothing into your [searches](knowledge-base.md#searches); pressing
+Enter, or opening an article from the results, counts the search once, as the help center's search does.
+
 Without JavaScript the chat page says so and links to the article search; the articles never need it.
 
 ## Languages

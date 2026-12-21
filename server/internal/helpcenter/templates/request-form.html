@@ -28,6 +28,7 @@
 {{- with index $f.Errors "files"}}<p class="request-error" id="r-files-error">{{.}}</p>{{end}}
 <input type="file" id="r-files" name="files" multiple aria-describedby="{{if index $f.Errors "files"}}r-files-error {{end}}r-files-hint"{{if index $f.Errors "files"}} aria-invalid="true"{{end}}>
 <p class="request-hint" id="r-files-hint">{{$f.FilesHint}}</p></div>
+{{- with $f.Suggested}}<input type="hidden" name="suggested" value="{{.}}">{{end}}
 <div class="request-trap" aria-hidden="true"><label for="r-website">{{.R.Trap}}</label><input type="text" id="r-website" name="website" tabindex="-1" autocomplete="off"></div>
 <div class="request-actions"><button type="submit" class="request-primary">{{.R.SubmitButton}}</button></div>
 <p class="request-hint">{{.R.SevenDays}}</p>

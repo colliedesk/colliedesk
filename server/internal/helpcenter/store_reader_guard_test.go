@@ -21,6 +21,7 @@ var readerStoreMethods = []string{
 	"SearchHelpCenterIn", "VoteKBArticle",
 	"EndHelpCenterRequestSession", "HelpCenterRequestLinkState", "HelpCenterRequestSession", "OpenHelpCenterRequestSession",
 	"StartHelpCenterRequestSignIn", "SubmitHelpCenterRequest", "UseHelpCenterRequestLink",
+	"HelpCenterRequestSuggestions", "RecordKBRequestAvoided", "TakeBackKBRequestAvoided",
 }
 
 // appRoleStoreMethods are the reviewed store calls of the public site that stay on the app role,

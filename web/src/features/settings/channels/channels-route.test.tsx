@@ -63,7 +63,7 @@ const withChannel = {
     admin_consent_url: null, large_attachment_bytes: 3145728, server_credentials_refused: false, connection: null,
   },
 };
-const webFormConfig = { enabled: true, allowed_origins: ['https://example.com'], submit_path: '/api/v1/public/forms/beta-desk' };
+const webFormConfig = { enabled: true, allowed_origins: ['https://example.com'], submit_path: '/api/v1/public/forms/beta-desk', request_suggestions: true };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -425,6 +425,14 @@ test('the web form save shows Saved after it succeeds', async () => {
   fireEvent.change(await screen.findByRole('textbox', { name: /Allowed origins/i }), { target: { value: 'https://changed.example.com' } });
   fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
   await waitFor(() => expect(screen.getByText('Saved')).toHaveAttribute('role', 'status'));
+});
+
+test('the Embed tab switches the form\'s article suggestions on the click', async () => {
+  channelsApi.get.mockResolvedValue({ ...channel('web_form'), config: { ...webFormConfig, channel_id: FORM } });
+  channelsApi.update.mockResolvedValue({ ...channel('web_form'), config: { ...webFormConfig, channel_id: FORM, request_suggestions: false } });
+  show(FORM);
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'Suggest articles before a message is sent' }));
+  await waitFor(() => expect(channelsApi.update).toHaveBeenCalledWith(FORM, { config: { request_suggestions: false } }));
 });
 
 test('a refused web form save shows the server message, not the generic failure', async () => {
@@ -1002,7 +1010,7 @@ test('a channel tab left with text typed in it keeps the text and the bar: the p
 const PRIMARY_CENTER = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const HARDWARE_CENTER = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const helpCenter = (id: string, name: string, primary: boolean) => ({
-  id, name, handle: primary ? null : 'hardware', primary, enabled: true, title: name, locale: 'en', require_approval: false, show_tags: false, show_author: false, request_form: false,
+  id, name, handle: primary ? null : 'hardware', primary, enabled: true, title: name, locale: 'en', require_approval: false, show_tags: false, show_author: false, request_form: false, request_suggestions: true,
   content_version: 1, updated_at: null, url: primary ? 'https://desk.example.com/help/beta-desk' : 'https://desk.example.com/help/beta-desk/hardware',
 });
 

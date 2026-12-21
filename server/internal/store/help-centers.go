@@ -14,7 +14,7 @@ import (
 // and content_version are the knowledge base's, kept on the primary row.
 const helpCenterSummaryQuery = `SELECT h.id::text, h.name, h.handle, h.primary_help_center, h.enabled, h.title, h.locale,
 		p.require_approval, h.show_tags, p.content_version, h.updated_at, COALESCE(d.hostname, ''),
-		COALESCE(h.show_author, false),
+		COALESCE(h.show_author, false), h.request_suggestions,
 		EXISTS (SELECT 1 FROM channels r WHERE r.workspace_id=h.workspace_id AND r.type='help_center_request' AND r.help_center_id=h.id
 			AND r.deleted_at IS NULL AND r.enabled)
 	FROM help_centers h
@@ -25,7 +25,7 @@ const helpCenterSummaryQuery = `SELECT h.id::text, h.name, h.handle, h.primary_h
 func scanHelpCenterSummary(row pgx.Row) (domain.HelpCenterSummary, error) {
 	var h domain.HelpCenterSummary
 	err := row.Scan(&h.ID, &h.Name, &h.Handle, &h.Primary, &h.Enabled, &h.Title, &h.Locale,
-		&h.RequireApproval, &h.ShowTags, &h.ContentVersion, &h.UpdatedAt, &h.Hostname, &h.ShowAuthor, &h.RequestForm)
+		&h.RequireApproval, &h.ShowTags, &h.ContentVersion, &h.UpdatedAt, &h.Hostname, &h.ShowAuthor, &h.RequestSuggestions, &h.RequestForm)
 	h.UpdatedAt = domain.UTCOptional(h.UpdatedAt)
 	return h, err
 }

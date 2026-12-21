@@ -70,6 +70,25 @@ A workspace's first form also keeps an older address, so sites that already send
 **Embed** tab lists it under **Older address**: use it only for such a site. The details of the request are
 in [For developers and AI agents](#for-developers-and-ai-agents).
 
+## Suggest articles while a visitor writes
+
+Your page can show up to 3 articles of your primary help center while a visitor writes, so they may find
+the answer without sending. The form's **Embed** tab has the switch **Suggest articles before a message is
+sent** (on by default) and, while it is on, the code for your page:
+
+1. After the visitor stops typing for a moment (at least 12 characters typed), the page shows up to 3
+   articles that may answer them, each opening on your help center. While your help chat answers on the
+   primary help center, the page can offer **Ask our assistant** too.
+2. Each article has a **This answered my question** button. A press closes the form and counts one
+   **request avoided** in [Reports](results.md#help-center), once per list of suggestions.
+3. If the visitor sends the message after all, the request avoided that list counted is taken back
+   (within 2 hours).
+
+Only articles anyone may read on the help center are suggested. Colliedesk keeps nothing of what was
+typed. A press from Colliedesk's own page (**Try the form**) or from a bot is answered but not counted.
+Suggestions are limited to 30 per minute and the button to 10 per hour for each visitor address. The
+details of the requests are in [For developers and AI agents](#for-developers-and-ai-agents).
+
 ## Limits and safety
 
 - A browser may call the form only from a listed origin. Other origins get no CORS permission.
@@ -130,3 +149,38 @@ Answers:
 
 On a Colliedesk Cloud trial, a reply to a web form conversation is refused with the error
 `trial_outbound_restricted`.
+
+### Article suggestions
+
+A form's page asks for suggestions at `<your Colliedesk address>/api/v1/public/web-forms/<form id>/suggestions`
+(the form's own address, also for a form that has the older one), posting `{subject, message}` as JSON after
+the visitor stops typing for 400 ms. The answer has `articles` (each with `number`, `title`, `collection`,
+`excerpt` and its `url` on the help center), a `token`, and `help_chat_url` while the help chat answers on
+the primary help center. **This answered my question** posts `{token, article}` (the article's `number`) to
+`.../web-forms/<form id>/avoided`. The message sent afterwards carries `suggestion_token` set to the last
+list's token. The words go in the body and are not stored or logged.
+
+```js
+const FORM_URL = 'https://desk.example.com/api/v1/public/web-forms/<form id>';
+let timer, token = null;
+function suggest(subject, message) {
+  clearTimeout(timer);
+  if ((subject + message).length < 12) return;
+  timer = setTimeout(async () => {
+    const answer = await fetch(FORM_URL + '/suggestions', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ subject, message }),
+    }).then((r) => r.json());
+    token = answer.token;
+    showArticles(answer.articles); // your own markup: title, excerpt, link to url
+  }, 400);
+}
+async function answered(number) {
+  await fetch(FORM_URL + '/avoided', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token, article: number }),
+  });
+}
+// When the visitor sends: JSON.stringify({ email, message, website: '', suggestion_token: token })
+```
+

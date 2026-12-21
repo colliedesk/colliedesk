@@ -92,7 +92,7 @@ export function ResultsRoute({ window = '30d', onWindow, team = {}, onTeam }: { 
     timezone={timezone} isAdmin={isAdmin} now={now} link={numberLink}
     backtest={<BacktestResultsCard isAdmin={can(me.data, 'ai_settings:update')} timezone={timezone} />}
     helpCenter={results.data && <ResultsHelpCenterChoice workspace={results.data.help_center} window={window} links={helpLinks}
-      readsHelpCenters={can(me.data, 'help_center:read')} />}
+      readsHelpCenters={can(me.data, 'help_center:read')} readsChannels={can(me.data, 'channels:read')} />}
     importLink={<Link to="/settings/data" className="button">{m.openImport}</Link>}
     ratings={me.data?.satisfaction} ratingsLink={can(me.data, 'workspace:update') ? (children) => <Link to="/settings/general" hash="satisfaction-heading">{children}</Link> : undefined}
     turnOnDrafts={<Link to="/settings/ai/$" params={{ _splat: '' }} className="results-sublink">{m.ai.shadow.turnOn}</Link>}

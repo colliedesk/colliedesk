@@ -662,7 +662,7 @@ test('an article is excluded from AI and let back without touching an edit in pr
   const excluded = { ...shown, ai_exclusion: { at: '2026-10-22T09:00:00Z', by: { agent_id: me.agent.id, name: 'Mai Tran' } },
     last_change: { ...shown.last_change, version: 2, kind: 'ai_exclude' } };
   const calls = serve({ ...base, 'GET /api/v1/kb/articles/55555555-5555-4555-8555-555555555555': () => json(200, shown),
-    'GET /api/v1/help-center': () => json(200, { enabled: true, title: 'Acme', locale: 'en', require_approval: false, content_version: 1, updated_at: null, show_tags: false, show_author: false, request_form: false, feedback_conversations: false, url: 'https://desk.example.com/help/acme' }),
+    'GET /api/v1/help-center': () => json(200, { enabled: true, title: 'Acme', locale: 'en', require_approval: false, content_version: 1, updated_at: null, show_tags: false, show_author: false, request_form: false, request_suggestions: true, feedback_conversations: false, url: 'https://desk.example.com/help/acme' }),
     'POST /api/v1/kb/articles/55555555-5555-4555-8555-555555555555/ai-exclusion': () => json(200, excluded),
     'DELETE /api/v1/kb/articles/55555555-5555-4555-8555-555555555555/ai-exclusion': () => json(200, { ...shown, last_change: { ...shown.last_change, version: 3, kind: 'ai_include' } }) });
   open({ articleId: ids.article });
@@ -845,7 +845,7 @@ test('the question before publishing changes says a new image goes live in one l
 test('View on help center opens the article as the team\'s preview, and Copy link copies the address a reader gets', async () => {
   const shown = { ...article({ status: 'published', published_at: '2026-10-02T00:00:00Z' }), url: 'https://help.acme.example/a/7-reset-your-password' };
   serve({ ...base, [`GET /api/v1/kb/articles/${ids.article}`]: () => json(200, shown),
-    'GET /api/v1/help-center': () => json(200, { enabled: true, title: 'Acme', locale: 'en', require_approval: false, content_version: 1, updated_at: null, show_tags: false, show_author: false, request_form: false, feedback_conversations: false, url: 'https://help.acme.example' }) });
+    'GET /api/v1/help-center': () => json(200, { enabled: true, title: 'Acme', locale: 'en', require_approval: false, content_version: 1, updated_at: null, show_tags: false, show_author: false, request_form: false, request_suggestions: true, feedback_conversations: false, url: 'https://help.acme.example' }) });
   const opened = vi.fn();
   vi.stubGlobal('open', opened);
   const writeText = vi.fn(() => Promise.resolve());

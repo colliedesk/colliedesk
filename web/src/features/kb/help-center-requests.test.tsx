@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { PermissionsContext } from '../../lib/permissions-context';
 import { HelpCenterSettings } from './help-center-card';
@@ -8,7 +8,7 @@ import { json, primaryCenter, serve } from './kb.test.fixture';
 
 afterEach(() => vi.unstubAllGlobals());
 
-const settings = { enabled: true, title: '', locale: 'en', require_approval: false, content_version: 3, updated_at: null, show_tags: false, show_author: false, request_form: false,
+const settings = { enabled: true, title: '', locale: 'en', require_approval: false, content_version: 3, updated_at: null, show_tags: false, show_author: false, request_form: false, request_suggestions: true,
   feedback_conversations: false, url: primaryCenter.url };
 const centerPath = `/api/v1/help-centers/${primaryCenter.id}`;
 const channelID = '12121212-1212-4121-8121-121212121212';
@@ -81,7 +81,7 @@ test('a role without channels:update reads the state; one without contacts:read 
   const calls = serve({ [`GET ${centerPath}/pending-requests`]: () => json(200, { count: 1, requests: [waiting(1)] }) });
   open(<HelpCenterRequests center={{ ...primaryCenter, request_form: true }} canManage timezone="UTC" />, ['help_center:read', 'help_center:update', 'contacts:read']);
   expect(screen.getByText('Customers can submit requests and see them in My requests.')).toBeInTheDocument();
-  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  expect(screen.queryByRole('checkbox', { name: 'Show Submit a request and My requests' })).not.toBeInTheDocument();
   expect(await screen.findByText('visitor1@example.com')).toBeInTheDocument();
   vi.unstubAllGlobals();
   const quiet = serve({});
@@ -95,4 +95,46 @@ test('turned off, requests still waiting stay listed until they expire', async (
   serve({ [`GET ${centerPath}/pending-requests`]: () => json(200, { count: 1, requests: [waiting(3)] }) });
   open(<HelpCenterRequests center={primaryCenter} canManage timezone="UTC" />);
   expect(await screen.findByText('visitor3@example.com')).toBeInTheDocument();
+});
+
+const suggestHelp = 'When a customer writes a request, up to 3 articles that may answer it show before it is sent. Customers who say one answered them count as requests avoided in Results.';
+
+test('while requests are on, Suggest articles before a request is sent saves on the click, under the requests switch', async () => {
+  let suggest = true;
+  const calls = serve({
+    'GET /api/v1/help-centers': () => json(200, { help_centers: [{ ...primaryCenter, request_form: true, request_suggestions: suggest }], limit: 20 }),
+    [`PATCH ${centerPath}`]: (call) => { suggest = (call.body as { request_suggestions: boolean }).request_suggestions; return json(200, { ...primaryCenter, request_form: true, request_suggestions: suggest }); },
+    [`GET ${centerPath}/pending-requests`]: () => json(200, { count: 0, requests: [] }),
+    'GET /api/v1/channels': () => json(200, { items: [], types: [] }),
+  });
+  open(<HelpCenterRequests center={{ ...primaryCenter, request_form: true, request_suggestions: true }} canManage timezone="UTC" />);
+  const box = screen.getByRole('checkbox', { name: 'Suggest articles before a request is sent' });
+  expect(box).toBeChecked();
+  expect(box).toHaveAccessibleDescription(suggestHelp);
+  expect(box.closest('.field-nested')).not.toBeNull();
+  fireEvent.click(box);
+  await waitFor(() => expect(calls.find((call) => call.method === 'PATCH')?.body).toEqual({ request_suggestions: false }));
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+test('the suggestions switch is not there while requests are off, and a refusal says why and goes back', async () => {
+  serve({
+    [`PATCH ${centerPath}`]: () => json(422, { error: { code: 'invalid_request', message: 'The help center could not be changed.' } }),
+    [`GET ${centerPath}/pending-requests`]: () => json(200, { count: 0, requests: [] }),
+    'GET /api/v1/channels': () => json(200, { items: [], types: [] }),
+  });
+  open(<HelpCenterRequests center={{ ...primaryCenter, request_form: false }} canManage timezone="UTC" />);
+  expect(screen.queryByRole('checkbox', { name: 'Suggest articles before a request is sent' })).toBeNull();
+  cleanup();
+  open(<HelpCenterRequests center={{ ...primaryCenter, request_form: true, request_suggestions: true }} canManage timezone="UTC" />);
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Suggest articles before a request is sent' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('The help center could not be changed.');
+  expect(screen.getByRole('checkbox', { name: 'Suggest articles before a request is sent' })).toBeChecked();
+});
+
+test('a role that changes the help center but not channels still switches suggestions', () => {
+  serve({ [`GET ${centerPath}/pending-requests`]: () => json(200, { count: 0, requests: [] }) });
+  open(<HelpCenterRequests center={{ ...primaryCenter, request_form: true, request_suggestions: false }} canManage timezone="UTC" />, ['help_center:read', 'help_center:update']);
+  expect(screen.queryByRole('checkbox', { name: 'Show Submit a request and My requests' })).toBeNull();
+  expect(screen.getByRole('checkbox', { name: 'Suggest articles before a request is sent' })).not.toBeChecked();
 });

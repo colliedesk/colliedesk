@@ -22,6 +22,8 @@ type KBArticleStats struct {
 	// left out); RequestsTotal counts them all.
 	Requests      []KBArticleRequestOpened `json:"requests"`
 	RequestsTotal int64                    `json:"requests_total"`
+	// RequestsAvoided are the requests customers said the article answered when it was suggested.
+	RequestsAvoided int64 `json:"requests_avoided"`
 }
 
 // KBArticleRequestOpened is one conversation opened from an article: Via says how the customer came
@@ -42,10 +44,11 @@ const (
 
 // KBArticleDay is one calendar day of an article's stats.
 type KBArticleDay struct {
-	Day      string `json:"day"`
-	Views    int64  `json:"views"`
-	Uses     int64  `json:"uses"`
-	Requests int64  `json:"requests"`
+	Day             string `json:"day"`
+	Views           int64  `json:"views"`
+	Uses            int64  `json:"uses"`
+	Requests        int64  `json:"requests"`
+	RequestsAvoided int64  `json:"requests_avoided"`
 }
 
 // KBArticleUse is one sent reply that used an article: Kinds says how (link, ai_source).

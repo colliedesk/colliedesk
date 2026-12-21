@@ -27,8 +27,35 @@ import (
 // translations again after that would make Postgres plan their row security again for every read,
 // which costs more than the rows on a page opened right after an edit.
 func relatedArticlesSQL(translation, page string) string {
-	return `WITH src AS MATERIALIZED (SELECT a.id, a.collection_id, ` + page + `.search AS search, kb_search_vector(` + page + `.title) AS title
-		FROM kb_articles a` + translation + ` WHERE ` + visibleKBArticle + ` AND a.number=$2),
+	return wordMatchSQL(translation, page, `SELECT a.id, a.collection_id, `+page+`.search AS search, kb_search_vector(`+page+`.title) AS title
+		FROM kb_articles a`+translation+` WHERE `+visibleKBArticle+` AND a.number=$2`, true, "")
+}
+
+// wordMatchSQL is the ranking of relatedArticlesSQL with its source given as src, a statement of one row
+// (id, collection_id, search, title: the source article's id and home collection, or the nil uuid and null, and the
+// vectors of its words and of its title's). With fill the rest of the source's home collection follows
+// the closest articles; without it only articles that share a counted word are listed. extra adds
+// columns to each article's row, read from x (the article) and, in a language, xt (its translation).
+func wordMatchSQL(translation, page, src string, fill bool, extra string) string {
+	pick := `pick AS (SELECT id, 0 AS tier, s, number AS place FROM score)`
+	fillCTE := ""
+	if fill {
+		fillCTE = `fill AS (SELECT a.id, row_number() OVER (ORDER BY a.extra, CASE WHEN a.extra THEN 0 ELSE a.position END, lower(shown.title), a.number) AS place
+		FROM ` + listedKBArticles + ` JOIN shown ON shown.id=a.id
+		WHERE a.workspace_id=$1 AND a.listed = (SELECT collection_id FROM src) AND a.id NOT IN (SELECT id FROM score)
+		ORDER BY place LIMIT $3),
+	`
+		pick = `pick AS (SELECT id, 0 AS tier, s, number AS place FROM score UNION ALL SELECT id, 1, 0, place FROM fill)`
+	}
+	join := ""
+	if extra != "" {
+		join = ` JOIN kb_articles x ON x.workspace_id=$1 AND x.id=a.id`
+		if page == "t" {
+			join += ` JOIN kb_article_translations xt ON xt.workspace_id=x.workspace_id AND xt.article_id=x.id AND xt.locale=$4`
+		}
+		extra = ", " + extra
+	}
+	return `WITH src AS MATERIALIZED (` + src + `),
 	terms AS MATERIALIZED (SELECT w.lexeme, bool_or(w.in_title) AS in_title FROM (
 			SELECT x AS lexeme, true AS in_title FROM src, unnest(tsvector_to_array(src.title)) x
 			UNION ALL SELECT b.x, false FROM (SELECT x FROM src, unnest(tsvector_to_array(src.search)) x
@@ -45,12 +72,8 @@ func relatedArticlesSQL(translation, page string) string {
 		FROM df JOIN q USING (lexeme), n WHERE df.df <= greatest(2, n.n / 2)),
 	score AS MATERIALIZED (SELECT hits.id, hits.number, sum(kept.weight) AS s FROM hits, unnest(hits.words) w JOIN kept ON kept.lexeme = w
 		GROUP BY hits.id, hits.number ORDER BY s DESC, hits.number LIMIT $3),
-	fill AS (SELECT a.id, row_number() OVER (ORDER BY a.extra, CASE WHEN a.extra THEN 0 ELSE a.position END, lower(shown.title), a.number) AS place
-		FROM ` + listedKBArticles + ` JOIN shown ON shown.id=a.id
-		WHERE a.workspace_id=$1 AND a.listed = (SELECT collection_id FROM src) AND a.id NOT IN (SELECT id FROM score)
-		ORDER BY place LIMIT $3),
-	pick AS (SELECT id, 0 AS tier, s, number AS place FROM score UNION ALL SELECT id, 1, 0, place FROM fill)
-	SELECT a.number, a.slug, a.title, a.collection_id::text, a.published_at, a.updated_at, ` + signedInOnlyKBArticle + ` FROM pick r JOIN shown a ON a.id=r.id
+	` + fillCTE + pick + `
+	SELECT a.number, a.slug, a.title, a.collection_id::text, a.published_at, a.updated_at, ` + signedInOnlyKBArticle + extra + ` FROM pick r JOIN shown a ON a.id=r.id` + join + `
 	ORDER BY r.tier, r.s DESC, r.place LIMIT $3`
 }
 

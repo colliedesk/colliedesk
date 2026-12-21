@@ -1008,7 +1008,10 @@ searched for on your public help centers in the last 7 days, in three lists of u
 
 A search shows here as soon as a reader makes it: pressing Search or Enter counts once, and so does opening
 an article from the list that appears as the reader types (the search box's **search as you type**);
-typing and then leaving counts nothing. Words that differ only in case or accents count as
+typing and then leaving counts nothing. **Search articles** in the [help chat](help-chat.md#where-customers-chat)
+(on your site's widget and the chat page) counts the same way: Enter, or opening an article from its results.
+The words a customer types in a request form to get [articles before sending](help-center-requests.md#articles-before-you-send)
+are never kept. Words that differ only in case or accents count as
 one. Emails and numbers of 6 digits or more are replaced with "[email removed]" and "[number removed]"
 before a search is kept, and nothing about the reader (address, cookie, email) is stored. Bots, link
 previews and your team's own searches never count. A workspace keeps at most 120 searches a

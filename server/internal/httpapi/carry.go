@@ -30,6 +30,7 @@ type Carry struct {
 	helpCenterVotes                     *webFormLimiter
 	helpCenterRequests                  *webFormLimiter
 	helpCenterSuggestions               *webFormLimiter
+	requestSuggestions, requestsAvoided *webFormLimiter
 	helpCenterHostLookups               *webFormLimiter
 	channelFileLookups                  *webFormLimiter
 	certificateNotes                    *webFormLimiter
@@ -81,6 +82,8 @@ func NewCarry(config Config) *Carry {
 		helpCenterVotes:       newWebFormLimiter(helpCenterVotesPerAddress, webFormMaxKeys),
 		helpCenterRequests:    newWebFormLimiter(webFormMaxPerWorkspace, webFormMaxKeys),
 		helpCenterSuggestions: newWebFormLimiter(helpCenterSuggestionsPerAddress, webFormMaxKeys),
+		requestSuggestions:    newWindowLimiter(requestSuggestionsPerMinute, webFormMaxKeys, time.Minute),
+		requestsAvoided:       newWindowLimiter(requestsAvoidedPerHour, webFormMaxKeys, time.Hour),
 		helpCenterHostLookups: newWebFormLimiter(helpCenterHostLookupsPerAddress, webFormMaxKeys), certificateNotes: newWindowLimiter(1, webFormMaxKeys, time.Hour),
 		channelFileLookups: newWebFormLimiter(channelFileLookupsPerAddress, webFormMaxKeys),
 		operatorSignIns:    newWindowLimiter(operatorSignInsPerMinute, webFormMaxKeys, time.Minute),
