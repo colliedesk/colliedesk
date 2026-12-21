@@ -138,11 +138,17 @@ shows: Colliedesk does not record which help center a view came through.
   [Views and replies](knowledge-base.md#views-and-replies)). Click the number for the views of each day.
 - **Requests opened**: the conversations customers opened in that window, spam and imported
   conversations left out. Click it for those conversations in the inbox.
+- **Requests avoided**: customers writing a request (the help center's [Submit a
+  request](help-center-requests.md#articles-before-you-send) or a [web form](web-form.md#suggest-articles-while-a-visitor-writes))
+  who were shown an article and pressed **This answered my question** instead of sending, one per list
+  of articles shown; taken back when they sent the request after all. It is what customers said, not a
+  sure count, and it is not part of the self-service score. The weekly table and each article's row
+  have it too.
 - **Self-service score**: article views divided by requests opened, such as 10.0 for 500 views and 50
   requests. The higher it is, the more answers people found without writing in. A window, or a week,
   without a request says **No requests**. The table under it shows each week from Monday; the first and
   the last week are cut to the window.
-- **Articles**: each article viewed, used in a reply or that led to a request in the window, most
+- **Articles**: each article viewed, used in a reply, that led to a request or avoided one in the window, most
   viewed first (the 50 most viewed when there are more), with its views, **Helpful** (the votes its
   page shows now, such as "80% · 4 of 5"), **Used in replies**: the sent replies that linked the
   article or were an AI draft that quoted it, each reply once, and **Led to requests**: the

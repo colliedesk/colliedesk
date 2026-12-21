@@ -1936,7 +1936,7 @@ test('a channel list whose channel names could not be read still has a title: ne
 const MAIN_CENTER = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const HARDWARE_CENTER = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const helpCenter = (id: string, name: string, primary: boolean) => ({
-  id, name, handle: primary ? null : 'hardware', primary, enabled: true, title: name, locale: 'en', require_approval: false, show_tags: false, show_author: false, request_form: false,
+  id, name, handle: primary ? null : 'hardware', primary, enabled: true, title: name, locale: 'en', require_approval: false, show_tags: false, show_author: false, request_form: false, request_suggestions: true,
   content_version: 1, updated_at: null, url: primary ? 'https://desk.example.com/help/acme' : 'https://desk.example.com/help/acme/hardware',
 });
 const formConversation = (id: string, subject: string, center: string, name: string, primary: boolean) => ({

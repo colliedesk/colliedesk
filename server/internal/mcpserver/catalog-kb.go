@@ -109,7 +109,7 @@ const (
 	helpCenterSchema = `{"type":"object","required":["enabled","title","locale","content_version","url"],"properties":{"id":{"type":"string"},"name":{"type":"string"},` +
 		`"handle":{"type":["string","null"]},"primary":{"type":"boolean"},"enabled":{"type":"boolean"},"title":{"type":"string"},` +
 		`"locale":{"type":"string"},"content_version":{"type":"integer"},"updated_at":{"type":["string","null"]},"url":{"type":"string"},` + kbHelpCenterApprovalProperty + `,` + kbHelpCenterShowTagsProperty + `,` + kbHelpCenterFeedbackProperty + `,` + kbHelpCenterShowAuthorProperty + `,` +
-		kbHelpCenterRequestFormProperty + `}}`
+		kbHelpCenterRequestFormProperty + `,` + kbHelpCenterRequestSuggestionsProperty + `}}`
 
 	kbHelpCenterApprovalProperty = `"require_approval":{"type":"boolean","description":"true: an article is published only once a teammate approved exactly its text ` +
 		`(colliedesk_kb_article_send_for_review); a collection's require_approval can override it."}`
@@ -120,6 +120,9 @@ const (
 
 	kbHelpCenterRequestFormProperty = `"request_form":{"type":"boolean","description":"true: the help center shows Submit a request and My requests; a request opens a conversation ` +
 		`(channel help_center_request) once its sender confirms the email sent to the address they typed."}`
+
+	kbHelpCenterRequestSuggestionsProperty = `"request_suggestions":{"type":"boolean","description":"true (default): a request with no file first shows up to 3 articles that may answer it; ` +
+		`one a customer says answered them counts as a request avoided (colliedesk_results_get)."}`
 
 	kbHelpCenterFeedbackProperty = `"feedback_conversations":{"type":"boolean","description":"true: a reader who answers No, writes what was missing and leaves an email address ` +
 		`opens a conversation, and the article's author is asked on it. Off by default; a few per network and per workspace every 10 minutes."}`
@@ -422,7 +425,7 @@ func helpCenterUpdateSpec() Spec {
 		Input: `{"type":"object","additionalProperties":false,"required":["enabled","title","locale"],"properties":{` + helpCenterIDProperty + `,"enabled":{"type":"boolean"},` +
 			`"title":{"type":"string","maxLength":200},"locale":{"type":"string","minLength":2,"maxLength":35},"name":{"type":"string","minLength":1,"maxLength":200},` +
 			`"handle":{"type":"string","minLength":1,"maxLength":40},` + kbHelpCenterApprovalProperty + `,` + kbHelpCenterShowTagsProperty + `,` + kbHelpCenterFeedbackProperty + `,` + kbHelpCenterShowAuthorProperty + `,` +
-			kbHelpCenterRequestFormProperty + `}}`,
+			kbHelpCenterRequestFormProperty + `,` + kbHelpCenterRequestSuggestionsProperty + `}}`,
 		Output: helpCenterOutput,
 		run:    helpCenterUpdate,
 	}

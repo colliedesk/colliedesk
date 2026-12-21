@@ -8,13 +8,13 @@ import (
 
 // kbStatsOutput is how much one article was read and used per calendar day in the workspace's timezone.
 // A conversation's subject is customer text, so it sits under untrusted_customer_content.
-const kbStatsOutput = `{"type":"object","required":["article_id","timezone","from","to","first_day","last_day","views","uses","days","replies","replies_total","requests","requests_total"],"properties":{` +
+const kbStatsOutput = `{"type":"object","required":["article_id","timezone","from","to","first_day","last_day","views","uses","days","replies","replies_total","requests","requests_total","requests_avoided"],"properties":{` +
 	`"article_id":{"type":"string"},"timezone":{"type":"string","description":"The workspace's timezone; each day is a calendar day there."},` +
 	`"from":{"type":"string","description":"UTC start, included."},"to":{"type":"string","description":"UTC end, excluded."},` +
 	`"first_day":{"type":"string"},"last_day":{"type":"string","description":"The last day counted (the day before to)."},` +
 	`"views":{"type":"integer","description":"Help center views: browsers only, one per reader per article per 30 minutes."},` +
 	`"uses":{"type":"integer","description":"Sent replies that linked the article or were an AI draft quoting it, each reply once."},` +
-	`"days":{"type":"array","items":{"type":"object","required":["day","views","uses","requests"],"properties":{"day":{"type":"string"},"views":{"type":"integer"},"uses":{"type":"integer"},"requests":{"type":"integer"}}}},` +
+	`"days":{"type":"array","items":{"type":"object","required":["day","views","uses","requests","requests_avoided"],"properties":{"day":{"type":"string"},"views":{"type":"integer"},"uses":{"type":"integer"},"requests":{"type":"integer"},"requests_avoided":{"type":"integer"}}}},` +
 	`"replies":{"type":"array","description":"The newest 50 of those replies; open one with colliedesk_conversation_get.","items":{"type":"object","required":["conversation_id","display_ref","message_id","kinds","at","untrusted_customer_content"],"properties":{` +
 	`"conversation_id":{"type":"string"},"display_ref":{"type":"string"},"message_id":{"type":"string"},` +
 	`"kinds":{"type":"array","items":{"type":"string","enum":["ai_source","link"]},"description":"link: the reply linked the article; ai_source: it was an AI draft that quoted it."},` +
@@ -24,14 +24,15 @@ const kbStatsOutput = `{"type":"object","required":["article_id","timezone","fro
 	`"conversation_id":{"type":"string"},"display_ref":{"type":"string"},` +
 	`"via":{"type":"string","enum":["email","help_chat"],"description":"help_chat: its help chat was handed off; email: the first email had its Still need help? line."},` +
 	`"at":{"type":"string"},"untrusted_customer_content":{"type":"object","required":["subject"],"properties":{"subject":{"type":"string"}}}}}},` +
-	`"requests_total":{"type":"integer"}}}`
+	`"requests_total":{"type":"integer"},` +
+	`"requests_avoided":{"type":"integer","description":"Customers shown it while writing a request who said it answered them, and did not send."}}}`
 
 func kbArticleStatsSpec() Spec {
 	return Spec{
 		Name:  "colliedesk_kb_article_stats",
 		Title: "Show how much a knowledge base article was read and used",
 		Description: `Count one article's help center views, the sent replies that used it (linked it, or an AI draft quoting it) and the conversations opened from it ` +
-			`(help chat hand-off, Still need help? email), per calendar day in the workspace's timezone, with their conversations. ` +
+			`(help chat hand-off, Still need help? email) or avoided (a customer said it answered their request), per calendar day in the workspace's timezone, with their conversations. ` +
 			`Without from and to it reads the last 30 days; colliedesk_kb_article_get already carries those totals. ` +
 			`Use it to find the articles worth improving or linking.` + "\n\n" + untrustedNotice,
 		REST: []string{"GET /api/v1/kb/articles/{id}/stats"},
@@ -85,6 +86,6 @@ func kbArticleStats(c *call, arguments map[string]any) (any, error) {
 	return map[string]any{
 		"article_id": stats.ArticleID, "timezone": stats.Timezone, "from": stats.From, "to": stats.To, "first_day": stats.FirstDay, "last_day": stats.LastDay,
 		"views": stats.Views, "uses": stats.Uses, "days": days, "replies": replies, "replies_total": stats.RepliesTotal,
-		"requests": requests, "requests_total": stats.RequestsTotal,
+		"requests": requests, "requests_total": stats.RequestsTotal, "requests_avoided": stats.RequestsAvoided,
 	}, nil
 }

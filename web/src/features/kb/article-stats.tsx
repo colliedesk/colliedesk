@@ -5,7 +5,8 @@ import { articleStats } from '../../api/kb-article-stats';
 
 // ArticleStatsBox shows how much the article did in the last 30 days: the readers who opened it on the help
 // center, the sent replies that linked it or used it as an AI source, and the requests opened from it (a help chat
-// handed to the team, an email from its Still need help? link), each opening its conversation.
+// handed to the team, an email from its Still need help? link), each opening its conversation, and the requests it
+// avoided (customers who said it answered them when it was suggested).
 
 const m = {
   heading: 'Last 30 days',
@@ -18,6 +19,8 @@ const m = {
   requests: (n: number) => (n === 0 ? 'Led to no requests' : `Led to ${n} ${n === 1 ? 'request' : 'requests'}`),
   requestsList: 'Requests opened from this article',
   moreRequests: (shown: number, total: number) => `The newest ${shown} of ${total} requests.`,
+  // Customers who pressed This answered my question when it was suggested while they wrote a request.
+  requestsAvoided: (n: number) => (n === 0 ? 'Avoided no requests' : `Avoided ${n} ${n === 1 ? 'request' : 'requests'}`),
   via: { help_chat: 'Help chat', email: 'Email' },
 };
 
@@ -47,6 +50,7 @@ export function ArticleStatsBox({ articleId, headingId, conversationLink = openC
             <span className="kb-stats-via">{m.via[request.via]}</span></li>)}
         </ul>}
         {data.requests_total > data.requests.length && <p className="kb-hint">{m.moreRequests(data.requests.length, data.requests_total)}</p>}
+        <p className="kb-side-status">{m.requestsAvoided(data.requests_avoided)}</p>
       </>}
     </section>
   );

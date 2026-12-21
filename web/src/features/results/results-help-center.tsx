@@ -49,8 +49,9 @@ function ArticleList({ article, list, range, links }: { article: Article; list: 
   </>;
 }
 
-// choice, where the workspace has two help centers, picks the one the section reads.
-export function ResultsHelpCenter({ help, links, choice }: { help: HelpCenterWindow; links: HelpCenterLinks; choice?: ReactNode }) {
+// choice, where the workspace has two help centers, picks the one the section reads. suggestionsOff, when no help
+// center and no web form suggests articles, is where to turn them on: the avoided tile says so instead of a bare 0.
+export function ResultsHelpCenter({ help, links, choice, suggestionsOff }: { help: HelpCenterWindow; links: HelpCenterLinks; choice?: ReactNode; suggestionsOff?: string }) {
   const [daysOpen, setDaysOpen] = useState(false);
   // One list open at a time for the whole table: the replies or the requests of one article.
   const [open, setOpen] = useState<{ id: string; list: List }>();
@@ -69,6 +70,8 @@ export function ResultsHelpCenter({ help, links, choice }: { help: HelpCenterWin
       <div><p className="results-cell-title">{m.requests}</p>
         {links.requests({ from: help.from, to: help.to }, <span className="results-number">{help.requests}</span>)}
         <p className="results-muted">{m.requestsDetail}</p></div>
+      <div><p className="results-cell-title">{m.avoided}</p><p className="results-number">{help.requests_avoided}</p>
+        <p className="results-muted">{suggestionsOff ? <>{m.suggestionsOff} <a href={suggestionsOff}>{m.turnOn}</a></> : m.avoidedDetail}</p></div>
       <div><p className="results-cell-title">{m.score}</p><p className="results-number">{score(help.score)}</p>
         {help.score !== null && <p className="results-muted">{m.scoreDetail(help.views, help.requests)}</p>}</div>
     </div>
@@ -77,12 +80,12 @@ export function ResultsHelpCenter({ help, links, choice }: { help: HelpCenterWin
       <tbody>{help.days.map((day) => <tr key={day.day}><td>{formatDay(day.day, true)}</td><td>{day.views}</td></tr>)}</tbody>
     </table>}
     {help.weeks.length > 0 && <table className="results-helpcenter-table" aria-label={m.perWeek}>
-      <thead><tr><th scope="col">{m.week}</th><th scope="col">{m.views}</th><th scope="col">{m.requests}</th><th scope="col">{m.score}</th></tr></thead>
+      <thead><tr><th scope="col">{m.week}</th><th scope="col">{m.views}</th><th scope="col">{m.requests}</th><th scope="col">{m.avoided}</th><th scope="col">{m.score}</th></tr></thead>
       <tbody>{help.weeks.map((week) => <tr key={week.first_day}><td>{dayRange(week.first_day, week.last_day)}</td><td>{week.views}</td><td>{week.requests}</td>
-        <td>{score(week.score)}</td></tr>)}</tbody>
+        <td>{week.requests_avoided}</td><td>{score(week.score)}</td></tr>)}</tbody>
     </table>}
     {help.articles.length === 0 ? <p className="results-muted">{m.noArticles}</p> : <table className="results-helpcenter-table results-helpcenter-articles" aria-label={m.articles}>
-      <thead><tr><th scope="col">{m.article}</th><th scope="col">{m.views}</th><th scope="col">{m.helpful}</th><th scope="col">{m.usedInReplies}</th><th scope="col">{m.ledToRequests}</th></tr></thead>
+      <thead><tr><th scope="col">{m.article}</th><th scope="col">{m.views}</th><th scope="col">{m.helpful}</th><th scope="col">{m.usedInReplies}</th><th scope="col">{m.ledToRequests}</th><th scope="col">{m.avoided}</th></tr></thead>
       <tbody>{help.articles.map((article) => {
         const count = (list: List, n: number, label: string) => (n > 0 && range
           ? <button type="button" className="link-button" aria-label={label} aria-expanded={open?.id === article.id && open.list === list}
@@ -92,8 +95,9 @@ export function ResultsHelpCenter({ help, links, choice }: { help: HelpCenterWin
           <tr><td>{links.article(article.id, article.title)}</td><td><span className="results-narrow">{m.views}</span>{article.views}</td>
             <td><span className="results-narrow">{m.helpful}</span>{article.helpful_percent === null ? m.noVotes : m.helpfulOf(article.helpful_percent, article.helpful, article.votes)}</td>
             <td><span className="results-narrow">{m.usedInReplies}</span>{count('uses', article.uses, m.usesCount(article.uses, article.title))}</td>
-            <td><span className="results-narrow">{m.ledToRequests}</span>{count('requests', article.requests_opened, m.requestsCount(article.requests_opened, article.title))}</td></tr>
-          {open?.id === article.id && range && <tr data-detail=""><td colSpan={5}><ArticleList article={article} list={open.list} range={range} links={links} /></td></tr>}
+            <td><span className="results-narrow">{m.ledToRequests}</span>{count('requests', article.requests_opened, m.requestsCount(article.requests_opened, article.title))}</td>
+            <td><span className="results-narrow">{m.avoided}</span>{article.requests_avoided}</td></tr>
+          {open?.id === article.id && range && <tr data-detail=""><td colSpan={6}><ArticleList article={article} list={open.list} range={range} links={links} /></td></tr>}
         </Fragment>;
       })}</tbody>
     </table>}

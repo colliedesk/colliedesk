@@ -54,6 +54,9 @@ var routeEffects = map[string]Effect{
 	"POST /api/v1/help-center/theme/check":          Reads,
 	"POST /api/v1/help-center/theme/preview":        Reads,
 	"POST /api/v1/operator/config/check":            Reads,
+	// A web form's page asks which articles may answer what a visitor writes; the words are sent in
+	// the body so no address or log keeps them, and nothing is stored.
+	"POST " + webFormSuggestPattern: Reads,
 
 	// The body decides: a note stays in the team, a reply or a started conversation reaches the customer.
 	"POST /api/v1/conversations":               ByBody,

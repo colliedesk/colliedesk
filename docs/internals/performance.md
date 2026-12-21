@@ -177,6 +177,16 @@ messages by `messages_workspace_conversation_idx`, so the workspace's size does 
 `max_parallel_workers_per_gather = 0` and one pooled connection, as CI runs: 2–8 ms p95 on 2026-12-17. The
 pages send no email in the request: they queue it (`TestPublicPagesMakeNoExternalCall`).
 
+## Request suggestions budget
+
+`TestHelpCenterRequestSuggestionsLatencyBudget` (#344) holds the articles suggested for a request to the
+inbox budget (100 ms p95) on the shared knowledge base fixture at the article cap: a web form's
+`/suggestions` for a subject and a 4,500-character message, in English and in French, words that match
+nothing, and Before you send (the help center's Submit a request answered with its suggestions, HTML
+included). The ranking is the related articles' (`wordMatchSQL`): the shown articles' vectors read once,
+no index (row security keeps Postgres from one), only the 24 longest words of the message counted.
+Locally with `max_parallel_workers_per_gather = 0` and one pooled connection: 22–35 ms p95 on 2026-12-21.
+
 ## Help center pages budget
 
 `TestHelpCenterPagesLatencyBudget` reads the knowledge base search budget's fixture, seeded once per

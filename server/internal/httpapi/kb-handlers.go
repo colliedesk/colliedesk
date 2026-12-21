@@ -905,6 +905,8 @@ func (a *API) putHelpCenter(response http.ResponseWriter, request *http.Request)
 		ShowAuthor            *bool `json:"show_author"`
 		// RequestForm turns the Submit a request and My requests pages on or off (the request channel).
 		RequestForm *bool `json:"request_form"`
+		// RequestSuggestions shows articles before a request is sent.
+		RequestSuggestions *bool `json:"request_suggestions"`
 	}
 	if err := decodeJSON(request, &input); err != nil || input.Enabled == nil || input.Title == nil || input.Locale == nil {
 		writeError(response, http.StatusBadRequest, "invalid_request", "Send enabled, title and locale.")
@@ -922,7 +924,8 @@ func (a *API) putHelpCenter(response http.ResponseWriter, request *http.Request)
 	}
 	center, err := a.store.PutHelpCenter(request.Context(), who.Workspace.ID, store.HelpCenterChange{Enabled: *input.Enabled, Title: *input.Title,
 		Locale: *input.Locale, RequireApproval: input.RequireApproval, ShowTags: input.ShowTags, FeedbackConversations: input.FeedbackConversations,
-		ShowAuthor: input.ShowAuthor, RequestForm: input.RequestForm, MailReady: a.sendsSystemMail(), Actor: channelActor(request)})
+		ShowAuthor: input.ShowAuthor, RequestForm: input.RequestForm, MailReady: a.sendsSystemMail(), Actor: channelActor(request),
+		RequestSuggestions: input.RequestSuggestions})
 	if err != nil {
 		writeKBError(response, err)
 		return

@@ -257,6 +257,9 @@ type API struct {
 	helpCenterPages, helpCenterSearches *webFormLimiter
 	helpCenterVotes                     *webFormLimiter
 	helpCenterSuggestions               *webFormLimiter
+	// requestSuggestions and requestsAvoided count each client address's articles asked for while
+	// writing a request (a web form's), and its presses of "This answered my question" (both forms).
+	requestSuggestions, requestsAvoided *webFormLimiter
 	// helpCenterRequests counts each client address's posts to the request pages (a request, a sign-in
 	// link), as the web form counts its submissions.
 	helpCenterRequests *webFormLimiter
@@ -435,6 +438,7 @@ func New(pool *pgxpool.Pool, config Config) *Server {
 	api := &API{config: config, now: clock, limits: limits, exports: carry.exports, exportLinks: carry.exportLinks, webForms: carry.webForms, webFormClients: carry.webFormClients,
 		domainChecks: carry.domainChecks, providerChecks: carry.providerChecks, cursorCalls: carry.cursorCalls, problemReports: carry.problemReports, oauth: carry.oauth,
 		testMessages: carry.testMessages, migrationRequests: carry.migrationRequests, helpCenterPages: carry.helpCenterPages, helpCenterSearches: carry.helpCenterSearches, helpCenterVotes: carry.helpCenterVotes, helpCenterSuggestions: carry.helpCenterSuggestions, helpCenterRequests: carry.helpCenterRequests,
+		requestSuggestions: carry.requestSuggestions, requestsAvoided: carry.requestsAvoided,
 		helpCenterHostLookups: carry.helpCenterHostLookups, channelFileLookups: carry.channelFileLookups, certificateNotes: carry.certificateNotes, operatorSignIns: carry.operatorSignIns, operatorSignInIPs: carry.operatorSignInIPs, refusedLinks: carry.refusedLinks, mailImageLimits: carry.mailImageLimits, liveChecks: carry.liveChecks,
 		alerted: carry.alerted, kbUploads: carry.kbUploads, kbUploadStart: carry.kbUploadStart, dispatches: carry.dispatches, founding: carry.founding, helpChat: carry.helpChat,
 		auth: auth.NewWithDB(db, config.Origin).WithWorkspaceHosts(config.HelpCenterDomain).WithClock(clock).WithPlanLimits(limits).WithPlansOnSale(config.Billing.PlansOnSale()),
@@ -557,6 +561,8 @@ func New(pool *pgxpool.Pool, config Config) *Server {
 	// The CORS preflight of the public web form is sent by the browser, never by an agent.
 	mux.HandleFunc("OPTIONS "+webFormSubmitPattern, api.preflightWebForm)
 	mux.HandleFunc("OPTIONS "+webFormChannelPattern, api.preflightWebForm)
+	mux.HandleFunc("OPTIONS "+webFormSuggestPattern, api.preflightWebForm)
+	mux.HandleFunc("OPTIONS "+webFormAvoidedPattern, api.preflightWebForm)
 	api.mountOAuth(mux)
 	return &Server{Handler: WithRequestID(api.observeTrial(api.channelFiles(mux))), api: api}
 }
@@ -904,6 +910,9 @@ func Routes() []Route {
 		{http.MethodPost, channelGmailPath, auth.PermissionSession},
 		{http.MethodDelete, channelGmailPath, auth.PermissionSession},
 		{http.MethodPost, webFormChannelPattern, auth.PermissionPublic},
+		// A web form's page while a visitor writes: the articles that may answer, and "This answered my question".
+		{http.MethodPost, webFormSuggestPattern, auth.PermissionPublic},
+		{http.MethodPost, webFormAvoidedPattern, auth.PermissionPublic},
 		// Microsoft 365, beside Gmail: the default email channel, the callbacks, then one channel of several.
 		{http.MethodPost, microsoftPath, auth.PermissionSession},
 		{http.MethodDelete, microsoftPath, auth.PermissionSession},

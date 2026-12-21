@@ -594,6 +594,8 @@ type WebForm struct {
 	SubmitPath string `json:"submit_path"`
 	// LegacySlug marks the form the workspace's older address /api/v1/public/forms/<slug> posts to.
 	LegacySlug bool `json:"legacy_slug"`
+	// RequestSuggestions: the form's page may ask for articles that answer what a visitor writes (on by default).
+	RequestSuggestions bool `json:"request_suggestions"`
 }
 
 func UTC(value time.Time) time.Time { return value.UTC() }

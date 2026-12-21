@@ -21,6 +21,9 @@ type HelpCenterWindow struct {
 	// with source=native, created_after=From and created_before=To (spam is never listed there).
 	Views    int64 `json:"views"`
 	Requests int64 `json:"requests"`
+	// RequestsAvoided are the suggestions a customer writing a request said answered them; not part of
+	// Score (docs/internals/results.md › Requests avoided).
+	RequestsAvoided int64 `json:"requests_avoided"`
 	// Score is Views per conversation opened, nil when no conversation was opened.
 	Score *float64 `json:"score"`
 	// Weeks start on Monday, the first and the last clipped to the window, so they add up to it.
@@ -34,26 +37,28 @@ type HelpCenterWindow struct {
 
 // HelpCenterWeek is one week of a window.
 type HelpCenterWeek struct {
-	From     time.Time `json:"from"`
-	To       time.Time `json:"to"`
-	FirstDay string    `json:"first_day"`
-	LastDay  string    `json:"last_day"`
-	Views    int64     `json:"views"`
-	Requests int64     `json:"requests"`
-	Score    *float64  `json:"score"`
+	From            time.Time `json:"from"`
+	To              time.Time `json:"to"`
+	FirstDay        string    `json:"first_day"`
+	LastDay         string    `json:"last_day"`
+	Views           int64     `json:"views"`
+	Requests        int64     `json:"requests"`
+	RequestsAvoided int64     `json:"requests_avoided"`
+	Score           *float64  `json:"score"`
 }
 
 // HelpCenterDay is one calendar day of a window.
 type HelpCenterDay struct {
-	Day      string `json:"day"`
-	Views    int64  `json:"views"`
-	Requests int64  `json:"requests"`
+	Day             string `json:"day"`
+	Views           int64  `json:"views"`
+	Requests        int64  `json:"requests"`
+	RequestsAvoided int64  `json:"requests_avoided"`
 }
 
 // HelpCenterArticle is one article's row. Helpful and Votes are the votes its page shows now, whatever
 // the window; Uses are the sent replies that linked it or were an AI draft quoting it, each reply once;
 // RequestsOpened are the conversations opened from it (a help chat handed off about it, an email from
-// its Still need help? link), spam left out.
+// its Still need help? link), spam left out; RequestsAvoided the requests a customer said it answered.
 type HelpCenterArticle struct {
 	ID             string `json:"id"`
 	Number         int64  `json:"number"`
@@ -64,6 +69,8 @@ type HelpCenterArticle struct {
 	HelpfulPercent *int   `json:"helpful_percent"`
 	Uses           int64  `json:"uses"`
 	RequestsOpened int64  `json:"requests_opened"`
+	// RequestsAvoided are the requests avoided with it in the window.
+	RequestsAvoided int64 `json:"requests_avoided"`
 }
 
 // MaxHelpCenterArticles bounds the article rows of a window.
@@ -112,4 +119,21 @@ func HelpCenterSpan(from, to time.Time, loc *time.Location, views, requests map[
 	}
 	window.Score = Score(window.Views, window.Requests)
 	return window
+}
+
+// CountAvoided adds the requests avoided of each calendar day (keyed by DateLayout) to the window's
+// days, weeks and total.
+func (window *HelpCenterWindow) CountAvoided(avoided map[string]int64) {
+	week := 0
+	for index := range window.Days {
+		day := &window.Days[index]
+		day.RequestsAvoided = avoided[day.Day]
+		window.RequestsAvoided += day.RequestsAvoided
+		for week < len(window.Weeks)-1 && day.Day > window.Weeks[week].LastDay {
+			week++
+		}
+		if len(window.Weeks) > 0 {
+			window.Weeks[week].RequestsAvoided += day.RequestsAvoided
+		}
+	}
 }

@@ -79,7 +79,9 @@
 .results-helpcenter > header { display: flex; align-items: baseline; gap: var(--space-3); flex-wrap: wrap; }
 .results-helpcenter h2 { margin: 0; font-size: 16px; font-weight: 600; line-height: 24px; }
 .results-helpcenter-choice { display: flex; align-items: baseline; gap: var(--space-2); margin-left: auto; }
-.results-helpcenter-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); }
+.results-helpcenter-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-4); }
+/* #344 · Four numbers (views, requests opened, requests avoided, score): 2 across from 44 to 64 rem, 1 on a phone. */
+@media (min-width: 44.01rem) and (max-width: 64rem) { .results-helpcenter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .results-helpcenter-grid > div { display: grid; gap: 2px; align-content: start; min-width: 0; }
 .results-number-button { padding: 0; border: 0; background: none; cursor: pointer; }
 .results-helpcenter-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }

@@ -80,6 +80,7 @@ work together, keep the knowledge base. Tag `@journey`; CI job `e2e`.
 - `arrival rules: an admin adds a rule, mail from that domain arrives assigned, tagged and urgent with the rule named on its timeline; turned off, the next mail arrives untouched` (`web/e2e/arrival-rules.spec.ts`)
 - `help center requests: an admin turns them on in one click, a customer submits with two files, confirms from the email and sees the trial team's reply in My requests; another browser sees nothing (1280 px)` (`web/e2e/help-center-request.spec.ts`)
 - `help center requests on a phone: the same at 390 px, and no page scrolls sideways` (`web/e2e/help-center-request.spec.ts`)
+- `requests avoided: a customer writing a request sees an article first, says it answered them, and Results and the article count one request avoided` (`web/e2e/requests-avoided.spec.ts`)
 
 ## Running them
 

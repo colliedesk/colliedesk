@@ -70,7 +70,7 @@ func (s *Store) OpenHelpCenterAt(ctx context.Context, workspaceID, helpCenterID 
 				COALESCE(h.contact_off, false), COALESCE(`+fmt.Sprintf(helpCenterContactDefault, "w.id")+`, ''),
 				COALESCE(h.header_links, '[]'), COALESCE(h.footer_links, '[]'), COALESCE(h.social_links, '{}'),
 				COALESCE(h.show_article_counts, false),
-				COALESCE(h.show_author, false),
+				COALESCE(h.show_author, false), COALESCE(h.request_suggestions, false),
 				EXISTS (SELECT 1 FROM channels r WHERE r.workspace_id=w.id AND r.type='help_center_request' AND r.help_center_id=h.id
 					AND r.deleted_at IS NULL AND r.enabled)
 			FROM workspaces w LEFT JOIN help_centers h ON h.workspace_id=w.id AND h.id=$H AND h.deleted_at IS NULL
@@ -88,7 +88,7 @@ func (s *Store) OpenHelpCenterAt(ctx context.Context, workspaceID, helpCenterID 
 				&theme.HomeLabel, &theme.SolutionsLabel,
 				&theme.ContactOff, &site.ContactDefault,
 				&theme.HeaderLinks, &theme.FooterLinks, &theme.SocialLinks,
-				&theme.ShowArticleCounts, &site.ShowAuthor, &site.RequestForm)
+				&theme.ShowArticleCounts, &site.ShowAuthor, &site.RequestSuggestions, &site.RequestForm)
 		if logoWidth != nil && logoHeight != nil {
 			site.LogoWidth, site.LogoHeight = *logoWidth, *logoHeight
 		}

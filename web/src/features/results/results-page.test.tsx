@@ -32,7 +32,7 @@ const baselineWindow = window({
   handle: { median_minutes: 15, conversations: 212 },
 });
 
-const quietHelpCenter = { from: '2026-09-23T12:00:00Z', to: '2026-10-23T12:00:00Z', views: 0, requests: 0, score: null, weeks: [], days: [], articles: [], articles_total: 0 };
+const quietHelpCenter = { from: '2026-09-23T12:00:00Z', to: '2026-10-23T12:00:00Z', views: 0, requests: 0, requests_avoided: 0, score: null, weeks: [], days: [], articles: [], articles_total: 0 };
 
 function results(overrides: Partial<Results> = {}): Results {
   return resultsSchema.parse({

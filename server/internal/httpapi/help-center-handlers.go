@@ -27,6 +27,12 @@ const (
 	// minute, a search's limit, would end after three questions. 120 is about four times the database
 	// work of the 30 searches.
 	helpCenterSuggestionsPerAddress = 120
+	// requestSuggestionsPerMinute is how many lists of articles one client address may ask a web form
+	// for while writing a request; the page asks after a pause in typing, so a person sends a few.
+	requestSuggestionsPerMinute = 30
+	// requestsAvoidedPerHour is how many presses of "This answered my question" one client address may
+	// send per hour, across every form.
+	requestsAvoidedPerHour = 10
 	// helpCenterVotesPerAddress is how many votes one client address may post per minute, across every
 	// workspace: a reader votes once or twice, a script that sends more slows down.
 	helpCenterVotesPerAddress = 20
@@ -48,7 +54,13 @@ func (a *API) newHelpCenter() *helpcenter.Site {
 		Client:        func(request *http.Request) string { return clientAddress(request, a.config.TrustedProxies) },
 		ChannelRoutes: a.channelHelpCenterRoutes(), Additions: a.channelHelpCenterAdditions(),
 		PageViews: a.config.PageViews, Team: signedIn,
-		AllowRequest: a.allowHelpCenterRequest, ReceiveRequest: a.receiveHelpCenterRequest})
+		AllowRequest: a.allowHelpCenterRequest, ReceiveRequest: a.receiveHelpCenterRequest, AllowAvoided: a.allowRequestAvoided})
+}
+
+// allowRequestAvoided charges a press of "This answered my question" (the help center's request form or a
+// web form) to its client address: a customer presses it once in a while, a script that counts more stops.
+func (a *API) allowRequestAvoided(request *http.Request) (bool, time.Duration) {
+	return a.requestsAvoided.allow(clientAddress(request, a.config.TrustedProxies), a.now())
 }
 
 // allowHelpCenterRequest charges a post to the request pages (a request, a sign-in link) to its client

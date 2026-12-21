@@ -59,6 +59,10 @@ var helpChatRouteCalls = map[string]string{
 	"store.LiveChatRunning":       "reads whether the browser's chat has a live chat going, so the AI does not answer over a person (live_chats)",
 	"store.RecordHelpChatRequest": "after a hand-off, records the request opened from the article the end user read (kb_article_requests_opened); it resolves the article number to an id among articles the help center shows and returns nothing to the chat",
 	"store.LiveReplyMinutes":      "reads the team's usual first reply in a live chat for the chat page's header (live_chats); it reads no article",
+	// Search articles in the chat's frame (#344): the help center's own search and article page, never
+	// the chat's reader, so an article kept for help chat is never listed or shown.
+	"helpCenter.SearchForChat":  "the help center search's first three (store.SearchHelpCenterIn as the help center's reader, app.help_chat off): only articles anyone may read there",
+	"helpCenter.ArticleForChat": "the help center's article page (store.HelpCenterArticleIn as the help center's reader, app.help_chat off): an article kept for help chat is a 404",
 }
 
 // TestHelpChatReadsTheKnowledgeBaseAsTheHelpCenterReader: every read of an article or translation in
@@ -130,7 +134,7 @@ func TestHelpChatReadsTheKnowledgeBaseAsTheHelpCenterReader(t *testing.T) {
 		name := owner + "." + sel.Sel.Name
 		switch {
 		case owner == "ai" && declared[sel.Sel.Name]:
-		case owner == "ai" || owner == "store" || owner == "kit" || owner == "db":
+		case owner == "ai" || owner == "store" || owner == "kit" || owner == "db" || owner == "helpCenter":
 			if helpChatRouteCalls[name] == "" {
 				t.Errorf("help-chat-handlers.go calls %s: add it to helpChatRouteCalls with its reason, or read the knowledge base in the help chat files", name)
 			}

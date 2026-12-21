@@ -50,10 +50,22 @@ func helpCenterResults(ctx context.Context, tx pgx.Tx, workspaceID, helpCenterID
 	if err != nil {
 		return nil, fmt.Errorf("read conversations opened: %w", err)
 	}
+	avoidedSQL := `SELECT to_char(created_at AT TIME ZONE $4, 'YYYY-MM-DD'), count(*) FROM kb_requests_avoided
+		WHERE workspace_id=$1 AND created_at>=$2 AND created_at<$3`
+	avoidedArgs := []any{workspaceID, from, to, loc.String()}
+	if helpCenterID != "" {
+		avoidedSQL += ` AND help_center_id=$5`
+		avoidedArgs = append(avoidedArgs, helpCenterID)
+	}
+	avoided, err := dailyCounts(ctx, tx, avoidedSQL+` GROUP BY 1`, avoidedArgs...)
+	if err != nil {
+		return nil, fmt.Errorf("read requests avoided: %w", err)
+	}
 	section := &results.HelpCenter{Timezone: loc.String(), Windows: map[string]*results.HelpCenterWindow{}}
 	for _, window := range results.Windows {
 		start, end := results.Period(now, loc, window.Days)
 		span := results.HelpCenterSpan(start, end, loc, views, requests)
+		span.CountAvoided(avoided)
 		if span.Articles, span.ArticlesTotal, err = helpCenterArticles(ctx, tx, workspaceID, helpCenterID, start, end, loc); err != nil {
 			return nil, err
 		}
@@ -87,8 +99,8 @@ const notSpamRequest = `NOT EXISTS (SELECT 1 FROM conversations c WHERE c.worksp
 // helpCenterArticleVotes are an article's votes as its page shows them, for the row top.
 var helpCenterArticleVotes = strings.ReplaceAll(kbVoteCountsSQL, "$2", "top.id")
 
-// helpCenterArticles are the articles viewed, used in a sent reply or that led to a request in [from,
-// to), most viewed first.
+// helpCenterArticles are the articles viewed, used in a sent reply, that led to a request or avoided one
+// in [from, to), most viewed first.
 // Only articles the help center shows are listed: results reach members without a knowledge base
 // permission, so an article kept for the team or for help chat is never named. A helpCenterID lists
 // only the articles that help center shows.
@@ -106,13 +118,16 @@ func helpCenterArticles(ctx context.Context, tx pgx.Tx, workspaceID, helpCenterI
 		r AS (
 			SELECT q.kb_article_id AS id, count(*) AS requests FROM kb_article_requests_opened q
 			WHERE q.workspace_id=$1 AND q.created_at>=$4 AND q.created_at<$5 AND `+notSpamRequest+` GROUP BY 1),
+		d AS (
+			SELECT kb_article_id AS id, count(*) AS avoided FROM kb_requests_avoided
+			WHERE workspace_id=$1 AND created_at>=$4 AND created_at<$5 GROUP BY 1),
 		top AS (
 			SELECT a.id, a.number, a.title, COALESCE(v.views, 0) AS views, COALESCE(u.uses, 0) AS uses, COALESCE(r.requests, 0) AS requests,
-				count(*) OVER () AS total
-			FROM v FULL JOIN u ON u.id=v.id FULL JOIN r ON r.id=COALESCE(v.id, u.id)
-			JOIN kb_articles a ON a.id=COALESCE(v.id, u.id, r.id) AND `+shown+`
+				COALESCE(d.avoided, 0) AS avoided, count(*) OVER () AS total
+			FROM v FULL JOIN u ON u.id=v.id FULL JOIN r ON r.id=COALESCE(v.id, u.id) FULL JOIN d ON d.id=COALESCE(v.id, u.id, r.id)
+			JOIN kb_articles a ON a.id=COALESCE(v.id, u.id, r.id, d.id) AND `+shown+`
 			ORDER BY views DESC, uses DESC, a.number LIMIT $6)
-		SELECT top.id::text, top.number, top.title, top.views, top.uses, top.requests, top.total, votes.up, votes.down, votes.imported_up, votes.imported_down
+		SELECT top.id::text, top.number, top.title, top.views, top.uses, top.requests, top.avoided, top.total, votes.up, votes.down, votes.imported_up, votes.imported_down
 		FROM top, LATERAL (`+helpCenterArticleVotes+`) votes(up, down, imported_up, imported_down)
 		ORDER BY top.views DESC, top.uses DESC, top.number`, args...)
 	if err != nil {
@@ -123,7 +138,7 @@ func helpCenterArticles(ctx context.Context, tx pgx.Tx, workspaceID, helpCenterI
 	for rows.Next() {
 		var article results.HelpCenterArticle
 		var up, down, importedUp, importedDown int64
-		if err := rows.Scan(&article.ID, &article.Number, &article.Title, &article.Views, &article.Uses, &article.RequestsOpened, &total, &up, &down, &importedUp, &importedDown); err != nil {
+		if err := rows.Scan(&article.ID, &article.Number, &article.Title, &article.Views, &article.Uses, &article.RequestsOpened, &article.RequestsAvoided, &total, &up, &down, &importedUp, &importedDown); err != nil {
 			return nil, 0, fmt.Errorf("read help center articles: %w", err)
 		}
 		article.Helpful, article.Votes = up+importedUp, up+importedUp+down+importedDown

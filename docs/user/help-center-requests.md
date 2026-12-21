@@ -56,6 +56,32 @@ for 30 minutes; the page says the same whether or not the address has requests, 
 only to an address that has one. A confirmation link signs in once, when it confirms; to come back,
 ask for a sign-in link. A sign-in lasts 7 days on that browser; **Sign out** ends it.
 
+## Articles before you send
+
+When a customer sends a request with no files, the help center first looks for up to 3 articles that may
+answer it, ranked the way [related articles](knowledge-base.md#public-help-center) are: the words of the
+subject and the description against every article the customer may read on this help center (a subject
+word counts twice; words such as "and", "the" or "can you" in the help center's language or in English never count). When some match, a second page, **Before you send**, shows them, each opening in a new
+tab, with the request waiting under them. Nothing is sent yet:
+
+- **This answered my question** closes the request without sending it and counts one **request
+  avoided** for that article in [Reports](results.md#help-center). One list counts once, whichever
+  button is pressed and however often. The customer sees **Glad it helped**, with **Send my request**
+  in case they need you after all.
+- **Send my request** sends it as usual (the email to confirm follows). Sent after **This answered my
+  question**, the request avoided is taken back within 2 hours of the list; later it stays.
+- **Edit request** goes back to the form with the text kept.
+- While your [help chat](help-chat.md) answers on this help center, **Ask our assistant** links its page.
+
+A request with files never shows this page (a page without script cannot keep files), nor one whose words
+match no article: it goes at once, as before. A request avoided is what the customer said, not a sure
+count. Bots, link previews and your team's own presses (signed in to Colliedesk in that browser) are not
+counted, and Colliedesk keeps nothing of what the customer typed: only the article, the help center and
+the time.
+
+To turn the page off, clear **Suggest articles before a request is sent** under **Customer requests** in
+the help center's settings (`request_suggestions`). It is on by default.
+
 ## What My requests shows
 
 Only what went through the address signed in, on that help center:
@@ -143,3 +169,6 @@ sends email, and only if the help center has no request channel yet), and the ol
 help center other than the primary; it needs `channels:update`). `colliedesk_help_center_get` says
 `request_form` and, with `contacts:read`, `pending_requests_count` and the newest 10
 `pending_requests`. A confirmed request is a conversation every conversation tool reads.
+`request_suggestions` (on both routes and on `colliedesk_help_center_update`) turns [Articles before you
+send](#articles-before-you-send) on or off; `colliedesk_results_get` and `colliedesk_kb_article_stats` count
+the requests avoided (`requests_avoided`).

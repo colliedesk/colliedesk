@@ -263,7 +263,8 @@ The public site reaches the store only through these methods. Each runs through 
 `HelpCenterTranslationIndex`, `HelpCenterVideo`, `KBArticleVotesVersion`, `LogKBSearch`, `OpenKBSearch`,
 `SearchHelpCenterIn`, `VoteKBArticle`, and the request pages' (#290): `SubmitHelpCenterRequest`,
 `StartHelpCenterRequestSignIn`, `HelpCenterRequestLinkState`, `UseHelpCenterRequestLink`,
-`OpenHelpCenterRequestSession`, `HelpCenterRequestSession`, `EndHelpCenterRequestSession`.
+`OpenHelpCenterRequestSession`, `HelpCenterRequestSession`, `EndHelpCenterRequestSession`, and Before you send's (#344): `HelpCenterRequestSuggestions`, `RecordKBRequestAvoided`,
+`TakeBackKBRequestAvoided` (a request avoided is a row of `kb_requests_avoided` on the help center that showed the article).
 
 The request pages (#290, `docs/internals/help-center.md` "Requests") write as the reader too: a request
 waiting for its confirmation (`help_center_requests`), its files (`help_center_request_files`) and the

@@ -51,8 +51,9 @@ func (s *Store) PatchHelpCenter(ctx context.Context, workspaceID, id string, pat
 		}
 		if _, err := tx.Exec(ctx, `UPDATE help_centers SET name=COALESCE($3,name), handle=COALESCE($4,handle), title=COALESCE($5,title),
 				locale=COALESCE($6,locale), enabled=COALESCE($7,enabled), show_tags=COALESCE($8,show_tags), updated_at=clock_timestamp(),
-				show_author=`+showAuthorWrite("show_author", "$9")+`
-			WHERE workspace_id=$1 AND id=$2`, workspaceID, id, name, patch.Handle, title, patch.Locale, patch.Enabled, patch.ShowTags, patch.ShowAuthor); err != nil {
+				show_author=`+showAuthorWrite("show_author", "$9")+`, request_suggestions=COALESCE($10,request_suggestions)
+			WHERE workspace_id=$1 AND id=$2`, workspaceID, id, name, patch.Handle, title, patch.Locale, patch.Enabled, patch.ShowTags, patch.ShowAuthor,
+			patch.RequestSuggestions); err != nil {
 			return domain.HelpCenterSummary{}, err
 		}
 		if err := bumpKB(ctx, tx, workspaceID); err != nil {

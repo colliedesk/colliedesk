@@ -37,7 +37,7 @@ type pages struct {
 }
 
 var pageNames = []string{"home", "solutions", "collection", "article", "print", "search", "missing", "busy",
-	"request-form", "request-notice", "requests", "request"}
+	"request-form", "request-notice", "requests", "request", "request-before", "request-glad"}
 
 func parsePages() pages {
 	style, err := files.ReadFile("static/site.css")
@@ -229,6 +229,8 @@ type page struct {
 	R                       requestText
 	// Request is what a request page shows (requests.go).
 	Request *requestPage
+	// BeforeText is Before you send's and Glad it helped's words (request-suggest.go).
+	BeforeText beforeSendText
 
 	// What a channel type adds (channels.HelpCenterAdditions): the header's link on every page, and on an
 	// article its style sheet, its script and its box, with the article it is about.

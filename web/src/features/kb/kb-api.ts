@@ -171,6 +171,8 @@ const helpCenterSchema = z.object({
   feedback_conversations: z.boolean(),
   // The primary's Submit a request and My requests pages are on (changed by id: help-centers-api).
   request_form: z.boolean(),
+  // The primary's request form first shows articles that may answer it (changed by id: help-centers-api).
+  request_suggestions: z.boolean(),
 }) satisfies z.ZodType<Generated<'HelpCenter'>>;
 
 const orderSchema = z.object({

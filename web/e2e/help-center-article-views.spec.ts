@@ -40,7 +40,7 @@ test('article views: a reader opens an article twice, Results shows one view, an
   const help = page.getByRole('region', { name: 'Help center' });
   await expect(async () => {
     await page.goto(`${servers.main}/results`);
-    await expect(help.getByRole('table', { name: 'Articles' }).getByRole('row', { name: /Reset your password/ })).toHaveText(/^Reset your passwordArticle views1HelpfulNo votesUsed in replies0Led to requests0$/, { timeout: 1_000 });
+    await expect(help.getByRole('table', { name: 'Articles' }).getByRole('row', { name: /Reset your password/ })).toHaveText(/^Reset your passwordArticle views1HelpfulNo votesUsed in replies0Led to requests0Requests avoided0$/, { timeout: 1_000 });
   }).toPass({ timeout: 15_000 });
   await expect(help.getByRole('button', { name: '1', exact: true })).toBeVisible();
 

@@ -77,6 +77,31 @@ Decisions and traps only. Code: `server/internal/helpcenter` (routing, pages, Ma
   - **Expiry.** The daily sweep deletes requests 7 days old and not confirmed, with their files, ended
     sessions, and sign-in links a day old (the caps count them a day). A confirmation checks `expires_at`
     itself, so a request past it is gone to the visitor before the sweep runs.
+  - **Before you send and requests avoided (#344).** A post that passes every check, carries no file and
+    no `suggested` token, on a help center with `request_suggestions` on, is first answered with up to 3
+    articles (`HelpCenterRequestSuggestions`: `wordMatchSQL`, the related articles' ranking with the
+    subject as the title and the description as the body, only articles that share a counted word, no fill
+    from a collection; the typed words lose English's and the help center language's Postgres stop words (short words stay: a Korean noun is often two syllables), since the rarity filter keeps "and" on a knowledge base of a few articles) as a page of its own (`request-before.html`, a POST answer, `no-store`); nothing is
+    stored. The list carries a token (`request-suggest.go`): a random 16-byte nonce, the article numbers and
+    an expiry 2 hours on, HMAC-signed with the search key over `rs`, the kind (`hc` + help center, `wf` +
+    web form channel) and the workspace, so it opens nothing on another help center, form or workspace.
+    "This answered my question" (`POST /requests/avoided`, Origin checked; past 10 an hour per client address it still shows Glad it helped and counts nothing)
+    inserts one `kb_requests_avoided` row keyed by the nonce's SHA-256 (`ON CONFLICT DO NOTHING`: one list
+    counts once) as the help center's reader, only for an article the list held and a reader there may
+    open, never for a bot, a prefetch or the team (`countsAvoided`); a bad token still shows Glad it helped
+    and counts nothing. The request sent afterwards with the token deletes that row (the take-back). The
+    form's text travels in hidden fields of the pages, never in the database or a log. The web form's
+    `/suggestions` (a read, `routeEffects`) and `/avoided` run the same code through
+    `Site.WebFormSuggestions` and `WebFormAvoided`, on the primary help center, as anyone (no visitor
+    session crosses to a web form). The words a visitor types are never logged as a search.
+- **Search in the help chat (#344).** `/chat/search?q=` (`httpapi/help-chat-handlers.go`) is the help
+  center search's first 3 (`Site.SearchForChat`: `SearchHelpCenterIn` as the help center's reader, never
+  the chat's reader, so an article kept for help chat is never listed); `/chat/articles/<n>?embed=1` the
+  article for the frame (`Site.ArticleForChat`, `HelpCenterArticleIn`, rendered as its page renders it;
+  no script, `frame-ancestors` the channel's widget origins). Typing keeps nothing; `log=1` (Enter) keeps
+  the search as the results page does and the links carry `s=`; otherwise they carry the signed `sq=` of
+  search-as-you-type, so opening an article keeps that search once. Both are charged to the client address
+  with the help center's suggestions (120 a minute). `ai/chat_reader_guard_test.go` lists both calls.
 
 - **One script, on the pages with a search box (#733).** `static/suggest.js` is served at
   `<help center>/_/suggest.<hash>.js` (hash of its bytes in the name, `immutable`, `nosniff`). A page

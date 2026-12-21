@@ -71,5 +71,26 @@ func exportKBArticleViewsAndUses(ctx context.Context, tx pgx.Tx, workspaceID str
 			return err
 		}
 	}
-	return rowsError("export requests opened from articles", rows)
+	if err := rowsError("export requests opened from articles", rows); err != nil {
+		return err
+	}
+
+	rows, err = tx.Query(ctx, `SELECT kb_article_id::text, help_center_id::text, via, created_at
+		FROM kb_requests_avoided WHERE workspace_id=$1 ORDER BY created_at, kb_article_id, nonce_hash`, workspaceID)
+	if err != nil {
+		return fmt.Errorf("export requests avoided: %w", err)
+	}
+	for rows.Next() {
+		var record export.KBRequestAvoided
+		if err := rows.Scan(&record.ArticleID, &record.HelpCenterID, &record.Via, &record.CreatedAt); err != nil {
+			rows.Close()
+			return fmt.Errorf("export requests avoided: %w", err)
+		}
+		record.CreatedAt = domain.UTC(record.CreatedAt)
+		if err := sink.KBRequestAvoided(record); err != nil {
+			rows.Close()
+			return err
+		}
+	}
+	return rowsError("export requests avoided", rows)
 }

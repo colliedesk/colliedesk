@@ -126,6 +126,9 @@ type Config struct {
 	// AllowRequest reports whether the client of request may post one more time to the request pages (a
 	// request, a sign-in link, a confirmation), and how long to wait when not. Nil allows everything.
 	AllowRequest func(request *http.Request) (bool, time.Duration)
+	// AllowAvoided reports whether the client of request may press "This answered my question" once more,
+	// and how long to wait when not. Nil allows everything.
+	AllowAvoided func(request *http.Request) (bool, time.Duration)
 	// ReceiveRequest runs a request its visitor confirmed through its channel's pipeline and returns the
 	// conversation it opened ("" when the channel's rules held or dropped it); nil confirms nothing.
 	ReceiveRequest func(ctx context.Context, channel channels.Channel, request store.HelpCenterRequestConfirmation) (string, error)

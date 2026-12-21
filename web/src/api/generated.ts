@@ -445,6 +445,61 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/chat/search": {
+        parameters: {
+            query?: {
+                /** @description The help chat channel; its type's default when left out. */
+                channel?: string;
+                /** @description The language the reader reads: one the help center shows (any case); else the primary language. */
+                lang?: string;
+                /** @description The words; fewer than 2 characters find nothing. */
+                q?: string;
+                /** @description The reader pressed Enter: a reader's search is kept as the help center's results page keeps it. */
+                log?: "1";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Search articles in the chat (#344): the help center search's first 3 articles for the words, in the same order, only articles anyone may read on the help center (never one kept for help chat), each with its address in the chat's frame (`frame`) and on the help center (`page`). Typing keeps nothing; with `log=1` the search is kept, and the links carry it so an article opened from them counts on it; otherwise they carry the signed search of search-as-you-type, kept once if an article is opened. No store, 120 a minute per address (with the help center's search-as-you-type). */
+        get: operations["searchHelpChatArticles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat/articles/{number}": {
+        parameters: {
+            query?: {
+                /** @description The help chat channel; its type's default when left out. */
+                channel?: string;
+                /** @description The language the reader reads: one the help center shows; else the primary language. */
+                lang?: string;
+                embed?: "1";
+                /** @description A kept search the link came from: counted, then 302 to the address without it. */
+                s?: string;
+                /** @description A signed search the link came from: kept once, then 302 to the address without it. */
+                sq?: string;
+            };
+            header?: never;
+            path: {
+                number: number;
+            };
+            cookie?: never;
+        };
+        /** @description An article inside the chat's frame: the help center's page of it without the help center's frame (collection, title, updated date, text), Back to chat and Open in help center. No script (`script-src 'none'`), framed only by the channel's sites. Only an article anyone may read on the help center; any other number is the help center's 404. */
+        get: operations["getHelpChatArticle"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/config": {
         parameters: {
             query?: never;
@@ -4490,6 +4545,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/web-forms/{channel_id}/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Public, unauthenticated, for the page the form sits on: up to 3 published articles of the workspace's primary help center that answer what the visitor typed so far, ranked the way an article's related articles are (its words weighed by how rare they are; a word in the subject counts twice), only articles with a word in common, only articles everyone may read on the help center (never Signed-in customers, Help chat only or Agents only ones). It reads and stores nothing: the words are not kept or logged, so send them in the body, never in the address. Empty when the form's `request_suggestions` is off, the help center is off, or fewer than 12 characters were typed. The answer carries a `token` the page sends back with "This answered my question" (`.../avoided`) and with the request (`suggestion_token`). Call it after the visitor stops typing for 400 ms or more. The same rules as the form: an unknown, removed or off form answers 404, browsers may read the answer only from an allowed origin (CORS), at most 30 per client address per minute (429 with Retry-After). */
+        post: operations["suggestWebFormArticles"];
+        delete?: never;
+        /** @description CORS preflight, as for the form itself. */
+        options: operations["preflightWebFormSuggestions"];
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/web-forms/{channel_id}/avoided": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Public, unauthenticated: the visitor said one of the suggested articles answered them ("This answered my question") and closed the form without sending. It counts one request avoided for that article (Results, `requests_avoided`), at most one per `token` whichever article and however many times it is pressed; a request sent later with the same `suggestion_token` takes it back. Not counted (still 204): a bot, a link preview, a post from the app's own address (the team trying the form). Nothing the visitor typed is sent or kept. 422 `invalid_suggestion_token` when the token is not one this form gave in the last 2 hours or does not hold that article. The same 404, CORS and content type rules as the form; at most 10 per client address per hour (429 with Retry-After). */
+        post: operations["avoidWebFormRequest"];
+        delete?: never;
+        /** @description CORS preflight, as for the form itself. */
+        options: operations["preflightWebFormAvoided"];
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/export/link": {
         parameters: {
             query?: never;
@@ -8077,6 +8172,24 @@ export interface components {
             label: string;
             results: components["schemas"]["HelpCenterSuggestion"][];
         };
+        HelpChatSearch: {
+            query: string;
+            /** @description The help center's results page for the words. */
+            all: string;
+            results: {
+                number: number;
+                title: string;
+                /** @description Its collection on the help center; empty for none. */
+                folder: string;
+                /** @description The article in the chat's frame (/chat/articles/{number}), carrying the search. */
+                frame: string;
+                /**
+                 * Format: uri
+                 * @description The article on the help center, carrying the search.
+                 */
+                page: string;
+            }[];
+        };
         HelpChatSession: {
             status: components["schemas"]["AIChatStatus"];
             /** @description Hours since the last turn; a chat idle more than 24 asks the end user to continue it. */
@@ -8311,6 +8424,8 @@ export interface components {
             to: string;
             /** @description Help center article views. */
             views: number;
+            /** @description Requests avoided: a customer writing a request (the help center's Submit a request or a web form) saw a suggested article and pressed "This answered my question" instead of sending; one per suggestion shown, taken back when they sent the request after all. What customers said, not a sure count; bots and the team's own tries are left out. Not part of `score`. */
+            requests_avoided: number;
             /** @description Conversations opened: the inbox list with source=native, created_after=from and created_before=to (every status but spam; imported conversations are not counted). */
             requests: number;
             /** @description The self-service score, views per conversation opened to one decimal; null when no conversation was opened. */
@@ -8327,6 +8442,7 @@ export interface components {
                 last_day: string;
                 views: number;
                 requests: number;
+                requests_avoided: number;
                 /** @description Null when no conversation was opened that week. */
                 score: number | null;
             }[];
@@ -8336,8 +8452,9 @@ export interface components {
                 day: string;
                 views: number;
                 requests: number;
+                requests_avoided: number;
             }[];
-            /** @description The articles viewed, used in a sent reply or that led to a request in the window, most viewed first, at most 50. */
+            /** @description The articles viewed, used in a sent reply, that led to a request or avoided one in the window, most viewed first, at most 50. */
             articles: {
                 /** Format: uuid */
                 id: string;
@@ -8354,8 +8471,10 @@ export interface components {
                 uses: number;
                 /** @description Conversations opened from it in the window (spam left out): a help chat handed off about it, or an email from its Still need help? link. GET /api/v1/kb/articles/{id}/stats lists them. */
                 requests_opened: number;
+                /** @description Requests avoided in the window: customers who said it answered them when it was suggested while they wrote a request. */
+                requests_avoided: number;
             }[];
-            /** @description All the articles viewed, used or that led to a request in the window; one outside the first 50 is read with GET /api/v1/kb/articles/{id}/stats. */
+            /** @description All the articles viewed, used, that led to a request or avoided one in the window; one outside the first 50 is read with GET /api/v1/kb/articles/{id}/stats. */
             articles_total: number;
         };
         /** @description One group of the team report: group agent carries total and by_agent, group tag carries by_tag and tags_total; the other group's fields are left out, never sent empty. */
@@ -11948,6 +12067,8 @@ export interface components {
                 uses: number;
                 /** @description Conversations opened from the article that day. */
                 requests: number;
+                /** @description Requests avoided with the article that day. */
+                requests_avoided: number;
             }[];
             /** @description The newest 50 replies that used the article, newest first. */
             replies: {
@@ -11969,6 +12090,8 @@ export interface components {
             requests: components["schemas"]["KBArticleRequestOpened"][];
             /** @description All the conversations opened from it in the days, spam left out. */
             requests_total: number;
+            /** @description Requests avoided with it in the days: customers writing a request who were shown it and pressed "This answered my question" instead of sending (taken back when they sent it after all). What customers said, not a sure count. */
+            requests_avoided: number;
         };
         KBArticleRequestOpened: {
             /** Format: uuid */
@@ -12455,9 +12578,12 @@ export interface components {
             url: string;
             show_author: components["schemas"]["HelpCenterShowAuthor"];
             request_form: components["schemas"]["HelpCenterRequestForm"];
+            request_suggestions: components["schemas"]["HelpCenterRequestSuggestions"];
         };
         /** @description The help center takes requests (docs/user/help-center-requests.md): every page links Submit a request (`<url>/requests/new`: email, subject, description and up to 5 files) and My requests (`<url>/requests`, where a customer signs in with a one-time email link and sees the requests of their address, their status and the replies). A request waits until the visitor confirms it from the email sent to the address they typed, then opens a conversation on the help center's request channel (channel `help_center_request`); one not confirmed in 7 days is deleted. It is the help center's request channel being on (Settings → Channels shows it too). Off by default. */
         HelpCenterRequestForm: boolean;
+        /** @description While Submit a request is on (`request_form`), a request with no files whose words match articles first shows up to 3 of them ("Before you send", docs/user/help-center-requests.md), only articles the visitor may read there, ranked like related articles. "This answered my question" counts a request avoided for that article (Results) and sends nothing; "Send my request" sends it. On by default. */
+        HelpCenterRequestSuggestions: boolean;
         HelpCenterPendingRequests: {
             /** @description Requests of the help center waiting for their confirmation. */
             count: number;
@@ -12513,6 +12639,8 @@ export interface components {
             show_author?: boolean;
             /** @description Turn the help center's Submit a request and My requests pages on or off (HelpCenterRequestForm); left out, it stays as it is. The first time it adds the help center's request channel. Sending it needs `channels:update` too (403 `permission_missing`, nothing changes), since it opens a way for anyone to write in. Turning it on needs a server that sends email (SMTP and MAIL_FROM_DOMAIN set, docs/self-host/email.md): otherwise 409 `request_form_needs_email`, nothing changes. */
             request_form?: boolean;
+            /** @description Show articles before a request is sent (HelpCenterRequestSuggestions); left out, it stays as it is. */
+            request_suggestions?: boolean;
         };
         HelpCenterInput: {
             enabled: boolean;
@@ -12530,6 +12658,8 @@ export interface components {
             show_author?: boolean;
             /** @description Turn the primary help center's Submit a request and My requests pages on or off (HelpCenterRequestForm); left out, it stays as it is. Sending it needs `channels:update` too (403 `permission_missing`, nothing changes); turning it on needs a server that sends email (409 `request_form_needs_email`). */
             request_form?: boolean;
+            /** @description Show articles before a request of the primary help center is sent (HelpCenterRequestSuggestions); left out, it stays as it is. */
+            request_suggestions?: boolean;
         };
         HelpCenter: {
             enabled: boolean;
@@ -12554,6 +12684,7 @@ export interface components {
             url: string;
             show_author: components["schemas"]["HelpCenterShowAuthor"];
             request_form: components["schemas"]["HelpCenterRequestForm"];
+            request_suggestions: components["schemas"]["HelpCenterRequestSuggestions"];
         };
         HelpCenterLanguage: {
             locale: string;
@@ -14045,6 +14176,8 @@ export interface components {
         };
         WebFormChannelConfigInput: {
             allowed_origins?: string[];
+            /** @description Whether the form suggests articles while a visitor writes (WebFormSettings); left out, it stays as it is. */
+            request_suggestions?: boolean;
         };
         /** @description A field left out is kept. */
         HelpChatChannelConfigInput: {
@@ -14199,6 +14332,29 @@ export interface components {
             message_id: string | null;
             authentication: components["schemas"]["EmailAuthentication"];
         };
+        WebFormSuggestions: {
+            /** @description Best first; empty when nothing matches. */
+            articles: {
+                number: number;
+                title: string;
+                /** @description The name of its collection on the help center; empty for none. */
+                collection: string;
+                /** @description The start of the article, at most 120 characters. */
+                excerpt: string;
+                /**
+                 * Format: uri
+                 * @description Its page on the help center; open it in a new tab.
+                 */
+                url: string;
+            }[];
+            /** @description Send it with "This answered my question" (`.../avoided`) and with the request (`suggestion_token`); valid 2 hours. Null without articles. */
+            token: string | null;
+            /**
+             * Format: uri
+             * @description The help center's help chat page while its help chat is on: offer it as "Ask our assistant". Null otherwise.
+             */
+            help_chat_url: string | null;
+        };
         WebFormSettings: {
             /**
              * Format: uuid
@@ -14210,6 +14366,8 @@ export interface components {
             allowed_origins: string[];
             /** @description Whether the workspace's older address /api/v1/public/forms/<slug> posts to this form: the form the workspace had first keeps it. */
             legacy_slug?: boolean;
+            /** @description Whether `POST /api/v1/public/web-forms/{channel_id}/suggestions` answers articles of the primary help center while a visitor writes (on by default); off, it answers an empty list. The page shows them with the code of Settings → Channels → the form → Embed. */
+            request_suggestions: boolean;
             /** @description Path a website posts to; the host is this instance: the older `/api/v1/public/forms/<workspace slug>` for the form that has it (`legacy_slug`), else the form's own `/api/v1/public/web-forms/<channel id>`, which every form also answers. */
             submit_path: string;
         };
@@ -16587,6 +16745,98 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Error"];
                 };
+            };
+        };
+    };
+    searchHelpChatArticles: {
+        parameters: {
+            query?: {
+                /** @description The help chat channel; its type's default when left out. */
+                channel?: string;
+                /** @description The language the reader reads: one the help center shows (any case); else the primary language. */
+                lang?: string;
+                /** @description The words; fewer than 2 characters find nothing. */
+                q?: string;
+                /** @description The reader pressed Enter: a reader's search is kept as the help center's results page keeps it. */
+                log?: "1";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The articles found */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HelpChatSearch"];
+                };
+            };
+            /** @description The chat is off (the help center's own 404 page). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Too many searches from this address; wait `Retry-After` seconds. */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getHelpChatArticle: {
+        parameters: {
+            query?: {
+                /** @description The help chat channel; its type's default when left out. */
+                channel?: string;
+                /** @description The language the reader reads: one the help center shows; else the primary language. */
+                lang?: string;
+                embed?: "1";
+                /** @description A kept search the link came from: counted, then 302 to the address without it. */
+                s?: string;
+                /** @description A signed search the link came from: kept once, then 302 to the address without it. */
+                sq?: string;
+            };
+            header?: never;
+            path: {
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The article */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+            /** @description Opened from a search (`s` or `sq`): counted, then the address without it. */
+            302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The chat is off, or no article anyone may read has that number (the help center's own 404 page). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -25233,6 +25483,8 @@ export interface operations {
                 "application/json": {
                     enabled: boolean;
                     allowed_origins: string[];
+                    /** @description Whether the form's page may show articles before the request is sent (WebFormSettings); left out, it stays as it is. */
+                    request_suggestions?: boolean;
                 };
             };
         };
@@ -25266,6 +25518,8 @@ export interface operations {
                     source?: string;
                     /** @description Honeypot; leave empty */
                     website?: string;
+                    /** @description The `token` of the suggestions the visitor saw before sending (`POST /api/v1/public/web-forms/{channel_id}/suggestions`). A request sent after "This answered my question" was counted takes that count back, so a request is never also counted as avoided. A token that is not this form's, or expired, is ignored: the request is stored all the same. */
+                    suggestion_token?: string;
                 };
             };
         };
@@ -25363,6 +25617,8 @@ export interface operations {
                     source?: string;
                     /** @description Honeypot; leave empty */
                     website?: string;
+                    /** @description The `token` of the suggestions the visitor saw before sending (`POST /api/v1/public/web-forms/{channel_id}/suggestions`). A request sent after "This answered my question" was counted takes that count back, so a request is never also counted as avoided. A token that is not this form's, or expired, is ignored: the request is stored all the same. */
+                    suggestion_token?: string;
                 };
             };
         };
@@ -25431,6 +25687,166 @@ export interface operations {
                     "Access-Control-Allow-Methods"?: string;
                     "Access-Control-Allow-Headers"?: string;
                     "Access-Control-Max-Age"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    suggestWebFormArticles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description What the visitor typed as the subject, if the form has one. */
+                    subject?: string;
+                    message?: string;
+                    /** @description The page's language; an article is shown in it when the help center has it, else in the help center's own. */
+                    locale?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The suggestions; `Cache-Control` no-store */
+            200: {
+                headers: {
+                    /** @description Set only for an allowed origin */
+                    "Access-Control-Allow-Origin"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFormSuggestions"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            /** @description The body is not application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Too many requests; retry after the `Retry-After` seconds */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            500: components["responses"]["InternalError"];
+        };
+    };
+    preflightWebFormSuggestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Preflight accepted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    avoidWebFormRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The `token` of the suggestions. */
+                    token: string;
+                    /** @description The `number` of the suggested article that answered. */
+                    article: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Counted, counted already for this token, or not counted (a bot or the team) */
+            204: {
+                headers: {
+                    /** @description Set only for an allowed origin */
+                    "Access-Control-Allow-Origin"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            /** @description The body is not application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `invalid_suggestion_token`: ask for suggestions again and send the token of that answer. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Too many requests; retry after the `Retry-After` seconds */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            500: components["responses"]["InternalError"];
+        };
+    };
+    preflightWebFormAvoided: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Preflight accepted */
+            204: {
+                headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
