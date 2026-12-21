@@ -8,7 +8,7 @@
 <li class="solutions-item{{if .Sub}} solutions-sub{{end}}">
 {{if .Sub}}<h3 class="solutions-name{{if .ShowCount}} has-count{{end}}"><a href="{{.URL}}" data-count="{{.Count}}">{{.Name}}</a>{{template "topicCount" .}}</h3>{{else}}<h2 class="solutions-name{{if .ShowCount}} has-count{{end}}"><a href="{{.URL}}" data-count="{{.Count}}">{{.Name}}</a>{{template "topicCount" .}}</h2>{{end}}
 {{- if .Articles}}
-<ul class="index">{{range .Articles}}<li><a href="{{.URL}}">{{.Title}}</a></li>{{end}}</ul>
+<ul class="index">{{range .Articles}}<li><a href="{{.URL}}">{{.Title}}</a>{{with .Badge}}{{template "audienceTag" .}}{{end}}</li>{{end}}</ul>
 {{- end}}
 {{- if .More}}
 <a class="card-more" href="{{.URL}}">{{.MoreLabel}}<span aria-hidden="true"> →</span></a>

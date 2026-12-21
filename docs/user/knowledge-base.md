@@ -1204,6 +1204,7 @@ phone, under **Details**), and in a collection's **Edit** form.
 | Choice | Who sees it |
 |---|---|
 | **Everyone** (the default) | The help center, help chat and your team. |
+| **Signed-in customers** | Customers who [signed in to My requests](help-center-requests.md#articles-for-signed-in-customers) on the help center: its pages, lists and search, for them only. Help chat and auto-answers never use it. Not for secrets: use **Agents only** for those. |
 | **Help chat only** | Help chat may quote it, without a link, as "Our help notes". The help center never shows it. |
 | **Agents only** | Only your team: reply suggestions and AI drafts. |
 
@@ -1211,20 +1212,32 @@ A collection narrows every article in it and in the collections inside it. An ar
 as the most restrictive of itself and every collection it is in, their parents included. When a
 collection keeps an article more restricted than its own choice, the editor says so, for example
 "Agents only because of Internal". Moving an article into such a collection, or a collection under one,
-restricts it at once.
+restricts it at once. **Signed-in customers** and **Help chat only** keep an article from different
+people, so together they make it **Agents only**; the editor says which collection does it, for example
+"Agents only: Signed-in customers here and Help chat only on Returns", or both collections when two
+together do it ("Agents only: Signed-in customers on Members and Help chat only on Returns";
+`visibility_from` and `visibility_from_also` in the API).
+
+**Signed-in customers** needs **Customer requests** on the help center: it is how customers sign in.
+While no help center the article is on takes requests, nobody can read it, and the editor, the list and
+the API (`visibility_warning`) say so with the help center to turn it on in.
 
 A help center page that is not for everyone answers as if it did not exist (404). The help center's
-search, `sitemap.xml` and `llms.txt` leave it out, and so does an address it had before. An AI draft may
+search, `sitemap.xml` and `llms.txt` leave it out, and so does an address it had before. A page for
+signed-in customers is the same 404 to everyone else; while the help center takes requests every 404 of an
+article or a collection offers to sign in, so it tells nobody what is there. `sitemap.xml`, `llms.txt`, the
+`.md` copies and the data for search engines never list it, even for a customer who signed in. An AI draft may
 use a restricted article, but never puts its address in the reply.
 
-Raising who can see a published article (for example from **Agents only** to **Everyone**) needs the right
+Raising who can see a published article (for example from **Agents only** to **Everyone**, or between
+**Signed-in customers** and **Help chat only**, either way) needs the right
 to publish (`kb_articles:publish`), whichever way it happens: the article's own choice, its collection's
 choice, moving the article, or moving the collection. Where publishing needs [approval](#review-before-publishing),
 each such article also needs an approved review of its current text. Otherwise nothing changes, and
-Colliedesk names the articles: "2 articles would become public without an approved review: …". Making
+Colliedesk names the articles: "2 articles would be shown to more people without an approved review: …". Making
 an article more restricted needs only the right to edit (`kb_articles:update`).
 
-The knowledge base list marks each article that is not for everyone (**Help chat only**, **Agents
+The knowledge base list marks each article that is not for everyone (**Signed-in customers**, **Help chat only**, **Agents
 only**), and **Who can see** above the list keeps only the articles with that choice.
 
 ## Translations
@@ -1937,6 +1950,9 @@ edit both before you send. `Ctrl+Z` (`Cmd+Z`) takes the link back out.
 
 An article that is not for [everyone](#visibility) has no public page to link. The list marks it
 **Help chat only** or **Agents only**, and choosing it inserts its published text instead of a link.
+An article for **Signed-in customers** goes in as a link the customer opens after signing in, while a
+help center it is on takes requests; otherwise it goes in as its text. The link is the article's
+address on your primary help center, as for every article.
 
 The list shows only published articles, and only while the help center is on: while it is off no
 article has a public page, so the list says so instead. An admin gets **Open help center
@@ -2027,11 +2043,12 @@ Articles and collections:
   `collection_ids`.
 - Search title and meta description: `seo_title` and `seo_description` on `POST` and
   `PATCH /api/v1/kb/articles`, and on `colliedesk_kb_article_create` and `colliedesk_kb_article_update`.
-- [Who can see it](#visibility): `visibility` (`everyone`, `help_chat` or `agents`) on
+- [Who can see it](#visibility): `visibility` (`everyone`, `signed_in`, `help_chat` or `agents`) on
   `colliedesk_kb_article_create`, `colliedesk_kb_article_update`, `colliedesk_kb_collection_create` and
   `colliedesk_kb_collection_update`, and on `POST` and `PATCH` of `/api/v1/kb/articles` and
   `/api/v1/kb/collections`. Every answer carries `visibility` and `effective_visibility` (the most
-  restrictive of the article and its collections). `visibility=` on `colliedesk_kb_articles_search` and
+  restrictive of the article and its collections) and `visibility_warning` (why nobody can read it yet,
+or null). `visibility=` on `colliedesk_kb_articles_search` and
   `GET /api/v1/kb/articles` keeps the articles with that effective visibility. A raise that would publish
   unreviewed text is refused with `approval_required` and the article ids.
 - Keep an article away from AI: `colliedesk_kb_article_ai_exclusion` with `action` `exclude` or

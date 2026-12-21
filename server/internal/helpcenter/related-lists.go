@@ -21,6 +21,8 @@ type relatedKey struct {
 	version      int64
 	lang         string
 	number       int64
+	// signedIn: the list of a signed-in visitor, who may also see the articles kept for them.
+	signedIn bool
 }
 
 // relatedLists keeps the related articles of the article pages read lately, least recently used out

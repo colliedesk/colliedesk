@@ -60,18 +60,23 @@ const kbCollectionColumns = `c.id::text,c.parent_id::text,c.name,c.slug,c.descri
 	COALESCE((SELECT jsonb_agg(jsonb_build_object('locale',t.locale,'name',t.name,'description',t.description,'imported',t.source_meta IS NOT NULL,
 		'updated_at',to_char(t.updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')) ORDER BY t.locale)
 		FROM kb_collection_translations t WHERE t.workspace_id=c.workspace_id AND t.collection_id=c.id),'[]'::jsonb),` + kbCollectionVisibilityColumns +
-	`,` + kbCollectionHelpCenters
+	`,` + kbCollectionHelpCenters + `,` + kbRequestHelpCenters + `,` + kbHelpCenterNames
 
-func kbCollectionTargets(collection *domain.KBCollection) []any {
+// kbCollectionTargets are the scan targets of kbCollectionColumns; requestHelpCenters gets the help
+// centers that take requests, for kbCollectionWarning.
+func kbCollectionTargets(collection *domain.KBCollection, requestHelpCenters *[]string, names *map[string]string) []any {
 	return []any{&collection.ID, &collection.ParentID, &collection.Name, &collection.Slug, &collection.Description, &collection.Position,
 		&collection.ArticleCount, &collection.DefaultTemplateID, &collection.RequireApproval, &collection.ArticleOrder, &collection.CreatedAt, &collection.UpdatedAt, &collection.Translations,
-		&collection.Visibility, &collection.EffectiveVisibility, &collection.HelpCenterIDs}
+		&collection.Visibility, &collection.EffectiveVisibility, &collection.HelpCenterIDs, requestHelpCenters, names}
 }
 
 func scanKBCollection(row pgx.Row) (domain.KBCollection, error) {
 	var collection domain.KBCollection
-	err := row.Scan(kbCollectionTargets(&collection)...)
+	var requestHelpCenters []string
+	var names map[string]string
+	err := row.Scan(kbCollectionTargets(&collection, &requestHelpCenters, &names)...)
 	collection.CreatedAt, collection.UpdatedAt = domain.UTC(collection.CreatedAt), domain.UTC(collection.UpdatedAt)
+	kbCollectionWarning(&collection, requestHelpCenters, names)
 	return collection, err
 }
 
@@ -125,9 +130,12 @@ func (s *Store) ListTrashedKBCollections(ctx context.Context, workspaceID string
 		return pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.TrashedKBCollection, error) {
 			var item domain.TrashedKBCollection
 			var deleterID, deleterName *string
-			if err := row.Scan(append(kbCollectionTargets(&item.KBCollection), &item.DeletedAt, &deleterID, &deleterName)...); err != nil {
+			var requestHelpCenters []string
+			var names map[string]string
+			if err := row.Scan(append(kbCollectionTargets(&item.KBCollection, &requestHelpCenters, &names), &item.DeletedAt, &deleterID, &deleterName)...); err != nil {
 				return item, err
 			}
+			kbCollectionWarning(&item.KBCollection, requestHelpCenters, names)
 			item.CreatedAt, item.UpdatedAt, item.DeletedAt = domain.UTC(item.CreatedAt), domain.UTC(item.UpdatedAt), domain.UTC(item.DeletedAt)
 			item.DeletedBy = savedReplyPerson(deleterID, deleterName)
 			item.PurgesAt = item.DeletedAt.Add(domain.KBTrashRetention)

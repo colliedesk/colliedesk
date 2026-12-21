@@ -95,13 +95,13 @@ func TestRaisingVisibilityInAnApprovalCollectionNeedsAnApprovedReview(t *testing
 	kbRequireApproval(t, api, admin, &child)
 
 	kbRaiseRefused(t, api, http.MethodPatch, "/api/v1/kb/articles/"+own.ID, map[string]any{"updated_at": own.UpdatedAt, "visibility": "everyone"}, admin,
-		"1 article would become public without an approved review: "+own.ID+". Send each for review and approve it first.")
+		"1 article would be shown to more people without an approved review: "+own.ID+". Send each for review and approve it first.")
 	three := []string{first.ID, second.ID, nested.ID}
 	slices.Sort(three)
 	kbRaiseRefused(t, api, http.MethodPatch, "/api/v1/kb/collections/"+team.ID, map[string]any{"updated_at": team.UpdatedAt, "visibility": "everyone"}, admin,
-		"3 articles would become public without an approved review: "+strings.Join(three, ", ")+". Send each for review and approve it first.")
+		"3 articles would be shown to more people without an approved review: "+strings.Join(three, ", ")+". Send each for review and approve it first.")
 	kbRaiseRefused(t, api, http.MethodPatch, "/api/v1/kb/collections/"+child.ID, map[string]any{"updated_at": child.UpdatedAt, "parent_id": nil}, admin,
-		"1 article would become public without an approved review: "+nested.ID+". Send each for review and approve it first.")
+		"1 article would be shown to more people without an approved review: "+nested.ID+". Send each for review and approve it first.")
 	var moved kbDraftedArticle
 	kbCall(t, api, http.MethodPatch, "/api/v1/kb/articles/"+first.ID, map[string]any{"updated_at": first.UpdatedAt, "collection_id": docs.ID}, admin, http.StatusOK, &moved)
 	if moved.Draft == nil {

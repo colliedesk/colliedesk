@@ -83,6 +83,11 @@ type requestPage struct {
 	Link, LinkLabel       string
 	Secondary             bool
 	Fine                  string
+	// Note is a second line under Text; FineLink a link in a fine-print line, between FineBefore and
+	// FineAfter.
+	Note                              string
+	FineBefore, FineLink, FineLinkURL string
+	FineAfter                         string
 	// My requests: the address signed in, the list and its pages, or one request.
 	SignedIn                  string
 	SignedBefore, SignedAfter string
@@ -482,10 +487,17 @@ func (s *Site) requestSent(response http.ResponseWriter, request *http.Request, 
 }
 
 // requestSignInSent is Check your inbox after asking for a sign-in link: the same for every address.
+// Asked from a missing page's sign-in box, it says the link opens that page, and leads back to the box.
 func (s *Site) requestSignInSent(response http.ResponseWriter, request *http.Request, v view) {
 	text := requestTextFor(v.locale())
-	s.notice(response, request, v, http.StatusOK, &requestPage{Icon: "mail", Heading: text.SentTitle, Text: text.SignInSent,
-		Link: v.home, LinkLabel: text.BackHome, Secondary: true})
+	sent := &requestPage{Icon: "mail", Heading: text.SentTitle, Text: text.SignInSent, Link: v.home, LinkLabel: text.BackHome, Secondary: true}
+	if back := returnPath(v, v.base+request.URL.Query().Get("page")); back != "" {
+		words := signedInTextFor(v.locale())
+		sent.Note = words.Opens
+		sent.FineBefore, sent.FineAfter, _ = strings.Cut(words.Wrong, "%s")
+		sent.FineLink, sent.FineLinkURL = words.Again, v.base+back
+	}
+	s.notice(response, request, v, http.StatusOK, sent)
 }
 
 // confirmRequest shows a request's confirmation link (GET: it confirms nothing, so a mail scanner that
@@ -595,6 +607,14 @@ func (s *Site) askSignInLink(response http.ResponseWriter, request *http.Request
 		return
 	}
 	form := &requestPage{SignInForm: true, Errors: map[string]string{}, Email: strings.TrimSpace(request.PostForm.Get("email"))}
+	// Asked from a missing page's sign-in box (signed-in.go): the link leads back to that page.
+	back := returnPath(v, request.PostForm.Get("return_path"))
+	if !requestAddress(form.Email) && back != "" {
+		box := s.signInBoxOf(v, v.base+back)
+		box.Value, box.Error = form.Email, text.ErrEmail
+		s.writeNotFoundPage(response, v, box, http.StatusUnprocessableEntity)
+		return
+	}
 	if !requestAddress(form.Email) {
 		form.Errors["email"] = text.ErrEmail
 		form.ErrorList = []requestError{{Field: "email", Message: text.ErrEmail}}
@@ -620,10 +640,17 @@ func (s *Site) askSignInLink(response http.ResponseWriter, request *http.Request
 		}
 	}
 	if has {
-		if err := s.config.Store.StartHelpCenterRequestSignIn(ctx, v.site.WorkspaceID, v.site.HelpCenterID, address, requestPageOf(v)); err != nil {
+		// Asked from a missing page's sign-in box (signed-in.go), the link leads back to that page.
+		page := requestPageOf(v)
+		page.ReturnPath = back
+		if err := s.config.Store.StartHelpCenterRequestSignIn(ctx, v.site.WorkspaceID, v.site.HelpCenterID, address, page); err != nil {
 			s.writeError(response, err)
 			return
 		}
+	}
+	if back != "" {
+		seeOther(response, request, v.root+requestCheck+"?"+url.Values{"page": {back}}.Encode())
+		return
 	}
 	seeOther(response, request, v.root+requestCheck)
 }
@@ -642,7 +669,7 @@ func (s *Site) useSignInLink(response http.ResponseWriter, request *http.Request
 		if !sameOrigin(response, request, v) || !s.allowPost(response, request, v) {
 			return
 		}
-		session, ok, err := s.config.Store.UseHelpCenterRequestLink(ctx, v.site.WorkspaceID, v.site.HelpCenterID, token)
+		session, back, ok, err := s.config.Store.UseHelpCenterRequestLink(ctx, v.site.WorkspaceID, v.site.HelpCenterID, token)
 		if err != nil {
 			s.writeError(response, err)
 			return
@@ -652,6 +679,11 @@ func (s *Site) useSignInLink(response http.ResponseWriter, request *http.Request
 			return
 		}
 		http.SetCookie(response, s.requestCookie(v, session))
+		// Back to the page the link was asked from, checked again as it was kept; else My requests.
+		if back = returnPath(v, v.base+back); back != "" {
+			seeOther(response, request, v.base+back)
+			return
+		}
 		seeOther(response, request, v.root+requestsPath)
 		return
 	}

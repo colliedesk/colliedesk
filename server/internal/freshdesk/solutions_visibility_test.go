@@ -77,6 +77,49 @@ func TestSolutionsFolderVisibilityBecomesCollectionVisibility(t *testing.T) {
 	}
 }
 
+// A folder for logged-in users becomes a collection for signed-in customers (#343), with no warning; under
+// a folder for bots it holds both restrictions, agents only. A workspace that imported it as agents only
+// before keeps that: an import never shows a collection to more people.
+func TestSolutionsLoggedInFolderBecomesSignedInCustomers(t *testing.T) {
+	env := newImportEnv(t).withSolutions()
+	env.editSolutions(func(fixture map[string]any) {
+		setFolderVisibility(fixture, "1", 2, 5) // Advanced (111), parent of the flattened Deep (1111): bots
+		setFolderVisibility(fixture, "2", 0, 2) // Invoices (21): logged-in users
+		fixture["subfolders"].(map[string]any)["11"].([]any)[0].(map[string]any)["visibility"] = 5.0
+		fixture["subfolders"].(map[string]any)["111"].([]any)[0].(map[string]any)["visibility"] = 2.0 // Deep (1111): logged-in users
+	})
+	report := env.mustRun(t)
+	if report.Status != freshdesk.StatusOK {
+		t.Fatalf("status=%s failures=%+v", report.Status, report.Failures)
+	}
+	if got := env.kbCollectionVisibilities(t); got != "Advanced=help_chat | Advanced / Deep=agents | Basics=everyone | Billing=everyone | "+
+		"Getting started=everyone | Internal=agents | Invoices=signed_in" {
+		t.Fatalf("collections = %s", got)
+	}
+	if got := warningIDs(report, "kb_folder_limited_to_some_customers"); got != "" {
+		t.Fatalf("a logged-in folder is reported as limited to some customers: %q", got)
+	}
+	// The help center takes no requests, so nobody can sign in to read them yet: the report says so.
+	if got := warningIDs(report, "kb_folder_for_signed_in_customers"); got != "21,1111" {
+		t.Fatalf("folders for signed-in customers with Customer requests off = %q, warnings=%+v", got, report.Warnings)
+	}
+	if _, err := env.pool.Exec(context.Background(), `UPDATE kb_collections SET visibility='agents' WHERE workspace_id=$1 AND name='Invoices'`,
+		env.workspaceID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.pool.Exec(context.Background(), `INSERT INTO channels(workspace_id,type,name,enabled,help_center_id)
+		VALUES($1,'help_center_request','Requests',true,primary_help_center_id($1))`, env.workspaceID); err != nil {
+		t.Fatal(err)
+	}
+	again := env.mustRun(t)
+	if got := warningIDs(again, "kb_folder_for_signed_in_customers"); got != "" {
+		t.Fatalf("with Customer requests on the report still warns about folders %q", got)
+	}
+	if got := env.kbCollectionVisibilities(t); !strings.Contains(got, "Invoices=agents") {
+		t.Fatalf("an import opened an agents only collection to signed-in customers: %s", got)
+	}
+}
+
 // A folder restricted in Freshdesk after the import restricts its collection on the next run, with a
 // warning; a folder opened up in Freshdesk never opens its collection by itself.
 func TestSolutionsAFolderNoLongerPublicRestrictsItsCollection(t *testing.T) {

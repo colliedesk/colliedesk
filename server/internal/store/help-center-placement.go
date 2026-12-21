@@ -33,5 +33,10 @@ const shownKBCollections = `(WITH RECURSIVE placed AS (SELECT p.collection_id AS
 const kbArticleOnHelpCenter = `(a.collection_id IN ` + shownKBCollections + ` OR EXISTS (SELECT 1 FROM kb_article_collections x
 		WHERE x.workspace_id=a.workspace_id AND x.article_id=a.id AND x.collection_id IN ` + shownKBCollections + `))`
 
-// shownKBArticle is publicKBArticle on help center $H: the article is public and placed there.
-const shownKBArticle = publicKBArticle + ` AND ` + kbArticleOnHelpCenter
+// shownKBArticle is visibleKBArticle on help center $H: the visitor may read the article and it is
+// placed there.
+const shownKBArticle = visibleKBArticle + ` AND ` + kbArticleOnHelpCenter
+
+// indexedKBArticle is publicKBArticle on help center $H: what bots and caches may read there, whoever
+// asks (sitemap.xml, llms.txt), and what help chat may link.
+const indexedKBArticle = publicKBArticle + ` AND ` + kbArticleOnHelpCenter

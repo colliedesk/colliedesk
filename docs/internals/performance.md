@@ -193,6 +193,10 @@ articles, neighbours), and an article page a sixth for its related articles when
 yet; a 304 stops after the second. Workspace A carries a full theme with about
 31 KiB of custom CSS, the worst case of what every page reads and hashes into the brand sheet's name
 (page p95 unchanged, and the gate took 0.4 s longer locally).
+`TestHelpCenterSignedInPagesLatencyBudget` holds the same pages, on the same fixture and budget, for a
+visitor signed in to My requests (#343): one more short app-role statement checks the session and its
+contact, the pages read `kb_help_center_shown_articles` with `app.help_center_signed_in` on, and nothing
+is answered 304. A visitor without the session cookie pays nothing for it.
 
 An article page also lists its related articles. That query reads every shown article's vector, so
 the list is kept per knowledge base `content_version` and served from memory on later visits: the

@@ -18,7 +18,7 @@ const filtersSchema = z.object({
   author: z.array(z.string().uuid()).optional(), tag: z.array(z.string()).optional(), tag_match: z.enum(['any', 'all']).optional(),
   created_after: z.string().optional(), created_before: z.string().optional(), updated_after: z.string().optional(), updated_before: z.string().optional(),
   translation: z.enum(['missing', 'outdated']).optional(), locale: z.string().optional(), has_draft: z.boolean().optional(),
-  visibility: z.enum(['everyone', 'help_chat', 'agents']).optional(), state: z.enum(['in_review', 'approved']).optional(), sort: z.enum(['recent', 'manual']).optional(),
+  visibility: z.enum(['everyone', 'signed_in', 'help_chat', 'agents']).optional(), state: z.enum(['in_review', 'approved']).optional(), sort: z.enum(['recent', 'manual']).optional(),
 }) satisfies z.ZodType<KBArticleFilters>;
 const viewSchema = z.object({ ...viewFields, area: z.literal('kb'), filters: filtersSchema }) satisfies z.ZodType<Generated<'SavedView'>>;
 const listSchema = z.object({ items: z.array(viewSchema) }) satisfies z.ZodType<JsonResponse<'listSavedViews', 200>>;

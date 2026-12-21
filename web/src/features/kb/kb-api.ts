@@ -22,9 +22,12 @@ const reviewKinds = ['review_request', 'review_approve', 'review_changes', 'revi
 export const approvalModeSchema = z.enum(['inherit', 'on', 'off']) satisfies z.ZodType<Generated<'KBApprovalMode'>>;
 // How a collection lists its articles: by hand (position), title A to Z, newest or most recently updated first.
 export const articleOrderSchema = z.enum(['manual', 'title', 'newest', 'updated']) satisfies z.ZodType<Generated<'KBArticleOrder'>>;
-// Who can see an article or a collection: the help center and help chat, help chat only, or only the team.
-export const visibilitySchema = z.enum(['everyone', 'help_chat', 'agents']) satisfies z.ZodType<Generated<'KBVisibility'>>;
-const visibilityFields = { visibility: visibilitySchema, effective_visibility: visibilitySchema };
+// Who can see an article or a collection: the help center and help chat, customers signed in on the help center,
+// help chat only, or only the team.
+export const visibilitySchema = z.enum(['everyone', 'signed_in', 'help_chat', 'agents']) satisfies z.ZodType<Generated<'KBVisibility'>>;
+// visibility_warning: why nobody outside the team can read it yet (signed-in customers and no help center that lets
+// them sign in), with the next step; null otherwise.
+const visibilityFields = { visibility: visibilitySchema, effective_visibility: visibilitySchema, visibility_warning: z.string().nullable() };
 const changeFields = {
   version: z.number().int(), kind: z.enum(['create', 'edit', 'delete', 'restore', 'undelete', 'import', 'media_replace', 'ai_exclude', 'ai_include', 'draft', ...reviewKinds, 'author_change']), restored_from_version: z.number().int().nullable(),
   changed_by: personSchema.nullable(), token: z.object({ id: z.string().uuid().nullable(), label: z.string() }).nullable(),
@@ -42,7 +45,9 @@ const collectionFields = {
 };
 export const kbCollectionSchema = z.object({ ...collectionFields, ...visibilityFields, default_template_id: z.string().uuid().nullable(), require_approval: approvalModeSchema, article_order: articleOrderSchema, translations: z.array(collectionNameSchema),
   // The help centers whose home shows it: its own for a top-level collection, its top-level collection's for one under it.
-  help_center_ids: z.array(z.string().uuid()) }) satisfies z.ZodType<Generated<'KBCollection'>>;
+  help_center_ids: z.array(z.string().uuid()),
+  // The one help center visibility_warning is about; null without a warning or when it is about several.
+  visibility_warning_help_center_id: z.string().uuid().nullable() }) satisfies z.ZodType<Generated<'KBCollection'>>;
 const trashedCollectionSchema = z.object({
   ...collectionFields, visibility: visibilitySchema.optional(), effective_visibility: visibilitySchema.optional(), default_template_id: z.string().uuid().nullable().optional(), require_approval: approvalModeSchema.optional(), article_order: articleOrderSchema.optional(), translations: z.array(collectionNameSchema).optional(), deleted_at: z.string().datetime(), deleted_by: personSchema.nullable(), purges_at: z.string().datetime(),
 }) satisfies z.ZodType<Generated<'TrashedKBCollection'>>;
@@ -108,6 +113,11 @@ export const kbArticleSchema = z.object({
   draft: draftSchema.nullable(),
   // The collection that keeps the article more restricted than its own visibility; null when its own decides.
   visibility_from: z.object({ id: z.string().uuid(), name: z.string(), visibility: visibilitySchema }).nullable(),
+  // When two collections make it agents only together (signed-in customers on one, help chat only on the other): the
+  // help chat one; visibility_from is then the signed-in one. null otherwise.
+  visibility_from_also: z.object({ id: z.string().uuid(), name: z.string(), visibility: visibilitySchema }).nullable(),
+  // The one help center visibility_warning is about; null without a warning or when it is about several.
+  visibility_warning_help_center_id: z.string().uuid().nullable(),
   gap_source: gapSourceSchema.optional(),
   reply_source: replySourceSchema.optional(),
   email_source: emailSourceSchema.optional(),

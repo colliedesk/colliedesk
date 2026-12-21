@@ -86,6 +86,8 @@ type link struct {
 type articleLink struct {
 	Title, URL string
 	Current    bool
+	// Badge marks an article only signed-in customers see (signed-in.go).
+	Badge string
 }
 
 // chip is a section of a home card: its link and, while the help center shows counts, its number.
@@ -120,6 +122,8 @@ type languageLink struct {
 
 type searchResult struct {
 	URL, Collection string
+	// Badge marks an article only signed-in customers see (signed-in.go).
+	Badge string
 	// Title and Excerpt hold the words the search matched apart (mark.go); the template makes the <mark>.
 	Title, Excerpt []Segment
 }
@@ -150,6 +154,13 @@ type page struct {
 	// Markdown is the address of an article's Markdown, for AI assistants.
 	Markdown            string
 	NoIndex, HeroSearch bool
+	// Private: the page is a signed-in visitor's (signed-in.go). It leaves out what is for search
+	// engines and link previews: structured data and the Open Graph tags.
+	Private bool
+	// Badge marks an article only signed-in customers see, AudienceNote says why its address opens for
+	// no one else; SignIn is the sign-in box of a missing page (signed-in.go).
+	Badge, AudienceNote string
+	SignIn              *signInBox
 	// GoogleVerification and BingVerification are the workspace's Search Console tokens.
 	GoogleVerification, BingVerification string
 	Query                                string
@@ -240,6 +251,10 @@ func (s *Site) page(v view, title string, crumbs []link) page {
 	data := page{Lang: v.locale(), Title: full, SiteTitle: siteTitle, Home: v.home, SearchURL: v.root + "/search", SolutionsURL: v.root + CollectionPath(nil), T: v.text, TabsRow: v.tabsRow,
 		Style: v.base + stylePath + s.pages.styleName, NoIndex: v.site.Trial, Crumbs: crumbs,
 		GoogleVerification: v.site.SearchConsole.Google, BingVerification: v.site.SearchConsole.Bing}
+	if v.signedIn {
+		// A signed-in visitor's page is theirs: no search engine or link preview reads it.
+		data.NoIndex, data.Private = true, true
+	}
 	data.SuggestScript, data.SuggestURL = v.base+stylePath+s.pages.scriptName, v.root+suggestPath
 	data.R = requestTextFor(v.locale())
 	if v.site.RequestForm {
@@ -394,9 +409,18 @@ func (v view) crumbs(n *node) []link {
 func (v view) articleLinks(articles []domain.PublicKBArticle, current int64) []articleLink {
 	links := make([]articleLink, 0, len(articles))
 	for _, article := range articles {
-		links = append(links, articleLink{Title: article.Title, URL: v.root + ArticlePath(article.Number, article.Slug), Current: article.Number == current})
+		links = append(links, articleLink{Title: article.Title, URL: v.root + ArticlePath(article.Number, article.Slug), Current: article.Number == current,
+			Badge: v.badge(article)})
 	}
 	return links
+}
+
+// badge is the mark of an article only signed-in customers see, "" for any other.
+func (v view) badge(article domain.PublicKBArticle) string {
+	if !article.SignedIn {
+		return ""
+	}
+	return signedInTextFor(v.locale()).Badge
 }
 
 func (v view) card(n *node, articles []articleLink) collectionCard {
@@ -540,12 +564,12 @@ func (s *Site) collection(response http.ResponseWriter, request *http.Request, v
 	}
 	current := t.find(slugs)
 	if len(slugs) > domain.MaxKBDepth || current == nil {
-		s.writeSiteNotFound(response, v)
+		s.writeMissingPage(response, request, v)
 		return
 	}
 	pages := max(1, (current.Published+collectionPageSize-1)/collectionPageSize)
 	if pageNumber > pages {
-		s.writeSiteNotFound(response, v)
+		s.writeMissingPage(response, request, v)
 		return
 	}
 	articles, err := s.config.Store.HelpCenterArticlesIn(request.Context(), v.site.WorkspaceID, v.site.HelpCenterID, v.lang, []string{current.ID}, (pageNumber-1)*collectionPageSize, collectionPageSize)
@@ -620,12 +644,12 @@ func (s *Site) article(response http.ResponseWriter, request *http.Request, v vi
 	}
 	match := articleAddress.FindStringSubmatch(address)
 	if match == nil {
-		s.writeSiteNotFound(response, v)
+		s.writeMissingPage(response, request, v)
 		return
 	}
 	number, err := strconv.ParseInt(match[1], 10, 64)
 	if err != nil {
-		s.writeSiteNotFound(response, v)
+		s.writeMissingPage(response, request, v)
 		return
 	}
 	// A query names no other article: the address without it is the canonical one, checked below.
@@ -643,7 +667,7 @@ func (s *Site) article(response http.ResponseWriter, request *http.Request, v vi
 		// in one step. 302, since a translation may come; none in the primary language is a 404 here.
 		primary, err := s.config.Store.HelpCenterArticleIn(request.Context(), v.site.WorkspaceID, v.site.HelpCenterID, number, "")
 		if errors.Is(err, domain.ErrKBArticleNotFound) {
-			s.writeSiteNotFound(response, v)
+			s.writeMissingPage(response, request, v)
 			return
 		}
 		if err != nil {
@@ -655,7 +679,7 @@ func (s *Site) article(response http.ResponseWriter, request *http.Request, v vi
 		return
 	}
 	if errors.Is(err, domain.ErrKBArticleNotFound) {
-		s.writeSiteNotFound(response, v)
+		s.writeMissingPage(response, request, v)
 		return
 	}
 	if err != nil {
@@ -727,7 +751,7 @@ func (s *Site) articlePage(ctx context.Context, v view, article domain.PublicKBA
 	if err != nil {
 		return page{}, false, err
 	}
-	key := relatedKey{workspaceID: v.site.WorkspaceID, helpCenterID: v.site.HelpCenterID, version: v.site.ContentVersion, lang: v.lang, number: article.Number}
+	key := relatedKey{workspaceID: v.site.WorkspaceID, helpCenterID: v.site.HelpCenterID, version: v.site.ContentVersion, lang: v.lang, number: article.Number, signedIn: v.signedIn}
 	related, ok := s.related.get(key)
 	if !ok {
 		if related, err = s.config.Store.HelpCenterRelatedArticlesIn(ctx, v.site.WorkspaceID, v.site.HelpCenterID, v.lang, article.Number, relatedArticles); err != nil {
@@ -751,7 +775,12 @@ func (s *Site) articleOf(v view, t tree, article domain.PublicKBArticle, neighbo
 		data.Contents = rendered.contents
 	}
 	data.Description, data.Canonical = rendered.description, v.rootAddress+ArticlePath(article.Number, article.Slug)
-	data.Markdown = data.Canonical + markdownSuffix
+	if !article.SignedIn {
+		data.Markdown = data.Canonical + markdownSuffix
+	}
+	if data.Badge = v.badge(article); data.Badge != "" {
+		data.AudienceNote = signedInTextFor(v.locale()).Only
+	}
 	data.PrintURL, data.Print = v.root+ArticlePath(article.Number, article.Slug)+printSuffix, printTextFor(v.locale())
 	// The article's own search title and description replace the defaults.
 	if article.SEOTitle != "" {
@@ -849,7 +878,7 @@ func (s *Site) search(response http.ResponseWriter, request *http.Request, v vie
 		}
 		for _, article := range articles {
 			result := searchResult{Title: markWords(article.Title, query, true), URL: v.root + ArticlePath(article.Number, article.Slug) + opened,
-				Excerpt: markWords(excerpt(article.Excerpt, excerptChars), query, false)}
+				Excerpt: markWords(excerpt(article.Excerpt, excerptChars), query, false), Badge: v.badge(article)}
 			if collection := t.byID[article.CollectionID]; collection != nil {
 				result.Collection = collection.Name
 			}

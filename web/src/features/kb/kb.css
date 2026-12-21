@@ -264,6 +264,21 @@ span.kb-article-open { opacity: 0.35; }
 .kb-visibility-option input { margin-top: 3px; }
 .kb-visibility-option span { display: grid; gap: 2px; font-size: var(--fs-small); }
 .kb-visibility-option small { font-size: var(--fs-label); }
+/* Signed-in customers: its tip right after the name yet outside every <label> (inside, "About …" would join the radio's
+   name). The input, then its name (a <label for>) with the tip, then its line (a second <label for>, still a click
+   target). Same look as .kb-visibility-option. */
+.kb-visibility-row { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--space-2); row-gap: 2px; align-items: start; font-size: var(--fs-small); }
+.kb-visibility-row > input { grid-row: span 2; margin-top: 3px; }
+.kb-visibility-name { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.kb-visibility-name > label, .kb-visibility-row > label { cursor: pointer; }
+.kb-visibility-row > label { grid-column: 2; font-size: var(--fs-label); }
+.kb-visibility-box .warning-note { display: grid; gap: var(--space-1); font-size: var(--fs-small); overflow-wrap: anywhere; }
+.kb-visibility-box .warning-note a { justify-self: start; }
+.kb-visibility-box .kb-side-status { overflow-wrap: anywhere; }
+/* Collection settings: the same warning under the field. */
+.field > .warning-note { margin-top: var(--space-1); font-size: var(--fs-small); overflow-wrap: anywhere; }
+/* A badge's words never wrap inside the badge; a narrow row moves the badge under the title instead. */
+.badge[data-visibility] { white-space: nowrap; }
 
 /* Editor: every article action is in the bar at the top (Save, ⋯); the side column only holds information
    and settings and fits the window. The text and the preview scroll inside the card. */

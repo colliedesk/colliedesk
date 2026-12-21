@@ -10,6 +10,9 @@ const center = { enabled: true, title: '', locale: 'en', require_approval: false
 const reset = summary(7, 'Reset your password', 'published');
 const internal = { ...summary(8, 'Refund rules', 'published'), id: '88888888-8888-4888-8888-888888888888', effective_visibility: 'agents' as const };
 const botOnly = { ...summary(9, 'Plan limits', 'published'), id: '99999999-9999-4999-8999-999999999999', visibility: 'help_chat' as const, effective_visibility: 'help_chat' as const };
+const members = { ...summary(10, 'Distributor credit notes', 'published'), id: '10101010-1010-4010-8010-101010101010', visibility: 'signed_in' as const, effective_visibility: 'signed_in' as const };
+const lockedOut = { ...summary(11, 'Partner price list', 'published'), id: '11111111-1111-4011-8011-111111111111', visibility: 'signed_in' as const, effective_visibility: 'signed_in' as const,
+  visibility_warning: 'Nobody can sign in to Acme help yet: turn on Customer requests.' };
 const handlers = {
   'GET /api/v1/help-center': () => json(200, center),
   'GET /api/v1/kb/articles': () => json(200, { items: [reset, internal, botOnly], next_cursor: null }),
@@ -41,4 +44,33 @@ test('an article that links another offers only the ones with a public page', as
   expect(await screen.findByRole('option', { name: 'Reset your password' })).toBeInTheDocument();
   expect(screen.queryByRole('option', { name: 'Refund rules' })).not.toBeInTheDocument();
   expect(screen.queryByRole('option', { name: 'Plan limits' })).not.toBeInTheDocument();
+});
+
+test('in a reply, an article for signed-in customers links when someone can sign in to read it, and inserts its text when nobody can', async () => {
+  serve({ ...handlers, 'GET /api/v1/help-center': () => json(200, { ...center, request_form: true }), 'GET /api/v1/kb/articles': () => json(200, { items: [members, lockedOut], next_cursor: null }),
+    [`GET /api/v1/kb/articles/${lockedOut.id}`]: () => json(200, article({ ...lockedOut, body_md: 'Prices for partners.' })) });
+  const onInsert = vi.fn();
+  open({ onInsert });
+  const linked = await screen.findByRole('option', { name: 'Distributor credit notes' });
+  expect(linked).toHaveAccessibleDescription('Signed-in customers Links to a page the customer reads after signing in.');
+  const text = screen.getByRole('option', { name: 'Partner price list' });
+  expect(text).toHaveAccessibleDescription('Signed-in customers Inserts its text: this customer can’t sign in to read it.');
+  fireEvent.click(linked);
+  expect(onInsert).toHaveBeenLastCalledWith(`Distributor credit notes\n${members.url}`);
+  fireEvent.click(text);
+  await waitFor(() => expect(onInsert).toHaveBeenLastCalledWith('Prices for partners.'));
+});
+
+test('an article that links another leaves out the ones for signed-in customers', async () => {
+  serve({ ...handlers, 'GET /api/v1/kb/articles': () => json(200, { items: [reset, members], next_cursor: null }) });
+  open({ onPick: vi.fn() });
+  expect(await screen.findByRole('option', { name: 'Reset your password' })).toBeInTheDocument();
+  expect(screen.queryByRole('option', { name: 'Distributor credit notes' })).not.toBeInTheDocument();
+});
+
+test('an article for signed-in customers links only while the help center its address is on lets customers sign in', async () => {
+  serve({ ...handlers, 'GET /api/v1/help-center': () => json(200, { ...center, request_form: false }),
+    'GET /api/v1/kb/articles': () => json(200, { items: [members], next_cursor: null }) });
+  open({ onInsert: vi.fn() });
+  expect(await screen.findByRole('option', { name: 'Distributor credit notes' })).toHaveAccessibleDescription('Signed-in customers Inserts its text: this customer can’t sign in to read it.');
 });

@@ -4,6 +4,7 @@
 {{- with $f.Icon}}<span class="notice-icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">{{requestIcon .}}</svg></span>{{end}}
 <h1>{{$f.Heading}}</h1>
 <p>{{$f.Text}}</p>
+{{- with $f.Note}}<p>{{.}}</p>{{end}}
 {{- if $f.MoreLink}}<p>{{$f.More}}<a href="{{$f.MoreLinkURL}}">{{$f.MoreLink}}</a>{{$f.MoreAfter}}</p>{{end}}
 {{- if $f.QuoteTitle}}<div class="request-quote"><strong>{{$f.QuoteTitle}}</strong><span>{{$f.QuoteMeta}}</span></div>{{end}}
 <div class="request-actions">
@@ -11,5 +12,6 @@
 {{- if $f.Link}}<a class="{{if $f.Secondary}}request-secondary{{else}}request-primary{{end}}" href="{{$f.Link}}">{{$f.LinkLabel}}</a>{{end}}
 </div>
 {{- with $f.Fine}}<p class="request-fine">{{.}}</p>{{end}}
+{{- if $f.FineLink}}<p class="request-fine">{{$f.FineBefore}}<a href="{{$f.FineLinkURL}}">{{$f.FineLink}}</a>{{$f.FineAfter}}</p>{{end}}
 </section>
 {{end}}

@@ -84,6 +84,10 @@ func HelpCenterRequestTokenHash(token string) []byte {
 // help center's pages, and its title, for the email's words and link.
 type HelpCenterRequestPage struct {
 	Locale, Address, Title string
+	// ReturnPath is where a sign-in link leads once used, below the help center's root: the page it was
+	// asked from (an article kept for signed-in customers). Empty leads to My requests. Only a sign-in
+	// link keeps it.
+	ReturnPath string
 }
 
 // NewHelpCenterRequest is a request a visitor sent, its files already in storage.
@@ -369,9 +373,9 @@ type HelpCenterRequestConfirmation struct {
 // of help center helpCenterID; the email sender makes its token right before it goes.
 func (s *Store) StartHelpCenterRequestSignIn(ctx context.Context, workspaceID, helpCenterID, address string, page HelpCenterRequestPage) error {
 	_, err := helpCenterScoped(ctx, s, workspaceID, helpCenterID, func(tx pgx.Tx, helpCenterID string) (struct{}, error) {
-		_, err := tx.Exec(ctx, `INSERT INTO help_center_request_sessions(workspace_id,help_center_id,email,kind,locale,page_address,site_title,expires_at,mail_status)
-			VALUES($1,$2,$3,'link',$4,$5,$6,now() + make_interval(secs => $7),'queued')`,
-			workspaceID, helpCenterID, strings.ToLower(address), page.Locale, page.Address, cutTitle(page.Title), HelpCenterRequestLinkFor.Seconds())
+		_, err := tx.Exec(ctx, `INSERT INTO help_center_request_sessions(workspace_id,help_center_id,email,kind,locale,page_address,site_title,expires_at,mail_status,return_path)
+			VALUES($1,$2,$3,'link',$4,$5,$6,now() + make_interval(secs => $7),'queued',NULLIF($8,''))`,
+			workspaceID, helpCenterID, strings.ToLower(address), page.Locale, page.Address, cutTitle(page.Title), HelpCenterRequestLinkFor.Seconds(), page.ReturnPath)
 		if err != nil {
 			return struct{}{}, fmt.Errorf("queue the sign-in link: %w", err)
 		}
@@ -418,18 +422,20 @@ func (s *Store) HelpCenterRequestChannel(ctx context.Context, workspaceID, helpC
 }
 
 // UseHelpCenterRequestLink spends a sign-in link of help center helpCenterID, once, and opens a session
-// of My requests for its address: the session's token, to keep in the visitor's cookie. ok is false for
-// a link that is used, expired or no link of the help center.
-func (s *Store) UseHelpCenterRequestLink(ctx context.Context, workspaceID, helpCenterID, token string) (session string, ok bool, err error) {
+// of My requests for its address: the session's token, to keep in the visitor's cookie, and the path
+// below the help center's root the link was asked from ("" for none). ok is false for a link that is
+// used, expired or no link of the help center.
+func (s *Store) UseHelpCenterRequestLink(ctx context.Context, workspaceID, helpCenterID, token string) (session, returnPath string, ok bool, err error) {
 	type opened struct {
-		session string
-		ok      bool
+		session, returnPath string
+		ok                  bool
 	}
 	result, err := helpCenterScoped(ctx, s, workspaceID, helpCenterID, func(tx pgx.Tx, helpCenterID string) (opened, error) {
-		var email, locale, address, title string
+		var email, locale, address, title, returnPath string
 		err := tx.QueryRow(ctx, `UPDATE help_center_request_sessions SET used_at=now()
 			WHERE workspace_id=$1 AND help_center_id=$2 AND kind='link' AND token_hash=$3 AND used_at IS NULL AND expires_at > now()
-			RETURNING email,locale,page_address,site_title`, workspaceID, helpCenterID, HelpCenterRequestTokenHash(token)).Scan(&email, &locale, &address, &title)
+			RETURNING email,locale,page_address,site_title,COALESCE(return_path,'')`, workspaceID, helpCenterID, HelpCenterRequestTokenHash(token)).
+			Scan(&email, &locale, &address, &title, &returnPath)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return opened{}, nil
 		}
@@ -437,9 +443,9 @@ func (s *Store) UseHelpCenterRequestLink(ctx context.Context, workspaceID, helpC
 			return opened{}, fmt.Errorf("use the sign-in link: %w", err)
 		}
 		session, err := openHelpCenterRequestSession(ctx, tx, workspaceID, helpCenterID, email, HelpCenterRequestPage{Locale: locale, Address: address, Title: title})
-		return opened{session: session, ok: err == nil}, err
+		return opened{session: session, returnPath: returnPath, ok: err == nil}, err
 	})
-	return result.session, result.ok, err
+	return result.session, result.returnPath, result.ok, err
 }
 
 // OpenHelpCenterRequestSession opens a session of My requests for an address the visitor just proved
@@ -480,6 +486,28 @@ func (s *Store) HelpCenterRequestSession(ctx context.Context, workspaceID, helpC
 		return "", false, fmt.Errorf("read the session: %w", err)
 	}
 	return address, address != "", nil
+}
+
+// HelpCenterSignedInVisitor reports whether token is a live session of My requests on help center
+// helpCenterID of the workspace whose address is still a customer's: the email of a contact of the
+// workspace that was not merged into another. Such a visitor reads the articles kept for signed-in
+// customers (database.WithSignedInVisitor). It reads the contacts, which the help center reader cannot,
+// in the same statement as the session; the caller also checks that the help center takes requests.
+func (s *Store) HelpCenterSignedInVisitor(ctx context.Context, workspaceID, helpCenterID, token string) (bool, error) {
+	if !savedReplyID.MatchString(helpCenterID) {
+		return false, nil
+	}
+	return scoped(ctx, s, workspaceID, func(tx pgx.Tx) (bool, error) {
+		var found bool
+		err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM help_center_request_sessions r
+			WHERE r.workspace_id=$1 AND r.help_center_id=$2 AND r.kind='session' AND r.token_hash=$3 AND r.expires_at > now()
+			AND EXISTS (SELECT 1 FROM contacts k WHERE k.workspace_id=r.workspace_id AND k.email=r.email AND k.merged_into_id IS NULL))`,
+			workspaceID, helpCenterID, HelpCenterRequestTokenHash(token)).Scan(&found)
+		if err != nil {
+			return false, fmt.Errorf("read the signed-in visitor: %w", err)
+		}
+		return found, nil
+	})
 }
 
 // EndHelpCenterRequestSession signs a session of My requests out: its row goes.

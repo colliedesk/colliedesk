@@ -3,6 +3,7 @@ package helpcenter
 import (
 	"context"
 	"errors"
+	"github.com/colliedesk/colliedesk/server/internal/database"
 	"github.com/colliedesk/colliedesk/server/internal/domain"
 	"net/http"
 	"net/url"
@@ -135,6 +136,16 @@ func (s *Site) legacy(response http.ResponseWriter, request *http.Request, v vie
 		s.writeError(response, err)
 		return
 	}
+	// The old address of an article or a collection kept for signed-in customers, for a visitor who did
+	// not sign in: the missing page with its sign-in box, whose link leads back to this address.
+	if status == http.StatusNotFound {
+		s.writeMissingPage(response, request, v)
+		return
+	}
+	// A signed-in visitor may be led to a page kept for signed-in customers: never a permanent move.
+	if v.signedIn && status == http.StatusMovedPermanently {
+		status = http.StatusFound
+	}
 	response.Header().Set("Cache-Control", "no-store")
 	http.Redirect(response, request, target, status)
 }
@@ -193,7 +204,37 @@ func (s *Site) legacyTarget(ctx context.Context, v view, old LegacyAddress, term
 			}
 		}
 	}
+	kept, err := s.keptForSignedIn(ctx, v, old)
+	if err != nil {
+		return "", 0, err
+	}
+	if kept {
+		return "", http.StatusNotFound, nil
+	}
 	return v.searchAddress(old.Words), http.StatusFound, nil
+}
+
+// keptForSignedIn reports whether an old address leads to an article or a collection a visitor who did
+// not sign in may not read, but a signed-in customer would: the migration case of a Freshdesk folder for
+// logged-in users. Only while the help center takes requests, so a visitor can sign in.
+func (s *Site) keptForSignedIn(ctx context.Context, v view, old LegacyAddress) (bool, error) {
+	if v.signedIn || !v.site.RequestForm || old.Entity() == "" {
+		return false, nil
+	}
+	ctx = database.WithSignedInVisitor(ctx)
+	found, err := s.config.Store.HelpCenterLegacyTarget(ctx, v.site.WorkspaceID, v.site.HelpCenterID, old.Entity(), old.ID)
+	if err != nil || found.Number > 0 {
+		return found.Number > 0, err
+	}
+	if found.CollectionID == "" {
+		return false, nil
+	}
+	t, err := s.loadTree(ctx, v.in(""))
+	if err != nil {
+		return false, err
+	}
+	n := t.byID[found.CollectionID]
+	return n != nil && n.total > 0, nil
 }
 
 // searchAddress is the help center's search for words, or its home page without any, in the view's language.

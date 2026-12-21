@@ -44,6 +44,8 @@ var appRoleStoreMethods = map[string]string{
 	"HelpCenterRequestChannel": "finds the help center's request channel; the reader has no grant on channels",
 	"HelpCenterRequestRoom": "counts the emails one address got from every workspace of the server (a privileged count: only numbers leave it), " +
 		"and the workspace's own emails and waiting files across its help centers",
+	"HelpCenterSignedInVisitor": "checks that the session's address is still a customer's (a contact not merged into another) before the visitor reads " +
+		"what is kept for signed-in customers; the reader has no grant on contacts",
 	"HasMyRequests":     "My requests reads the conversations, contacts and messages of the address signed in; the reader has no grant on the inbox",
 	"MyRequests":        "My requests reads the conversations, contacts and messages of the address signed in; the reader has no grant on the inbox",
 	"MyRequestByNumber": "My requests reads the conversations, contacts and messages of the address signed in; the reader has no grant on the inbox",

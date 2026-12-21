@@ -126,6 +126,9 @@ another workspace. So the upgrade from 1.1.0 has one help center per workspace; 
   checks, so `20261121015817-kb-visibility.sql` moves the failure to a day before the load. Write a
   date the server acts on relative to `now()`.
 - `check.sql` reads `current_schema()`, not `public`, so the Go test runs it in its own schema.
+- A rollback past `20261221090000-kb-signed-in-visibility` makes every article and collection kept for
+  signed-in customers **Agents only** (never Everyone): the release before it has no such visibility,
+  and showing those articles to everyone would publish them. Set them again after upgrading back.
 - Local runs on an ARM Mac pull the amd64 release image and run it under emulation; it is slower
   but behaves the same.
 

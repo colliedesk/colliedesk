@@ -6,6 +6,26 @@ Decisions and traps only. Code: `server/internal/helpcenter` (routing, pages, Ma
 
 ## Decisions
 
+- **Signed-in customers (#343).** A visitor signed in to My requests on the help center reads the
+  articles kept for signed-in customers (`internal/helpcenter/signed-in.go`). On every page a person reads
+  (`signedInPage`: not `robots.txt`, `sitemap.xml`, `llms.txt`, `.md` copies or the request pages) a
+  request that carries this help center's session cookie is checked once by `HelpCenterSignedInVisitor`
+  (app role: a live session of this help center, Customer requests on, the address still a contact not
+  merged); then the request's context carries `database.WithSignedInVisitor`, so the reader's
+  transaction sets `app.help_center_signed_in` and `kb_help_center_shown_articles` adds those articles.
+  Every answer then goes through `privateResponse` (`private, no-store`, no ETag, `noindex`) with the
+  conditional headers dropped, and the page leaves out structured data and Open Graph. A visitor without
+  that cookie takes no query more. While requests are on and the visitor did not sign in, every 404 of an
+  article, a collection or a page below them carries the sign-in box (`writeMissingPage`), whether
+  something is kept there or not. Its `return_path` (checked by `returnPath`: a path below the help
+  center, no other site, no request page, no file for bots, at most 500 characters, kept on the sign-in
+  link's row) is where the link leads once used, and Check your inbox links back to the box. A legacy
+  address leads a signed-in visitor with 302, never 301. For a visitor who did not sign in, an old address
+  whose item a signed-in customer would read (`keptForSignedIn`: the lookup again as a signed-in visitor,
+  only while requests are on) is the missing page with the sign-in box, `return_path` the old address,
+  the migration case of a Freshdesk folder for logged-in users; any other address goes to the search as
+  before. Submit a request is a request page, so it is not in `signedInPage`: a request page that lists
+  articles uses `signedInContext` for its store reads.
 - **Requests: Submit a request and My requests (#290).** Pages below every help center's root at
   `/requests` (in any language customers see, `/<locale>/requests`; the handle `requests` is reserved
   with them): `/requests/new` (form), `/requests/sent`, `/requests/confirm/<token>`, `/requests`

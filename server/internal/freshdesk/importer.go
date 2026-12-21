@@ -31,13 +31,16 @@ type ticketRef struct {
 }
 
 type run struct {
-	opts         Options
-	db           *database.DB
-	client       *client
-	ledger       ledger
-	workspaceID  string
-	agents       map[int64]fdAgent
-	agentTargets map[int64]string
+	// signedInFolders are the Freshdesk ids of the folders for logged-in users this run imported
+	// (warnSignedInFolders).
+	signedInFolders []string
+	opts            Options
+	db              *database.DB
+	client          *client
+	ledger          ledger
+	workspaceID     string
+	agents          map[int64]fdAgent
+	agentTargets    map[int64]string
 	// emailConfigs are the account's mailboxes by id, read once when a ticket names one (nil before).
 	emailConfigs map[int64][]string
 	// deactivatedAgents are the Freshdesk agents matched to a deactivated Colliedesk agent.
@@ -172,7 +175,8 @@ func Run(ctx context.Context, pool *pgxpool.Pool, options Options) (*Report, err
 		// Links are pointed at the new help center once every article and saved reply they may name is
 		// written, and once the old home page turned on the request form a link to the old ticket form
 		// may lead to.
-		steps = append(steps, step{"importing knowledge base", r.importKnowledgeBase}, step{"reading the old help center's home page", r.carryOverPortal}, step{"rewriting help center links", r.rewriteFreshdeskLinks},
+		steps = append(steps, step{"importing knowledge base", r.importKnowledgeBase}, step{"reading the old help center's home page", r.carryOverPortal},
+			step{"checking who can sign in", r.warnSignedInFolders}, step{"rewriting help center links", r.rewriteFreshdeskLinks},
 			step{"importing tickets", r.importTickets})
 	} else {
 		steps = append(steps, step{"planning the knowledge base", r.planPrimaryPlacements})

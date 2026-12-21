@@ -36,8 +36,11 @@ func TestHelpCenterViewsKeepToTheWorkspaceWhoeverOwnsThem(t *testing.T) {
 		`ALTER VIEW kb_help_center_public_translations OWNER TO CURRENT_USER`,
 		`ALTER VIEW kb_help_center_chat_articles OWNER TO CURRENT_USER`,
 		`ALTER VIEW kb_help_center_chat_translations OWNER TO CURRENT_USER`,
+		`ALTER VIEW kb_help_center_shown_articles OWNER TO CURRENT_USER`,
+		`ALTER VIEW kb_help_center_shown_translations OWNER TO CURRENT_USER`,
 		`GRANT SELECT ON kb_help_center_collection_ranks, kb_help_center_public_articles, kb_help_center_public_translations,
-			kb_help_center_chat_articles, kb_help_center_chat_translations TO ` + app,
+			kb_help_center_chat_articles, kb_help_center_chat_translations, kb_help_center_shown_articles,
+			kb_help_center_shown_translations TO ` + app,
 	} {
 		if _, err := other.Exec(ctx, statement); err != nil {
 			t.Fatalf("%s: %v", statement, err)

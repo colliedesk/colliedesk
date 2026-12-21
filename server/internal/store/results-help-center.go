@@ -95,7 +95,7 @@ var helpCenterArticleVotes = strings.ReplaceAll(kbVoteCountsSQL, "$2", "top.id")
 func helpCenterArticles(ctx context.Context, tx pgx.Tx, workspaceID, helpCenterID string, from, to time.Time, loc *time.Location) ([]results.HelpCenterArticle, int, error) {
 	shown, args := publicKBArticle, []any{workspaceID, from.In(loc).Format(results.DateLayout), to.In(loc).Format(results.DateLayout), from, to, results.MaxHelpCenterArticles}
 	if helpCenterID != "" {
-		shown, args = onHelpCenter(helpCenterID, shownKBArticle, args...)
+		shown, args = onHelpCenter(helpCenterID, indexedKBArticle, args...)
 	}
 	rows, err := tx.Query(ctx, `WITH v AS (
 			SELECT kb_article_id AS id, sum(views)::bigint AS views FROM kb_article_views

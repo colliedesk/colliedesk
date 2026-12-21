@@ -97,7 +97,7 @@ export function CollectionForm({ tree, node, parentId = null, onSubmit, onCancel
         <small className="muted-copy"><span id={`${id}-template-note`}>{templateMessages.defaultTemplateNote}</span>{' '}
           <HelpTip label={templateMessages.defaultTemplate} text={templateMessages.defaultTemplateTip} id={`${id}-template-tip`} /></small></div>}
       {original && <CollectionOrderField value={values.article_order} onChange={(order) => set({ article_order: order })} />}
-      <CollectionVisibilityField value={values.visibility} onChange={(visibility) => set({ visibility })} />
+      <CollectionVisibilityField value={values.visibility} onChange={(visibility) => set({ visibility })} saved={original} />
       <CollectionShownOnField value={values.help_center_ids} saved={original?.help_center_ids} nested={values.parent_id !== null}
         onChange={(chosen) => set({ help_center_ids: chosen })} />
       {/* Changing it is a help center setting: the server asks for help_center:update too. */}

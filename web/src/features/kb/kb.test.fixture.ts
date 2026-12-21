@@ -1,7 +1,7 @@
 import { vi } from 'vitest';
 import { permissionsOf, rolesOf } from '../../test-roles';
 
-type Visibility = 'everyone' | 'help_chat' | 'agents';
+type Visibility = 'everyone' | 'signed_in' | 'help_chat' | 'agents';
 
 // Fixtures and a fake server for the knowledge base tests: the real calls and schemas run against it.
 export const ids = {
@@ -20,7 +20,8 @@ export const hardwareCenter = { ...center, id: '99999999-9999-4999-8999-99999999
   url: 'https://desk.example.com/help/acme/hardware' };
 
 export const collection = (id: string, name: string, parent: string | null, count = 0, slug = name.toLowerCase()) => ({
-  id, parent_id: parent, name, slug, description: '', position: 0, default_template_id: null as string | null, require_approval: 'inherit' as 'inherit' | 'on' | 'off', article_order: 'manual' as 'manual' | 'title' | 'newest' | 'updated', visibility: 'everyone' as Visibility, effective_visibility: 'everyone' as Visibility, article_count: count, created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z', translations: [] as never[],
+  id, parent_id: parent, name, slug, description: '', position: 0, default_template_id: null as string | null, require_approval: 'inherit' as 'inherit' | 'on' | 'off', article_order: 'manual' as 'manual' | 'title' | 'newest' | 'updated', visibility: 'everyone' as Visibility, effective_visibility: 'everyone' as Visibility, visibility_warning: null as string | null,
+  visibility_warning_help_center_id: null as string | null, article_count: count, created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z', translations: [] as never[],
   help_center_ids: [primaryCenter.id],
 });
 
@@ -36,7 +37,7 @@ export const change = { version: 1, kind: 'create', restored_from_version: null,
 export const summary = (n: number, title: string, status: 'draft' | 'published' = 'draft') => ({
   id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, number: n, collection_id: ids.setup, collection_ids: [ids.setup], position: 0, title, slug: title.toLowerCase().replace(/ /g, '-'), status,
   published_at: status === 'published' ? '2026-10-02T00:00:00Z' : null, author_agent_id: null, author: null as { agent_id: string; name: string; left: boolean } | null, created_at: '2026-10-02T00:00:00Z', updated_at: '2026-10-02T00:00:00Z', last_change: change, has_draft: false, tags: [] as string[], languages: [] as { locale: string; outdated: boolean }[], review_state: null as 'in_review' | 'approved' | null, votes: { helpful: 0, not_helpful: 0 }, open_conflicts: 0,
-  visibility: 'everyone' as Visibility, effective_visibility: 'everyone' as Visibility,
+  visibility: 'everyone' as Visibility, effective_visibility: 'everyone' as Visibility, visibility_warning: null as string | null,
   url: `https://desk.example.com/help/acme/a/${n}-${title.toLowerCase().replace(/ /g, '-')}`,
 });
 
@@ -47,7 +48,7 @@ export const withoutVotes = (row: ReturnType<typeof summary>) => {
 };
 
 export const article = (fields: Record<string, unknown> = {}) => ({
-  ...withoutVotes(summary(7, 'Reset your password')), id: ids.article, body_md: 'Open **Settings**.', seo_title: '', seo_description: '', show_contents: true, has_source_html: false, translations: [], attachments: [], deleted_at: null, ai_exclusion: null, draft: null, visibility_from: null, ...fields,
+  ...withoutVotes(summary(7, 'Reset your password')), id: ids.article, body_md: 'Open **Settings**.', seo_title: '', seo_description: '', show_contents: true, has_source_html: false, translations: [], attachments: [], deleted_at: null, ai_exclusion: null, draft: null, visibility_from: null, visibility_from_also: null, visibility_warning_help_center_id: null, ...fields,
 });
 
 // noStats is an article nobody read, used in a reply or opened a request from in the last 30 days.

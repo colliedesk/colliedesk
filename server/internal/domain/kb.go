@@ -87,10 +87,15 @@ type KBCollection struct {
 	ArticleOrder string `json:"article_order"`
 	// Visibility is who can see the collection and its articles (KBVisibilities); EffectiveVisibility
 	// also counts its live parents.
-	Visibility          string    `json:"visibility"`
-	EffectiveVisibility string    `json:"effective_visibility"`
-	CreatedAt           time.Time `json:"created_at"`
-	UpdatedAt           time.Time `json:"updated_at"`
+	Visibility          string `json:"visibility"`
+	EffectiveVisibility string `json:"effective_visibility"`
+	// VisibilityWarning says why nobody outside the team can read what is in it although it is not
+	// agents only, with the next step (KBNobodySignsIn); nil otherwise. VisibilityWarningHelpCenterID is
+	// the one help center it is shown on, whose settings turn Customer requests on; nil for several.
+	VisibilityWarning             *string   `json:"visibility_warning"`
+	VisibilityWarningHelpCenterID *string   `json:"visibility_warning_help_center_id"`
+	CreatedAt                     time.Time `json:"created_at"`
+	UpdatedAt                     time.Time `json:"updated_at"`
 	// Translations are its name and description in the help center's other languages.
 	Translations []KBCollectionTranslation `json:"translations"`
 	// HelpCenterIDs are the live help centers it is shown on, the primary first; a nested collection
@@ -133,6 +138,11 @@ type KBArticleSummary struct {
 	// restrictive of it and of every live collection the article is in, which is what applies.
 	Visibility          string `json:"visibility"`
 	EffectiveVisibility string `json:"effective_visibility"`
+	// VisibilityWarning says why nobody outside the team can read it although it is not agents only,
+	// with the next step (KBNobodySignsIn); nil otherwise. WarningHelpCenterID is the one help center it
+	// is on then (KBArticle.VisibilityWarningHelpCenterID).
+	VisibilityWarning   *string `json:"visibility_warning"`
+	WarningHelpCenterID *string `json:"-"`
 	// Tags are the published tags, sorted (CleanKBTags); a published article's draft has its own.
 	Tags []string `json:"tags"`
 	// Languages are its translations outside the trash, by locale.
@@ -299,7 +309,10 @@ const MaxHelpCenterLanguages = 40
 // KBArticle is an article with its Markdown text.
 type KBArticle struct {
 	KBArticleSummary
-	BodyMD string `json:"body_md"`
+	// VisibilityWarningHelpCenterID is the one help center the article is on while VisibilityWarning
+	// says nobody can sign in to read it: its settings turn Customer requests on. nil otherwise.
+	VisibilityWarningHelpCenterID *string `json:"visibility_warning_help_center_id"`
+	BodyMD                        string  `json:"body_md"`
 	// SEOTitle and SEODescription are what search engines show; empty uses the title and the start
 	// of the text.
 	SEOTitle       string `json:"seo_title"`
@@ -319,6 +332,9 @@ type KBArticle struct {
 	// VisibilityFrom is the collection that makes EffectiveVisibility more restrictive than the
 	// article's own Visibility; nil when the article's own setting applies.
 	VisibilityFrom *KBVisibilityCollection `json:"visibility_from"`
+	// VisibilityFromAlso is set when no one collection makes it as restricted as it is and two do
+	// together: VisibilityFrom the signed_in one, this the help_chat one (agents only).
+	VisibilityFromAlso *KBVisibilityCollection `json:"visibility_from_also"`
 	// MissingMedia is set only in the answer to a save: media ids the text names that the library
 	// does not have.
 	MissingMedia []string `json:"missing_media,omitempty"`
@@ -639,6 +655,8 @@ type PublicKBCollection struct {
 	// PublishedIn counts the published articles it holds itself in each language shown ("" is the
 	// primary language).
 	PublishedIn map[string]int
+	// SignedIn is set for a collection the visitor sees only because they signed in to My requests.
+	SignedIn bool
 }
 
 // PublicKBArticle is a published article as the help center shows it. BodyMD is empty in lists;
@@ -656,8 +674,11 @@ type PublicKBArticle struct {
 	SEOTitle, SEODescription string
 	// ShowContents is the article's switch for listing its headings, read with the article page only.
 	ShowContents bool
-	PublishedAt  *time.Time
-	UpdatedAt    time.Time
+	// SignedIn is set for an article the visitor reads only because they signed in to My requests: it
+	// is kept for signed-in customers, so its page is theirs alone.
+	SignedIn    bool
+	PublishedAt *time.Time
+	UpdatedAt   time.Time
 	// Videos are the library videos the text may show, read with the article page only.
 	Videos []PublicKBVideo
 	// Locale is the language read ("" the primary one); Alternates, read with the article page only,

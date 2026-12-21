@@ -8596,7 +8596,7 @@ paths:
                   description: 'Top-level only: the help centers whose home shows it; left out, as it is. Needs kb_articles:publish, as it changes what the help centers show. On a help center other than the primary whose home was ordered by hand, a collection newly shown there goes last; until then it falls in by name.'
                 visibility:
                   allOf: [{$ref: '#/components/schemas/KBVisibility'}]
-                  description: 'Who can see the collection and every article in it. Keeping it from more people, sent alone, needs only kb_articles:update and applies at once. Letting more people see it, like every other change here, needs kb_articles:publish; it is 409 approval_required, naming each article, when a published article it would show to more people is in a collection that needs approval and no review approved its published text.'
+                  description: 'Who can see the collection and every article in it. Keeping it from more people, sent alone, needs only kb_articles:update and applies at once. Letting more people see it, like every other change here, needs kb_articles:publish; it is 409 approval_required, naming each article, when a published article it would show to more people is in a collection that needs approval and no review approved its published text. Between signed_in and help_chat, either way lets someone new see it.'
       responses:
         '200':
           description: Updated collection
@@ -9349,7 +9349,7 @@ paths:
                 show_contents: {type: boolean, description: 'The help center lists its H2 and H3 headings as On this page when it has 3 or more; false turns the list off for the article in every language. A version restore leaves it as it is.'}
                 visibility:
                   allOf: [{$ref: '#/components/schemas/KBVisibility'}]
-                  description: 'Who can see the article. It applies at once, also on a published article, and adds no version. Letting more people see a published article needs kb_articles:publish, and is 409 approval_required when a collection it is in needs approval and no review approved its published text; keeping it from more people needs only kb_articles:update.'
+                  description: 'Who can see the article. It applies at once, also on a published article, and adds no version. Letting more people see a published article needs kb_articles:publish, and is 409 approval_required when a collection it is in needs approval and no review approved its published text; keeping it from more people needs only kb_articles:update. Between signed_in and help_chat, either way lets someone new see it, so both need kb_articles:publish.'
                 tags:
                   allOf: [{$ref: '#/components/schemas/KBArticleTags'}]
                   description: 'Replaces every tag. On a published article the new tags wait in its unpublished changes (draft.tags), like its text; the help center and its search keep the published tags until they are published.'
@@ -16917,8 +16917,8 @@ components:
           description: 'Top-level only: the help centers whose home shows it (GET /api/v1/help-centers). Left out, the primary on create and as it is on PATCH. A collection under another one is shown where its top-level collection is (400 when sent with a parent). A help center that is not this workspace''s is 400. On a help center other than the primary whose home was ordered by hand, a collection newly shown there goes last; until then it falls in by name.'
     KBVisibility:
       type: string
-      enum: [everyone, help_chat, agents]
-      description: 'Who can see it. everyone: the help center, help chat and the team. help_chat: help chat may quote it without linking it; the help center never shows it, its search, sitemap.xml and llms.txt leave it out, and its address is 404. agents: only the team (reply suggestions and AI drafts, which never link it). An article is as restricted as the most restrictive of itself and every collection it is in, their parents included (effective_visibility).'
+      enum: [everyone, signed_in, help_chat, agents]
+      description: 'Who can see it. everyone: the help center, help chat and the team. signed_in: customers signed in to My requests on the help center see its page, lists and search, and the team; help chat never uses it, and sitemap.xml, llms.txt, .md copies and structured data leave it out; to anyone else its address is 404. It needs Customer requests on (HelpCenter.request_form). help_chat: help chat may quote it without linking it; the help center never shows it, its search, sitemap.xml and llms.txt leave it out, and its address is 404. agents: only the team (reply suggestions and AI drafts, which never link it). An article is as restricted as the most restrictive of itself and every collection it is in, their parents included (effective_visibility); signed_in with help_chat is agents.'
     KBVisibilityFrom:
       type: object
       required: [id, name, visibility]
@@ -16937,7 +16937,7 @@ components:
       description: 'How the collection lists its articles, in the help center, the app and the API (sort=manual): manual by the position set with PUT /api/v1/kb/order, title A to Z, newest by first publication (a draft by when it was written), updated the most recently changed first. Positions stay stored under every order, so setting manual again brings the hand order back.'
     KBCollection:
       type: object
-      required: [id, parent_id, name, slug, description, position, default_template_id, require_approval, article_order, visibility, effective_visibility, article_count, created_at, updated_at, translations, help_center_ids]
+      required: [id, parent_id, name, slug, description, position, default_template_id, require_approval, article_order, visibility, effective_visibility, visibility_warning, visibility_warning_help_center_id, article_count, created_at, updated_at, translations, help_center_ids]
       properties:
         translations: {type: array, description: Its name and description in the help center's other languages., items: {$ref: '#/components/schemas/KBCollectionTranslation'}}
         help_center_ids: {type: array, items: {type: string, format: uuid}, description: 'The help centers it is shown on: its own for a top-level collection, its top-level collection''s for one under it.'}
@@ -16953,7 +16953,9 @@ components:
         visibility: {$ref: '#/components/schemas/KBVisibility'}
         effective_visibility:
           allOf: [{$ref: '#/components/schemas/KBVisibility'}]
-          description: 'The most restrictive of its own visibility and that of its parents: who can see what is in it.'
+          description: 'The most restrictive of its own visibility and that of its parents: who can see what is in it (signed_in with help_chat is agents).'
+        visibility_warning: {type: [string, 'null'], description: 'For signed_in: when none of the help centers it is shown on has Customer requests on, why nobody can read what is in it, with the next step. null otherwise.'}
+        visibility_warning_help_center_id: {type: [string, 'null'], format: uuid, description: 'With visibility_warning, the one help center it is shown on, whose settings turn Customer requests on; null without a warning or when it is shown on several or none.'}
         article_count: {type: integer, description: 'Articles directly in this collection and outside the trash, drafts included.'}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
@@ -17062,7 +17064,7 @@ components:
           items: {type: string, format: uuid}
     KBArticleSummary:
       type: object
-      required: [id, number, collection_id, collection_ids, position, title, slug, status, published_at, author_agent_id, author, created_at, updated_at, last_change, url, has_draft, visibility, effective_visibility, tags, languages, review_state, votes, open_conflicts]
+      required: [id, number, collection_id, collection_ids, position, title, slug, status, published_at, author_agent_id, author, created_at, updated_at, last_change, url, has_draft, visibility, effective_visibility, visibility_warning, tags, languages, review_state, votes, open_conflicts]
       properties:
         open_conflicts: {type: integer, minimum: 0, description: 'Sent replies the workspace''s small model found to contradict the article, not cleared yet. Above 0 the article may be out of date: GET /api/v1/kb/articles/{id}/conflicts lists them.'}
         votes: {allOf: [{$ref: '#/components/schemas/KBVoteTally'}], description: 'What readers answered to "Was this article helpful?", imported votes included, as GET /api/v1/kb/articles/{id}/votes counts them.'}
@@ -17120,7 +17122,10 @@ components:
           description: 'Its own visibility, as set on the article.'
         effective_visibility:
           allOf: [{$ref: '#/components/schemas/KBVisibility'}]
-          description: 'Who can see it now: the most restrictive of its own visibility and that of every collection it is in, their parents included. Only everyone is on the help center; a help_chat or agents article is never linked in a reply or a chat.'
+          description: 'Who can see it now: the most restrictive of its own visibility and that of every collection it is in, their parents included (signed_in with help_chat is agents). Only everyone and signed_in are on the help center, signed_in only for signed-in customers; a help_chat or agents article is never linked in a reply or a chat.'
+        visibility_warning:
+          type: [string, 'null']
+          description: 'Why nobody outside the team can read it although it is not agents only, with the next step: for signed_in, when no help center it is on has Customer requests on, so nobody can sign in. null otherwise.'
     KBArticleAIExclusion:
       type: object
       required: [at, by]
@@ -17337,7 +17342,7 @@ components:
         updated_at: {type: string, format: date-time}
     KBArticle:
       type: object
-      required: [id, number, collection_id, collection_ids, position, title, slug, status, published_at, author_agent_id, author, created_at, updated_at, last_change, url, has_draft, visibility, effective_visibility, visibility_from, draft, body_md, has_source_html, translations, deleted_at, ai_exclusion, seo_title, seo_description, show_contents, attachments, tags, open_conflicts]
+      required: [id, number, collection_id, collection_ids, position, title, slug, status, published_at, author_agent_id, author, created_at, updated_at, last_change, url, has_draft, visibility, effective_visibility, visibility_warning, visibility_warning_help_center_id, visibility_from, visibility_from_also, draft, body_md, has_source_html, translations, deleted_at, ai_exclusion, seo_title, seo_description, show_contents, attachments, tags, open_conflicts]
       properties:
         tags: {allOf: [{$ref: '#/components/schemas/KBArticleTags'}], description: 'Its published tags, as in KBArticleSummary.'}
         open_conflicts: {type: integer, minimum: 0, description: 'As in KBArticleSummary: above 0 the article may be out of date (GET /api/v1/kb/articles/{id}/conflicts).'}
@@ -17370,8 +17375,15 @@ components:
         has_draft: {type: boolean, description: 'The article is published and has unpublished changes, in draft.'}
         visibility: {allOf: [{$ref: '#/components/schemas/KBVisibility'}], description: 'Its own visibility, as set on the article.'}
         effective_visibility: {allOf: [{$ref: '#/components/schemas/KBVisibility'}], description: 'Who can see it now, as in KBArticleSummary.'}
+        visibility_warning: {type: [string, 'null'], description: 'As in KBArticleSummary: why nobody outside the team can read it yet, with the next step; null otherwise.'}
+        visibility_warning_help_center_id: {type: [string, 'null'], format: uuid, description: 'With visibility_warning, the one help center it is on, whose settings turn Customer requests on (GET /api/v1/help-centers); null without a warning or when it is on several or none.'}
         visibility_from:
-          description: 'The collection (or a parent of one) that makes it more restricted than its own visibility, shown as "Agents only because of <name>"; null when its own visibility decides.'
+          description: 'The collection (or a parent of one) that makes it more restricted than its own visibility, shown as "Agents only because of <name>"; null when its own visibility decides. When a signed_in and a help_chat one meet, it names the one the article''s own visibility did not already have; when two collections make it agents only together, the signed_in one (visibility_from_also names the help_chat one).'
+          oneOf:
+            - {type: 'null'}
+            - {$ref: '#/components/schemas/KBVisibilityFrom'}
+        visibility_from_also:
+          description: 'When no one collection makes it as restricted as it is and two do together (a signed_in one and a help_chat one, so agents only): the help_chat one, shown as "Agents only: Signed-in customers on <visibility_from> and Help chat only on <this>". null otherwise.'
           oneOf:
             - {type: 'null'}
             - {$ref: '#/components/schemas/KBVisibilityFrom'}
