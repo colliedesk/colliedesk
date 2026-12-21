@@ -60,7 +60,8 @@ ask for a sign-in link. A sign-in lasts 7 days on that browser; **Sign out** end
 
 When a customer sends a request with no files, the help center first looks for up to 3 articles that may
 answer it, ranked the way [related articles](knowledge-base.md#public-help-center) are: the words of the
-subject and the description against every article the customer may read on this help center (a subject
+subject and the description against every article the customer may read on this help center (one signed in to
+[My requests](#what-my-requests-shows) also gets the articles kept for signed-in customers; a subject
 word counts twice; words such as "and", "the" or "can you" in the help center's language or in English never count). When some match, a second page, **Before you send**, shows them, each opening in a new
 tab, with the request waiting under them. Nothing is sent yet:
 

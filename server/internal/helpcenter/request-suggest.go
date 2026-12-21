@@ -165,7 +165,12 @@ func (s *Site) showBeforeSend(response http.ResponseWriter, request *http.Reques
 	if !v.site.RequestSuggestions || form.FilesChosen || form.Suggested != "" {
 		return false, nil
 	}
-	articles, err := s.suggestionsFor(request.Context(), v, v.root, form.Subject, form.Description)
+	// A visitor signed in to My requests here is also shown the articles kept for signed-in customers.
+	ctx, err := s.signedInContext(request, v)
+	if err != nil {
+		return false, err
+	}
+	articles, err := s.suggestionsFor(ctx, v, v.root, form.Subject, form.Description)
 	if err != nil || len(articles) == 0 {
 		return false, err
 	}
@@ -209,7 +214,13 @@ func (s *Site) requestAvoided(response http.ResponseWriter, request *http.Reques
 	number, _ := strconv.ParseInt(form["article"], 10, 64)
 	glad := &Suggestion{Number: number, Title: form["title"], Collection: form["collection"]}
 	if nonceHash, numbers, valid := s.readSuggestion(requestFormScope(v), page.Suggested); valid && allowed && slices.Contains(numbers, number) && s.countsAvoided(request, false) {
-		if _, err := s.config.Store.RecordKBRequestAvoided(request.Context(), v.site.WorkspaceID, v.site.HelpCenterID, nonceHash, number, store.AvoidedOnRequestForm); err != nil {
+		// An article kept for signed-in customers counts only while its visitor is signed in here.
+		ctx, err := s.signedInContext(request, v)
+		if err != nil {
+			s.writeError(response, err)
+			return
+		}
+		if _, err := s.config.Store.RecordKBRequestAvoided(ctx, v.site.WorkspaceID, v.site.HelpCenterID, nonceHash, number, store.AvoidedOnRequestForm); err != nil {
 			s.writeError(response, err)
 			return
 		}

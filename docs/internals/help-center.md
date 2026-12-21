@@ -81,7 +81,7 @@ Decisions and traps only. Code: `server/internal/helpcenter` (routing, pages, Ma
     no `suggested` token, on a help center with `request_suggestions` on, is first answered with up to 3
     articles (`HelpCenterRequestSuggestions`: `wordMatchSQL`, the related articles' ranking with the
     subject as the title and the description as the body, only articles that share a counted word, no fill
-    from a collection; the typed words lose English's and the help center language's Postgres stop words (short words stay: a Korean noun is often two syllables), since the rarity filter keeps "and" on a knowledge base of a few articles) as a page of its own (`request-before.html`, a POST answer, `no-store`); nothing is
+    from a collection; the typed words lose English's and the help center language's Postgres stop words (short words stay: a Korean noun is often two syllables), since the rarity filter keeps "and" on a knowledge base of a few articles; read through `visibleKBArticle` in `signedInContext`, so a visitor signed in to My requests also gets the articles kept for signed-in customers, and a request avoided with one counts only with that session) as a page of its own (`request-before.html`, a POST answer, `no-store`); nothing is
     stored. The list carries a token (`request-suggest.go`): a random 16-byte nonce, the article numbers and
     an expiry 2 hours on, HMAC-signed with the search key over `rs`, the kind (`hc` + help center, `wf` +
     web form channel) and the workspace, so it opens nothing on another help center, form or workspace.
