@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { Results, WindowKey } from '../../api/results';
 import { formatMinutes } from '../../lib/format-minutes';
 import { HelpTip } from '../../ui/help-tip';
+import { panelID, tabID } from '../../ui/tabs';
 import { resultsMessages as m } from './results-messages';
 import { ago, day, range } from './results-dates';
 import type { Change } from './results-format';
@@ -35,6 +36,10 @@ export interface ResultsPageProps {
   shared?: { workspace: string };
   // helpCenter is the help center section (the team's page only).
   helpCenter?: ReactNode;
+  // tabs switches between the numbers and "In your history" (the team's page only).
+  tabs?: ReactNode;
+  // sharedHistory is the share page's card of what the team's history adds up to.
+  sharedHistory?: ReactNode;
   // team is the Team report card at the top (the team's page only, never a share link: it names people).
   team?: ReactNode;
   // backtest is the AI backtest's card after the AI drafts (the team's page only, never a share link's).
@@ -56,14 +61,14 @@ function ChangeCell({ change }: { change?: Change }) {
 }
 
 export function ResultsPage(props: ResultsPageProps) {
-  const { results, loading, failed, onRetry, window: key, onWindow, timezone, isAdmin, now, link, importLink, admin, shared, helpCenter, backtest, turnOnDrafts, ratings, ratingsLink, team } = props;
+  const { results, loading, failed, onRetry, window: key, onWindow, timezone, isAdmin, now, link, importLink, admin, shared, helpCenter, backtest, turnOnDrafts, ratings, ratingsLink, team, tabs, sharedHistory } = props;
   const updated = results?.current && <span>{shared ? m.share.updated(day(results.current.computed_at, timezone, true)) : m.updated(ago(results.current.computed_at, now))}</span>;
   const windows = <div className="results-windows" role="group" aria-label={m.windows}>
     {(['30d', '7d'] as const).map((value) => <button key={value} type="button" aria-pressed={key === value} onClick={() => onWindow(value)}>
       {value === '30d' ? m.last30 : m.last7}</button>)}
   </div>;
-  // The share page keeps one header. The team's page opens with the Team report, so the header only names the page;
-  // the updated line, the timezone and the rolling 30 / 7 day buttons go under a "Results" heading over the cards they drive.
+  // The share page keeps one header. The team's page opens with the Team report, so the header above it only names the
+  // page; the updated line, the timezone and the rolling 30 / 7 day buttons go under a "Results" heading over the cards they drive.
   const header = shared ? <header className="results-header">
     <div className="results-title">
       <h1>{m.share.title(shared.workspace)}</h1>
@@ -72,7 +77,6 @@ export function ResultsPage(props: ResultsPageProps) {
     </div>
     {windows}
   </header> : <>
-    <header className="results-header"><div className="results-title"><h1>{m.heading}</h1><p>{m.descriptionAlone}</p></div></header>
     {team}
     <header className="results-header results-rolling-head">
       <div className="results-title">
@@ -84,13 +88,22 @@ export function ResultsPage(props: ResultsPageProps) {
       {windows}
     </header>
   </>;
+  // The team's page: the name, the switch to "In your history" when there is one, then this view's panel.
+  const teamPage = (content: ReactNode) => <main className="settings-page results-page">
+    <header className="results-header"><div className="results-title"><h1>{m.heading}</h1><p>{m.descriptionAlone}</p></div></header>
+    {tabs}
+    <div className="results-panel" {...(tabs ? { role: 'tabpanel', id: panelID('results-view', 'numbers'), 'aria-labelledby': tabID('results-view', 'numbers') } : {})}>
+      {header}{content}
+    </div>
+  </main>;
   if (failed) {
-    return <main className="settings-page results-page">{header}
-      <section className="results-card results-state" role="alert"><h2>{m.loadFailed}</h2><p>{m.loadFailedBody}</p>
-        <button type="button" onClick={onRetry}>{m.tryAgain}</button></section></main>;
+    const alert = <section className="results-card results-state" role="alert"><h2>{m.loadFailed}</h2><p>{m.loadFailedBody}</p>
+      <button type="button" onClick={onRetry}>{m.tryAgain}</button></section>;
+    return shared ? <main className="settings-page results-page">{header}{alert}</main> : teamPage(alert);
   }
   if (loading || !results) {
-    return <main className="settings-page results-page">{header}<p role="status" className="results-muted">{m.loading}</p></main>;
+    const waiting = <p role="status" className="results-muted">{m.loading}</p>;
+    return shared ? <main className="settings-page results-page">{header}{waiting}</main> : teamPage(waiting);
   }
   const current = results.current ?? undefined;
   const baseline = results.baseline ?? undefined;
@@ -152,8 +165,7 @@ export function ResultsPage(props: ResultsPageProps) {
     return <p className="results-muted">{m.ai.tooFew(key)}</p>;
   })();
 
-  return <main className={shared ? 'settings-page results-page results-shared' : 'settings-page results-page'}>
-    {header}
+  const body = <>
     {notices.length > 0 && !shared && <div className="results-notices">{notices}</div>}
     {shared && withBaseline && status === 'UNVERIFIED' && <p className="results-notice results-notice-warn">{m.share.unverified}</p>}
     {!showBaseline && !shared && <section className="results-card results-empty" aria-labelledby="results-no-import">
@@ -194,5 +206,6 @@ export function ResultsPage(props: ResultsPageProps) {
     {!shared && (admin ?? (!isAdmin && <p className="results-muted results-agent-note">{m.agentNote}</p>))}
     <footer className="results-footer"><a href={m.definitionsURL} target="_blank" rel="noreferrer">{shared ? m.share.definitions : m.fullDefinitions}</a>
       <span className="results-muted">{shared ? m.share.madeWith : m.footer}</span></footer>
-  </main>;
+  </>;
+  return shared ? <main className="settings-page results-page results-shared">{header}{sharedHistory}{body}</main> : teamPage(body);
 }

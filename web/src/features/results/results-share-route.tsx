@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { sharedResults } from '../../api/results';
 import type { SharedResults, WindowKey } from '../../api/results';
+import { HistoryShare } from './history/history-share';
 import { resultsMessages as m } from './results-messages';
 import { ResultsPage } from './results-page';
 import type { NumberLink, PageResults } from './results-page';
@@ -57,5 +58,6 @@ export function ResultsShareRoute() {
   }
   if (!shared.data) return <main className="settings-page results-page" aria-busy="true"><p role="status" className="results-muted">{m.share.loading}</p></main>;
   return <ResultsPage results={asResults(shared.data)} loading={false} failed={false} onRetry={() => void shared.refetch()} window={period} onWindow={setPeriod}
-    timezone={timezone} isAdmin={false} now={new Date()} link={plainNumber} importLink={null} shared={{ workspace: shared.data.workspace_name }} />;
+    timezone={timezone} isAdmin={false} now={new Date()} link={plainNumber} importLink={null} shared={{ workspace: shared.data.workspace_name }}
+    sharedHistory={shared.data.history && <HistoryShare history={shared.data.history} timezone={timezone} />} />;
 }

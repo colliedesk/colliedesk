@@ -279,6 +279,8 @@ var toolDocs = map[string]string{
 	"colliedesk_results_share_link_get":              "Shows whether the results page has an active share link, who made it and when it was last opened; never the link itself",
 	"colliedesk_results_share_link_create":           "Creates a share link of the results page; the old link stops working",
 	"colliedesk_results_share_link_revoke":           "Turns off the results page's share link",
+	"colliedesk_results_history_get":                 "Shows [In your history](results.md#in-your-history): repeat questions in the imported tickets, what articles and AI drafts could answer, the hours a month, and the steps left to switch",
+	"colliedesk_results_history_update":              "Sets the minutes a reply takes, the old help desk's renewal date or cancellation, or skips a switch step",
 	"colliedesk_setup_progress_get":                  "Shows the [setup plan](setup-guide.md) built from the About your team answers: each step by name and status, the answers said back, a Move my data for me request, and the reply targets presets",
 	"colliedesk_onboarding_answers_set":              "Records the About your team answers (agents, help desk, tickets a month, renewal month, what hurts most) that shape the setup plan",
 	"colliedesk_setup_step_dismiss":                  "Dismisses a setup plan step for the whole team, or brings it back",

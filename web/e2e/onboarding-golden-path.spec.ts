@@ -121,6 +121,9 @@ test('golden path: a new team signs up on the cloud, imports Freshdesk in the ap
     await page.getByRole('link', { name: 'Exit setup' }).click();
     await page.getByRole('link', { name: 'Reports' }).click();
     await expect(page).toHaveURL(`${baseURL}/results`);
+    // A trial with an imported history opens on it (#350); the baseline is one tab over.
+    await expect(page.getByRole('tab', { name: 'In your history', selected: true })).toBeVisible();
+    await page.getByRole('tab', { name: 'Before and after' }).click();
     const firstResponse = page.getByRole('region', { name: 'First response time' });
     await expect(firstResponse.getByRole('link', { name: '20 min' }).first()).toBeVisible({ timeout: 60_000 });
     await expect(firstResponse.getByRole('link', { name: `${fixture.tickets} answered` })).toBeVisible();

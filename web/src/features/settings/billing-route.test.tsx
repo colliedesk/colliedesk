@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { BillingRoute } from './billing-route';
 import { readCheckoutIntent, rememberCheckoutIntent } from './checkout-intent';
 import { permissionsOf, rolesOf } from '../../test-roles';
@@ -397,4 +397,66 @@ test('a workspace on a plan with no migration never asks for setup progress and 
   await screen.findByRole('button', { name: /open billing portal/i });
   expect(api.setupProgress).not.toHaveBeenCalled();
   expect(migrationRow()).not.toBeInTheDocument();
+});
+
+// The provider can confirm a payment long after the person left the page the checkout sent them back to.
+describe('the wait for a payment outlives the page', () => {
+  const workspace = '33333333-3333-4333-8333-333333333333';
+  const mark = (id = workspace) => `colliedesk.checkout-wait.${id}`;
+  const admin = () => ({ ...me('admin'), workspace: { ...me('admin').workspace, id: workspace } });
+  const confirming = () => screen.findByRole('heading', { name: 'Confirming your payment' });
+  const sold = () => screen.queryByRole('button', { name: /team, \$69 per month/i });
+  const onSale = () => screen.findByRole('button', { name: /team, \$69 per month/i });
+  beforeEach(() => {
+    api.me.mockResolvedValue(admin());
+    api.billing.mockResolvedValue(foundingFull);
+  });
+
+  test('opened again without checkout in the address, here or in another tab, it still waits and sells nothing', async () => {
+    renderRoute({ checkoutReturned: true });
+    await confirming();
+    cleanup();
+    sessionStorage.clear();
+    renderRoute();
+    expect(await confirming()).toBeVisible();
+    expect(sold()).toBeNull();
+  });
+
+  test('a checkout that was only opened writes nothing', async () => {
+    api.startCheckout.mockResolvedValue({ url: 'https://polar.example/checkout/1' });
+    renderRoute();
+    fireEvent.click(await onSale());
+    await waitFor(() => expect(api.startCheckout).toHaveBeenCalled());
+    expect(localStorage.getItem(mark())).toBeNull();
+  });
+
+  test('it gives up after an hour, and another workspace’s wait is not this one’s', async () => {
+    localStorage.setItem(mark(), String(Date.now() - 61 * 60_000));
+    localStorage.setItem(mark('44444444-4444-4444-8444-444444444444'), String(Date.now()));
+    renderRoute();
+    expect(await onSale()).toBeVisible();
+  });
+
+  test('a remembered plan does not open a second checkout while the first is waited for', async () => {
+    localStorage.setItem(mark(), String(Date.now()));
+    sessionStorage.setItem('colliedesk.checkout-intent', JSON.stringify({ plan: 'team_monthly', at: Date.now() }));
+    renderRoute();
+    await confirming();
+    expect(api.startCheckout).not.toHaveBeenCalled();
+  });
+
+  test('once the plan is there the mark goes', async () => {
+    api.billing.mockResolvedValue({ ...foundingFull, plan: 'team', status: 'active' });
+    localStorage.setItem(mark(), String(Date.now()));
+    renderRoute();
+    expect(await screen.findByText(/Payment confirmed/)).toBeVisible();
+    expect(localStorage.getItem(mark())).toBeNull();
+  });
+
+  test('a browser that refuses storage sells as before', async () => {
+    const refused = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('SecurityError'); });
+    renderRoute();
+    expect(await onSale()).toBeVisible();
+    refused.mockRestore();
+  });
 });

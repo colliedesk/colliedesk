@@ -124,6 +124,11 @@ The billing page also lists the **Polar products** the server sells. A product i
 taken off sale (one per plan and period is on sale), never removed or changed, so an old subscription
 always maps to its plan.
 
+`billing.alert_email` (Billing and retention) is where the server tells its operator about billing: a
+payment it cannot match to a workspace, a workspace paused after spam complaints, and every new
+subscription, once, with the workspace, plan, amount, buyer, agents and Freshdesk renewal date. It needs
+`smtp.host` and `mail_from.domain`; without it the server only logs a warning.
+
 ## What a dangerous change asks
 
 What a change asks depends on what it does, and the server checks it again when it saves (a token's

@@ -28,6 +28,8 @@ const resolvedMetrics = new Set(['resolution', 'unresolved', 'without_resolve_ti
 export function resultLabel(result: string, results: Results | undefined, timeZone: string, nameOf?: (agentId: string) => string): string {
   const [snapshot, key] = result.split(':');
   const [window, metric, agent] = (key ?? '').split('.');
+  // A number of the imported history: one question's id follows the metric, it is not a teammate.
+  if (window === 'history') return text.countedIn(text.historyMetrics[metric] ?? metric, text.yourHistory);
   const member = agent && (agent === 'unassigned' ? text.unassignedAgent
     : results?.current?.windows[window as '30d' | '7d']?.satisfaction?.by_agent.find((row) => row.agent?.id === agent)?.agent?.name ?? nameOf?.(agent) ?? text.unknownAgent);
   const metricName = `${text.resultMetrics[metric] ?? metric}${member ? ` · ${member}` : ''}`;
@@ -64,6 +66,13 @@ interface Chip {
   // field names the filter ("Priority"); a chip that is a whole sentence ("Waiting on us") has none.
   field?: string;
   text: string;
+}
+
+// Back to the view a number was opened on. "In your history" also shows 30-day numbers, so their id alone does not say.
+function backToNumber(result: string): string {
+  let fromHistory = result.includes(':history.');
+  try { fromHistory ||= sessionStorage.getItem('colliedesk.results-view') === 'history'; } catch { /* no storage */ }
+  return fromHistory ? '/results?view=history' : result.includes(':7d.') ? '/results?window=7d' : '/results?view=numbers';
 }
 
 export function FilterChips(props: FilterPartProps) {
@@ -138,7 +147,7 @@ export function FilterChips(props: FilterPartProps) {
       </ul>
       {/* Clear goes back to Open in the same place: the channel the title names is where the list is, not a filter. */}
       <button type="button" className="link-button chips-clear" onClick={() => onChange?.(scopeChannel ? { channel_id: scopeChannel } : {})}>{text.clearAll}</button>
-      {query.result && <a href={query.result.includes(':7d.') ? '/results?window=7d' : '/results'} className="link-button">{text.backToResults}</a>}
+      {query.result && <a href={backToNumber(query.result)} className="link-button">{text.backToResults}</a>}
       {/* Back to the same days of the Team report: the page names them by their preset again. */}
       {query.report && <a href={`/results?from=${query.report.split(':')[1]}&to=${query.report.split(':')[2]}`} className="link-button">{text.backToResults}</a>}
       {(query.result || query.report) && <p className="filter-chips-note">{text.anyStatus}</p>}

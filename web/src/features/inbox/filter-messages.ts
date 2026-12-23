@@ -51,6 +51,13 @@ export const filterMessages = {
     satisfaction_good: 'Good ratings', satisfaction_bad: 'Bad ratings', satisfaction_rated: 'Ratings', satisfaction_asked: 'Rating requests sent',
     ai_shadow_unlabelled: 'AI would have sent: no label', ai_shadow_would_send: 'AI would have sent by itself', ai_shadow_eligible: 'Automatic drafts for emails that needed a reply',
   } as Record<string, string>,
+  // A number of "In your history" (`result=<snapshot>:history.<metric>`).
+  yourHistory: 'your history',
+  historyMetrics: {
+    tickets: 'Imported tickets', repeat: 'Tickets that repeat a question', article: 'Tickets an article answers', uncovered: 'Repeat tickets with no article yet',
+    still_asked: 'Tickets about a published article', other: 'Other solved tickets', timed: 'Conversations with logged time', scored: 'Past tickets drafted by AI',
+    close: 'AI drafts close', partly: 'AI drafts partly close', off: 'AI drafts off', question: 'One repeat question',
+  } as Record<string, string>,
   backToResults: 'Back to Reports',
   // A count of the team report (`report=<metric>:<from>:<to>[:row]`): its column, its row and its days.
   reportMetrics: { created: 'Team report, created', answered: 'Team report, answered', waiting: 'Team report, waiting', resolved: 'Team report, resolved' } as Record<string, string>,

@@ -344,6 +344,11 @@ func (s *Server) Store() *store.Store { return s.api.store }
 // FoundingLeft is how many Founding places are left and whether that is known, for the trial emails.
 func (s *Server) FoundingLeft() (int, bool) { return s.api.FoundingLeft() }
 
+// TellOperatorOfMissedSubscriptions sends the new-subscription notices the webhook could not.
+func (s *Server) TellOperatorOfMissedSubscriptions(ctx context.Context) {
+	s.api.TellOperatorOfMissedSubscriptions(ctx)
+}
+
 // GitHubSync is Autofix's GitHub side (the reconcile pass, the repository check), nil while the server's
 // GitHub App is not set up.
 func (s *Server) GitHubSync() *githubsync.Service { return s.api.githubSync }
@@ -856,6 +861,8 @@ func Routes() []Route {
 		{http.MethodGet, "/api/v1/results", auth.PermissionSession},
 		{http.MethodGet, "/api/v1/results/report", auth.PermissionSession},
 		{http.MethodGet, "/api/v1/results/report/export.csv", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/results/history", auth.PermissionSession},
+		{http.MethodPatch, "/api/v1/results/history", auth.PermissionSession},
 		{http.MethodGet, "/api/v1/results/share-link", auth.PermissionSession},
 		{http.MethodPost, "/api/v1/results/share-link", auth.PermissionSession},
 		{http.MethodDelete, "/api/v1/results/share-link", auth.PermissionSession},

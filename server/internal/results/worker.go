@@ -68,6 +68,9 @@ func (w *Worker) RunOnce(ctx context.Context) (int, error) {
 			if err := w.refreshReports(ctx); err != nil {
 				return computed, err
 			}
+			if err := w.refreshHistories(ctx); err != nil {
+				return computed, err
+			}
 			// The weekly email reads the numbers just computed; looking every 5 minutes is enough for 8:00.
 			now := w.now().UTC()
 			if now.Sub(w.weeklyAt) < weeklyLook && !w.weeklyAt.After(now) {

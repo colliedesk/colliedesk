@@ -41,8 +41,23 @@ func QueueKBImportDrafts(ctx context.Context, tx pgx.Tx, workspaceID, source, st
 // ForgetKBImportDrafts removes the offers of an import that is undone, in the undo's transaction;
 // the articles they drafted stay (they are the team's now) and their tasks go with them.
 func ForgetKBImportDrafts(ctx context.Context, tx pgx.Tx, workspaceID, source string) error {
-	if _, err := tx.Exec(ctx, `DELETE FROM kb_import_drafts WHERE workspace_id=$1 AND source=$2`, workspaceID, source); err != nil {
-		return fmt.Errorf("forget the drafts of the import: %w", err)
+	for _, table := range []string{"kb_import_drafts", "kb_import_reads", "kb_import_answered"} {
+		if _, err := tx.Exec(ctx, `DELETE FROM `+table+` WHERE workspace_id=$1 AND source=$2`, workspaceID, source); err != nil {
+			return fmt.Errorf("forget the drafts of the import: %w", err)
+		}
+	}
+	return nil
+}
+
+// recordKBImportRead keeps the window of an import's topics read and how many tickets it read: "In your
+// history" counts that window (docs/internals/results.md).
+func recordKBImportRead(ctx context.Context, tx pgx.Tx, workspaceID, source string, from, to time.Time, conversations int) error {
+	_, err := tx.Exec(ctx, `INSERT INTO kb_import_reads(workspace_id, source, window_from, window_to, conversations, read_at)
+		VALUES ($1, $2, $3, $4, $5, now())
+		ON CONFLICT (workspace_id, source) DO UPDATE SET window_from=EXCLUDED.window_from, window_to=EXCLUDED.window_to,
+			conversations=EXCLUDED.conversations, read_at=EXCLUDED.read_at`, workspaceID, source, from.UTC(), to.UTC(), conversations)
+	if err != nil {
+		return fmt.Errorf("keep the read of the import: %w", err)
 	}
 	return nil
 }
@@ -72,10 +87,19 @@ func readKBImportTopics(ctx context.Context, tx pgx.Tx, workspaceID, runID strin
 	}
 	from := finished.AddDate(0, 0, -domain.KBImportDraftsDays)
 	var total int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM conversations c WHERE `+solvedConversationsWhere, workspaceID, from, finished, source).Scan(&total); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM conversations c WHERE `+domain.SolvedConversationsSQL, workspaceID, from, finished, source).Scan(&total); err != nil {
 		return false, err
 	}
+	// A new read replaces what the last one found a published article answers.
+	if filed == 0 || total < domain.KBImportDraftsMinConversations {
+		if _, err := tx.Exec(ctx, `DELETE FROM kb_import_answered WHERE workspace_id=$1 AND source=$2`, workspaceID, source); err != nil {
+			return false, err
+		}
+	}
 	if total < domain.KBImportDraftsMinConversations {
+		if err := recordKBImportRead(ctx, tx, workspaceID, source, from, finished, total); err != nil {
+			return false, err
+		}
 		_, err := tx.Exec(ctx, `UPDATE kb_import_drafts SET status='too_few', conversations_read=$3 WHERE workspace_id=$1 AND id=$2`,
 			workspaceID, runID, total)
 		return true, err
@@ -87,13 +111,22 @@ func readKBImportTopics(ctx context.Context, tx pgx.Tx, workspaceID, runID strin
 		if err != nil {
 			return false, err
 		}
-		if err := fileRecurringTopics(ctx, tx, workspaceID, share); err != nil {
+		answered := func(conversationID, articleID string) error {
+			_, err := tx.Exec(ctx, `INSERT INTO kb_import_answered(workspace_id, source, conversation_id, kb_article_id) VALUES ($1, $2, $3, $4)
+				ON CONFLICT (workspace_id, source, conversation_id) DO UPDATE SET kb_article_id=EXCLUDED.kb_article_id`,
+				workspaceID, source, conversationID, articleID)
+			return err
+		}
+		if err := fileRecurringTopics(ctx, tx, workspaceID, share, answered); err != nil {
 			return false, err
 		}
 		if next := filed + len(share); next < total && len(share) > 0 {
 			_, err := tx.Exec(ctx, `UPDATE kb_import_drafts SET conversations_read=$3 WHERE workspace_id=$1 AND id=$2`, workspaceID, runID, next)
 			return false, err
 		}
+	}
+	if err := recordKBImportRead(ctx, tx, workspaceID, source, from, finished, total); err != nil {
+		return false, err
 	}
 	// An earlier offer of this import nobody started gives way: its topics are weighed again with the
 	// new ones. An offer someone started keeps its topics, which are never offered again.
@@ -105,7 +138,7 @@ func readKBImportTopics(ctx context.Context, tx pgx.Tx, workspaceID, runID strin
 	rows, err := tx.Query(ctx, `SELECT g.id::text, g.title, count(DISTINCT k.source_id)::int, count(DISTINCT k.asker_key)::int
 		FROM kb_gap_signals k JOIN kb_gaps g ON g.workspace_id=k.workspace_id AND g.id=k.gap_id
 		WHERE k.workspace_id=$1 AND k.kind='recurring_topic' AND g.status='open'
-			AND k.source_id IN (SELECT c.id::text FROM conversations c WHERE `+solvedConversationsWhere+`)
+			AND k.source_id IN (SELECT c.id::text FROM conversations c WHERE `+domain.SolvedConversationsSQL+`)
 			AND NOT EXISTS (SELECT 1 FROM kb_import_draft_topics t WHERE t.workspace_id=g.workspace_id AND t.gap_id=g.id)
 			AND NOT EXISTS (SELECT 1 FROM kb_articles a WHERE a.workspace_id=g.workspace_id AND a.source_meta->'gap'->>'id'=g.id::text)
 		GROUP BY g.id, g.title HAVING count(DISTINCT k.source_id) >= 2

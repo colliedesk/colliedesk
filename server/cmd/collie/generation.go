@@ -29,6 +29,7 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/gmailinbox"
 	"github.com/colliedesk/colliedesk/server/internal/hcanalytics"
 	"github.com/colliedesk/colliedesk/server/internal/helpcenter"
+	"github.com/colliedesk/colliedesk/server/internal/historymail"
 	"github.com/colliedesk/colliedesk/server/internal/httpapi"
 	"github.com/colliedesk/colliedesk/server/internal/importjobs"
 	"github.com/colliedesk/colliedesk/server/internal/intake"
@@ -437,6 +438,17 @@ func newGeneration(p *process, loaded serverconfig.Loaded, config builtConfig, l
 	api := httpapi.New(p.pool, apiConfig)
 	foundingCounter = api
 	g.api = api
+	// "In your history" (#350): the team hears when its history is ready and before a renewal, self-hosted
+	// too, and the operator hears of subscriptions the webhook could not tell.
+	if emailConfig.SMTP.Configured() && emailConfig.MailFromDomain != "" {
+		mails := historymail.New(historymail.Config{DB: db, Mailer: email.SMTPSender{Config: emailConfig.SMTP}, From: "noreply@" + emailConfig.MailFromDomain,
+			ReplyTo: trialReminderReplyTo, Origin: origin, HelpCenterDomain: helpCenterDomain, Billing: billingOn})
+		every := trialReminderEvery
+		if reportEvery > 0 {
+			every = reportEvery
+		}
+		g.Go(func(ctx context.Context) { mails.Run(ctx, every, api.TellOperatorOfMissedSubscriptions) })
+	}
 	g.Go(func(ctx context.Context) { recheckHelpCenterDomainsDaily(ctx, api) })
 	// Live chat's long-polls wake on the writes of every process (LISTEN/NOTIFY, docs/internals/live-chat.md).
 	g.Go(api.RunLive)

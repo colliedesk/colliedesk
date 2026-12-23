@@ -38,3 +38,8 @@ test('a team report count names its column, its row and its days, as the workspa
   expect(reportLabel(`answered:2025-12-20:2026-01-05:tag:${tag}`, agentName, tagName)).toBe('Counted in: Team report, answered · #billing, Dec 20, 2025 – Jan 5, 2026');
   expect(reportLabel('created:2026-11-07:2026-12-06:untagged', agentName, tagName)).toBe('Counted in: Team report, created · No tag, Nov 7 – Dec 6, 2026');
 });
+
+test('a number of the imported history says what it counts, and a question is not a teammate', () => {
+  expect(resultLabel('live:history.repeat', results, 'UTC')).toBe('Counted in: Tickets that repeat a question, your history');
+  expect(resultLabel('live:history.question.22222222-2222-4222-8222-222222222222', undefined, 'UTC')).toBe('Counted in: One repeat question, your history');
+});

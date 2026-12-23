@@ -2,7 +2,9 @@
 .results-page { display: grid; gap: var(--space-6); align-content: start; min-width: 0; }
 /* Paper "18 Reports": a 960px column; every block below is a card with the shared 1px ring. */
 .results-page > * { width: 100%; max-width: 960px; }
-.results-page > header.results-header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap;
+/* A view's panel holds the page's blocks, spaced as the page spaces them. */
+.results-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-6); align-content: start; min-width: 0; }
+.results-page > header.results-header, .results-panel > header.results-header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap;
   max-width: 960px; margin-bottom: 0; }
 /* The public page of a share link has no sidebar: its column sits in the middle (Paper RP1-b). */
 .results-page.results-shared { justify-items: center; }
@@ -168,7 +170,7 @@
 
 /* Narrow screens: every metric is a card; the before and now numbers stack, each with its label. */
 @media (max-width: 44rem) {
-  .results-page { gap: var(--space-3); }
+  .results-page, .results-panel { gap: var(--space-3); }
   .results-windows { display: flex; width: 100%; }
   .results-windows button { flex: 1; min-height: var(--touch); }
   .results-head { display: none; }
@@ -391,6 +393,6 @@ th[aria-sort] .results-sort .results-sort-mark { color: var(--text-1); }
 
 /* The heading of the blocks the rolling 30d / 7d buttons drive (comparison, ratings, AI drafts, help center): the
    page header's Updated and timezone lines and the buttons move here, so they never sit over the Team report. */
-.results-page > header.results-rolling-head { margin-top: var(--space-2); }
+.results-panel > header.results-rolling-head { margin-top: var(--space-2); }
 .results-rolling-title { margin: 0; font-size: 16px; font-weight: 600; line-height: 24px; }
 .results-rolling-head .results-title p:not(.results-muted) { margin-top: 2px; }

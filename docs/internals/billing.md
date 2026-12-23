@@ -106,6 +106,18 @@ the API.
   derived with `Subscription.Entitled(now)`. A canceled subscription with a future period end is
   still paid, so no timer has to flip the plan when the period ends.
 
+## Telling the operator of a new subscription
+
+A subscription that becomes `active` is told to `billing.alert_email` once: the webhook claims
+`workspace_billing.operator_told_at` and sends; a send that fails gives the claim back. The history mail
+worker (`historymail`, every 5 minutes) sweeps active rows with no claim, that started to pay
+(`first_active_at`) within 7 days and not written for 5 minutes (`store.PendingOperatorNotices`): it
+has no price from the event, so the amount is "-". Rows the migration found (other than `trialing` and
+`incomplete`, which have not paid yet) were marked told. The table has one row per subscription, so a
+team that cancels and buys again is told again. Only a subscription that started to pay within 7 days
+is ever told, so an address set up later never tells an old one as new at its next renewal. A row the previous image wrote
+while both ran has no `first_active_at`: its last write stands in.
+
 ## Status mapping
 
 | Polar status | Plan in effect |

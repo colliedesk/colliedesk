@@ -14,6 +14,7 @@ import { planMessages } from './setup-plan-messages';
 import { useDismissStep } from './use-dismiss-step';
 import './setup-checklist.css';
 import { frameMessages } from '../shell/frame-messages';
+import { DoneMark } from '../../ui/done-mark';
 
 // Each step is done on its screen of the setup flow.
 const target = (step: SetupStepKey) => `/setup/${step}`;
@@ -29,12 +30,6 @@ interface SetupChecklistProps {
   skipped?: boolean;
   onSkip: (skipped: boolean) => void;
 }
-
-// The success disc with a tick, for a finished step.
-const DoneMark = () => <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-  <circle cx="12" cy="12" r="10" fill="currentColor" />
-  <path d="m7.5 12.5 3 3 6-6.5" fill="none" stroke="var(--on-accent)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-</svg>;
 
 function Group({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   const id = useId();

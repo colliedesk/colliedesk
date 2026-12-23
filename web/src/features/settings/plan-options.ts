@@ -9,24 +9,25 @@ export interface PlanPrice { plan: CheckoutPlan; interval: Interval; amount: str
 // id is the plan's name in the server's plans, which a plan intent also names.
 export type PlanId = 'solo' | 'small' | 'team' | 'team25' | 'founding';
 // agents is how many agents the plan holds; audience says which teams it is for.
-export interface PlanCard { id: PlanId; name: string; agents: number; audience: string; includes: string[]; prices: PlanPrice[] }
+// storage is the attachment storage it holds ("20 GiB"); includes lists the agents and storage first.
+export interface PlanCard { id: PlanId; name: string; agents: number; storage: string; audience: string; includes: string[]; prices: PlanPrice[] }
 
 // What each plan includes; the numbers match docs/user/billing.md and the server's plan limits.
 // charge is what one payment costs; it names the button for screen readers.
-const allPlans: { id: PlanId; name: string; agents: number; audience: string; includes: string[]; prices: (Omit<PlanPrice, 'label'> & { charge: string })[] }[] = [
-  { id: 'solo', name: messages.plans.solo, agents: 1, audience: billingMessages.audienceSolo, includes: [billingMessages.planAgents(1), billingMessages.planStorage('10 GiB')], prices: [
+const allPlans: { id: PlanId; name: string; agents: number; storage: string; audience: string; includes: string[]; prices: (Omit<PlanPrice, 'label'> & { charge: string })[] }[] = [
+  { id: 'solo', name: messages.plans.solo, agents: 1, storage: '10 GiB', audience: billingMessages.audienceSolo, includes: [billingMessages.planAgents(1), billingMessages.planStorage('10 GiB')], prices: [
     { plan: 'solo_monthly', interval: 'monthly', amount: '$19', per: billingMessages.perMonth, charge: '$19 per month' },
     { plan: 'solo_yearly', interval: 'yearly', amount: '$190', per: billingMessages.perYear, note: billingMessages.twoMonthsFree, charge: '$190 per year' }] },
-  { id: 'small', name: messages.plans.small, agents: 3, audience: billingMessages.audienceSmall, includes: [billingMessages.planAgents(3), billingMessages.planStorage('30 GiB')], prices: [
+  { id: 'small', name: messages.plans.small, agents: 3, storage: '30 GiB', audience: billingMessages.audienceSmall, includes: [billingMessages.planAgents(3), billingMessages.planStorage('30 GiB')], prices: [
     { plan: 'small_monthly', interval: 'monthly', amount: '$39', per: billingMessages.perMonth, charge: '$39 per month' },
     { plan: 'small_yearly', interval: 'yearly', amount: '$390', per: billingMessages.perYear, note: billingMessages.twoMonthsFree, charge: '$390 per year' }] },
-  { id: 'team', name: messages.plans.team, agents: 10, audience: billingMessages.audienceTeam, includes: [billingMessages.planAgents(10), billingMessages.planStorage('100 GiB')], prices: [
+  { id: 'team', name: messages.plans.team, agents: 10, storage: '100 GiB', audience: billingMessages.audienceTeam, includes: [billingMessages.planAgents(10), billingMessages.planStorage('100 GiB')], prices: [
     { plan: 'team_monthly', interval: 'monthly', amount: '$69', per: billingMessages.perMonth, charge: '$69 per month' },
     { plan: 'team_yearly', interval: 'yearly', amount: '$690', per: billingMessages.perYear, note: billingMessages.twoMonthsFree, charge: '$690 per year' }] },
-  { id: 'team25', name: messages.plans.team25, agents: 25, audience: billingMessages.audienceTeam25, includes: [billingMessages.planAgents(25), billingMessages.planStorage('250 GiB'), billingMessages.team25Import], prices: [
+  { id: 'team25', name: messages.plans.team25, agents: 25, storage: '250 GiB', audience: billingMessages.audienceTeam25, includes: [billingMessages.planAgents(25), billingMessages.planStorage('250 GiB'), billingMessages.team25Import], prices: [
     { plan: 'team25_monthly', interval: 'monthly', amount: '$149', per: billingMessages.perMonth, charge: '$149 per month' },
     { plan: 'team25_yearly', interval: 'yearly', amount: '$1,490', per: billingMessages.perYear, note: billingMessages.twoMonthsFree, charge: '$1,490 per year' }] },
-  { id: 'founding', name: messages.plans.founding, agents: 10, audience: billingMessages.audienceFounding, includes: [billingMessages.planAgents(10), billingMessages.planStorage('20 GiB'), billingMessages.foundingMigration, billingMessages.moneyBack], prices: [
+  { id: 'founding', name: messages.plans.founding, agents: 10, storage: '20 GiB', audience: billingMessages.audienceFounding, includes: [billingMessages.planAgents(10), billingMessages.planStorage('20 GiB'), billingMessages.foundingMigration, billingMessages.moneyBack], prices: [
     { plan: 'founding', interval: 'yearly', amount: '$99', per: billingMessages.perQuarter, note: billingMessages.priceLocked, charge: '$99 per quarter for life' }] },
 ];
 

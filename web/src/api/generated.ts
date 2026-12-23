@@ -3089,7 +3089,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Start a hosted checkout for the signed-in workspace. The workspace is taken from the session, never from the body. A workspace that already has a paid plan gets 409; it changes or cancels its plan in the portal. The `founding` plan gets 409 `founding_closed` once its slots are used up. A plan the workspace does not fit gets 409 `plan_does_not_fit` with what to remove: more seats (agents and pending invites) than the plan allows, or more stored attachment bytes, imported files included, than its storage cap. `checkout_refusals` of `GET /api/v1/billing` lists them. 422 `billing_email_refused` when the payment provider does not accept the admin's address (a domain that receives no mail, for example); the message gives the provider's reason and what to do. */
+        /** @description Start a hosted checkout for the signed-in workspace. The workspace is taken from the session, never from the body. A workspace that already has a paid plan gets 409; it changes or cancels its plan in the portal. The `founding` plan gets 409 `founding_closed` once its slots are used up. A plan the workspace does not fit gets 409 `plan_does_not_fit` with what to remove: more seats (agents and pending invites) than the plan allows, or more stored attachment bytes, imported files included, than its storage cap. `checkout_refusals` of `GET /api/v1/billing` lists them. 422 `billing_email_refused` when the payment provider does not accept the admin's address (a domain that receives no mail, for example); the message gives the provider's reason and what to do. `return_to` picks the page the payment comes back to: `billing` (the default, Settings > Billing) or `results` (Results, "In your history"). It takes no address. */
         post: operations["createBillingCheckout"];
         delete?: never;
         options?: never;
@@ -3614,6 +3614,24 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/results/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description "In your history" (docs/user/results.md): what Colliedesk takes off the team, added up from the history it imported (repeat questions, AI drafts on past tickets, the time entries), and after paying the month's measured numbers. A background worker works the counts out; the totals are added on the request from them and the minutes per reply in effect, so a typed number shows at once. No number of a part that is still `computing` is given. Every count names, in `result`, the conversations behind it (the `result` filter of `GET /conversations`). Question titles, article titles and draft titles are the customers' and the team's words: only callers with `kb_articles:read` get them, others get the numbers. */
+        get: operations["getResultsHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** @description Changes what only the team knows about its history: the minutes a reply takes (null goes back to the measured number), when Freshdesk renews (null clears it; a reminder email goes a week before), whether Freshdesk is cancelled, and skipping or bringing back one step of the switch checklist. Send at least one field. Answers the new history at once. Needs `results:share`. */
+        patch: operations["updateResultsHistory"];
         trace?: never;
     };
     "/api/v1/results/report": {
@@ -8579,6 +8597,8 @@ export interface components {
         };
         SharedResults: {
             workspace_name: string;
+            /** @description The totals of "In your history" without any id, title, article, plan or date of the trial or renewal; null without an imported history. */
+            history: components["schemas"]["SharedResultsHistory"] | null;
             /**
              * @description UNVERIFIED when the baseline's import could not check that every ticket arrived (the page labels it); null for an import made before results existed.
              * @enum {string|null}
@@ -8604,6 +8624,218 @@ export interface components {
             windows: {
                 "30d": components["schemas"]["ResultsWindow"];
                 "7d": components["schemas"]["ResultsWindow"];
+            };
+        };
+        ResultsHistory: {
+            /**
+             * @description `none`: no import finished. `failed`: the import's reconcile report says FAILED, so nothing is added up (import again). `computing`: a part is still being worked out. `ready`: every part that can be worked out is.
+             * @enum {string}
+             */
+            state: "none" | "failed" | "computing" | "ready";
+            /**
+             * @description The help desk the history was imported from.
+             * @enum {string|null}
+             */
+            source_name: "Freshdesk" | "Help Scout" | null;
+            /**
+             * Format: uuid
+             * @description The stored counts; names them in the `result` filter.
+             */
+            snapshot_id: string | null;
+            /** Format: date-time */
+            computed_at: string | null;
+            /** @description The days counted: at most 90 before the latest full import. `from` is where those days start: the oldest ticket of a shorter history. A month's number is count × 30 / days, and is null below 30 days. */
+            window: null | {
+                /** Format: date-time */
+                from: string;
+                /** Format: date-time */
+                to: string;
+                days: number;
+            };
+            /** @description Minutes one reply takes the team. Without a value there is no hour total; Colliedesk never guesses it. */
+            minutes: {
+                /** @description The number in effect. */
+                value: number | null;
+                /** @enum {string|null} */
+                from: "time_entries" | "typed" | null;
+                /** @description The median of the time entries (logged minutes of a conversation divided by the team's replies); null below 5 conversations. */
+                measured: number | null;
+                /** @description The conversations the median was measured on. */
+                sample: components["schemas"]["HistoryCount"] | null;
+            };
+            /** @description Part 1, repeat questions an article can still take: a ready draft, or an article published since their tickets (`published`). A question still asked (`article`) counts in part 2. */
+            articles: {
+                /**
+                 * @description `import_again`: the import is older than this view; import again to count it.
+                 * @enum {string}
+                 */
+                state: "computing" | "ready" | "too_few" | "import_again";
+                progress: components["schemas"]["HistoryProgress"] | null;
+                /** @description Solved tickets with a team reply in a question with state `draft` or `published`. */
+                tickets: components["schemas"]["HistoryCount"] | null;
+                /** @description `tickets` × 30 / days, rounded to a whole ticket. */
+                tickets_a_month: number | null;
+                /** @description `tickets_a_month` × minutes, in hours to one decimal; null without minutes or below 30 days. Given as soon as this part is ready. */
+                hours_a_month: number | null;
+                /** @description The same kind of tickets in questions with no article yet. */
+                uncovered: components["schemas"]["HistoryCount"] | null;
+            };
+            /** @description Part 2, the other solved tickets, of which AI drafts were close on this share (the backtest). */
+            drafts: {
+                /**
+                 * @description `none`: no backtest was run (no AI provider). `too_few`: fewer than 20 tickets were scored.
+                 * @enum {string}
+                 */
+                state: "none" | "computing" | "ready" | "too_few";
+                /** @description The run scored 20 or more tickets but was stopped before the end. */
+                stopped: boolean;
+                progress: components["schemas"]["HistoryProgress"] | null;
+                /** Format: uuid */
+                backtest_id: string | null;
+                scored: components["schemas"]["HistoryCount"] | null;
+                close: components["schemas"]["HistoryCount"] | null;
+                partly: components["schemas"]["HistoryCount"] | null;
+                off: components["schemas"]["HistoryCount"] | null;
+                close_percent: number | null;
+                /** @description Every solved ticket with a team reply that part 1 does not count, those of still asked (`article`) questions among them. */
+                tickets: components["schemas"]["HistoryCount"] | null;
+                /** @description `tickets` × the close share × 30 / days, rounded to a whole ticket. */
+                tickets_a_month: number | null;
+                /** @description `tickets_a_month` × half the minutes, in hours to one decimal; null without minutes or below 30 days. Given as soon as this part is ready. */
+                hours_a_month: number | null;
+            };
+            /** @description The two parts' `hours_a_month` added up, so the written sum always adds to it. Null without minutes, while a part is computing, or with no part ready. A part that is not ready counts nothing and says why in its `state`. */
+            hours_a_month: number | null;
+            /** @description The counts behind the proofs; each null while its part is not ready. */
+            totals: {
+                /** @description Every ticket of the window. */
+                tickets: components["schemas"]["HistoryCount"] | null;
+                /** @description Questions asked by two tickets or more. */
+                questions: number | null;
+                repeat_tickets: components["schemas"]["HistoryCount"] | null;
+                /** @description Questions with an article draft ready to publish. */
+                drafts_ready: number | null;
+                /** @description Published articles that tickets still came in for once customers could read them. */
+                articles_still_asked: number | null;
+                still_asked_tickets: components["schemas"]["HistoryCount"] | null;
+            };
+            /** @description The questions asked most often, most tickets first. */
+            questions: components["schemas"]["HistoryQuestion"][];
+            questions_total: number;
+            /** @description The last 30 days, measured: null until a plan is paid; on a server without billing, given as soon as an import finished. The estimates above stay, also when every count here is 0. */
+            measured: null | {
+                /** @description Conversations with an AI draft sent nearly unchanged. */
+                drafts_sent_unchanged: components["schemas"]["HistoryMeasured"];
+                /** @description Replies AI sent by itself. */
+                auto_answered: components["schemas"]["HistoryMeasured"];
+                /** @description Customers who said a suggested article answered them, so they sent nothing. */
+                requests_avoided: {
+                    count: number;
+                    hours: number | null;
+                    /** Format: date-time */
+                    from: string;
+                    /** Format: date-time */
+                    to: string;
+                };
+                /** @description The three lines' `hours` added up (drafts count half the minutes, the other two all of them); null without minutes. */
+                hours: number | null;
+            };
+            switch: {
+                steps: components["schemas"]["HistorySwitchStep"][];
+                /** Format: date */
+                renews_on: string | null;
+                /** Format: date-time */
+                cancelled_at: string | null;
+            };
+        };
+        HistoryCount: {
+            count: number;
+            /** @description The `result` filter of GET /conversations that lists exactly these conversations. */
+            result: string;
+        };
+        HistoryMeasured: {
+            count: number;
+            /** @description The `result` filter of GET /conversations that lists exactly these conversations. */
+            result: string;
+            /** @description The hours this line saved, to one decimal; null without minutes. */
+            hours: number | null;
+        };
+        HistoryProgress: {
+            done: number;
+            total: number;
+        };
+        HistoryQuestion: {
+            /**
+             * Format: uuid
+             * @description The knowledge gap, or the article whose title the tickets match.
+             */
+            id: string;
+            /** @description The customers' words, masked; null without kb_articles:read. */
+            title: string | null;
+            tickets: number;
+            /** @description Of every ticket of the window. */
+            share_percent: number;
+            /** @description Tickets of this question the backtest scored. */
+            replayed: number;
+            /** @description Of those, how many drafts were close. */
+            close: number;
+            /**
+             * @description `article`: a published article exists and tickets still came in once customers could read it (`still_asked`). `published`: customers could read its article only after these tickets. `draft`: a draft is ready.
+             * @enum {string}
+             */
+            state: "article" | "published" | "draft" | "none";
+            article: null | {
+                /** Format: uuid */
+                id: string;
+                title: string;
+                status: components["schemas"]["KBArticleStatus"];
+            };
+            result: string;
+        };
+        HistorySwitchStep: {
+            /** @enum {string} */
+            key: "import" | "answers" | "invite" | "domain" | "email" | "cancel";
+            /** @enum {string} */
+            status: "done" | "todo" | "running" | "skipped";
+            /**
+             * @description Why the step is skipped or not done, when a reason is known.
+             * @enum {string|null}
+             */
+            detail: "skipped_by_team" | "too_few" | "no_offer" | "import_failed" | null;
+            /** @description answers: the drafts waiting to be published. */
+            count: number | null;
+            /** @description The page of the web app where the step is done; null when it is done on this view. */
+            url: string | null;
+        };
+        SharedResultsHistory: {
+            /** @enum {string} */
+            source_name: "Freshdesk" | "Help Scout";
+            window: {
+                /** Format: date-time */
+                from: string;
+                /** Format: date-time */
+                to: string;
+                days: number;
+            };
+            minutes: {
+                value: number | null;
+            };
+            hours_a_month: number | null;
+            articles: {
+                tickets_a_month: number | null;
+                hours_a_month: number | null;
+            };
+            drafts: {
+                tickets_a_month: number | null;
+                hours_a_month: number | null;
+                close_percent: number | null;
+            };
+            totals: {
+                tickets: number | null;
+                questions: number | null;
+                repeat_tickets: number | null;
+                drafts_ready: number | null;
+                articles_still_asked: number | null;
             };
         };
         ResultsHoursSaved: null | {
@@ -18495,7 +18727,7 @@ export interface operations {
                 rated_after?: string;
                 /** @description Rated before this time. */
                 rated_before?: string;
-                /** @description Only the conversations one number of the results page counts: `<snapshot id>:<window>.<metric>`, as `GET /results` names them (for example `…:30d.first_response`; a number of one team member adds `.<agent id>` or `.unassigned`, for example `…:30d.satisfaction_bad.unassigned`). Send it without a status filter: a number counts conversations in any status. A snapshot that is no longer kept (numbers are worked out again every hour or so; a replaced one stays 24 hours) answers 410 `results_refreshed`. */
+                /** @description Only the conversations one number of the results page counts: `<snapshot id>:<window>.<metric>`, as `GET /results` names them (for example `…:30d.first_response`; a number of one team member adds `.<agent id>` or `.unassigned`, for example `…:30d.satisfaction_bad.unassigned`). The counts of `GET /results/history` are `<snapshot id>:history.<metric>`, one question's `…:history.question.<question id>`. Send it without a status filter: a number counts conversations in any status. A snapshot that is no longer kept (numbers are worked out again every hour or so; a replaced one stays 24 hours) answers 410 `results_refreshed`. */
                 result?: string;
                 /** @description Only the conversations one count of the team report counts (`GET /results/report`): `<metric>:<from>:<to>` with metric created, answered, waiting or resolved and the period's days, then optionally `:agent:<agent id>`, `:unassigned`, `:tag:<tag id>` or `:untagged` for one row. Send it without a status filter: a count holds conversations in any status. An id of another workspace matches nothing. Not a saved view filter. */
                 report?: string;
@@ -22417,6 +22649,12 @@ export interface operations {
             content: {
                 "application/json": {
                     plan: components["schemas"]["CheckoutPlan"];
+                    /**
+                     * @description The page of this server the payment comes back to.
+                     * @default billing
+                     * @enum {string}
+                     */
+                    return_to?: "billing" | "results";
                 };
             };
         };
@@ -23504,6 +23742,71 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    getResultsHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The history of the imported tickets */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResultsHistory"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    updateResultsHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Minutes one reply takes the team, to one decimal; null uses the time entries again. */
+                    minutes_per_reply?: number | null;
+                    /**
+                     * Format: date
+                     * @description The day Freshdesk (or the old help desk) renews, today or later in the workspace's timezone; null clears it.
+                     */
+                    old_desk_renews_on?: string | null;
+                    /** @description True once the old help desk is cancelled; false takes it back. */
+                    old_desk_cancelled?: boolean;
+                    switch_step?: {
+                        /** @enum {string} */
+                        key: "answers" | "invite" | "domain" | "cancel";
+                        /** @description False brings the step back. */
+                        skipped: boolean;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description The history after the change */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResultsHistory"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     getResultsReport: {

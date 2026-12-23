@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import type { Billing, Me } from '../../api/schemas';
 import { formatBytes } from '../../lib/format-bytes';
 import { formatMonthDay } from '../../lib/format-date';
+import { trialDaysLeft } from '../../lib/trial-days';
 import { useNow } from '../../lib/use-now';
 import { messages } from '../../messages';
 import { ArrowRightIcon, ClockIcon, TriangleAlertIcon, XIcon } from '../../ui/icons';
@@ -26,9 +27,6 @@ interface PlanBannerProps {
   aside?: ReactNode;
 }
 
-const dayMs = 24 * 60 * 60 * 1000;
-// Browser clocks drift: a few minutes of slack keeps a brand new trial at "14 days", not "15".
-const clockSlackMs = 5 * 60 * 1000;
 // From this many days on, the strip says what happens when the trial ends.
 const lockWarningDays = 3;
 
@@ -45,8 +43,7 @@ export function PlanBanner({ plan, isAdmin, workspaceId, billing, timezone = 'UT
     </section>;
   }
   if (plan?.plan !== 'trial') return null;
-  const msLeft = Date.parse(plan.trial_ends_at) - (now ?? clock).getTime();
-  const daysLeft = Math.max(1, Math.ceil((msLeft - clockSlackMs) / dayMs));
+  const daysLeft = trialDaysLeft(plan.trial_ends_at, now ?? clock);
   const ending = daysLeft <= lockWarningDays;
   const stage: TrialStripStage = ending ? 'ending' : 'early';
   const closed = workspaceId !== undefined && (closedNow === stage || isTrialStripClosed(workspaceId, stage));

@@ -345,6 +345,14 @@ replies behind "Used in replies") to 20 ms p95 (5 ms locally) and the list a num
 the 5,000 conversations of the 30-day volume, a page of 50) to the inbox's 100 ms p95 (9 ms locally);
 one seed serves all four. Do not widen any of them.
 
+## In your history budget
+
+`GET /results/history` reads the newest history snapshot, the live state of the import's read and the
+backtest, and the workspace's switch steps: `TestResultsHistoryLatencyBudget` holds it to 100 ms p95 on
+5,000 imported tickets, 20 questions and 200 backtest rows, beside a second workspace of the same size,
+with one database connection and no parallel workers. Counting them is the worker's job, never a
+request's. Do not widen it.
+
 ## Team report budget
 
 `TestReportStaysInBudget` (in `internal/httpapi`) holds the team report (#121) to: the last 30 days

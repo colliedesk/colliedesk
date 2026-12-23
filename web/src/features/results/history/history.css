@@ -1,0 +1,178 @@
+/* "In your history" (docs/user/results.md). Loads with its lazy part, after results.css, backtest-entry.css and purchase.css. */
+/* A. The view: one column of cards under the page's tabs, on the same 960 px measure as the page. */
+.history { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-6); min-width: 0; }
+.history:focus-visible { outline-offset: 4px; }
+.history-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); align-content: start; padding: var(--space-5); }
+.history-card header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-1) var(--space-3); }
+.history-card h2 { margin: 0; font: 600 16px/24px var(--font-sans); }
+.history-card h3 { margin: 0; font: 600 var(--fs-ui)/20px var(--font-sans); }
+.history-card p { margin: 0; }
+/* Links on a count and links on an action look the same everywhere in the view: ink, underlined. */
+.history-link { color: var(--text-1); text-decoration: underline; text-decoration-color: var(--line-strong); text-decoration-thickness: 1px; text-underline-offset: 3px;
+  font-variant-numeric: tabular-nums; }
+.history-link:hover { color: var(--text-1); text-decoration-color: currentColor; }
+/* Progress is neutral here: the orange stays on the one primary button. */
+.history .usage-bar { width: 100%; max-width: 20rem; height: 4px; }
+.history .usage-bar > span { background: var(--text-1); }
+
+/* B. The conclusion and, beside it, the decision. */
+.history-top { display: grid; grid-template-columns: minmax(0, 1fr) 17rem; align-items: start; gap: var(--space-4); min-width: 0; }
+.history-top[data-alone] { grid-template-columns: minmax(0, 1fr); }
+.history-head { display: grid; gap: var(--space-1); }
+.history-card .history-headline { font: 500 var(--fs-body)/32px var(--font-sans); letter-spacing: -0.005em; color: var(--text-1); }
+.history-headline strong { font-size: var(--fs-heading); font-weight: 500; letter-spacing: -0.015em; font-variant-numeric: tabular-nums; }
+.history-about { color: var(--text-2); font-size: var(--fs-ui); line-height: 20px; }
+/* The sum, written as on paper: one line a part, the hours under each other, a full ink rule, the total. */
+.history-sum { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.history-sum :is(th, td) { padding: var(--space-3) 0; border-top: 1px solid var(--line); vertical-align: top; text-align: right; font-weight: 400; line-height: 20px; white-space: nowrap; }
+.history-sum :is(th, td) + :is(th, td) { padding-left: var(--space-5); }
+.history-sum thead th { padding-block: 0 var(--space-2); border-top: 0; vertical-align: bottom; color: var(--text-3); font-size: var(--fs-small); font-weight: 500; }
+.history-sum :is(th, td):first-child { width: 100%; text-align: left; white-space: normal; }
+.history-sum tbody th { color: var(--text-1); font-weight: 500; }
+.history-sum tbody th > span { display: block; margin-top: 2px; color: var(--text-2); font-size: var(--fs-small); font-weight: 400; }
+.history-sum tbody td:last-child { font-weight: 500; }
+.history-sum tfoot :is(th, td) { padding-bottom: 0; border-top-color: var(--text-1); font-weight: 600; }
+.history-sum tbody .history-wait, .history-sum tbody td.history-wait:last-child { color: var(--text-3); font-weight: 400; }
+.history-sum .usage-bar { margin-top: var(--space-2); }
+.history-unit { display: none; }
+/* What the sum rests on: the minutes, and the questions that have no article yet. */
+.history-notes { display: grid; gap: var(--space-2); color: var(--text-2); font-size: var(--fs-small); line-height: 20px; }
+.history-minutes { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-3); }
+.history-minutes strong { color: var(--text-1); font-weight: 600; }
+.history-form { display: grid; gap: var(--space-2); justify-items: start; }
+.history-form > label { color: var(--text-1); font-size: var(--fs-ui); font-weight: 500; line-height: 20px; }
+.history-form-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.history-form-row > input { width: 6rem; font-variant-numeric: tabular-nums; }
+.history-form-row > input[type="date"] { width: 10.5rem; }
+.history-form input[aria-invalid="true"] { border-color: var(--danger); }
+.history-form .error-copy { color: var(--danger); font-size: var(--fs-small); }
+
+.history-trial { display: flex; align-items: center; gap: var(--space-2); color: var(--text-2); font-size: var(--fs-small); line-height: 20px; }
+.history-trial .icon { flex: none; width: 14px; height: 14px; color: var(--text-3); }
+.history-offer { display: grid; align-content: start; gap: var(--space-1); }
+.history-offer > p { color: var(--text-2); font-size: var(--fs-small); line-height: 20px; }
+.history-offer > .history-price { color: var(--text-1); font-size: var(--fs-ui); }
+.history-price strong { font-size: var(--fs-body); font-weight: 600; font-variant-numeric: tabular-nums; }
+.history-offer > .history-fit { margin-top: var(--space-2); color: var(--text-1); }
+.history-plan > :is(button, .button) { width: 100%; }
+.results-page .history a.button.primary-action { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.results-page .history a.button.primary-action:hover { border-color: var(--accent-hover); background: var(--accent-hover); }
+
+/* C. Three proofs in one card, split by space; a number, then its facts on one edge. */
+.history-proofs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-6); }
+.history-proofs > section { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--space-1); min-width: 0; }
+.history-proofs > section > p { color: var(--text-2); font-size: var(--fs-small); line-height: 20px; }
+.history-facts { display: grid; margin: var(--space-2) 0 0; }
+.history-facts > div { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); border-top: 1px solid var(--line); padding: var(--space-2) 0; font-size: var(--fs-small); line-height: 20px; }
+/* The share page's facts sit two by two on its wide card. */
+.history-facts-wide { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--space-8); margin-top: 0; }
+.history-facts dt { min-width: 0; color: var(--text-2); }
+.history-facts dd { flex: none; margin: 0; color: var(--text-1); font-variant-numeric: tabular-nums; }
+
+/* D. Questions: the help center table of the page (.results-helpcenter-table), with a state and one action a row. */
+.history-questions td:first-child { overflow-wrap: anywhere; }
+.history-questions :is(th, td):not(:first-child) { white-space: nowrap; }
+.history-questions :is(th, td):is([data-col="state"], [data-col="act"]) { text-align: left; }
+.history-questions :is(th, td) { padding-right: var(--space-5); }
+.history-questions :is(th, td):last-child { padding-right: 0; }
+.history-questions td { line-height: 20px; }
+.history-none { color: var(--text-3); }
+.history-state { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font-size: var(--fs-small); }
+.history-state::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: var(--radius-full); box-shadow: inset 0 0 0 1.5px var(--text-3); }
+.history-state[data-state="draft"]::before { background: linear-gradient(90deg, var(--text-2) 50%, transparent 50%); box-shadow: inset 0 0 0 1.5px var(--text-2); }
+.history-state[data-state="article"]::before { background: var(--text-1); box-shadow: none; }
+.history-state[data-state="published"]::before { background: var(--text-3); box-shadow: none; }
+.history-more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); color: var(--text-3); font-size: var(--fs-small); }
+
+/* E. Switch checklist: a real sequence, so the marks are numbers until a step is done. */
+.history-steps { display: grid; margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.history-steps > li { counter-increment: step; display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: start; gap: var(--space-1) var(--space-3); border-top: 1px solid var(--line); padding: var(--space-3) 0; }
+.history-steps > li:last-child { padding-bottom: 0; }
+.history-mark { display: grid; place-items: center; width: 20px; height: 20px; border: 1px solid var(--line-control); border-radius: var(--radius-full); color: var(--text-2);
+  font-size: 11px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+.history-mark::before { content: counter(step); }
+li[data-status="done"] > .history-mark, li[data-status="skipped"] > .history-mark { border: 0; }
+li[data-status="done"] > .history-mark::before, li[data-status="skipped"] > .history-mark::before { content: none; }
+li[data-status="done"] > .history-mark { color: var(--ok); }
+li[data-status="skipped"] > .history-mark { color: var(--text-3); }
+.history-mark svg { width: 20px; height: 20px; }
+.history-step { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-width: 0; }
+.history-step > p { color: var(--text-2); font-size: var(--fs-small); line-height: 20px; }
+li:is([data-status="done"], [data-status="skipped"]) h3 { color: var(--text-2); font-weight: 500; }
+.history-step .history-form { margin-top: var(--space-2); }
+.history-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2) var(--space-3); }
+/* Quiet actions (Change, Skip, Undo, Cancel) are ink: the orange is the one primary button's. */
+.history .link-button { color: var(--text-2); font-size: var(--fs-small); font-weight: 500; }
+.history-team { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); border-radius: var(--radius); background: var(--surface-2); padding: var(--space-2) var(--space-3); }
+.history-steps-done > summary { width: fit-content; cursor: pointer; font-size: var(--fs-small); font-weight: 500; }
+
+/* F. The dialog: welcome-dialog's frame, the plan already chosen. */
+.keep-dialog .plan-price { margin-top: 0; }
+.keep-dialog .plan-price strong { font-size: var(--fs-heading); }
+.keep-dialog h3 { margin: 0; font-size: var(--fs-body); font-weight: 600; line-height: 24px; }
+.keep-plan { display: grid; gap: var(--space-2); }
+.keep-dialog .keep-why { display: grid; gap: var(--space-1); margin: 0; border-top: 1px solid var(--line); padding: var(--space-4) 0 0; list-style: none; color: var(--text-2); font-size: var(--fs-ui); line-height: 20px; }
+.keep-why > li { display: flex; gap: var(--space-2); }
+.keep-why .icon { flex: none; width: 14px; height: 14px; margin-top: 3px; color: var(--text-2); }
+
+@media (max-width: 56rem) {
+  .history-top { grid-template-columns: minmax(0, 1fr); }
+  .history-plan > :is(button, .button) { justify-self: start; width: auto; }
+  .history-proofs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .history-proofs > section:last-child { grid-column: 1 / -1; }
+}
+/* Fingers: every count, action and form control of the view is 44 px on phones and touch tablets. */
+@media (max-width: 44rem), (pointer: coarse) {
+  /* In running text the finger's area lies over the link, so the words keep their spacing; alone in a cell it is the box. */
+  .history-link { position: relative; }
+  .history-link::after { content: ""; position: absolute; left: 50%; top: 50%; width: max(100%, var(--touch)); height: var(--touch); translate: -50% -50%; }
+  :is(.history-facts dd, .history-questions td, .history-acts, .history-more) > .history-link { display: inline-flex; align-items: center; min-width: var(--touch); min-height: var(--touch); margin-block: calc((20px - var(--touch)) / 2); }
+  :is(.history-facts dd, .history-questions td[data-col="act"]) > .history-link { justify-content: flex-end; }
+  .history .link-button { display: inline-flex; justify-content: flex-start; min-width: var(--touch); }
+  .history :is(button, a.button):not(.link-button, .help-tip-button) { --control: var(--touch); min-height: var(--touch); }
+  .history-form-row > input { min-height: var(--touch); }
+  .history-facts > div { padding-block: var(--space-3); }
+  .history-steps-done > summary { min-height: var(--touch); display: inline-flex; align-items: center; }
+}
+/* A touch tablet keeps the table: the 44 px box ends on its column's edge (numbers right, actions left). */
+@media (min-width: 44.01rem) and (pointer: coarse) {
+  .history-questions td[data-col="tickets"] > .history-link { justify-content: flex-end; }
+  .history-questions td[data-col="act"] > .history-link { justify-content: flex-start; }
+}
+@media (max-width: 44rem) {
+  .keep-dialog.welcome-dialog .form-dialog-footer .link-action { padding-inline: 0; justify-content: flex-start; }
+  .history { gap: var(--space-3); }
+  .history-top { gap: var(--space-3); }
+  .history-card { padding: var(--space-4); }
+  .history-plan > :is(button, .button) { width: 100%; }
+  .history-proofs, .history-facts-wide { grid-template-columns: minmax(0, 1fr); }
+  /* The sum on a phone: the part's name, then its line of arithmetic with the hours at the right edge. */
+  .history-sum, .history-sum :is(tbody, tfoot) { display: block; }
+  .history-sum thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .history-sum { position: relative; }
+  .history-sum tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); border-top: 1px solid var(--line); padding: var(--space-3) 0; }
+  .history-sum tfoot tr { border-top-color: var(--text-1); padding-bottom: 0; }
+  .history-sum :is(th, td), .history-sum :is(th, td) + :is(th, td) { padding: 0; border: 0; }
+  .history-sum tbody :is(th, td):first-child { flex: 1 1 100%; }
+  .history-sum tfoot th { flex: 1; width: auto; }
+  .history-sum td:last-child { margin-left: auto; }
+  .history-sum tfoot td:not(:last-child) { display: none; }
+  .history-unit { display: inline; }
+  /* Each question is a card: its words, then label and value pairs two by two, then the state and its action. */
+  .history-questions, .history-questions tbody { display: block; }
+  .history-questions { position: relative; }
+  .history-questions thead { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .history-questions tbody tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: center; gap: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); padding: var(--space-3) 0; }
+  .history-questions tbody td, .history-questions tbody td:not(:first-child) { padding: 0; border: 0; text-align: left; white-space: normal; }
+  .history-questions tbody td:first-child { grid-column: 1 / -1; font-weight: 500; }
+  .history-questions td[data-col="state"] { grid-column: 1 / 3; }
+  .history-questions td[data-col="act"] { justify-self: end; }
+  .history-questions td .results-narrow { display: block; color: var(--text-3); font-size: var(--fs-small); line-height: 16px; }
+  .history-steps > li { grid-template-columns: 20px minmax(0, 1fr); }
+  .history-acts { grid-column: 2; justify-content: flex-start; }
+  .history-team :is(button, a.button) { flex: 1 1 100%; justify-content: center; }
+}
+@media (min-width: 44.01rem) and (max-width: 56rem) { .history-questions :is(th, td) { padding-right: var(--space-3); } }
+
+/* aria-disabled, not disabled: the button keeps the focus, so Escape still closes the dialog if the checkout fails. */
+.keep-dialog button[aria-disabled="true"] { cursor: progress; opacity: .7; }

@@ -272,6 +272,7 @@ func (s idleSink) AIAutoAnswerResolution(export.AIAutoAnswerResolution) error   
 func (s idleSink) SatisfactionSurvey(export.SatisfactionSurvey) error                   { return nil }
 func (s idleSink) AIChatSession(export.AIChatSession) error                             { return nil }
 func (s idleSink) ResultsBaseline(export.ResultsBaseline) error                         { return nil }
+func (s idleSink) ResultsHistory(export.ResultsHistory) error                           { return nil }
 func (s idleSink) AIAutomaticLimits(export.AIAutomaticLimits) error                     { return nil }
 func (s idleSink) ResponseTargets(export.ResponseTargets) error                         { return nil }
 func (s idleSink) MigrationRequest(export.MigrationRequest) error                       { return nil }

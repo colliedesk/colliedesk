@@ -53,7 +53,10 @@ export const requesterEmail = (id: number) => contactEmail(requesterIndex(id));
 
 // recentTopics (#349, drafts after an import): every ticket solved in the 25 days before now, its subject one of four
 // questions asked again and again (a reply or a forward of them too): 40% refunds, 30% delivery, 20% login, 10% invoices.
-interface Options { apiKey: string; agentEmail: string; archiveForbidden?: boolean; cannedUnavailable?: boolean; knowledgeBase?: boolean; links?: boolean; fixed?: boolean; recentTopics?: boolean }
+interface Options { apiKey: string; agentEmail: string; archiveForbidden?: boolean; cannedUnavailable?: boolean; knowledgeBase?: boolean; links?: boolean; fixed?: boolean; recentTopics?: boolean; history?: boolean }
+// history (#350, In your history): the same four questions over the 75 days before now, so a month's number can be
+// given; with knowledgeBase too, two more published articles answer two of them word for word: the refund one, written
+// before the tickets (still asked), and the parcel one, written after them (published).
 export const recentTopics = ['How do I get a refund for a cancelled order', 'My parcel has not arrived yet', 'I cannot log in to my account', 'Please send a copy of my invoice'] as const;
 const recentTopicOf = (id: number) => recentTopics[id % 10 < 4 ? 0 : id % 10 < 7 ? 1 : id % 10 < 9 ? 2 : 3];
 const recentPrefix = (id: number) => ['', 'Re: ', 'RE: Fwd: '][id % 3];
@@ -204,7 +207,7 @@ export class FakeFreshdesk {
     } else if (path === '/api/v2/solutions/categories') {
       this.page(response, url, this.options.knowledgeBase ? [{ id: 7001, name: 'Help', description: 'How to use Acme', created_at: iso(epoch), updated_at: iso(epoch) }] : []);
     } else if (path === '/api/v2/solutions/categories/7001/folders' && this.options.knowledgeBase) {
-      this.page(response, url, [{ id: 7101, name: 'Start', description: null, parent_folder_id: null, articles_count: this.options.links ? 3 : 2, sub_folders_count: 0, visibility: 1,
+      this.page(response, url, [{ id: 7101, name: 'Start', description: null, parent_folder_id: null, articles_count: (this.options.links ? 3 : 2) + (this.options.history ? 2 : 0), sub_folders_count: 0, visibility: 1,
         created_at: iso(epoch), updated_at: iso(epoch) }]);
     } else if (path === '/api/v2/solutions/folders/7101/subfolders' && this.options.knowledgeBase) {
       this.page(response, url, []);
@@ -215,6 +218,10 @@ export class FakeFreshdesk {
         kbArticle(7201, 'Getting started with Acme', 2, `<p>Open <b>Settings</b>.</p><p><img src="${this.apiURL}/helpdesk/attachments/7301" alt="Settings page"></p>${links}`),
         kbArticle(7202, 'Coming soon', 1, '<p>Not ready.</p>'),
         ...(this.options.links ? [kbArticle(7203, 'Reset your password', 2, '<p>Choose <b>Reset</b>. More in <a href="/support/solutions/folders/7101">Start</a>.</p>')] : []),
+        ...(this.options.history ? [
+          kbArticle(7204, recentTopics[0], 2, '<p>Open <b>Orders</b>, pick the order and press Refund.</p>'),
+          { ...kbArticle(7205, recentTopics[1], 2, '<p>Open <b>Orders</b> and follow the tracking link.</p>'), created_at: iso(this.startedAt), updated_at: iso(this.startedAt) },
+        ] : []),
       ]);
     } else if (path === '/api/v2/solutions/folders/7101/articles/es' && this.options.knowledgeBase) {
       this.page(response, url, [kbArticle(7201, 'Primeros pasos con Acme', 2, '<p>Abra <b>Ajustes</b>.</p>')]);
@@ -269,15 +276,20 @@ export class FakeFreshdesk {
 
   private ticketIDs() { return Array.from({ length: fixture.tickets }, (_, index) => index + 1); }
 
-  // created is when ticket id was opened: in 2024, or with recentTopics in the 25 days before the fake started.
-  private created(id: number) { return this.options.recentTopics ? this.startedAt - (fixture.tickets - id + 1) * 2 * 3_600_000 : epoch + id * 3_600_000; }
+  // created is when ticket id was opened: in 2024, or before the fake started (one every 2 hours with
+  // recentTopics, one every 6 with history).
+  private created(id: number) {
+    const hoursApart = this.options.history ? 6 : this.options.recentTopics ? 2 : 0;
+    return hoursApart ? this.startedAt - (fixture.tickets - id + 1) * hoursApart * 3_600_000 : epoch + id * 3_600_000;
+  }
   private readonly startedAt = Date.now();
 
   private ticket(id: number, full: boolean, stats = false) {
     const created = this.created(id);
-    const subject = this.options.recentTopics ? `${recentPrefix(id)}${recentTopicOf(id)}` : ticketSubject(id);
+    const repeated = this.options.recentTopics || this.options.history;
+    const subject = repeated ? `${recentPrefix(id)}${recentTopicOf(id)}` : ticketSubject(id);
     const ticket: Record<string, unknown> = {
-      id, subject, status: this.options.recentTopics ? [4, 5][id % 2] : [2, 3, 4, 5][id % 4], priority: [1, 2, 3, 4][id % 4], source: 1, type: id % 2 ? 'Question' : 'Problem',
+      id, subject, status: repeated ? [4, 5][id % 2] : [2, 3, 4, 5][id % 4], priority: [1, 2, 3, 4][id % 4], source: 1, type: id % 2 ? 'Question' : 'Problem',
       spam: false, deleted: false, requester_id: 1001 + requesterIndex(id), responder_id: id % 4 === 0 ? 101 : null,
       company_id: null, group_id: null, tags: [...(id % 3 === 0 ? ['billing'] : []), ...(id % 3 === 1 ? ['shipping', 'vip'] : [])],
       due_by: null, fr_due_by: null, cc_emails: [], fwd_emails: [], to_emails: null,
