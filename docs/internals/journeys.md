@@ -95,6 +95,7 @@ seeds a second workspace with rows that would fit better, and asserts they are n
 - `answer` (5 calls, send token; given a code like #3): find it, read it, search the knowledge base, read the article, send the reply and resolve.
 - `follow_up` (5 calls with two conversations due, send token; given 3 days): list pending conversations waiting on the customer for more than 3 days, read each and send a reminder that keeps it pending.
 - `report` (2 calls, read token, `?toolsets=workspace`; given "today"): read the workspace timezone, then the team report for today, created and resolved per tag.
+- `freshdesk_workflow` (7 calls, send token; given a tag): take the open ticket with the tag, read it, read the refund policy, leave a note, tag it, make it urgent and mine, answer and keep it pending. It is the example on `docs/user/freshdesk-mcp-map.md`, and fails when the page shows other calls (#375).
 
 The budgets are in `server/internal/mcpserver/testdata/agent-journeys.json`. A journey must make exactly
 its budget, counted by the test and by the server's `mcp tool call` log lines. When a tool or field saves a

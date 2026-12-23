@@ -50,6 +50,7 @@ Running Colliedesk on your own server? Install, email delivery, configuration an
 - [VS Code](connect-vscode.md)
 - [Claude Desktop](connect-claude-desktop.md)
 - [Agent skills](agent-skills.md)
+- [Move AI agent workflows from a Freshdesk MCP](freshdesk-mcp-map.md)
 
 ## Recipes: AI agents at work
 
