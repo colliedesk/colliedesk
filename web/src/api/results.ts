@@ -73,7 +73,15 @@ const shareLinkSchema = z.object({ created_at: date, created_by_name: z.string()
 export const shareLinkStateSchema = z.object({ link: shareLinkSchema.nullable() }) satisfies z.ZodType<JsonResponse<'getResultsShareLink', 200>>;
 const shareLinkCreatedSchema = z.object({ link: shareLinkSchema, url: z.string() }) satisfies z.ZodType<JsonResponse<'createResultsShareLink', 201>>;
 const sharedSideSchema = z.object({ measured_at: date, windows: z.object({ '30d': resultsWindowSchema, '7d': resultsWindowSchema }) });
+// The totals of "In your history" on a share link: numbers only, never an id, a title or a plan.
+const sharedPart = { tickets_a_month: count.nullable(), hours_a_month: z.number().nullable() };
+const sharedHistorySchema = z.object({
+  source_name: z.enum(['Freshdesk', 'Help Scout']), window: z.object({ from: date, to: date, days: count }), minutes: z.object({ value: z.number().nullable() }),
+  hours_a_month: z.number().nullable(), articles: z.object(sharedPart), drafts: z.object({ ...sharedPart, close_percent: count.nullable() }),
+  totals: z.object({ tickets: count.nullable(), questions: count.nullable(), repeat_tickets: count.nullable(), drafts_ready: count.nullable(), articles_still_asked: count.nullable() }),
+});
 export const sharedResultsSchema = z.object({
+  history: sharedHistorySchema.nullable(),
   workspace_name: z.string(), computed_at: date.nullable(), baseline_from: z.enum(['freshdesk', 'helpscout']).nullable(),
   baseline_import_status: z.enum(['OK', 'UNVERIFIED']).nullable(),
   current: sharedSideSchema.nullable(), baseline: sharedSideSchema.nullable(),

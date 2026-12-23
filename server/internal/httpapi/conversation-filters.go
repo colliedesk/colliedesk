@@ -156,6 +156,9 @@ func conversationFilterFromQuery(query url.Values, channels []string) (store.Con
 	return filter, nil
 }
 
+// historyResultWindow is the window of a number of "In your history": it covers the imported history.
+const historyResultWindow = "history"
+
 // resultFilterFromQuery reads the result filter of GET /conversations: `<snapshot id>:<window>.<metric>`,
 // and the team report's report filter. Neither is a saved view filter: a snapshot is replaced every hour
 // or so, and a report count names its period.
@@ -171,12 +174,20 @@ func resultFilterFromQuery(query url.Values, filter *store.ConversationFilter) e
 	window, name, named := strings.Cut(metric, ".")
 	// A number of one team member names them after the metric (satisfaction_bad.<agent id>, or .unassigned).
 	name, member, perMember := strings.Cut(name, ".")
-	if perMember && (!slices.Contains(results.MemberMetrics, name) || (member != results.Unassigned && !contactIDPattern.MatchString(member))) {
-		named = false
+	var known bool
+	if window == historyResultWindow {
+		// A number of "In your history"; a question's conversations take its id.
+		named = named && slices.Contains(results.HistoryMetrics, name) && perMember == (name == "question") &&
+			(!perMember || contactIDPattern.MatchString(member))
+		known = true
+	} else {
+		if perMember && (!slices.Contains(results.MemberMetrics, name) || (member != results.Unassigned && !contactIDPattern.MatchString(member))) {
+			named = false
+		}
+		known = slices.ContainsFunc(results.Windows, func(w results.Window) bool { return w.Key == window }) && slices.Contains(results.Metrics, name)
 	}
-	if !ok || !named || !contactIDPattern.MatchString(snapshot) || !slices.ContainsFunc(results.Windows, func(w results.Window) bool { return w.Key == window }) ||
-		!slices.Contains(results.Metrics, name) {
-		return filterError("result must name a number of the results page: <snapshot id>:<window>.<metric>, as GET /results gives them.")
+	if !ok || !named || !known || !contactIDPattern.MatchString(snapshot) {
+		return filterError("result must name a number of the results page: <snapshot id>:<window>.<metric>, as GET /results and GET /results/history give them.")
 	}
 	filter.ResultSnapshotID, filter.ResultMetric = snapshot, metric
 	return nil

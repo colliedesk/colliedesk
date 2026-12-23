@@ -485,6 +485,9 @@ MCP `catalog-kb-import-drafts.go`.
   `import undo` deletes the offers of its source in its transaction; the articles stay.
 - **Not exported.** An offer is derived state of gaps, which are not exported either; the drafts it
   wrote are articles, exported with `source_meta.gap`.
+- **What In your history reads (#350).** When the last share of an import's conversations is filed, the
+  same transaction writes `kb_import_reads` (the window and how many were read) and
+  `kb_import_answered` (the tickets a published title already answers), per source. Undo deletes both.
 
 ### Drafting an article from a gap
 

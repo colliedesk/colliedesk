@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
+import type { Billing } from '../../api/schemas';
 import { importsApi } from '../../api/imports';
 import { useCreateMutation } from '../../api/use-create';
 import { messages } from '../../messages';
@@ -11,6 +12,7 @@ import { readPendingCheckout } from './checkout-pending';
 import { freshdeskAgentCount } from './freshdesk-agents';
 import { readPlanIntent } from './plan-intent';
 import { useCheckout } from './use-checkout';
+import { useCheckoutWait } from './use-checkout-wait';
 import { can } from '../../lib/can';
 import { hasSeenWelcome, markWelcomeSeen } from './welcome-seen';
 
@@ -31,9 +33,11 @@ export function BillingRoute({ checkoutReturned = false }: BillingRouteProps) {
   // Switched off by the operator: nothing is sold, but a workspace that has or had a subscription still sees
   // it and the portal that cancels it.
   const switchedOff = !enabled && config.data?.billing.switched_off === true;
+  // Back from the checkout now, or within the last hour (from any tab): the plan is waited for and nothing is sold.
+  const returned = useCheckoutWait(checkoutReturned, isAdmin ? me.data?.workspace.id : undefined, client.getQueryData<Billing>(['billing'])?.plan);
   const billing = useQuery({
     queryKey: ['billing'], queryFn: api.billing, enabled: isAdmin && (enabled || switchedOff),
-    refetchInterval: (query) => (checkoutReturned && (query.state.data?.plan === 'trial' || query.state.data?.plan === 'none') ? confirmPollMs : false),
+    refetchInterval: (query) => (returned && (query.state.data?.plan === 'trial' || query.state.data?.plan === 'none') ? confirmPollMs : false),
   });
   const unpaid = billing.data?.plan === 'trial' || billing.data?.plan === 'none';
   // The migration row of a paid Founding or Team 25 workspace says Done once a Freshdesk import has finished.
@@ -59,8 +63,8 @@ export function BillingRoute({ checkoutReturned = false }: BillingRouteProps) {
     intentHandled.current = true;
     clearCheckoutIntent();
     const offered = billing.data?.checkout_plans.find((plan) => plan === wanted);
-    if (offered && unpaid && !checkoutReturned) start(offered);
-  }, [billing.data, cannotBuy, checkoutReturned, start, unpaid]);
+    if (offered && unpaid && !returned) start(offered);
+  }, [billing.data, cannotBuy, returned, start, unpaid]);
   const notEnabled = <main className="settings-page"><p className="muted-copy">{billingMessages.billingNotEnabled}</p></main>;
   if (config.data && !enabled && !switchedOff) return notEnabled;
   if (me.data && !isAdmin) return <main className="settings-page"><p className="muted-copy">{billingMessages.billingAdminsOnly(me.data.plan?.admins ?? [])}</p></main>;
@@ -68,9 +72,9 @@ export function BillingRoute({ checkoutReturned = false }: BillingRouteProps) {
   if (switchedOff && billing.data.status === 'none') return notEnabled;
   const workspaceId = me.data?.workspace.id ?? '';
   const closeWelcome = () => { markWelcomeSeen(workspaceId); setWelcomeClosed(true); };
-  return <BillingPage billing={billing.data} switchedOff={switchedOff} importDone={importDone} timezone={me.data?.timezone ?? 'UTC'} checkoutReturned={checkoutReturned}
-    pendingPlan={checkoutReturned ? readPendingCheckout() : undefined} freshdeskAgents={imports.data ? freshdeskAgentCount(imports.data.items) : undefined} placesLeft={placesLeft}
-    welcome={checkoutReturned && !welcomeClosed && !hasSeenWelcome(workspaceId)} onWelcomeDone={closeWelcome} preferredPlan={readPlanIntent()}
+  return <BillingPage billing={billing.data} switchedOff={switchedOff} importDone={importDone} timezone={me.data?.timezone ?? 'UTC'} checkoutReturned={returned}
+    pendingPlan={returned ? readPendingCheckout() : undefined} freshdeskAgents={imports.data ? freshdeskAgentCount(imports.data.items) : undefined} placesLeft={placesLeft}
+    welcome={returned && !welcomeClosed && !hasSeenWelcome(workspaceId)} onWelcomeDone={closeWelcome} preferredPlan={readPlanIntent()}
     checkoutFailed={failed} portalFailed={portalFailed} starting={starting} onCheckout={start} onRetryCheckout={retry} onCheckAgain={() => void billing.refetch()}
     onManage={() => openPortal()} onRequestMigration={(input) => requestMigration.mutateAsync(input)} />;
 }

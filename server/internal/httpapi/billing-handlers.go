@@ -85,15 +85,28 @@ func billingEmail(email, workspaceID string) string {
 	return email[:at] + "+cd" + strings.ReplaceAll(workspaceID, "-", "")[:8] + email[at:]
 }
 
+// checkoutReturns are the pages a finished checkout comes back to, by the request's return_to.
+var checkoutReturns = map[string]string{
+	"":        "/settings/billing?checkout=success",
+	"billing": "/settings/billing?checkout=success",
+	"results": "/results?view=history&checkout=success",
+}
+
 // createCheckout starts a Polar checkout for the signed-in workspace. The workspace id comes from
 // the session and is the external id of its Polar customer; nothing about the customer is read from
 // the request, so one workspace can never pay for, or be linked to, another.
 func (a *API) createCheckout(response http.ResponseWriter, request *http.Request) {
 	var input struct {
-		Plan string `json:"plan"`
+		Plan     string `json:"plan"`
+		ReturnTo string `json:"return_to"`
 	}
 	if err := decodeJSON(request, &input); err != nil {
 		writeError(response, http.StatusBadRequest, "invalid_request", a.checkoutPlanMessage())
+		return
+	}
+	returnPath, known := checkoutReturns[input.ReturnTo]
+	if !known {
+		writeError(response, http.StatusBadRequest, "invalid_request", `return_to is "billing" or "results": the page the checkout comes back to.`)
 		return
 	}
 	product, ok := a.checkoutProduct(input.Plan)
@@ -144,7 +157,7 @@ func (a *API) createCheckout(response http.ResponseWriter, request *http.Request
 		return
 	}
 	url, err := a.polar.CreateCheckout(request.Context(), polar.CheckoutRequest{
-		ProductID: product, CustomerID: customerID, SuccessURL: a.workspaceOrigin(who.Workspace.Slug) + "/settings/billing?checkout=success", EmbedOrigin: a.requestOrigin(request),
+		ProductID: product, CustomerID: customerID, SuccessURL: a.workspaceOrigin(who.Workspace.Slug) + returnPath, EmbedOrigin: a.requestOrigin(request),
 	})
 	if err != nil {
 		writeBillingProviderError(response, err)

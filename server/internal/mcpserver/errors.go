@@ -40,6 +40,10 @@ func (c *call) refuse(err error, notFound string) error {
 		return c.refusal("not_found", notFound)
 	case failure.Status == 404:
 		return c.refusal("not_found", "Colliedesk could not find that.")
+	case failure.Status == 410 && failure.Code == "results_refreshed":
+		// A number's list is kept a day; the same call can never work again.
+		return c.refusal("not_found", "These numbers were refreshed, so this result no longer opens anything. Read them again and use the new result: "+
+			"colliedesk_results_history_get for a result with :history., colliedesk_results_get for one with :30d. or :7d.")
 	case failure.Status == 409 && failure.Code == "synced_from_freshdesk":
 		return c.refusal("conflict", "Nothing was sent: this conversation is kept in sync with Freshdesk, which is still where the team answers customers. "+
 			"Write a note instead with colliedesk_note_add, or answer in Freshdesk. Once the support email reaches Colliedesk, an admin switches with "+

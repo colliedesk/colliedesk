@@ -33,7 +33,7 @@ const words: Partial<Record<InboxQueryKey, readonly string[]>> = {
 };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // A number of one team member ends with their id, or unassigned.
-const resultPattern = /^[0-9a-f-]{36}:(30d|7d)\.[a-z_]+(\.([0-9a-f-]{36}|unassigned))?$/;
+const resultPattern = /^[0-9a-f-]{36}:(30d|7d|history)\.[a-z_]+(\.([0-9a-f-]{36}|unassigned))?$/;
 // A count of the team report: `<metric>:<from>:<to>` and maybe one row.
 const reportPattern = /^(created|answered|waiting|resolved)(:\d{4}-\d\d-\d\d){2}(:(agent|tag):[0-9a-f-]{36}|:unassigned|:untagged)?$/;
 const instant = /^\d{4}-\d\d-\d\dT[\d:.]+(Z|[+-]\d\d:\d\d)$/;

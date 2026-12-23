@@ -253,6 +253,8 @@ var routeAccess = map[string]TokenAccess{
 	"GET /api/v1/results":                                                            need(auth.PermResultsRead),
 	"GET /api/v1/results/report":                                                     need(auth.PermResultsRead),
 	"GET /api/v1/results/report/export.csv":                                          need(auth.PermResultsRead),
+	"GET /api/v1/results/history":                                                    need(auth.PermResultsRead),
+	"PATCH /api/v1/results/history":                                                  need(auth.PermResultsShare),
 	"GET /api/v1/results/share-link":                                                 need(auth.PermResultsShare),
 	// A share link puts the numbers outside sign-in: data leaving, so it is a permission of its own.
 	"POST /api/v1/results/share-link":            need(auth.PermResultsShare),

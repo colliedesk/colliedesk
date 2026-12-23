@@ -1239,6 +1239,18 @@ type ResultsBaseline struct {
 	Numbers     json.RawMessage `json:"numbers"`
 }
 
+// ResultsHistory is what the team typed into "In your history" of the Results page
+// (docs/user/results.md): the minutes a reply takes, when the old help desk renews and whether it was
+// cancelled, and the switch steps skipped. The numbers themselves are counted from the tickets.
+type ResultsHistory struct {
+	MinutesPerReply    *float64   `json:"minutes_per_reply"`
+	OldDeskRenewsOn    *string    `json:"old_desk_renews_on"`
+	OldDeskCancelledAt *time.Time `json:"old_desk_cancelled_at"`
+	SkippedSteps       []string   `json:"skipped_steps"`
+	UpdatedByAgentID   *string    `json:"updated_by_agent_id"`
+	UpdatedAt          time.Time  `json:"updated_at"`
+}
+
 // AIAutomaticLimits is how many automatic AI tasks the workspace runs a UTC day and a minute, and how
 // many drafts and intake decisions of them a day; written once someone set them.
 type AIAutomaticLimits struct {
@@ -1596,7 +1608,7 @@ type Conversation struct {
 }
 
 // Sink receives the records of one workspace in archive order: Workspace, then Agent*, Contact*,
-// ContactMerge*, Tag*, SavedReply*, SavedReplyVersion*, SavedView*, AgentRequest*, ImportJob*, ImportPerson*, ImportItem*, AIProvider*, AISlot*, AISettingsEvent*, AISourceConsent*, AIUsage*, AIDraft*, AITriage*, AIChatSession*, LiveChat*, ResultsBaseline*, AIAutomaticLimits*, ResponseTargets*, MigrationRequest*, AutofixInstallation*, AutofixRepo*, AutofixConnector*, Fix*, FixEvent*, Channel*, ChannelEvent*, ChannelAILevel*, ChannelInboundEvent*, ChannelThread*, ChannelThreadItem*, ChannelSender*, NumberSeries*, ConversationThreadItem*, ConversationThreadKey*, IntakeGathering*, IntakeDecision*, IntakeEvalRun*, MessageMove*, SavedReplyApplication*, AIBacktest*, then per conversation BeginConversation, Message*, EndConversation. A conversation is
+// ContactMerge*, Tag*, SavedReply*, SavedReplyVersion*, SavedView*, AgentRequest*, ImportJob*, ImportPerson*, ImportItem*, AIProvider*, AISlot*, AISettingsEvent*, AISourceConsent*, AIUsage*, AIDraft*, AITriage*, AIChatSession*, LiveChat*, ResultsBaseline*, ResultsHistory*, AIAutomaticLimits*, ResponseTargets*, MigrationRequest*, AutofixInstallation*, AutofixRepo*, AutofixConnector*, Fix*, FixEvent*, Channel*, ChannelEvent*, ChannelAILevel*, ChannelInboundEvent*, ChannelThread*, ChannelThreadItem*, ChannelSender*, NumberSeries*, ConversationThreadItem*, ConversationThreadKey*, IntakeGathering*, IntakeDecision*, IntakeEvalRun*, MessageMove*, SavedReplyApplication*, AIBacktest*, then per conversation BeginConversation, Message*, EndConversation. A conversation is
 // streamed message by message because one thread can be larger than any sensible page. Writer is the Sink that builds the archive.
 type Sink interface {
 	Workspace(Workspace) error
@@ -1652,6 +1664,7 @@ type Sink interface {
 	AIChatSession(AIChatSession) error
 	LiveChat(LiveChat) error
 	ResultsBaseline(ResultsBaseline) error
+	ResultsHistory(ResultsHistory) error
 	AIAutomaticLimits(AIAutomaticLimits) error
 	ResponseTargets(ResponseTargets) error
 	MigrationRequest(MigrationRequest) error

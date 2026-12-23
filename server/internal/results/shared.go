@@ -18,6 +18,8 @@ type Shared struct {
 	Current              *SharedSide            `json:"current"`
 	Baseline             *SharedSide            `json:"baseline"`
 	HoursSaved           map[string]*HoursSaved `json:"hours_saved"`
+	// History is the totals of "In your history" (#350), null without an import to count.
+	History *SharedHistory `json:"history"`
 }
 
 // SharedSide is one side's windows, as the page shows them.
@@ -75,4 +77,52 @@ func withoutShadow(windows map[string]*Numbers) map[string]*Numbers {
 		out[key] = numbers
 	}
 	return out
+}
+
+// SharedHistory is what a share link shows of "In your history": totals only, no id, title or word of
+// anyone, no plan and no switch step.
+type SharedHistory struct {
+	SourceName string        `json:"source_name"`
+	Window     HistoryWindow `json:"window"`
+	Minutes    struct {
+		Value *float64 `json:"value"`
+	} `json:"minutes"`
+	HoursAMonth *float64 `json:"hours_a_month"`
+	Articles    struct {
+		TicketsAMonth *int     `json:"tickets_a_month"`
+		HoursAMonth   *float64 `json:"hours_a_month"`
+	} `json:"articles"`
+	Drafts struct {
+		TicketsAMonth *int     `json:"tickets_a_month"`
+		HoursAMonth   *float64 `json:"hours_a_month"`
+		ClosePercent  *int     `json:"close_percent"`
+	} `json:"drafts"`
+	Totals struct {
+		Tickets            *int `json:"tickets"`
+		Questions          *int `json:"questions"`
+		RepeatTickets      *int `json:"repeat_tickets"`
+		DraftsReady        *int `json:"drafts_ready"`
+		ArticlesStillAsked *int `json:"articles_still_asked"`
+	} `json:"totals"`
+}
+
+// SharedHistoryFrom keeps of the history what a share link may show; nil with nothing counted.
+func SharedHistoryFrom(page HistoryPage) *SharedHistory {
+	if page.SourceName == nil || page.Window == nil {
+		return nil
+	}
+	shared := &SharedHistory{SourceName: *page.SourceName, Window: *page.Window, HoursAMonth: page.HoursAMonth}
+	shared.Minutes.Value = page.Minutes.Value
+	shared.Articles.TicketsAMonth, shared.Articles.HoursAMonth = page.Articles.TicketsAMonth, page.Articles.HoursAMonth
+	shared.Drafts.TicketsAMonth, shared.Drafts.HoursAMonth, shared.Drafts.ClosePercent = page.Drafts.TicketsAMonth, page.Drafts.HoursAMonth, page.Drafts.ClosePercent
+	count := func(c *HistoryCount) *int {
+		if c == nil {
+			return nil
+		}
+		return &c.Count
+	}
+	totals := page.Totals
+	shared.Totals.Tickets, shared.Totals.RepeatTickets = count(totals.Tickets), count(totals.RepeatTickets)
+	shared.Totals.Questions, shared.Totals.DraftsReady, shared.Totals.ArticlesStillAsked = totals.Questions, totals.DraftsReady, totals.ArticlesStillAsked
+	return shared
 }

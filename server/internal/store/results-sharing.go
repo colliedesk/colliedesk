@@ -129,7 +129,13 @@ func (s *Store) SharedResults(ctx context.Context, token string, now time.Time) 
 			AND (last_viewed_at IS NULL OR last_viewed_at<$3::timestamptz - interval '1 hour')`, workspaceID, shareTokenHash(token), now); err != nil {
 			return results.Shared{}, fmt.Errorf("record the visit: %w", err)
 		}
-		return results.SharedFrom(page, name), nil
+		history, err := results.ReadHistory(ctx, tx, workspaceID, results.HistoryViewer{Now: now})
+		if err != nil {
+			return results.Shared{}, err
+		}
+		shared := results.SharedFrom(page, name)
+		shared.History = results.SharedHistoryFrom(history)
+		return shared, nil
 	})
 }
 

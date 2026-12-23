@@ -106,6 +106,9 @@ func (s *Store) ExportWorkspace(ctx context.Context, workspaceID string, sink ex
 	if err := exportResultsBaseline(ctx, tx, workspaceID, sink); err != nil {
 		return err
 	}
+	if err := exportResultsHistory(ctx, tx, workspaceID, sink); err != nil {
+		return err
+	}
 	if err := exportWorkspaceSettings(ctx, tx, workspaceID, sink); err != nil {
 		return err
 	}
@@ -1390,6 +1393,22 @@ func exportResultsBaseline(ctx context.Context, tx pgx.Tx, workspaceID string, s
 		record.Numbers = json.RawMessage("null")
 	}
 	return sink.ResultsBaseline(record)
+}
+
+// exportResultsHistory writes what the team typed into "In your history", once they typed something.
+func exportResultsHistory(ctx context.Context, tx pgx.Tx, workspaceID string, sink export.Sink) error {
+	var record export.ResultsHistory
+	err := tx.QueryRow(ctx, `SELECT minutes_per_reply::float8,old_desk_renews_on::text,old_desk_cancelled_at,skipped_steps,updated_by_agent_id::text,updated_at
+		FROM results_history_settings WHERE workspace_id=$1`, workspaceID).Scan(&record.MinutesPerReply, &record.OldDeskRenewsOn, &record.OldDeskCancelledAt,
+		&record.SkippedSteps, &record.UpdatedByAgentID, &record.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("export results history: %w", err)
+	}
+	record.OldDeskCancelledAt, record.UpdatedAt = domain.UTCOptional(record.OldDeskCancelledAt), domain.UTC(record.UpdatedAt)
+	return sink.ResultsHistory(record)
 }
 
 // exportWorkspaceSettings writes the settings a person saved that no other file holds: the automatic AI

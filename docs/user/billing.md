@@ -192,6 +192,18 @@ trial (or the subscription) has ended, instead of the inbox.
    again, so a second click cannot start a second payment. The page never says the payment arrived before the
    provider confirms it. If it takes longer than a minute, the page says it is still waiting, gives
    support@colliedesk.com and offers **Check again**. When the plan changes, the page updates by itself.
+   In this browser, **Reports → In your history** and the page of an ended trial wait in the same way, also
+   after a reload or in another tab, and an ended trial opens by itself when the payment is confirmed. After an
+   hour without a confirmation, reload the page to see the plans again; write to support first if you were
+   charged.
+
+**Keep this workspace** on [Reports → In your history](results.md#in-your-history) does the same from
+there: it names the plan that fits your agents and files, **Continue to payment** opens the same payment
+window, and you come back to the same view.
+
+Three days before a paid plan renews, the people who manage billing get one email with what Colliedesk
+did in the last 30 days (drafts sent nearly unchanged, replies AI sent, requests customers did not have
+to send). No email goes when there is nothing to show or the plan is cancelled.
 
 ## After you pay for Founding or Team 25
 
@@ -313,6 +325,8 @@ pages carries the trial's end date; **Plan and billing** does not repeat it.
   `action` `migration_request`, `tool` `freshdesk`, `helpscout`, `zendesk` or `other` with `tool_name`);
   `migration_request` of `colliedesk_setup_progress_get` then shows it. The API is
   `POST /api/v1/billing/migration-request` with `tool` and `tool_name` (Freshdesk stays the default).
+- `POST /api/v1/billing/checkout` takes `return_to` (`billing`, the default, or `results`): the page the
+  person comes back to after paying.
 - A trial reply refused because the customer's mail does not count carries an API reason:
   `mail_not_via_hosted_address` when the mail was posted to the inbound URL instead of the
   forwarding address, and `sender_authentication_failed` when it failed SPF, DKIM or DMARC.

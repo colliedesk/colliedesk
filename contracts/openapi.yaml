@@ -2043,10 +2043,11 @@ paths:
           description: >-
             Only the conversations one number of the results page counts: `<snapshot id>:<window>.<metric>`, as
             `GET /results` names them (for example `…:30d.first_response`; a number of one team member adds
-            `.<agent id>` or `.unassigned`, for example `…:30d.satisfaction_bad.unassigned`). Send it without a status filter: a
-            number counts conversations in any status. A snapshot that is no longer kept (numbers are worked out
+            `.<agent id>` or `.unassigned`, for example `…:30d.satisfaction_bad.unassigned`). The counts of `GET /results/history`
+            are `<snapshot id>:history.<metric>`, one question's `…:history.question.<question id>`. Send it without a
+            status filter: a number counts conversations in any status. A snapshot that is no longer kept (numbers are worked out
             again every hour or so; a replaced one stays 24 hours) answers 410 `results_refreshed`.
-          schema: {type: string, maxLength: 160, pattern: '^[0-9a-f-]{36}:(30d|7d)\.[a-z_]+(\.([0-9a-f-]{36}|unassigned))?$'}
+          schema: {type: string, maxLength: 160, pattern: '^[0-9a-f-]{36}:(30d|7d|history)\.[a-z_]+(\.([0-9a-f-]{36}|unassigned))?$'}
         - name: report
           in: query
           description: >-
@@ -5234,6 +5235,8 @@ paths:
         files included, than its storage cap. `checkout_refusals` of `GET /api/v1/billing` lists them.
         422 `billing_email_refused` when the payment provider does not accept the admin's address (a
         domain that receives no mail, for example); the message gives the provider's reason and what to do.
+        `return_to` picks the page the payment comes back to: `billing` (the default, Settings > Billing)
+        or `results` (Results, "In your history"). It takes no address.
       requestBody:
         required: true
         content:
@@ -5244,6 +5247,7 @@ paths:
               additionalProperties: false
               properties:
                 plan: {$ref: '#/components/schemas/CheckoutPlan'}
+                return_to: {type: string, enum: [billing, results], default: billing, description: 'The page of this server the payment comes back to.'}
       responses:
         '200': {$ref: '#/components/responses/BillingLink'}
         '400': {$ref: '#/components/responses/BadRequest'}
@@ -6172,6 +6176,59 @@ paths:
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/results/history:
+    get:
+      operationId: getResultsHistory
+      x-permission: results:read
+      description: >-
+        "In your history" (docs/user/results.md): what Colliedesk takes off the team, added up from the
+        history it imported (repeat questions, AI drafts on past tickets, the time entries), and after
+        paying the month's measured numbers. A background worker works the counts out; the totals are
+        added on the request from them and the minutes per reply in effect, so a typed number shows at
+        once. No number of a part that is still `computing` is given. Every count names, in `result`,
+        the conversations behind it (the `result` filter of `GET /conversations`). Question titles,
+        article titles and draft titles are the customers' and the team's words: only callers with
+        `kb_articles:read` get them, others get the numbers.
+      responses:
+        '200':
+          description: The history of the imported tickets
+          content: {application/json: {schema: {$ref: '#/components/schemas/ResultsHistory'}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    patch:
+      operationId: updateResultsHistory
+      x-permission: results:share
+      description: >-
+        Changes what only the team knows about its history: the minutes a reply takes (null goes back to
+        the measured number), when Freshdesk renews (null clears it; a reminder email goes a week before),
+        whether Freshdesk is cancelled, and skipping or bringing back one step of the switch checklist.
+        Send at least one field. Answers the new history at once. Needs `results:share`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                minutes_per_reply: {type: [number, 'null'], minimum: 0.1, maximum: 480, description: 'Minutes one reply takes the team, to one decimal; null uses the time entries again.'}
+                old_desk_renews_on: {type: [string, 'null'], format: date, description: 'The day Freshdesk (or the old help desk) renews, today or later in the workspace''s timezone; null clears it.'}
+                old_desk_cancelled: {type: boolean, description: 'True once the old help desk is cancelled; false takes it back.'}
+                switch_step:
+                  type: object
+                  additionalProperties: false
+                  required: [key, skipped]
+                  properties:
+                    key: {type: string, enum: [answers, invite, domain, cancel]}
+                    skipped: {type: boolean, description: False brings the step back.}
+      responses:
+        '200':
+          description: The history after the change
+          content: {application/json: {schema: {$ref: '#/components/schemas/ResultsHistory'}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
   /api/v1/results/report:
     get:
       operationId: getResultsReport
@@ -14298,9 +14355,12 @@ components:
     SharedResults:
       type: object
       additionalProperties: false
-      required: [workspace_name, computed_at, baseline_from, baseline_import_status, current, baseline, hours_saved]
+      required: [workspace_name, computed_at, baseline_from, baseline_import_status, current, baseline, hours_saved, history]
       properties:
         workspace_name: {type: string}
+        history:
+          description: 'The totals of "In your history" without any id, title, article, plan or date of the trial or renewal; null without an imported history.'
+          oneOf: [{$ref: '#/components/schemas/SharedResultsHistory'}, {type: 'null'}]
         baseline_import_status:
           type: [string, 'null']
           enum: [OK, UNVERIFIED, null]
@@ -14333,6 +14393,235 @@ components:
           properties:
             30d: {$ref: '#/components/schemas/ResultsWindow'}
             7d: {$ref: '#/components/schemas/ResultsWindow'}
+    ResultsHistory:
+      type: object
+      additionalProperties: false
+      required: [state, source_name, snapshot_id, computed_at, window, minutes, articles, drafts, hours_a_month, totals, questions, questions_total, measured, switch]
+      properties:
+        state:
+          type: string
+          enum: [none, failed, computing, ready]
+          description: >-
+            `none`: no import finished. `failed`: the import's reconcile report says FAILED, so nothing is
+            added up (import again). `computing`: a part is still being worked out. `ready`: every part
+            that can be worked out is.
+        source_name: {type: [string, 'null'], enum: [Freshdesk, Help Scout, null], description: The help desk the history was imported from.}
+        snapshot_id: {type: [string, 'null'], format: uuid, description: 'The stored counts; names them in the `result` filter.'}
+        computed_at: {type: [string, 'null'], format: date-time}
+        window:
+          description: 'The days counted: at most 90 before the latest full import. `from` is where those days start: the oldest ticket of a shorter history. A month''s number is count × 30 / days, and is null below 30 days.'
+          oneOf:
+            - {type: 'null'}
+            - type: object
+              additionalProperties: false
+              required: [from, to, days]
+              properties:
+                from: {type: string, format: date-time}
+                to: {type: string, format: date-time}
+                days: {type: integer, minimum: 0, maximum: 90}
+        minutes:
+          type: object
+          additionalProperties: false
+          description: Minutes one reply takes the team. Without a value there is no hour total; Colliedesk never guesses it.
+          required: [value, from, measured, sample]
+          properties:
+            value: {type: [number, 'null'], description: The number in effect.}
+            from: {type: [string, 'null'], enum: [time_entries, typed, null]}
+            measured: {type: [number, 'null'], description: 'The median of the time entries (logged minutes of a conversation divided by the team''s replies); null below 5 conversations.'}
+            sample: {oneOf: [{$ref: '#/components/schemas/HistoryCount'}, {type: 'null'}], description: The conversations the median was measured on.}
+        articles:
+          type: object
+          additionalProperties: false
+          description: 'Part 1, repeat questions an article can still take: a ready draft, or an article published since their tickets (`published`). A question still asked (`article`) counts in part 2.'
+          required: [state, progress, tickets, tickets_a_month, hours_a_month, uncovered]
+          properties:
+            state: {type: string, enum: [computing, ready, too_few, import_again], description: '`import_again`: the import is older than this view; import again to count it.'}
+            progress: {oneOf: [{$ref: '#/components/schemas/HistoryProgress'}, {type: 'null'}]}
+            tickets: {oneOf: [{$ref: '#/components/schemas/HistoryCount'}, {type: 'null'}], description: 'Solved tickets with a team reply in a question with state `draft` or `published`.'}
+            tickets_a_month: {type: [integer, 'null'], description: '`tickets` × 30 / days, rounded to a whole ticket.'}
+            hours_a_month: {type: [number, 'null'], description: '`tickets_a_month` × minutes, in hours to one decimal; null without minutes or below 30 days. Given as soon as this part is ready.'}
+            uncovered: {oneOf: [{$ref: '#/components/schemas/HistoryCount'}, {type: 'null'}], description: 'The same kind of tickets in questions with no article yet.'}
+        drafts:
+          type: object
+          additionalProperties: false
+          description: Part 2, the other solved tickets, of which AI drafts were close on this share (the backtest).
+          required: [state, stopped, progress, backtest_id, scored, close, partly, "off", close_percent, tickets, tickets_a_month, hours_a_month]
+          properties:
+            state: {type: string, enum: [none, computing, ready, too_few], description: '`none`: no backtest was run (no AI provider). `too_few`: fewer than 20 tickets were scored.'}
+            stopped: {type: boolean, description: 'The run scored 20 or more tickets but was stopped before the end.'}
+            progress: {oneOf: [{$ref: '#/components/schemas/HistoryProgress'}, {type: 'null'}]}
+            backtest_id: {type: [string, 'null'], format: uuid}
+            scored: {oneOf: [{$ref: '#/components/schemas/HistoryCount'}, {type: 'null'}]}
+            close: {oneOf: [{$ref: '#/components/schemas/HistoryCount'}, {type: 'null'}]}
+            partly: {oneOf: [{$ref: '#/components/schemas/HistoryCount'}, {type: 'null'}]}
+            "off": {oneOf: [{$ref: '#/components/schemas/HistoryCount'}, {type: 'null'}]}
+            close_percent: {type: [integer, 'null'], minimum: 0, maximum: 100}
+            tickets: {oneOf: [{$ref: '#/components/schemas/HistoryCount'}, {type: 'null'}], description: 'Every solved ticket with a team reply that part 1 does not count, those of still asked (`article`) questions among them.'}
+            tickets_a_month: {type: [integer, 'null'], description: '`tickets` × the close share × 30 / days, rounded to a whole ticket.'}
+            hours_a_month: {type: [number, 'null'], description: '`tickets_a_month` × half the minutes, in hours to one decimal; null without minutes or below 30 days. Given as soon as this part is ready.'}
+        hours_a_month:
+          type: [number, 'null']
+          description: >-
+            The two parts' `hours_a_month` added up, so the written sum always adds to it. Null without
+            minutes, while a part is computing, or with no part ready.
+            A part that is not ready counts nothing and says why in its `state`.
+        totals:
+          type: object
+          additionalProperties: false
+          description: The counts behind the proofs; each null while its part is not ready.
+          required: [tickets, questions, repeat_tickets, drafts_ready, articles_still_asked, still_asked_tickets]
+          properties:
+            tickets: {oneOf: [{$ref: '#/components/schemas/HistoryCount'}, {type: 'null'}], description: Every ticket of the window.}
+            questions: {type: [integer, 'null'], description: Questions asked by two tickets or more.}
+            repeat_tickets: {oneOf: [{$ref: '#/components/schemas/HistoryCount'}, {type: 'null'}]}
+            drafts_ready: {type: [integer, 'null'], description: Questions with an article draft ready to publish.}
+            articles_still_asked: {type: [integer, 'null'], description: 'Published articles that tickets still came in for once customers could read them.'}
+            still_asked_tickets: {oneOf: [{$ref: '#/components/schemas/HistoryCount'}, {type: 'null'}]}
+        questions:
+          type: array
+          maxItems: 20
+          description: The questions asked most often, most tickets first.
+          items: {$ref: '#/components/schemas/HistoryQuestion'}
+        questions_total: {type: integer, minimum: 0}
+        measured:
+          description: >-
+            The last 30 days, measured: null until a plan is paid; on a server without billing, given as soon as an
+            import finished. The estimates above stay, also when every count here is 0.
+          oneOf:
+            - {type: 'null'}
+            - type: object
+              additionalProperties: false
+              required: [drafts_sent_unchanged, auto_answered, requests_avoided, hours]
+              properties:
+                drafts_sent_unchanged: {$ref: '#/components/schemas/HistoryMeasured', description: 'Conversations with an AI draft sent nearly unchanged.'}
+                auto_answered: {$ref: '#/components/schemas/HistoryMeasured', description: Replies AI sent by itself.}
+                requests_avoided:
+                  type: object
+                  additionalProperties: false
+                  description: Customers who said a suggested article answered them, so they sent nothing.
+                  required: [count, from, to, hours]
+                  properties:
+                    count: {type: integer, minimum: 0}
+                    hours: {type: [number, 'null']}
+                    from: {type: string, format: date-time}
+                    to: {type: string, format: date-time}
+                hours: {type: [number, 'null'], description: 'The three lines'' `hours` added up (drafts count half the minutes, the other two all of them); null without minutes.'}
+        switch:
+          type: object
+          additionalProperties: false
+          required: [steps, renews_on, cancelled_at]
+          properties:
+            steps:
+              type: array
+              minItems: 6
+              maxItems: 6
+              items: {$ref: '#/components/schemas/HistorySwitchStep'}
+            renews_on: {type: [string, 'null'], format: date}
+            cancelled_at: {type: [string, 'null'], format: date-time}
+    HistoryCount:
+      type: object
+      additionalProperties: false
+      required: [count, result]
+      properties:
+        count: {type: integer, minimum: 0}
+        result: {type: string, description: 'The `result` filter of GET /conversations that lists exactly these conversations.'}
+    HistoryMeasured:
+      type: object
+      additionalProperties: false
+      required: [count, result, hours]
+      properties:
+        count: {type: integer, minimum: 0}
+        result: {type: string, description: 'The `result` filter of GET /conversations that lists exactly these conversations.'}
+        hours: {type: [number, 'null'], description: 'The hours this line saved, to one decimal; null without minutes.'}
+    HistoryProgress:
+      type: object
+      additionalProperties: false
+      required: [done, total]
+      properties:
+        done: {type: integer, minimum: 0}
+        total: {type: integer, minimum: 0}
+    HistoryQuestion:
+      type: object
+      additionalProperties: false
+      required: [id, title, tickets, share_percent, replayed, close, state, article, result]
+      properties:
+        id: {type: string, format: uuid, description: 'The knowledge gap, or the article whose title the tickets match.'}
+        title: {type: [string, 'null'], description: 'The customers'' words, masked; null without kb_articles:read.'}
+        tickets: {type: integer, minimum: 0}
+        share_percent: {type: integer, minimum: 0, maximum: 100, description: Of every ticket of the window.}
+        replayed: {type: integer, minimum: 0, description: Tickets of this question the backtest scored.}
+        close: {type: integer, minimum: 0, description: 'Of those, how many drafts were close.'}
+        state: {type: string, enum: [article, published, draft, none], description: '`article`: a published article exists and tickets still came in once customers could read it (`still_asked`). `published`: customers could read its article only after these tickets. `draft`: a draft is ready.'}
+        article:
+          oneOf:
+            - {type: 'null'}
+            - type: object
+              additionalProperties: false
+              required: [id, title, status]
+              properties:
+                id: {type: string, format: uuid}
+                title: {type: string}
+                status: {$ref: '#/components/schemas/KBArticleStatus'}
+        result: {type: string}
+    HistorySwitchStep:
+      type: object
+      additionalProperties: false
+      required: [key, status, detail, count, url]
+      properties:
+        key: {type: string, enum: [import, answers, invite, domain, email, cancel]}
+        status: {type: string, enum: [done, todo, running, skipped]}
+        detail:
+          type: [string, 'null']
+          enum: [skipped_by_team, too_few, no_offer, import_failed, null]
+          description: 'Why the step is skipped or not done, when a reason is known.'
+        count: {type: [integer, 'null'], description: 'answers: the drafts waiting to be published.'}
+        url: {type: [string, 'null'], description: 'The page of the web app where the step is done; null when it is done on this view.'}
+    SharedResultsHistory:
+      type: object
+      additionalProperties: false
+      required: [source_name, window, minutes, hours_a_month, articles, drafts, totals]
+      properties:
+        source_name: {type: string, enum: [Freshdesk, Help Scout]}
+        window:
+          type: object
+          additionalProperties: false
+          required: [from, to, days]
+          properties:
+            from: {type: string, format: date-time}
+            to: {type: string, format: date-time}
+            days: {type: integer}
+        minutes:
+          type: object
+          additionalProperties: false
+          required: [value]
+          properties:
+            value: {type: [number, 'null']}
+        hours_a_month: {type: [number, 'null']}
+        articles:
+          type: object
+          additionalProperties: false
+          required: [tickets_a_month, hours_a_month]
+          properties:
+            tickets_a_month: {type: [integer, 'null']}
+            hours_a_month: {type: [number, 'null']}
+        drafts:
+          type: object
+          additionalProperties: false
+          required: [tickets_a_month, hours_a_month, close_percent]
+          properties:
+            tickets_a_month: {type: [integer, 'null']}
+            hours_a_month: {type: [number, 'null']}
+            close_percent: {type: [integer, 'null']}
+        totals:
+          type: object
+          additionalProperties: false
+          required: [tickets, questions, repeat_tickets, drafts_ready, articles_still_asked]
+          properties:
+            tickets: {type: [integer, 'null']}
+            questions: {type: [integer, 'null']}
+            repeat_tickets: {type: [integer, 'null']}
+            drafts_ready: {type: [integer, 'null']}
+            articles_still_asked: {type: [integer, 'null']}
     ResultsHoursSaved:
       oneOf:
         - type: 'null'

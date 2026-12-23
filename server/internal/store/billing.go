@@ -54,11 +54,15 @@ func (s *Store) ApplySubscription(ctx context.Context, workspaceID, webhookID, e
 		if err != nil {
 			return "", err
 		}
-		written, err := tx.Exec(ctx, `INSERT INTO workspace_billing(workspace_id,`+subscriptionColumns+`) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+		written, err := tx.Exec(ctx, `INSERT INTO workspace_billing(workspace_id,`+subscriptionColumns+`,first_active_at)
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,CASE WHEN $5::text='active' THEN now() END)
 			ON CONFLICT(workspace_id,polar_subscription_id) DO UPDATE SET plan=EXCLUDED.plan,
 				polar_customer_id=EXCLUDED.polar_customer_id,status=EXCLUDED.status,current_period_end=EXCLUDED.current_period_end,
 				cancel_at_period_end=EXCLUDED.cancel_at_period_end,ended_at=EXCLUDED.ended_at,
-				source_modified_at=EXCLUDED.source_modified_at,polar_product_id=EXCLUDED.polar_product_id,updated_at=now()
+				source_modified_at=EXCLUDED.source_modified_at,polar_product_id=EXCLUDED.polar_product_id,updated_at=now(),
+				-- An active row with none was written by the image before this one: it paid at its last write.
+				first_active_at=COALESCE(workspace_billing.first_active_at,
+					CASE WHEN workspace_billing.status='active' THEN workspace_billing.updated_at END,EXCLUDED.first_active_at)
 			WHERE workspace_billing.source_modified_at <= EXCLUDED.source_modified_at`,
 			workspaceID, incoming.Plan, incoming.SubscriptionID, incoming.CustomerID, incoming.Status, incoming.CurrentPeriodEnd,
 			incoming.CancelAtPeriodEnd, incoming.EndedAt, incoming.ModifiedAt, incoming.ProductID)

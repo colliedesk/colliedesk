@@ -100,6 +100,9 @@ NULL) and finished the four steps of the setup before the plan (email, import, i
 complete, so its guide does not come back after the upgrade (decided 2026-11-29). Answering or skipping
 the questions puts it on the plan.
 
+The emails of In your history (`historymail`: history ready, old help desk renewal, plan renewal) are
+not part of this sequence and go whether it runs or not.
+
 ## Traps
 
 - `workspace_events` is append-only: the `activated` milestone is written once, in the reply's transaction

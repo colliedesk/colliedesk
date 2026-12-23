@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/colliedesk/colliedesk/server/internal/domain"
 	"github.com/colliedesk/colliedesk/server/internal/freshdesk"
 	"github.com/colliedesk/colliedesk/server/internal/store"
 )
@@ -195,5 +196,82 @@ func TestASecondFullImportDoesNotOfferTheSameTopicsAgainAndUndoKeepsTheDrafts(t 
 	var kept int
 	if err := env.pool.QueryRow(ctx, `SELECT count(*) FROM kb_articles WHERE workspace_id=$1 AND id=$2`, env.workspaceID, article.ID).Scan(&kept); err != nil || kept != 1 {
 		t.Errorf("the drafted article is gone after the undo (%d, %v)", kept, err)
+	}
+}
+
+// The read of an import's questions keeps what "In your history" counts from (#350): the window and how
+// many tickets it read, and which ticket a published article's title already answers. A new read replaces
+// it, and undoing the import forgets it.
+func TestTheReadOfAnImportsQuestionsKeepsWhatAPublishedArticleAnswers(t *testing.T) {
+	env := newImportEnv(t)
+	ctx := context.Background()
+	addHistory(env)
+	s := store.New(env.pool)
+	collection, err := s.CreateKBCollection(ctx, env.workspaceID, store.Actor{}, store.KBCollectionInput{Name: "Help"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	article, err := s.CreateKBArticle(ctx, env.workspaceID, store.Actor{}, store.KBArticleInput{CollectionID: collection.ID, Title: "Cannot reset my password",
+		BodyMD: "Open Settings.", Status: "published"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	env.mustRun(t)
+	groupGaps(t, env)
+
+	var from, to time.Time
+	var read int
+	if err := env.pool.QueryRow(ctx, `SELECT window_from, window_to, conversations FROM kb_import_reads WHERE workspace_id=$1`, env.workspaceID).Scan(&from, &to, &read); err != nil {
+		t.Fatalf("no read of the import was kept: %v", err)
+	}
+	offer := readOffer(t, env)
+	if read != offer.read || to.Sub(from) != domain.KBImportDraftsDays*24*time.Hour {
+		t.Fatalf("read %d tickets over %s, want the offer's %d over %d days", read, to.Sub(from), offer.read, domain.KBImportDraftsDays)
+	}
+	// The twelve reset tickets and the one with the customer's name in the subject, not the others.
+	answered := func() (n int) {
+		t.Helper()
+		if err := env.pool.QueryRow(ctx, `SELECT count(*) FROM kb_import_answered a JOIN conversations c ON c.workspace_id=a.workspace_id AND c.id=a.conversation_id
+			WHERE a.workspace_id=$1 AND a.kb_article_id=$2 AND c.subject ILIKE '%reset my password%'`, env.workspaceID, article.ID).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if n, all := answered(), env.count(t, "kb_import_answered"); n != 13 || all != 13 {
+		t.Fatalf("%d of %d answered tickets are the reset ones, want 13 of 13", n, all)
+	}
+
+	// The article is taken down: the next read keeps nothing of it.
+	unpublished := "draft"
+	if _, err := s.UpdateKBArticle(ctx, env.workspaceID, store.Actor{}, article.ID, article.UpdatedAt, store.KBArticleChange{Status: &unpublished}); err != nil {
+		t.Fatal(err)
+	}
+	env.mustRun(t)
+	groupGaps(t, env)
+	if n := env.count(t, "kb_import_answered"); n != 0 {
+		t.Fatalf("%d answered tickets are kept after their article was taken down and the import read again", n)
+	}
+
+	if _, err := freshdesk.Undo(ctx, env.pool, env.storage, freshdesk.UndoOptions{WorkspaceSlug: "acme-support"}); err != nil {
+		t.Fatal(err)
+	}
+	if reads, left := env.count(t, "kb_import_reads"), env.count(t, "kb_import_answered"); reads != 0 || left != 0 {
+		t.Errorf("%d reads and %d answered tickets outlive the undone import", reads, left)
+	}
+}
+
+// Too few solved tickets to offer drafts is still a read: "In your history" says so instead of asking to
+// import again.
+func TestTooFewSolvedTicketsAreStillARecordedRead(t *testing.T) {
+	env := newImportEnv(t)
+	env.mustRun(t)
+	groupGaps(t, env)
+	offer := readOffer(t, env)
+	var read int
+	if err := env.pool.QueryRow(context.Background(), `SELECT conversations FROM kb_import_reads WHERE workspace_id=$1`, env.workspaceID).Scan(&read); err != nil {
+		t.Fatalf("no read of the import was kept: %v", err)
+	}
+	if offer.status != "too_few" || read != offer.read {
+		t.Fatalf("offer %+v, read %d tickets; want too_few and the same count", offer, read)
 	}
 }

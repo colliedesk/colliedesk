@@ -1,6 +1,7 @@
 // Strings of the results page. The page is a lazy part, so they live in its chunk.
 export const resultsMessages = {
   heading: 'Reports',
+  views: { label: 'Reports', history: 'In your history', numbers: 'Before and after' },
   description: 'How your team did in Freshdesk, next to how it does in Colliedesk. Every number opens the conversations it counts.',
   descriptionAlone: 'How your team is doing in Colliedesk. Every number opens the conversations it counts.',
   windows: 'Period',

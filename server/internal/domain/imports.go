@@ -21,3 +21,17 @@ func ImportUnderwaySQL(a string) string {
 	return `(` + a + `.kind='import' AND ` + a + `.state IN ('previewing','previewed','queued','running','retry_wait','waiting_key') AND ` +
 		a + `.phase NOT IN ('sync','switch'))`
 }
+
+// SolvedStatusesSQL are the statuses of a solved conversation c: resolved, or closed (a Freshdesk ticket
+// closed imports as closed).
+const SolvedStatusesSQL = `('resolved','closed')`
+
+// ConversationAskedAtSQL is when a conversation c was asked or answered last: its newest public message,
+// which an import keeps from the source, else when it was made.
+const ConversationAskedAtSQL = `COALESCE(c.last_public_at, c.created_at)`
+
+// SolvedConversationsSQL picks, for $1 the workspace, the conversations c resolved or closed whose last
+// public message is in ($2, $3]; with $4, a source, only those that import brought in. The recurring
+// topics and "In your history" count these.
+const SolvedConversationsSQL = `c.workspace_id=$1 AND c.status IN ` + SolvedStatusesSQL + ` AND ` + ConversationAskedAtSQL + ` > $2 AND ` + ConversationAskedAtSQL + ` <= $3
+	AND ($4 = '' OR c.id IN (SELECT i.target_id FROM import_items i WHERE i.workspace_id=$1 AND i.source=$4 AND i.entity='ticket' AND i.target_id IS NOT NULL))`

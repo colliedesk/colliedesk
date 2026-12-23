@@ -132,6 +132,33 @@ is in docs/internals/knowledge-base.md › Views and uses.
 | The worker looks for a due weekly email every 5 minutes, not on every 15-second look | 8:00 is met within minutes; listing every workspace's timezone four times a minute would buy nothing |
 | It is plain text with `List-Unsubscribe` pointing at the page's switch, sent from the platform address like import notices, only when SMTP and `MAIL_FROM_DOMAIN` are set | Same system mail as the rest of the server; self-hosted servers work the same |
 
+## In your history
+
+`GET /results/history` (#350; `results/history*.go`, `store/results-history.go`, `historymail`). The
+view counts the tickets of the baseline's source (`results_state.baseline_source`, the first import that
+finished, read again each time that source finishes a full import) and says what
+articles and AI drafts could take off the team.
+
+| Decision | Why |
+|---|---|
+| The unit is a ticket, the window the 90 days before the latest full import of that source finished, by the ticket's last public message (`kb_import_reads`, the same window as Drafts after an import); below 30 days of history there is no monthly number | The backtest scores only a conversation's first reply, so "replies" could not be added to it |
+| "Still asked" counts only the tickets created once customers could read the article: `published_at`, except for an article that was already published when an import first brought it in (its first `import` version), `created_at` kept from the source (its `published_at` is only the source's last update, also after importing again); a published article with none is `published` | A draft published after the import cannot have answered its tickets, also when the import runs again |
+| For hours only solved tickets with a team reply count; a ticket is in one question, the published article that answers its subject first, then the gap with the most tickets; every count is a set of conversation ids | A ticket without a reply has no time to save, and two counts added as numbers would count a ticket twice |
+| Part 1 is the tickets of questions with a ready draft or an article published since (`published`) × minutes; part 2 every other ticket, still asked (`article`) questions' among them, × the backtest's close share × half the minutes. The run is the first of the newest `purpose='backtest'` group with 20 scored, stopped runs included | The card shows that same run; a person still reads and sends a draft |
+| The snapshot (`results_snapshots` kind `history`) stores counts and ids only; totals are worked out on the read from the minutes in effect | Typing minutes gives a total at once, and a title or a customer's words are never copied |
+| The read compares the snapshot with the live state of the import's read and the backtest; while a part is computing there is no total, and a part that cannot be measured is null, never 0 | Never a number that changes because a job was half done |
+| The worker recomputes when `results_state.history_inputs` changes (day, source, read, runs, gaps, topics, articles, the source's tickets and which are spam), leased by `history_claimed_until` | Counting 5,000 tickets belongs in the background; an unchanged workspace costs one query |
+| `result=<snapshot>:history.<metric>` opens a count's conversations, like the other results | One filter for every number |
+| `kb_import_reads` and `kb_import_answered` are written when the gaps worker finishes reading an import; an import finished before them reads `import_again`; an import whose report says FAILED adds nothing up; undo removes all of it | Nothing is guessed for data that was not kept |
+| Exported: `results_history_settings` (`results-history.ndjson`). Not exported: the reads, the answered tickets, the snapshots (derived) and the emails already sent | The export has the tickets and articles they are counted from |
+
+**Emails** (`historymail`, on every server with SMTP and `MAIL_FROM_DOMAIN`): `history_ready` to
+`results:share` once per import source, within a day of it being ready; `old_desk_renewal` from 00:00 of
+the day a week before, in the workspace's timezone, once per date; `plan_renewal` (billing only) to
+`billing:manage` three days before the period ends, once per period, only with something measured and a
+plan that is not cancelled. A locked workspace gets none. Each is claimed per recipient in
+`results_history_emails` before it is sent; a failure that may pass gives the claim back.
+
 ## Team report
 
 The team report (#121, `docs/user/results.md#team-report`) counts a chosen period per member and per

@@ -658,21 +658,23 @@ const setupAboutRoute = createRoute({
   loader: ({ context: { queryClient }, ...navigation }) => setupLoader(navigation, queryClient),
   component: function SetupAbout() { return <SetupFlow step="about" about={setupAboutRoute.useParams().question} edit={setupAboutRoute.useSearch().edit} />; },
 });
-type ResultsSearch = { window?: '7d'; days?: '7d' | 'month' | 'last'; from?: string; to?: string };
-const resultsSearch: Record<string, RegExp | undefined> = { window: /^7d$/, days: /^(7d|month|last)$/, from: /^\d{4}-\d\d-\d\d$/, to: /^\d{4}-\d\d-\d\d$/ };
+type ResultsSearch = { window?: '7d'; days?: '7d' | 'month' | 'last'; from?: string; to?: string; view?: 'history' | 'numbers'; checkout?: 'success' };
+const resultsSearch: Record<string, RegExp | undefined> = { window: /^7d$/, days: /^(7d|month|last)$/, from: /^\d{4}-\d\d-\d\d$/, to: /^\d{4}-\d\d-\d\d$/, view: /^(history|numbers)$/, checkout: /^success$/ };
 const resultsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/results',
   loader: pageChunk(resultsRoutePart),
   // window is the rolling cards' 7 days; days, or from and to, the Team report's (its chunk checks the days).
+  // view picks "In your history" or the numbers; checkout=success is the return from a purchase there.
   validateSearch: (search: Record<string, unknown>): ResultsSearch => Object.fromEntries(Object.entries(search).filter(([key, value]) => resultsSearch[key]?.test(String(value)))),
   component: function Results() {
-    const { window, ...team } = resultsRoute.useSearch();
+    const { window, view, checkout, ...team } = resultsRoute.useSearch();
     const navigate = useNavigate();
     // Each period keeps the other: changing one never resets the other card's days.
-    return <Part part={resultsRoutePart} failed={<main className="settings-page"><PartUnavailable /></main>} render={({ ResultsRoute }) => <ResultsRoute window={window ?? '30d'} team={team}
-      onWindow={(value) => void navigate({ to: '/results', search: { ...team, ...(value === '7d' ? { window: '7d' } : {}) }, replace: true })}
-      onTeam={(next) => void navigate({ to: '/results', search: { ...next, ...(window ? { window } : {}) }, replace: true })} />} />;
+    return <Part part={resultsRoutePart} failed={<main className="settings-page"><PartUnavailable /></main>} render={({ ResultsRoute }) => <ResultsRoute window={window ?? '30d'} team={team} view={view} checkoutReturned={checkout === 'success'}
+      onView={(value) => void navigate({ to: '/results', search: { ...team, view: value, ...(window ? { window } : {}) }, replace: true })}
+      onWindow={(value) => void navigate({ to: '/results', search: { ...team, view, ...(value === '7d' ? { window: '7d' } : {}) }, replace: true })}
+      onTeam={(next) => void navigate({ to: '/results', search: { ...next, view, ...(window ? { window } : {}) }, replace: true })} />} />;
   },
 });
 // Fixes and Settings → Autofix are in the Autofix chunk (features/autofix/autofix-chunk.ts), shown only where this

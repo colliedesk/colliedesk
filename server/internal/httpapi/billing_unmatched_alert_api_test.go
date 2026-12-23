@@ -111,15 +111,21 @@ func TestUnmatchedAlertIsSentOncePerSubscription(t *testing.T) {
 	}
 }
 
-func TestNoAlertWhenNothingWasPaidOrAWorkspaceMatched(t *testing.T) {
+func TestNoAlertWhenNothingWasPaidAndNoUnmatchedAlertForAWorkspace(t *testing.T) {
 	f, mailer := newAlertFixture(t, "ops@alerts.example.net")
 	f.mustDeliver(t, "msg_incomplete", foundingBuyer("sub_new", "incomplete").event("subscription.created"))
 	f.mustDeliver(t, "msg_canceled", foundingBuyer("sub_old", "canceled").event("subscription.canceled"))
+	if sent := mailer.all(); len(sent) != 0 {
+		t.Fatalf("sent %d alerts, want none: %v", len(sent), sent)
+	}
+	// A payment that matches its workspace is announced as a new subscription (#350), never as one that
+	// matches no workspace.
 	matched := foundingBuyer("sub_ok", "active")
 	matched.Workspace = f.workspaceA
 	f.mustDeliver(t, "msg_matched", matched.event("subscription.active"))
-	if sent := mailer.all(); len(sent) != 0 {
-		t.Fatalf("sent %d alerts, want none: %v", len(sent), sent)
+	sent := mailer.all()
+	if len(sent) != 1 || !strings.Contains(sent[0].Message, "sub_ok") || strings.Contains(sent[0].Message, "without a workspace") {
+		t.Fatalf("sent %v, want only the notice of the new subscription", sent)
 	}
 }
 

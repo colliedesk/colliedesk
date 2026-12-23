@@ -113,8 +113,10 @@ type fakeChanges struct {
 	tickets       map[string]map[string]any
 	newTickets    []map[string]any
 	conversations map[string][]map[string]any
-	contacts      map[string]map[string]any
-	companies     map[string]map[string]any
+	// timeEntries are added to the account's time entries, each with its ticket_id.
+	timeEntries []map[string]any
+	contacts    map[string]map[string]any
+	companies   map[string]map[string]any
 }
 
 // change edits the account under the fake's lock; sync tests call it between passes.
@@ -196,7 +198,9 @@ func (f *fakeFreshdesk) allTimeEntries() []map[string]any {
 	for _, name := range names {
 		all = append(all, f.list(filepath.Base(name))...)
 	}
-	return all
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append(all, f.changed.timeEntries...)
 }
 
 // apiCalls is the number of requests the fake saw on the Freshdesk API (attachment downloads excluded).

@@ -65,6 +65,7 @@ export const billingMessages = {
   // Back from the checkout: the plan flips when the payment provider confirms, usually within seconds.
   confirmingHeading: 'Confirming your payment',
   confirmingWait: 'This usually takes under a minute. You can keep using Colliedesk or close this page.',
+  confirmingWaitLocked: 'This usually takes under a minute. Your workspace opens by itself.',
   confirmingStillWaiting: 'Still waiting for the payment provider. If your card was charged, your plan updates on its own. Questions:',
   checkAgain: 'Check again',
   orderPlan: 'Plan',

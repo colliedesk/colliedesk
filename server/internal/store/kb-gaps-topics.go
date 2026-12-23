@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/colliedesk/colliedesk/server/internal/database"
+	"github.com/colliedesk/colliedesk/server/internal/domain"
 	"github.com/colliedesk/colliedesk/server/internal/textmask"
 )
 
@@ -87,13 +88,11 @@ func (s *Store) BuildKBGapTopics(ctx context.Context) (int, error) {
 	return read, errors.Join(append(failed, ctx.Err())...)
 }
 
-// kbGapSolvedStatuses are the conversations a recurring topic reads: resolved, or closed (a
-// Freshdesk ticket closed imports as closed), as AI retrieval reads them.
-const kbGapSolvedStatuses = `('resolved','closed')`
+// kbGapSolvedStatuses are the conversations a recurring topic reads, as AI retrieval reads them.
+const kbGapSolvedStatuses = domain.SolvedStatusesSQL
 
-// kbGapConversationAt is when a conversation c was asked or answered last: its newest public
-// message, which an import keeps from the source, else when it was made.
-const kbGapConversationAt = `COALESCE(c.last_public_at, c.created_at)`
+// kbGapConversationAt is when a conversation c was asked or answered last.
+const kbGapConversationAt = domain.ConversationAskedAtSQL
 
 type kbGapConversation struct {
 	id, subject, contact string
@@ -111,21 +110,16 @@ func (s *Store) buildKBGapTopics(ctx context.Context, workspaceID string) (read 
 			return err
 		}
 		read = len(conversations)
-		return fileRecurringTopics(ctx, tx, workspaceID, conversations)
+		return fileRecurringTopics(ctx, tx, workspaceID, conversations, nil)
 	})
 	return read, err
 }
 
-// solvedConversationsWhere picks, for $1 the workspace, the conversations c resolved or closed whose
-// last public message is in ($2, $3]; with $4, a source, only those that import brought in.
-const solvedConversationsWhere = `c.workspace_id=$1 AND c.status IN ` + kbGapSolvedStatuses + ` AND ` + kbGapConversationAt + ` > $2 AND ` + kbGapConversationAt + ` <= $3
-	AND ($4 = '' OR c.id IN (SELECT i.target_id FROM import_items i WHERE i.workspace_id=$1 AND i.source=$4 AND i.entity='ticket' AND i.target_id IS NOT NULL))`
-
-// solvedConversations are the conversations of solvedConversationsWhere, oldest first, their subjects
+// solvedConversations are the conversations of domain.SolvedConversationsSQL, oldest first, their subjects
 // masked: limit of them from offset, or all with limit 0.
 func solvedConversations(ctx context.Context, tx pgx.Tx, workspaceID string, from, to time.Time, source string, offset, limit int) ([]kbGapConversation, error) {
 	rows, err := tx.Query(ctx, `SELECT c.id::text, c.subject, c.contact_id::text, `+kbGapConversationAt+` AS at, `+aiContactNamesSQL+`
-		FROM conversations c WHERE `+solvedConversationsWhere+`
+		FROM conversations c WHERE `+domain.SolvedConversationsSQL+`
 		ORDER BY at, c.id OFFSET $5 LIMIT NULLIF($6, 0)`, workspaceID, from, to, source, offset, limit)
 	if err != nil {
 		return nil, err
@@ -141,34 +135,40 @@ func solvedConversations(ctx context.Context, tx pgx.Tx, workspaceID string, fro
 	})
 }
 
+// kbTitleKey is a published article by its folded title.
+type kbTitleKey struct{ id, key string }
+
 // publishedKBTitleKeys are the folded titles of the workspace's published articles.
-func publishedKBTitleKeys(ctx context.Context, tx pgx.Tx, workspaceID string) ([]string, error) {
-	rows, err := tx.Query(ctx, `SELECT a.title FROM kb_articles a
-		JOIN kb_published_articles p ON p.workspace_id=a.workspace_id AND p.id=a.id WHERE a.workspace_id=$1`, workspaceID)
+func publishedKBTitleKeys(ctx context.Context, tx pgx.Tx, workspaceID string) ([]kbTitleKey, error) {
+	rows, err := tx.Query(ctx, `SELECT a.id::text, a.title FROM kb_articles a
+		JOIN kb_published_articles p ON p.workspace_id=a.workspace_id AND p.id=a.id WHERE a.workspace_id=$1 ORDER BY a.id`, workspaceID)
 	if err != nil {
 		return nil, err
 	}
-	titles, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return nil, err
-	}
-	keys := make([]string, len(titles))
-	for index, title := range titles {
-		keys[index] = kbGapKey(title)
-	}
-	return keys, nil
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (kbTitleKey, error) {
+		var id, title string
+		err := row.Scan(&id, &title)
+		return kbTitleKey{id: id, key: kbGapKey(title)}, err
+	})
 }
 
 // fileRecurringTopics files each conversation whose subject no published article title matches as
-// a recurring topic signal, by its subject without the reply and forward prefixes mail adds.
-func fileRecurringTopics(ctx context.Context, tx pgx.Tx, workspaceID string, conversations []kbGapConversation) error {
+// a recurring topic signal, by its subject without the reply and forward prefixes mail adds. answered,
+// when not nil, is told the article that answers each of the others.
+func fileRecurringTopics(ctx context.Context, tx pgx.Tx, workspaceID string, conversations []kbGapConversation,
+	answered func(conversationID, articleID string) error) error {
 	keys, err := publishedKBTitleKeys(ctx, tx, workspaceID)
 	if err != nil {
 		return err
 	}
 	for _, c := range conversations {
 		subject := withoutReplyPrefixes(c.subject)
-		if answeredByAny(kbGapKey(subject), keys) {
+		if article, ok := answeringArticle(kbGapKey(subject), keys); ok {
+			if answered != nil {
+				if err := answered(c.id, article); err != nil {
+					return err
+				}
+			}
 			continue
 		}
 		signal := kbGapSignal{kind: "recurring_topic", sourceID: c.id, text: subject, at: c.at,
@@ -211,11 +211,19 @@ func withoutReplyPrefixes(subject string) string {
 	return rest
 }
 
-func answeredByAny(key string, articles []string) bool {
+// answeringArticle is the published article whose title matches the key best, the oldest id first
+// among equals; false when none scores KBGapMatchThreshold.
+func answeringArticle(key string, articles []kbTitleKey) (string, bool) {
+	best, id := 0.0, ""
 	for _, article := range articles {
-		if kbGapScore(key, article) >= KBGapMatchThreshold {
-			return true
+		if score := kbGapScore(key, article.key); score >= KBGapMatchThreshold && score > best {
+			best, id = score, article.id
 		}
 	}
-	return false
+	return id, id != ""
+}
+
+func answeredByAny(key string, articles []kbTitleKey) bool {
+	_, answered := answeringArticle(key, articles)
+	return answered
 }

@@ -116,3 +116,10 @@ test('a team report count opens its conversations in any status, and is never sa
   expect(filtersOf(query)).toEqual({});
   expect(queryOf({ report } as never)).toEqual({ status: 'all' });
 });
+
+test('a number of the imported history opens its conversations, one question too', () => {
+  for (const metric of ['history.repeat', 'history.question.22222222-2222-4222-8222-222222222222']) {
+    const result = `11111111-1111-4111-8111-111111111111:${metric}`;
+    expect(inboxQueryFromSearch({ status: 'all', result })).toEqual({ status: 'all', result });
+  }
+});

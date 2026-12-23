@@ -11,6 +11,83 @@ page describes Colliedesk alone: there is no "before" column and nothing to comp
 The numbers are worked out in the background, never while you wait: the page says when they were
 last updated (usually within the hour). Nothing on the page changes your conversations.
 
+## In your history
+
+After an import, **Reports** has a second view, **In your history**: from the tickets you brought over,
+the questions that keep coming back, how much of that work a help center article or an AI draft could
+take, and what is left to do before you can cancel your old help desk. While a team is on trial it is
+the view Reports opens on; **Before and after** is the other one.
+
+It is worked out in the background after the import. A part that is still being counted says so, and
+there is no total until every part has finished: you never see a number that is going to change
+because a job was half done.
+
+### Which tickets are counted
+
+The tickets imported from your help desk (the first one you imported) whose last public message is in
+the 90 days before its latest import finished, spam left out. A history shorter than 90 days is counted over the days it has. A "a month" number is
+the count × 30 ÷ those days; below 30 days there is no monthly number.
+
+For hours, only **solved tickets your team replied to** count: a ticket nobody answered took no reply
+time to save. Each ticket counts once.
+
+### Repeat questions
+
+A question is two tickets or more that ask the same thing: tickets a published article answers, or
+tickets in the same [knowledge gap](knowledge-base.md#gaps). A ticket belongs to one
+question only, the article's first. The list shows the 20 asked most, how many tickets each has, how
+many of the tickets the backtest replayed had a close AI draft, and what its article is: **still asked**
+(customers could read it and tickets still came in), published since those tickets, a draft, or
+missing. The questions' words are your customers', with names and numbers hidden; you
+need access to the knowledge base to read them.
+
+### Minutes per reply
+
+Hours need one number: the minutes your team takes to write a reply. If your import brought time
+entries, Colliedesk uses the median, per ticket, of the minutes logged ÷ your team's replies (from at
+least 5 tickets). You can type your own number, which wins, and remove it to go back to the measured
+one. With neither, there are no hours: Colliedesk does not guess.
+
+### Hours a month
+
+- **Questions an article answers**: solved tickets in a question with a ready draft, or with an article
+  published since those tickets, as a monthly number × the minutes. An article saves the whole reply.
+  A question that is **still asked** is not here: its article was there and did not stop the tickets,
+  so no whole reply is promised for it. Its tickets count in the next line.
+- **Other replies AI drafts closely**: every other solved ticket × the share of
+  [backtest](ai-backtest.md) drafts that were close × **half** the minutes, because a person still
+  reads and sends a draft. The backtest used is the first run of your newest comparison with at least
+  20 tickets scored; a run you stopped counts, and the page says where it stopped.
+
+The total adds the two, each rounded to one decimal of an hour. A part that cannot be measured (no AI
+provider, too few tickets, or an import from before this view existed, which asks you to import
+again) says so and is not counted as zero. It is an estimate from your past tickets, not a promise.
+
+An import whose report says **FAILED** adds nothing up: import again, the tickets already there are
+skipped. Undoing the import removes the view's numbers.
+
+### After you pay
+
+On a paid plan (and on a self-hosted server) the view also shows what happened in the last 30 days:
+AI drafts sent nearly unchanged (half the minutes each), replies AI sent by itself and requests a
+customer said an article answered (all the minutes each). These are counts of what happened, not
+estimates. **Hours saved** in Before and after is worked out differently, and is an upper bound: it
+takes the whole time logged on a conversation.
+
+### Switching from your old help desk
+
+The view keeps the six steps of the move: bring your history, publish the answers, invite your team,
+move the help center to your domain, forward your support email, and cancel your old help desk. Most
+follow your workspace by themselves: "publish the answers" counts the drafts waiting for the view's
+questions, however they were written, and bringing your history is to do again after an undo removed
+the imported tickets. You can skip publishing the answers, inviting, the domain and cancelling, and
+undo a skip. Only you know the last one: mark it cancelled when you have done it.
+
+Enter the date your old help desk renews and, when the server can send email, everyone with
+`results:share` is reminded a week before (in the workspace's timezone), unless you marked it
+cancelled. They also get one email when the history is ready, and on a paid plan those who manage
+billing get one three days before the plan renews, with what was measured in the last 30 days.
+
 ## Where the "before" numbers come from
 
 When a Freshdesk import finishes, Colliedesk works out the same numbers from the history it
@@ -259,7 +336,7 @@ replaced more than a day ago says "These numbers were refreshed. Open Reports ag
 People with `results:share` (the admins) see **Share and email** at the bottom of the page.
 
 **Share link.** **Create link** makes an address anyone can open without signing in: the page's
-totals, medians and sample sizes, and nothing else (no customer or team names, no subjects, no
+totals, medians and sample sizes, the totals of [In your history](#in-your-history), and nothing else (no customer or team names, no subjects, no
 message text, and no way into the conversations). Copy it when it appears: it is shown only once.
 **Create a new link** turns the old one off; **Turn off** stops it. A link that was turned off says
 "This link was turned off. Ask the team for a new one." The page shows who made the link, when, and
@@ -295,6 +372,12 @@ the numbers leave sign-in: with it, a token reads, creates and turns off the lin
 `colliedesk_results_share_link_revoke`), and creating one returns the link to the agent at once. A
 token created before roles cannot. `colliedesk_my_settings_set` with `results_email` turns the token owner's weekly email
 on or off.
+
+In your history is `GET /api/v1/results/history` (`results:read`) and `PATCH` of the same address
+(`results:share`) for the minutes, the renewal date, the cancellation and a skipped step; the MCP
+tools are `colliedesk_results_history_get` and `colliedesk_results_history_update`. Every count has a
+`result` for `GET /api/v1/conversations?result=…`. A question's title is given only with
+`kb_articles:read`.
 
 The team report is `GET /api/v1/results/report?from=YYYY-MM-DD&to=YYYY-MM-DD`: the total and the team,
 or the tags with `group=tag` (one group a call, as the By team and By tag tabs load them), and its CSV

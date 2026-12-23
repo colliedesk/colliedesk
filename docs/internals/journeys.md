@@ -81,6 +81,7 @@ work together, keep the knowledge base. Tag `@journey`; CI job `e2e`.
 - `help center requests: an admin turns them on in one click, a customer submits with two files, confirms from the email and sees the trial team's reply in My requests; another browser sees nothing (1280 px)` (`web/e2e/help-center-request.spec.ts`)
 - `help center requests on a phone: the same at 390 px, and no page scrolls sideways` (`web/e2e/help-center-request.spec.ts`)
 - `requests avoided: a customer writing a request sees an article first, says it answered them, and Results and the article count one request avoided` (`web/e2e/requests-avoided.spec.ts`)
+- `in your history: a trial reads its Freshdesk history in hours, opens what a number counts, keeps the workspace and starts the switch` (`web/e2e/results-history.spec.ts`; at 1280, then 390)
 
 ## Agent journeys
 

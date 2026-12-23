@@ -140,8 +140,8 @@ https://<your-colliedesk>/mcp?toolsets=kb,help_center
 | `imports` | 12 | Moving data in from another helpdesk: preview, run, report and undo an import |
 | `autofix` | 19 | Autofix: fixes a coding agent writes from conversations, the GitHub repositories and coding agents they use |
 | `team` | 11 | The team: invites, roles and members, sign-in sessions and tokens |
-| `workspace` | 17 | The workspace and your account: settings, name and address, reply targets, numbering, results and team reports, billing, export and your own preferences |
-| `all` | 283 | Every tool |
+| `workspace` | 19 | The workspace and your account: settings, name and address, reply targets, numbering, results, history and team reports, billing, export and your own preferences |
+| `all` | 285 | Every tool |
 <!-- /generated -->
 
 - **Claude and ChatGPT (custom connector):** put the URL with `?toolsets=…` in the connector's URL
@@ -418,6 +418,8 @@ which toolset a task needs.
 | `colliedesk_results_share_link_get` | workspace | Shows whether the results page has an active share link, who made it and when it was last opened; never the link itself | `results:share` |
 | `colliedesk_results_share_link_create` | workspace | Creates a share link of the results page; the old link stops working | `results:share` |
 | `colliedesk_results_share_link_revoke` | workspace | Turns off the results page's share link. Cannot be undone | `results:share` |
+| `colliedesk_results_history_get` | workspace | Shows [In your history](results.md#in-your-history): repeat questions in the imported tickets, what articles and AI drafts could answer, the hours a month, and the steps left to switch | `results:read` |
+| `colliedesk_results_history_update` | workspace | Sets the minutes a reply takes, the old help desk's renewal date or cancellation, or skips a switch step | `results:share` |
 | `colliedesk_setup_progress_get` | inbox | Shows the [setup plan](setup-guide.md) built from the About your team answers: each step by name and status, the answers said back, a Move my data for me request, and the reply targets presets | `conversations:read` |
 | `colliedesk_setup_guide_set` | inbox | Hides the [setup guide](setup-guide.md) from your inbox, or shows it again | `profile:update` |
 | `colliedesk_onboarding_answers_set` | inbox | Records the About your team answers (agents, help desk, tickets a month, renewal month, what hurts most) that shape the setup plan | `workspace:update` |

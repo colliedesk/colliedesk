@@ -836,6 +836,11 @@ minute, drafts for the questions your solved conversations of the last 90 days a
 cost shown before anything is written. Nothing is drafted or published until someone starts it
 ([Drafts after an import](knowledge-base.md#drafts-after-an-import)).
 
+**Reports → [In your history](results.md#in-your-history)** then shows the questions that come back,
+what articles and AI drafts could take off your team, and the steps left before you can cancel
+Freshdesk: publish the answers, invite your team, move the help center to your domain, forward your
+support email and cancel.
+
 ## Limits
 
 - Images inside a message are copied only when Freshdesk hosts them, only as PNG, JPEG, GIF or WebP,

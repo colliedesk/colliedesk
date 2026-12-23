@@ -27,6 +27,17 @@ export function readPendingCheckout(): CheckoutPlan | undefined {
   }
 }
 
+// checkoutOpenedAfter says whether this tab sent someone to the checkout after a time.
+export function checkoutOpenedAfter(time: number): boolean {
+  try {
+    const { at } = JSON.parse(window.sessionStorage.getItem(storageKey) ?? 'null') as { at?: unknown };
+    return typeof at === 'number' && at > time;
+  } catch {
+    // Storage is blocked, or no checkout was opened here.
+    return false;
+  }
+}
+
 export function clearPendingCheckout(): void {
   try {
     window.sessionStorage.removeItem(storageKey);

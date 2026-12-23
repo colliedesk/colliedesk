@@ -181,6 +181,11 @@ const (
 	// workspaces whose results page numbers are due. Only workspace ids leave the transaction; each is
 	// computed and stored in its own scope.
 	PrivilegeResultsClaim Privilege = "results-claim"
+	// PrivilegeResultsHistoryMail lists the workspaces where an email about their history, their old help
+	// desk's renewal or their plan's renewal may be due, and the active subscriptions the operator has not
+	// heard of. Only workspace and subscription ids leave the transaction; each workspace is read, claimed
+	// and mailed in its own scope.
+	PrivilegeResultsHistoryMail Privilege = "results-history-mail"
 	// PrivilegeTrialReminder lists the workspaces whose trial ends within three days, for the trial-ending
 	// emails to their admins. Only workspace ids leave the transaction; each workspace's access is read, its
 	// admins found, their reminders claimed and settled in its own scope.

@@ -91,6 +91,9 @@ func (a *API) receivePolarWebhook(response http.ResponseWriter, request *http.Re
 		}
 		a.queueSubscribe(request.Context(), workspaceID, event.Subscription)
 	}
+	if result == store.SubscriptionApplied && incoming.Status == polarStatusActive {
+		a.tellOperatorOfSubscription(request.Context(), workspaceID, event.Subscription, incoming.Plan)
+	}
 	status := string(result)
 	if result == store.SubscriptionUnknownWorkspace {
 		status = webhookIgnored
