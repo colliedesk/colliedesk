@@ -74,6 +74,9 @@ async function openHardware(routes: Parameters<typeof serve>[0] = {}) {
   const calls = await openSettings(routes);
   const list = await screen.findByRole('list', { name: 'Help centers' }, { timeout: 10_000 });
   await waitFor(() => expect(calls.some((call) => call.method === 'GET' && call.path === '/api/v1/help-center/theme')).toBe(true), { timeout: 10_000 });
+  // The primary's card asks for its preview 300 ms after its theme arrives; on a slow machine that call
+  // came after the splice and was taken for one of the second help center's.
+  await waitFor(() => expect(calls.some((call) => call.path === '/api/v1/help-center/theme/preview')).toBe(true), { timeout: 10_000 });
   calls.splice(0);
   const row = within(list).getAllByRole('listitem')[1]!;
   await act(async () => { fireEvent.click(within(row).getByRole('link', { name: 'Settings of Hardware' })); });
