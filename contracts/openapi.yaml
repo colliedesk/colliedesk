@@ -16423,7 +16423,8 @@ components:
         the click IDs TikTok (`ttclid`) and Meta (`fbclid`) add to ad links. A value is kept only when it matches
         `[A-Za-z0-9._-]{1,300}`; any other key or value is dropped, never refused. `referrer` is the host name of
         the site whose link first brought the browser to the sign-in page (an AI assistant's link often has no
-        `utm_*` keys). Stored with the onboarding answers and counted with the trial and the first payment.
+        `utm_*` keys). `landing_path` is the path of the first colliedesk.com page of that visit. Stored with the
+        onboarding answers and counted with the trial and the first payment.
       additionalProperties: {type: string}
       properties:
         utm_source: {type: string, maxLength: 300}
@@ -16437,6 +16438,12 @@ components:
           type: string
           maxLength: 253
           description: Lowercase host name only, such as `claude.ai`; a URL, a path or a name without a dot is dropped.
+        landing_path:
+          type: string
+          maxLength: 201
+          description: >
+            Path of the first colliedesk.com page opened in that visit, such as `/vs/zendesk`; kept only when it
+            matches `^/[a-z0-9/._-]{0,200}$`, so a query, a host or an uppercase spelling is dropped, never refused.
         click_id_seen_at:
           type: string
           format: date-time
