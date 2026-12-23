@@ -87,8 +87,9 @@ func (h *Hub) Run(ctx context.Context) {
 
 func (h *Hub) deliver(payload string) {
 	if payload == "" {
-		h.once.Do(func() { close(h.ready) })
+		// Ready comes last: a waiter that subscribes once the hub is ready has missed nothing, so it is not woken.
 		h.wakeAll()
+		h.once.Do(func() { close(h.ready) })
 		return
 	}
 	workspace, conversation, found := strings.Cut(payload, ":")
