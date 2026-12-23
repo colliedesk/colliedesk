@@ -89,6 +89,10 @@ type process struct {
 // only end-to-end builds set it (e2e_report.go).
 var reportEvery time.Duration
 
+// aiTickEvery, when set, is how often the AI worker looks for due tasks (5 s otherwise); e2e builds
+// set it (e2e_ai.go).
+var aiTickEvery time.Duration
+
 // Go runs a loop that does not depend on the configuration for the life of the process.
 func (p *process) Go(ctx context.Context, run func(context.Context)) {
 	p.wait.Add(1)
@@ -438,7 +442,7 @@ func newGeneration(p *process, loaded serverconfig.Loaded, config builtConfig, l
 	g.Go(api.RunLive)
 	// AI tasks run in this process with the API's service, so a queued task wakes the worker at once.
 	backtests.Store(api.AI())
-	aiWorker := ai.NewWorker(api.AI(), db, ai.WorkerOptions{})
+	aiWorker := ai.NewWorker(api.AI(), db, ai.WorkerOptions{Interval: aiTickEvery})
 	aiWorker.Handle(ai.SlotDraft, api.AI().DraftHandler())
 	aiWorker.Handle(ai.SlotTriage, api.AI().TriageHandler())
 	aiWorker.Handle(ai.SlotIntake, api.IntakeHandler(nil))

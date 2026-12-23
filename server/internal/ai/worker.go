@@ -587,7 +587,10 @@ func (w *Worker) endIfReplaced(ctx context.Context, tx pgx.Tx, item claimedTask)
 		WHERE t.workspace_id=$1 AND t.id=$2 AND t.claim_token=$3 AND t.kind='draft' AND t.automatic
 			AND EXISTS (SELECT 1 FROM ai_tasks o WHERE o.workspace_id=t.workspace_id AND o.conversation_id=t.conversation_id AND o.kind='draft'
 				AND o.automatic AND o.state='queued' AND o.id<>t.id)`, item.workspaceID, item.id, item.token, CodeSuperseded, w.service.now().UTC())
-	return err == nil && tag.RowsAffected() == 1, err
+	if err != nil || tag.RowsAffected() != 1 {
+		return false, err
+	}
+	return true, notifyDraftOfTask(ctx, tx, item.workspaceID, item.id)
 }
 
 func (w *Worker) finish(ctx context.Context, item claimedTask, state, code string) {
@@ -597,6 +600,9 @@ func (w *Worker) finish(ctx context.Context, item claimedTask, state, code strin
 		tag, err := tx.Exec(ctx, `UPDATE ai_tasks SET state=$4,error_code=$5,claim_token=NULL,lease_until=NULL,finished_at=$6
 			WHERE workspace_id=$1 AND id=$2 AND claim_token=$3`, item.workspaceID, item.id, item.token, state, nullable(code), now)
 		if err != nil || tag.RowsAffected() == 0 || state == TaskDone {
+			return err
+		}
+		if err := notifyDraftOfTask(ctx, tx, item.workspaceID, item.id); err != nil {
 			return err
 		}
 		// A backtest's call that did not end well moves its run on (or stops it) in the same transaction.

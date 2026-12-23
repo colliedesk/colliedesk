@@ -1,6 +1,6 @@
 // Package livechat wakes the long-polls of live chat (docs/internals/live-chat.md): a visitor's
 // GET /chat/live and the team's GET /api/v1/live-chats hold their request until a writer notifies
-// their conversation or workspace. One process holds one LISTEN connection; a waiter holds no
+// their conversation or workspace. It also wakes a request waiting for an AI draft (key draft:<id>). One process holds one LISTEN connection; a waiter holds no
 // database connection while it waits, and reads again under the workspace's row-level security once
 // woken, so a notification carries ids only and wakes at worst a waiter that then finds nothing new.
 package livechat
@@ -94,6 +94,12 @@ func (h *Hub) deliver(payload string) {
 	}
 	workspace, conversation, found := strings.Cut(payload, ":")
 	if !found || workspace == "" {
+		return
+	}
+	// An AI draft's notification wakes only the request waiting for that draft, never the team's live
+	// chat list.
+	if strings.HasPrefix(conversation, "draft:") {
+		h.wake(payload)
 		return
 	}
 	h.wake(workspace + ":")

@@ -89,6 +89,15 @@ func NotifyLiveIn(ctx context.Context, tx pgx.Tx, workspaceID, conversationID st
 	return notifyLive(ctx, tx, workspaceID, conversationID)
 }
 
+// NotifyDraftIn tells the request waiting for an AI draft when tx commits. It wakes nothing else:
+// the hub keeps a draft: payload away from the workspace's live chat list.
+func NotifyDraftIn(ctx context.Context, tx pgx.Tx, workspaceID, draftID string) error {
+	if _, err := tx.Exec(ctx, `SELECT pg_notify($1,$2)`, LiveNotifyChannel, workspaceID+":draft:"+draftID); err != nil {
+		return fmt.Errorf("notify AI draft: %w", err)
+	}
+	return nil
+}
+
 // LiveChatGoingSQL is a condition that holds while a live chat is going on the conversation conv or on
 // one merged into it, however many steps back (at most 8): ws and conv are SQL expressions.
 func LiveChatGoingSQL(ws, conv string) string {

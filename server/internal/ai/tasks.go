@@ -118,7 +118,10 @@ func (s *Service) Enqueue(ctx context.Context, tx pgx.Tx, workspaceID string, ta
 func (s *Service) CancelTask(ctx context.Context, tx pgx.Tx, workspaceID, id string) (bool, error) {
 	tag, err := tx.Exec(ctx, `UPDATE ai_tasks SET state='cancelled',error_code=$3,claim_token=NULL,lease_until=NULL,finished_at=$4
 		WHERE workspace_id=$1 AND id=$2 AND state IN ('queued','running')`, workspaceID, id, CodeCancelledByPerson, s.now().UTC())
-	return tag.RowsAffected() == 1, err
+	if err != nil || tag.RowsAffected() != 1 {
+		return false, err
+	}
+	return true, notifyDraftOfTask(ctx, tx, workspaceID, id)
 }
 
 func (s *Service) wake() {

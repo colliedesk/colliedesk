@@ -30,6 +30,10 @@ const (
 	draftsPerMinute = 30
 	// maxDraftWait bounds a long poll: one request, no connection held while it waits.
 	maxDraftWait = 20 * time.Second
+	// draftPollEvery is how often a wait without a notification channel reads; defaultDraftWaitRecheck
+	// how often one with a channel reads anyway, for an end nobody notified (a database trigger).
+	draftPollEvery          = 250 * time.Millisecond
+	defaultDraftWaitRecheck = 2 * time.Second
 	// draftExpiry is how long a ready draft waits for a decision; draftTextRetention how long a draft's
 	// text and prompt are kept after it ended.
 	draftExpiry        = 7 * 24 * time.Hour
@@ -440,6 +444,20 @@ func conversationExists(ctx context.Context, tx pgx.Tx, workspaceID, conversatio
 	return nil
 }
 
+// notifyDraftOfTask tells the request waiting for the draft a task writes, when tx ends that task
+// without the draft being written. A task with no draft (triage, intake) says nothing.
+func notifyDraftOfTask(ctx context.Context, tx pgx.Tx, workspaceID, taskID string) error {
+	var draftID string
+	err := tx.QueryRow(ctx, `SELECT id::text FROM ai_drafts WHERE workspace_id=$1 AND task_id=$2`, workspaceID, taskID).Scan(&draftID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return store.NotifyDraftIn(ctx, tx, workspaceID, draftID)
+}
+
 // GetDraft reads one draft of the conversation.
 func (s *Service) GetDraft(ctx context.Context, workspaceID, conversationID, id string) (Draft, error) {
 	if !isUUID(conversationID) || !isUUID(id) {
@@ -455,9 +473,16 @@ func (s *Service) GetDraft(ctx context.Context, workspaceID, conversationID, id 
 }
 
 // WaitDraft reads a draft, waiting up to wait (at most 20 s) while it is queued or running. It reads
-// in short transactions; no connection is held between reads.
-func (s *Service) WaitDraft(ctx context.Context, workspaceID, conversationID, id string, wait time.Duration) (Draft, error) {
+// in short transactions; no connection is held between reads. woken, when not nil, is signalled as the
+// draft ends (the hub's waiter for it); without one the wait reads every 250 ms. A signal answers the
+// wait even when the draft is still being written: the hub also wakes everyone when it stops, and a
+// closing server must not hold the request.
+func (s *Service) WaitDraft(ctx context.Context, workspaceID, conversationID, id string, wait time.Duration, woken <-chan struct{}) (Draft, error) {
 	deadline := time.Now().Add(min(wait, maxDraftWait))
+	every := draftPollEvery
+	if woken != nil {
+		every = s.draftWaitRecheck
+	}
 	for {
 		draft, err := s.GetDraft(ctx, workspaceID, conversationID, id)
 		if err != nil || (draft.Status != DraftQueued && draft.Status != DraftRunning) || !time.Now().Before(deadline) {
@@ -466,7 +491,9 @@ func (s *Service) WaitDraft(ctx context.Context, workspaceID, conversationID, id
 		select {
 		case <-ctx.Done():
 			return draft, nil
-		case <-time.After(250 * time.Millisecond):
+		case <-woken:
+			return s.GetDraft(ctx, workspaceID, conversationID, id)
+		case <-time.After(min(every, time.Until(deadline))):
 		}
 	}
 }
@@ -554,6 +581,9 @@ func (s *Service) DiscardDraft(ctx context.Context, workspaceID string, actor Ac
 		switch {
 		case status == "pending":
 			if _, err := tx.Exec(ctx, `UPDATE ai_drafts SET status='cancelled' WHERE workspace_id=$1 AND id=$2`, workspaceID, id); err != nil {
+				return err
+			}
+			if err := store.NotifyDraftIn(ctx, tx, workspaceID, id); err != nil {
 				return err
 			}
 			if task != nil {

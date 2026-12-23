@@ -415,7 +415,18 @@ func (a *API) getAIDraft(response http.ResponseWriter, request *http.Request) {
 		}
 		wait = parsed
 	}
-	draft, err := a.ai.WaitDraft(request.Context(), principal(request).Workspace.ID, request.PathValue("id"), request.PathValue("draftId"), time.Duration(wait)*time.Second)
+	workspaceID, draftID := principal(request).Workspace.ID, request.PathValue("draftId")
+	// A held request is woken as the draft ends. Subscribing before the read misses nothing; past the
+	// hub's cap the wait reads again on a timer instead.
+	var woken <-chan struct{}
+	if wait > 0 && isUUID(draftID) {
+		key := "draft:" + strings.ToLower(draftID)
+		if ch, err := a.liveHub.Subscribe(workspaceID, key); err == nil {
+			defer a.liveHub.Unsubscribe(workspaceID, key, ch)
+			woken = ch
+		}
+	}
+	draft, err := a.ai.WaitDraft(request.Context(), workspaceID, request.PathValue("id"), draftID, time.Duration(wait)*time.Second, woken)
 	if err != nil {
 		writeAIError(response, err)
 		return

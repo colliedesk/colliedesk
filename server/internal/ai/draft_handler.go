@@ -388,8 +388,10 @@ func (s *Service) runDraft(ctx context.Context, run *Run) error {
 			return err
 		}
 		if overtaken {
-			_, err := tx.Exec(ctx, `UPDATE ai_drafts SET status='cancelled' WHERE workspace_id=$1 AND id=$2 AND status='pending'`, run.Task.WorkspaceID, c.draftID)
-			return err
+			if _, err := tx.Exec(ctx, `UPDATE ai_drafts SET status='cancelled' WHERE workspace_id=$1 AND id=$2 AND status='pending'`, run.Task.WorkspaceID, c.draftID); err != nil {
+				return err
+			}
+			return store.NotifyDraftIn(ctx, tx, run.Task.WorkspaceID, c.draftID)
 		}
 		// This automatic draft replaces the older ones nobody used: one waits on a conversation.
 		if _, err := tx.Exec(ctx, `UPDATE ai_drafts o SET outcome='superseded',decided_at=$3 FROM ai_drafts d
@@ -403,6 +405,9 @@ func (s *Service) runDraft(ctx context.Context, run *Run) error {
 			WHERE workspace_id=$1 AND id=$2 AND status='pending'`, run.Task.WorkspaceID, c.draftID, reply, nullable(missing), encodedSources, encodedWarnings,
 			nullable(response.Model), s.now().UTC(), answer.ReplyNeeded)
 		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+		if err := store.NotifyDraftIn(ctx, tx, run.Task.WorkspaceID, c.draftID); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO ai_draft_sources(workspace_id,draft_id,kb_article_id,created_at)
