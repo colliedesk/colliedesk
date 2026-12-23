@@ -22,7 +22,9 @@ wakes nobody. One `LISTEN` connection per process (`livechat.Hub`, `DB.ListenPay
 waiters of that conversation and of the workspace; a waiter holds no database connection and reads
 again under row-level security once woken, so a payload holds ids only. A waiter registers before
 it reads (`Hub.Subscribe`), so a commit between the read and the wait still wakes it. The hub caps a
-process at 5,000 waiters (503 with `Retry-After`). After a lost connection it listens again with a
+process at 5,000 waiters (503 with `Retry-After`). An AI draft's wait (`?wait=` on one draft) is a
+waiter too, keyed `draft:<id>`: a `<workspace>:draft:<id>` payload wakes it alone, never the team's
+list, and past the cap that wait reads every 250 ms instead of failing ([ai.md](ai.md#reply-drafts)). After a lost connection it listens again with a
 backoff and wakes everyone (`ListenPayload` calls back with an empty payload each time it listens).
 Each answer is complete JSON: no proxy setting (buffering, HTTP/2) matters, unlike SSE.
 

@@ -277,6 +277,7 @@
  "TestAICheckFailureSaysWhyAndSavesNothing": 0.79,
  "TestAIDecidesWhatACustomerWroteButACommandOrAPersonsChoice": 0.0,
  "TestAIDraftReadLatencyBudget": 2.76,
+ "TestAIDraftWakeLatencyBudget": 6.5,
  "TestAIKeysNeverLeaveTheServer": 1.52,
  "TestAILevelReadsTheScopeThenTheChannelThenTheWorkspace": 5.57,
  "TestAIModelListingSpendsOnlyItsOwnWorkspaceChecks": 0.95,

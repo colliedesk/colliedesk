@@ -10,6 +10,7 @@ import type { AIDraft } from './ai-draft-api';
 import type { DraftUse } from './ai-draft-panel';
 import { SettingsWay } from './ai-failure';
 import { AISources } from './ai-sources';
+import { useWaitedDraft } from './use-waited-draft';
 import './ai-draft.css';
 
 // Strings of the automatic draft card; it is in the AI draft chunk, so they live there.
@@ -112,6 +113,8 @@ function nextUTCMonth(at: string) {
 export function AutoDraftCard({ conversationId, customerName, timezone, hasText, canManage = false, latestCustomerMessage, onUse, onTryAgain }: AutoDraftCardProps) {
   const client = useQueryClient();
   const key = ['ai-drafts', conversationId];
+  // The held request for the draft being written failed: then the list asks instead.
+  const [waitFailed, setWaitFailed] = useState(false);
   const list = useQuery({ queryKey: key, queryFn: () => aiDraftApi.list(conversationId),
     refetchInterval: (query) => {
       if (query.state.status === 'error') return false;
@@ -119,7 +122,7 @@ export function AutoDraftCard({ conversationId, customerName, timezone, hasText,
       // A held reply: ask again 2 s after it is due (it went, or the reason it did not), and every 10 s meanwhile.
       const held = items.find((item) => item.automatic && heldAutoSend(item));
       if (held?.auto_send_at) return Math.max(1_000, Math.min(10_000, Date.parse(held.auto_send_at) + 2_000 - Date.now()));
-      return items.some((item) => item.automatic && writing(item)) ? 10_000 : false;
+      return waitFailed && items.some((item) => item.automatic && writing(item)) ? 10_000 : false;
     } });
   // A new customer message may have queued a new draft, or replaced the one shown.
   useEffect(() => {
@@ -133,6 +136,18 @@ export function AutoDraftCard({ conversationId, customerName, timezone, hasText,
   const [hidden, setHidden] = useState<string[]>([]);
   const automatic = (list.data?.items ?? []).filter((item) => item.automatic);
   const latest = automatic[0];
+  // One request waits for the draft being written and shows it the moment it ends. A running one first:
+  // one the customer's next message queued behind it waits a minute for more before it starts.
+  const waiting = automatic.find((item) => item.status === 'running') ?? automatic.find((item) => writing(item));
+  const waited = useWaitedDraft(conversationId, waiting?.id, waiting, { retryAfter: 10_000 });
+  // Set while rendering, as the list's own check above reads it: React renders again at once.
+  if (waitFailed !== waited.isError) setWaitFailed(waited.isError);
+  // Ended: the list is read once more, as the drafts it replaced changed too. (After the hook's own effect,
+  // which has put the draft in the list, so it shows at once.)
+  const settled = waited.data && !writing(waited.data) ? waited.data.id : undefined;
+  useEffect(() => {
+    if (settled) void client.invalidateQueries({ queryKey: ['ai-drafts', conversationId] });
+  }, [settled, conversationId, client]);
   // A ready draft nobody used stays until a newer one is written; a newer one that never is (a limit,
   // a failure) says so above it.
   const ready = automatic.find((item) => item.status === 'ready' && item.outcome === null && item.text);

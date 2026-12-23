@@ -44,7 +44,7 @@ export const aiDraftApi = {
   // A page of drafts, newest first; before (next_before of the page read) lists the older ones.
   list: (conversation: string, before?: string) => request(`${base(conversation)}${before ? `?${new URLSearchParams({ before })}` : ''}`, aiDraftListSchema),
   // wait holds the answer up to that many seconds while the draft is written.
-  get: (conversation: string, id: string, wait = 0) => request(`${base(conversation)}/${id}${wait ? `?wait=${wait}` : ''}`, aiDraftSchema),
+  get: (conversation: string, id: string, wait = 0, signal?: AbortSignal) => request(`${base(conversation)}/${id}${wait ? `?wait=${wait}` : ''}`, aiDraftSchema, { signal }),
   create: (conversation: string, prompt: string) => request(base(conversation), aiDraftSchema, { method: 'POST', body: JSON.stringify({ prompt }) }),
   discard: (conversation: string, id: string) => request(`${base(conversation)}/${id}/discard`, aiDraftSchema, { method: 'POST' }),
   // Stops the reply AI holds to send by itself: Stop, or a person taking the draft (used_or_discarded) before it goes in the box.

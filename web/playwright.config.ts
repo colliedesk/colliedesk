@@ -34,7 +34,8 @@ function server(origin: string, env: Record<string, string> = {}, tags = '') {
   const serve = `${run} serve --listen 127.0.0.1:${new URL(origin).port}`;
   const name = databaseNameFor(origin);
   const fresh = `psql '${postgresURL}' -q -v ON_ERROR_STOP=1 -c 'DROP DATABASE IF EXISTS ${name} WITH (FORCE)' -c 'CREATE DATABASE ${name}'`;
-  const all = { EMAIL_TRUSTED_AUTHSERV_ID: 'mx.example.net', ...env };
+  // The AI worker looks for due tasks every second (5 s shipped), so a journey sees a draft at once.
+  const all = { EMAIL_TRUSTED_AUTHSERV_ID: 'mx.example.net', COLLIEDESK_E2E_AI_TICK_SECONDS: '1', ...env };
   const file = settingsFile(name, all);
   return {
     command: `${fresh} && ${build} && ${run} migrate && ${run} config import --replace ${file} && ${serve}`,

@@ -7,6 +7,7 @@ import { aiDraftMessages as text } from './ai-draft-messages';
 import { SparklesIcon, XIcon } from '../../ui/icons';
 import { AISources } from './ai-sources';
 import { refusalCode, SettingsWay } from './ai-failure';
+import { useWaitedDraft } from './use-waited-draft';
 import './ai-draft.css';
 
 export type DraftUse = 'replace' | 'below';
@@ -24,8 +25,6 @@ interface AIDraftPanelProps {
   onUse: (draftText: string, use: DraftUse, draftId: string, warnings: string[]) => void;
   onClose: () => void;
 }
-
-const longPoll = 20;
 
 // The newest draft of this person that is still being written or waits for a decision.
 function openDraft(drafts: AIDraft[] | undefined, agentId?: string) {
@@ -54,21 +53,8 @@ export function AIDraftPanel({ conversationId, agentId, hasText, canManage = fal
   const found = openDraft(list.data?.items, agentId);
   const id = asking ? undefined : activeId ?? found?.id;
   const initial = list.data?.items.find((draft) => draft.id === id);
-  // While a draft is written, one request waits for it (up to 20 s) and the next starts when it returns.
-  const current = useQuery({
-    queryKey: ['ai-draft', conversationId, id], enabled: Boolean(id),
-    queryFn: () => aiDraftApi.get(conversationId, id!, writing(client.getQueryData<AIDraft>(['ai-draft', conversationId, id]) ?? initial) ? longPoll : 0),
-    initialData: initial, // A failed read stops the loop: Retry is the query's own, and a refused read must not repeat at once.
-    refetchInterval: (query) => (query.state.status === 'error' ? false : writing(query.state.data) ? 1 : false), refetchOnWindowFocus: false,
-  });
+  const current = useWaitedDraft(conversationId, id, initial);
   const draft = id ? current.data : undefined;
-  // The list (which the button's badge reads) follows the draft as it changes.
-  useEffect(() => {
-    if (!current.data) return;
-    const changed = current.data;
-    client.setQueryData<{ items: AIDraft[]; next_before: string | null }>(['ai-drafts', conversationId], (list) =>
-      list && { ...list, items: list.items.map((item) => (item.id === changed.id ? changed : item)) });
-  }, [client, conversationId, current.data]);
   const busyWriting = writing(draft);
   useEffect(() => { onWriting?.(busyWriting); }, [busyWriting, onWriting]);
   useEffect(() => () => onWriting?.(false), [onWriting]);

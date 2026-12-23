@@ -145,3 +145,22 @@ func TestWaitersOverTheCapAreRefused(t *testing.T) {
 		t.Fatalf("a freed place: %v", err)
 	}
 }
+
+// A draft's notification wakes only the request waiting for that draft: not the team's live chat
+// list, which would read again for every draft the AI writes.
+func TestADraftNotificationWakesOnlyItsWaiter(t *testing.T) {
+	hub, pool := runHub(t)
+	mine, _ := hub.Subscribe("ws-a", "draft:d1")
+	other, _ := hub.Subscribe("ws-a", "draft:d2")
+	agents, _ := hub.Subscribe("ws-a", "")
+	stranger, _ := hub.Subscribe("ws-b", "draft:d1")
+	notify(t, pool, "ws-a:draft:d1", true)
+	if woke, _ := livechat.Hold(context.Background(), mine, 2*time.Second); !woke {
+		t.Fatal("the draft's waiter did not wake")
+	}
+	for name, ch := range map[string]chan struct{}{"another draft": other, "the team's live chat list": agents, "another workspace": stranger} {
+		if woke, _ := livechat.Hold(context.Background(), ch, 200*time.Millisecond); woke {
+			t.Fatalf("the waiter of %s woke", name)
+		}
+	}
+}

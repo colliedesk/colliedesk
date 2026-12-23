@@ -95,6 +95,8 @@ type Service struct {
 	wakeup chan struct{}
 	// chats bounds the chat answers streaming at once (chat.go).
 	chats *ChatGate
+	// draftWaitRecheck is how often a wait that is woken by notifications also reads the draft again.
+	draftWaitRecheck time.Duration
 }
 
 // NewService uses db (request pool).
@@ -106,11 +108,15 @@ func NewService(db *database.DB, config Config) *Service {
 	if chats == nil {
 		chats = NewChatGate()
 	}
-	return &Service{db: db, config: config, now: time.Now, checks: checkLimiter{seen: map[string][]time.Time{}}, wakeup: make(chan struct{}, 1), chats: chats}
+	return &Service{db: db, config: config, now: time.Now, checks: checkLimiter{seen: map[string][]time.Time{}}, wakeup: make(chan struct{}, 1), chats: chats, draftWaitRecheck: defaultDraftWaitRecheck}
 }
 
 // SetClock replaces the clock; tests use it.
 func (s *Service) SetClock(now func() time.Time) { s.now = now }
+
+// SetDraftWaitRecheck replaces how often a woken draft wait reads again; tests set it far out so only
+// a notification can answer.
+func (s *Service) SetDraftWaitRecheck(every time.Duration) { s.draftWaitRecheck = every }
 
 // ServerConfigured reports whether the server has a provider.
 func (s *Service) ServerConfigured() bool { return s.config.Server != nil }

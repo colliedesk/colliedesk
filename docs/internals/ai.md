@@ -292,6 +292,19 @@ closes its row. Only a call that would not fit with nothing running fails `ai_al
 9. **The list is paged.** `GET …/ai-drafts` takes `before` (the `next_before` of the page read, a
    draft id) and `limit` (20, at most 50), ordered by `(created_at, id)` descending, so every earlier
    draft that still holds files can be reached.
+10. **Waiting for a draft.** `GET …/ai-drafts/{id}?wait=` (the automatic draft card and Draft with AI
+    hold it) is answered by a notification, not a loop of reads: whatever ends a pending draft runs
+    `store.NotifyDraftIn` in the same transaction, on the live chat channel with the payload
+    `<workspace>:draft:<id>` ([live-chat.md](live-chat.md#long-poll-and-listennotify-not-sse-or-websocket)).
+    A new way to end a draft must call it (or `notifyDraftOfTask`), or the card learns of it only from
+    the 2 s read the wait also makes. Two ends are SQL triggers that call nothing (a teammate's reply
+    stops a queued automatic draft; resolving or closing stops every pending one), and that read is
+    what answers them: not worth a migration. `TestEveryEndOfADraftNotifiesItsWaiter` covers the Go
+    ends, `TestAIDraftWakeLatencyBudget` the 100 ms from commit to answer. A woken wait answers with what
+    it reads, even a draft still being written: the hub wakes everyone when the server closes, and a wait
+    that went on would hold the shutdown. The card gives its held
+    request up when the conversation closes, so requests never pile up on a browser's connections, and
+    reads the list every 10 s only while the held request failed.
 
 ## Triage suggestions
 

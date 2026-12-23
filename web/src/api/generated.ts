@@ -4221,7 +4221,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** @description One AI draft. With `wait` (1 to 20 seconds) the answer waits while the draft is queued or running, and comes back as soon as it is ready, failed or cancelled. */
+        /** @description One AI draft. With `wait` (1 to 20 seconds) the answer waits while the draft is queued or running, and comes back as soon as it is ready, failed or cancelled (within 2 seconds when answering or closing the conversation stopped it). */
         get: operations["getAIDraft"];
         put?: never;
         post?: never;
