@@ -776,6 +776,7 @@
  "TestAgentCapPerPlan": 0.0,
  "TestAgentGetsContractValidForbiddenOnEveryAdminRoute": 11.25,
  "TestAgentImportsARemoteImageIntoTheMediaLibrary": 1.67,
+ "TestAgentJourneys": 3.0,
  "TestAgentOfAnotherWorkspaceIsNotFoundAndUnchanged": 1.19,
  "TestAgentRepliesCarryNoAutoSubmittedHeader": 0.0,
  "TestAgentRoleCannotManageTheTeam": 1.12,

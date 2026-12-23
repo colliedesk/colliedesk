@@ -40,7 +40,7 @@ web app. HC Labs sells the hosted cloud and migrations; self-hosting is free.
    `TestToolArgumentsAreValidatedAgainstTheSchema`,
    `TestAnswerTooLargeForOneCallIsExplainedNotAnInternalError`, `TestInboxSearchLatencyBudget`,
    `TestToolsListStaysWithinItsBudget` (the tool list a client loads, `docs/internals/performance.md`),
-   the onboarding and daily-use journeys (`## Journeys` below); agent journeys with call budgets are tracked in #374.
+   the onboarding, daily-use and agent journeys (`## Journeys` below).
 
 ## Glossary
 
@@ -91,9 +91,10 @@ web app. HC Labs sells the hosted cloud and migrations; self-hosting is free.
 
 ## Journeys
 
-End-to-end tests of what people do, listed in [docs/internals/journeys.md](docs/internals/journeys.md):
+Tests of what people do, listed in `docs/internals/journeys.md`:
 `@onboarding`, the first hour of a team leaving Freshdesk (CI jobs `onboarding`, `install-smoke`), and
 `@journey`, daily use: answer, route, find, work together, keep the knowledge base (CI job `e2e`).
+`TestAgentJourneys`: daily work through MCP in tool call budgets, never raised.
 A change to an onboarding surface (`install.sh`, `create-workspace` / `pair`, redeem, invites,
 sessions, cloud sign-in, the email channel, `import freshdesk` / `import undo`, the empty inbox,
 `operator pair` and the operator console) keeps them green. A journey starts from a real state (a

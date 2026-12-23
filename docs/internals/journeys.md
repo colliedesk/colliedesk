@@ -82,6 +82,28 @@ work together, keep the knowledge base. Tag `@journey`; CI job `e2e`.
 - `help center requests on a phone: the same at 390 px, and no page scrolls sideways` (`web/e2e/help-center-request.spec.ts`)
 - `requests avoided: a customer writing a request sees an article first, says it answered them, and Results and the article count one request avoided` (`web/e2e/requests-avoided.spec.ts`)
 
+## Agent journeys
+
+The same daily work done by an AI agent through MCP, each in a budget of tool calls (#374).
+`TestAgentJourneys` (`server/internal/mcpserver/agent_journeys_test.go`) runs a real MCP client against
+the real server and PostgreSQL, with the narrowest token tier that can do the work and the default
+toolset. The agent is a fixed script, not a model: it is given only what a person would say, takes every
+id from an earlier answer, and follows the shortest path the tool descriptions allow. Each journey also
+seeds a second workspace with rows that would fit better, and asserts they are never seen or changed.
+
+- `triage` (3 calls, draft token; given a tag): find the oldest open unassigned conversation, read it with its customer, tag it and assign it to me.
+- `answer` (5 calls, send token; given a code like #3): find it, read it, search the knowledge base, read the article, send the reply and resolve.
+- `follow_up` (5 calls with two conversations due, send token; given 3 days): list pending conversations waiting on the customer for more than 3 days, read each and send a reminder that keeps it pending.
+- `report` (2 calls, read token, `?toolsets=workspace`; given "today"): read the workspace timezone, then the team report for today, created and resolved per tag.
+
+The budgets are in `server/internal/mcpserver/testdata/agent-journeys.json`. A journey must make exactly
+its budget, counted by the test and by the server's `mcp tool call` log lines. When a tool or field saves a
+call, lower the budget in the same PR. A budget is never raised and a journey never dropped or renamed:
+`.github/scripts/agent-journey-budget-check.py` fails the pull request (job `roadmap`). Calls that could be
+saved next: `latest_reply_number` on an inbox row (one call per follow-up), and a `today` period for
+`colliedesk_results_report`. Run them:
+`cd server && TEST_DATABASE_URL=… go test ./internal/mcpserver/ -run TestAgentJourneys`.
+
 ## Running them
 
 Ports, databases and temp files derive from the checkout path (`web/e2e/support/checkout.ts`), so two
