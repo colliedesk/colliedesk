@@ -175,31 +175,35 @@ func TestStepFunnelEventsOncePerStep(t *testing.T) {
 	}
 }
 
-// TestLifecycleCopy holds each email's text (testdata/copy/<key>.txt; go test -run TestLifecycleCopy -update
-// writes them). The copy is the maintainer's, word for word, with the changes the docs list.
+// TestLifecycleCopy holds each email's text (testdata/copy/<name>.txt; UPDATE_GOLDEN=1 go test -run
+// TestLifecycleCopy writes them); name is the key, and the help desk when the text depends on it. The copy is
+// the maintainer's, word for word, with the changes the docs list.
 func TestLifecycleCopy(t *testing.T) {
 	update := os.Getenv("UPDATE_GOLDEN") != ""
 	cases := []struct {
-		key string
-		at  time.Time
-		set func(e *env, w workspace)
+		name string
+		key  string
+		at   time.Time
+		set  func(e *env, w workspace)
 	}{
-		{"E0", day(0.1), func(e *env, w workspace) { e.answer(e.t, w, `current_tool='freshdesk'`) }},
-		{"E1", day(1), func(e *env, w workspace) { e.answer(e.t, w, `current_tool='freshdesk'`) }},
-		{"E2", day(2), nil},
-		{"E4", day(5), nil},
-		{"E5", day(7), func(e *env, w workspace) {
+		{"E0", "E0", day(0.1), func(e *env, w workspace) { e.answer(e.t, w, `current_tool='freshdesk'`) }},
+		{"E1", "E1", day(1), func(e *env, w workspace) { e.answer(e.t, w, `current_tool='freshdesk'`) }},
+		// The app has no page that takes a Help Scout key, so this email never says to paste one there.
+		{"E1-helpscout", "E1", day(1), func(e *env, w workspace) { e.answer(e.t, w, `current_tool='helpscout'`) }},
+		{"E2", "E2", day(2), nil},
+		{"E4", "E4", day(5), nil},
+		{"E5", "E5", day(7), func(e *env, w workspace) {
 			e.exec(e.t, `INSERT INTO workspace_events(workspace_id,kind,at,source) VALUES($1,'activated',$2,'app')`, w.ID, day(2))
 			e.exec(e.t, `INSERT INTO ai_providers(workspace_id,kind,label,base_url,auth_kind,models,check_status,checked_at) VALUES($1,'openai_compatible','Ours','https://llm.example/v1','none','{claude-sonnet-5-5}','ok',now())`, w.ID)
 		}},
-		{"E6", day(9), func(e *env, w workspace) { e.answer(e.t, w, `agent_count=4, renewal_month='2027-02-01'`) }},
-		{"E7", day(12), nil},
-		{"E8", day(14), nil},
-		{"E9", day(21), nil},
-		{"P1", day(1), nil},
+		{"E6", "E6", day(9), func(e *env, w workspace) { e.answer(e.t, w, `agent_count=4, renewal_month='2027-02-01'`) }},
+		{"E7", "E7", day(12), nil},
+		{"E8", "E8", day(14), nil},
+		{"E9", "E9", day(21), nil},
+		{"P1", "P1", day(1), nil},
 	}
 	for _, c := range cases {
-		t.Run(c.key, func(t *testing.T) {
+		t.Run(c.name, func(t *testing.T) {
 			e := newEnv(t)
 			e.t = t
 			w := e.workspace(t, "Copy Desk")
@@ -213,7 +217,7 @@ func TestLifecycleCopy(t *testing.T) {
 			message := e.last(t)
 			text := "Subject: " + message.Subject + "\n\n" + strings.ReplaceAll(message.Body, "\r\n", "\n")
 			text = strings.ReplaceAll(text, "copy-desk", "<slug>")
-			path := filepath.Join("testdata", "copy", c.key+".txt")
+			path := filepath.Join("testdata", "copy", c.name+".txt")
 			if update {
 				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 					t.Fatal(err)
@@ -228,7 +232,7 @@ func TestLifecycleCopy(t *testing.T) {
 				t.Fatalf("%v (UPDATE_GOLDEN=1 writes it)", err)
 			}
 			if text != string(want) {
-				t.Fatalf("%s copy:\n%s\nwant:\n%s", c.key, text, want)
+				t.Fatalf("%s copy:\n%s\nwant:\n%s", c.name, text, want)
 			}
 		})
 	}
