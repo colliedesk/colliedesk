@@ -79,13 +79,15 @@ is never sent late (after a pause, for example).
   email, pauses it until 48 hours after the reply. Only the sender's address and the time are read; nothing
   of the message is copied. Without the setting, an operator pauses by hand.
 - **The copy is the maintainer's, word for word** (issue #242, comment of 2026-10-28), in `lifecycle/text.go`,
-  with these changes: E2 says "your support address" (the address the team forwards from is not known);
-  E6 says the renewal month the team gave ("renews in February 2027") and the Founding price for the team,
-  and drops the sentence about the current bill (we never ask for it, and it reads as a price comparison);
-  E6 goes only while Founding places are left and the team has at most 10 agents, because the sentence
-  "flat, however many agents you add up to 10" is only true of Founding; E7 says "choose a plan" instead of
-  the Founding line when no place is left or the count is not known. P1, P3, P7 and paid_d14 were written
-  for this sequence in the same voice. `TestLifecycleCopy` holds each text (`testdata/copy`).
+  with these changes: E1 asks a Freshdesk team to invite us as an admin and paste its API key in its own
+  workspace, never to send the key (decided 2026-12-23; a Help Scout team still gets the first text, because
+  the app has no page that takes its key); E2 says "your support address" (the address the team forwards from
+  is not known); E6 says the renewal month the team gave ("renews in February 2027") and the Founding price
+  for the team, and drops the sentence about the current bill (we never ask for it, and it reads as a price
+  comparison); E6 goes only while Founding places are left and the team has at most 10 agents, because the
+  sentence "flat, however many agents you add up to 10" is only true of Founding; E7 says "choose a plan"
+  instead of the Founding line when no place is left or the count is not known. P1, P3, P7 and paid_d14 were
+  written for this sequence in the same voice. `TestLifecycleCopy` holds each text (`testdata/copy`).
 - **E5's next feature** follows the copy's three rules, in this order: a workspace AI provider with drafts
   off (AI drafts with your own key), a team that said it has several agents with one member (invite a
   teammate), ten conversations answered and no saved reply (saved replies). None fits: no E5.

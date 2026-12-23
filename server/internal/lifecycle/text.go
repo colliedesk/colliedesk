@@ -84,16 +84,22 @@ func (s *Service) text(ctx context.Context, key string, f *facts, now time.Time)
 		if tool == "" {
 			return "", "", false
 		}
+		offer := fmt.Sprintf("send me a read-only %s API key and I'll import your tickets, contacts and help center into %s.", tool, f.name)
+		// A Freshdesk key goes into the customer's own workspace (the import page takes it), never into a reply.
+		// The app has no such page for Help Scout.
+		if *f.answers.CurrentTool == "freshdesk" {
+			offer = "invite me to your workspace as an admin and paste your Freshdesk API key there, and I'll import your tickets, contacts and help center."
+		}
 		return "Want me to move your " + tool + " data for you?", fmt.Sprintf(`%s
 
 Most teams stall at the import, not because it is hard but because nobody owns it.
 
-If you'd like, I'll do it for you: send me a read-only %s API key and I'll import your tickets, contacts and help center into %s. You check the result before anything goes live; nothing changes in %s.
+If you'd like, I'll do it for you: %s You check the result before anything goes live; nothing changes in %s.
 
 Or do it yourself in a few clicks: %s
 
 Chinh
-`, hi, tool, f.name, tool, app("/setup/import")), true
+`, hi, offer, tool, app("/setup/import")), true
 	case KeyE2:
 		forwarding := f.forwardingAddress
 		if forwarding == "" {
