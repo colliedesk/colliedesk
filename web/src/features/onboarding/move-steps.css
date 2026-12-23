@@ -33,3 +33,13 @@
     min-height: var(--touch); margin-block: calc((18px - var(--touch)) / 2); padding-block: 0; vertical-align: middle; }
   .move-steps-head > a { display: inline-flex; align-items: center; min-height: var(--touch); }
 }
+
+/* A closed question under the steps (#375); the summary is only as wide as its words. */
+.move-steps-agents { border-top: 1px solid var(--line); padding-top: var(--space-2); font-size: var(--fs-small); }
+.move-steps-agents > summary { width: fit-content; color: var(--text-1); font-weight: 500; line-height: 20px; cursor: pointer; }
+.move-steps-agents > p { margin: var(--space-1) 0 0; color: var(--text-2); line-height: 20px; }
+.move-steps-agents a { white-space: nowrap; }
+@media (pointer: coarse), (max-width: 44rem) {
+  .move-steps-agents > summary { padding-block: calc((var(--touch) - 20px) / 2); }
+  .move-steps-agents a { display: inline-flex; align-items: center; min-height: var(--touch); margin-block: calc((20px - var(--touch)) / 2); }
+}

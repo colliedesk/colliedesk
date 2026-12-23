@@ -4,6 +4,9 @@ Import your Freshdesk account in the app, then ask an AI agent to read the impor
 arrived, what did not, and which tickets to look at in Freshdesk before you close it. The agent
 only reads; it cannot start, stop or undo an import.
 
+Already working your Freshdesk queue with an AI agent? See [which Colliedesk tool does each
+Freshdesk action](freshdesk-mcp-map.md).
+
 ## 1. Start a workspace
 
 [Start a free trial of Colliedesk Cloud](https://app.colliedesk.com/sign-in?intent=trial&utm_source=colliedesk.com&utm_medium=docs&utm_campaign=cookbook-move-from-freshdesk),

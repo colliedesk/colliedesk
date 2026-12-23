@@ -551,6 +551,10 @@ You do not have to switch in one day. Under the import, on **Settings > Data** a
 While an import keeps Colliedesk in sync, step 2 reads **Colliedesk stays in sync every 5 minutes** and step 3
 **Forward your support email here, then switch**: there is nothing to import again.
 
+Under the steps, **We use AI agents with Freshdesk** opens a line with **See the tools**: the page that names the
+[Colliedesk tool for each Freshdesk action](freshdesk-mcp-map.md), for a team that works its queue with an AI agent
+through a Freshdesk MCP server.
+
 Above the import, a line says what your plan gives the move, on Colliedesk Cloud and for an admin who sees
 **Plan and billing**: during a trial no import has extended yet, **Your first import extends your trial to 30
 days.**; while Founding has places, **On Founding, we do the move for you.** with **See Founding**. On a paid
@@ -579,8 +583,7 @@ What comes over on each pass:
 | Contacts, companies, saved replies, the knowledge base | Brought over again by the last catch-up of the switch |
 
 A pass never copies anything twice. Notes, replies and tags written in Colliedesk are never removed by a
-pass. A conversation you deleted for good in Colliedesk comes back when its Freshdesk ticket changes,
-because Freshdesk is the source until you switch.
+pass.
 
 **Replies wait for the switch.** On a conversation the sync brought over, a reply to the customer
 from Colliedesk is refused, whoever sends it (a person, an AI agent, an automatic notice): the

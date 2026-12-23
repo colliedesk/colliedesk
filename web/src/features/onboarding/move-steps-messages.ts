@@ -22,6 +22,13 @@ export const moveStepsMessages = {
   syncingTip: 'Colliedesk brings over Freshdesk changes until you switch. Forward your support email first, then select I have switched.',
   learnMore: 'Learn more',
   learnMoreURL: 'https://colliedesk.com/docs/import-freshdesk#move-at-your-own-pace',
+  // docs/user/freshdesk-mcp-map.md, published by the website (server/internal/mcpserver/freshdesk_map_test.go).
+  agents: {
+    summary: 'We use AI agents with Freshdesk',
+    body: 'Keep the same work. This page names the Colliedesk tool for each Freshdesk action.',
+    link: 'See the tools',
+    linkURL: 'https://colliedesk.com/docs/freshdesk-mcp-map',
+  },
   planLines: {
     trial30: 'Your first import extends your trial to 30 days.',
     founding: 'On Founding, we do the move for you.',

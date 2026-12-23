@@ -102,6 +102,8 @@ func TestAgentJourneys(t *testing.T) {
 		"answer":    answerJourney,
 		"follow_up": followUpJourney,
 		"report":    reportJourney,
+
+		"freshdesk_workflow": freshdeskWorkflowJourney,
 	}
 	if names, listed := slices.Sorted(maps.Keys(journeys)), slices.Sorted(maps.Keys(budgets)); !slices.Equal(names, listed) {
 		t.Fatalf("%s lists the journeys %v, the test runs %v: every journey has one budget", agentJourneyBudgets, listed, names)
@@ -373,6 +375,89 @@ func report(j *agentJourney) map[string][2]int {
 		}
 	}
 	return counts
+}
+
+// --- freshdesk workflow: what a team did with an agent over a Freshdesk MCP (#375), on the open ticket
+// of a tag: check the policy, note it, take it, answer. docs/user/freshdesk-mcp-map.md shows these calls.
+
+func freshdeskWorkflowJourney(t *testing.T, e *env) *agentJourney {
+	a := e.newWorkspace("Refund Desk", "admin@refund-a.example.com")
+	b := e.newWorkspace("Other Refund Desk", "admin@refund-b.example.com")
+	adminA := agentID(t, e, a)
+	const policyA, policyB = "A duplicate charge is refunded within five working days.", "The other desk never refunds anything."
+	tags := map[string]string{}
+	ticket := func(w workspace, subject, status, tag string) string {
+		contact := e.created("/api/v1/contacts", map[string]any{"name": "Grace Hopper", "email": strings.ToLower(strings.ReplaceAll(subject, " ", ".")) + "@" + w.id[:8] + ".example.com"}, w.admin)
+		id := e.created("/api/v1/conversations", map[string]any{"contact_id": contact, "subject": subject}, w.admin)
+		e.incoming(w, id, "Please help: "+subject)
+		if tag != "" {
+			if tags[w.id+tag] == "" {
+				tags[w.id+tag] = e.created("/api/v1/tags", map[string]any{"name": tag}, w.admin)
+			}
+			e.rest(http.MethodPut, "/api/v1/conversations/"+id+"/tags/"+tags[w.id+tag], nil, w.admin)
+		}
+		if status != "open" {
+			e.rest(http.MethodPatch, "/api/v1/conversations/"+id, map[string]any{"status": status}, w.admin)
+		}
+		return id
+	}
+	policy := func(w workspace, body string) {
+		collection := e.created("/api/v1/kb/collections", map[string]any{"name": "Billing"}, w.admin)
+		e.created("/api/v1/kb/articles", map[string]any{"collection_id": collection, "title": "Refund policy", "body_md": body, "status": "published"}, w.admin)
+	}
+	policy(a, policyA)
+	policy(b, policyB)
+	asked := ticket(a, "Charged twice", "open", "refund")
+	done := ticket(a, "Refunded last week", "resolved", "refund")
+	untagged := ticket(a, "Invoice address", "open", "")
+	theirs := ticket(b, "Their double charge", "open", "refund")
+
+	j := e.startJourney(a.send, "", a.id)
+	freshdeskWorkflow(j, "refund")
+	if shown := freshdeskWorkflowOnTheMap(t); !slices.Equal(shown, j.calls) {
+		t.Errorf("%s shows the workflow as %v, the journey calls %v", freshdeskMapPage, shown, j.calls)
+	}
+
+	got := restConversation(t, e, a, asked)
+	if got["status"] != "pending" || got["priority"] != "urgent" || got["assignee_id"] != adminA || !slices.Equal(tagNames(t, got), []string{"policy-checked", "refund"}) {
+		t.Errorf("the refund ticket = %v, want pending, urgent, assigned to %s and tagged policy-checked", got, adminA)
+	}
+	_, listed := e.rest(http.MethodGet, "/api/v1/conversations/"+asked+"/messages", nil, a.admin)
+	items, _ := listed["items"].([]any)
+	if kinds := messageKinds(t, e, a, asked); !slices.Equal(kinds, []string{"incoming", "note", "outgoing"}) {
+		t.Fatalf("timeline = %v, want the question, the note and one reply", kinds)
+	}
+	reply := items[2].(map[string]any)
+	if body := fmt.Sprint(reply["body"]); !strings.Contains(body, "Grace Hopper") || !strings.Contains(body, policyA) || strings.Contains(body, policyB) {
+		t.Errorf("reply = %v, want the customer's name and this workspace's policy", reply)
+	}
+	for _, id := range []string{done, untagged} {
+		if other := restConversation(t, e, a, id); other["priority"] != "normal" || other["assignee_id"] != nil || len(messageKinds(t, e, a, id)) != 1 {
+			t.Errorf("another conversation was changed: %v", other)
+		}
+	}
+	if other := restConversation(t, e, b, theirs); other["status"] != "open" || other["priority"] != "normal" || other["assignee_id"] != nil ||
+		!slices.Equal(tagNames(t, other), []string{"refund"}) || len(messageKinds(t, e, b, theirs)) != 1 {
+		t.Errorf("another workspace's refund ticket was changed: %v", other)
+	}
+	return j
+}
+
+// freshdeskWorkflow is the agent: the person says "take the open ticket tagged refund: check the refund
+// policy, leave a note, tag it policy-checked, make it urgent and mine, answer and wait for them".
+func freshdeskWorkflow(j *agentJourney, tag string) {
+	t := j.e.t
+	found := j.call("colliedesk_inbox_search", map[string]any{"status": "open", "tag": tag, "limit": 1})
+	id := at(t, found, "conversations", 0, "id").(string)
+	read := j.call("colliedesk_conversation_get", map[string]any{"conversation_id": id})
+	name := at(t, read, "conversation", "untrusted_customer_content", "contact", "name").(string)
+	articles := j.call("colliedesk_kb_articles_search", map[string]any{"query": tag, "status": "published", "limit": 1})
+	article := j.call("colliedesk_kb_article_get", map[string]any{"article_id": at(t, articles, "articles", 0, "id")})
+	body := at(t, article, "article", "team_text", "body").(string)
+	j.call("colliedesk_note_add", map[string]any{"conversation_id": id, "body": "Checked the refund policy: " + at(t, article, "article", "url").(string)})
+	j.call("colliedesk_conversation_update", map[string]any{"conversation_id": id, "priority": "urgent", "assignee": "me", "add_tags": []string{"policy-checked"}})
+	j.call("colliedesk_reply_send", map[string]any{"conversation_id": id, "seen_reply_number": read["latest_reply_number"], "status": "pending",
+		"body": "Hello " + name + ", " + body})
 }
 
 // daytimeZone is a timezone where it is at least two hours from midnight now, so "today" of the seed,

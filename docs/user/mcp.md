@@ -112,6 +112,8 @@ the host allows it, and says how to remove it again:
 Then ask the agent, for example: "Triage the open conversations nobody owns: tag billing questions
 with `billing` and leave a note with a summary."
 
+Coming from a Freshdesk MCP server? [Which tool does each Freshdesk action](freshdesk-mcp-map.md).
+
 ## Toolsets
 
 `/mcp` lists the **daily inbox** tools: conversations, replies, notes and drafts, customers, tags,
