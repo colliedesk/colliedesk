@@ -282,4 +282,8 @@ const (
 	// sandbox. Only ids, slugs and names leave the transaction; members, content and links are read and
 	// written in one workspace's scope.
 	PrivilegeSandbox Privilege = "sandbox"
+	// PrivilegeTriage counts, over every workspace, the mail waiting and failed in each direction and the
+	// age of the oldest one waiting, for the operator's `collie triage`. Only numbers leave the
+	// transaction.
+	PrivilegeTriage Privilege = "triage"
 )
