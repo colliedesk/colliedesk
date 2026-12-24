@@ -68,6 +68,7 @@ Running Colliedesk on your own server? Install, email delivery, configuration an
 - [Sessions and devices](sessions.md)
 - [Plan and billing](billing.md) (hosted cloud only)
 - [Report a problem](problem-reports.md)
+- [Let a coding agent investigate your server](triage.md) (your own server only)
 - [Usage report (telemetry)](telemetry.md)
 
 ## Move to Colliedesk

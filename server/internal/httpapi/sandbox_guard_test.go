@@ -68,6 +68,7 @@ var waysOut = map[string]string{
 	"httpapi/operator-config-guards.go":   "checks the operator's settings; carries nothing about a workspace",
 	"mcpbridge/bridge.go":                 "the command line talking to its own server",
 	"cmd/collie/commands.go":              "the health check of its own server",
+	"cmd/collie/triage.go":                "the operator's check of its own server and mail relay; it signs in to the relay and sends no message",
 	"cmd/collie/e2e_dns.go":               "the end-to-end tests' stand-in DNS",
 }
 

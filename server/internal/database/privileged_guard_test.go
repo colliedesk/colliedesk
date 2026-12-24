@@ -32,6 +32,7 @@ var privilegedCallSites = []string{
 	"internal/database/migrate.go: PrivilegeMigrate",
 	"internal/database/scope.go: PrivilegeRequestLogin",
 	"internal/database/scope.go: PrivilegeWorkspaceBySlug",
+	"internal/database/triage.go: PrivilegeTriage",
 	"internal/historymail/worker.go: PrivilegeResultsHistoryMail",
 	"internal/importjobs/people.go: PrivilegeImportJobClaim",
 	"internal/importjobs/store.go: PrivilegeImportJobClaim",
