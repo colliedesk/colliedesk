@@ -276,6 +276,11 @@ media template message of its own; that a group takes the same template is not c
 
 ## Decisions
 
+- **A sandbox queues nothing** (#116). The trigger `sandbox_outbox` on `channel_outbox` turns a queued
+  row of a sandbox into `sent` with `simulated`, on insert and on a change of `status`, so no code path
+  has to remember; the claim also skips sandboxes. A new way out that does not pass the outbox needs a
+  row in `sandboxRoutes` (`httpapi/sandbox-routes.go`) and in `waysOut`
+  (`TestEveryWayOutOfTheServerIsKnownToTheSandbox`).
 - **Journal timing.** An Async type (a chat webhook that must answer within seconds) commits the raw
   event first and a worker processes it. A Sync type (email from a forwarder, a form post) writes its
   journal row in the processing transaction: its sender retries an error, and committing first would

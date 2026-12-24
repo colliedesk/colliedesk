@@ -25,6 +25,7 @@ export interface CreateTokenDialogProps {
   onHost: (host: ConnectHostID) => void;
   origin: string;
   mcpAddress: string;
+  sandbox?: boolean;
   // shown says whether the dialog closes after a token was shown, so the page can say it was hidden.
   onClose: (shown: boolean) => void;
 }
@@ -39,7 +40,7 @@ function refusal(error: unknown): string {
 
 // CreateTokenDialog creates an agent token, then shows it once with the steps to connect an agent. The token
 // lives in this dialog's state only: no query cache, no storage, gone once the dialog closes.
-export function CreateTokenDialog({ roles, rolePermissions, held, onCreate, host, onHost, origin, mcpAddress, onClose }: CreateTokenDialogProps) {
+export function CreateTokenDialog({ roles, rolePermissions, held, onCreate, host, onHost, origin, mcpAddress, sandbox, onClose }: CreateTokenDialogProps) {
   const [label, setLabel] = useState('');
   const permissionsOf = (id: string | undefined): readonly string[] => (id === undefined ? [] : rolePermissions?.get(id) ?? []);
   // The role with the fewest permissions comes first, and is the one a new token follows by default.
@@ -114,7 +115,7 @@ export function CreateTokenDialog({ roles, rolePermissions, held, onCreate, host
         <span className="button-row"><CopyButton value={created.token} className="primary-action">{text.copyToken}</CopyButton></span>
         <p className="warning-note">{text.shownOnce}</p>
       </div>
-      <div className="token-dialog-connect"><ConnectAgent host={host} onHost={onHost} origin={origin} mcpAddress={mcpAddress} token={created.token} hidden={false} /></div>
+      <div className="token-dialog-connect"><ConnectAgent host={host} onHost={onHost} origin={origin} mcpAddress={mcpAddress} token={created.token} hidden={false} sandbox={sandbox} /></div>
     </Dialog>;
   }
   return <Dialog title={text.createTitle} closeLabel={text.close} className="token-dialog" onClose={close} onSubmit={() => void submit()}

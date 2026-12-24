@@ -460,3 +460,12 @@ describe('the wait for a payment outlives the page', () => {
     refused.mockRestore();
   });
 });
+
+test('a paid sandbox offers no Invite people: nobody is invited into a sandbox', async () => {
+  const who = me('admin');
+  api.me.mockResolvedValue({ ...who, workspace: { ...who.workspace, sandbox: true } });
+  api.billing.mockResolvedValue({ ...free, plan: 'team25', status: 'active', current_period_end: '2026-11-15T09:00:00Z', active_subscriptions: 1 });
+  renderRoute();
+  expect(await screen.findByRole('meter', { name: 'Agents' })).toBeTruthy();
+  expect(screen.queryByRole('link', { name: 'Invite people' })).toBeNull();
+});

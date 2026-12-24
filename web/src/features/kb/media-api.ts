@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { ChangedElsewhereError, request } from '../../api/client';
 import type { RequestBody } from '../../api/client';
 import type { Generated, JsonResponse } from '../../api/schemas';
+import { workspaceHeader } from '../../api/session-fetch';
 
 // The media library's schemas and calls, in the knowledge base chunk. A video goes up in parts
 // (uploadVideo below); an image in one request.
@@ -129,6 +130,7 @@ export const sendPart: PartSender = (id, part, first, size, onSent, signal) => n
   const xhr = new XMLHttpRequest();
   xhr.open('PUT', `/api/v1/kb/media-uploads/${id}`);
   xhr.withCredentials = true;
+  for (const [name, value] of Object.entries(workspaceHeader())) xhr.setRequestHeader(name, value);
   xhr.setRequestHeader('Content-Type', 'application/octet-stream');
   xhr.setRequestHeader('Content-Range', `bytes ${first}-${first + part.size - 1}/${size}`);
   xhr.upload.onprogress = (event) => onSent(event.loaded);

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { z } from 'zod';
 import type { Billing, CheckoutPlan, migrationRequestSchema } from '../../api/schemas';
 import { messages } from '../../messages';
@@ -19,6 +19,9 @@ import { formatDay } from '../../lib/format-date';
 
 interface BillingPageProps {
   billing: Billing;
+  // note heads the page, such as that a sandbox is free.
+  note?: ReactNode;
+  sandbox?: boolean;
   timezone: string;
   // importDone is true once the workspace has a finished Freshdesk import, false when it has none, and
   // undefined while that is not known yet: the migration row waits for it.
@@ -53,7 +56,7 @@ interface BillingPageProps {
 
 const isMigrationPlan = (plan: Billing['plan']): plan is MigrationPlan => plan === 'founding' || plan === 'team25';
 
-export function BillingPage({ billing, timezone, importDone, freshdeskAgents, placesLeft, checkoutReturned = false, pendingPlan, welcome = false, onWelcomeDone, checkoutFailed = false,
+export function BillingPage({ note, sandbox, billing, timezone, importDone, freshdeskAgents, placesLeft, checkoutReturned = false, pendingPlan, welcome = false, onWelcomeDone, checkoutFailed = false,
   portalFailed = false, starting, preferredPlan, onCheckout, onRetryCheckout, onCheckAgain, onManage, onRequestMigration, switchedOff = false }: BillingPageProps) {
   const [requesting, setRequesting] = useState(false);
   const [welcomed, setWelcomed] = useState(false);
@@ -73,10 +76,11 @@ export function BillingPage({ billing, timezone, importDone, freshdeskAgents, pl
         {/* Only admins reach this page, and an admin sees every settings section. */}
         <SettingsNav page="/settings/billing" shown={{ general: true, team: true, channels: true, savedReplies: true, exportData: true, billing: true, importData: true, ai: true }} />
         <div className="settings-sections purchase-stack">
+          {note}
           <BillingAlerts billing={billing} switchedOff={switchedOff} portalFailed={portalFailed} />
           {checkoutReturned && paid && !welcoming && <p role="status">{billingMessages.checkoutConfirmed(messages.plans[billing.plan])}</p>}
           {paid
-            ? <PaidBillingRows billing={billing} timezone={timezone} dialogOpen={dialogOpen} onManage={onManage} onRequestMigration={() => setRequesting(true)}
+            ? <PaidBillingRows billing={billing} timezone={timezone} dialogOpen={dialogOpen} invite={!sandbox} onManage={onManage} onRequestMigration={() => setRequesting(true)}
               migration={migrationPlan && importDone !== undefined ? { requestedAt: billing.migration_requested_at, done: importDone } : undefined} />
             : <>
               <TrialLine billing={billing} timezone={timezone} />

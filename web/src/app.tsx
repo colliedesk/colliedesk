@@ -143,7 +143,8 @@ function AppLayout() {
   useInboxActivity(!onSignIn && readsInbox && !signedOut && !locked, me.data?.agent?.id, openConversation);
   // The server's config enables it unless telemetry is off; otherwise the library is never loaded.
   // On a sign-in page the analytics library waits for the sign-in form, so a slow connection loads the form first.
-  useProductAnalytics(config.data?.product_analytics, me.data, onSignIn ? signInFormReady : undefined);
+  // It starts once the session has answered: a sandbox sends nothing, not even its first page.
+  useProductAnalytics(me.isLoading ? undefined : config.data?.product_analytics, me.data, onSignIn ? signInFormReady : undefined);
   // Fixes is in the Autofix chunk, loaded only where the server runs Autofix and this browser turned its preview on.
   const fixes = autofixPreviewOn() && config.data?.autofix?.available === true && Boolean(me.data) && !signedOut && !locked;
   // Cards of chat channels waiting in Review; the link shows only where a chat channel collects messages.
@@ -155,7 +156,10 @@ function AppLayout() {
   const sidebar = useSidebarData(me.data, !onSignIn && !signedOut && !locked, inInbox ? inboxQueryFromSearch(search) : undefined);
   // Quick start in the sidebar head reads where setup stands on every page. A guide the session hid is not asked for;
   // until the session answers it is assumed wanted, so the steps go out with the session, not after it.
-  const readsSetup = !onSignIn && !signedOut && !locked && me.data?.setup_guide_hidden !== true;
+  const sandbox = me.data?.workspace?.sandbox;
+  // Not locked and not a sandbox: setup and invites are offered.
+  const plain = !locked && !sandbox;
+  const readsSetup = !onSignIn && !signedOut && !locked && me.data?.setup_guide_hidden !== true && !sandbox;
   const setup = useQuery({ queryKey: ['setup'], queryFn: api.setupProgress, enabled: readsSetup });
   useEffect(() => { if (readsSetup) preloadQuickStart(); }, [readsSetup]);
   // New conversation (the sidebar's pen and the palette's action) opens the inbox where it is not on screen and asks it.
@@ -179,7 +183,7 @@ function AppLayout() {
   if (signedOut && config.data?.cloud_sign_in.enabled) return <Navigate to="/sign-in" search={signedOutByPerson() ? { signed_out: true } : {}} replace />;
   if (signedOut && config.isPending) return <div className="app-main" />;
   // Signed out or locked, the setup flow gets the same screens as any page, in the frame of every page.
-  if (inSetup && !signedOut && !locked && !notFound) return <Outlet />;
+  if (inSetup && !signedOut && !locked && !notFound) return sandbox ? <Navigate to="/" replace /> : <Outlet />;
   // Plan and billing is a page inside Settings, so Settings stays the current rail destination there.
   const inSettings = path.startsWith('/settings');
   const inReview = path.startsWith('/review');
@@ -214,8 +218,8 @@ function AppLayout() {
   return <SettingsNavLinkContext.Provider value={settingsRouterLink}><AppShell me={me.data} appVersion={config.data?.version} signedOut={signedOut}
     page={page} views={locked ? undefined : sidebar.views} channels={locked ? undefined : sidebar.channels}
     palette={palette} onNewConversation={onNewConversation}
-    quickStart={me.data && !locked ? <QuickStart key={String(me.data.setup_guide_hidden)} progress={setup.data} me={me.data} /> : undefined}
-    canInvite={!locked && can(me.data, 'team:invite')}
+    quickStart={me.data && plain ? <QuickStart key={String(me.data.setup_guide_hidden)} progress={setup.data} me={me.data} /> : undefined}
+    canInvite={plain && can(me.data, 'team:invite')}
     notice={me.data && <PlanNotices me={me.data} onBillingPage={inBilling} analytics={config.data?.product_analytics} />} lockedScreen={locked && me.data ? (paused && me.data.plan ? <SeatPausedScreen plan={messages.plans[me.data.plan.plan]} isAdmin={can(me.data, 'billing:manage')} onSignOut={() => { if (confirmDiscardUnsavedSettings()) signOut.mutate(); }} /> : <Part part={lockedRoutePart} failed={<main className="settings-page"><PartUnavailable /></main>} render={({ LockedRoute }) => <LockedRoute me={me.data} />} />) : undefined}
     onSignOut={() => { if (confirmDiscardUnsavedSettings()) signOut.mutate(); }} signOutFailed={signOut.isError} signingOut={signOut.isPending} workspaceSwitch={workspaceSwitch}
     settingsExit={inSettings && !phone && !locked && !closed && !notFound ? { href: keeper ? beforeSettings(keeper) : '/', onBack: backToApp } : undefined}

@@ -7,6 +7,7 @@ import { HelpCentersList } from './help-centers-list';
 import { helpCentersMessages } from './help-centers-messages';
 import { kbMessages } from './kb-messages';
 import { KBHead } from './kb-ui';
+import { SandboxNote } from '../sandbox/sandbox';
 
 // Knowledge base → Settings (/knowledge/settings): the workspace's help centers, then whether the primary one is
 // public, its title, domain, brand and Search Console. It was a section of Settings; it lives beside the articles
@@ -16,6 +17,7 @@ export function HelpCenterSettingsRoute() {
   return (
     <main className="kb-frame kb-settings-page" aria-labelledby="kb-heading">
       <KBHead current="settings" heading={kbMessages.heading} />
+      {me.data?.workspace?.sandbox && <SandboxNote page="help_center" />}
       <section className="settings-card" aria-labelledby="help-centers-heading">
         <div className="section-heading"><h2 id="help-centers-heading">{helpCentersMessages.heading}</h2><p>{helpCentersMessages.description}</p></div>
         <div className="settings-body">{me.data ? <HelpCentersList canManage={can(me.data, 'help_center:update')} />

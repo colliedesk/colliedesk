@@ -4,6 +4,7 @@ import { AnsweredWithoutSecret, useCreateMutation } from '../../api/use-create';
 import type { AgentToken } from '../../api/schemas';
 import { can } from '../../lib/can';
 import { messages } from '../../messages';
+import { SandboxCard } from '../sandbox/sandbox-card';
 import { AgentTokensSection, followableRoles } from './agent-tokens-section';
 import type { TokenChoice } from './agent-tokens-section';
 import { useMCPAddress } from './use-mcp-address';
@@ -15,8 +16,9 @@ export function agentTokensShown(me: { permissions: string[]; token?: unknown },
 }
 
 // AIAgentsSections is the part of Settings → AI & agents for AI agents working through a token: one card that
-// lists, creates and revokes tokens.
-export function AIAgentsSections() {
+// lists, creates and revokes tokens. Settings puts the sandbox above it; the first run's step, which is about
+// connecting an agent to this workspace, does not.
+export function AIAgentsSections({ sandbox = true }: { sandbox?: boolean } = {}) {
   const client = useQueryClient();
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
   const mcpAddress = useMCPAddress()?.address;
@@ -46,10 +48,12 @@ export function AIAgentsSections() {
   const tokens = (sessions.data?.items ?? []).filter((session) => session.token);
   if (!me.data) return null;
   return <>
+    {/* Try first, then connect for real: the sandbox stands above the tokens. */}
+    {sandbox && can(me.data, 'team:create_tokens') && <SandboxCard me={me.data} />}
     {revokeSession.isError && <p role="alert" className="error-copy">{messages.settingsActionFailed}</p>}
     {/* Each token is listed once, here: someone who may only revoke (team:revoke), or who holds a token
         without creating new ones, sees the list without Create token. */}
-    {(creates || revokes || tokens.length > 0) && <AgentTokensSection roles={followableRoles(me.data.agent.roles, roles.data?.items, me.data.permissions)} held={me.data.permissions} mcpAddress={mcpAddress}
+    {(creates || revokes || tokens.length > 0) && <AgentTokensSection roles={followableRoles(me.data.agent.roles, roles.data?.items, me.data.permissions)} held={me.data.permissions} mcpAddress={mcpAddress} sandbox={me.data.workspace?.sandbox}
       rolePermissions={roles.data ? new Map(roles.data.items.map((role) => [role.id, role.permissions])) : undefined}
       onCreate={creates ? (label, choice) => new Promise((keep, reject) => { createToken.mutateAsync({ label, choice, keep }).catch(reject); }) : undefined}
       tokens={tokens.filter((session) => !session.app)} timezone={me.data.timezone ?? 'UTC'} onRevoke={(id) => revokeSession.mutate(id)} />}

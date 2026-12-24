@@ -15,6 +15,7 @@ type callerKey struct{}
 // caller is what the tool call log line says about who called: never the token itself, its label or a name.
 type caller struct {
 	workspace string // the workspace id; empty on the operator endpoint
+	sandbox   bool   // what is done in a sandbox is practice and never reaches the funnel
 	token     string // oauth (an AI app's OAuth grant), agent_token, or operator
 	requestID string // the X-Request-Id that httpapi.WithRequestID gave the request
 	userAgent string // the client's User-Agent header, truncated to headerLimit
@@ -83,7 +84,7 @@ func (e ending) log(ctx context.Context, who caller, tool string, took time.Dura
 // the team sees which tools a trial that works only through an AI app called and how each call ended.
 // An operator call names no workspace and is never recorded.
 func (e ending) record(funnel httpapi.FunnelRecorder, who caller, tool string, took time.Duration) {
-	if funnel == nil || who.workspace == "" {
+	if funnel == nil || who.workspace == "" || who.sandbox {
 		return
 	}
 	funnel.Record("mcp_tool_called", who.workspace, map[string]any{"tool": tool, "token": who.token, "outcome": e.outcome,

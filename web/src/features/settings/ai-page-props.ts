@@ -44,6 +44,8 @@ export interface AIPageProps {
   backtest?: (steps: { openFeatures: () => void; addProvider: () => void }) => ReactNode;
   // onOpenChat opens a chat's transcript (the AI chat tab); initialTab is the tab the page opens on.
   onOpenChat?: (id: string) => void;
+  // note heads the built-in AI, such as what a sandbox does not have.
+  note?: ReactNode;
   // draftReadiness is the Reply drafts sheet's readiness list (auto-answer); it loads when the sheet opens.
   draftReadiness?: ReactNode;
   // autoSend is the auto-answer readiness the Auto level and its dialog read (Reply drafts).

@@ -39,7 +39,7 @@ type recordingMailer struct {
 	sent []sentMail
 }
 
-func (m *recordingMailer) Send(_ context.Context, _ string, to []string, message []byte) error {
+func (m *recordingMailer) Send(_ context.Context, _, _ string, to []string, message []byte) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, address := range to {
@@ -256,14 +256,14 @@ type failingMailer struct {
 	err error
 }
 
-func (m *failingMailer) Send(ctx context.Context, from string, to []string, message []byte) error {
+func (m *failingMailer) Send(ctx context.Context, workspaceID, from string, to []string, message []byte) error {
 	m.mu.Lock()
 	err := m.err
 	m.mu.Unlock()
 	if err != nil {
 		return err
 	}
-	return m.recordingMailer.Send(ctx, from, to, message)
+	return m.recordingMailer.Send(ctx, workspaceID, from, to, message)
 }
 
 func (m *failingMailer) fail(err error) {

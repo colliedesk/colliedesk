@@ -4,5 +4,6 @@
   "follow_up": 5,
   "report": 2,
   "freshdesk_workflow": 7,
-  "log_time": 3
+  "log_time": 3,
+  "sandbox_reply": 4
 }

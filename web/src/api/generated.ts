@@ -6973,6 +6973,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sandbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The workspace's sandbox: a separate workspace with sample conversations where replies look sent and reach nobody, for trying an AI agent and its prompts (docs/user/sandbox.md). Answers from both sides: in the workspace about its sandbox, in the sandbox about itself and the workspace it came from. `can_return` says whether `POST /api/v1/sandbox/open` can lead back from here without signing in again. */
+        get: operations["getSandbox"];
+        /** @description Creates the workspace's sandbox with its sample conversations, contacts, articles and saved replies, and adds the caller to it. Safe to repeat: a workspace has at most one sandbox, and a second call answers it unchanged (200). A sandbox is not a trial: it has no plan of its own and counts in no report. Nothing in it is ever sent to anyone. */
+        put: operations["createSandbox"];
+        post?: never;
+        /** @description Deletes the sandbox for good, with everything in it and its members' sessions and tokens. The workspace is not touched. Also callable inside the sandbox, where it deletes itself. Safe to repeat: with no sandbox it answers 204 as well. `PUT /api/v1/sandbox` makes a new one. */
+        delete: operations["deleteSandbox"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sandbox/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Puts the sandbox back to its sample data: every conversation, contact, tag, saved reply, article and rule in it is deleted for good and seeded again. Members, agent tokens, roles and AI settings stay, so a connected agent keeps working. Also callable inside the sandbox. A repeat seeds the same data again. 404 when there is no sandbox. */
+        post: operations["resetSandbox"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sandbox/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description A one-time link between the workspace and its sandbox. Called in the workspace it signs the caller into the sandbox (adding them to it the first time, with the Admin role if they hold it in the workspace and Agent otherwise); `opens` is `sandbox`. Called in the sandbox it leads back (`opens` is `workspace`): on a server with workspace hosts the address of the workspace, which holds no token and grants nothing, and on one address a one-time link that works only while the session the sandbox was opened from is live. A link never gives more than the caller has: a call by agent token, or by a session limited to less than the person's roles, opens a session limited the same way. 404 when the workspace has no sandbox. */
+        post: operations["openSandbox"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -10227,6 +10280,45 @@ export interface components {
                 pending_invites: number;
             };
         };
+        SandboxStatus: {
+            /** @description The workspace's one sandbox (in a sandbox, this one); null until it is created. */
+            sandbox: components["schemas"]["SandboxWorkspace"] | null;
+            /** @description True when this call is made inside the sandbox. */
+            in_sandbox: boolean;
+            /** @description In a sandbox, the workspace it came from; null otherwise. */
+            parent: components["schemas"]["SandboxParent"] | null;
+            /** @description True in a sandbox when POST /api/v1/sandbox/open leads back without signing in again. */
+            can_return: boolean;
+        };
+        SandboxWorkspace: {
+            slug: string;
+            name: string;
+            /** @description The address its web app runs on. */
+            url: string;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description When the sample data was last written; null when a seed did not finish (reset it).
+             */
+            seeded_at: string | null;
+            conversations: number;
+        };
+        SandboxParent: {
+            name: string;
+            /** @description The address the workspace's web app runs on. */
+            url: string;
+        };
+        SandboxLink: {
+            url: string;
+            /**
+             * Format: date-time
+             * @description When the one-time link stops working; null for a bare address that holds no token.
+             */
+            expires_at: string | null;
+            /** @enum {string} */
+            opens: "sandbox" | "workspace";
+        };
         WorkspaceChoice: {
             slug: string;
             name: string;
@@ -10234,6 +10326,8 @@ export interface components {
             host: string | null;
             /** @description The names of the person's roles in that workspace, Admin first, then Agent, then by name. */
             roles: string[];
+            /** @description True for the sandbox of another workspace (docs/user/sandbox.md); a sign-in without a workspace never picks it. */
+            sandbox: boolean;
         };
         CloudWorkspaceChoices: {
             /** @description The verified email the workspaces were found for, so the chooser can say who is signed in. */
@@ -10679,6 +10773,8 @@ export interface components {
             name: string;
             /** @default UTC */
             timezone: string;
+            /** @description True for a sandbox workspace, where replies look sent and reach nobody. */
+            sandbox: boolean;
         };
         /** @enum {string|null} */
         OnboardingCurrentToolOrNull: "freshdesk" | "helpscout" | "zendesk" | "email_only" | "other" | null;
@@ -13951,6 +14047,8 @@ export interface components {
         DeliveryStatus: "queued" | "sent" | "failed";
         MessageDelivery: {
             status: components["schemas"]["DeliveryStatus"];
+            /** @description True for a reply in a sandbox. It looks sent and reached nobody. */
+            simulated: boolean;
             /** @description Whether a person's retry may succeed: true for a failed delivery that would not fail the same way again. False while it is not failed, for channel_removed and no_recipient (except a help chat reply whose visitor gave an email since: it can go by email now), and for a failure the same reply meets every time (a file its channel cannot carry, such as zalo_no_files or zalo_file_too_large); POST .../messages/{messageId}/retry answers 409 delivery_final then. */
             retryable?: boolean;
             /** @description A fixed code beside last_error: channel_off (the channel was off; retry once it is on), channel_not_connected (no channel of the type that carries the reply was connected, a web form without email; retry once it is), channel_removed, no_recipient (the customer has no address on the channel), bounced, gave_up, mailbox_server_config (a queued reply waits because Microsoft refused this server's own app credentials; the operator must update microsoft.client_secret in the operator console, and reconnecting does not help), mailbox_switched_off (a queued reply waits because the operator switched Gmail or Microsoft 365 off; it is sent once it is on again), mailbox_not_configured (a queued reply waits because the server lost a setting its connected provider needs; it is sent once the setting is back; on a server that runs no email outbox at all, no SMTP relay and no provider set up, the reply fails at once with this code and Retry sends it once the setting is back). Null for most email failures, whose words are in last_error. */
@@ -16062,6 +16160,8 @@ export interface components {
         };
     };
     parameters: {
+        /** @description Accepted by every operation that takes a session or a token, so it is not repeated on each. Another workspace's id, or anything else than the credential's workspace id, is 409 `workspace_changed`. */
+        XWorkspaceId: string;
         /** @description The period's first day (YYYY-MM-DD) in the workspace's timezone, included. Left out with `to`: the last 30 days, today included. from is on or before to, and the period is at most 366 days. */
         ResultsReportFrom: string;
         /** @description The period's last day (YYYY-MM-DD) in the workspace's timezone, included; no later than today there. Left out, today. */
@@ -32166,6 +32266,147 @@ export interface operations {
             429: {
                 headers: {
                     "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getSandbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The sandbox, or that there is none */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SandboxStatus"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createSandbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The sandbox that was there already */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SandboxStatus"];
+                };
+            };
+            /** @description The sandbox as created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SandboxStatus"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            402: components["responses"]["PlanLimitReached"];
+            403: components["responses"]["Forbidden"];
+            /** @description Error code `sandbox_refused`. A sandbox has no sandbox of its own. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    deleteSandbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The workspace has no sandbox */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            402: components["responses"]["PlanLimitReached"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    resetSandbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The sandbox as it is after the reset */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SandboxStatus"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            402: components["responses"]["PlanLimitReached"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    openSandbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The link */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SandboxLink"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            402: components["responses"]["PlanLimitReached"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Error code `no_way_back`. In a sandbox whose session cannot lead back to the workspace: the message gives the workspace's address to sign in at. */
+            409: {
+                headers: {
                     [name: string]: unknown;
                 };
                 content: {

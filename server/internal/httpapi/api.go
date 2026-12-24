@@ -36,6 +36,7 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/importjobs"
 	"github.com/colliedesk/colliedesk/server/internal/intake"
 	"github.com/colliedesk/colliedesk/server/internal/lifecycle"
+	"github.com/colliedesk/colliedesk/server/internal/mailgate"
 	"github.com/colliedesk/colliedesk/server/internal/mailimage"
 	"github.com/colliedesk/colliedesk/server/internal/metaconversions"
 	"github.com/colliedesk/colliedesk/server/internal/microsoft"
@@ -50,10 +51,8 @@ import (
 
 const sessionCookie = "colliedesk_session"
 
-// Mailer hands one composed message to the mail relay (the shape of email.SMTPSender).
-type Mailer interface {
-	Send(ctx context.Context, from string, to []string, message []byte) error
-}
+// Mailer hands one composed message of a workspace to the mail relay; a sandbox sends none.
+type Mailer = mailgate.Mailer
 
 type Config struct {
 	Origin string
@@ -1058,6 +1057,12 @@ func Routes() []Route {
 		{http.MethodGet, satisfactionPagePath, auth.PermissionPublic},
 		{http.MethodPost, satisfactionPagePath, auth.PermissionPublic},
 		{http.MethodGet, "/api/v1/help-centers/{id}/pending-requests", auth.PermissionSession},
+		// The workspace's sandbox (docs/user/sandbox.md): sample conversations that send nothing.
+		{http.MethodGet, sandboxPath, auth.PermissionSession},
+		{http.MethodPut, sandboxPath, auth.PermissionSession},
+		{http.MethodPost, sandboxResetPath, auth.PermissionSession},
+		{http.MethodPost, sandboxOpenPath, auth.PermissionSession},
+		{http.MethodDelete, sandboxPath, auth.PermissionSession},
 	}
 }
 
@@ -1090,14 +1095,14 @@ func (a *API) authorize(route Route, next http.HandlerFunc) http.HandlerFunc {
 			writeError(response, http.StatusUnauthorized, "unauthorized", "A valid session is required.")
 			return
 		}
-		if a.refuseByAccess(response, request, route, principal) {
+		if refuseAnotherWorkspace(response, request, route, principal) || a.refuseByAccess(response, request, route, principal) {
 			return
 		}
 		if viaCookie && writes(request.Method) && request.Header.Get("Origin") != a.requestOrigin(request) {
 			writeError(response, http.StatusForbidden, "csrf_rejected", "Origin does not match this Colliedesk instance.")
 			return
 		}
-		if a.refuseIfLocked(response, route, principal) || a.refuseIfSeatPaused(response, route, principal) {
+		if a.refuseIfLocked(response, route, principal) || a.refuseIfSeatPaused(response, route, principal) || refuseInSandbox(response, route, principal) {
 			return
 		}
 		if viaCookie && request.URL.Path != "/api/v1/auth/logout" {
@@ -1106,6 +1111,23 @@ func (a *API) authorize(route Route, next http.HandlerFunc) http.HandlerFunc {
 		ctx := context.WithValue(request.Context(), principalKey{}, principal)
 		next(response, request.WithContext(ctx))
 	}
+}
+
+// workspaceHeader names the workspace the caller believes it acts in: the web app sends the one its tab
+// shows. A sandbox opened on the workspace's own address takes over the cookie in every tab, so without
+// it a tab left there would write to real customers.
+const workspaceHeader = "X-Workspace-Id"
+
+// refuseAnotherWorkspace refuses a call that names another workspace than its credential's, before the
+// handler reads or writes anything. A call without the header is served as before, and signing out works
+// from any tab.
+func refuseAnotherWorkspace(response http.ResponseWriter, request *http.Request, route Route, principal auth.Principal) bool {
+	named := request.Header.Values(workspaceHeader)
+	if len(named) == 0 || route.Pattern == "/api/v1/auth/logout" || len(named) == 1 && named[0] == principal.Workspace.ID {
+		return false
+	}
+	writeError(response, http.StatusConflict, "workspace_changed", "This tab was opened in another workspace. Reload the page.")
+	return true
 }
 
 func credential(request *http.Request) (string, bool, bool) {

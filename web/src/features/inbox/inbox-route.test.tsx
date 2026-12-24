@@ -1989,3 +1989,15 @@ test('with one help center the header names none; a role that cannot read help c
   expect(await screen.findByText('via Hardware')).toBeInTheDocument();
   expect(helpCenters.list).not.toHaveBeenCalled();
 });
+
+test.each([[false, true], [true, false]])('a reply that would not be emailed is said so, but not in a sandbox (sandbox %s)', async (sandbox, said) => {
+  quietApis();
+  api.me.mockResolvedValue({ timezone: 'UTC', permissions: permissionsOf('admin'), workspace: { sandbox } });
+  api.conversations.mockResolvedValue({ items: [conversation('11111111-1111-4111-8111-111111111111', 'Alpha conversation')], page: 1, page_size: 50 });
+  api.emailChannel.mockResolvedValue({ channel: { address: 'support@example.com' }, inbound_url: '', smtp: { configured: false, host: '', port: 587, starttls: true, authenticated: false }, from_policy: 'verified', sending_from: null } as never);
+  renderRoute();
+  await screen.findByLabelText('Message body');
+  await waitFor(() => expect(api.messages).toHaveBeenCalled());
+  await new Promise((done) => setTimeout(done, 50));
+  expect(screen.queryByText(/Outgoing email is not configured/) !== null).toBe(said);
+});

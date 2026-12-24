@@ -279,7 +279,7 @@ func (s *Store) storageCap(plan string) int64 {
 // accessStorageCap is the cap in effect for access: the largest cap of the paid plans it holds
 // (Access.StorageLimit), or the test override of WithPaidStorageBytes.
 func (s *Store) accessStorageCap(access domain.Access) int64 {
-	if domain.StorageCountsImports(access.Plan) && s.paidStorage > 0 {
+	if domain.StorageCountsImports(access.Plan) && !access.Sandbox && s.paidStorage > 0 {
 		return s.paidStorage
 	}
 	return access.StorageLimit()
@@ -373,7 +373,7 @@ func (s *Store) CheckStorage(ctx context.Context, tx pgx.Tx, workspaceID string,
 		return err
 	}
 	if used+addBytes > limit {
-		return &domain.StorageLimitError{Plan: access.Plan, Used: used, Adding: addBytes, Limit: limit, Upgrade: domain.StorageUpgradeFor(access.Plan, s.plansOnSale)}
+		return &domain.StorageLimitError{Plan: access.Plan, Used: used, Adding: addBytes, Limit: limit, Upgrade: domain.StorageUpgradeFor(access.Plan, s.plansOnSale), Sandbox: access.Sandbox}
 	}
 	return nil
 }

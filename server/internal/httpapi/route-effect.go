@@ -99,6 +99,8 @@ var routeEffects = map[string]Effect{
 	"DELETE /api/v1/autofix/github/installations/{id}":         Final,
 	"DELETE /api/v1/autofix/repos/{id}":                        Final,
 	"DELETE /api/v1/autofix/connectors/cursor_api/key":         Final, // erases the key
+	"DELETE " + sandboxPath:                                    Final, // everything in the sandbox
+	"POST " + sandboxResetPath:                                 Final, // deletes what was added to the sandbox
 	"DELETE /api/v1/results/share-link":                        Final, // the link stops; a new one has a new address
 
 	// A DELETE that another call reverses: a trash with undelete, an unlink, a switch turned off.

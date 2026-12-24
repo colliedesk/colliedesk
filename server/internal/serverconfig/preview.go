@@ -23,7 +23,7 @@ func (p *Preview) LockedWithBilling(ctx context.Context, now time.Time) (int, er
 	var count int
 	err := p.db.Privileged(ctx, database.PrivilegeOperatorPreview, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `SELECT count(*) FROM workspaces w
-			WHERE w.trial_ends_at <= $1
+			WHERE w.trial_ends_at <= $1 AND w.sandbox_of IS NULL
 			  AND NOT EXISTS (SELECT 1 FROM workspace_billing b WHERE b.workspace_id = w.id
 			      AND (b.ended_at IS NULL OR b.ended_at > $1)
 			      AND (b.status IN ('active','trialing','past_due') OR (b.status = 'canceled' AND b.current_period_end > $1)))
@@ -104,7 +104,8 @@ func (p *Preview) ServerAIOutOfCredit(ctx context.Context) (failures int, since 
 func (p *Preview) ServerAIWorkspaces(ctx context.Context) (int, error) {
 	var count int
 	err := p.db.Privileged(ctx, database.PrivilegeOperatorPreview, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT count(DISTINCT workspace_id) FROM ai_slots WHERE uses_server AND enabled`).Scan(&count)
+		return tx.QueryRow(ctx, `SELECT count(DISTINCT s.workspace_id) FROM ai_slots s
+			JOIN workspaces w ON w.id=s.workspace_id AND w.sandbox_of IS NULL WHERE s.uses_server AND s.enabled`).Scan(&count)
 	})
 	if err != nil {
 		return 0, fmt.Errorf("count the workspaces using the server's AI provider: %w", err)

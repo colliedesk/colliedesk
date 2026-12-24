@@ -13,9 +13,9 @@ const incoming: Message = {
 };
 const failed: Message = {
   ...base, id: '33333333-3333-4333-8333-333333333333', kind: 'outgoing', body: 'Answer.',
-  delivery: { status: 'failed', attempts: 3, last_error: '550 mailbox unavailable', sent_at: null },
+  delivery: { status: 'failed', simulated: false, attempts: 3, last_error: '550 mailbox unavailable', sent_at: null },
 };
-const queued: Message = { ...base, id: '44444444-4444-4444-8444-444444444444', kind: 'outgoing', body: 'Later.', delivery: { status: 'queued', attempts: 0, last_error: null, sent_at: null } };
+const queued: Message = { ...base, id: '44444444-4444-4444-8444-444444444444', kind: 'outgoing', body: 'Later.', delivery: { status: 'queued', simulated: false, attempts: 0, last_error: null, sent_at: null } };
 const note: Message = { ...base, id: '55555555-5555-4555-8555-555555555555', kind: 'note', body: 'Internal.' };
 
 
@@ -148,7 +148,7 @@ test('shows who a reply was copied to and who the customer copied', () => {
 test('a sent reply that missed a copied address says which one, without offering a retry', () => {
   const partly: Message = {
     ...base, id: '66666666-6666-4666-8666-666666666666', kind: 'outgoing', body: 'Copying your team.', cc: ['gone@customer.example'],
-    delivery: { status: 'sent', attempts: 1, last_error: 'Sent to the customer, but not to: gone@customer.example (550 5.1.1 No such user)', sent_at: '2026-10-14T00:01:00Z' },
+    delivery: { status: 'sent', simulated: false, attempts: 1, last_error: 'Sent to the customer, but not to: gone@customer.example (550 5.1.1 No such user)', sent_at: '2026-10-14T00:01:00Z' },
   };
   render(<TimelinePanel items={[partly]} timezone="UTC" onRetryDelivery={vi.fn()} />);
   const item = screen.getByRole('article');

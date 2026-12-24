@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Diagnostics } from '../lib/diagnostics';
+import { sessionFetch } from './session-fetch';
 
 const createdSchema = z.object({ reference: z.string() });
 
@@ -47,7 +48,7 @@ export async function sendProblemReport(description: string, diagnostics: Diagno
   } else {
     init = { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify({ description, diagnostics }) };
   }
-  const response = await fetch('/api/v1/support/problem-reports', { credentials: 'same-origin', ...init });
+  const response = await sessionFetch('/api/v1/support/problem-reports', init);
   // 200 answers a repeat of the same press: the report the first one sent.
   if (response.status !== 201 && response.status !== 200) throw await refusal(response);
   return createdSchema.parse(await response.json()).reference;

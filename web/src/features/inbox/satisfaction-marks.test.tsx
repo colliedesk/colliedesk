@@ -17,7 +17,7 @@ const question: Message = { ...base, id: '22222222-2222-4222-8222-222222222222',
 const reply: Message = { ...base, id: '33333333-3333-4333-8333-333333333333', kind: 'outgoing', body: 'Refunded.', created_at: '2026-11-20T08:50:00Z' };
 const request = (satisfaction: Satisfaction, id = survey.message_id ?? ''): Message => ({ ...base, id, kind: 'outgoing', notice_kind: 'satisfaction_survey',
   body: 'Your conversation “Refund” is resolved. How did we do?\n\nReply to this email if you still need help.', created_at: satisfaction.sent_at ?? satisfaction.due_at,
-  delivery: { status: 'sent', attempts: 1, last_error: null, sent_at: satisfaction.sent_at }, satisfaction });
+  delivery: { status: 'sent', simulated: false, attempts: 1, last_error: null, sent_at: satisfaction.sent_at }, satisfaction });
 const later: Message = { ...base, id: '77777777-7777-4777-8777-777777777777', kind: 'incoming', body: 'Thanks', created_at: '2026-11-29T09:00:00Z' };
 const conversation = (satisfaction: Satisfaction | null): Conversation => ({ latest_reply_number: 1, help_center: null, id: conversationId,
   contact_id: '88888888-8888-4888-8888-888888888888', contact_name: 'Ada Lovelace-Montgomery', subject: 'Refund', status: 'resolved', priority: 'normal',
@@ -112,7 +112,7 @@ test('a link that ended without an answer says so', () => {
 // among them, and its lines stand where they happened, as on an email conversation.
 test('a help chat conversation keeps its rating request card, the link line under it and the rated line among the bubbles', () => {
   const chatLine = (id: string, kind: 'incoming' | 'outgoing', body: string, at: string): Message => ({ ...base, id, kind, body, created_at: at,
-    ...(kind === 'incoming' ? { channel_meta: { live: true } } : { author_name: 'Linh Nguyễn', delivery: { status: 'sent', attempts: 1, last_error: null, sent_at: at, via: 'chat', via_reason: null } }) });
+    ...(kind === 'incoming' ? { channel_meta: { live: true } } : { author_name: 'Linh Nguyễn', delivery: { status: 'sent', simulated: false, attempts: 1, last_error: null, sent_at: at, via: 'chat', via_reason: null } }) });
   const asked = chatLine('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'incoming', 'Where is my refund?', '2026-11-20T08:00:00Z');
   const answered = chatLine('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'outgoing', 'Refunded today.', '2026-11-20T08:00:30Z');
   const thanks = chatLine('cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'incoming', 'Got it, thanks', '2026-11-29T09:00:00Z');

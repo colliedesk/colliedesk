@@ -35,6 +35,7 @@ type messageOut struct {
 	Author              string    `json:"author,omitempty"`
 	WrittenByAgentToken *tokenOut `json:"written_by_agent_token,omitempty"`
 	Delivery            string    `json:"delivery,omitempty"`
+	Simulated           bool      `json:"simulated,omitempty"`
 	// NoticeKind names a message the channel sent by itself, not a reply of the team.
 	NoticeKind string `json:"notice_kind,omitempty"`
 	// Body is text the team wrote in Colliedesk. Any other text is in UntrustedCustomerContent.
@@ -190,7 +191,7 @@ func messageView(message restMessage, agents map[string]restAgent, full bool) (m
 		view.NoticeKind = *message.NoticeKind
 	}
 	if message.Delivery != nil {
-		view.Delivery = message.Delivery.Status
+		view.Delivery, view.Simulated = message.Delivery.Status, message.Delivery.Simulated
 	}
 	for _, file := range message.Attachments {
 		view.Attachments = append(view.Attachments, attachmentRef{ID: file.ID, Size: file.Size})

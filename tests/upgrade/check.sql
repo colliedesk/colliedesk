@@ -173,7 +173,12 @@ BEGIN
           AND NOT EXISTS (SELECT 1 FROM unnest(con.conkey) AS k(c) JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = k.c
                           WHERE a.attname = 'workspace_id')
     LOOP
-        EXECUTE format('SELECT count(*) FROM %I c JOIN %I p ON %s WHERE c.workspace_id <> p.workspace_id', fk.child, fk.parent, fk.joins) INTO leaks;
+        -- One pointer crosses on purpose: a session in a sandbox names the session of the workspace it
+        -- copies that it was opened from, its way back. Only to that workspace.
+        EXECUTE format('SELECT count(*) FROM %I c JOIN %I p ON %s WHERE c.workspace_id <> p.workspace_id', fk.child, fk.parent, fk.joins)
+            || CASE WHEN fk.conname = 'sessions_opened_from_session_id_fkey'
+                    THEN ' AND NOT EXISTS (SELECT 1 FROM workspaces w WHERE w.id = c.workspace_id AND w.sandbox_of = p.workspace_id)'
+                    ELSE '' END INTO leaks;
         IF leaks > 0 THEN
             INSERT INTO problems VALUES (format('%s: %s rows of %s point at a row of %s in another workspace', fk.conname, leaks, fk.child, fk.parent));
         END IF;

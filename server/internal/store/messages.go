@@ -38,7 +38,7 @@ const messageSelect = `SELECT m.id::text,m.conversation_id::text,m.author_agent_
 		'checked_by_name',(SELECT COALESCE(NULLIF(btrim(ca.display_name),''),ca.email) FROM agents ca WHERE ca.workspace_id=ck.workspace_id AND ca.id=ck.checked_by_agent_id),
 		'articles',COALESCE((SELECT jsonb_agg(jsonb_build_object('id',ka.id,'number',ka.number,'title',ka.title) ORDER BY ka.number) FROM ai_draft_sources ds
 			JOIN kb_articles ka ON ka.workspace_id=ds.workspace_id AND ka.id=ds.kb_article_id WHERE ds.workspace_id=ad.workspace_id AND ds.draft_id=ad.id),'[]'::jsonb)) END,
-	o.channel_type,o.fallback_from,o.fallback_reason,COALESCE(ct.email,'')<>''
+	o.channel_type,o.fallback_from,o.fallback_reason,COALESCE(ct.email,'')<>'',COALESCE(o.simulated,false)
 	FROM messages m JOIN conversations c ON c.id=m.conversation_id AND c.workspace_id=m.workspace_id
 	LEFT JOIN agents aa ON aa.workspace_id=m.workspace_id AND aa.id=m.author_agent_id
 	LEFT JOIN contacts ct ON ct.workspace_id=c.workspace_id AND ct.id=c.contact_id
@@ -67,12 +67,12 @@ func scanMessage(row rowScanner) (domain.Message, error) {
 	var final bool
 	var autoAnswer []byte
 	var outboxType, fallbackFrom, fallbackReason *string
-	var hasEmail bool
+	var hasEmail, simulated bool
 	if err := row.Scan(&message.ID, &message.ConversationID, &message.AuthorAgentID, &message.AuthorName, &message.Kind, &message.Body,
 		&message.BodyHTML, &message.Origin, &message.CreatedAt, &meta, &message.CC, &status, &attempts, &lastError, &sentAt,
 		&tokenID, &tokenLabel, &tokenScope, &tokenAgent, &message.AgentRequestID, &message.ReplyNumber, &message.AIDraftID, &message.AIDraftOutcome, &message.AIDraftSource, &drafterID, &drafterLabel, &drafterAgent,
 		&message.ChannelID, &message.ExternalID, &channelMeta, &reasonCode, &message.OtherContactID, &message.IntakeReplyKind, &message.NoticeKind, &final, &autoAnswer,
-		&outboxType, &fallbackFrom, &fallbackReason, &hasEmail); err != nil {
+		&outboxType, &fallbackFrom, &fallbackReason, &hasEmail, &simulated); err != nil {
 		return domain.Message{}, err
 	}
 	if autoAnswer != nil {
@@ -100,7 +100,7 @@ func scanMessage(row rowScanner) (domain.Message, error) {
 		message.CC = []string{}
 	}
 	if status != nil && attempts != nil {
-		message.Delivery = &domain.MessageDelivery{Status: *status, Attempts: int(*attempts), LastError: lastError, ReasonCode: reasonCode, SentAt: domain.UTCOptional(sentAt)}
+		message.Delivery = &domain.MessageDelivery{Status: *status, Attempts: int(*attempts), LastError: lastError, ReasonCode: reasonCode, SentAt: domain.UTCOptional(sentAt), Simulated: simulated}
 		// A reply with no channel or no address to go to, or one that fails the same way each time, is no retry.
 		code := ""
 		if reasonCode != nil {

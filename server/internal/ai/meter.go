@@ -157,6 +157,14 @@ func (s *Service) metered(ctx context.Context, call Call, model string, tokens [
 	var usageID string
 	err := s.db.InWorkspace(ctx, call.WorkspaceID, func(tx pgx.Tx) error {
 		var reserved *int64
+		// Every call passes here, so this holds whatever chose the provider.
+		if call.BilledTo == BilledToServer {
+			if off, err := s.includedAIOff(ctx, tx, call.WorkspaceID); err != nil {
+				return err
+			} else if off {
+				return ErrSandboxServerAI
+			}
+		}
 		if call.Feature == FeatureChat {
 			// The chat has its own money: it never spends or waits on the team's allowance.
 			hold, err := s.chatRoom(ctx, tx, call, model, tokens)

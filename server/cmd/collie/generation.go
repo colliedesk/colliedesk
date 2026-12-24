@@ -37,6 +37,7 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/kbviews"
 	"github.com/colliedesk/colliedesk/server/internal/lifecycle"
 	"github.com/colliedesk/colliedesk/server/internal/mailboxquiet"
+	"github.com/colliedesk/colliedesk/server/internal/mailgate"
 	"github.com/colliedesk/colliedesk/server/internal/mcpserver"
 	"github.com/colliedesk/colliedesk/server/internal/mentionmail"
 	"github.com/colliedesk/colliedesk/server/internal/metaconversions"
@@ -210,6 +211,9 @@ func newGeneration(p *process, loaded serverconfig.Loaded, config builtConfig, l
 	if emailConfig.SMTP.Configured() {
 		sender = email.SMTPSender{Config: emailConfig.SMTP}
 	}
+	// Every mail the server itself sends about a workspace goes through this gate, so a sandbox sends
+	// none (docs/internals/email.md). The outbox sender above needs none: nothing of a sandbox is queued.
+	gate := mailgate.Gate{DB: db, SMTP: email.SMTPSender{Config: emailConfig.SMTP}}
 	// The journal wakes the outbox when it queued something, so a notice goes out as soon as it is due.
 	wake := make(chan struct{}, 1)
 	if httpapi.Outbound(channelConfig).Worker {
@@ -249,26 +253,26 @@ func newGeneration(p *process, loaded serverconfig.Loaded, config builtConfig, l
 	// (docs/user/email-channel.md "When no email arrives").
 	quiet := mailboxquiet.Worker{Store: channelStore, Origin: origin, HelpCenterDomain: helpCenterDomain, HostedMailDomain: emailConfig.HostedMailDomain}
 	if emailConfig.SMTP.Configured() && emailConfig.MailFromDomain != "" {
-		quiet.Mailer, quiet.From = email.SMTPSender{Config: emailConfig.SMTP}, "noreply@"+emailConfig.MailFromDomain
+		quiet.Mailer, quiet.From = gate, "noreply@"+emailConfig.MailFromDomain
 	}
 	g.Go(func(ctx context.Context) { quiet.Run(ctx, 15*time.Minute) })
 	// Their reminder and overdue emails go from the platform address, on a server that sends mail.
 	if emailConfig.SMTP.Configured() && emailConfig.MailFromDomain != "" {
-		alerts := sla.Alerts{Store: channelStore, Mailer: email.SMTPSender{Config: emailConfig.SMTP}, From: "noreply@" + emailConfig.MailFromDomain,
+		alerts := sla.Alerts{Store: channelStore, Mailer: gate, From: "noreply@" + emailConfig.MailFromDomain,
 			Origin: origin, HelpCenterDomain: helpCenterDomain}
 		g.Go(func(ctx context.Context) { alerts.Run(ctx, time.Minute) })
 		// A teammate a private note mentions is emailed once, from the same address (docs/user/mentions.md).
-		mentions := mentionmail.Sender{Store: channelStore, Mailer: email.SMTPSender{Config: emailConfig.SMTP}, From: "noreply@" + emailConfig.MailFromDomain,
+		mentions := mentionmail.Sender{Store: channelStore, Mailer: gate, From: "noreply@" + emailConfig.MailFromDomain,
 			Origin: origin, HelpCenterDomain: helpCenterDomain}
 		g.Go(func(ctx context.Context) { mentions.Run(ctx, 15*time.Second) })
 		// A reviewer of a knowledge base text is emailed when asked, and its author when it is decided
 		// (docs/user/knowledge-base.md).
-		reviews := kbreviewmail.Sender{Store: channelStore, Mailer: email.SMTPSender{Config: emailConfig.SMTP}, From: "noreply@" + emailConfig.MailFromDomain,
+		reviews := kbreviewmail.Sender{Store: channelStore, Mailer: gate, From: "noreply@" + emailConfig.MailFromDomain,
 			Origin: origin, HelpCenterDomain: helpCenterDomain}
 		g.Go(func(ctx context.Context) { reviews.Run(ctx, 15*time.Second) })
 		// A help center's request pages email a request's confirmation and My requests' sign-in links
 		// (docs/user/help-center-requests.md); the pages only queue them.
-		requests := requestmail.Sender{Store: channelStore, Mailer: email.SMTPSender{Config: emailConfig.SMTP}, From: "noreply@" + emailConfig.MailFromDomain, Hosted: billingOn}
+		requests := requestmail.Sender{Store: channelStore, Mailer: gate, From: "noreply@" + emailConfig.MailFromDomain, Hosted: billingOn}
 		g.Go(func(ctx context.Context) { requests.Run(ctx, 5*time.Second) })
 	}
 	g.Go(func(ctx context.Context) { journal.Run(ctx, 2*time.Second) })
@@ -296,7 +300,7 @@ func newGeneration(p *process, loaded serverconfig.Loaded, config builtConfig, l
 		Cloud: billingOn, PlansOnSale: importPlans, BaseURL: freshdeskBaseURL, Configure: importJobNetwork, Origin: origin, HelpCenterDomain: helpCenterDomain}
 	// The admins hear when an import ends, from the platform address, as for retention notices.
 	if emailConfig.SMTP.Configured() && emailConfig.MailFromDomain != "" {
-		importOptions.Mailer, importOptions.MailFrom = email.SMTPSender{Config: emailConfig.SMTP}, "noreply@"+emailConfig.MailFromDomain
+		importOptions.Mailer, importOptions.MailFrom = gate, "noreply@"+emailConfig.MailFromDomain
 	}
 	// The first AI backtest starts by itself after an import's report, once the AI service exists (below).
 	var backtests atomic.Pointer[ai.Service]
@@ -335,7 +339,7 @@ func newGeneration(p *process, loaded serverconfig.Loaded, config builtConfig, l
 		resultsWorker.ReportEvery = reportEvery
 	}
 	if emailConfig.SMTP.Configured() && emailConfig.MailFromDomain != "" {
-		resultsWorker.WithMail(results.Mail{Mailer: email.SMTPSender{Config: emailConfig.SMTP}, From: "noreply@" + emailConfig.MailFromDomain, Origin: origin, HelpCenterDomain: helpCenterDomain,
+		resultsWorker.WithMail(results.Mail{Mailer: gate, From: "noreply@" + emailConfig.MailFromDomain, Origin: origin, HelpCenterDomain: helpCenterDomain,
 			Locked: func(ctx context.Context, tx pgx.Tx, workspaceID string, now time.Time) (bool, error) {
 				if !billingOn {
 					return false, nil
@@ -368,13 +372,13 @@ func newGeneration(p *process, loaded serverconfig.Loaded, config builtConfig, l
 			return foundingCounter.FoundingLeft()
 		}}
 	if trialEmailsOn {
-		lifecycleConfig.Mailer, lifecycleConfig.From, lifecycleConfig.ReplyTo = email.SMTPSender{Config: emailConfig.SMTP}, config.LifecycleFrom, config.LifecycleReplyTo
+		lifecycleConfig.Mailer, lifecycleConfig.From, lifecycleConfig.ReplyTo = gate, config.LifecycleFrom, config.LifecycleReplyTo
 	}
 	// On the hosted cloud the admins hear when a trial is about to end (three days before, and on the day),
 	// from the platform address; answers go to the support address. A cloud sign-up in the trial email
 	// sequence hears it from E7 and E8 instead.
 	if billingOn && emailConfig.SMTP.Configured() && emailConfig.MailFromDomain != "" {
-		reminders := trialreminder.New(trialreminder.Config{DB: db, Mailer: email.SMTPSender{Config: emailConfig.SMTP}, From: "noreply@" + emailConfig.MailFromDomain,
+		reminders := trialreminder.New(trialreminder.Config{DB: db, Mailer: gate, From: "noreply@" + emailConfig.MailFromDomain,
 			ReplyTo: trialReminderReplyTo, Origin: origin, HelpCenterDomain: helpCenterDomain, SkipCloudSignups: trialEmailsOn, Since: config.LifecycleSince})
 		g.Go(func(ctx context.Context) { reminders.Run(ctx, trialReminderEvery) })
 	}
@@ -390,7 +394,7 @@ func newGeneration(p *process, loaded serverconfig.Loaded, config builtConfig, l
 	aiConfig := ai.Config{Server: aiServer, Keys: googleConfig.Keys, AllowPrivateBaseURLs: config.AllowPrivateBaseURLs, PlanLimits: billingOn}
 	// The person who ran a backtest hears when it ends, from the platform address, as for import notices.
 	if emailConfig.SMTP.Configured() && emailConfig.MailFromDomain != "" {
-		aiConfig.BacktestMail = &ai.BacktestMail{Mailer: email.SMTPSender{Config: emailConfig.SMTP}, From: "noreply@" + emailConfig.MailFromDomain,
+		aiConfig.BacktestMail = &ai.BacktestMail{Mailer: gate, From: "noreply@" + emailConfig.MailFromDomain,
 			Origin: origin, HelpCenterDomain: helpCenterDomain}
 	}
 	if aiServer == nil && config.AIServerOffLabel != "" {
@@ -431,7 +435,7 @@ func newGeneration(p *process, loaded serverconfig.Loaded, config builtConfig, l
 	}
 	if emailConfig.SMTP.Configured() {
 		apiConfig.AlertEmail = config.BillingAlertEmail
-		apiConfig.AlertMailer = email.SMTPSender{Config: emailConfig.SMTP}
+		apiConfig.AlertMailer = gate
 	}
 	apiConfig.LookupCNAME, apiConfig.LookupTXT = lookupCNAME, lookupTXT
 	apiConfig.HelpCenterAddressTransport = helpCenterAddressTransport
@@ -441,7 +445,7 @@ func newGeneration(p *process, loaded serverconfig.Loaded, config builtConfig, l
 	// "In your history" (#350): the team hears when its history is ready and before a renewal, self-hosted
 	// too, and the operator hears of subscriptions the webhook could not tell.
 	if emailConfig.SMTP.Configured() && emailConfig.MailFromDomain != "" {
-		mails := historymail.New(historymail.Config{DB: db, Mailer: email.SMTPSender{Config: emailConfig.SMTP}, From: "noreply@" + emailConfig.MailFromDomain,
+		mails := historymail.New(historymail.Config{DB: db, Mailer: gate, From: "noreply@" + emailConfig.MailFromDomain,
 			ReplyTo: trialReminderReplyTo, Origin: origin, HelpCenterDomain: helpCenterDomain, Billing: billingOn})
 		every := trialReminderEvery
 		if reportEvery > 0 {

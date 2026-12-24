@@ -65,6 +65,6 @@ export function AccountRoute() {
     publicName={me.data?.agent.public_name} publicNameSave={saveState(agentPublicName)} onSetPublicName={(name) => agentPublicName.mutateAsync(name)}
     setupGuideHidden={me.data?.setup_guide_hidden} onSetSetupGuideHidden={chooseSetupGuide}
     workspaceTimezone={me.data?.workspace.timezone} timezoneOverride={me.data?.agent.timezone_override}
-    error={revokeSession.isError ? messages.settingsActionFailed : undefined} mcpAddress={mcpAddress}
+    error={revokeSession.isError ? messages.settingsActionFailed : undefined} mcpAddress={mcpAddress} sandbox={me.data?.workspace.sandbox}
     onRevokeSession={(id) => { if (sessions.data?.items.some((session) => session.current && session.id === id) && !confirmDiscardUnsavedSettings()) return; revokeSession.mutate(id); }} onSetAgentTimezone={(value) => agentTimezone.mutateAsync(value)} />;
 }

@@ -30,7 +30,7 @@ type Toolset struct {
 // does not ask for more loads the default only (docs/internals/performance.md, "MCP tool list budget").
 var toolsets = []Toolset{
 	{Name: DefaultToolset, Doc: "daily inbox work: conversations, replies, notes, drafts, customers, tags, saved replies to use, reading the knowledge base, and the first-run setup", Tools: []string{
-		"colliedesk_whoami", "colliedesk_inbox_search", "colliedesk_inbox_activity", "colliedesk_live_chats", "colliedesk_conversation_get",
+		"colliedesk_whoami", "colliedesk_sandbox_open", "colliedesk_sandbox_reset", "colliedesk_inbox_search", "colliedesk_inbox_activity", "colliedesk_live_chats", "colliedesk_conversation_get",
 		"colliedesk_conversation_presence", "colliedesk_time_entries_list", "colliedesk_time_entry_save", "colliedesk_time_entry_delete", "colliedesk_time_entries_export", "colliedesk_attachment_get", "colliedesk_conversation_update",
 		"colliedesk_conversations_bulk_update", "colliedesk_conversations_spam", "colliedesk_note_add", "colliedesk_note_mention",
 		"colliedesk_mentions_list", "colliedesk_mentions_mark_read", "colliedesk_reply_send", "colliedesk_reply_retry", "colliedesk_reply_draft",

@@ -19,6 +19,7 @@ func whoamiSpec() Spec {
 			`"legacy_tier":{"type":["string","null"]},"stopped":{"type":"string","description":"Only while the token is stopped: its person no longer holds every permission of the role it follows, and how to start it again."}}},` +
 			`"permissions":{"type":"array","items":{"type":"string"},"description":"What this call may do now (resource:action)."},"permissions_meaning":{"type":"string"},` +
 			`"workspace_locked":{"type":"boolean"},` +
+			`"sandbox":{"type":"boolean","description":"True in a sandbox: sample data, and nothing sent from it reaches anyone."},"sandbox_meaning":{"type":"string"},` +
 			`"plan":{"type":["object","null"],"description":"null on a self-hosted server.","properties":{"plan":{"type":"string","enum":["trial","solo","small","team","team25","founding","none"]},"trial_ends_at":{"type":"string"},` +
 			`"trial_extended":{"type":"boolean","description":"True once an import extended the trial. While plan is trial and this is false, the first finished import makes the trial 30 days in all: tell the person."}}},` +
 			`"kb_editor":{"type":["string","null"],"enum":["visual","markdown",null],"description":"The article editor the team member chose (colliedesk_my_kb_settings_set); null until they choose, and the visual editor opens."},` +

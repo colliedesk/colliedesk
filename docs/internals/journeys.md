@@ -39,6 +39,9 @@ What a team does every day after its first hour: answer and route conversations,
 work together, keep the knowledge base. Tag `@journey`; CI job `e2e`.
 
 - `redeems a CLI pairing link and completes the inbox workflow` (`web/e2e/inbox-workflow.spec.ts`)
+- `a sandbox on one address: try a reply, reset, go back` (`web/e2e/sandbox.spec.ts`)
+- `the sandbox has its own host, and the workspace is still signed in on the way back` (`web/e2e/sandbox.spec.ts`)
+- `a tab left in the sandbox sends nothing once another tab went back` (`web/e2e/sandbox.spec.ts`)
 - `a conversation opens at its newest message from the list, from its address and when another one is picked` (`web/e2e/thread-newest-message.spec.ts`)
 - `an opened conversation takes the screen, and Back or the browser back returns to the list where it was` (`web/e2e/phone-thread.spec.ts`)
 - `the open conversation stays on screen with its reply box while an action moves it out of the list` (`web/e2e/open-conversation-stays.spec.ts`)
@@ -97,6 +100,7 @@ seeds a second workspace with rows that would fit better, and asserts they are n
 - `answer` (5 calls, send token; given a code like #3): find it, read it, search the knowledge base, read the article, send the reply and resolve.
 - `follow_up` (5 calls with two conversations due, send token; given 3 days): list pending conversations waiting on the customer for more than 3 days, read each and send a reminder that keeps it pending.
 - `report` (2 calls, read token, `?toolsets=workspace`; given "today"): read the workspace timezone, then the team report for today, created and resolved per tag.
+- `sandbox_reply` (4 calls, a token made in the sandbox): learn that it is a sandbox, find the urgent open conversation, read it, reply and see the reply was only simulated.
 - `freshdesk_workflow` (7 calls, send token; given a tag): take the open ticket with the tag, read it, read the refund policy, leave a note, tag it, make it urgent and mine, answer and keep it pending. It is the example on `docs/user/freshdesk-mcp-map.md`, and fails when the page shows other calls (#375).
 - `log_time` (3 calls, draft token; given a code and the minutes): find the conversation, log the time, give this period's time per company (#119).
 

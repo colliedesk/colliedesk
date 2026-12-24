@@ -34,7 +34,7 @@ export function MembersRoute({ tab, onTab }: { tab?: MembersTab; onTab?: (tab: M
   const roles = invites.roles;
   const activePeople = team.data?.items.filter((member) => !member.deactivated_at).length;
   const pendingInvites = invites.section.invites.filter((invite) => !invite.used_at && !invite.revoked_at && Date.parse(invite.expires_at) > Date.now()).length;
-  return <SettingsPage page="members" membersTab={tab} onMembersTab={onTab} memberCounts={{ people: activePeople, invites: readsTeam ? pendingInvites : undefined }} loading={loading} timezone={me.data?.timezone ?? 'UTC'} showBilling={billingShown} showInvites={readsTeam}
+  return <SettingsPage page="members" sandbox={me.data?.workspace?.sandbox} membersTab={tab} onMembersTab={onTab} memberCounts={{ people: activePeople, invites: readsTeam ? pendingInvites : undefined }} loading={loading} timezone={me.data?.timezone ?? 'UTC'} showBilling={billingShown} showInvites={readsTeam}
     invites={invites.section.invites} canCreateInvites={can(me.data, 'team:invite')} canRevokeInvites={can(me.data, 'team:revoke')} inviteRoles={roles.data?.items} myPermissions={me.data?.permissions}
     inviteError={invites.section.inviteError} createdInvite={invites.section.createdInvite} creatingInvite={invites.section.creatingInvite}
     onCreateInvite={invites.section.onCreateInvite} onRevokeInvite={invites.section.onRevokeInvite} onResendInvite={invites.section.onResendInvite} inviteNotice={invites.section.inviteNotice}

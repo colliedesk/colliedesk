@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"regexp"
 
@@ -76,11 +77,39 @@ func (a *API) updateAgent(response http.ResponseWriter, request *http.Request) {
 		return
 	}
 	who := principal(request)
-	member, err := a.store.UpdateAgent(request.Context(), who.Workspace.ID, callerOf(who), request.PathValue("id"),
+	agentID := request.PathValue("id")
+	// The person's copy in the sandbox is cleared when they are deactivated, and again before they come
+	// back, in case the first time failed.
+	revokeInSandbox := func() error { return nil }
+	if input.Active != nil {
+		sandbox, found, err := a.auth.SandboxOf(request.Context(), who.Workspace.ID)
+		if err != nil {
+			writeStoreError(response, err)
+			return
+		}
+		if found {
+			revokeInSandbox = func() error {
+				return a.store.RevokeInSandbox(request.Context(), who.Workspace.ID, sandbox.ID, agentID)
+			}
+		}
+		if *input.Active {
+			if err := revokeInSandbox(); err != nil {
+				writeStoreError(response, err)
+				return
+			}
+		}
+	}
+	member, err := a.store.UpdateAgent(request.Context(), who.Workspace.ID, callerOf(who), agentID,
 		store.AgentUpdate{DisplayName: input.DisplayName, Active: input.Active, ReassignTo: input.ReassignTo, PublicName: publicName})
 	if err != nil {
 		writeStoreError(response, err)
 		return
+	}
+	if input.Active != nil && !*input.Active {
+		// The deactivation is done and already shuts them out of the sandbox (auth.Authenticate).
+		if err := revokeInSandbox(); err != nil {
+			slog.Error("revoke the sandbox sessions of a deactivated person", "error", err, "workspace", who.Workspace.ID)
+		}
 	}
 	writeJSON(response, http.StatusOK, member)
 }

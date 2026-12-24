@@ -156,7 +156,15 @@ func TestEveryToolNeedsWhatItsRoutesNeed(t *testing.T) {
 			continue
 		}
 		want := []string{}
+		for _, route := range spec.IfAllowed {
+			if !slices.Contains(spec.REST, route) {
+				t.Errorf("%s states IfAllowed %s, which is not in its REST", spec.Name, route)
+			}
+		}
 		for _, rest := range spec.REST {
+			if slices.Contains(spec.IfAllowed, rest) {
+				continue
+			}
 			access := table[rest]
 			if access.Closed == httpapi.PersonOnly {
 				t.Errorf("%s calls %s, which only a person may call: drop the route or the tool", spec.Name, rest)

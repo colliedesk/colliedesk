@@ -323,7 +323,7 @@ func requireBearer(service *auth.Service, origin string, next http.Handler) http
 		if principal.IsOAuth() {
 			token = "oauth"
 		}
-		request = withCaller(response, request, caller{workspace: principal.Workspace.ID, token: token})
+		request = withCaller(response, request, caller{workspace: principal.Workspace.ID, sandbox: principal.Workspace.Sandbox, token: token})
 		next.ServeHTTP(response, request.WithContext(context.WithValue(request.Context(), workspaceKey{}, principal.Workspace.ID)))
 	})
 }

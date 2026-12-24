@@ -40,6 +40,13 @@ info:
     expires 30 days after its last use and never lives longer than one year from its creation. A
     message it writes carries `agent_token`, so a person can tell it from their own.
 
+    A request with a session or a token may name the workspace it believes it acts in, in the
+    `X-Workspace-Id` header (`#/components/parameters/XWorkspaceId`); the web app sends the workspace its
+    tab shows. When it is not the workspace of the credential, the answer is 409 `workspace_changed` and
+    nothing is read or changed: a sandbox opened on the workspace's own address takes over the session
+    cookie in every tab, and a tab left open there must not act on the workspace. Without the header a
+    request is served as usual. Signing in and out ignore it.
+
     Every response carries an `X-Request-Id` header. A proxy's own `X-Request-Id` (8 to 64 characters of
     letters, digits, `.`, `_` and `-`) is kept; otherwise the server makes a 12-character one. The same
     id is on every server log line of the request and in `error.request_id` of an error body, so a
@@ -12651,6 +12658,98 @@ paths:
           headers:
             Retry-After: {schema: {type: integer}}
           content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+  /api/v1/sandbox:
+    get:
+      operationId: getSandbox
+      x-permission: team:create_tokens
+      description: >
+        The workspace's sandbox: a separate workspace with sample conversations where replies look sent and
+        reach nobody, for trying an AI agent and its prompts (docs/user/sandbox.md). Answers from both
+        sides: in the workspace about its sandbox, in the sandbox about itself and the workspace it came
+        from. `can_return` says whether `POST /api/v1/sandbox/open` can lead back from here without signing
+        in again.
+      responses:
+        '200':
+          description: The sandbox, or that there is none
+          content: {application/json: {schema: {$ref: '#/components/schemas/SandboxStatus'}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    put:
+      operationId: createSandbox
+      x-permission: workspace:update
+      description: >
+        Creates the workspace's sandbox with its sample conversations, contacts, articles and saved
+        replies, and adds the caller to it. Safe to repeat: a workspace has at most one sandbox, and a
+        second call answers it unchanged (200). A sandbox is not a trial: it has no plan of its own and
+        counts in no report. Nothing in it is ever sent to anyone.
+      responses:
+        '201':
+          description: The sandbox as created
+          content: {application/json: {schema: {$ref: '#/components/schemas/SandboxStatus'}}}
+        '200':
+          description: The sandbox that was there already
+          content: {application/json: {schema: {$ref: '#/components/schemas/SandboxStatus'}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '402': {$ref: '#/components/responses/PlanLimitReached'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409':
+          description: Error code `sandbox_refused`. A sandbox has no sandbox of its own.
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    delete:
+      operationId: deleteSandbox
+      x-permission: workspace:update
+      description: >
+        Deletes the sandbox for good, with everything in it and its members' sessions and tokens. The
+        workspace is not touched. Also callable inside the sandbox, where it deletes itself. Safe to
+        repeat: with no sandbox it answers 204 as well. `PUT /api/v1/sandbox` makes a new one.
+      responses:
+        '204': {description: The workspace has no sandbox}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '402': {$ref: '#/components/responses/PlanLimitReached'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /api/v1/sandbox/reset:
+    post:
+      operationId: resetSandbox
+      x-permission: workspace:update
+      description: >
+        Puts the sandbox back to its sample data: every conversation, contact, tag, saved reply, article
+        and rule in it is deleted for good and seeded again. Members, agent tokens, roles and AI settings
+        stay, so a connected agent keeps working. Also callable inside the sandbox. A repeat seeds the same
+        data again. 404 when there is no sandbox.
+      responses:
+        '200':
+          description: The sandbox as it is after the reset
+          content: {application/json: {schema: {$ref: '#/components/schemas/SandboxStatus'}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '402': {$ref: '#/components/responses/PlanLimitReached'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/sandbox/open:
+    post:
+      operationId: openSandbox
+      x-permission: team:create_tokens
+      description: >
+        A one-time link between the workspace and its sandbox. Called in the workspace it signs the caller
+        into the sandbox (adding them to it the first time, with the Admin role if they hold it in the
+        workspace and Agent otherwise); `opens` is `sandbox`. Called in the sandbox it leads back
+        (`opens` is `workspace`): on a server with workspace hosts the address of the workspace, which
+        holds no token and grants nothing, and on one address a one-time link that works only while the
+        session the sandbox was opened from is live. A link never gives more than the caller has: a call by
+        agent token, or by a session limited to less than the person's roles, opens a session limited the
+        same way. 404 when the workspace has no sandbox.
+      responses:
+        '200':
+          description: The link
+          content: {application/json: {schema: {$ref: '#/components/schemas/SandboxLink'}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '402': {$ref: '#/components/responses/PlanLimitReached'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409':
+          description: >
+            Error code `no_way_back`. In a sandbox whose session cannot lead back to the workspace: the
+            message gives the workspace's address to sign in at.
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
 components:
   securitySchemes:
     bearerAuth: {type: http, scheme: bearer}
@@ -12661,6 +12760,14 @@ components:
     resendWebhook: {type: apiKey, in: header, name: svix-signature}
     githubWebhook: {type: apiKey, in: header, name: X-Hub-Signature-256}
   parameters:
+    XWorkspaceId:
+      name: X-Workspace-Id
+      in: header
+      required: false
+      description: >-
+        Accepted by every operation that takes a session or a token, so it is not repeated on each. Another
+        workspace's id, or anything else than the credential's workspace id, is 409 `workspace_changed`.
+      schema: {type: string, format: uuid}
     ResultsReportFrom:
       name: from
       in: query
@@ -16045,9 +16152,50 @@ components:
             pending_invites:
               type: integer
               description: Unused, unrevoked, unexpired invites. Each holds an agent seat, so agents plus pending invites is compared with `limits.agents`.
+    SandboxStatus:
+      type: object
+      required: [sandbox, in_sandbox, parent, can_return]
+      properties:
+        sandbox:
+          description: The workspace's one sandbox (in a sandbox, this one); null until it is created.
+          oneOf: [{$ref: '#/components/schemas/SandboxWorkspace'}, {type: 'null'}]
+        in_sandbox: {type: boolean, description: True when this call is made inside the sandbox.}
+        parent:
+          description: In a sandbox, the workspace it came from; null otherwise.
+          oneOf: [{$ref: '#/components/schemas/SandboxParent'}, {type: 'null'}]
+        can_return: {type: boolean, description: True in a sandbox when POST /api/v1/sandbox/open leads back without signing in again.}
+    SandboxWorkspace:
+      type: object
+      required: [slug, name, url, created_at, seeded_at, conversations]
+      properties:
+        slug: {type: string}
+        name: {type: string}
+        url: {type: string, description: The address its web app runs on.}
+        created_at: {type: string, format: date-time}
+        seeded_at:
+          type: [string, 'null']
+          format: date-time
+          description: When the sample data was last written; null when a seed did not finish (reset it).
+        conversations: {type: integer, minimum: 0}
+    SandboxParent:
+      type: object
+      required: [name, url]
+      properties:
+        name: {type: string}
+        url: {type: string, description: The address the workspace's web app runs on.}
+    SandboxLink:
+      type: object
+      required: [url, expires_at, opens]
+      properties:
+        url: {type: string}
+        expires_at:
+          type: [string, 'null']
+          format: date-time
+          description: When the one-time link stops working; null for a bare address that holds no token.
+        opens: {type: string, enum: [sandbox, workspace]}
     WorkspaceChoice:
       type: object
-      required: [slug, name, host, roles]
+      required: [slug, name, host, roles, sandbox]
       properties:
         slug: {type: string}
         name: {type: string}
@@ -16058,6 +16206,9 @@ components:
           type: array
           description: The names of the person's roles in that workspace, Admin first, then Agent, then by name.
           items: {type: string}
+        sandbox:
+          type: boolean
+          description: True for the sandbox of another workspace (docs/user/sandbox.md); a sign-in without a workspace never picks it.
     CloudWorkspaceChoices:
       type: object
       required: [email, workspaces]
@@ -16484,12 +16635,15 @@ components:
               agent: {type: object, required: [id, name], properties: {id: {type: string, format: uuid}, name: {type: string}}}
     Workspace:
       type: object
-      required: [id, slug, name, timezone]
+      required: [id, slug, name, timezone, sandbox]
       properties:
         id: {type: string, format: uuid}
         slug: {type: string}
         name: {type: string}
         timezone: {type: string, default: UTC}
+        sandbox:
+          type: boolean
+          description: True for a sandbox workspace, where replies look sent and reach nobody.
     OnboardingCurrentToolOrNull:
       type: [string, 'null']
       enum: [freshdesk, helpscout, zendesk, email_only, other, null]
@@ -20006,9 +20160,12 @@ components:
     DeliveryStatus: {type: string, enum: [queued, sent, failed]}
     MessageDelivery:
       type: object
-      required: [status, attempts, last_error, sent_at]
+      required: [status, attempts, last_error, sent_at, simulated]
       properties:
         status: {$ref: '#/components/schemas/DeliveryStatus'}
+        simulated:
+          type: boolean
+          description: True for a reply in a sandbox. It looks sent and reached nobody.
         retryable:
           type: boolean
           description: >-

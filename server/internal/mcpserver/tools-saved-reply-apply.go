@@ -90,7 +90,8 @@ type restSavedReplyApplication struct {
 	MessageID *string `json:"message_id"`
 	Message   *struct {
 		Delivery *struct {
-			Status string `json:"status"`
+			Status    string `json:"status"`
+			Simulated bool   `json:"simulated"`
 		} `json:"delivery"`
 	} `json:"message"`
 	Applied struct {
@@ -126,6 +127,7 @@ type savedReplyApplicationOut struct {
 	ReplyText      string   `json:"reply_text"`
 	MessageID      *string  `json:"message_id"`
 	Delivery       string   `json:"delivery,omitempty"`
+	Simulated      bool     `json:"simulated,omitempty"`
 	Changed        []string `json:"changed"`
 	Skipped        []string `json:"skipped"`
 	Kept           []string `json:"kept,omitempty"`
@@ -166,7 +168,7 @@ func applicationOut(a restSavedReplyApplication) savedReplyApplicationOut {
 	out := savedReplyApplicationOut{ApplicationID: a.ID, ConversationID: a.ConversationID, SavedReply: a.SavedReply.Title, ReplyText: a.ReplyText,
 		MessageID: a.MessageID, Changed: []string{}, Skipped: noteLines(a.Skipped), At: a.CreatedAt, UndoneAt: a.UndoneAt}
 	if a.Message != nil && a.Message.Delivery != nil {
-		out.Delivery = a.Message.Delivery.Status
+		out.Delivery, out.Simulated = a.Message.Delivery.Status, a.Message.Delivery.Simulated
 	}
 	value := func(v *string) string {
 		if v == nil {

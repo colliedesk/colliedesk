@@ -9,14 +9,13 @@ import (
 
 	"github.com/colliedesk/colliedesk/server/internal/database"
 	"github.com/colliedesk/colliedesk/server/internal/email"
+	"github.com/colliedesk/colliedesk/server/internal/mailgate"
 	"github.com/colliedesk/colliedesk/server/internal/workspacehost"
 	"github.com/jackc/pgx/v5"
 )
 
-// Mailer hands one composed message to the mail relay (the shape of email.SMTPSender).
-type Mailer interface {
-	Send(ctx context.Context, from string, to []string, message []byte) error
-}
+// Mailer hands one composed message of a workspace to the mail relay; a sandbox sends none.
+type Mailer = mailgate.Mailer
 
 // Mail is how the worker sends the weekly email: from the platform address, linking to origin. Locked
 // says whether a workspace's plan ended (hosted cloud only); a locked workspace gets no email.
@@ -153,7 +152,7 @@ func (w *Worker) sendWorkspaceWeekly(ctx context.Context, candidate weeklyCandid
 	for _, address := range content.to {
 		message, err := w.composeWeekly(content, candidate.timezone, address, now)
 		if err == nil {
-			err = w.mail.Mailer.Send(ctx, w.mail.From, []string{address}, message)
+			err = w.mail.Mailer.Send(ctx, candidate.workspaceID, w.mail.From, []string{address}, message)
 		}
 		if err != nil {
 			slog.Error("weekly results email", "workspace_id", candidate.workspaceID, "error", err)

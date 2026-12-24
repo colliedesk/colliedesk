@@ -11,6 +11,7 @@ import { AutofixSettingsPage } from './autofix-settings-page';
 import type { SettingsActions } from './autofix-settings-page';
 import { can } from '../../lib/can';
 import { useBillingShown } from '../billing/billing-shown';
+import { SandboxNote } from '../sandbox/sandbox';
 
 // The vendor-side checklist (Claude workflow, Copilot turned on) is the admin's own ticks: Colliedesk can't see those
 // from its app, so they stay in this browser, per workspace (decided for the first release).
@@ -102,7 +103,7 @@ export function AutofixSettingsRoute() {
     <div className="settings-layout">
       <SettingsNav page="/settings/autofix" shown={{ general: isAdmin, team: isAdmin, channels: true, savedReplies: true, exportData: isAdmin,
         billing: billingShown, importData: isAdmin, ai: true, autofix: true }} />
-      <AutofixSettingsPage load={settings.isPending ? 'loading' : settings.isError ? 'error' : 'ready'} available={available}
+      <AutofixSettingsPage note={me.data.workspace?.sandbox ? <SandboxNote page="autofix" /> : undefined} load={settings.isPending ? 'loading' : settings.isError ? 'error' : 'ready'} available={available}
         offReason={config.data?.autofix.off_reason ?? null} isAdmin={isAdmin} settings={settings.data}
         githubRepos={{ load: installation?.status !== 'active' ? 'ready' : github.isPending ? 'loading' : github.isError ? 'error' : 'ready', items: github.data?.items ?? [], onRetry: () => void github.refetch() }}
         timezone={me.data.timezone ?? 'UTC'} now={Date.now()} actions={actions} notice={back?.notice} problem={problem} onRetry={() => void settings.refetch()}

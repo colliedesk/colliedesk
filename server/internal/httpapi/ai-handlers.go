@@ -270,6 +270,8 @@ func writeAIError(response http.ResponseWriter, err error) {
 		writeError(response, http.StatusConflict, "ai_provider_name_taken", "Another provider of this workspace has that name.")
 	case errors.Is(err, ai.ErrServerProviderOff):
 		writeFeatureOff(response)
+	case errors.Is(err, ai.ErrSandboxServerAI):
+		writeError(response, http.StatusConflict, "sandbox_refused", "The included AI is off in a sandbox. Add your own AI key to use this here.")
 	case errors.Is(err, ai.ErrNoServerProvider):
 		writeError(response, http.StatusConflict, "no_server_provider", "This server has no AI provider for that feature. Add your own provider, or ask the server operator.")
 	case errors.Is(err, ai.ErrFeatureOff):

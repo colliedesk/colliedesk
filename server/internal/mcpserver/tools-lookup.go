@@ -41,6 +41,8 @@ type whoamiOut struct {
 	Permissions        []string     `json:"permissions"`
 	PermissionsMeaning string       `json:"permissions_meaning"`
 	WorkspaceLocked    bool         `json:"workspace_locked"`
+	Sandbox            bool         `json:"sandbox"`
+	SandboxMeaning     string       `json:"sandbox_meaning,omitempty"`
 	Plan               *whoamiPlan  `json:"plan"`
 	KBEditor           *string      `json:"kb_editor"`
 	ToolsYouCanUse     []string     `json:"tools_you_can_use"`
@@ -71,6 +73,9 @@ type whoamiPlan struct {
 	TrialExtended bool   `json:"trial_extended"`
 }
 
+// sandboxMeaning is what colliedesk_whoami says in a sandbox.
+const sandboxMeaning = "This is a sandbox: replies look sent and reach nobody."
+
 func whoami(c *call, _ map[string]any) (any, error) {
 	me, err := c.me()
 	if err != nil {
@@ -84,6 +89,9 @@ func whoami(c *call, _ map[string]any) (any, error) {
 		out.Plan = &whoamiPlan{Plan: plan.Plan, TrialEndsAt: plan.TrialEndsAt, TrialExtended: plan.TrialExtended}
 	}
 	out.Workspace.Name, out.Workspace.Slug, out.Workspace.Timezone = me.Workspace.Name, me.Workspace.Slug, me.Workspace.Timezone
+	if out.Sandbox = me.Workspace.Sandbox; out.Sandbox {
+		out.SandboxMeaning = sandboxMeaning
+	}
 	name := agentName(me.Agent)
 	out.Agent.Name, out.Agent.Email, out.Agent.Roles = name, me.Agent.Email, roleNames(me.Agent.Roles)
 	out.PermissionsMeaning = fmt.Sprintf(permissionsMeaning, name, name)

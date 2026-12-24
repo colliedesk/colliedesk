@@ -1,5 +1,7 @@
 package mcpserver
 
+import "slices"
+
 import "github.com/colliedesk/colliedesk/server/internal/httpapi"
 
 // Spec is one tool: everything a registry, a document or a generator needs to know about it.
@@ -27,6 +29,9 @@ type Spec struct {
 	BodyEffect httpapi.Effect
 	// REST lists the routes the tool calls, as "METHOD pattern" strings of httpapi.Routes.
 	REST []string
+	// IfAllowed lists the routes in REST the tool calls only for a caller who may, and answers without
+	// otherwise: they add nothing to Needs.
+	IfAllowed []string
 	// Input and Output are JSON schemas.
 	Input  string
 	Output string
@@ -38,7 +43,7 @@ type Spec struct {
 // server registers from it and the user guide and the generated references read it.
 func Catalog() []Spec {
 	specs := []Spec{
-		whoamiSpec(), inboxSearchSpec(), inboxActivitySpec(), liveChatsSpec(), conversationGetSpec(), conversationPresenceSpec(), timeEntriesListSpec(), timeEntrySaveSpec(), timeEntryDeleteSpec(), timeEntriesExportSpec(), attachmentGetSpec(),
+		whoamiSpec(), sandboxOpenSpec(), sandboxResetSpec(), inboxSearchSpec(), inboxActivitySpec(), liveChatsSpec(), conversationGetSpec(), conversationPresenceSpec(), timeEntriesListSpec(), timeEntrySaveSpec(), timeEntryDeleteSpec(), timeEntriesExportSpec(), attachmentGetSpec(),
 		conversationUpdateSpec(), conversationsBulkUpdateSpec(), conversationsSpamSpec(), noteAddSpec(), noteMentionSpec(), mentionsListSpec(), mentionsMarkReadSpec(), replySendSpec(), replyRetrySpec(), conversationCreateSpec(),
 		conversationStartSpec(),
 		contactsFindSpec(), contactGetSpec(), contactCreateSpec(), contactUpdateSpec(), contactMergeSpec(), tagsListSpec(), tagRenameSpec(), tagDeleteSpec(), agentsListSpec(),
@@ -94,7 +99,7 @@ func Catalog() []Spec {
 		specs[i].Doc = toolDocs[specs[i].Name]
 		if !specs[i].Operator {
 			specs[i].Toolset = toolsetOf()[specs[i].Name]
-			specs[i].Needs = routeNeeds(specs[i].REST, specs[i].BodyNeeds)
+			specs[i].Needs = routeNeeds(slices.DeleteFunc(slices.Clone(specs[i].REST), func(route string) bool { return slices.Contains(specs[i].IfAllowed, route) }), specs[i].BodyNeeds)
 			specs[i].Description += needsLine(specs[i].Needs)
 		}
 	}

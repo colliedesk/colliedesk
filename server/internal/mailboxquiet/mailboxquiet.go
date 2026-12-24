@@ -10,14 +10,13 @@ import (
 
 	"github.com/colliedesk/colliedesk/server/internal/channels/channelemail"
 	"github.com/colliedesk/colliedesk/server/internal/email"
+	"github.com/colliedesk/colliedesk/server/internal/mailgate"
 	"github.com/colliedesk/colliedesk/server/internal/store"
 	"github.com/colliedesk/colliedesk/server/internal/workspacehost"
 )
 
-// Mailer hands one composed message to the mail relay (the shape of email.SMTPSender).
-type Mailer interface {
-	Send(ctx context.Context, from string, to []string, message []byte) error
-}
+// Mailer hands one composed message of a workspace to the mail relay; a sandbox sends none.
+type Mailer = mailgate.Mailer
 
 // Worker records quiet spells, which the channel's status shows, and emails the admins of each spell
 // once from the platform address. Without a Mailer it only records them.
@@ -93,7 +92,7 @@ func (w Worker) send(ctx context.Context, spell store.QuietSpell, to string, now
 		logger.Error("quiet mailbox email cannot be composed", "workspace_id", spell.WorkspaceID, "error", err)
 		return "rejected"
 	}
-	switch err := w.Mailer.Send(ctx, w.From, []string{to}, message); {
+	switch err := w.Mailer.Send(ctx, spell.WorkspaceID, w.From, []string{to}, message); {
 	case err == nil:
 		return "sent"
 	case email.IsPermanent(err):

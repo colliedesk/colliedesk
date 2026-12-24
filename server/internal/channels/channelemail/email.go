@@ -195,7 +195,7 @@ const (
 )
 
 func (c config) Status(ctx context.Context, tx pgx.Tx, channel channels.Channel) (channels.Status, error) {
-	var paused, verified, secret bool
+	var paused, verified, secret, sandbox bool
 	var mailboxStatus, mailboxProvider *string
 	var slug, timezone string
 	settings, err := store.EmailChannelTx(ctx, tx, channel.WorkspaceID, channel.ID)
@@ -206,15 +206,19 @@ func (c config) Status(ctx context.Context, tx pgx.Tx, channel channels.Channel)
 		return channels.Status{State: channels.StateNotConnected}, nil
 	}
 	verified, secret = settings.DomainVerifiedAt != nil, settings.SecretSet
-	err = tx.QueryRow(ctx, `SELECT w.email_paused_at IS NOT NULL,m.status,m.provider,w.slug,w.timezone FROM workspaces w
+	err = tx.QueryRow(ctx, `SELECT w.email_paused_at IS NOT NULL,w.sandbox_of IS NOT NULL,m.status,m.provider,w.slug,w.timezone FROM workspaces w
 		LEFT JOIN mailbox_connections m ON m.workspace_id=w.id AND m.channel_id=$2::uuid WHERE w.id=$1`, channel.WorkspaceID, channel.ID).
-		Scan(&paused, &mailboxStatus, &mailboxProvider, &slug, &timezone)
+		Scan(&paused, &sandbox, &mailboxStatus, &mailboxProvider, &slug, &timezone)
 	if err != nil {
 		return channels.Status{}, fmt.Errorf("read email channel state: %w", err)
 	}
 	policy := c.a.config.Outbound
 	attention := func(code string) (channels.Status, error) {
 		return channels.Status{State: channels.StateNeedsAttention, ReasonCode: code}, nil
+	}
+	// A sandbox's sample channel needs no server setting: nothing leaves it.
+	if sandbox {
+		return channels.Status{State: channels.StateWorking}, nil
 	}
 	switch {
 	case paused:

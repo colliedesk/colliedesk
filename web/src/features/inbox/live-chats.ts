@@ -4,6 +4,7 @@ import { messageSchema } from '../../api/schemas';
 import type { Generated, Message } from '../../api/schemas';
 import { presenceClientId } from './presence-runtime';
 import { setLiveChats } from './live-chat-store';
+import { sessionFetch } from '../../api/session-fetch';
 
 // The live chats of the workspace's help chat (#124): one wait held per tab while a help chat channel answers
 // live, in its own chunk (live-chats-part.ts), loaded only once the activity poll says one does. Each answer
@@ -44,7 +45,7 @@ class SignedOut extends Error {}
 async function fetchLiveChats(cursor: string | undefined, wait: number, signal: AbortSignal): Promise<LiveChatList> {
   const query = new URLSearchParams({ wait: String(wait), client_id: presenceClientId });
   if (cursor) query.set('cursor', cursor);
-  const response = await fetch(`/api/v1/live-chats?${query}`, { credentials: 'same-origin', signal });
+  const response = await sessionFetch(`/api/v1/live-chats?${query}`, { signal });
   if (response.status === 401 || response.status === 403) throw new SignedOut();
   if (response.status === 503 || response.status === 429) throw new Busy(Number(response.headers.get('Retry-After')) || 0);
   if (!response.ok) throw new Error(`API ${response.status}`);

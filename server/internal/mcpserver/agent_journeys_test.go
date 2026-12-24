@@ -105,6 +105,7 @@ func TestAgentJourneys(t *testing.T) {
 
 		"freshdesk_workflow": freshdeskWorkflowJourney,
 		"log_time":           logTimeJourney,
+		"sandbox_reply":      sandboxReplyJourney,
 	}
 	if names, listed := slices.Sorted(maps.Keys(journeys)), slices.Sorted(maps.Keys(budgets)); !slices.Equal(names, listed) {
 		t.Fatalf("%s lists the journeys %v, the test runs %v: every journey has one budget", agentJourneyBudgets, listed, names)
@@ -529,6 +530,28 @@ func logTimeJourney(t *testing.T, e *env) *agentJourney {
 		if _, body := e.rest(http.MethodGet, "/api/v1/conversations/"+conversation+"/time-entries", nil, a.admin); len(at(t, body, "items").([]any)) != want {
 			t.Errorf("conversation %s has time %v, want %d entries", conversation, body, want)
 		}
+	}
+	return j
+}
+
+// --- sandbox_reply: in a sandbox, learn that it is one, answer the most urgent customer and see that
+// the reply reached nobody.
+
+func sandboxReplyJourney(t *testing.T, e *env) *agentJourney {
+	w := e.newWorkspace("Journey Sandbox Desk", "admin@sandbox-journey.example.com")
+	sandboxID, token := e.sandboxOf(w.admin)
+
+	j := e.startJourney(token, "", sandboxID)
+	if who := j.call("colliedesk_whoami", nil); who["sandbox"] != true {
+		t.Fatalf("whoami does not say this is a sandbox: %v", who["sandbox_meaning"])
+	}
+	found := j.call("colliedesk_inbox_search", map[string]any{"status": "open", "priority": "urgent"})
+	first := found["conversations"].([]any)[0].(map[string]any)
+	read := j.call("colliedesk_conversation_get", map[string]any{"conversation_id": first["id"]})
+	sent := j.call("colliedesk_reply_send", map[string]any{"conversation_id": first["id"], "body": "We are on it now.",
+		"seen_reply_number": read["latest_reply_number"]})
+	if message := sent["message"].(map[string]any); message["simulated"] != true {
+		t.Errorf("the reply does not say it was simulated: %v", message)
 	}
 	return j
 }

@@ -24,6 +24,7 @@ type replyOut struct {
 		CreatedAt           string             `json:"created_at"`
 		Author              string             `json:"author,omitempty"`
 		Delivery            string             `json:"delivery,omitempty"`
+		Simulated           bool               `json:"simulated,omitempty"`
 		DeliveryVia         *string            `json:"delivery_via,omitempty"`
 		DeliveryViaReason   *string            `json:"delivery_via_reason,omitempty"`
 		CC                  []string           `json:"cc,omitempty"`
@@ -122,7 +123,7 @@ func replySend(c *call, arguments map[string]any) (any, error) {
 	out.Message.WrittenByAgentToken = tokenOf(created)
 	out.Message.Attachments = attachmentRows(created)
 	if created.Delivery != nil {
-		out.Message.Delivery = created.Delivery.Status
+		out.Message.Delivery, out.Message.Simulated = created.Delivery.Status, created.Delivery.Simulated
 		out.Message.DeliveryVia, out.Message.DeliveryViaReason = created.Delivery.Via, created.Delivery.ViaReason
 	}
 	// The reply is saved already, so a failed team lookup only leaves the author's name out.

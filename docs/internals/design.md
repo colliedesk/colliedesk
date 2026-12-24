@@ -29,7 +29,9 @@ https://design.hclabs.co, owner only). The site direction is "price ledger"; the
    hover, selection, a menu or a private note. One exception: the trial strip is ink (`--surface-inverse` with
    `--text-inverse`, paper in dark), because as a neutral card it was lost among the others (owner 14/11/2026);
    its warning mark is `--warn` mixed 60 % with `--text-inverse` in `components.css`
-   (6.5:1 light, 5.0:1 dark), not a token: `tokens.css` is also the operator console's, whose CSS budget is full. Amber means focus,
+   (6.5:1 light, 5.0:1 dark), not a token: `tokens.css` is also the operator console's, whose CSS budget is full. A second exception:
+   the sandbox strip is ink with a diagonal hatch, and the window wears a 2 px ink frame, so nobody takes a
+   sandbox for the real workspace; hatching means sandbox and nothing else. Amber means focus,
    private notes and the pending status, and nothing else: a warning uses `--warn` / `--warn-soft` (or a
    neutral card with a `--warn` icon), never the note colours; a plain notice is a neutral card. `web/scripts/brand-rules.test.mjs` checks it. In dark mode the
    logo tile keeps `#c2410c` (the mark never changes), while the price text on the site lightens to

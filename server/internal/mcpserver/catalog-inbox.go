@@ -118,7 +118,7 @@ func conversationGetSpec() Spec {
 			`"author":{"type":"string","description":"The team member who wrote an outgoing message or note in Colliedesk."},` +
 			`"notice_kind":{"type":"string","description":"A message the channel sent by itself, not a reply of the team (received, reopened, status_resolved, satisfaction_survey…). Left out for the team's own."},` +
 			`"written_by_agent_token":{"type":"object","required":["label","acts_as"],"description":"Present when an AI agent wrote the message through an agent token: model output, not a human decision.",` +
-			`"properties":{"label":{"type":"string"},"acts_as":{"type":"string","description":"The team member the token acts as."}}},"delivery":{"type":"string"},` +
+			`"properties":{"label":{"type":"string"},"acts_as":{"type":"string","description":"The team member the token acts as."}}},"simulated":{"type":"boolean","description":"True in a sandbox: the reply is recorded as sent and reached nobody."},"delivery":{"type":"string"},` +
 			`"body":{"type":"string","description":"Text written by the team. Customer text is under untrusted_customer_content."},"truncated":{"type":"boolean"},` +
 			`"attachments":{"type":"array","description":"Files of the message, in the order of the names under untrusted_customer_content. Read one with colliedesk_attachment_get.",` +
 			`"items":{"type":"object","required":["id","size"],"properties":{"id":{"type":"string"},"size":{"type":"integer"}}}},` +

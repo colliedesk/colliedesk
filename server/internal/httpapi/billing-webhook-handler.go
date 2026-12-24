@@ -158,9 +158,10 @@ func (a *API) queueSubscribe(ctx context.Context, workspaceID string, sub *polar
 	}
 }
 
-// recordReply counts a reply sent to a customer, by a person or an AI agent's token; a note is not a reply.
+// recordReply counts a reply sent to a customer, by a person or an AI agent's token; a note is not a
+// reply, and a sandbox's reply reaches nobody.
 func (a *API) recordReply(identity auth.Principal, kind string) {
-	if kind != "outgoing" {
+	if kind != "outgoing" || identity.Workspace.Sandbox {
 		return
 	}
 	by := "person"

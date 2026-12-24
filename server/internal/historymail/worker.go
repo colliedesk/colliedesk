@@ -12,6 +12,7 @@ import (
 
 	"github.com/colliedesk/colliedesk/server/internal/database"
 	"github.com/colliedesk/colliedesk/server/internal/email"
+	"github.com/colliedesk/colliedesk/server/internal/mailgate"
 	"github.com/colliedesk/colliedesk/server/internal/results"
 	"github.com/colliedesk/colliedesk/server/internal/store"
 	"github.com/colliedesk/colliedesk/server/internal/workspacehost"
@@ -35,10 +36,8 @@ const (
 // ErrNoMailer means a pass was asked for on a server that cannot send mail.
 var ErrNoMailer = errors.New("history emails need outbound email (set SMTP_HOST and MAIL_FROM_DOMAIN)")
 
-// Mailer hands one composed message to the mail relay (the shape of email.SMTPSender).
-type Mailer interface {
-	Send(ctx context.Context, from string, to []string, message []byte) error
-}
+// Mailer hands one composed message of a workspace to the mail relay; a sandbox sends none.
+type Mailer = mailgate.Mailer
 
 // Config wires a Service.
 type Config struct {
@@ -315,7 +314,7 @@ func (s *Service) send(ctx context.Context, mail due, to recipient, now time.Tim
 		s.config.Logger.Error("history email cannot be composed", "workspace_id", mail.workspaceID, "error", err)
 		status = "rejected"
 	default:
-		switch err := s.config.Mailer.Send(ctx, s.config.From, []string{to.email}, message); {
+		switch err := s.config.Mailer.Send(ctx, mail.workspaceID, s.config.From, []string{to.email}, message); {
 		case err == nil:
 		case email.IsPermanent(err):
 			s.config.Logger.Warn("history email rejected for good", "workspace_id", mail.workspaceID, "slug", mail.slug)

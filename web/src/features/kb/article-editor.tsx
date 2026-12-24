@@ -48,6 +48,7 @@ import { addPoster } from './video-poster';
 import { InsertTemplateMenu, useTemplateStart } from './article-template';
 import { reviewMessages as r } from './review-messages';
 import { teamLink, teamRel } from './team-link';
+import { sessionFetch } from '../../api/session-fetch';
 
 // The limits the server checks (server/internal/domain/kb.go), counted in characters like the server.
 export const maxTitle = 300;
@@ -887,7 +888,7 @@ function versionChanges(version: KBArticleVersion, previous: KBArticleVersion): 
 // cancelVideoUpload throws an unfinished video upload away on the server; keepalive outlives a closing page.
 function cancelVideoUpload(session: { id?: string }) {
   if (!session.id) return;
-  void fetch(`/api/v1/kb/media-uploads/${session.id}`, { method: 'DELETE', credentials: 'same-origin', keepalive: true }).catch(() => undefined);
+  void sessionFetch(`/api/v1/kb/media-uploads/${session.id}`, { method: 'DELETE', keepalive: true }).catch(() => undefined);
   session.id = undefined;
 }
 

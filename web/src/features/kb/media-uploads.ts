@@ -8,6 +8,7 @@ import { reason } from './kb-tree';
 import { addPoster, framePoster } from './video-poster';
 import { isAttachableName, maxFileBytes } from './kb-file-types';
 import type { PosterCapture } from './video-poster';
+import { sessionFetch } from '../../api/session-fetch';
 
 // The uploads a library page sends: each file a row with its progress. An image goes in one request; a
 // video or a file an article lists in parts of the size the server names, so a lost connection or a pause resumes from the bytes
@@ -164,7 +165,7 @@ export class UploadQueue {
     for (const job of this.jobs) {
       job.controller?.abort();
       if (job.session.id && !['done', 'cancelled'].includes(job.row.state)) {
-        void fetch(`/api/v1/kb/media-uploads/${job.session.id}`, { method: 'DELETE', credentials: 'same-origin', keepalive: true }).catch(() => undefined);
+        void sessionFetch(`/api/v1/kb/media-uploads/${job.session.id}`, { method: 'DELETE', keepalive: true }).catch(() => undefined);
         job.session.id = undefined;
       }
     }

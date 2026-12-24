@@ -123,8 +123,8 @@ func (s *Store) ExportWorkspace(ctx context.Context, workspaceID string, sink ex
 
 func exportWorkspaceRow(ctx context.Context, tx pgx.Tx, workspaceID string, sink export.Sink) error {
 	var workspace export.Workspace
-	err := tx.QueryRow(ctx, `SELECT id::text,slug,name,timezone,status_history_since,timezone_chosen_at FROM workspaces WHERE id=$1`, workspaceID).
-		Scan(&workspace.ID, &workspace.Slug, &workspace.Name, &workspace.Timezone, &workspace.StatusHistorySince, &workspace.TimezoneChosenAt)
+	err := tx.QueryRow(ctx, `SELECT id::text,slug,name,timezone,sandbox_of IS NOT NULL,status_history_since,timezone_chosen_at FROM workspaces WHERE id=$1`, workspaceID).
+		Scan(&workspace.ID, &workspace.Slug, &workspace.Name, &workspace.Timezone, &workspace.Sandbox, &workspace.StatusHistorySince, &workspace.TimezoneChosenAt)
 	if err != nil {
 		return fmt.Errorf("export workspace: %w", err)
 	}

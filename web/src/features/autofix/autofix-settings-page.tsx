@@ -29,6 +29,8 @@ export interface SettingsActions {
 }
 
 export interface AutofixSettingsPageProps {
+  // note follows the heading, such as that a sandbox has no Autofix.
+  note?: ReactNode;
   load: 'loading' | 'error' | 'ready';
   // The server's GitHub App is set up (GET /api/v1/config); the names it still needs otherwise.
   available: boolean;
@@ -234,7 +236,7 @@ function VendorCard({ state, kind, isAdmin, at, busy, run, actions, ticks, onTic
 
 // AutofixSettingsPage is Settings → Autofix: one checklist of three steps (GitHub, repositories, agents), each with its
 // state and its way back. Admins change it; everyone else reads it.
-export function AutofixSettingsPage({ load, available, offReason, isAdmin, settings, githubRepos, timezone, now, actions, notice, problem, onRetry, checklist, onChecklist }: AutofixSettingsPageProps) {
+export function AutofixSettingsPage({ note, load, available, offReason, isAdmin, settings, githubRepos, timezone, now, actions, notice, problem, onRetry, checklist, onChecklist }: AutofixSettingsPageProps) {
   const [busy, setBusy] = useState(false);
   const run: Busy = (task) => { setBusy(true); void task().finally(() => setBusy(false)); };
   const at = (value: string) => (Date.parse(value) > now - 86_400_000 ? formatShortDate(value, timezone, new Date(now)) : formatDay(value, timezone));
@@ -242,6 +244,7 @@ export function AutofixSettingsPage({ load, available, offReason, isAdmin, setti
   const on = settings?.connectors.filter((item) => item.enabled).length ?? 0;
   return <div className="af-settings">
     <header className="af-page-head"><div><h1>{m.heading}</h1><p>{m.description}</p></div></header>
+    {note}
     {notice && <p role="status" className="af-notice af-ok">{notice}</p>}
     {problem && <p role="alert" className="error-copy">{problem}</p>}
     {/* Nothing missing: the operator switched Autofix off, said without a setting's name. */}

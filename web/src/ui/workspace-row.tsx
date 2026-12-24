@@ -5,6 +5,7 @@ import './workspace-row.css';
 export interface WorkspaceRowCopy {
   current: string;
   opening: string;
+  sandbox: string;
 }
 
 interface WorkspaceRowProps {
@@ -20,6 +21,10 @@ interface WorkspaceRowProps {
   onOpen?: () => void;
 }
 
+// The order workspaces are listed in: by name, a sandbox after every team's workspace.
+export const byListOrder = (a: WorkspaceChoice, b: WorkspaceChoice) =>
+  Number(a.sandbox) - Number(b.sandbox) || a.name.localeCompare(b.name) || a.slug.localeCompare(b.slug);
+
 // The tile shows the workspace's first letter: enough to tell two workspaces apart at a glance.
 function initial(name: string) {
   return Array.from(name.trim())[0]?.toUpperCase() ?? '?';
@@ -33,10 +38,12 @@ export function WorkspaceRow({ workspace, copy, current = false, opening = false
   const detailId = useId();
   const roles = workspace.roles.join(', ');
   const details = [workspace.host, roles].filter(Boolean).join(', ');
+  // A sandbox whose name does not say so is marked in words, inside the name a screen reader reads.
+  const marked = workspace?.sandbox && !/sandbox$/i.test(workspace.name.trim());
   const body = <>
-    <span className="workspace-row-tile" aria-hidden="true">{initial(workspace.name)}</span>
+    <span className="workspace-row-tile" data-sandbox={workspace?.sandbox || undefined} aria-hidden="true">{initial(workspace.name)}</span>
     <span className="workspace-row-text">
-      <span className="workspace-row-name"><span id={nameId}>{workspace.name}</span>{current && <span className="workspace-row-current">{` · ${copy.current}`}</span>}</span>
+      <span className="workspace-row-name"><span id={nameId}>{workspace.name}{marked && <span className="workspace-row-current">{` · ${copy.sandbox}`}</span>}</span>{current && <span className="workspace-row-current">{` · ${copy.current}`}</span>}</span>
       {workspace.host && <span className="workspace-row-host" aria-hidden={!current}>{workspace.host}</span>}
     </span>
     <span className="workspace-row-role" aria-hidden={!current}>{opening ? copy.opening : roles}</span>

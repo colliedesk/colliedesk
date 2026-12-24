@@ -32,6 +32,8 @@ uptime and self-hosted installs.
   triage conversations and add private notes, with read, draft-only, send and admin agent tokens; an
   admin token runs workspace settings, the team and channels, and risky actions wait for a person.
 - Workspace isolation, per-workspace timezone with per-agent override, full workspace export.
+- A sandbox workspace with sample conversations, where replies look sent and reach nobody, for trying an
+  AI agent safely.
 - **One-command install** and a signed container image.
 - **Tested upgrades**: every release is upgraded from the previous one on real-shaped data before it
   ships, with an upgrade guide, rollback from a backup and a one-workspace restore.
@@ -73,7 +75,6 @@ uptime and self-hosted installs.
 - AI drafts that look up customer data through your MCP servers, read-only ([#104](https://github.com/colliedesk/colliedesk/issues/104)).
 - Procedures: tell the AI how to handle each kind of request and which tools it may use; actions wait for a person's approval ([#825](https://github.com/colliedesk/colliedesk/issues/825)).
 - Importer for Zendesk ([#122](https://github.com/colliedesk/colliedesk/issues/122)).
-- A sandbox workspace for testing an AI agent safely ([#116](https://github.com/colliedesk/colliedesk/issues/116)).
 
 How items get here: ideas start in [Discussions → Ideas](https://github.com/colliedesk/colliedesk/discussions/categories/ideas),
 where upvotes show how many teams need them. An idea we agree with becomes an issue labelled

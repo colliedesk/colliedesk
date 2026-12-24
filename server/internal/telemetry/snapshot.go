@@ -36,7 +36,8 @@ func readSnapshots(ctx context.Context, tx pgx.Tx, now time.Time, emailState ema
 		created, trialTo time.Time
 	}
 	var workspaces []workspace
-	rows, err := tx.Query(ctx, `SELECT id::text,name,slug,created_at,trial_ends_at FROM workspaces`)
+	// A sandbox is no customer: it has no snapshot.
+	rows, err := tx.Query(ctx, `SELECT id::text,name,slug,created_at,trial_ends_at FROM workspaces WHERE sandbox_of IS NULL`)
 	if err != nil {
 		return nil, fmt.Errorf("read workspaces: %w", err)
 	}

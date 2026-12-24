@@ -99,6 +99,9 @@ var postWithoutKey = map[string]string{
 	// A web form's page while a visitor writes (#344).
 	"POST /api/v1/public/web-forms/{channel_id}/suggestions": "Reads: it answers articles and stores nothing.",
 	"POST /api/v1/public/web-forms/{channel_id}/avoided":     "The body's signed token names one list of suggestions, which counts once: a repeat finds it counted.",
+	// The sandbox (#116): there is one per workspace, so there is nothing a repeat could make twice.
+	"POST /api/v1/sandbox/reset": "Writes the same samples over again: a repeat leaves what the first left.",
+	"POST /api/v1/sandbox/open":  "Answers a one-time sign-in link and stores only its hash: a repeat answers another, which expires unused.",
 }
 
 // maxPostWithoutKey is the ceiling of postWithoutKey; lower it when a route leaves the list.
@@ -107,8 +110,8 @@ var postWithoutKey = map[string]string{
 // request for an article; stopping a reply AI was about to send and the customer's answer under one (#281);
 // the customer's rating page, a browser form that sends no header, like /f/ (#120); a web form page's
 // suggestions, which store nothing, and its request avoided, counted once per signed list (#344); restoring
-// a deleted time entry (#119).
-const maxPostWithoutKey = 75
+// a deleted time entry (#119); resetting and opening the one sandbox of a workspace (#116).
+const maxPostWithoutKey = 77
 
 func takesIdempotencyKey(path *openapi3.PathItem, operation *openapi3.Operation) bool {
 	for _, parameters := range []openapi3.Parameters{path.Parameters, operation.Parameters} {

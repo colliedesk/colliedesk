@@ -28,6 +28,8 @@ type slotRow struct {
 	updatedBy     *string
 	updatedAt     *time.Time
 	monthlyCap    *int64
+	// sandbox: the workspace is a sandbox (see sandbox.go).
+	sandbox bool
 }
 
 func (r slotRow) source() string {
@@ -73,7 +75,7 @@ func (s *Service) serverModels(slot string) (model, fallback *string) {
 
 func scanSlots(ctx context.Context, tx pgx.Tx, workspaceID string, lock bool) (map[string]slotRow, error) {
 	query := `SELECT slot,uses_server,provider_id::text,model,fallback_model,effort,enabled,default_level,auto_parts,consented_by::text,consented_at,updated_by::text,updated_at,
-		monthly_cap_micro_usd FROM ai_slots WHERE workspace_id=$1`
+		monthly_cap_micro_usd,(SELECT w.sandbox_of IS NOT NULL FROM workspaces w WHERE w.id=ai_slots.workspace_id) FROM ai_slots WHERE workspace_id=$1`
 	if lock {
 		query += ` FOR UPDATE`
 	}
@@ -84,7 +86,7 @@ func scanSlots(ctx context.Context, tx pgx.Tx, workspaceID string, lock bool) (m
 	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (slotRow, error) {
 		var r slotRow
 		err := row.Scan(&r.slot, &r.usesServer, &r.providerID, &r.model, &r.fallbackModel, &r.effort, &r.enabled, &r.defaultLevel, &r.autoParts, &r.consentedBy, &r.consentedAt, &r.updatedBy, &r.updatedAt,
-			&r.monthlyCap)
+			&r.monthlyCap, &r.sandbox)
 		return r, err
 	})
 	if err != nil {
@@ -131,7 +133,7 @@ func (s *Service) view(slot string, row slotRow, found bool) Slot {
 		switch {
 		case s.config.ServerOff:
 			reason = OffServerProviderOff
-		case s.config.Server == nil || len(s.config.Server.ModelsFor(slot)) == 0:
+		case s.config.Server == nil || len(s.config.Server.ModelsFor(slot)) == 0, row.sandbox && s.config.PlanLimits:
 			reason = OffServerProviderMissing
 		case row.model != nil && !slices.Contains(s.config.Server.ModelsFor(slot), *row.model):
 			reason = OffModelNotOffered
@@ -306,6 +308,11 @@ func (s *Service) SetSlotIn(ctx context.Context, tx pgx.Tx, workspaceID string, 
 			models := s.config.Server.ModelsFor(slot)
 			if len(models) == 0 {
 				return ErrNoServerProvider
+			}
+			if off, err := s.includedAIOff(ctx, tx, workspaceID); err != nil {
+				return err
+			} else if off {
+				return ErrSandboxServerAI
 			}
 			next.usesServer = true
 			// The operator picks the server's models; a workspace picks only the provider.

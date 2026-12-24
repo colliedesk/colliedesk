@@ -123,6 +123,29 @@ test('the account menu offers Switch workspace before any list is read, also to 
   expect(calls('/api/v1/auth/cloud/workspaces')).toHaveLength(0);
 });
 
+test('Switch workspace lists a sandbox after every workspace, whatever its name', async () => {
+  const sandbox = { slug: 'alpha-desk-sandbox', name: 'Alpha Desk sandbox', host: 'alpha-desk-sandbox.example.com', roles: ['Admin'], sandbox: true };
+  serve({ signedIn: true, onAppHost: false, workspaces: [sandbox, zeta, beta, alpha] });
+  open('/');
+  const dialog = await openSwitch();
+  await waitFor(() => expect(rowNames(dialog)).toEqual(['Beta Desk', 'Alpha Desk', 'Zeta Desk', 'Alpha Desk sandbox']));
+});
+
+test('a sandbox row is hatched, and says Sandbox in its name when the workspace name does not', async () => {
+  const named = { slug: 'prompt-tests', name: 'Prompt tests', host: 'prompt-tests.example.com', roles: ['Admin'], sandbox: true };
+  const plain = { slug: 'alpha-desk-sandbox', name: 'Alpha Desk sandbox', host: 'alpha-desk-sandbox.example.com', roles: ['Admin'], sandbox: true };
+  serve({ signedIn: true, onAppHost: false, workspaces: [named, plain, beta] });
+  open('/');
+  const dialog = await openSwitch();
+  // What names each row for a screen reader is the span its link or button points at.
+  const labels = () => Array.from(dialog.querySelectorAll('.workspace-row[aria-labelledby]'))
+    .map((row) => document.getElementById(row.getAttribute('aria-labelledby') ?? '')?.textContent);
+  // A name that says sandbox already gets no second word.
+  // Beta Desk, on screen, is no link and no button.
+  await waitFor(() => expect(labels()).toEqual(['Alpha Desk sandbox', 'Prompt tests · Sandbox']));
+  expect(dialog.querySelectorAll('.workspace-row-tile[data-sandbox]')).toHaveLength(2);
+});
+
 test('Switch workspace opens a dialog that shows the current workspace at once and loads the others', async () => {
   let release = () => undefined as void;
   serve({ signedIn: true, onAppHost: false, workspaces: [zeta, beta, alpha], listHeld: new Promise<void>((resolve) => { release = resolve; }) });

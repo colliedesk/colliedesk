@@ -205,6 +205,10 @@ func (a *API) hostedTarget(ctx context.Context, recipient string) (inboundTarget
 	if err != nil || !ok {
 		return inboundTarget{}, err
 	}
+	// Nothing from outside enters a sandbox.
+	if _, sandbox, err := a.auth.ParentOfSandbox(ctx, workspaceID); err != nil || sandbox {
+		return inboundTarget{}, err
+	}
 	if email.IsKBAddress(recipient, a.config.Email.HostedMailDomain) && a.offersKBAddress() {
 		taken, err := a.store.HasMailboxAtHostedLocal(ctx, workspaceID, email.KBLocal)
 		if err != nil {

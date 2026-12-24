@@ -14,7 +14,7 @@ const loopWindowMs = 60_000;
 let ownMark: string | undefined;
 
 // navigation is the browser boundary: tests replace assign, the app never does.
-export const navigation = { assign: (href: string) => window.location.assign(href) };
+export const navigation = { assign: (href: string) => window.location.assign(href), reload: () => window.location.reload() };
 
 // reloadForNewBuild loads href as a full page, unless this tab did so less than a minute ago or session storage
 // cannot hold the mark (the time of the reload). It says whether a reload is under way: then the caller keeps its

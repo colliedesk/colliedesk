@@ -99,6 +99,7 @@ func (a *API) routeSpecs() []routeSpec {
 		a.getAIBacktestAutoAnswer,
 		a.updateWorkspaceSatisfaction, a.getSatisfactionPage, a.postSatisfactionPage,
 		a.listHelpCenterPendingRequests,
+		a.getSandbox, a.createSandbox, a.resetSandbox, a.openSandbox, a.deleteSandbox,
 	}
 	result := make([]routeSpec, len(routes))
 	for index := range routes {

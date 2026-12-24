@@ -11,6 +11,7 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/database"
 	"github.com/colliedesk/colliedesk/server/internal/email"
 	"github.com/colliedesk/colliedesk/server/internal/lifecycle"
+	"github.com/colliedesk/colliedesk/server/internal/mailgate"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -56,7 +57,8 @@ func lifecycleCommand(ctx context.Context, pool *pgxpool.Pool, origin string, ar
 		}
 		since = &parsed
 	}
-	service := lifecycle.New(lifecycle.Config{DB: database.New(pool), Mailer: email.SMTPSender{Config: mailConfig.SMTP},
+	db := database.New(pool)
+	service := lifecycle.New(lifecycle.Config{DB: db, Mailer: mailgate.Gate{DB: db, SMTP: email.SMTPSender{Config: mailConfig.SMTP}},
 		From: settings("lifecycle.from"), ReplyTo: settings("lifecycle.reply_to"), ReplyWorkspace: settings("lifecycle.reply_workspace"),
 		Origin: origin, HelpCenterDomain: settings("HELP_CENTER_DOMAIN"), Since: since, Now: func() time.Time { return now }})
 	sent, err := service.RunOnce(ctx)
