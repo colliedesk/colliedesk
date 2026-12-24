@@ -22,6 +22,14 @@ docker compose --profile test up -d --no-recreate --wait test-postgres mailpit
 All worktrees share these two containers; if they already run, you use them. Without `--no-recreate`, a
 changed `compose.yaml` replaces the database under someone else's run. `make e2e` starts the servers.
 
+If the run stops with `PostgreSQL 19 or newer is required` (an old container) or `too many clients already`
+(another worktree runs e2e), start a database of your own and add its `TEST_DATABASE_URL` to every `make` below:
+
+```sh
+TEST_POSTGRES_HOST_PORT=55452 docker compose -p "verify-$(basename "$PWD")" --profile test up -d --wait test-postgres
+make e2e TEST_DATABASE_URL='postgres://colliedesk:colliedesk@127.0.0.1:55452/colliedesk_test?sslmode=disable' E2E_ARGS='...'
+```
+
 ## 2. Pick the flow
 
 1. Write one sentence: who does what, from which state, and what they see. For a diff, find the screen that
@@ -43,9 +51,9 @@ find "${TMPDIR:-/tmp}/colliedesk-e2e-$(printf %s "$PWD" | shasum -a 256 | cut -c
   `/review.spec.ts` from also matching `knowledge-base-review.spec.ts`.
 - Pictures: add two temporary lines to the spec, run again, and open the PNG files. At the top:
   `test.use({ screenshot: 'only-on-failure' });` (gives `test-failed-1.png`). After the check that matters:
-  `await page.screenshot({ path: test.info().outputPath('after-reload.png') });`
+  `await page.screenshot({ path: test.info().outputPath('after-reload.png') });` (kept after a pass too).
 - Every step: `cd web && corepack pnpm exec playwright show-trace <trace.zip>`. Page text after a failure: `error-context.md`.
-- The next run deletes these files. `too many clients already`: another worktree runs e2e; wait, then run again.
+- The next run deletes these files.
 
 ## 4. Prove it
 
@@ -59,8 +67,11 @@ make -C "$PWD-before" e2e E2E_ARGS='/reply-draft-persists.spec.ts --trace on'
 ```
 
 - Proof: it fails there at the step from the report, passes on your code, and the pictures show the difference.
-  Put both outputs in the pull request and say what each picture shows. If it passes there too, it does not test
-  your change. If there is no "before", break the product code in the second worktree and see it fail.
+  Put both outputs in the pull request and say what each picture shows. If there is no "before", break
+  the product code in the second worktree and see it fail.
+- It passes there too: the spec does not show the bug. Write the steps of the report, in the state the person was
+  in (data, window size, mouse or touch), as a spec. If that passes there as well, the answer is "not reproduced"
+  with what you tried, never "fixed".
 - Not proof: unit tests alone; a skipped test (Go tests skip without `TEST_DATABASE_URL` and print `ok`); a failure
   in setup; a loading page (often the last frame in `trace.zip`); `pnpm e2e` without `make` (it runs the last build).
 
@@ -78,3 +89,4 @@ echo "select distinct datname from pg_stat_activity where datname <> 'postgres'"
 ```
 
 If the last command lists no database and you started the containers: `docker compose --profile test stop test-postgres mailpit`.
+A database of your own goes with its data: `docker compose -p "verify-$(basename "$PWD")" --profile test down -v`.
