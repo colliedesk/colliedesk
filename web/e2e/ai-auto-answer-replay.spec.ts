@@ -9,17 +9,21 @@ const baseURL = servers.main;
 const headers = { Origin: baseURL };
 
 // draftModel stands in for an OpenAI-compatible provider; this journey seeds the check's scores, so it only answers.
+// After hold() it takes a question and never answers: a check started then is still running when it is stopped,
+// however fast the worker is (#861).
 async function draftModel() {
+  let held = false;
   const server = createServer((request, response) => {
     request.resume();
     request.on('end', () => {
+      if (held) return;
       const content = JSON.stringify({ reply_text: 'Hi, open tray two.', source_ids: ['kb1'], missing_info: '', reply_needed: true });
       response.setHeader('Content-Type', 'application/json');
       response.end(JSON.stringify({ id: 'fake', model: 'llama-4-scout', choices: [{ message: { content }, finish_reason: 'stop' }], usage: { prompt_tokens: 900, completion_tokens: 40 } }));
     });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, close: () => server.close() };
+  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, hold: () => { held = true; }, close: () => { server.closeAllConnections(); server.close(); } };
 }
 
 test('auto-answer check: imported history locks Auto until a check on past conversations; with none wrong Auto opens, and a newer check with one wrong keeps AI from sending and links the wrong answer', { tag: '@journey' }, async ({ page }) => {
@@ -68,6 +72,7 @@ test('auto-answer check: imported history locks Auto until a check on past conve
     await readiness.getByRole('button', { name: 'Check AI on 400 past conversations' }).click();
     const dialog = page.getByRole('dialog', { name: 'Check AI on past conversations' });
     await expect(dialog.getByText('400 past conversations')).toBeVisible();
+    model.hold();
     await dialog.getByRole('button', { name: 'Check 400 conversations' }).click();
     await expect(dialog).toHaveCount(0);
     const started = psql(`SELECT id FROM ai_backtest_runs WHERE workspace_id='${workspaceID}' AND purpose='auto_answer_gate' ORDER BY created_at DESC LIMIT 1`);

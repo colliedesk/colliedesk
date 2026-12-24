@@ -264,16 +264,30 @@ func TestHelpCenterHostileArticlesLatencyBudget(t *testing.T) {
 		"escaped answers":        "## a?\n\n" + strings.Repeat("\\*&amp;\n\n", 11000) + "## c?\n\nd",
 	}
 	for name, body := range bodies {
-		article := kbArticle(t, api, admin, map[string]any{"collection_id": collection.ID, "title": name, "body_md": body, "status": "published"})
-		path := fmt.Sprintf("/help/%s/a/%d-%s", slug, article.Number, article.Slug)
 		// The first visit renders the text cold: it is held to the budget too, and must be the
-		// rendered page, not the text shown while a render runs late.
-		started := time.Now()
-		first := visit(site, path, "198.51.100.250").Body.String()
-		cold := time.Since(started)
-		t.Logf("help center hostile %s cold=%s", name, cold)
-		if cold > inboxLatencyBudget || strings.Contains(first, `class="plain-note"`) {
-			t.Errorf("help center hostile %s rendered cold in %s (budget %s)", name, cold, inboxLatencyBudget)
+		// rendered page, not the text shown while a render runs late. One visit is one sample, and a busy
+		// runner can only make it slower, so a visit over the budget is measured again on a new article of
+		// the same shape: text that is slow to render is over it every time (#795).
+		var path, first string
+		for attempt := 1; ; attempt++ {
+			text := body
+			if attempt > 1 { // other last characters, or the page kept from the first visit would answer
+				text = body[:len(body)-4] + fmt.Sprintf("%4d", attempt)
+			}
+			article := kbArticle(t, api, admin, map[string]any{"collection_id": collection.ID, "title": fmt.Sprintf("%s %d", name, attempt),
+				"body_md": text, "status": "published"})
+			path = fmt.Sprintf("/help/%s/a/%d-%s", slug, article.Number, article.Slug)
+			started := time.Now()
+			first = visit(site, path, "198.51.100.250").Body.String()
+			cold := time.Since(started)
+			t.Logf("help center hostile %s cold=%s", name, cold)
+			if cold <= inboxLatencyBudget && !strings.Contains(first, `class="plain-note"`) {
+				break
+			}
+			if attempt == 3 {
+				t.Errorf("help center hostile %s rendered cold in %s (budget %s), over it %d times", name, cold, inboxLatencyBudget, attempt)
+				break
+			}
 		}
 		// Colouring multiplies a block's HTML by up to 18; the article's limit on coloured code keeps
 		// this page of 96,000 characters of YAML under 400,000 bytes (all of it coloured is 1.7 MB).
