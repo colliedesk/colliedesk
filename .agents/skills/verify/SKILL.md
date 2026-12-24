@@ -61,8 +61,8 @@ make -C "$PWD-before" e2e E2E_ARGS='/reply-draft-persists.spec.ts --trace on'
 - Proof: it fails there at the step from the report, passes on your code, and the pictures show the difference.
   Put both outputs in the pull request and say what each picture shows. If it passes there too, it does not test
   your change. If there is no "before", break the product code in the second worktree and see it fail.
-- Not proof: unit tests alone; a loading page (the last small frame inside `trace.zip` can be one); a skipped test (Go tests without `TEST_DATABASE_URL` skip and print `ok`);
-a failure in setup instead of the reported step; `pnpm e2e` without `make`, which runs the last build.
+- Not proof: unit tests alone; a skipped test (Go tests skip without `TEST_DATABASE_URL` and print `ok`); a failure
+  in setup; a loading page (often the last frame in `trace.zip`); `pnpm e2e` without `make` (it runs the last build).
 
 ## 5. Clean up
 
