@@ -19,7 +19,7 @@ import (
 // MarkerHeader is the response header by which a help center served on a custom domain says whose it
 // is (Marker), so the custom domain check can tell this workspace's help center from any other server
 // that answers on the name.
-const MarkerHeader = "Colliedesk-Help-Center"
+const MarkerHeader = "Help-Center-Check"
 
 // maxAddressHeaderBytes bounds the response headers of an address check; its body is never read.
 const maxAddressHeaderBytes = 16 << 10

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/colliedesk/colliedesk/server/internal/domain"
 	"github.com/colliedesk/colliedesk/server/internal/email"
 	"github.com/colliedesk/colliedesk/server/internal/helpcenter"
 	"github.com/colliedesk/colliedesk/server/internal/store"
@@ -26,7 +27,10 @@ type Sender struct {
 	Store  *store.Store
 	Mailer Mailer
 	// From is the platform sender address (noreply@MAIL_FROM_DOMAIN).
-	From   string
+	From string
+	// Hosted is whether strangers sign up on this server (billing is on): a title that names a well-known
+	// brand is then not the sender's name.
+	Hosted bool
 	Logger *slog.Logger
 }
 
@@ -79,9 +83,11 @@ func Link(mail store.HelpCenterRequestEmail) string {
 	return strings.TrimRight(mail.Page.Address, "/") + path + mail.Token
 }
 
-// Compose is the email of one queued link: from "<help center title> via Colliedesk" at the platform
-// address, with the help center's host and the link, and nothing the visitor typed.
-func Compose(mail store.HelpCenterRequestEmail, from string, date time.Time) ([]byte, error) {
+// Compose is the email of one queued link: from the help center's title at the platform address, with the
+// help center's host and the link, and nothing the visitor typed. The host is the name when there is no
+// title, when the title overrides the text direction, and, hosted (Sender.Hosted), when it names a
+// well-known brand: anyone can have this email sent to a stranger's address.
+func Compose(mail store.HelpCenterRequestEmail, from string, date time.Time, hosted bool) ([]byte, error) {
 	id, err := email.NewMessageID(from[strings.LastIndex(from, "@")+1:])
 	if err != nil {
 		return nil, err
@@ -91,9 +97,11 @@ func Compose(mail store.HelpCenterRequestEmail, from string, date time.Time) ([]
 		host = parsed.Host
 	}
 	subject, body := helpcenter.RequestMail(mail.Page.Locale, mail.Kind == store.HelpCenterRequestEmailConfirm, mail.Page.Title, host, Link(mail))
-	name := "Colliedesk"
-	if title := helpcenter.RequestMailTitle(mail.Page.Title); title != "" {
-		name = title + " via Colliedesk"
+	name := host
+	if title, ok := domain.NormalizeHeaderName(helpcenter.RequestMailTitle(mail.Page.Title)); ok {
+		if _, brand := domain.DeniedBrand(title); !brand || !hosted {
+			name = title
+		}
 	}
 	return email.Compose(email.Outgoing{FromName: name, FromAddress: from, ToAddress: mail.To, Subject: subject, Body: body,
 		MessageID: id, Date: date.UTC().Truncate(time.Second), Standalone: true})
@@ -102,7 +110,7 @@ func Compose(mail store.HelpCenterRequestEmail, from string, date time.Time) ([]
 // send emails one link: sent, rejected for good, or "" when it failed for now (it goes again later, with
 // a new token).
 func (s Sender) send(ctx context.Context, mail store.HelpCenterRequestEmail, logger *slog.Logger) string {
-	message, err := Compose(mail, s.From, time.Now())
+	message, err := Compose(mail, s.From, time.Now(), s.Hosted)
 	if err != nil {
 		logger.Error("help center request email cannot be composed", "workspace_id", mail.WorkspaceID, "error", err)
 		return "rejected"

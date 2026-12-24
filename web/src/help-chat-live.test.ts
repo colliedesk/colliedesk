@@ -333,8 +333,8 @@ test('a live chat picks up again in a new frame: its lines show, none counts as 
   await vi.waitFor(() => expect(q('.p')?.textContent).toBe('Hi!'));
   await vi.waitFor(() => expect(waits().length).toBe(1));
   expect(q('.welcome')).toBeNull();
-  window.dispatchEvent(new MessageEvent('message', { data: { colliedesk: 'visible', open: false }, origin: 'https://shop.example', source: window }));
-  expect(posted.map((p) => p.data)).toEqual([{ colliedesk: 'live', on: true }]);
+  window.dispatchEvent(new MessageEvent('message', { data: { cd: 'visible', open: false }, origin: 'https://shop.example', source: window }));
+  expect(posted.map((p) => p.data)).toEqual([{ cd: 'live', on: true }]);
 });
 
 test('× closes the panel through the page that loaded the frame even before the widget greets it', async () => {
@@ -344,7 +344,7 @@ test('× closes the panel through the page that loaded the frame even before the
   mount({ surface: 'embed', live: false });
   await loaded();
   button('Close chat').click();
-  expect(posted).toEqual([{ data: { colliedesk: 'close' }, origin: 'https://shop.example' }]);
+  expect(posted).toEqual([{ data: { cd: 'close', colliedesk: 'close' }, origin: 'https://shop.example' }]);
 });
 
 test('in a site’s frame the chat says nothing until the widget greets it, then only to that origin and only of unread lines', async () => {
@@ -360,23 +360,23 @@ test('in a site’s frame the chat says nothing until the widget greets it, then
   await vi.waitFor(() => expect(q('.p')).not.toBeNull());
   expect(posted).toEqual([]);
   // Its panel is closed: the line is unread, and the wait says nothing was seen.
-  window.dispatchEvent(new MessageEvent('message', { data: { colliedesk: 'visible', open: false }, origin: 'https://shop.example', source: window }));
+  window.dispatchEvent(new MessageEvent('message', { data: { cd: 'visible', open: false }, origin: 'https://shop.example', source: window }));
   expect(new Set(posted.map((p) => p.origin))).toEqual(new Set(['https://shop.example']));
-  expect(posted.map((p) => p.data)).toEqual([{ colliedesk: 'live', on: false }, { colliedesk: 'live', on: true },
-    { colliedesk: 'unread', n: 1, label: '1 new message', say: '1 new message from Linh' }]);
+  expect(posted.map((p) => p.data)).toEqual([{ cd: 'live', on: false }, { cd: 'live', on: true },
+    { cd: 'unread', n: 1, label: '1 new message', say: '1 new message from Linh' }]);
   await vi.waitFor(() => expect(waits().length).toBe(3));
   expect(waits()[2].query.get('seen')).toBeNull();
   // A message from anything but the page around the frame is ignored.
-  window.dispatchEvent(new MessageEvent('message', { data: { colliedesk: 'visible', open: true }, origin: 'https://evil.example', source: null }));
+  window.dispatchEvent(new MessageEvent('message', { data: { cd: 'visible', open: true }, origin: 'https://evil.example', source: null }));
   expect(posted.length).toBe(3);
   // The panel opens: the count goes back to 0 and the line is seen at once (a quick GET, not a second wait).
-  window.dispatchEvent(new MessageEvent('message', { data: { colliedesk: 'visible', open: true }, origin: 'https://shop.example', source: window }));
-  expect(posted[3]).toEqual({ data: { colliedesk: 'unread', n: 0, label: '', say: '' }, origin: 'https://shop.example' });
+  window.dispatchEvent(new MessageEvent('message', { data: { cd: 'visible', open: true }, origin: 'https://shop.example', source: window }));
+  expect(posted[3]).toEqual({ data: { cd: 'unread', n: 0, label: '', say: '' }, origin: 'https://shop.example' });
   const quick = sent('/chat/live', 'GET').filter((call) => !call.query.get('wait'))[1];
   expect(quick.query.get('seen')).toBe('2026-11-29T10:01:00Z');
   expect(quick.query.get('wait')).toBeNull();
   button('Close chat').click();
-  expect(posted[4]).toEqual({ data: { colliedesk: 'close' }, origin: 'https://shop.example' });
+  expect(posted[4]).toEqual({ data: { cd: 'close' }, origin: 'https://shop.example' });
 });
 
 /* ---------- widget.js on a company's site ---------- */
@@ -412,31 +412,31 @@ test('the launcher counts unread lines from its own frame only, says the count, 
   const frame = w.frame()!;
   const greet = vi.spyOn(standIn, 'postMessage').mockImplementation(() => {});
   frame.dispatchEvent(new Event('load'));
-  expect(greet).toHaveBeenCalledWith({ colliedesk: 'visible', open: true, unread: 0 }, 'https://help.example');
+  expect(greet).toHaveBeenCalledWith({ cd: 'visible', open: true, unread: 0 }, 'https://help.example');
   w.launcher.click();
-  expect(greet).toHaveBeenLastCalledWith({ colliedesk: 'visible', open: false, unread: 0 }, 'https://help.example');
+  expect(greet).toHaveBeenLastCalledWith({ cd: 'visible', open: false, unread: 0 }, 'https://help.example');
 
-  fromFrame(w, { colliedesk: 'live', on: true });
-  expect(sessionStorage.getItem('colliedesk-live:c1')).toBe('1');
+  fromFrame(w, { cd: 'live', on: true });
+  expect(sessionStorage.getItem('cd-live:c1')).toBe('1');
   expect(w.root.querySelector('.c')!.textContent).toBe('');
-  fromFrame(w, { colliedesk: 'unread', n: 3, label: '3 new messages', say: '1 new message from Linh' });
+  fromFrame(w, { cd: 'unread', n: 3, label: '3 new messages', say: '1 new message from Linh' });
   expect(w.root.querySelector('.c')!.textContent).toBe('3');
   expect(w.launcher.getAttribute('aria-label')).toBe('Chat with Acme, 3 new messages');
   expect(w.root.querySelector('[role=status]')!.textContent).toBe('1 new message from Linh');
-  fromFrame(w, { colliedesk: 'unread', n: 12, label: '12 new messages', say: '1 new message from Linh' });
+  fromFrame(w, { cd: 'unread', n: 12, label: '12 new messages', say: '1 new message from Linh' });
   expect(w.root.querySelector('.c')!.textContent).toBe('9+');
   // Another origin, or another window, changes nothing.
-  fromFrame(w, { colliedesk: 'unread', n: 1, label: '1 new message', say: 'x' }, 'https://evil.example');
-  window.dispatchEvent(new MessageEvent('message', { data: { colliedesk: 'close' }, origin: 'https://help.example', source: window }));
+  fromFrame(w, { cd: 'unread', n: 1, label: '1 new message', say: 'x' }, 'https://evil.example');
+  window.dispatchEvent(new MessageEvent('message', { data: { cd: 'close' }, origin: 'https://help.example', source: window }));
   expect(w.root.querySelector('.c')!.textContent).toBe('9+');
-  fromFrame(w, { colliedesk: 'live', on: false });
-  expect(sessionStorage.getItem('colliedesk-live:c1')).toBeNull();
+  fromFrame(w, { cd: 'live', on: false });
+  expect(sessionStorage.getItem('cd-live:c1')).toBeNull();
   expect(w.root.querySelector('.c')).toBeNull();
   expect(w.launcher.getAttribute('aria-label')).toBe('Chat with Acme');
 });
 
 test('a live chat resumes on the next page of the site: the frame waits hidden and the launcher shows it', async () => {
-  sessionStorage.setItem('colliedesk-live:c1', '1');
+  sessionStorage.setItem('cd-live:c1', '1');
   const w = await widget();
   const frame = w.frame()!;
   expect(frame).not.toBeNull();
@@ -446,19 +446,19 @@ test('a live chat resumes on the next page of the site: the frame waits hidden a
 });
 
 test('lines not read on one page of the site still count on the next one', async () => {
-  sessionStorage.setItem('colliedesk-live:c1', '1');
-  sessionStorage.setItem('colliedesk-live:c1:n', '1');
+  sessionStorage.setItem('cd-live:c1', '1');
+  sessionStorage.setItem('cd-live:c1:n', '1');
   const w = await widget();
   expect(w.root.querySelector('.c')!.textContent).toBe('1');
   // The frame is told the count it goes on from, and the count it says next is kept for the page after.
   const greet = vi.spyOn(standIn, 'postMessage').mockImplementation(() => {});
   w.frame()!.dispatchEvent(new Event('load'));
-  expect(greet).toHaveBeenCalledWith({ colliedesk: 'visible', open: false, unread: 1 }, 'https://help.example');
-  fromFrame(w, { colliedesk: 'unread', n: 2, label: '2 new messages', say: '1 new message from Linh' });
+  expect(greet).toHaveBeenCalledWith({ cd: 'visible', open: false, unread: 1 }, 'https://help.example');
+  fromFrame(w, { cd: 'unread', n: 2, label: '2 new messages', say: '1 new message from Linh' });
   expect(w.root.querySelector('.c')!.textContent).toBe('2');
-  expect(sessionStorage.getItem('colliedesk-live:c1:n')).toBe('2');
-  fromFrame(w, { colliedesk: 'live', on: false });
-  expect(sessionStorage.getItem('colliedesk-live:c1:n')).toBeNull();
+  expect(sessionStorage.getItem('cd-live:c1:n')).toBe('2');
+  fromFrame(w, { cd: 'live', on: false });
+  expect(sessionStorage.getItem('cd-live:c1:n')).toBeNull();
 });
 
 test('a resumed frame goes on from the count of the page before', async () => {
@@ -469,9 +469,9 @@ test('a resumed frame goes on from the count of the page before', async () => {
   liveAnswers = [json(live({ state: 'live', agent: { name: 'Linh' }, email: 'ana@example.com', cursor: 'c2',
     messages: [{ id: 'm2', from: 'team', author_name: 'Linh', text: 'Still there?', at: '2026-11-29T10:02:00Z', delivered_by_email: false }] }))];
   mount({ surface: 'embed' });
-  window.dispatchEvent(new MessageEvent('message', { data: { colliedesk: 'visible', open: false, unread: 1 }, origin: 'https://shop.example', source: window }));
+  window.dispatchEvent(new MessageEvent('message', { data: { cd: 'visible', open: false, unread: 1 }, origin: 'https://shop.example', source: window }));
   await vi.waitFor(() => expect(posted.some((p) => (p.data as { n?: number }).n === 2)).toBe(true));
-  expect(posted.find((p) => (p.data as { n?: number }).n === 2)!.data).toMatchObject({ colliedesk: 'unread', n: 2, label: '2 new messages' });
+  expect(posted.find((p) => (p.data as { n?: number }).n === 2)!.data).toMatchObject({ cd: 'unread', n: 2, label: '2 new messages' });
 });
 
 test('a visitor back without an email is offered the email card again', async () => {
@@ -507,4 +507,19 @@ test('the team typing shows once no reply came in the last seconds', async () =>
   clock += 7_000;
   next(json(live({ state: 'live', agent: { name: 'Linh' }, email: 'ana@example.com', agent_typing: true, cursor: 'c2' })));
   await vi.waitFor(() => expect(q('.typer .p')?.getAttribute('aria-label')).toBe('Linh is typing'));
+});
+
+// A site's page may still run the widget.js of before the upgrade (cached for an hour, or a tab left open),
+// which speaks the old key: the chat hears it and answers it, for one release (#944).
+test('a site still on the cached widget.js: the chat hears its greeting, and the live state and × still reach it', async () => {
+  const posted: Record<string, unknown>[] = [];
+  vi.spyOn(window, 'postMessage').mockImplementation(((data: Record<string, unknown>) => { posted.push(data); }) as typeof window.postMessage);
+  quickAnswers = [json(live({ state: 'live', agent: { name: 'Linh' }, email: 'ana@example.com',
+    messages: [{ id: 'm1', from: 'team', author_name: 'Linh', text: 'Hi!', at: '2026-11-29T10:01:00Z', delivered_by_email: false }] }))];
+  mount({ surface: 'embed' });
+  await vi.waitFor(() => expect(q('.p')?.textContent).toBe('Hi!'));
+  window.dispatchEvent(new MessageEvent('message', { data: { colliedesk: 'visible', open: true }, origin: 'https://shop.example', source: window }));
+  expect(posted).toContainEqual(expect.objectContaining({ colliedesk: 'live', on: true }));
+  button('Close chat').click();
+  expect(posted.at(-1)).toMatchObject({ colliedesk: 'close' });
 });

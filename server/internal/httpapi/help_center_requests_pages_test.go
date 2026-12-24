@@ -191,7 +191,7 @@ func TestAVisitorSubmitsARequestWithTwoFilesConfirmsItAndSeesTheTrialTeamsReply(
 			t.Fatalf("the email repeats what the visitor typed (%q):\n%s", private, mails[0])
 		}
 	}
-	if !strings.Contains(mails[0], "Alpha help via Colliedesk") || !strings.Contains(mails[0], "Subject: Confirm your request to Alpha help") {
+	if !strings.Contains(mails[0], "From: \"Alpha help\" <") || !strings.Contains(mails[0], "Subject: Confirm your request to Alpha help") {
 		t.Fatalf("email sender or subject:\n%s", mails[0])
 	}
 	confirmPath := linkPath(t, mails[0])

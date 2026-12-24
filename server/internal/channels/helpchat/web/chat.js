@@ -667,9 +667,9 @@
     var self = this;
     if (!this.liveOn || this.ls || this.locked) return Promise.resolve();
     return this.api.call('GET', '/live').then(function (response) {
-      if (response.status !== 200) return self.tell({ colliedesk: 'live', on: false });
+      if (response.status !== 200) return self.tell({ cd: 'live', on: false });
       return response.json().then(function (d) {
-        if (d.state === 'ended') return self.tell({ colliedesk: 'live', on: false });
+        if (d.state === 'ended') return self.tell({ cd: 'live', on: false });
         var welcome = self.thread.querySelector('.welcome'); if (welcome) welcome.remove();
         self.handed = true; self.ls = d.state; self.apply(d, true); self.startLive(d.state); self.teamAt && self.seeable() && self.looked();
         // A visitor back without an email can still give one, so a reply after they leave reaches them.
@@ -685,7 +685,7 @@
     this.api.call('POST', '/session/end').catch(function () {}).then(function () {
       self.clear(); self.handed = false; self.waiting = false; self.busy = false; self.locked = false;
       self.header(); self.buildComposer(); self.welcome(); self.focus(); self.say(word('newStarted'));
-      if (live) self.tell({ colliedesk: 'live', on: false });
+      if (live) self.tell({ cd: 'live', on: false });
     });
   };
   // confirm asks once before a step that clears or ends the chat.
@@ -868,7 +868,7 @@
     this.ls = state; this.older();
     Array.prototype.forEach.call(this.thread.querySelectorAll('.check .ask, .person-cta'), function (n) { n.remove(); });
     this.header(); this.buildComposer(); this.onInput();
-    if (first) { this.tell({ colliedesk: 'live', on: true }); this.poll(); }
+    if (first) { this.tell({ cd: 'live', on: true }); this.poll(); }
   };
   // seeable: the visitor can see this chat now (its tab shows, and the panel or box around it is open).
   Chat.prototype.seeable = function () {
@@ -916,7 +916,7 @@
   };
   Chat.prototype.badge = function () {
     var n = this.unread, who = this.lastName || this.c.name;
-    this.tell({ colliedesk: 'unread', n: n, label: n ? (n === 1 ? word('newMessage') : word('newMessages', { n: num(n) })) : '', say: n ? word('newMessageFrom', { name: who }) : '' });
+    this.tell({ cd: 'unread', n: n, label: n ? (n === 1 ? word('newMessage') : word('newMessages', { n: num(n) })) : '', say: n ? word('newMessageFrom', { name: who }) : '' });
   };
   // apply draws what changed since the last answer of GET /chat/live.
   Chat.prototype.apply = function (d, quiet) {
@@ -1012,7 +1012,7 @@
   };
   // leave: the server has no live chat for this browser (it ended long ago): back to where it was.
   Chat.prototype.leave = function () {
-    this.ls = null; this.typingOff(); this.tell({ colliedesk: 'live', on: false }); this.header(); this.buildComposer(); this.onInput();
+    this.ls = null; this.typingOff(); this.tell({ cd: 'live', on: false }); this.header(); this.buildComposer(); this.onInput();
   };
   // end: the chat ended (here, by the team, or the server says there is none to write to).
   Chat.prototype.end = function () {
@@ -1028,7 +1028,7 @@
       this.say(word('ended'));
     }
     this.header(); this.buildComposer(); this.bottom();
-    this.tell({ colliedesk: 'live', on: false });
+    this.tell({ cd: 'live', on: false });
     if (this.root.contains(document.activeElement) || document.activeElement === document.body) this.focus();
   };
   Chat.prototype.confirmEnd = function (opener) {
@@ -1048,18 +1048,24 @@
     var chat;
     if (c.surface === 'embed') {
       // The site's frame talks only to the page around it: widget.js says first whether its panel is open
-      // ({colliedesk:'visible'}); the frame answers to that origin alone, never '*' (frame-ancestors lets only
+      // ({cd:'visible'}); the frame answers to that origin alone, never '*' (frame-ancestors lets only
       // the channel's widget_origins frame it). Until then what it has to say waits.
       var site = null, queue = [];
-      c.tell = function (m) { if (site) parent.postMessage(m, site); else queue.push(m); };
+      // A site's page may still run the widget.js of before the upgrade (cached for an hour, or a tab left
+      // open), which speaks an older key: until a current one has greeted, every message carries both.
+      var oldKey = 'colliedesk'; // #944
+      var current = false;
+      var post = function (m, to) { if (!current) m[oldKey] = m.cd; parent.postMessage(m, to); };
+      c.tell = function (m) { if (site) post(m, site); else queue.push(m); };
       // Close may come before the greeting (a site still on the cached widget.js of an hour ago, which sends
       // none): it goes to the page that loaded the frame (its referrer), which frame-ancestors allows.
       c.onClose = function () {
         var to = site; try { to = to || new URL(document.referrer).origin; } catch (e) {}
-        if (to) parent.postMessage({ colliedesk: 'close' }, to);
+        if (to) post({ cd: 'close' }, to);
       };
       window.addEventListener('message', function (e) {
-        if (e.source !== parent || !e.data || e.data.colliedesk !== 'visible') return;
+        if (e.source !== parent || !e.data || (e.data.cd !== 'visible' && e.data[oldKey] !== 'visible')) return;
+        if (e.data.cd === 'visible') current = true;
         site = e.origin;
         // The site's page before counted lines not read yet: a resumed chat goes on from that count.
         var before = Number(e.data.unread) || 0;

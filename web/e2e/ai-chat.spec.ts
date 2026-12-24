@@ -141,7 +141,7 @@ test('the chat shows on a site the channel lists, and a chat cookie of one works
     unlisted.show(`${desk.help}/chat/widget.js`, desk.channel);
     await visitor.goto(listed.origin);
     // The button lives in a closed shadow root: press it where it is drawn.
-    await expect.poll(() => visitor.evaluate(() => Boolean(document.querySelector('[data-colliedesk-chat-root]')))).toBe(true);
+    await expect.poll(() => visitor.evaluate(() => Boolean(document.querySelector('[data-cd-chat-root]')))).toBe(true);
     const size = visitor.viewportSize()!;
     await visitor.mouse.click(size.width - 48, size.height - 48);
     await expect.poll(() => visitor.frames().some((frame) => frame.url().includes('/chat?embed=1'))).toBe(true);
@@ -152,7 +152,7 @@ test('the chat shows on a site the channel lists, and a chat cookie of one works
     // A site the channel does not list draws nothing.
     await visitor.goto(unlisted.origin);
     await visitor.waitForLoadState('networkidle');
-    expect(await visitor.evaluate(() => Boolean(document.querySelector('[data-colliedesk-chat-root]')))).toBe(false);
+    expect(await visitor.evaluate(() => Boolean(document.querySelector('[data-cd-chat-root]')))).toBe(false);
 
     // Workspace A's chat cookie, sent to workspace B's help center under B's own cookie name, finds no chat.
     await page.goto(`${desk.help}/chat`);

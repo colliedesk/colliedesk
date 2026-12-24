@@ -32,7 +32,7 @@ const (
 		`"allowed_origins":{"type":"array","items":{"type":"string"}},"submit_path":{"type":"string"}}}`
 
 	emailChannelSchema = `{"type":"object","required":["connected"],"properties":{"connected":{"type":"boolean"},"channel_id":{"type":"string"},"support_address":{"type":"string"},` +
-		`"sender_name":{"type":"string","description":"The name customers see in the From line of every reply (with \" via Colliedesk\" while the domain is not verified)."},` +
+		`"sender_name":{"type":"string","description":"The name customers see in the From line of every reply."},` +
 		`"inbound_secret_set":{"type":"boolean","description":"The secret itself is never shown to an agent."},"inbound_url":{"type":"string"},"hosted_address":{"type":["string","null"]},` +
 		`"kb_address":{"type":["string","null"],"description":"The workspace's knowledge base address: a member who may write articles forwards or BCCs a mail there and it becomes a draft article in the first collection. Only mail whose From domain the receiving server verified counts. Null where the server does not offer it."},` +
 		`"kb_address_drops":{"type":["array","null"],"description":"Mail to kb_address dropped over an hourly cap (reason sender_hourly_cap or workspace_hourly_cap) in the last 7 days, newest first: sender {id,name}, limit, count, first_at, last_at.",` +

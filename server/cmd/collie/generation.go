@@ -268,7 +268,7 @@ func newGeneration(p *process, loaded serverconfig.Loaded, config builtConfig, l
 		g.Go(func(ctx context.Context) { reviews.Run(ctx, 15*time.Second) })
 		// A help center's request pages email a request's confirmation and My requests' sign-in links
 		// (docs/user/help-center-requests.md); the pages only queue them.
-		requests := requestmail.Sender{Store: channelStore, Mailer: email.SMTPSender{Config: emailConfig.SMTP}, From: "noreply@" + emailConfig.MailFromDomain}
+		requests := requestmail.Sender{Store: channelStore, Mailer: email.SMTPSender{Config: emailConfig.SMTP}, From: "noreply@" + emailConfig.MailFromDomain, Hosted: billingOn}
 		g.Go(func(ctx context.Context) { requests.Run(ctx, 5*time.Second) })
 	}
 	g.Go(func(ctx context.Context) { journal.Run(ctx, 2*time.Second) })

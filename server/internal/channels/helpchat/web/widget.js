@@ -4,7 +4,7 @@
    (widget-config; anything but 200 draws nothing), then draws one button in a closed shadow root and opens
    the help center's chat page in a frame on the first press. It reads nothing of the page, sets no cookie
    on the site and sends nothing before that press, except to go on with a live chat of this tab
-   (sessionStorage 'colliedesk-live:<channel>', set while the frame says one runs): its frame then waits
+   (sessionStorage 'cd-live:<channel>', set while the frame says one runs): its frame then waits
    hidden, and the button shows the team's unread lines. It hears only its own frame, from the help
    center's origin, and tells it only whether the panel is open. docs/user/help-chat.md. */
 (function () {
@@ -26,7 +26,7 @@
     var brand = c.brand, label = c.label || 'AI chat: ask ' + c.name, closeLabel = c.close_label || 'Close chat';
     if (c.lang) frameURL.searchParams.set('lang', c.lang);
     var host = document.createElement('div');
-    host.setAttribute('data-colliedesk-chat-root', '');
+    host.setAttribute('data-cd-chat-root', '');
     var root = host.attachShadow({ mode: 'closed' });
     // The button sits on the company's page, whose colours are unknown: one fixed colour (the brand's
     // accent, else ink) with a white ring, whatever the visitor's scheme. Only the panel behind the frame
@@ -60,10 +60,10 @@
     icon(CHAT);
     var status = document.createElement('span'); status.className = 's'; status.setAttribute('role', 'status');
     root.appendChild(panel); root.appendChild(btn); root.appendChild(status);
-    var frame = null, live = false, unread = 0, unreadLabel = '', key = 'colliedesk-live:' + (channel || '');
+    var frame = null, live = false, unread = 0, unreadLabel = '', key = 'cd-live:' + (channel || '');
     function isOpen() { return panel.classList.contains('o'); }
     // tell says to the frame, and only to the help center's origin, whether its panel is open.
-    function tell() { try { frame.contentWindow.postMessage({ colliedesk: 'visible', open: isOpen(), unread: unread }, frameURL.origin); } catch (e) {} }
+    function tell() { try { frame.contentWindow.postMessage({ cd: 'visible', open: isOpen(), unread: unread }, frameURL.origin); } catch (e) {} }
     function make() {
       frame = document.createElement('iframe'); frame.title = label; frame.src = frameURL.href; frame.setAttribute('allow', 'clipboard-write');
       frame.addEventListener('load', function () { tell(); if (isOpen()) try { frame.contentWindow.focus(); } catch (e) {} });
@@ -87,14 +87,14 @@
     window.addEventListener('message', function (e) {
       var d = e.data;
       if (!frame || e.source !== frame.contentWindow || e.origin !== frameURL.origin || !d) return;
-      if (d.colliedesk === 'close') close();
-      if (d.colliedesk === 'live') {
+      if (d.cd === 'close') close();
+      if (d.cd === 'live') {
         live = d.on === true;
         try { if (live) sessionStorage.setItem(key, '1'); else { sessionStorage.removeItem(key); sessionStorage.removeItem(key + ':n'); } } catch (x) {}
         if (!live) unread = 0;
         badge();
       }
-      if (d.colliedesk === 'unread') {
+      if (d.cd === 'unread') {
         var n = Math.max(0, Number(d.n) || 0);
         if (n > unread && !isOpen() && typeof d.say === 'string') status.textContent = d.say;
         unread = n; unreadLabel = typeof d.label === 'string' ? d.label : ''; badge();

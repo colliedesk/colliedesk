@@ -251,7 +251,7 @@ func (s *Site) page(v view, title string, crumbs []link) page {
 		full = title + " · " + siteTitle
 	}
 	data := page{Lang: v.locale(), Title: full, SiteTitle: siteTitle, Home: v.home, SearchURL: v.root + "/search", SolutionsURL: v.root + CollectionPath(nil), T: v.text, TabsRow: v.tabsRow,
-		Style: v.base + stylePath + s.pages.styleName, NoIndex: v.site.Trial, Crumbs: crumbs,
+		Style: v.base + stylePath + s.pages.styleName, Favicon: v.base + stylePath + blankIconName, NoIndex: v.site.Trial, Crumbs: crumbs,
 		GoogleVerification: v.site.SearchConsole.Google, BingVerification: v.site.SearchConsole.Bing}
 	if v.signedIn {
 		// A signed-in visitor's page is theirs: no search engine or link preview reads it.

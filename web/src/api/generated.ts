@@ -13930,7 +13930,7 @@ export interface components {
             channel_id?: string;
             /** Format: email */
             support_address: string;
-            /** @description The name customers see in the From line of every reply this channel sends (with " via Colliedesk" while the domain is not verified) and in Reply-To. Renaming the workspace does not change it. */
+            /** @description The name customers see in the From line of every reply this channel sends and in Reply-To. Renaming the workspace does not change it. */
             sender_name: string;
             secret_set: boolean;
             /** @description Records to publish when the server verifies domains through its email provider (`domain_verification` is `provider`), with the provider's last reported status for each. Empty when it uses the TXT record above, or before the provider has created the domain. */

@@ -23,7 +23,7 @@ export async function aSite() {
 // openWidget presses the widget's button (it lives in a closed shadow root, so where it is drawn) and returns
 // the chat's frame.
 export async function openWidget(visitor: Page): Promise<Frame> {
-  await expect.poll(() => visitor.evaluate(() => Boolean(document.querySelector('[data-colliedesk-chat-root]')))).toBe(true);
+  await expect.poll(() => visitor.evaluate(() => Boolean(document.querySelector('[data-cd-chat-root]')))).toBe(true);
   const size = visitor.viewportSize()!;
   await visitor.mouse.click(size.width - 48, size.height - 48);
   await expect.poll(() => visitor.frames().some((frame) => frame.url().includes('/chat?embed=1'))).toBe(true);

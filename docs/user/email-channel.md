@@ -137,7 +137,7 @@ All three stay visible.
   status. See [send from your own domain](#send-from-your-own-domain).
 
 The step is done when a mailbox is connected or replies already leave from your support address.
-**Skip for now** names the address replies go from meanwhile (the `via Colliedesk` address on
+**Skip for now** names the address replies go from meanwhile (the shared sending address on
 Colliedesk Cloud).
 
 ### 4. Try it with a test message
@@ -203,7 +203,7 @@ A new channel starts with the workspace name. To change it:
 2. Enter the name in **Sender name**, then select **Save** in the bar that appears.
 
 The next reply uses the new name, on every way a reply leaves: your own domain, the
-`via Colliedesk` address and Gmail. A name is 1 to 100 characters. Spaces at the ends are removed.
+shared sending address and Gmail. A name is 1 to 100 characters. Spaces at the ends are removed.
 Line breaks and other control characters are refused. On Colliedesk Cloud a name with a well-known
 brand in it (for example "PayPal Support") is refused, as at sign-up. If it is your own brand, contact
 us: the operator sets the name for you with `collie email sender-name`
@@ -383,7 +383,7 @@ mail is dropped.
 
 ## Send from your own domain
 
-Until your domain is verified, replies are sent as **"<sender name> via Colliedesk"** from a
+Until your domain is verified, replies are sent under your sender name from a
 `reply+…@` address on the server's sending domain, with `Reply-To` set to your support address
 (before your mailbox forwards here, to the conversation's `reply+…@` address).
 Customer replies still reach you and thread. **Settings → Channels → Email** (step 3 of the setup, or the address's **Replies** tab) shows **Replies are sent
