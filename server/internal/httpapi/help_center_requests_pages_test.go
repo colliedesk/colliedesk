@@ -78,7 +78,7 @@ type recordingRelay struct {
 	sent []string
 }
 
-func (r *recordingRelay) Send(_ context.Context, _ string, to []string, message []byte) error {
+func (r *recordingRelay) Send(_ context.Context, _, _ string, to []string, message []byte) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.sent = append(r.sent, to[0]+"\n"+string(message))

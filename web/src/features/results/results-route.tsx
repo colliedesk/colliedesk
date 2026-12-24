@@ -26,6 +26,7 @@ import { daysOf, searchOf } from './results-team-period';
 import type { TeamSearch } from './results-team-period';
 import { BacktestResultsCard } from '../backtest/backtest-entry';
 import './results.css';
+import { SandboxNote } from '../sandbox/sandbox';
 
 // A number opens the inbox on the conversations it counts, in any status.
 const numberLink: NumberLink = ({ result, className, children }) => <Link to="/" search={{ status: 'all', result }} className={className}>{children}</Link>;
@@ -118,11 +119,13 @@ export function ResultsRoute({ window = '30d', onWindow, team = {}, onTeam, view
     ? { ...results.data.weekly_email, subscribed: weekly.variables } : results.data?.weekly_email;
   const timezone = me.data?.timezone ?? 'UTC';
   const period = useRef<HTMLSelectElement>(null);
+  // A sandbox shares no link, sends no weekly email and connects no channel.
+  const sandbox = me.data?.workspace?.sandbox === true;
   const teamCard = <ResultsTeam periodRef={period} report={report.data} busy={report.isPlaceholderData} failed={report.isError} onRetry={() => void report.refetch()}
     tags={tags.data} tagsBusy={tags.isPlaceholderData} tagsFailed={tags.isError} onRetryTags={() => void tags.refetch()}
     days={days} onDays={(next) => onTeam(searchOf(next, today))} today={today} workspaceTimezone={workspaceZone} viewerTimezone={timezone} link={reportLink}
     daysRefused={report.error instanceof InvalidRequestError ? report.error.message : undefined}
-    connect={can(me.data, 'channels:update') ? <Link to="/settings/channels/$" params={{ _splat: '' }} className="button">{m.team.connect}</Link> : undefined} />;
+    connect={!sandbox && can(me.data, 'channels:update') ? <Link to="/settings/channels/$" params={{ _splat: '' }} className="button">{m.team.connect}</Link> : undefined} />;
   // The two views are two pages, so choosing a tab draws the tab list anew: the focus goes back to that tab.
   const chosen = useRef<ResultsView>(undefined);
   useEffect(() => {
@@ -159,7 +162,7 @@ export function ResultsRoute({ window = '30d', onWindow, team = {}, onTeam, view
     importLink={<Link to="/settings/data" className="button">{m.openImport}</Link>}
     ratings={me.data?.satisfaction} ratingsLink={can(me.data, 'workspace:update') ? (children) => <Link to="/settings/general" hash="satisfaction-heading">{children}</Link> : undefined}
     turnOnDrafts={<Link to="/settings/ai/$" params={{ _splat: '' }} className="results-sublink">{m.ai.shadow.turnOn}</Link>}
-    admin={isAdmin ? <ResultsAdmin timezone={timezone} link={shareLink.data?.link} linkFailed={shareLink.isError} created={created} replacedOld={replacedOld}
+    admin={!isAdmin ? undefined : sandbox ? <SandboxNote page="results" /> : <ResultsAdmin timezone={timezone} link={shareLink.data?.link} linkFailed={shareLink.isError} created={created} replacedOld={replacedOld}
       busy={share.isPending} shareFailed={share.isError} onCreate={() => share.mutate('create')} onTurnOff={() => share.mutate('off')}
-      weekly={weeklyState} weeklyBusy={weekly.isPending} weeklyFailed={weekly.isError} onWeekly={(value) => weekly.mutate(value)} /> : undefined} />;
+      weekly={weeklyState} weeklyBusy={weekly.isPending} weeklyFailed={weekly.isError} onWeekly={(value) => weekly.mutate(value)} />} />;
 }

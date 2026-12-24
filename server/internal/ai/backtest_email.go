@@ -9,14 +9,13 @@ import (
 	"time"
 
 	"github.com/colliedesk/colliedesk/server/internal/email"
+	"github.com/colliedesk/colliedesk/server/internal/mailgate"
 	"github.com/colliedesk/colliedesk/server/internal/workspacehost"
 	"github.com/jackc/pgx/v5"
 )
 
-// Mailer hands one composed message to the mail relay (the shape of email.SMTPSender).
-type Mailer interface {
-	Send(ctx context.Context, from string, to []string, message []byte) error
-}
+// Mailer hands one composed message of a workspace to the mail relay; a sandbox sends none.
+type Mailer = mailgate.Mailer
 
 // BacktestMail is how a backtest's end is told: from the platform address, linking to the report on
 // the workspace's own host.
@@ -86,7 +85,7 @@ func (w *Worker) sendBacktestEmail(ctx context.Context, mail *BacktestMail, item
 	if err != nil {
 		return err
 	}
-	return mail.Mailer.Send(ctx, mail.From, []string{to}, message)
+	return mail.Mailer.Send(ctx, item.workspaceID, mail.From, []string{to}, message)
 }
 
 // shares is close, partly and off as whole percentages that add up to 100 (largest remainder, ties in

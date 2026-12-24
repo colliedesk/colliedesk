@@ -71,7 +71,7 @@ func conversationStartSpec() Spec {
 			`"cc":{"type":"array","maxItems":10,"items":{"type":"string","maxLength":254},"description":"Plain email addresses to copy, at most 10."},` +
 			`"channel_id":{"type":"string",` + uuid + `,"description":"The email channel it starts from (colliedesk_channels_list), which its replies keep leaving from. Leave out for the default one."},` + filesProperty + `}}`,
 		Output: `{"type":"object","required":["conversation"],"properties":{"conversation":` + stateSchema + `,` +
-			`"message":{"type":"object","required":["id"],"properties":{"id":{"type":"string"},"delivery":{"type":"string","description":"queued, sent or failed."},"attachments":` + attachmentsSchema + `}}}}`,
+			`"message":{"type":"object","required":["id"],"properties":{"id":{"type":"string"},"simulated":{"type":"boolean","description":"True in a sandbox: the reply is recorded as sent and reached nobody."},"delivery":{"type":"string","description":"queued, sent or failed."},"attachments":` + attachmentsSchema + `}}}}`,
 		run: conversationStart,
 	}
 }

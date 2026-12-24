@@ -27,6 +27,7 @@ import { useCreateAction } from '../../../api/use-create';
 import { takeSetupReturn } from '../../../channels/setup-return';
 import { can } from '../../../lib/can';
 import { useBillingShown } from '../../billing/billing-shown';
+import { SandboxNote } from '../../sandbox/sandbox';
 
 // The pages under /settings/channels. Everything a type adds comes from the web registry
 // (src/channels/registry.ts); nothing here names a type.
@@ -67,6 +68,8 @@ export function ChannelsRoute({ path, search, navigate }: ChannelsRouteProps) {
     billing: billingShown, importData: isAdmin, ai: true };
   const [first, second] = path.split('/');
   const page = { navigate, isAdmin, timezone };
+  // A sandbox has its one sample channel and connects none.
+  const sandbox = me.data?.workspace?.sandbox === true;
   // The type a page belongs to names it and marks its place in the nav; a channel's type is read from the
   // list the pages load anyway.
   const onChannel = Boolean(first) && first !== 'new' && first !== 'type';
@@ -79,7 +82,7 @@ export function ChannelsRoute({ path, search, navigate }: ChannelsRouteProps) {
   let content: ReactNode;
   if (moved) content = <div className="ch-loading" aria-busy="true"><span className="sr-only">{m.loading}</span></div>;
   else if (!me.data) content = <div className="ch-loading" aria-busy="true" />;
-  else if (path === '') content = <ChannelsList {...page} tab={search.tab === 'history' ? 'history' : 'channels'} />;
+  else if (path === '') content = <ChannelsList {...page} sandbox={sandbox} tab={search.tab === 'history' ? 'history' : 'channels'} />;
   else if (first === 'new') content = <NewChannel {...page} type={second ?? ''} />;
   else if (first === 'type') content = carriesChannelState(search) ? <TypeShortcut {...page} type={second ?? ''} search={search} /> : <TypeHome {...page} type={second ?? ''} search={search} />;
   else if (second === 'setup') content = <ChannelSetup {...page} id={first} step={search.step} />;
@@ -89,7 +92,7 @@ export function ChannelsRoute({ path, search, navigate }: ChannelsRouteProps) {
       <header><h1>{typeHome?.label ?? m.heading}</h1><p>{typeHome?.description ?? m.description}</p></header>
       <div className="settings-layout">
         <SettingsNav page={navPage(path === '' ? undefined : type)} shown={shown} />
-        <div className="settings-sections ch-page"><SettingsEditsProvider>{content}</SettingsEditsProvider></div>
+        <div className="settings-sections ch-page">{sandbox && <SandboxNote page="channels" />}<SettingsEditsProvider>{content}</SettingsEditsProvider></div>
       </div>
     </main>
   );
@@ -171,7 +174,7 @@ function TypePicker({ list, choose }: { list: ChannelList | undefined; choose?: 
 let justRemoved: string | undefined;
 const takeRemoved = () => { const name = justRemoved; justRemoved = undefined; return name; };
 
-function ChannelsList({ navigate, isAdmin, timezone, tab }: PageProps & { tab: 'channels' | 'history' }) {
+function ChannelsList({ navigate, isAdmin, timezone, tab, sandbox }: PageProps & { tab: 'channels' | 'history'; sandbox: boolean }) {
   const channels = useChannels();
   const [removedName] = useState(takeRemoved);
   const removedNote = useRef<HTMLParagraphElement>(null);
@@ -185,7 +188,7 @@ function ChannelsList({ navigate, isAdmin, timezone, tab }: PageProps & { tab: '
   return <>
     <div className="ch-tabs-row">
       <Tabs label={m.tabs} prefix={prefix} value={tab} onChange={show} tabs={[{ id: 'channels', label: m.tabChannels, count: list?.items.length }, { id: 'history', label: m.tabHistory }]} />
-      {isAdmin && list && list.items.length > 0 && <button type="button" className="ch-add primary-action" onClick={() => setAdding(true)}><PlusIcon /><span>{m.addChannel}</span></button>}
+      {isAdmin && !sandbox && list && list.items.length > 0 && <button type="button" className="ch-add primary-action" onClick={() => setAdding(true)}><PlusIcon /><span>{m.addChannel}</span></button>}
     </div>
     <div role="tabpanel" id={panelID(prefix, tab)} aria-labelledby={tabID(prefix, tab)} className="ch-stack">
       {tab === 'history' ? <History timezone={timezone} />
@@ -195,7 +198,7 @@ function ChannelsList({ navigate, isAdmin, timezone, tab }: PageProps & { tab: '
               ? <>{removedName && <p className="notice notice-plain" role="status" tabIndex={-1} ref={removedNote}><span>{m.removed(removedName)}</span></p>}
                   <section className="settings-card ch-empty" aria-labelledby="ch-empty-heading">
                   <div className="section-heading"><h2 id="ch-empty-heading">{m.emptyTitle}</h2><p>{isAdmin ? m.emptyBody : m.adminsOnly}</p></div>
-                  {isAdmin && <TypePicker list={list} />}
+                  {isAdmin && !sandbox && <TypePicker list={list} />}
                 </section></>
               : <>
                   {removedName && <p className="notice notice-plain" role="status" tabIndex={-1} ref={removedNote}><span>{m.removed(removedName)}</span></p>}

@@ -9,15 +9,14 @@ import (
 
 	"github.com/colliedesk/colliedesk/server/internal/domain"
 	"github.com/colliedesk/colliedesk/server/internal/email"
+	"github.com/colliedesk/colliedesk/server/internal/mailgate"
 	"github.com/colliedesk/colliedesk/server/internal/store"
 	"github.com/colliedesk/colliedesk/server/internal/workspacehost"
 	"github.com/jackc/pgx/v5"
 )
 
-// Mailer hands one composed message to the mail relay (the shape of email.SMTPSender).
-type Mailer interface {
-	Send(ctx context.Context, from string, to []string, message []byte) error
-}
+// Mailer hands one composed message of a workspace to the mail relay; a sandbox sends none.
+type Mailer = mailgate.Mailer
 
 // noticeMessages say what an ended import means and what to do, by error code; the page says more.
 var noticeMessages = map[string]string{
@@ -84,7 +83,7 @@ func (r *jobRun) mailAdmins(ctx context.Context, compose func(workspace, address
 	for _, address := range to {
 		message, err := compose(name, address)
 		if err == nil {
-			err = w.options.Mailer.Send(ctx, w.options.MailFrom, []string{address}, message)
+			err = w.options.Mailer.Send(ctx, r.item.workspaceID, w.options.MailFrom, []string{address}, message)
 		}
 		if err != nil {
 			w.options.Logger.Error("import notice", "job", r.item.id, "error", err)

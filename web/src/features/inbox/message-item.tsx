@@ -160,8 +160,9 @@ function EmailEnvelope({ email, storedFiles, timezone }: { email: NonNullable<Me
 
 function DeliveryStatus({ item, onRetry }: { item: Message; onRetry?: (messageId: string) => void }) {
   if (!item.delivery) return null;
-  // A help chat reply says whether it went into the chat or by email, from the presence chunk (#124).
-  if (item.delivery.via) return <Part part={presenceViewPart} render={(view) => <view.ChatDeliveryStatus item={item} onRetry={onRetry} />} />;
+  // A help chat reply says whether it went into the chat or by email, from the presence chunk (#124); so does one a
+  // sandbox sent to nobody (#116).
+  if (item.delivery.via || item.delivery.simulated) return <Part part={presenceViewPart} render={(view) => <view.ChatDeliveryStatus item={item} onRetry={onRetry} />} />;
   const { status, last_error: lastError, reason_code: code } = item.delivery;
   // A reply saved while its channel was off, or before one was connected, waits to be retried; one with no channel or no address
   // to go to cannot be retried at all. Neither is a failed delivery.

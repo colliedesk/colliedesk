@@ -36,7 +36,7 @@ func replySendSpec() Spec {
 			`"status":{"type":"string","enum":["resolved","pending"]},` + filesProperty + `}}`,
 		Output: `{"type":"object","required":["conversation_id","message"],"properties":{"conversation_id":{"type":"string"},"message":{"type":"object",` +
 			`"required":["id","kind","created_at"],"properties":{"id":{"type":"string"},"kind":{"type":"string"},"created_at":{"type":"string"},"author":{"type":"string"},` +
-			`"attachments":` + attachmentsSchema + `,"delivery":{"type":"string","description":"queued, sent or failed; absent when the reply is not emailed (no email channel)."},` +
+			`"attachments":` + attachmentsSchema + `,"simulated":{"type":"boolean","description":"True in a sandbox: the reply is recorded as sent and reached nobody."},"delivery":{"type":"string","description":"queued, sent or failed; absent when the reply is not emailed (no email channel)."},` +
 			`"delivery_via":{"type":"string","enum":["chat","email"],"description":"Help chat: into the open chat, or by email."},"delivery_via_reason":{"type":"string"},` +
 			`"cc":{"type":"array","items":{"type":"string"}},` +
 			`"written_by_agent_token":{"type":"object","required":["label","acts_as"],"properties":{"label":{"type":"string"},"acts_as":{"type":"string","description":"The team member the token acts as."}}}}},` +

@@ -49,7 +49,7 @@ func (a analytics) common(who caller) map[string]any {
 
 // toolCall sends one $mcp_tool_call for a call to a tool this server has.
 func (a analytics) toolCall(who caller, request *mcp.CallToolRequest, spec Spec, e ending, took time.Duration) {
-	if a.funnel == nil || who.workspace == "" {
+	if a.funnel == nil || who.workspace == "" || who.sandbox {
 		return
 	}
 	properties := a.common(who)
@@ -71,7 +71,7 @@ func (a analytics) toolCall(who caller, request *mcp.CallToolRequest, spec Spec,
 // initialize sends one $mcp_initialize for a connection, naming the client as it named itself.
 func (a analytics) initialize(ctx context.Context, request mcp.Request, result mcp.Result) {
 	who := callerOf(ctx)
-	if a.funnel == nil || who.workspace == "" {
+	if a.funnel == nil || who.workspace == "" || who.sandbox {
 		return
 	}
 	properties := a.common(who)

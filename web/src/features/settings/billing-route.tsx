@@ -15,6 +15,7 @@ import { useCheckout } from './use-checkout';
 import { useCheckoutWait } from './use-checkout-wait';
 import { can } from '../../lib/can';
 import { hasSeenWelcome, markWelcomeSeen } from './welcome-seen';
+import { SandboxNote } from '../sandbox/sandbox';
 
 interface BillingRouteProps {
   // checkoutReturned is true on the page the checkout sends the browser back to.
@@ -72,7 +73,7 @@ export function BillingRoute({ checkoutReturned = false }: BillingRouteProps) {
   if (switchedOff && billing.data.status === 'none') return notEnabled;
   const workspaceId = me.data?.workspace.id ?? '';
   const closeWelcome = () => { markWelcomeSeen(workspaceId); setWelcomeClosed(true); };
-  return <BillingPage billing={billing.data} switchedOff={switchedOff} importDone={importDone} timezone={me.data?.timezone ?? 'UTC'} checkoutReturned={returned}
+  return <BillingPage sandbox={me.data?.workspace?.sandbox} note={me.data?.workspace?.sandbox ? <SandboxNote page="billing" /> : undefined} billing={billing.data} switchedOff={switchedOff} importDone={importDone} timezone={me.data?.timezone ?? 'UTC'} checkoutReturned={returned}
     pendingPlan={returned ? readPendingCheckout() : undefined} freshdeskAgents={imports.data ? freshdeskAgentCount(imports.data.items) : undefined} placesLeft={placesLeft}
     welcome={returned && !welcomeClosed && !hasSeenWelcome(workspaceId)} onWelcomeDone={closeWelcome} preferredPlan={readPlanIntent()}
     checkoutFailed={failed} portalFailed={portalFailed} starting={starting} onCheckout={start} onRetryCheckout={retry} onCheckAgain={() => void billing.refetch()}

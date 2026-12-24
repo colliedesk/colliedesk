@@ -47,7 +47,7 @@ export function AgentStep({ me, connected }: { me: Me; connected: boolean }) {
     {tokens && <details className="setup-agent-token" onToggle={(event) => { if (event.currentTarget.open) setOpened(true); }}>
       <summary>{m.tokenRoute}</summary>
       <p className="muted-copy">{m.tokenText}</p>
-      {opened && <AIAgentsSections />}
+      {opened && <AIAgentsSections sandbox={false} />}
     </details>}
     <p className="muted-copy"><a href={messages.mcpURL} target="_blank" rel="noopener noreferrer">{m.guide}</a></p>
   </div>;

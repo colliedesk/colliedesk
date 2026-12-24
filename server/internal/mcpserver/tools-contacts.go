@@ -199,6 +199,9 @@ func conversationStarted(c *call, created restConversation) (any, error) {
 		message := map[string]any{"id": timeline.Items[0].ID}
 		if timeline.Items[0].Delivery != nil {
 			message["delivery"] = timeline.Items[0].Delivery.Status
+			if timeline.Items[0].Delivery.Simulated {
+				message["simulated"] = true
+			}
 		}
 		if files := attachmentRows(timeline.Items[0]); files != nil {
 			message["attachments"] = files

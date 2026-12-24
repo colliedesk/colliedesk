@@ -16,11 +16,16 @@ export const knownChannels = ['email', 'web_form', 'help_chat', 'help_center_req
 export const channelSchema = z.string().regex(/^[a-z_]{1,40}$/);
 export const conversationSortSchema = z.enum(['updated_desc', 'updated_asc', 'created_desc', 'created_asc', 'priority', 'waiting_longest', 'due']);
 
+// A flag an older server does not send.
+const flag = z.boolean().catch(false);
+
 export const workspaceSchema = z.object({
   id: z.string().uuid(), slug: z.string(), name: z.string(), timezone: z.string(),
+  // A sandbox workspace: replies look sent and reach nobody.
+  sandbox: flag,
 }) satisfies z.ZodType<Generated<'Workspace'>>;
 export const renamedWorkspaceSchema = workspaceSchema.extend({ continue_url: z.string().url().optional() }) satisfies z.ZodType<Generated<'RenamedWorkspace'>>;
-export const workspaceChoiceSchema = z.object({ slug: z.string(), name: z.string(), host: z.string().nullable(), roles: z.array(z.string()) }) satisfies z.ZodType<Generated<'WorkspaceChoice'>>;
+export const workspaceChoiceSchema = z.object({ slug: z.string(), name: z.string(), host: z.string().nullable(), roles: z.array(z.string()), sandbox: flag }) satisfies z.ZodType<Generated<'WorkspaceChoice'>>;
 export const cloudWorkspaceChoicesSchema = z.object({ email: z.string(), workspaces: z.array(workspaceChoiceSchema).min(2) }) satisfies z.ZodType<Generated<'CloudWorkspaceChoices'>>;
 export const cloudWorkspacesSchema = z.object({ workspaces: z.array(workspaceChoiceSchema) }) satisfies z.ZodType<Generated<'CloudWorkspaces'>>;
 export const serverFeatures = ['gmail', 'microsoft', 'autofix', 'ai_server', 'hosted_mail', 'cloud_sign_in', 'billing', 'signup', 'trial_emails'] as const;
@@ -196,6 +201,8 @@ export const conversationSchema = z.object({
 export const deliveryStatusSchema = z.enum(['queued', 'sent', 'failed']);
 export const messageDeliverySchema = z.object({
   status: deliveryStatusSchema, attempts: z.number().int().min(0), last_error: z.string().nullable(), sent_at: nullableDate, reason_code: z.string().nullable().optional(), retryable: z.boolean().optional(),
+  // A reply in a sandbox: it looks sent and reached nobody.
+  simulated: flag,
   // A help chat reply: into the open chat or by email, and why by email. Other conversations and an older server send none.
   // Read only where they are shown (presence-view), which knows every value and ignores others.
   via: z.custom<Generated<'MessageDelivery'>['via']>().optional(), via_reason: z.custom<Generated<'MessageDelivery'>['via_reason']>().optional(),

@@ -6,6 +6,12 @@ Decisions and traps only. Code: `server/internal/email` (parse, compose, SMTP, c
 
 ## Decisions
 
+- **Server mail about a workspace goes through `mailgate`** (#116): mentions, reviews, reminders, reports,
+  alerts. A sandbox's is dropped and counts as sent. Mail that belongs to no workspace passes
+  `mailgate.Platform`. A new mailer takes a `mailgate.Mailer`, never the SMTP sender. Mail to customers
+  does not go through it: the outbox never holds a sandbox's (docs/internals/channels.md). Hosted mail
+  addressed to a sandbox is refused.
+
 - **A conversation the team starts opens a thread.** `POST /conversations` with `body` writes the
   conversation and its first reply in one transaction through the same `enqueueReply` as any reply, so
   Message-ID, reply token, trial rules and Cc rules are the same, and a refusal stores nothing. The

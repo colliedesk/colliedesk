@@ -16,6 +16,7 @@ import (
 
 	"github.com/colliedesk/colliedesk/server/internal/database"
 	"github.com/colliedesk/colliedesk/server/internal/email"
+	"github.com/colliedesk/colliedesk/server/internal/mailgate"
 	"github.com/colliedesk/colliedesk/server/internal/store"
 	"github.com/colliedesk/colliedesk/server/internal/workspacehost"
 	"github.com/jackc/pgx/v5"
@@ -48,10 +49,8 @@ var ErrNotDrafted = errors.New("the email is not a draft")
 // ErrNotFound means the workspace is not a cloud sign-up's.
 var ErrNotFound = errors.New("not a cloud sign-up")
 
-// Mailer hands one composed message to the mail relay (the shape of email.SMTPSender).
-type Mailer interface {
-	Send(ctx context.Context, from string, to []string, message []byte) error
-}
+// Mailer hands one composed message of a workspace to the mail relay; a sandbox sends none.
+type Mailer = mailgate.Mailer
 
 // Funnel takes one funnel event (the shape of httpapi.FunnelRecorder and telemetry.Funnel).
 type Funnel interface {
@@ -267,7 +266,7 @@ func (s *Service) deliver(ctx context.Context, f *facts, key, subject, body stri
 	status := "sent"
 	message, err := s.compose(f, key, subject, body, now)
 	if err == nil {
-		err = s.config.Mailer.Send(ctx, s.from.Address, []string{f.recipient.email}, message)
+		err = s.config.Mailer.Send(ctx, f.id, s.from.Address, []string{f.recipient.email}, message)
 	}
 	switch {
 	case err == nil:

@@ -20,6 +20,7 @@ import type { MembersTab } from './settings-anchors';
 import { useInviteDraft } from './use-invite-draft';
 import type { TabChange } from '../../ui/tabs';
 import { TimezoneSelect } from './timezone-select';
+import { SandboxNote } from '../sandbox/sandbox';
 
 // The settings pages drawn here; AI & agents, Data and the others are pages of their own modules.
 export type SettingsPageName = 'account' | 'general' | 'members' | 'saved-replies';
@@ -85,6 +86,8 @@ interface SettingsPageProps {
   satisfactionSection?: ReactNode;
   // showInvites is false for a person whose roles may not read the team (team:read).
   showInvites?: boolean;
+  // sandbox heads Members with where people come from.
+  sandbox?: boolean;
   // mcpAddress is this server's MCP address, which Connected AI apps tells a person to add in their app.
   mcpAddress?: string;
   // showBilling adds Plan and billing to the menu; only admins of a billed (cloud) workspace see it.
@@ -113,7 +116,7 @@ export function SettingsPage(props: SettingsPageProps) {
         {canManageWorkspace && satisfactionSection}
         {numbersSection}
       </>}
-      {page === 'members' && <MembersPanels {...props} />}
+      {page === 'members' && <>{props.sandbox && <SandboxNote page="members" />}<MembersPanels {...props} /></>}
       {page === 'saved-replies' && savedRepliesSection}
     </SettingsFrame>
   );
@@ -122,7 +125,7 @@ export function SettingsPage(props: SettingsPageProps) {
 // Account: the profile, this browser's preferences, the devices signed in and the AI apps connected with OAuth.
 // The agent tokens and the sessions they opened are in AI & agents.
 function AccountSections({ sessions = [], timezone, displayName = '', email, displayNameSave, onSetDisplayName, publicName = null, publicNameSave, onSetPublicName, timezoneOverride = null, workspaceTimezone = 'UTC',
-  personalTimezoneSave, onSetAgentTimezone, setupGuideHidden = false, onSetSetupGuideHidden, onRevokeSession, mentionEmail, trialEmails, mcpAddress = `${window.location.origin}/mcp` }: SettingsPageProps) {
+  personalTimezoneSave, onSetAgentTimezone, setupGuideHidden = false, onSetSetupGuideHidden, onRevokeSession, mentionEmail, trialEmails, sandbox, mcpAddress = `${window.location.origin}/mcp` }: SettingsPageProps) {
   const choose = useInstantSave();
   return <>
     <section className="settings-card" aria-labelledby="profile-heading">
@@ -136,7 +139,7 @@ function AccountSections({ sessions = [], timezone, displayName = '', email, dis
     </section>
     <PreferencesSection setupGuideHidden={setupGuideHidden} onSetSetupGuideHidden={onSetSetupGuideHidden} mentionEmail={mentionEmail} trialEmails={trialEmails} />
     <SessionsSection sessions={sessions} timezone={timezone} onRevokeSession={onRevokeSession} />
-    <ConnectedAppsSection sessions={sessions} timezone={timezone} mcpAddress={mcpAddress} onDisconnect={onRevokeSession} />
+    <ConnectedAppsSection sessions={sessions} timezone={timezone} mcpAddress={mcpAddress} onDisconnect={onRevokeSession} sandbox={sandbox} />
   </>;
 }
 

@@ -34,10 +34,10 @@ var clock = func() time.Time { return time.Now().UTC() }
 
 func run(ctx context.Context, args []string, output io.Writer, databaseURL, origin string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("expected subcommand: serve, migrate, config, operator, create-workspace, pair, token, import, trial, plan, billing, email, retention, lifecycle, intake-eval, healthcheck, mcp, or version")
+		return fmt.Errorf("expected subcommand: serve, migrate, config, operator, create-workspace, pair, token, sandbox, import, trial, plan, billing, email, retention, lifecycle, intake-eval, healthcheck, mcp, or version")
 	}
 	if args[0] == "--help" || args[0] == "help" {
-		_, err := fmt.Fprintln(output, "Usage: collie <serve|migrate|config|operator|create-workspace|pair|token|import|trial|plan|billing|email|retention|lifecycle|intake-eval|healthcheck|mcp|version>")
+		_, err := fmt.Fprintln(output, "Usage: collie <serve|migrate|config|operator|create-workspace|pair|token|sandbox|import|trial|plan|billing|email|retention|lifecycle|intake-eval|healthcheck|mcp|version>")
 		return err
 	}
 	if args[0] == "version" {
@@ -84,6 +84,8 @@ func run(ctx context.Context, args []string, output io.Writer, databaseURL, orig
 		return pairAgent(ctx, pool, origin, args[1:], output)
 	case "token":
 		return tokenCommand(ctx, auth.New(pool, origin), args[1:], output)
+	case "sandbox":
+		return sandboxCommand(ctx, pool, origin, args[1:], output)
 	case "serve":
 		return serve(ctx, pool, origin, args[1:])
 	case "import":

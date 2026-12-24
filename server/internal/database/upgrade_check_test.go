@@ -81,6 +81,9 @@ func TestUpgradeCheckPassesOnTheWholeFixtureAndCatchesAHelpCenterLeak(t *testing
 				`ALTER POLICY help_center_isolation ON help_centers USING (true)`,
 				`CREATE POLICY upgrade_check_leak ON help_centers FOR SELECT TO ` + pgx.Identifier{reader}.Sanitize() + ` USING (true)`,
 			}},
+		{"a sandbox session opened from another workspace than the one it copies",
+			"sessions_opened_from_session_id_fkey: 1 rows of sessions point at a row of sessions in another workspace",
+			[]string{`UPDATE sessions SET opened_from_session_id = md5('session-beta-admin')::uuid WHERE id = md5('session-acme-sandbox')::uuid`}},
 	}
 	for _, leak := range leaks {
 		problems, _ := runUpgradeCheck(t, pool, leak.sql)

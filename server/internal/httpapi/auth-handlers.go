@@ -37,7 +37,18 @@ func (a *API) redeem(response http.ResponseWriter, request *http.Request) {
 	if a.tooManyRefusedLinks(response, request) {
 		return
 	}
-	result, err := a.auth.Redeem(request.Context(), input.Token, input.RequestedRole, input.Label, input.SessionType == "cookie")
+	var result auth.Redeemed
+	var err error
+	if input.SessionType == "cookie" {
+		// A link into a sandbox remembers the session this browser already holds, for the way back.
+		current := ""
+		if held, err := request.Cookie(sessionCookie); err == nil {
+			current = held.Value
+		}
+		result, err = a.auth.RedeemFromBrowser(request.Context(), input.Token, input.RequestedRole, input.Label, current)
+	} else {
+		result, err = a.auth.Redeem(request.Context(), input.Token, input.RequestedRole, input.Label, false)
+	}
 	if writePlanLimit(response, err) {
 		return
 	}

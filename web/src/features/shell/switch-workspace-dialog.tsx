@@ -3,7 +3,7 @@ import type { KeyboardEvent } from 'react';
 import type { Me, WorkspaceChoice } from '../../api/schemas';
 import { dialogKeys, tabbables } from '../../ui/dialog-keys';
 import { lazyPart } from '../../ui/lazy-part';
-import { WorkspaceRow, WorkspaceRowSkeleton } from '../../ui/workspace-row';
+import { byListOrder, WorkspaceRow, WorkspaceRowSkeleton } from '../../ui/workspace-row';
 import type { WorkspaceSwitch } from './account-menu';
 import type { WorkspacesResult } from './other-workspaces';
 import { messages } from '../../messages';
@@ -13,15 +13,14 @@ import './switch-workspace.css';
 // The identity provider's client is a chunk of its own, loaded when the dialog opens, never on a page load.
 const loader = lazyPart(() => import('./other-workspaces'));
 
-const rowCopy = { current: copy.current, opening: copy.opening };
-const byName = (a: WorkspaceChoice, b: WorkspaceChoice) => a.name.localeCompare(b.name) || a.slug.localeCompare(b.slug);
+const rowCopy = { current: copy.current, opening: copy.opening, sandbox: copy.sandbox };
 
 function hostOf(origin: string) {
   try { return new URL(origin).host; } catch { return origin; }
 }
 
 // SwitchWorkspaceDialog lists the person's workspaces when it opens: the current one at once, marked and not
-// offered, then the others by name, each a link to APP_ORIGIN's sign-in for it, which hands the browser to that
+// offered, then the others by name (a sandbox last), each a link to APP_ORIGIN's sign-in for it, which hands the browser to that
 // desk signed in. While the list loads, when it cannot be read and when there is no other workspace, the dialog
 // says which: a failure never looks like having no other workspace.
 export function SwitchWorkspaceDialog({ me, workspaceSwitch, onClose }: { me: Me; workspaceSwitch: WorkspaceSwitch; onClose: () => void }) {
@@ -36,8 +35,8 @@ export function SwitchWorkspaceDialog({ me, workspaceSwitch, onClose }: { me: Me
   const appHost = hostOf(workspaceSwitch.appOrigin);
   const listed = state?.status === 'loaded' ? state.workspaces : [];
   const mine = listed.find((workspace) => workspace.slug === me.workspace.slug);
-  const current: WorkspaceChoice = mine ?? { slug: me.workspace.slug, name: me.workspace.name, host: window.location.host, roles: me.agent.roles.map((role) => role.name) };
-  const others = listed.filter((workspace) => workspace.slug !== me.workspace.slug).sort(byName);
+  const current: WorkspaceChoice = mine ?? { slug: me.workspace.slug, name: me.workspace.name, host: window.location.host, roles: me.agent.roles.map((role) => role.name), sandbox: me.workspace?.sandbox };
+  const others = listed.filter((workspace) => workspace.slug !== me.workspace.slug).sort(byListOrder);
   const keys = dialogKeys(root, onClose);
   const onKeyDown = (event: KeyboardEvent) => {
     // The dialog itself holds the focus when it opens; Tab from there goes to its first or last control.

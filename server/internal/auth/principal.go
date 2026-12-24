@@ -66,6 +66,8 @@ type Principal struct {
 	Access domain.Access
 	// person is what the person may do in this session: their roles, limited to LimitedTo if set.
 	person PermissionSet
+	// unlimited is what the person's roles hold before LimitedTo; nil for a session that is not limited.
+	unlimited PermissionSet
 	// given is what the token was given; nil for a person's session.
 	given PermissionSet
 }
@@ -85,6 +87,7 @@ func (p *Principal) setAccess(roles []roleRow, limit roleRow, scope string, perm
 		if limit.ID != "" {
 			ref := limit.ref()
 			p.LimitedTo = &ref
+			p.unlimited = p.person
 			p.person = p.person.Intersect(limit.permissions())
 		}
 		return
@@ -127,6 +130,12 @@ func (p Principal) IsOAuth() bool { return p.Token != nil && p.Token.Kind == dom
 
 // IsToken reports whether the principal is an agent token rather than a person's own session.
 func (p Principal) IsToken() bool { return p.Token != nil }
+
+// LimitWithholds reports whether only the limit of this session keeps the person from permissions: their
+// roles hold every one of them.
+func (p Principal) LimitWithholds(permissions []string) bool {
+	return !slices.ContainsFunc(permissions, func(permission string) bool { return !p.unlimited[permission] })
+}
 
 // Can reports whether this call may do what permission allows: the person holds it, and an agent token
 // was given it. An unknown permission is refused so a typo never opens a route.

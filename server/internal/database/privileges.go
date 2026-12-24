@@ -38,7 +38,8 @@ const (
 	PrivilegeRetention Privilege = "retention"
 	// PrivilegeWorkspaceBySlug resolves the workspace a CLI command names (pair, import, undo).
 	PrivilegeWorkspaceBySlug Privilege = "workspace-by-slug"
-	// PrivilegeSessionToken resolves the workspace of a session from its token hash.
+	// PrivilegeSessionToken resolves the workspace of a session from its token hash, and for a session of
+	// a sandbox whether its person is still active in the workspace it copies (a yes or no).
 	PrivilegeSessionToken Privilege = "session-token"
 	// PrivilegeLinkToken resolves the workspace of a pairing or invite link from its token hash.
 	PrivilegeLinkToken Privilege = "link-token"
@@ -277,4 +278,8 @@ const (
 	// is over (#120). Only workspace and survey ids leave the transaction; each is checked again and sent
 	// or cancelled in its own workspace.
 	PrivilegeSatisfactionClaim Privilege = "satisfaction-claim"
+	// PrivilegeSandbox finds the sandbox of a workspace or the workspace a sandbox copies, and creates a
+	// sandbox. Only ids, slugs and names leave the transaction; members, content and links are read and
+	// written in one workspace's scope.
+	PrivilegeSandbox Privilege = "sandbox"
 )

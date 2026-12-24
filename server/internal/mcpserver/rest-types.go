@@ -16,6 +16,7 @@ type restMe struct {
 		Slug     string `json:"slug"`
 		Name     string `json:"name"`
 		Timezone string `json:"timezone"`
+		Sandbox  bool   `json:"sandbox"`
 	} `json:"workspace"`
 	// Permissions are what this call may do: a token's given permissions limited to its person's.
 	Permissions []string `json:"permissions"`
@@ -109,6 +110,8 @@ type restConversation struct {
 }
 
 type restDelivery struct {
+	// Simulated: the workspace is a sandbox, so the message is recorded as sent and reached nobody.
+	Simulated bool    `json:"simulated"`
 	Status    string  `json:"status"`
 	Via       *string `json:"via"`
 	ViaReason *string `json:"via_reason"`

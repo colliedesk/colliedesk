@@ -277,7 +277,9 @@ export function InboxRoute({ list }: { list?: 'mentions' } = {}) {
   const savedViews = useQuery({ queryKey: ['saved-views'], queryFn: savedViewsApi.list, enabled: false }).data?.items;
   // An empty list is where the next setup step is offered; Quick start asks for the same steps, so this is one request.
   const listEmpty = conversations.data?.items.length === 0 && !filtered;
-  const setup = useQuery({ queryKey: ['setup'], queryFn: api.setupProgress, enabled: Boolean(listEmpty && me.data) });
+  // A sandbox has no setup and no mail to connect: its samples are the start, and its replies reach nobody (#116).
+  const sandbox = me.data?.workspace?.sandbox;
+  const setup = useQuery({ queryKey: ['setup'], queryFn: api.setupProgress, enabled: Boolean(listEmpty && me.data) && !sandbox });
   const emptyStep = highlightedStep(setup.data, me.data, me.data?.agent?.id ? readSkipped(me.data.agent.id) : false);
   const mailboxes = channelTypes?.find((info) => info.type === 'email')?.count ?? 0;
   // A type with two channels or more names the channel on each row and thread; with one, nothing changes.
@@ -306,7 +308,7 @@ export function InboxRoute({ list }: { list?: 'mentions' } = {}) {
     : via.replies_via.enabled ? undefined : messages.channelOff(via.replies_via.name));
   // While an import keeps it in sync with Freshdesk, replies are written there (#98); notes still go.
   const synced = detail?.synced_from === 'freshdesk';
-  const outbound = synced ? messages.syncedFromFreshdesk(selected?.origin?.external_id) : channelNotice ?? outboundNotice(emailChannel.data, can(me.data, 'channels:update'));
+  const outbound = sandbox ? undefined : synced ? messages.syncedFromFreshdesk(selected?.origin?.external_id) : channelNotice ?? outboundNotice(emailChannel.data, can(me.data, 'channels:update'));
   // Which mailbox a reply leaves from, once there are two; and why, when the one it was pinned to is gone.
   const sender = via?.replies_via;
   const sendsFrom = !sender || outbound ? undefined : sender.instead_of ? messages.sendsInsteadOf(sender.instead_of.name, sender.name)
@@ -432,7 +434,7 @@ export function InboxRoute({ list }: { list?: 'mentions' } = {}) {
   };
   return <PermissionsContext.Provider value={me.data?.permissions}><InboxPage hosted={config?.billing.enabled ?? false} workspaceId={me.data?.workspace?.id} conversations={conversations.data?.items} selected={selected} timeline={selected ? timeline.data?.items : undefined} timelineRules={selected ? timeline.data : undefined}
     agents={agents.data?.items} tags={tags.data?.items} timezone={me.data?.timezone}
-    start={{ setup: setup.data, me: me.data, step: emptyStep, admins: me.data?.plan?.admins }}
+    start={{ setup: sandbox ? undefined : setup.data, me: me.data, step: emptyStep, admins: me.data?.plan?.admins }}
     onTestMessage={mailboxes > 0 ? () => testMessage.run().then((test) => {
       void client.invalidateQueries({ queryKey: ['conversations'] });
       openConversation(test.conversation_id);
@@ -459,7 +461,7 @@ export function InboxRoute({ list }: { list?: 'mentions' } = {}) {
     // A new tab, so the draft and the files in this reply box stay where they are.
     onManageSavedReplies={() => { window.open('/settings/saved-replies', '_blank', 'noopener'); }}
     attachmentLimits={limits ? { bytes: limits.outgoing_attachments_bytes, files: limits.outgoing_attachments_files, warn: largeAttachmentWarning(emailChannel.data) } : undefined}
-    defaultMailbox={defaultMailbox} replyMailbox={selected && (!repliesVia || repliesVia.type === 'email') ? emailChannel.data : undefined}
+    defaultMailbox={sandbox ? undefined : defaultMailbox} replyMailbox={!sandbox && selected && (!repliesVia || repliesVia.type === 'email') ? emailChannel.data : undefined}
     outboundNotice={outbound} sendsFrom={sendsFrom} channelLabel={channelLabel} rowChannelLabel={rowChannelLabel} helpCenterLabel={helpCenterLabel} noReplies={removed || synced} outboundManage={synced ? can(me.data, 'imports:run') : undefined} outboundLink={synced ? '/settings/data' : via?.replies_via ? (channelNotice ? `/settings/channels/${via.replies_via.id}` : `/settings/channels/${via.replies_via.id}?tab=replies`) : undefined} deliveryNotice={retryError ? retryRefusalText(retryError) : draftNotice?.conversationId === selected?.id ? draftNotice?.text : undefined} filtered={filtered} nothingOpen={nothingOpen} loading={conversations.isPending || (checkAny && anyConversation.isPending)} refreshing={conversations.isFetching && !conversations.isPending}
     timelineLoading={Boolean(selected) && reads('messages:read') && timeline.isPending}
     conversationFailed={Boolean(activeID && !selected && opened.isError)} onRetryConversation={() => void opened.refetch()} onRetryTimeline={() => void restartQuery(client, ['messages', openID])}

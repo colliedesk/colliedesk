@@ -421,6 +421,11 @@ func (s *Service) backtestModel(ctx context.Context, tx pgx.Tx, workspaceID, sou
 		if server == nil || s.config.ServerOff {
 			return BacktestModel{}, ErrNoServerProvider
 		}
+		if off, err := s.includedAIOff(ctx, tx, workspaceID); err != nil {
+			return BacktestModel{}, err
+		} else if off {
+			return BacktestModel{}, ErrSandboxServerAI
+		}
 		if asked && !slices.ContainsFunc(Slots, func(slot string) bool { return slices.Contains(server.ModelsFor(slot), model) }) {
 			return BacktestModel{}, invalid("%s: the server's provider offers no model %q; pick one of the models Settings → Built-in AI lists.", field, model)
 		}

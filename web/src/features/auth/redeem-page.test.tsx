@@ -38,8 +38,8 @@ test('uses a cloud-specific failure message', () => {
 test('lets a cloud identity choose one of its workspaces', async () => {
 	const onSelectWorkspace = vi.fn();
 	render(<RedeemPage token="" cloudEnabled failed workspaces={[
-		{ slug: 'alpha', name: 'Alpha Support', host: null, roles: ['Admin'] },
-		{ slug: 'beta', name: 'Beta Support', host: null, roles: ['Agent'] },
+		{ slug: 'alpha', name: 'Alpha Support', host: null, roles: ['Admin'], sandbox: false },
+		{ slug: 'beta', name: 'Beta Support', host: null, roles: ['Agent'], sandbox: false },
 	]} onSelectWorkspace={onSelectWorkspace} />);
 
 	fireEvent.click(await screen.findByRole('button', { name: /beta support/i }));
@@ -47,8 +47,8 @@ test('lets a cloud identity choose one of its workspaces', async () => {
 	expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
-const lotus = { slug: 'lotus-spa', name: 'Lotus Spa Care', host: 'lotus-spa.colliedesk.com', roles: ['Admin'] };
-const kumo = { slug: 'kumo-travel', name: 'Kumo Travel Support', host: 'kumo-travel.colliedesk.com', roles: ['Agent'] };
+const lotus = { slug: 'lotus-spa', name: 'Lotus Spa Care', host: 'lotus-spa.colliedesk.com', roles: ['Admin'], sandbox: false };
+const kumo = { slug: 'kumo-travel', name: 'Kumo Travel Support', host: 'kumo-travel.colliedesk.com', roles: ['Agent'], sandbox: false };
 
 test('the workspace chooser says who is signed in, tells each workspace apart, and asks for no email', async () => {
 	const onUseAnotherEmail = vi.fn();
@@ -115,7 +115,7 @@ test('a buy link for another plan names no Founding price but still tells an exi
 });
 
 test('a buyer who already has a workspace and must pick one is not shown the sign-in hint', async () => {
-	render(<RedeemPage token="" cloudEnabled signupEnabled buying="founding" workspaces={[{ slug: 'alpha', name: 'Alpha Support', host: null, roles: ['Admin'] }]} />);
+	render(<RedeemPage token="" cloudEnabled signupEnabled buying="founding" workspaces={[{ slug: 'alpha', name: 'Alpha Support', host: null, roles: ['Admin'], sandbox: false }]} />);
 	expect(screen.queryByText('Already have a workspace? The same form signs you in.')).not.toBeInTheDocument();
 	expect(await screen.findByRole('button', { name: 'Alpha Support' })).toBeInTheDocument();
 });

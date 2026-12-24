@@ -81,8 +81,8 @@ func (s *Service) CreateWorkspace(ctx context.Context, name, email string) (doma
 func (s *Service) insertWorkspaceTx(ctx context.Context, tx pgx.Tx, slug, name, email string, signedUp map[string]any) (workspace domain.Workspace, agentID string, created bool, err error) {
 	var createdAt time.Time
 	err = tx.QueryRow(ctx, `INSERT INTO workspaces(slug,name,trial_ends_at) VALUES($1,$2,$3) ON CONFLICT (slug) DO NOTHING
-		RETURNING id::text,slug,name,timezone,created_at`, slug, name, s.now().Add(domain.TrialLength)).
-		Scan(&workspace.ID, &workspace.Slug, &workspace.Name, &workspace.Timezone, &createdAt)
+		RETURNING id::text,slug,name,timezone,sandbox_of IS NOT NULL,created_at`, slug, name, s.now().Add(domain.TrialLength)).
+		Scan(&workspace.ID, &workspace.Slug, &workspace.Name, &workspace.Timezone, &workspace.Sandbox, &createdAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Workspace{}, "", false, nil
 	}

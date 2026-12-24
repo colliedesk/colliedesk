@@ -188,6 +188,11 @@ func successfulContractCases(f contractFixture) map[string]contractCase {
 	admin := f.adminToken
 	cases := map[string]contractCase{
 		"GET /api/v1/config":                                                  {"/api/v1/config", nil, "", 200, ""},
+		"GET /api/v1/sandbox":                                                 {"/api/v1/sandbox", nil, admin, 200, ""},
+		"PUT /api/v1/sandbox":                                                 {"/api/v1/sandbox", nil, admin, 201, ""},
+		"POST /api/v1/sandbox/reset":                                          {"/api/v1/sandbox/reset", nil, admin, 200, ""},
+		"POST /api/v1/sandbox/open":                                           {"/api/v1/sandbox/open", nil, admin, 200, ""},
+		"DELETE /api/v1/sandbox":                                              {"/api/v1/sandbox", nil, admin, 204, ""},
 		"POST /api/v1/operator/auth/redeem":                                   {"/api/v1/operator/auth/redeem", map[string]any{"token": f.operatorLink}, "", 200, ""},
 		"POST /api/v1/operator/auth/totp":                                     {"/api/v1/operator/auth/totp", map[string]any{"ticket": "no-such-ticket", "code": "123456"}, "", 404, ""},
 		"POST /api/v1/operator/auth/cloud":                                    {"/api/v1/operator/auth/cloud", nil, "disabled-cloud-token", 404, ""},

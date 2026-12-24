@@ -15,6 +15,7 @@ import {
   agentTokenSchema, roleListSchema, roleSchema, billingLinkSchema, bulkUpdateResultSchema, spamResultSchema, billingSchema, foundingSlotsSchema, migrationRequestSchema, trialOfferSchema, trialOfferAcceptedSchema, publicConfigSchema, redeemedSchema, renamedWorkspaceSchema, savedReplyListSchema, savedReplySchema, savedReplyVersionListSchema, noContentSchema, trashedSavedReplyListSchema, sessionListSchema, tagListSchema, tagSchema, teamMemberSchema, workspaceSchema,
 } from './schemas';
 import { forgetSignOut, rememberSignOut } from '../lib/sign-out-intent';
+import { knowWorkspace, sessionFetch } from './session-fetch';
 import type { Message, WorkspaceChoice } from './schemas';
 
 // UnauthorizedError means the browser has no valid session: never signed in, expired, or revoked.
@@ -216,6 +217,7 @@ const routeMatchers = routePermissions.map(([route, permission]) => [new RegExp(
 // knowPermissions records the session's permissions; null means there is no session to go by.
 export function knowPermissions(list: readonly string[] | null) {
   held = list ? new Set(list) : null;
+  if (!list) knowWorkspace(undefined);
   remember(list);
   for (const go of waiting.splice(0)) go();
 }
@@ -230,6 +232,7 @@ export function forgetPermissionsKeepingMemory() {
 // forgetPermissions drops what is known of the session, as when it signs out (and between tests).
 export function forgetPermissions() {
   held = undefined;
+  knowWorkspace(undefined);
   remember(null);
   for (const go of waiting.splice(0)) go();
 }
@@ -263,14 +266,18 @@ export async function request<T>(path: string, schema: z.ZodType<T>, init?: Requ
     refuseUnheld(mine, permission);
   }
   const parsed = await send(path, schema, init);
-  if (path === '/api/v1/auth/me') knowPermissions((parsed as { permissions?: string[] }).permissions ?? null);
+  if (path === '/api/v1/auth/me') {
+    const me = parsed as { permissions?: string[]; workspace?: { id: string } };
+    knowPermissions(me.permissions ?? null);
+    knowWorkspace(me.workspace?.id);
+  }
   return parsed;
 }
 
 async function send<T>(path: string, schema: z.ZodType<T>, init?: RequestInit): Promise<T> {
   // A FormData body sets its own multipart Content-Type, with the boundary.
   const headers = init?.body instanceof FormData ? init.headers : { 'Content-Type': 'application/json', ...init?.headers };
-  const response = await fetch(path, { credentials: 'same-origin', ...init, headers });
+  const response = await sessionFetch(path, { ...init, headers });
   if (!response.ok) noteFailure(path, init, response);
   // Signed out: there is no session to go by, so nothing waits for one.
   if (response.status === 401 && path === '/api/v1/auth/me') knowPermissions(null);
@@ -289,7 +296,7 @@ async function send<T>(path: string, schema: z.ZodType<T>, init?: RequestInit): 
 // trialOfferCall is request for the trial offer page, which explains every refusal itself: a 403 or 404
 // keeps its code and message instead of becoming a bare failure.
 async function trialOfferCall<T>(path: string, schema: z.ZodType<T>, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, { credentials: 'same-origin', ...init, headers: { 'Content-Type': 'application/json', ...init?.headers } });
+  const response = await sessionFetch(path, { ...init, headers: { 'Content-Type': 'application/json', ...init?.headers } });
   await noteRevoked(response);
   if (response.status === 401) throw new UnauthorizedError();
   if (!response.ok) {
@@ -301,7 +308,7 @@ async function trialOfferCall<T>(path: string, schema: z.ZodType<T>, init?: Requ
 }
 
 export async function requestNoContent(path: string, init: RequestInit): Promise<void> {
-  const response = await fetch(path, { credentials: 'same-origin', ...init });
+  const response = await sessionFetch(path, init);
   if (!response.ok) noteFailure(path, init, response);
   await noteRevoked(response);
   if (!response.ok) throw failure(response.status);
@@ -428,11 +435,15 @@ export const api = {
   signUpCloud,
   requestExportLink,
   listCloudWorkspaces,
-  logout: () => requestNoContent('/api/v1/auth/logout', { method: 'POST' }).then(rememberSignOut),
+  // Signing out or in changes the session: the workspace of the old one is not named.
+  logout: () => { knowWorkspace(undefined); return requestNoContent('/api/v1/auth/logout', { method: 'POST' }).then(rememberSignOut); },
   // next is the page a sign-in on APP_ORIGIN opens on the workspace's own host (continue_url).
-  redeem: (token: string, label: string, next?: string) => request('/api/v1/auth/redeem', redeemedSchema, {
-    method: 'POST', body: json<'redeemLink'>({ token, label, session_type: 'cookie', timezone: browserTimeZone(), ...(next ? { next } : {}) }),
-  }),
+  redeem: (token: string, label: string, next?: string) => {
+    knowWorkspace(undefined);
+    return request('/api/v1/auth/redeem', redeemedSchema, {
+      method: 'POST', body: json<'redeemLink'>({ token, label, session_type: 'cookie', timezone: browserTimeZone(), ...(next ? { next } : {}) }),
+    });
+  },
   // What an invite link is, without using it; any other token answers 401 like an invalid link.
   previewInvite: (token: string) => request(`/api/v1/auth/invite-preview?${new URLSearchParams({ token }).toString()}`, invitePreviewSchema),
   me: () => request('/api/v1/auth/me', meSchema).then((me) => { forgetSignOut(); return me; }),

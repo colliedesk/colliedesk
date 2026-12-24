@@ -267,6 +267,8 @@ var toolNames = []string{
 	"colliedesk_rule_save",
 	"colliedesk_rule_trash",
 	"colliedesk_rules_list",
+	"colliedesk_sandbox_open",
+	"colliedesk_sandbox_reset",
 	"colliedesk_saved_replies_list",
 	"colliedesk_saved_reply_apply",
 	"colliedesk_saved_reply_create",
@@ -309,6 +311,8 @@ var wantAnnotations = map[string]struct {
 	readOnly, idempotent, destructive bool
 }{
 	"colliedesk_agents_list":                         {readOnly: true},
+	"colliedesk_sandbox_open":                        {},
+	"colliedesk_sandbox_reset":                       {destructive: true},
 	"colliedesk_attachment_get":                      {readOnly: true},
 	"colliedesk_contact_create":                      {},
 	"colliedesk_contact_get":                         {readOnly: true},

@@ -103,6 +103,11 @@ func (a *API) writePermissionMissingHint(response http.ResponseWriter, request *
 		if who.Token.Kind == "legacy" {
 			message += " This token was created before roles; tokens made since act at once."
 		}
+	case who.Workspace.Sandbox && !who.IsToken() && who.LimitedTo != nil && who.LimitWithholds(missing):
+		// A link a token or a limited session made: the person has the permission, this session does not.
+		fields["missing_from"] = "person"
+		message = "You opened this sandbox with " + who.LimitedTo.Name + " rights, which do not include " + list +
+			". To use your own roles, open it again from Settings in your workspace."
 	default:
 		fields["missing_from"] = "person"
 		subject := "Your roles do"

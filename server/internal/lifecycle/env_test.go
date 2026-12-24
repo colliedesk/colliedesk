@@ -40,7 +40,7 @@ type recordingMailer struct {
 	sent []sentMail
 }
 
-func (m *recordingMailer) Send(_ context.Context, _ string, to []string, message []byte) error {
+func (m *recordingMailer) Send(_ context.Context, _, _ string, to []string, message []byte) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.sent = append(m.sent, sentMail{To: to[0], Raw: string(message)})

@@ -955,7 +955,7 @@ type backtestMailbox struct {
 	to   []string
 }
 
-func (m *backtestMailbox) Send(_ context.Context, _ string, to []string, message []byte) error {
+func (m *backtestMailbox) Send(_ context.Context, _, _ string, to []string, message []byte) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.to = append(m.to, to...)

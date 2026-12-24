@@ -22,6 +22,7 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/database"
 	"github.com/colliedesk/colliedesk/server/internal/database/databasetest"
 	"github.com/colliedesk/colliedesk/server/internal/domain"
+	"github.com/colliedesk/colliedesk/server/internal/mailgate"
 	"github.com/colliedesk/colliedesk/server/internal/retention"
 	"github.com/colliedesk/colliedesk/server/internal/store"
 	"github.com/jackc/pgx/v5"
@@ -45,7 +46,7 @@ type recordingMailer struct {
 	fail func(to string) error
 }
 
-func (m *recordingMailer) Send(_ context.Context, _ string, to []string, message []byte) error {
+func (m *recordingMailer) SendIn(_ context.Context, _ pgx.Tx, _, _ string, to []string, message []byte) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.fail != nil {
@@ -585,6 +586,39 @@ func TestRunRefusesWhenTheApplicationAndDatabaseClocksDisagree(t *testing.T) {
 	if _, err := healthy.Run(context.Background()); err != nil {
 		t.Fatalf("Run with matching clocks: %v", err)
 	}
+}
+
+// The notice is mailed while the pass holds its transaction, and the mail gate reads the workspace on
+// that transaction: one connection is enough.
+func TestNoticeThroughTheMailGateNeedsOnlyTheConnectionItHolds(t *testing.T) {
+	e := newEnv(t)
+	a := e.workspace(t, "Alpha", "2026-11-01T00:00:00Z", "ann@alpha.example")
+	config := e.pool.Config()
+	config.MaxConns = 1
+	pool, err := pgxpool.NewWithConfig(context.Background(), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	relay := &relayOnly{}
+	service := e.serviceWith(func(c *retention.Config) {
+		c.DB = database.New(pool)
+		c.Mailer = mailgate.Gate{DB: c.DB, SMTP: relay}
+	})
+	e.now = at("2027-10-02T00:00:00Z")
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	result, err := service.Run(ctx)
+	if err != nil || result.Noticed != 1 || relay.sent != 1 || e.noticeSentAt(t, a.ID) == nil {
+		t.Fatalf("result=%+v err=%v mails=%d, want the one notice sent", result, err, relay.sent)
+	}
+}
+
+type relayOnly struct{ sent int }
+
+func (r *relayOnly) Send(context.Context, string, []string, []byte) error {
+	r.sent++
+	return nil
 }
 
 func TestPartialMailFailureDoesNotResendToAdminsAlreadyNotified(t *testing.T) {

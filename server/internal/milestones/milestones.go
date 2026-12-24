@@ -32,10 +32,11 @@ const (
 	Activated Kind = "activated"
 )
 
-// notRecordedYet is true for a kind that may repeat, and for a first-time kind the workspace has not
-// recorded. Checked before the insert, it keeps the usual case (already recorded) to an index lookup that
+// notRecordedYet is false for a sandbox, which is test data and has no milestones. Otherwise it is true
+// for a kind that may repeat, and for a first-time kind the workspace has not recorded. Checked before the insert, it keeps the usual case (already recorded) to an index lookup that
 // writes nothing; ON CONFLICT settles two transactions that race for the first one.
-const notRecordedYet = `($2::text IN ('paid','cancelled') OR NOT EXISTS (SELECT 1 FROM workspace_events WHERE workspace_id=$1 AND kind=$2))`
+const notRecordedYet = `NOT EXISTS (SELECT 1 FROM workspaces WHERE id=$1 AND sandbox_of IS NOT NULL)
+	AND ($2::text IN ('paid','cancelled') OR NOT EXISTS (SELECT 1 FROM workspace_events WHERE workspace_id=$1 AND kind=$2))`
 
 const onConflict = ` ON CONFLICT (workspace_id, kind) WHERE kind NOT IN ('paid','cancelled') DO NOTHING`
 

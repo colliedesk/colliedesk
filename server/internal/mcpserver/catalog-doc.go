@@ -54,6 +54,8 @@ var toolDocs = map[string]string{
 	"colliedesk_channels_credentials_set":            "Stores a channel's secret",
 	"colliedesk_channels_delete":                     "Removes a channel; its conversations stay",
 	"colliedesk_channels_held_discard":               "Discards the messages a channel held while it was off",
+	"colliedesk_sandbox_open":                        "Opens the workspace's sandbox, sample conversations where nothing is sent to anyone, making it first if there is none",
+	"colliedesk_sandbox_reset":                       "Puts the sandbox back to its sample conversations, or deletes it",
 	"colliedesk_whoami":                              "Shows the workspace, the team member with their roles and chosen article editor, the token's permissions and the tools you can use",
 	"colliedesk_inbox_search":                        "Lists conversations in pages by any [inbox filter](inbox.md#filter-and-sort) or a saved view, in any of the inbox orders",
 	"colliedesk_inbox_activity":                      "Lists what changed since the last call: new conversations, conversations assigned to you, conversations that changed",

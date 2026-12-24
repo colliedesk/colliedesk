@@ -5,6 +5,7 @@ export const switchMessages = {
   close: 'Close',
   loading: 'Loading your workspaces',
   current: 'Current',
+  sandbox: 'Sandbox',
   opening: 'Opening…',
   onlyOneTitle: 'This is your only workspace',
   onlyOneText: 'Workspaces you are invited to show up here. To run support for another team or client, create one.',

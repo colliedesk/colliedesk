@@ -167,6 +167,8 @@ type Subscription struct {
 	CancelAtPeriodEnd bool
 	EndedAt           *time.Time
 	ModifiedAt        time.Time // the subscription's own modified_at, for ordering events
+	// Sandbox marks the complimentary plan of a sandbox: it has the plan's seats and a trial's storage.
+	Sandbox bool
 }
 
 // CompSubscriptionPrefix starts the subscription id of a complimentary plan, so it is never
@@ -216,10 +218,15 @@ type StorageLimitError struct {
 	Used, Adding, Limit int64
 	// Upgrade is the plan with more storage this server sells (see StorageUpgradeFor), "" when none.
 	Upgrade string
+	// Sandbox: the workspace is a sandbox, whose room comes back with a reset and nothing else.
+	Sandbox bool
 }
 
 func (e *StorageLimitError) Error() string {
 	limit := FormatBytes(e.Limit)
+	if e.Sandbox {
+		return fmt.Sprintf("This sandbox has reached its %s attachment storage limit. Reset the sandbox to free space.", limit)
+	}
 	if StorageCountsImports(e.Plan) {
 		remedy := "Contact us for more storage"
 		if e.Upgrade != "" {

@@ -523,6 +523,10 @@ Run on the server shell (`docker compose exec server /app/collie ...`).
 - `GET /api/v1/billing` returns `complimentary` and `complimentary_until` for such a workspace. The web
   billing page shows "Complimentary Team plan (until ...)" and hides Manage billing; checkout answers
   409 `already_subscribed` without a portal hint.
+- A sandbox (docs/user/sandbox.md) holds a complimentary `team25` plan with `granted_by='sandbox'` so
+  that no trial clock or seat cap runs on it; its storage cap stays a trial's (`Subscription.Sandbox`,
+  2 GiB on Cloud), since it is free. It is no customer: it records no sign-up, trial, milestone
+  or funnel event, and every count of workspaces leaves it out (`sandbox_of IS NULL`).
 
 ## Founding slot cap
 

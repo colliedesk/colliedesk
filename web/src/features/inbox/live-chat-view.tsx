@@ -197,6 +197,7 @@ export function HandoffSummary({ item, timezone, conversationId }: { item: Messa
 export function ChatDeliveryStatus({ item, onRetry }: { item: Message; onRetry?: (messageId: string) => void }) {
   const delivery = item.delivery;
   if (!delivery) return null;
+  if (delivery.simulated) return <div className="message-envelope"><span className="badge badge-delivery-sent" title="Reached nobody: this is a sandbox">Sent (sandbox)</span></div>;
   const { status, via, via_reason: reason, reason_code: code } = delivery;
   const retry = delivery.retryable === true && <button type="button" className="link-action" onClick={() => onRetry?.(item.id)}>{text.retry}</button>;
   if (status === 'failed') {

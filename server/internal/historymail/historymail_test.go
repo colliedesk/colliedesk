@@ -29,7 +29,7 @@ type mailer struct {
 	failures int
 }
 
-func (m *mailer) Send(_ context.Context, _ string, to []string, message []byte) error {
+func (m *mailer) Send(_ context.Context, _, _ string, to []string, message []byte) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.failures > 0 {

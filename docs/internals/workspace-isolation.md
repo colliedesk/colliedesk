@@ -125,12 +125,36 @@ All queries go through `internal/database.DB` (`scope.go`):
 request-login mode. `httpapi.Config.RequestPool` and `store.NewWithDB` / `auth.NewWithDB` carry it.
 The store, auth, importer and email code never touch a pool.
 
+A sandbox (`workspaces.sandbox_of`) is a workspace like any other: the same policies keep it and the
+workspace it copies apart. Three paths know about the pair:
+
+- `PrivilegeSandbox` finds the sandbox of a workspace or the workspace a sandbox copies, and creates
+  one. Only ids, slugs and names leave it.
+- `PrivilegeSessionToken` also answers whether a sandbox session's person is still active in that
+  workspace (a yes or no). Without it, deactivating someone would leave them in the sandbox.
+  Deactivating also revokes their sandbox sessions, so reactivating brings none back
+  (`store.RevokeInSandbox`: each workspace in its own transaction, again before a reactivation).
+- Redeeming a link into a sandbox looks up, in the copied workspace's own scope, the session the
+  browser already holds there for the same person (`sessions.opened_from_session_id`). Only that row
+  gives a way back; signing in to a sandbox never grants anything in the workspace. That pointer is
+  the only foreign key that joins two workspaces; `tests/upgrade/check.sql` allows it from a sandbox to
+  the workspace it copies and nowhere else.
+
 A third way serves the public help center:
 
 - `InHelpCenter(ctx, workspaceID, helpCenterID, fn)` / `BeginHelpCenter` / `BeginHelpCenterTx` start
   a transaction on the request pool as the help center reader. They set `role`,
   `app.workspace_id` and `app.help_center_id`, all transaction-local. A workspace or help center id
   that is not a UUID returns `ErrNoWorkspace` or `ErrNoHelpCenter` before any SQL runs.
+
+## A tab of another workspace
+
+On one address a sandbox and its workspace share the session cookie, so a tab left in the sandbox
+acts with the workspace's session once the person is back. The web app sends `X-Workspace-Id` with the
+workspace its tab shows; `authorize` (`httpapi/api.go`) answers 409 `workspace_changed` before any
+handler when it differs from the credential's workspace. The header only ever refuses: the workspace a
+call acts in still comes from the credential alone. API, MCP and CLI callers send none. Signing out
+ignores it. Page loads and the event stream cannot send headers and are not covered.
 
 ## The public help center reader
 

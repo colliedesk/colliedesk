@@ -12,7 +12,7 @@ vi.mock('@polar-sh/checkout/embed', () => ({ PolarEmbedCheckout: { create: embed
 
 const me = {
   agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: '', roles: rolesOf('admin'), timezone_override: null, public_name: null },
-  workspace: { id: '22222222-2222-4222-8222-222222222222', slug: 'beta-desk', name: 'Beta Desk', timezone: 'UTC' },
+  workspace: { id: '22222222-2222-4222-8222-222222222222', slug: 'beta-desk', name: 'Beta Desk', timezone: 'UTC', sandbox: false },
   timezone: 'UTC', token: null, permissions: permissionsOf('admin'), plan: null, ai_features: { triage: false, draft: false }, onboarding_goal: null, setup_guide_hidden: false, trial_emails: true, kb_list_columns: { columns: ['status' as const, 'author' as const, 'updated' as const], default: true }, kb_editor: null,
 };
 const locked = {

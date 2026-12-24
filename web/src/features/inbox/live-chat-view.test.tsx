@@ -20,7 +20,7 @@ const uuid = () => `22222222-2222-4222-8222-${String(++next).padStart(12, '0')}`
 const visitorLine = (body: string, at: string, meta: Message['channel_meta'] = { live: true }): Message => ({ ...base, id: uuid(), kind: 'incoming', body, created_at: at, channel_meta: meta });
 const reply = (body: string, at: string, delivery: Partial<NonNullable<Message['delivery']>> = {}): Message => ({
   ...base, id: uuid(), kind: 'outgoing', body, created_at: at, author_name: 'Linh Tran', author_agent_id: '33333333-3333-4333-8333-333333333333',
-  delivery: { status: 'sent', attempts: 1, last_error: null, sent_at: at, via: 'chat', via_reason: null, ...delivery },
+  delivery: { status: 'sent', simulated: false, attempts: 1, last_error: null, sent_at: at, via: 'chat', via_reason: null, ...delivery },
 });
 const handoff = {
   question: 'The reset link in the email expired before I could use it.', article: null, since_last: false,

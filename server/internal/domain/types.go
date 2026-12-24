@@ -11,6 +11,8 @@ type Workspace struct {
 	Slug     string `json:"slug"`
 	Name     string `json:"name"`
 	Timezone string `json:"timezone"`
+	// Sandbox is true for the sandbox of another workspace, where replies look sent and reach nobody.
+	Sandbox bool `json:"sandbox"`
 }
 
 type Agent struct {
@@ -501,6 +503,8 @@ type MessageDelivery struct {
 	// (ViaReason says why); nil on every other conversation.
 	Via       *string `json:"via"`
 	ViaReason *string `json:"via_reason"`
+	// Simulated is true for a reply in a sandbox: it looks sent and reached nobody.
+	Simulated bool `json:"simulated"`
 }
 
 // Where a help chat reply went (MessageDelivery.Via).

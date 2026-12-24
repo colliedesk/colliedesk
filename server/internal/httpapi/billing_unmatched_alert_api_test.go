@@ -30,7 +30,7 @@ func (m *recordingMailer) setFail(fail bool) {
 	m.fail = fail
 }
 
-func (m *recordingMailer) Send(_ context.Context, from string, to []string, message []byte) error {
+func (m *recordingMailer) Send(_ context.Context, _, from string, to []string, message []byte) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.fail {

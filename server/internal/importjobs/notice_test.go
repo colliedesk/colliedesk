@@ -25,7 +25,7 @@ type fakeMailer struct {
 }
 
 // Send keeps the message with its body decoded from quoted-printable, as a reader sees it.
-func (f *fakeMailer) Send(_ context.Context, from string, to []string, message []byte) error {
+func (f *fakeMailer) Send(_ context.Context, _, from string, to []string, message []byte) error {
 	head, body, _ := strings.Cut(string(message), "\r\n\r\n")
 	decoded, _ := io.ReadAll(quotedprintable.NewReader(strings.NewReader(body)))
 	f.mu.Lock()

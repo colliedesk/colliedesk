@@ -103,6 +103,10 @@ another workspace. So the upgrade from 1.1.0 has one help center per workspace; 
 
 ## Traps
 
+- **An image older than sandboxes (#116), without the down migration,** still sends no reply of a sandbox:
+  the trigger is in the database. It does not know the mail gate, so notification mail to the team goes as
+  for any workspace, and it shows the sandbox as an ordinary workspace.
+
 - The check compares over the previous release's columns, so a new column never fails it, and a
   new table is not compared at all (only its isolation is checked).
 - Rows a migration creates get new random ids each time it runs, so a restore of an old backup does

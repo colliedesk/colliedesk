@@ -29,3 +29,5 @@ a.workspace-row:hover .workspace-row-trailing, button.workspace-row:hover:not(:d
 .workspace-row-skeleton i:first-child { width: 160px; max-width: 70%; background: var(--surface-3); }
 .workspace-row-skeleton i:last-child { width: 200px; max-width: 85%; }
 @media (prefers-reduced-motion: reduce) { .workspace-row-spinner { animation: none; } }
+/* A sandbox's tile is hatched, as its strip is. */
+.workspace-row-tile[data-sandbox] { background: repeating-linear-gradient(-45deg, var(--surface-1) 0 4px, var(--surface-3) 4px 6px); }

@@ -167,7 +167,7 @@ func savedReplyVersionRestoreSpec() Spec {
 const savedReplyApplicationSchema = `{"type":"object","required":["application_id","conversation_id","saved_reply","reply_text","changed","skipped","conversation"],"properties":{` +
 	`"application_id":{"type":"string"},"conversation_id":{"type":"string"},"saved_reply":{"type":"string","description":"Its title."},` +
 	`"reply_text":{"type":"string","description":"The saved reply's text filled in for this conversation; under team_text rules."},` +
-	`"message_id":{"type":["string","null"],"description":"The reply sent with it."},"delivery":{"type":"string","description":"Of the reply this call sent: queued, sent or failed."},` +
+	`"message_id":{"type":["string","null"],"description":"The reply sent with it."},"simulated":{"type":"boolean","description":"True in a sandbox: the reply is recorded as sent and reached nobody."},"delivery":{"type":"string","description":"Of the reply this call sent: queued, sent or failed."},` +
 	`"changed":{"type":"array","items":{"type":"string"},"description":"What it changed, as 'status: open -> resolved', 'added tag billing'."},` +
 	`"skipped":{"type":"array","items":{"type":"string"},"description":"What it left and why."},` +
 	`"kept":{"type":"array","items":{"type":"string"},"description":"After an undo: what someone changed since, which the undo left."},` +

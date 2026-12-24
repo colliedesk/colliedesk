@@ -515,8 +515,15 @@ var routeAccess = map[string]TokenAccess{
 	"POST /api/v1/ai/chat/preview": need(auth.PermAIAssistCreate),
 	// Settings → Help chat; turning it on also needs ai_settings:update or help_center:update when it
 	// turns AI chat or the help center on (setHelpChatLive).
-	"GET /api/v1/help-chat":           need(auth.PermChannelsRead),
-	"PUT /api/v1/help-chat/live":      byHandler(auth.PermChannelsUpdate),
+	"GET /api/v1/help-chat":      need(auth.PermChannelsRead),
+	"PUT /api/v1/help-chat/live": byHandler(auth.PermChannelsUpdate),
+	// The sandbox: who connects an AI agent may look and open it; making, resetting and deleting it
+	// changes the workspace.
+	"GET " + sandboxPath:              need(auth.PermTeamCreateTokens),
+	"PUT " + sandboxPath:              need(auth.PermWorkspaceUpdate),
+	"DELETE " + sandboxPath:           need(auth.PermWorkspaceUpdate),
+	"POST " + sandboxResetPath:        need(auth.PermWorkspaceUpdate),
+	"POST " + sandboxOpenPath:         need(auth.PermTeamCreateTokens),
 	"PUT /api/v1/ai/automatic-limits": need(auth.PermAISettingsUpdate),
 	// A backtest's report holds numbers and names; its list of rows holds subjects, as the inbox list does;
 	// one row holds ticket text (the customer's messages, the draft, the agent's reply), so it needs what

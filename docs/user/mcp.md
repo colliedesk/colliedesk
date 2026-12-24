@@ -5,6 +5,8 @@ work your inbox: find conversations, read them, set status, priority, assignee a
 private notes for your team. With `messages:send` it can also reply to customers. Give an agent a
 token that holds `messages:send` only when you want it to write to customers.
 
+To try an agent where nothing reaches a customer, connect it to the [sandbox](sandbox.md) with a token made there.
+
 ## Endpoint and sign-in
 
 <!-- generated:versions -->
@@ -131,7 +133,7 @@ https://<your-colliedesk>/mcp?toolsets=kb,help_center
 <!-- generated:toolsets -->
 | Toolset | Tools | For |
 |---|---|---|
-| `inbox` (default) | 59 | Daily inbox work: conversations, replies, notes, drafts, customers, tags, saved replies to use, reading the knowledge base, and the first-run setup |
+| `inbox` (default) | 61 | Daily inbox work: conversations, replies, notes, drafts, customers, tags, saved replies to use, reading the knowledge base, and the first-run setup |
 | `kb` | 72 | Writing the knowledge base: articles, drafts, reviews, collections, templates, translations, images, files and videos, knowledge gaps and article statistics |
 | `help_center` | 19 | The public help centers: create, address and domain, languages, theme, analytics and Search Console |
 | `ai` | 38 | Colliedesk's own AI: providers and models, AI drafts and triage, automatic answers and their checks, backtests, the help chat AI and its usage |
@@ -141,7 +143,7 @@ https://<your-colliedesk>/mcp?toolsets=kb,help_center
 | `autofix` | 19 | Autofix: fixes a coding agent writes from conversations, the GitHub repositories and coding agents they use |
 | `team` | 11 | The team: invites, roles and members, sign-in sessions and tokens |
 | `workspace` | 19 | The workspace and your account: settings, name and address, reply targets, numbering, results, history and team reports, billing, export and your own preferences |
-| `all` | 288 | Every tool |
+| `all` | 290 | Every tool |
 <!-- /generated -->
 
 - **Claude and ChatGPT (custom connector):** put the URL with `?toolsets=…` in the connector's URL
@@ -168,6 +170,8 @@ which toolset a task needs.
 | Tool | Toolset | What it does | Needs |
 |---|---|---|---|
 | `colliedesk_whoami` | inbox | Shows the workspace, the team member with their roles and chosen article editor, the token's permissions and the tools you can use | any token |
+| `colliedesk_sandbox_open` | inbox | Opens the workspace's sandbox, sample conversations where nothing is sent to anyone, making it first if there is none | `team:create_tokens` |
+| `colliedesk_sandbox_reset` | inbox | Puts the sandbox back to its sample conversations, or deletes it. Cannot be undone | `workspace:update` |
 | `colliedesk_inbox_search` | inbox | Lists conversations in pages by any [inbox filter](inbox.md#filter-and-sort) or a saved view, in any of the inbox orders | `contacts:read`, `conversations:read`, `saved_views:read`, `tags:read`, `team:read` |
 | `colliedesk_inbox_activity` | inbox | Lists what changed since the last call: new conversations, conversations assigned to you, conversations that changed | `conversations:read`, `team:read` |
 | `colliedesk_live_chats` | inbox | Lists website visitors who are waiting for a person or chatting live, with their newest lines; pass `wait_seconds` (up to 20) to wait for the next line or the next waiting visitor. Answer one with `colliedesk_reply_send` using `latest_reply_number` from here | `conversations:read` |

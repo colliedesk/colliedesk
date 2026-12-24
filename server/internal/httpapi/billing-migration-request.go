@@ -14,6 +14,7 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/auth"
 	"github.com/colliedesk/colliedesk/server/internal/domain"
 	"github.com/colliedesk/colliedesk/server/internal/email"
+	"github.com/colliedesk/colliedesk/server/internal/mailgate"
 	"github.com/colliedesk/colliedesk/server/internal/store"
 )
 
@@ -199,7 +200,7 @@ func (a *API) sendMigrationRequestMail(ctx context.Context, who auth.Principal, 
 	}
 	sendCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), alertSendTimeout)
 	defer cancel()
-	return a.config.AlertMailer.Send(sendCtx, from, []string{supportAddress}, message)
+	return a.config.AlertMailer.Send(sendCtx, mailgate.Platform, from, []string{supportAddress}, message)
 }
 
 // migrationAnswers lists the About your team answers for support, "not answered" for each one missing.

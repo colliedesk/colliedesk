@@ -23,7 +23,7 @@ const subscriptionColumns = `plan,polar_subscription_id,polar_customer_id,status
 
 func scanSubscription(row pgx.Row) (domain.Subscription, error) {
 	var s domain.Subscription
-	err := row.Scan(&s.Plan, &s.SubscriptionID, &s.CustomerID, &s.Status, &s.CurrentPeriodEnd, &s.CancelAtPeriodEnd, &s.EndedAt, &s.ModifiedAt, &s.ProductID)
+	err := row.Scan(&s.Plan, &s.SubscriptionID, &s.CustomerID, &s.Status, &s.CurrentPeriodEnd, &s.CancelAtPeriodEnd, &s.EndedAt, &s.ModifiedAt, &s.ProductID, &s.Sandbox)
 	return s, err
 }
 
@@ -101,7 +101,7 @@ func (s *Store) HasBeenActivated(ctx context.Context, workspaceID string) (bool,
 // rows, plus the complimentary plan in force, which counts as a paid subscription that no payment
 // backs (see compSubscriptionColumns).
 func LoadSubscriptions(ctx context.Context, tx pgx.Tx, workspaceID string) ([]domain.Subscription, error) {
-	rows, err := tx.Query(ctx, `SELECT `+subscriptionColumns+` FROM workspace_billing WHERE workspace_id=$1
+	rows, err := tx.Query(ctx, `SELECT `+subscriptionColumns+`,false FROM workspace_billing WHERE workspace_id=$1
 		UNION ALL SELECT `+compSubscriptionColumns+` FROM workspace_comp_plans WHERE workspace_id=$1 AND revoked_at IS NULL`, workspaceID)
 	if err != nil {
 		return nil, err
@@ -112,7 +112,7 @@ func LoadSubscriptions(ctx context.Context, tx pgx.Tx, workspaceID string) ([]do
 // LoadAllSubscriptions reads the subscriptions of every workspace inside tx, in the shape of
 // LoadSubscriptions, keyed by workspace id. It needs a privileged transaction: it crosses workspaces.
 func LoadAllSubscriptions(ctx context.Context, tx pgx.Tx) (map[string][]domain.Subscription, error) {
-	rows, err := tx.Query(ctx, `SELECT workspace_id::text,`+subscriptionColumns+` FROM workspace_billing
+	rows, err := tx.Query(ctx, `SELECT workspace_id::text,`+subscriptionColumns+`,false FROM workspace_billing
 		UNION ALL SELECT workspace_id::text,`+compSubscriptionColumns+` FROM workspace_comp_plans WHERE revoked_at IS NULL`)
 	if err != nil {
 		return nil, err
@@ -122,7 +122,7 @@ func LoadAllSubscriptions(ctx context.Context, tx pgx.Tx) (map[string][]domain.S
 	for rows.Next() {
 		var workspaceID string
 		var s domain.Subscription
-		if err := rows.Scan(&workspaceID, &s.Plan, &s.SubscriptionID, &s.CustomerID, &s.Status, &s.CurrentPeriodEnd, &s.CancelAtPeriodEnd, &s.EndedAt, &s.ModifiedAt, &s.ProductID); err != nil {
+		if err := rows.Scan(&workspaceID, &s.Plan, &s.SubscriptionID, &s.CustomerID, &s.Status, &s.CurrentPeriodEnd, &s.CancelAtPeriodEnd, &s.EndedAt, &s.ModifiedAt, &s.ProductID, &s.Sandbox); err != nil {
 			return nil, err
 		}
 		all[workspaceID] = append(all[workspaceID], s)

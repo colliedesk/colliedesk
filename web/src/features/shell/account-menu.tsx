@@ -60,7 +60,7 @@ export function AccountMenu({ me, appVersion, onSignOut, signOutFailed = false, 
         {signOutFailed && <p role="alert" className="error-copy">{messages.signOutFailed}</p>}
         {workspaceSwitch && <button type="button" className="account-item" onClick={() => { setOpen(false); setSwitching(true); }}>
           <SwitchIcon />{messages.switchWorkspace}</button>}
-        <button type="button" className="account-item" onClick={() => { setOpen(false); setReporting(true); }}><FlagIcon />{messages.reportProblem}</button>
+        {!me.workspace?.sandbox && <button type="button" className="account-item" onClick={() => { setOpen(false); setReporting(true); }}><FlagIcon />{messages.reportProblem}</button>}
         <hr />
         <button type="button" className="account-item" disabled={signingOut} onClick={onSignOut}><SignOutIcon />{messages.signOut}</button>
       </div>}
