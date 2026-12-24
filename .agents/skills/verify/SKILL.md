@@ -36,7 +36,8 @@ make e2e TEST_DATABASE_URL='postgres://colliedesk:colliedesk@127.0.0.1:55452/col
    uses each file in `git diff --name-only --merge-base origin/main` (for a server file, search `web/src` for its API path).
 2. Find that sentence in [journeys.md](../../../docs/internals/journeys.md), or search the specs for
    words on the screen: `grep -rl 'Send and resolve' web/e2e --include='*.spec.ts'`.
-3. Read the spec. It must do your steps and check what the person sees. If none does, add the step to the
+3. Read the spec. It must do your steps and check what the person sees. Look for what it leaves out: a comment
+   ("not part of this check"), a list it cuts, a wait before the first check. If none does your steps, add the step to the
    nearest journey, or write a new spec with the setup of a near one. For a change only AI agents use, run
    `TestAgentJourneys` (command in journeys.md).
 
@@ -88,5 +89,6 @@ git worktree remove --force "$PWD-before"
 echo "select distinct datname from pg_stat_activity where datname <> 'postgres'" | db
 ```
 
-If the last command lists no database and you started the containers: `docker compose --profile test stop test-postgres mailpit`.
+Delete the temporary spec and lines you added; `git status` shows them. If the last command lists no database and
+the containers were not `Up` in step 1: `docker compose --profile test stop test-postgres mailpit`.
 A database of your own goes with its data: `docker compose -p "verify-$(basename "$PWD")" --profile test down -v`.
