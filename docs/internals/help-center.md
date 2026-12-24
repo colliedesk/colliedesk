@@ -572,7 +572,7 @@ Decisions and traps only. Code: `server/internal/helpcenter` (routing, pages, Ma
   port, so a server without TLS uses http) and records `address_checked_at` / `address_error`. It
   never follows a redirect, sends no credentials, reads only headers (16 KiB cap) and is bounded by
   8 s, long enough for on-demand issuance: on Cloud this first request is what makes Caddy ask
-  `tls-ask` and issue the certificate. The pages on a custom domain carry `Colliedesk-Help-Center:
+  `tls-ask` and issue the certificate. The pages on a custom domain carry `Help-Center-Check:
   helpcenter.Marker(workspace id, host)`; the workspace id is not public, so another server answering on
   the name cannot send it, and a missing or other value is "answers, but not with this help center".
   The admin typed the name, so the request is an SSRF risk: it runs only after DNS proved the claim,
@@ -722,6 +722,15 @@ Decisions and traps only. Code: `server/internal/helpcenter` (routing, pages, Ma
 
 ## Traps
 
+- **Nothing a customer receives names the product** (#125). `TestCustomerFacingSourcesNeverNameTheProduct`
+  reads the served files and Go strings, `TestEveryPublicPageIsFreeOfTheProductName` every public
+  route's answer, `TestEveryEmailToACustomerIsFreeOfTheProductName` the sent mail; a new public route
+  says who reads it in that test's table. Every help center and chat page names a tab icon
+  (`/_/blank-icon.png` without a favicon): a browser named none takes `/favicon.ico`, the product's
+  logo on the app's address, and `img-src 'self'` refuses a `data:` icon. `/r/` and `/f/` name no tab
+  icon: their `default-src 'none'` already stops the browser from fetching one. Every customer page,
+  those two included, names an `apple-touch-icon`: iOS takes `/apple-touch-icon.png` of the address for
+  a page that names none, and that path stays as it is (`server.json` names it).
 - **goldmark has quadratic paths, and every visit renders.** Measured on 100,000 characters: one line
   of `>` (or `1. `, `+ `) markers 2.7 s; one line of `[a](` or `![](` (links that never close) 3.6 s;
   25,000 headings of one name 24 s (goldmark looks for a free id suffix from 1 each time); `*a`, `_a`,

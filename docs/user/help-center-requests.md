@@ -41,8 +41,9 @@ that do not exist, and the links go.
    typed and says what to fix; files must be attached again, since a page without script cannot keep
    them.
 2. **Check your inbox**: the help center emails a link to the address typed. The email comes from
-   `noreply@<MAIL_FROM_DOMAIN>`, named `<help center title> via Colliedesk`, in the help center's
-   language. It names the help center's address and never repeats what was typed: whoever typed the
+   `noreply@<MAIL_FROM_DOMAIN>`, named after the help center's title (the workspace's name while it
+   has no title, the help center's host name when the title imitates a well-known brand), in the help
+   center's language. It names the help center's address and never repeats what was typed: whoever typed the
    address may not own it.
 3. **Confirm request**: the link opens a page with the subject and a **Confirm request** button.
    Opening the link changes nothing (mail scanners open links); the button sends it. The customer

@@ -25,7 +25,7 @@ docker compose exec -T server /app/collie config set-secret smtp.password < rela
 | `smtp.password` (`SMTP_PASSWORD`) | empty | Password or API key for the login (a secret: `set-secret`). |
 | `smtp.starttls` (`SMTP_STARTTLS`) | `true` | Require STARTTLS before login. |
 | `email.from_policy` (`EMAIL_FROM_POLICY`) | `verified` | `verified`: send as the support address only after its domain is verified ([verify the domain](../user/email-channel.md#send-from-your-own-domain)). `any`: always send as the support address. |
-| `mail_from.domain` (`MAIL_FROM_DOMAIN`) | empty | Domain used to send for workspaces whose domain is not verified, for example `mail.example.com`. |
+| `mail_from.domain` (`MAIL_FROM_DOMAIN`) | empty | Domain used to send for workspaces whose domain is not verified, for example `mail.example.com`. Customers see it in the sender's address, so pick a name of yours that you are happy to show them. |
 | `mail_from.inbound_secret` (`MAIL_FROM_INBOUND_SECRET`) | empty | Secret (32+ characters) for the forwarder of `MAIL_FROM_DOMAIN` (step 4). |
 | `hosted_mail.domain` (`HOSTED_MAIL_DOMAIN`) | empty | Hosted cloud only. Turns on `support@<workspace slug>.<this domain>` for every workspace. Needs `MAIL_FROM_INBOUND_SECRET`. Leave empty when you self-host. |
 | `resend.api_key` (`RESEND_API_KEY`) | empty | Resend API key. When set, domain verification uses the DNS records Resend lists (DKIM and SPF) instead of one TXT record. Needs a key that can add and verify domains. |

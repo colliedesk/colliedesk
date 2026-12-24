@@ -89,10 +89,12 @@ func Compose(message Outgoing) ([]byte, error) {
 		header("Auto-Submitted", "auto-replied")
 	}
 	header("List-Unsubscribe", angle(cleanLine(message.Unsubscribe)))
-	header("In-Reply-To", angle(message.InReplyTo))
+	header("In-Reply-To", angle(sendableID(message.InReplyTo)))
 	references := make([]string, 0, len(message.References))
 	for _, reference := range message.References {
-		references = append(references, angle(reference))
+		if id := sendableID(reference); id != "" {
+			references = append(references, angle(id))
+		}
 	}
 	header("References", strings.Join(references, " "))
 	header("MIME-Version", "1.0")
@@ -188,6 +190,14 @@ func replySubject(subject string) string {
 		return subject
 	}
 	return "Re: " + subject
+}
+
+// sendableID is id, or "" for one the server made itself (syntheticDomain): the recipient never saw it.
+func sendableID(id string) string {
+	if strings.HasSuffix(strings.Trim(cleanLine(id), "<>"), syntheticDomain) {
+		return ""
+	}
+	return id
 }
 
 func angle(id string) string {

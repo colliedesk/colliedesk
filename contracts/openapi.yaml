@@ -19903,8 +19903,8 @@ components:
           minLength: 1
           maxLength: 100
           description: >
-            The name customers see in the From line of every reply this channel sends (with " via Colliedesk"
-            while the domain is not verified) and in Reply-To. Renaming the workspace does not change it.
+            The name customers see in the From line of every reply this channel sends and in Reply-To.
+            Renaming the workspace does not change it.
         secret_set: {type: boolean}
         dns_records:
           type: array

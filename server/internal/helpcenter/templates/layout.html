@@ -54,6 +54,7 @@
 {{- end}}
 {{- with .Favicon}}
 <link rel="icon" href="{{.}}">
+<link rel="apple-touch-icon" href="{{.}}">
 {{- end}}
 {{- if not .Private}}{{range .StructuredData}}
 <script type="application/ld+json">{{.}}</script>

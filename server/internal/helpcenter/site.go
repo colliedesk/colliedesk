@@ -33,6 +33,10 @@ const (
 	pathPrefix = "/help/"
 	// stylePath holds the style sheet below every help center and below /help/. "_" is never a slug.
 	stylePath = "/_/"
+	// blankIconName, below stylePath, is the tab icon of a help center with no favicon of its own
+	// (blankIcon). A browser that is named no icon takes /favicon.ico of the address, which on the app's own
+	// address is the product's logo; img-src 'self' refuses a data: address, so it is the server's own.
+	blankIconName = "blank-icon.png"
 	// collectionPageSize is how many articles a collection page lists.
 	collectionPageSize = 50
 	// homeArticles is how many articles of each collection the home page lists.
@@ -76,6 +80,14 @@ func ScriptPolicy(script, frameAncestors string) string {
 func SearchPolicy(scripts ...string) string {
 	return ScriptPolicy(strings.Join(scripts, " "), "")
 }
+
+// BlankIconPath is blankIcon below /help/, for the pages the app renders: a page that names no home screen
+// icon gets /apple-touch-icon.png of the address, the product's logo, when saved to an iPhone's home screen.
+const BlankIconPath = pathPrefix + "_/" + blankIconName
+
+// blankIcon is a transparent 1x1 PNG.
+var blankIcon = []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89" +
+	"\x00\x00\x00\x0bIDATx\xdac`\x00\x02\x00\x00\x05\x00\x01\xe9\xfa\xdc\xd8\x00\x00\x00\x00IEND\xaeB`\x82")
 
 // slugShape is the shape the workspaces table enforces; anything else cannot be a workspace.
 var slugShape = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
@@ -175,8 +187,9 @@ func New(config Config) *Site {
 	if parsed, err := url.Parse(config.Origin); err == nil {
 		site.originHost = strings.ToLower(parsed.Hostname())
 	}
-	site.notFound = site.pages.render("missing", page{Lang: "en", T: uiTexts["en"], Title: "Page not found", Style: pathPrefix + strings.TrimPrefix(stylePath, "/") + site.pages.styleName})
-	site.notFoundOnHost = site.pages.render("missing", page{Lang: "en", T: uiTexts["en"], Title: "Page not found", Style: stylePath + site.pages.styleName})
+	site.notFound = site.pages.render("missing", page{Lang: "en", T: uiTexts["en"], Title: "Page not found", Style: pathPrefix + strings.TrimPrefix(stylePath, "/") + site.pages.styleName,
+		Favicon: pathPrefix + strings.TrimPrefix(stylePath, "/") + blankIconName})
+	site.notFoundOnHost = site.pages.render("missing", page{Lang: "en", T: uiTexts["en"], Title: "Page not found", Style: stylePath + site.pages.styleName, Favicon: stylePath + blankIconName})
 	return site
 }
 
@@ -318,6 +331,10 @@ func (s *Site) serve(response http.ResponseWriter, request *http.Request, at add
 	}
 	if inner == stylePath+s.pages.scriptName || base == pathPrefix+"_" && sub == "/"+s.pages.scriptName {
 		s.writeScript(response, request, s.pages.script)
+		return
+	}
+	if inner == stylePath+blankIconName || base == pathPrefix+"_" && sub == "/"+blankIconName {
+		s.writeBlankIcon(response, request)
 		return
 	}
 	if at.host == "" && !slugShape.MatchString(slug) {
@@ -799,7 +816,8 @@ func (s *Site) writeNotFoundPage(response http.ResponseWriter, v view, signIn *s
 }
 
 func (s *Site) writeBusy(response http.ResponseWriter, wait time.Duration, base string) {
-	body := s.pages.render("busy", page{Lang: "en", T: uiTexts["en"], Title: "Too many requests", Style: base + stylePath + s.pages.styleName})
+	body := s.pages.render("busy", page{Lang: "en", T: uiTexts["en"], Title: "Too many requests", Style: base + stylePath + s.pages.styleName,
+		Favicon: base + stylePath + blankIconName})
 	header := response.Header()
 	securityHeaders(header)
 	header.Set("Content-Type", "text/html; charset=utf-8")
@@ -831,6 +849,19 @@ func (s *Site) writeStyle(response http.ResponseWriter, request *http.Request, s
 	response.WriteHeader(http.StatusOK)
 	if request.Method != http.MethodHead {
 		_, _ = response.Write(style)
+	}
+}
+
+// writeBlankIcon sends blankIcon. A day in caches, as its address does not name its content.
+func (s *Site) writeBlankIcon(response http.ResponseWriter, request *http.Request) {
+	header := response.Header()
+	header.Set("Content-Type", "image/png")
+	header.Set("X-Content-Type-Options", "nosniff")
+	header.Set("Cache-Control", "public, max-age=86400")
+	header.Set("Content-Length", strconv.Itoa(len(blankIcon)))
+	response.WriteHeader(http.StatusOK)
+	if request.Method != http.MethodHead {
+		_, _ = response.Write(blankIcon)
 	}
 }
 

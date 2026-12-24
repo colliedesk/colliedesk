@@ -1805,7 +1805,8 @@ marks your articles' language for browsers and search engines.
 With a [brand](#brand):
 
 - The header shows the **logo** in place of the title, at most 40 pixels tall, with the logo's text
-  for screen readers. The **favicon** is the browser tab's icon. A logo or favicon in the media
+  for screen readers. The **favicon** is the browser tab's icon and the icon of a page saved to a phone's home screen;
+  without one both are blank. A logo or favicon in the media
   library's trash is not shown; restoring it brings it back.
 - The **website link** is in the header, named by its host (`acme.example`).
 - The footer shows the **contact**: the email address of a `mailto:` contact, **Contact us** for an

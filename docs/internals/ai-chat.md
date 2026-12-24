@@ -151,11 +151,13 @@ puts `{number, title}` in the page config; any other N, and the embed surface, g
 page never names a draft. chat.js shows it as the chip and sends `article_number` with the hand-off,
 which resolves it again (the browser is not trusted) and puts it in `channel_meta.handoff.article`.
 
-The widget and its frame talk by `postMessage` only: widget.js sends `{colliedesk: 'visible'}` into the
+The widget and its frame talk by `postMessage` only: widget.js sends `{cd: 'visible'}` into the
 frame first, and chat.js answers only `e.source === parent`, to that message's `e.origin`
 (`frame-ancestors` already holds the parent to the channel's `widget_origins`), never `'*'`. widget.js
 takes `unread`, `live` and `visible` only from its own frame and origin; one `sessionStorage` bit per tab
-(`colliedesk-live:<channel>`, no identifier) resumes a live chat on the next page of the site.
+(`cd-live:<channel>`, no identifier) resumes a live chat on the next page of the site. A site may still
+run the widget.js of before #125, which speaks the `colliedesk` key: chat.js hears its greeting and,
+until a current widget has greeted, sends both keys, for one release (#944).
 
 ## Streaming
 

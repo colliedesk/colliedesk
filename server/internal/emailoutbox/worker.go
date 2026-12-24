@@ -365,7 +365,7 @@ func (w *Worker) identity(item store.Delivery) (mail.Address, string, bool) {
 		return mail.Address{}, "", false
 	}
 	address := email.PlatformReplyFrom(item.ReplyToken, item.EmailMessageID, w.options.MailFromDomain)
-	return mail.Address{Name: item.SenderName + " via Colliedesk", Address: address}, address, true
+	return mail.Address{Name: item.SenderName, Address: address}, address, true
 }
 
 func truncate(value string) string {

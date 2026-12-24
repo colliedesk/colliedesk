@@ -140,6 +140,10 @@ func ids(value string) []string {
 	return result
 }
 
+// syntheticDomain ends the ids the server makes for mail without a usable Message-ID (boundID,
+// syntheticID). They are stored, so that a redelivery and a later reference still match, and never sent.
+const syntheticDomain = "@colliedesk.invalid"
+
 // boundID keeps Message-IDs indexable: an over-long ID maps to a stable digest, so a duplicate
 // delivery and a later reference to the same long ID still match.
 func boundID(id string) string {
@@ -147,7 +151,7 @@ func boundID(id string) string {
 		return id
 	}
 	digest := sha256.Sum256([]byte(id))
-	return "long-" + hex.EncodeToString(digest[:16]) + "@colliedesk.invalid"
+	return "long-" + hex.EncodeToString(digest[:16]) + syntheticDomain
 }
 
 // syntheticID identifies a message without Message-ID by its content, ignoring trace headers that
@@ -162,7 +166,7 @@ func syntheticID(header mail.Header, raw []byte) string {
 	} else if index := bytes.Index(raw, []byte("\n\n")); index >= 0 {
 		hash.Write(raw[index+2:])
 	}
-	return "sha256-" + hex.EncodeToString(hash.Sum(nil)[:16]) + "@colliedesk.invalid"
+	return "sha256-" + hex.EncodeToString(hash.Sum(nil)[:16]) + syntheticDomain
 }
 
 func firstN(values []string, n int) []string {

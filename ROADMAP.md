@@ -51,6 +51,9 @@ uptime and self-hosted installs.
 - **Results**: your numbers in Colliedesk next to the history you imported from Freshdesk (first
   response, time to resolve, reopens, volume, AI drafts), each opening the conversations it counts,
   with a share link and a weekly email to admins.
+- **No Colliedesk branding on anything your customers see**: emails, help center, help chat and
+  rating page. [What your customers see](docs/user/workspace.md#what-your-customers-see) lists the
+  addresses on Colliedesk Cloud that can still show it.
 
 ## Next
 
@@ -70,7 +73,6 @@ uptime and self-hosted installs.
 - Log time on conversations and export it per company ([#119](https://github.com/colliedesk/colliedesk/issues/119)).
 - Importer for Zendesk ([#122](https://github.com/colliedesk/colliedesk/issues/122)).
 - A sandbox workspace for testing an AI agent safely ([#116](https://github.com/colliedesk/colliedesk/issues/116)).
-- No Colliedesk branding on anything your customers see ([#125](https://github.com/colliedesk/colliedesk/issues/125)).
 
 How items get here: ideas start in [Discussions → Ideas](https://github.com/colliedesk/colliedesk/discussions/categories/ideas),
 where upvotes show how many teams need them. An idea we agree with becomes an issue labelled
