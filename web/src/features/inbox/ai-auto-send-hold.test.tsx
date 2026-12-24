@@ -11,7 +11,7 @@ const now = new Date('2026-11-29T15:43:00Z');
 
 function draft(change: Partial<AIDraft> = {}): AIDraft {
   return { id: '55555555-5555-4555-8555-555555555555', conversation_id: conversation, status: 'ready', source: 'ai', cc: null, written_by: null, files: [], error_code: null, prompt: '',
-    text: 'Hi Jordan, open tray two and pull the paper out.', missing_info: null, sources: [], warnings: [], model: 'claude-sonnet-5-5', outcome: null, similarity: null,
+    text: 'Hi Jordan, open tray two and pull the paper out.', missing_info: null, sources: [], lookups: [], warnings: [], model: 'claude-sonnet-5-5', outcome: null, similarity: null,
     sent_message_id: null, requested_by_agent_id: null, automatic: true, answers_message_id: '66666666-6666-4666-8666-666666666666', reply_needed: true,
     created_at: '2026-11-29T15:42:00Z', ready_at: '2026-11-29T15:42:10Z', decided_at: null, decided_by_name: null, restored_at: null, auto_send_candidate: null,
     would_auto_send: null, auto_send_excluded: null, gate_snapshot: null, auto_send_at: '2026-11-29T15:47:10Z', auto_send_stopped_at: null, auto_send_stopped_reason: null,

@@ -10,6 +10,7 @@ export const autoAnswerMessages = {
       workspace_not_ready: 'the workspace check is not done',
       no_reply_needed: 'it thought no reply was needed',
       not_email: 'the message did not come by email',
+      looked_up: 'it looked up customer data, so a person sends it',
       missing_info: 'it found information missing',
       warnings: 'it flagged something to check',
       no_article: 'it cited no article',

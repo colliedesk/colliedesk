@@ -6,6 +6,10 @@ import { levelName, scopeName } from './ai-levels';
 import { money } from './ai-level-dialogs';
 import type { Part } from './ai-level-dialogs';
 
+const lookupLabel = (event: AIEvent) => String((event.detail as { label?: unknown }).label ?? '');
+// Why Colliedesk itself stopped using a tool; such a line names no person.
+const droppedWhy = (event: AIEvent) => (event.kind === 'lookup_tools_changed' ? m.lookupDroppedWhy[String((event.detail as { reason?: unknown }).reason ?? '')] : undefined);
+
 function eventText(event: AIEvent): string {
   const label = event.provider_label ?? '';
   const detail = event.detail as { from?: Record<string, unknown>; to?: Record<string, unknown>; from_hint?: string; to_hint?: string; reason?: string };
@@ -15,6 +19,22 @@ function eventText(event: AIEvent): string {
     case 'provider_changed': return m.eventChanged(label);
     case 'provider_key_changed': return m.eventKey(label, detail.from_hint ?? '', detail.to_hint ?? '');
     case 'provider_removed': return m.eventRemoved(label);
+    case 'lookup_server_added': return m.eventLookupAdded(lookupLabel(event));
+    case 'lookup_server_removed': return m.eventLookupRemoved(lookupLabel(event));
+    case 'lookup_credential_changed': return m.eventLookupKey(lookupLabel(event), detail.from_hint ?? '', detail.to_hint ?? '');
+    case 'lookup_server_changed': {
+      const { from, to } = event.detail as { from?: { label?: string; enabled?: boolean }; to?: { label?: string; enabled?: boolean } };
+      const changes = [from?.label && to?.label && from.label !== to.label ? m.eventLookupRenamed(from.label, to.label) : '',
+        from?.enabled !== to?.enabled ? (to?.enabled ? m.eventLookupOn(lookupLabel(event)) : m.eventLookupOff(lookupLabel(event))) : ''];
+      return changes.filter(Boolean).join(' and ') || m.eventLookupChanged(lookupLabel(event));
+    }
+    case 'lookup_tools_changed': {
+      const { allowed = [], stopped = [] } = event.detail as { allowed?: string[]; stopped?: string[] };
+      const why = droppedWhy(event);
+      if (why) return m.eventLookupDropped(stopped.join(', '), lookupLabel(event), why);
+      return [allowed.length ? m.eventLookupAllowed(allowed.join(', '), lookupLabel(event)) : '', stopped.length ? m.eventLookupStopped(stopped.join(', '), lookupLabel(event)) : '']
+        .filter(Boolean).join(' and ');
+    }
     case 'chat_deleted': return m.eventChatDeleted(Number((event.detail as { turns?: number }).turns ?? 0));
     case 'backtest_confirmed': {
       // Who receives the conversations is what an admin agreed to: every provider is named.
@@ -23,11 +43,13 @@ function eventText(event: AIEvent): string {
     }
   }
   if (event.kind === 'automatic_limits_changed') {
-    const to = detail.to as { per_day?: number; per_minute?: number; draft_per_day?: number } | undefined;
-    const from = detail.from as { per_day?: number; per_minute?: number; draft_per_day?: number } | undefined;
-    if (from && to && to.draft_per_day !== undefined && from.draft_per_day !== to.draft_per_day && from.per_day === to.per_day && from.per_minute === to.per_minute) {
-      return m.eventAutomaticDrafts(from.draft_per_day ?? 0, to.draft_per_day);
-    }
+    type Limits = { per_day?: number; per_minute?: number; draft_per_day?: number; lookup_per_day?: number };
+    const to = detail.to as Limits | undefined;
+    const from = detail.from as Limits | undefined;
+    const runs = from?.per_day !== to?.per_day || from?.per_minute !== to?.per_minute;
+    const drafts = from?.draft_per_day !== to?.draft_per_day;
+    if (from && to?.lookup_per_day !== undefined && from.lookup_per_day !== to.lookup_per_day && !runs && !drafts) return m.eventLookupsPerDay(from.lookup_per_day ?? 0, to.lookup_per_day);
+    if (from && to?.draft_per_day !== undefined && drafts && !runs) return m.eventAutomaticDrafts(from.draft_per_day ?? 0, to.draft_per_day);
     return m.eventAutomatic(to?.per_day ?? 0, to?.per_minute ?? 0);
   }
   if (event.kind === 'channel_level_changed') {
@@ -83,7 +105,7 @@ export function History({ events, timezone }: { events: AIEvent[]; timezone: str
     <section className="panel" aria-label={m.tabHistory}>
       {events.length === 0 ? <p className="ai-prov-empty muted-copy">{m.historyEmpty}</p>
         : <ul className="ai-history">{events.map((event) => <li key={event.id}><time dateTime={event.created_at}>{formatDate(event.created_at, timezone)}</time>
-          <span><b>{event.actor_name ?? m.someone}</b>{event.via_token && m.viaToken} {eventText(event)}</span></li>)}</ul>}
+          <span>{!droppedWhy(event) && <><b>{event.actor_name ?? m.someone}</b>{event.via_token && m.viaToken} </>}{eventText(event)}</span></li>)}</ul>}
     </section>
     <p className="help ai-help">{m.historyHelp} <HelpTip label={m.tabHistory} text={m.historyWhy} /></p>
   </>;

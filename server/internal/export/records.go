@@ -1024,6 +1024,54 @@ type AIProvider struct {
 	Routing json.RawMessage `json:"routing"`
 }
 
+// AILookupServer is an MCP server AI may look customer data up on, with the tools it offered when
+// last read. The credential is not exported.
+type AILookupServer struct {
+	ID             string    `json:"id"`
+	Label          string    `json:"label"`
+	URL            string    `json:"url"`
+	AuthKind       string    `json:"auth_kind"`
+	HeaderName     *string   `json:"header_name"`
+	CredentialHint *string   `json:"credential_hint"`
+	Enabled        bool      `json:"enabled"`
+	CheckStatus    string    `json:"check_status"`
+	CheckErrorCode *string   `json:"check_error_code"`
+	CheckedAt      time.Time `json:"checked_at"`
+	CreatedBy      *string   `json:"created_by"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+	// Tools are the tools the server offered: name, title, description, input_schema, read_only,
+	// fingerprint (hex), offered, allowed, customer_argument, any_customer, changed_at, allowed_by,
+	// allowed_at.
+	Tools json.RawMessage `json:"tools"`
+}
+
+// AILookupCall is one call a reply draft asked a lookup server for. Input and result are erased with
+// the draft's text.
+type AILookupCall struct {
+	ID                 string          `json:"id"`
+	DraftID            *string         `json:"draft_id"`
+	TaskID             *string         `json:"task_id"`
+	ServerID           *string         `json:"server_id"`
+	ServerLabel        string          `json:"server_label"`
+	Tool               string          `json:"tool"`
+	ToolTitle          *string         `json:"tool_title"`
+	AnyCustomer        bool            `json:"any_customer"`
+	FilledByColliedesk *string         `json:"filled_by_colliedesk"`
+	Input              json.RawMessage `json:"input"`
+	Result             *string         `json:"result"`
+	ResultCut          bool            `json:"result_cut"`
+	Sent               bool            `json:"sent"`
+	Used               bool            `json:"used"`
+	Automatic          bool            `json:"automatic"`
+	Status             string          `json:"status"`
+	ErrorCode          *string         `json:"error_code"`
+	StartedAt          time.Time       `json:"started_at"`
+	FinishedAt         *time.Time      `json:"finished_at"`
+	LatencyMS          *int            `json:"latency_ms"`
+	TextClearedAt      *time.Time      `json:"text_cleared_at"`
+}
+
 // AISlot is one AI feature's setting: where it runs, the model, on or off, and who consented.
 type AISlot struct {
 	Slot       string  `json:"slot"`
@@ -1209,6 +1257,8 @@ type AIDraft struct {
 	AutoSendStoppedReason    *string         `json:"auto_send_stopped_reason"`
 	AutoCheckWanted          *bool           `json:"auto_check_wanted"`
 	AutoCheck                json.RawMessage `json:"auto_check"`
+	// LookedUp says the draft asked a lookup server about the customer: AI never sends it by itself.
+	LookedUp bool `json:"looked_up"`
 	// Files are the files left with a written draft, copied under ai-drafts/<id>/ (Path); empty once it
 	// was sent (the reply's attachments hold the ones sent) or 90 days after it ended.
 	Files []AIDraftFile `json:"files"`
@@ -1251,13 +1301,15 @@ type ResultsHistory struct {
 	UpdatedAt          time.Time  `json:"updated_at"`
 }
 
-// AIAutomaticLimits is how many automatic AI tasks the workspace runs a UTC day and a minute, and how
-// many drafts and intake decisions of them a day; written once someone set them.
+// AIAutomaticLimits is how many automatic AI tasks the workspace runs a UTC day and a minute, how
+// many drafts and intake decisions of them a day, and how many lookups drafts make a day; written
+// once someone set them.
 type AIAutomaticLimits struct {
 	PerDay       int       `json:"per_day"`
 	PerMinute    int       `json:"per_minute"`
 	DraftPerDay  int       `json:"draft_per_day"`
 	IntakePerDay int       `json:"intake_per_day"`
+	LookupPerDay int       `json:"lookup_per_day"`
 	UpdatedBy    *string   `json:"updated_by"`
 	UpdatedAt    time.Time `json:"updated_at"`
 }
@@ -1608,7 +1660,7 @@ type Conversation struct {
 }
 
 // Sink receives the records of one workspace in archive order: Workspace, then Agent*, Contact*,
-// ContactMerge*, Tag*, SavedReply*, SavedReplyVersion*, SavedView*, AgentRequest*, ImportJob*, ImportPerson*, ImportItem*, AIProvider*, AISlot*, AISettingsEvent*, AISourceConsent*, AIUsage*, AIDraft*, AITriage*, AIChatSession*, LiveChat*, ResultsBaseline*, ResultsHistory*, AIAutomaticLimits*, ResponseTargets*, MigrationRequest*, AutofixInstallation*, AutofixRepo*, AutofixConnector*, Fix*, FixEvent*, Channel*, ChannelEvent*, ChannelAILevel*, ChannelInboundEvent*, ChannelThread*, ChannelThreadItem*, ChannelSender*, NumberSeries*, ConversationThreadItem*, ConversationThreadKey*, IntakeGathering*, IntakeDecision*, IntakeEvalRun*, MessageMove*, SavedReplyApplication*, AIBacktest*, then per conversation BeginConversation, Message*, EndConversation. A conversation is
+// ContactMerge*, Tag*, SavedReply*, SavedReplyVersion*, SavedView*, AgentRequest*, ImportJob*, ImportPerson*, ImportItem*, AIProvider*, AISlot*, AISettingsEvent*, AISourceConsent*, AIUsage*, AILookupServer*, AILookupCall*, AIDraft*, AITriage*, AIChatSession*, LiveChat*, ResultsBaseline*, ResultsHistory*, AIAutomaticLimits*, ResponseTargets*, MigrationRequest*, AutofixInstallation*, AutofixRepo*, AutofixConnector*, Fix*, FixEvent*, Channel*, ChannelEvent*, ChannelAILevel*, ChannelInboundEvent*, ChannelThread*, ChannelThreadItem*, ChannelSender*, NumberSeries*, ConversationThreadItem*, ConversationThreadKey*, IntakeGathering*, IntakeDecision*, IntakeEvalRun*, MessageMove*, SavedReplyApplication*, AIBacktest*, then per conversation BeginConversation, Message*, EndConversation. A conversation is
 // streamed message by message because one thread can be larger than any sensible page. Writer is the Sink that builds the archive.
 type Sink interface {
 	Workspace(Workspace) error
@@ -1656,6 +1708,8 @@ type Sink interface {
 	AISettingsEvent(AISettingsEvent) error
 	AISourceConsent(AISourceConsent) error
 	AIUsage(AIUsage) error
+	AILookupServer(AILookupServer) error
+	AILookupCall(AILookupCall) error
 	AIDraft(AIDraft) error
 	AITriage(AITriage) error
 	AIAutoAnswerFeedback(AIAutoAnswerFeedback) error

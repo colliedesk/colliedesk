@@ -129,6 +129,11 @@ BEGIN
         UPDATE ai_slots SET default_level = 'suggest' WHERE workspace_id = '$wid' AND default_level = 'auto';
         UPDATE ai_slots SET default_level = 'off' WHERE workspace_id = '$wid' AND slot = 'draft' AND default_level = 'suggest';
     END IF;
+    -- A lookup server comes back turned off, also one removed after the backup: an admin turns it on
+    -- again before AI reaches another system with its old credential.
+    IF to_regclass('ai_lookup_servers') IS NOT NULL THEN
+        UPDATE ai_lookup_servers SET enabled = false WHERE workspace_id = '$wid';
+    END IF;
     IF to_regclass('channel_ai_levels') IS NOT NULL THEN
         UPDATE channel_ai_levels SET level = 'suggest' WHERE workspace_id = '$wid' AND level = 'auto';
         UPDATE channel_ai_levels SET level = 'off' WHERE workspace_id = '$wid' AND slot = 'draft' AND level = 'suggest';

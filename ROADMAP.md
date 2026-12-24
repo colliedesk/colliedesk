@@ -43,6 +43,9 @@ uptime and self-hosted installs.
   tickets, with their sources shown; your own provider key or the server's; optionally a draft for
   every customer message and suggestions that apply themselves (with Undo). AI sends a reply by itself
   only where an admin turned on Auto, and only from articles that earned it.
+- **Customer data in drafts**: reply drafts look up plans, orders or invoices through your own MCP
+  servers, only with the read-only tools you allow; a draft that looked something up is always sent by a
+  person.
 - **Auto-answer**: off until an admin turns it on; AI sends a reply by itself only from articles whose
   drafts a person sent as written 10 times and, with imported history, after a check on past
   conversations found none wrong; every reply waits 5 minutes with Stop, is checked by a person at
@@ -72,7 +75,6 @@ uptime and self-hosted installs.
 ## Later
 
 - Slack notifications ([#102](https://github.com/colliedesk/colliedesk/issues/102)).
-- AI drafts that look up customer data through your MCP servers, read-only ([#104](https://github.com/colliedesk/colliedesk/issues/104)).
 - Procedures: tell the AI how to handle each kind of request and which tools it may use; actions wait for a person's approval ([#825](https://github.com/colliedesk/colliedesk/issues/825)).
 - Importer for Zendesk ([#122](https://github.com/colliedesk/colliedesk/issues/122)).
 

@@ -2,6 +2,7 @@ package aiprovider
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 )
@@ -33,7 +34,8 @@ type FakeReply struct {
 	// Deltas are the pieces Stream hands out, in order; Response.Text defaults to their join. A
 	// stream with an Err fails after its deltas, with Response as what it had answered.
 	Deltas []string
-	// Hold, when set, is waited for after the first delta: a test cuts the call there.
+	// Hold, when set, is waited for after the first delta of a stream, and before the answer of a
+	// whole one: a test cuts the call there.
 	Hold <-chan struct{}
 }
 
@@ -68,6 +70,9 @@ func (f *Fake) Check(ctx context.Context, model string) (Response, error) {
 func (f *Fake) Stream(ctx context.Context, request Request, onText func(text string)) (Response, error) {
 	if err := request.Validate(); err != nil {
 		return Response{}, err
+	}
+	if len(request.Tools) > 0 {
+		return Response{}, errors.New("aiprovider: a request with tools is never streamed")
 	}
 	f.mu.Lock()
 	f.requests = append(f.requests, request)
@@ -128,16 +133,31 @@ func (f *Fake) Complete(ctx context.Context, request Request) (Response, error) 
 	answer := f.Answer
 	f.mu.Unlock()
 
+	if reply != nil && reply.Hold != nil {
+		select {
+		case <-reply.Hold:
+		case <-ctx.Done():
+		}
+	}
 	if err := ctx.Err(); err != nil {
 		return Response{}, transportError(ctx, err)
 	}
 	switch {
 	case reply != nil:
-		return reply.Response, reply.Err
+		return withTurn(reply.Response), reply.Err
 	case answer != nil:
-		return answer(request)
+		response, err := answer(request)
+		return withTurn(response), err
 	}
 	return f.fixed(request), nil
+}
+
+// withTurn fills the assistant's turn a scripted answer with tool calls leaves out.
+func withTurn(response Response) Response {
+	if len(response.ToolCalls) > 0 && response.Turn.Role == "" {
+		response.Turn = Message{Role: RoleAssistant, Text: response.Text, ToolCalls: response.ToolCalls}
+	}
+	return response
 }
 
 // fixed is the answer of a request nothing scripted.

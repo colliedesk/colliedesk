@@ -6,6 +6,7 @@ import type { AIDraft } from './ai-draft-api';
 import { aiDraftMessages as text } from './ai-draft-messages';
 import { SparklesIcon, XIcon } from '../../ui/icons';
 import { AISources } from './ai-sources';
+import { AILookups, otherWarnings, warningTexts, WriterWarning } from './ai-draft-lookups';
 import { refusalCode, SettingsWay } from './ai-failure';
 import { useWaitedDraft } from './use-waited-draft';
 import './ai-draft.css';
@@ -92,7 +93,7 @@ export function AIDraftPanel({ conversationId, agentId, hasText, canManage = fal
     setAsking(true);
   };
   const use = (how: DraftUse) => {
-    if (draft?.text) onUse(draft.text, how, draft.id, draft.warnings.map((warning) => warning.value));
+    if (draft?.text) onUse(draft.text, how, draft.id, warningTexts(draft));
   };
   return (
     <section className="ai-draft" aria-label={text.heading} ref={root} onKeyDown={onKey}>
@@ -130,24 +131,27 @@ export function AIDraftPanel({ conversationId, agentId, hasText, canManage = fal
           <button type="button" onClick={again}>{text.again}</button>
         </div>
       )}
-      {draft?.status === 'ready' && draft.outcome === null && draft.text && <ReadyDraft draft={draft} hasText={hasText} onUse={use} onDiscard={() => discard.mutate(draft)} onAgain={again} busy={discard.isPending} />}
+      {draft?.status === 'ready' && draft.outcome === null && draft.text && <ReadyDraft draft={draft} hasText={hasText} onUse={use} onDiscard={() => discard.mutate(draft)} onAgain={again} busy={discard.isPending} canManage={canManage} />}
     </section>
   );
 }
 
-function ReadyDraft({ draft, hasText, onUse, onDiscard, onAgain, busy }: { draft: AIDraft; hasText: boolean; onUse: (how: DraftUse) => void; onDiscard: () => void; onAgain: () => void; busy: boolean }) {
+function ReadyDraft({ draft, hasText, onUse, onDiscard, onAgain, busy, canManage }: { draft: AIDraft; hasText: boolean; onUse: (how: DraftUse) => void; onDiscard: () => void; onAgain: () => void; busy: boolean; canManage: boolean }) {
+  const warnings = otherWarnings(draft);
   return (
     <div className="ai-draft-ready">
-      {draft.warnings.length > 0 && (
+      {warnings.length > 0 && (
         <div className="ai-draft-check" role="alert">
           <strong>{text.checkHeading}</strong>
           <span>{text.checkBody}</span>
-          <ul>{draft.warnings.map((warning) => <li key={warning.kind + warning.value}><code>{warning.value}</code> <span>({text.warningKind[warning.kind] ?? warning.kind})</span></li>)}</ul>
+          <ul>{warnings.map((warning) => <li key={warning.kind + warning.value}><code>{warning.value}</code> <span>({text.warningKind[warning.kind] ?? warning.kind})</span></li>)}</ul>
         </div>
       )}
+      <WriterWarning draft={draft} />
       <p className="ai-draft-text" tabIndex={0}>{draft.text}</p>
       {draft.missing_info && <p className="ai-draft-missing"><strong>{text.missingInfo}:</strong> {draft.missing_info}</p>}
       <AISources sources={draft.sources} empty={text.noSources} />
+      <AILookups draft={draft} canManage={canManage} />
       <p className="ai-draft-quiet">{text.editable}</p>
       <div className="ai-draft-actions">
         <button type="button" className="primary-action" title={hasText ? text.replaceTitle : undefined} onClick={() => onUse('replace')}>{hasText ? text.replace : text.useDraft}</button>

@@ -493,6 +493,15 @@ var routeAccess = map[string]TokenAccess{
 	// much automatic work runs; the monthly allowance still bounds the money.
 	"GET /api/v1/ai/usage":      need(auth.PermBillingRead),
 	"GET /api/v1/ai/chat/usage": need(auth.PermBillingRead),
+	// Lookup servers (#104): reading shows no credential; a route that carries one needs
+	// manage_credentials; allowing a tool decides what customer data leaves, like turning a feature on.
+	"GET /api/v1/ai/lookup-servers":                 need(auth.PermAISettingsRead),
+	"POST /api/v1/ai/lookup-servers":                need(auth.PermAISettingsManageCredentials),
+	"PATCH /api/v1/ai/lookup-servers/{id}":          need(auth.PermAISettingsUpdate),
+	"PUT /api/v1/ai/lookup-servers/{id}/credential": need(auth.PermAISettingsManageCredentials),
+	"POST /api/v1/ai/lookup-servers/{id}/check":     need(auth.PermAISettingsUpdate),
+	"DELETE /api/v1/ai/lookup-servers/{id}":         need(auth.PermAISettingsUpdate),
+	"GET /api/v1/ai/lookup-calls":                   need(auth.PermAISettingsRead),
 	// Shadow auto-answer readiness reads the AI settings' numbers (#281).
 	"GET /api/v1/ai/draft/readiness": need(auth.PermAISettingsRead),
 	// Stopping a reply AI is about to send, and checking one it sent, are part of answering customers.

@@ -59,6 +59,7 @@ var waysOut = map[string]string{
 	"resend/domains.go":                   "domain verification, which a sandbox refuses",
 	"helpcenter/address-check.go":         "a help center's own domain, which a sandbox refuses to set",
 	"hcanalytics/send.go":                 "events of a public help center, which a sandbox cannot turn on",
+	"lookup/lookup.go":                    "calls a workspace's lookup server, which a sandbox refuses to connect",
 	"mailimage/fetch.go":                  "fetches remote pictures of received email, and a sandbox receives none",
 	"metaconversions/worker.go":           "conversion events of sign-ups and payments; a sandbox is neither",
 	"telemetry/funnel.go":                 "funnel events, which nothing records for a sandbox",

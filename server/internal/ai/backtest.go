@@ -676,7 +676,7 @@ func (s *Service) runBacktestDraft(ctx context.Context, run *Run) error {
 	if err != nil {
 		return err
 	}
-	written, err := s.writeDraft(ctx, run, c)
+	written, err := s.writeDraft(ctx, run, c, nil)
 	if err != nil {
 		return err
 	}

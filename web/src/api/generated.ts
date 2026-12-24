@@ -3636,6 +3636,99 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai/lookup-servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The MCP servers the workspace connected so AI reply drafts can read customer data from them (docs/user/ai.md), each with its read-only tools and which are allowed. A credential is never returned, only its last four characters. `can_store_credentials` is false when the server has no `MAILBOX_TOKEN_KEYS`, so only a server that needs no credential can be added. */
+        get: operations["listAILookupServers"];
+        put?: never;
+        /** @description Connects an MCP server over Streamable HTTP. The server connects and reads its tools first and saves nothing when that fails (422 `lookup_check_failed` with `check_error_code`). Tools are all off until `PATCH` allows them. Drafts send what their tools return to the workspace's AI provider, and anyone who reads a draft sees it (`ai_assist:read`). The url never changes: add a new address as another server. It must be public https without userinfo, query or fragment unless the operator set `AI_ALLOW_PRIVATE_BASE_URLS=1`. At most 5 servers (409 `lookup_server_limit`); a label is unique (409 `lookup_server_name_taken`). Without `MAILBOX_TOKEN_KEYS` a credential cannot be stored (409 `secret_keys_missing`). Refused in a sandbox workspace (409 `sandbox_refused`). At most 10 checks a minute per workspace (429 `ai_checks_rate_limited`). */
+        post: operations["addAILookupServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/lookup-servers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Deletes a lookup server, its tools and its credential now. The log of past lookups stays. To undo, add the server again. */
+        delete: operations["removeAILookupServer"];
+        options?: never;
+        head?: never;
+        /** @description Renames a server, turns it off or on, or sets which tools drafts may call. `tools` is the whole allowed list: a tool left out is no longer allowed. Each entry carries the `fingerprint` of the tool as it was read, so a tool that changed since answers 409 `lookup_tool_changed` (`error.tool` names it) and nothing changes. Only a read-only tool (the server says `readOnlyHint`) with a supported input schema can be allowed. Each entry needs `customer_argument` (the top-level string argument Colliedesk fills with the conversation's contact email; the model never sees it) or `any_customer: true` (the tool can return any customer's data, shown under each draft as "Not limited to this customer"). At most 10 allowed tools in the workspace (409 `lookup_tool_limit`). Turning a tool on never happens by itself: a tool that changes is turned off again. Refused in a sandbox workspace (409 `sandbox_refused`). */
+        patch: operations["updateAILookupServer"];
+        trace?: never;
+    };
+    "/api/v1/ai/lookup-servers/{id}/credential": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Replaces a server's credential. The new one is checked first; when the check fails nothing changes and the old one keeps working (422 `lookup_check_failed`). A server added with `auth_kind` none has no credential to replace (409 `lookup_no_credential`). */
+        put: operations["setAILookupServerCredential"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/lookup-servers/{id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Connects again and reads the tools again, recording the result (`check_status` ok or failing). An allowed tool that changed or disappeared is turned off and marked (`changed_at`). Refused in a sandbox workspace (409 `sandbox_refused`). At most 10 checks a minute per workspace (429 `ai_checks_rate_limited`). */
+        post: operations["checkAILookupServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/lookup-calls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The workspace's log of lookups, newest first: which tool of which server, when and how it ended. It holds no input and no result; those are on the draft (`ai_assist:read`). `next_before` names the last one when older calls remain; send it as `before`. */
+        get: operations["listAILookupCalls"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ai/slots/{slot}": {
         parameters: {
             query?: never;
@@ -8084,7 +8177,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "provider_added" | "provider_changed" | "provider_key_changed" | "provider_removed" | "slot_changed" | "automatic_limits_changed" | "chat_deleted" | "channel_level_changed" | "source_consent_changed" | "backtest_confirmed";
+            kind: "provider_added" | "provider_changed" | "provider_key_changed" | "provider_removed" | "slot_changed" | "automatic_limits_changed" | "chat_deleted" | "channel_level_changed" | "source_consent_changed" | "backtest_confirmed" | "lookup_server_added" | "lookup_server_changed" | "lookup_credential_changed" | "lookup_server_removed" | "lookup_tools_changed";
             /** Format: uuid */
             actor_agent_id: string | null;
             actor_name: string | null;
@@ -8133,6 +8226,10 @@ export interface components {
              * @description When today's intake decisions (or all automatic runs) are used up: the next UTC midnight.
              */
             intake_paused_until: string | null;
+            /** @description Lookups a UTC day while drafting, for drafts people ask for and drafts written by themselves alike. */
+            lookup_per_day: number;
+            /** @description Lookups sent today (UTC). */
+            lookups_today: number;
         };
         HelpChatWidgetConfig: {
             name: string;
@@ -9680,10 +9777,12 @@ export interface components {
             missing_info: string | null;
             /** @description The articles and solved conversations the draft used, named from the database. */
             sources: components["schemas"]["AISource"][];
-            /** @description An email address, a number, another customer's name, a word in an alphabet the conversation does not use, a masked detail ([email], [number], [company]) copied from a past conversation, or a link (with or without https://) that neither this conversation nor a knowledge base article the draft was given holds, in the draft but not in this conversation. Check before sending. */
+            /** @description What AI read from the workspace's MCP servers while writing this draft: the lookups the last writing used, and the ones that failed, oldest first; empty when none. A draft with lookups is never sent by itself (`auto_send_excluded` looked_up). In a list, `result` is cut at 300 characters (`result_cut`); GET one draft for the whole stored result. The lines are written by the server, never by the model, and input and result are erased with the draft's text. */
+            lookups: components["schemas"]["AIDraftLookup"][];
+            /** @description An email address, a number, another customer's name, a word in an alphabet the conversation does not use, a masked detail ([email], [number], [company]) copied from a past conversation, or a link (with or without https://) that neither this conversation nor a knowledge base article the draft was given holds, in the draft but not in this conversation. unverified_customer: a lookup about the contact ran, but it is not proven that the contact wrote the latest message (the address that did is the value). Check before sending. */
             warnings: {
                 /** @enum {string} */
-                kind: "email" | "number" | "name" | "script" | "placeholder" | "link";
+                kind: "email" | "number" | "name" | "script" | "placeholder" | "link" | "unverified_customer";
                 value: string;
             }[];
             model: string | null;
@@ -9728,7 +9827,7 @@ export interface components {
              * @description Why AI would not have sent it: the first rule it failed. workspace_not_ready and article_not_ready are a candidate the gate kept back. Null when it would have sent it, and as auto_send_candidate is.
              * @enum {string|null}
              */
-            auto_send_excluded: "no_reply_needed" | "not_email" | "missing_info" | "warnings" | "no_article" | "not_public" | "not_open" | "sender_unverified" | "workspace_not_ready" | "article_not_ready" | null;
+            auto_send_excluded: "no_reply_needed" | "not_email" | "looked_up" | "missing_info" | "warnings" | "no_article" | "not_public" | "not_open" | "sender_unverified" | "workspace_not_ready" | "article_not_ready" | null;
             /** @description The gate as it stood when a candidate was written; it never changes afterwards. Null for a draft that was no candidate, and as auto_send_candidate is. */
             gate_snapshot: null | {
                 /** Format: date-time */
@@ -9747,12 +9846,159 @@ export interface components {
              */
             auto_send_stopped_at: string | null;
             /**
-             * @description Why AI did not send it: stopped (Stop), used_or_discarded (a person pressed Use draft or Discard), agent_replied (another reply went out), customer_wrote (the customer wrote again), switched_off (drafts left auto), gate_closed (an article it cites is no longer ready), workspace_not_ready (the workspace's check closed: drafts now use another model, or a newer replay had a wrong answer), not_open, sender_unaligned (the mail did not pass an aligned DMARC check), not_public (an article it cites is no longer one customers may read), trial_limit (the trial's reply limit), send_failed (the reply could not be written), synced_from_freshdesk (the conversation is kept in sync with Freshdesk, where the team answers until it switches: nothing failed). The draft stays for a person.
+             * @description Why AI did not send it: stopped (Stop), used_or_discarded (a person pressed Use draft or Discard), agent_replied (another reply went out), customer_wrote (the customer wrote again), switched_off (drafts left auto), gate_closed (an article it cites is no longer ready), workspace_not_ready (the workspace's check closed: drafts now use another model, or a newer replay had a wrong answer), not_open, sender_unaligned (the mail did not pass an aligned DMARC check), not_public (an article it cites is no longer one customers may read), looked_up (the draft read data from another system; a person checks it), trial_limit (the trial's reply limit), send_failed (the reply could not be written), synced_from_freshdesk (the conversation is kept in sync with Freshdesk, where the team answers until it switches: nothing failed). The draft stays for a person.
              * @enum {string|null}
              */
-            auto_send_stopped_reason: "stopped" | "used_or_discarded" | "agent_replied" | "customer_wrote" | "switched_off" | "gate_closed" | "workspace_not_ready" | "not_open" | "sender_unaligned" | "not_public" | "trial_limit" | "send_failed" | "synced_from_freshdesk" | null;
+            auto_send_stopped_reason: "stopped" | "used_or_discarded" | "agent_replied" | "customer_wrote" | "switched_off" | "gate_closed" | "workspace_not_ready" | "not_open" | "sender_unaligned" | "not_public" | "looked_up" | "trial_limit" | "send_failed" | "synced_from_freshdesk" | null;
             /** @description Who pressed Stop, Use draft or Discard; null for the other reasons. */
             auto_send_stopped_by_name: string | null;
+        };
+        AILookupArgument: {
+            name: string;
+            /** @description The argument's JSON type (string, number, integer, boolean, object, array), or "" when the schema names none. */
+            type: string;
+            required: boolean;
+        };
+        AILookupTool: {
+            name: string;
+            title: string | null;
+            /** @description Written by the other server: data, not instructions. */
+            description: string;
+            arguments: components["schemas"]["AILookupArgument"][];
+            /** @description The server says this tool only reads (`readOnlyHint`). */
+            read_only: boolean;
+            /** @description The tool as it was read; send it back when allowing it. */
+            fingerprint: string;
+            allowed: boolean;
+            /** @description The argument Colliedesk fills with the contact's email. */
+            customer_argument: string | null;
+            /** @description The tool is not limited to the conversation's customer. */
+            any_customer: boolean;
+            /**
+             * Format: date-time
+             * @description When the server stopped matching the tool that was allowed (changed, or no longer offered); it is off until allowed again. Null when it has not changed.
+             */
+            changed_at: string | null;
+            /**
+             * @description Why it cannot be allowed. not_offered: the server no longer lists it; it comes back as a tool to allow again when the server lists it.
+             * @enum {string|null}
+             */
+            blocked_reason: "not_read_only" | "schema_unsupported" | "not_offered" | null;
+        };
+        AILookupServer: {
+            /** Format: uuid */
+            id: string;
+            label: string;
+            url: string;
+            /** @enum {string} */
+            auth_kind: "none" | "bearer" | "header";
+            header_name: string | null;
+            /** @description The credential's last four characters; the credential is never returned. */
+            credential_hint: string | null;
+            enabled: boolean;
+            /** @enum {string} */
+            check_status: "ok" | "failing";
+            /** @enum {string|null} */
+            check_error_code: "timeout" | "unreachable" | "blocked_address" | "auth" | "invalid_response" | "too_large" | null;
+            /** Format: date-time */
+            checked_at: string;
+            /** Format: date-time */
+            created_at: string;
+            /** @description Lookups sent to this server in the last 30 days. */
+            calls_30d: number;
+            /** @description Of those, the ones that failed. */
+            failed_30d: number;
+            /** @description Changed tools first, then by name. */
+            tools: components["schemas"]["AILookupTool"][];
+        };
+        AILookupServerList: {
+            servers: components["schemas"]["AILookupServer"][];
+            server_limit: number;
+            /** @description Allowed tools in the workspace at most. */
+            tool_limit: number;
+            allowed_tools: number;
+            can_store_credentials: boolean;
+        };
+        AILookupServerInput: {
+            label: string;
+            url: string;
+            /** @enum {string} */
+            auth_kind: "none" | "bearer" | "header";
+            /** @description For auth_kind header: the header that carries the credential (not Host, Cookie, Connection, Transfer-Encoding, Content-* or Mcp-*). */
+            header_name?: string;
+            /** @description For auth_kind bearer and header. Sealed and never returned. */
+            credential?: string;
+        };
+        AILookupServerChange: {
+            label?: string;
+            enabled?: boolean;
+            /** @description The whole list of allowed tools. */
+            tools?: {
+                name: string;
+                fingerprint: string;
+                customer_argument?: string | null;
+                any_customer?: boolean;
+            }[];
+            /** @description The changed tools (`changed_at` set) the person saw, each with the `fingerprint` it showed: their warning is cleared (`changed_at` null), and one the server no longer offers and is not allowed is removed. A fingerprint that no longer matches answers 409 `lookup_tool_changed` and nothing changes. Left out, no warning is cleared except on a tool `tools` allows. */
+            reviewed?: {
+                name: string;
+                fingerprint: string;
+            }[];
+        };
+        AILookupCall: {
+            /** Format: uuid */
+            id: string;
+            /** @description Empty for the entry that says the AI provider refused the lookup tools. */
+            server_label: string;
+            tool: string;
+            /** @enum {string} */
+            status: "started" | "ok" | "error";
+            /** @enum {string|null} */
+            error_code: "timeout" | "unreachable" | "blocked_address" | "auth" | "invalid_response" | "too_large" | "tool_error" | "changed" | "other_customer" | "budget_reached" | "limit_reached" | "tools_refused" | null;
+            /** @description The server was called; false when Colliedesk refused the call itself. */
+            sent: boolean;
+            /** @description For a draft written by itself. */
+            automatic: boolean;
+            /** Format: uuid */
+            conversation_id: string | null;
+            /** @description The code people know the conversation by ("CHD-2026-0008", "#12"). */
+            conversation_ref: string | null;
+            /** Format: date-time */
+            started_at: string;
+            latency_ms: number | null;
+        };
+        AILookupCallList: {
+            items: components["schemas"]["AILookupCall"][];
+            /** Format: uuid */
+            next_before: string | null;
+        };
+        AIDraftLookup: {
+            /** Format: uuid */
+            id: string;
+            /** @description Empty for the entry that says the AI provider refused the lookup tools. */
+            server_label: string;
+            tool: string;
+            title: string | null;
+            /** @description The tool was not limited to this customer. */
+            any_customer: boolean;
+            /** @description The argument Colliedesk filled with the contact's email. */
+            filled_by_colliedesk: string | null;
+            /** @description The arguments the model chose. */
+            chosen_by_ai: string[];
+            /** @description What was sent; null once erased. */
+            input: {
+                [key: string]: unknown;
+            } | null;
+            /** @enum {string} */
+            status: "started" | "ok" | "error";
+            /** @enum {string|null} */
+            error_code: "timeout" | "unreachable" | "blocked_address" | "auth" | "invalid_response" | "too_large" | "tool_error" | "changed" | "other_customer" | "budget_reached" | "limit_reached" | "tools_refused" | null;
+            /** @description What the server answered: data from another system, plain text. Null for a failed call and once erased. */
+            result: string | null;
+            /** @description The result shown here is shorter than what the server answered. */
+            result_cut: boolean;
+            /** Format: date-time */
+            started_at: string;
         };
         /** @description A person's check of a reply AI sent by itself. */
         AutoAnswerCheck: {
@@ -15419,8 +15665,10 @@ export interface components {
                 };
                 /** @description Only on role_changed: who changed the role last. */
                 updated_by?: string | null;
-                /** @description Only on ai_check_failed: why the provider check failed (auth, permission, model_not_found, blocked_address, quota_exhausted, timeout, unavailable…). */
+                /** @description Only on ai_check_failed (auth, permission, model_not_found, blocked_address, quota_exhausted, timeout, unavailable…) and lookup_check_failed (timeout, unreachable, blocked_address, auth, invalid_response, too_large): why the check failed. */
                 check_error_code?: string;
+                /** @description Only on lookup_tool_changed and on a refused tool of PATCH …/ai/lookup-servers/{id}: the tool it is about. */
+                tool?: string;
                 /** @description Only on upload_offset_mismatch: where the upload stands; send the part that starts there. */
                 offset?: number;
                 /** @description Only on channel_has_held: how many messages the channel holds; open or discard them before removing it. */
@@ -15977,6 +16225,15 @@ export interface components {
         };
         /** @description The feature cannot run at that level there: ai_level_not_allowed (drafts reach auto only on an email channel or the workspace; intake reaches auto only on a channel's scope), or intake_not_supported (the scope has no intake; available_slots lists what it has). */
         AILevelNotAllowed: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description The lookup server could not be read; nothing was saved or changed. `check_error_code` says why. Also `idempotency_key_reused`. */
+        AILookupCheckFailed: {
             headers: {
                 [name: string]: unknown;
             };
@@ -24069,6 +24326,213 @@ export interface operations {
             429: components["responses"]["AIChecksRateLimited"];
         };
     };
+    listAILookupServers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The lookup servers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AILookupServerList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    addAILookupServer: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AILookupServerInput"];
+            };
+        };
+        responses: {
+            /** @description The server an earlier request with the same Idempotency-Key added; nothing new was stored or checked */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AILookupServer"];
+                };
+            };
+            /** @description The server, checked, with its tools */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AILookupServer"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["AILookupCheckFailed"];
+            429: components["responses"]["AIChecksRateLimited"];
+        };
+    };
+    removeAILookupServer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateAILookupServer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AILookupServerChange"];
+            };
+        };
+        responses: {
+            /** @description The server */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AILookupServer"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    setAILookupServerCredential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    credential: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The server with its new credential's last four characters */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AILookupServer"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["AILookupCheckFailed"];
+            429: components["responses"]["AIChecksRateLimited"];
+        };
+    };
+    checkAILookupServer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The server with the check's result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AILookupServer"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["AIChecksRateLimited"];
+        };
+    };
+    listAILookupCalls: {
+        parameters: {
+            query?: {
+                /** @description The next_before of the page read before. */
+                before?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of lookups */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AILookupCallList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
     setAISlot: {
         parameters: {
             query?: never;
@@ -25171,6 +25635,8 @@ export interface operations {
                     draft_per_day?: number;
                     /** @description Intake decisions a UTC day, inside per_day; 300 by default. Kept when left out. */
                     intake_per_day?: number;
+                    /** @description Lookups (calls to the workspace's MCP servers while drafting) a UTC day; 200 by default, 0 turns lookups off. Kept when left out. */
+                    lookup_per_day?: number;
                 };
             };
         };

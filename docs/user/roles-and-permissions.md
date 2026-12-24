@@ -36,7 +36,7 @@ There are 62 permissions. **Admin** holds them all; **Agent** holds the 42 below
 | Workspace | Admin only: `workspace:update`, `workspace:export` |
 | Billing | Admin only: `billing:read`, `billing:manage` |
 | Imports | Admin only: `imports:read`, `imports:run`, `imports:manage_credentials`, `imports:undo` |
-| AI settings | `ai_settings:read`; Admin only: `ai_settings:update`, `ai_settings:manage_credentials` |
+| AI settings | `ai_settings:read`; Admin only: `ai_settings:update`, `ai_settings:manage_credentials` (AI providers, features and lookup servers) |
 | Autofix | `autofix:read`, `autofix:update`, `autofix:send`, `autofix_settings:read`; Admin only: `autofix_settings:update`, `autofix_settings:manage_credentials` |
 
 "Admin only" describes the two built-in roles; a role you make can hold any of them.

@@ -167,7 +167,7 @@ func TestAutomaticTasksStopAtTheDailyLimitAndPeopleDoNot(t *testing.T) {
 	q := newQueueEnv(t, nil)
 	q.turnOn(t, q.a, ai.SlotTriage)
 	q.turnOn(t, q.a, ai.SlotDraft)
-	if _, err := q.service.SetAutomaticLimits(context.Background(), q.a.id, q.actor(q.a), 2, 30, nil, nil); err != nil {
+	if _, err := q.service.SetAutomaticLimits(context.Background(), q.a.id, q.actor(q.a), 2, 30, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	var automatic []string
@@ -334,7 +334,7 @@ func TestAStoppingProcessPutsItsTaskBackWithoutCountingIt(t *testing.T) {
 func TestABurstPastTheMinuteLimitWaitsForTheNextMinute(t *testing.T) {
 	q := newQueueEnv(t, nil)
 	q.turnOn(t, q.a, ai.SlotTriage)
-	if _, err := q.service.SetAutomaticLimits(context.Background(), q.a.id, q.actor(q.a), 300, 1, nil, nil); err != nil {
+	if _, err := q.service.SetAutomaticLimits(context.Background(), q.a.id, q.actor(q.a), 300, 1, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	first := q.enqueue(t, q.a, ai.NewTask{Kind: ai.SlotTriage, Automatic: true})
@@ -410,7 +410,7 @@ func TestTheMinuteLimitLooksAcrossMidnight(t *testing.T) {
 	q := newQueueEnv(t, nil)
 	q.clock.now = time.Date(2026, 10, 22, 23, 59, 40, 0, time.UTC)
 	q.turnOn(t, q.a, ai.SlotTriage)
-	if _, err := q.service.SetAutomaticLimits(context.Background(), q.a.id, q.actor(q.a), 300, 1, nil, nil); err != nil {
+	if _, err := q.service.SetAutomaticLimits(context.Background(), q.a.id, q.actor(q.a), 300, 1, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	before := q.enqueue(t, q.a, ai.NewTask{Kind: ai.SlotTriage, Automatic: true})
@@ -643,6 +643,32 @@ func TestTheAllowanceSaysAboutHowManyDraftsAreLeft(t *testing.T) {
 	settings, _ = q.service.Settings(context.Background(), q.a.id)
 	if *settings.Allowance.DraftsLeft != (1_000_000-70)/70 {
 		t.Fatalf("drafts left after one draft = %d", *settings.Allowance.DraftsLeft)
+	}
+}
+
+// A draft that looks something up is more than one call: what a draft costs is all of them.
+func TestDraftsLeftCountsEveryCallOfADraft(t *testing.T) {
+	server := *testServer
+	server.Allowance = &ai.Allowance{PerWorkspace: 1}
+	q := newQueueEnv(t, func(config *ai.Config) { config.Server = &server })
+	q.worker.Handle(ai.SlotDraft, ai.HandlerFunc(func(ctx context.Context, run *ai.Run) error {
+		for range 3 {
+			if _, err := run.Metered(ctx, aiprovider.Request{System: "test", Messages: []aiprovider.Message{{Role: aiprovider.RoleUser, Text: "hello"}}, MaxOutput: 100}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+	q.turnOn(t, q.a, ai.SlotDraft)
+	q.enqueue(t, q.a, ai.NewTask{Kind: ai.SlotDraft})
+	q.tick(t)
+	settings, err := q.service.Settings(context.Background(), q.a.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Three calls of 70 micro-dollars each made one draft.
+	if *settings.Allowance.DraftsLeft != (1_000_000-210)/210 || settings.AutoDraftEstimate.DraftCostMicroUSD == nil || *settings.AutoDraftEstimate.DraftCostMicroUSD != 210 {
+		t.Fatalf("allowance = %+v, estimate = %+v", settings.Allowance, settings.AutoDraftEstimate)
 	}
 }
 

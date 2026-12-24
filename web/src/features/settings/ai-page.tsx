@@ -3,6 +3,8 @@ import type { ReactNode } from 'react';
 import type { AIProvider, AISlot, AISlotInput, AISlotName } from '../../api/ai';
 import { panelID, tabID, Tabs } from '../../ui/tabs';
 import { HelpTip } from '../../ui/help-tip';
+import { PartUnavailable } from '../../ui/lazy-part';
+import { aiLookupsPart } from './ai-lookups-part';
 import { messages } from '../../messages';
 import { aiMessages as m } from './ai-messages';
 import { aiChatMessages as chatMessages } from './ai-chat-messages';
@@ -61,9 +63,11 @@ export function AIPage(props: AIPageProps) {
   const noProvider = Boolean(settings) && settings?.providers.length === 0 && !settings?.server;
   const tabs: { id: AITab; label: string; count?: number }[] = [
     { id: 'features', label: m.tabFeatures }, { id: 'providers', label: m.tabProviders, count: settings ? settings.providers.length + (settings.server ? 1 : 0) : undefined },
-    { id: 'chat', label: chatMessages.tab }, ...(props.backtest ? [{ id: 'backtest' as const, label: m.tabBacktest }] : []),
+    { id: 'lookups', label: m.tabLookups }, { id: 'chat', label: chatMessages.tab }, ...(props.backtest ? [{ id: 'backtest' as const, label: m.tabBacktest }] : []),
     ...(isAdmin ? [{ id: 'usage' as const, label: m.tabUsage }] : []), { id: 'history', label: m.tabHistory },
   ];
+  // The Lookups tab is a chunk of its own, asked for once the settings are read.
+  const lookups = aiLookupsPart.use(Boolean(settings));
   const [month, setMonth] = useState(() => recentMonths()[0]);
   const show = (next: AITab) => { setTab(next); if (next === 'usage') props.onUsageMonth(month); };
   const openAdd = () => { setTab('providers'); setDialog({ kind: 'add' }); };
@@ -102,7 +106,7 @@ export function AIPage(props: AIPageProps) {
           {!settings ? (!props.loadFailed && <div className="ai-loading" aria-busy="true" />) : <>
             <div className="ai-tabs-row">
               <Tabs label={m.tabs} tabs={tabs} value={tab} onChange={show} prefix={ids.tabs} />
-              {isAdmin && !(tab === 'features' && noProvider) && <button type="button" className="ai-add" aria-label={m.addProvider} onClick={openAdd} disabled={full}
+              {isAdmin && !(tab === 'features' && noProvider) && tab !== 'lookups' && <button type="button" className="ai-add" aria-label={m.addProvider} onClick={openAdd} disabled={full}
                 aria-describedby={full ? 'ai-limit-why' : undefined}><PlusIcon /><span className="ai-wide">{m.addProvider}</span><span className="ai-narrow">{m.addShort}</span></button>}
             </div>
             {props.error && <p role="alert" className="error-copy">{props.error}</p>}
@@ -116,6 +120,9 @@ export function AIPage(props: AIPageProps) {
               {tab === 'usage' && <Usage usage={props.usage} failed={props.usageFailed} month={month} onMonth={(next) => { setMonth(next); props.onUsageMonth(next); }} />}
               {tab === 'providers' && <Providers {...props} settings={settings}
                 onKey={(provider) => setDialog({ kind: 'key', provider })} onDelete={(provider) => setDialog({ kind: 'delete', provider })} />}
+              {tab === 'lookups' && (lookups.status === 'ready' ? <lookups.module.LookupsPanel settings={settings} timezone={props.timezone} onOpenAutomatic={() => setDialog({ kind: 'automatic' })}
+                onOpenFeatures={() => { show('features'); focusTab('features'); }} />
+                : lookups.status === 'error' ? <PartUnavailable /> : <div className="ai-loading" aria-busy="true" />)}
               {tab === 'history' && <History events={settings.events} timezone={props.timezone} />}
             </div>
           </>}
