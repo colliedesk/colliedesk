@@ -153,13 +153,17 @@ type restContactDetail struct {
 }
 
 type restTimeEntry struct {
-	ID         string    `json:"id"`
-	AgentID    *string   `json:"agent_id"`
-	AgentName  string    `json:"agent_name"`
-	Minutes    int       `json:"minutes"`
-	Note       string    `json:"note"`
-	Billable   bool      `json:"billable"`
-	ExecutedAt time.Time `json:"executed_at"`
+	ID         string     `json:"id"`
+	AgentID    *string    `json:"agent_id"`
+	AgentName  string     `json:"agent_name"`
+	Minutes    int        `json:"minutes"`
+	Note       string     `json:"note"`
+	Billable   bool       `json:"billable"`
+	ExecutedAt time.Time  `json:"executed_at"`
+	UpdatedAt  *time.Time `json:"updated_at"`
+	TokenLabel *string    `json:"token_label"`
+	Imported   bool       `json:"imported"`
+	Editable   bool       `json:"editable"`
 }
 
 type restActivityItem struct {

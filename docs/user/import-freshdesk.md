@@ -12,7 +12,7 @@ finished items are never copied twice. Your Freshdesk account is not changed.
 | Freshdesk | Colliedesk |
 |---|---|
 | Contacts | Contacts (matched by email when the contact already exists) |
-| Companies | The contact's **organization** |
+| Companies | The contact's **company** |
 | Agents | Matched by email to your Colliedesk agents; otherwise the author name is kept |
 | Tickets, including archived tickets | Conversations with the original subject, status, priority, assignee, tags and timestamps |
 | Ticket description, replies, incoming replies, private and public notes, forwards | Timeline messages with the original author, time, from/to/cc/bcc and Freshdesk kind. A forward to a third party and a public note become notes, never replies to the customer |
@@ -22,7 +22,7 @@ finished items are never copied twice. Your Freshdesk account is not changed.
 | Original message HTML | Shown formatted on the message in a locked frame that runs no scripts; **Show plain text** switches to the text. Remote images load through the Colliedesk image proxy |
 | Attachments | Files stored by Colliedesk, each with a SHA-256 checksum |
 | Images inside a message that Freshdesk hosts | Stored by Colliedesk with a SHA-256 checksum, embedded in the formatted message, and also listed as files in the plain-text view. See "Images inside messages" below |
-| Time entries | Time entries (agent, minutes, note, billable, time), shown under **Time logged** on the timeline |
+| Time entries | Time entries (agent, minutes, note, billable, time), shown under **Logged** in the conversation details ([Log time](inbox.md#log-time)) |
 | Canned responses | [Saved replies](saved-replies.md), titled `<folder name> / <title>` so the folder is still visible. See below |
 | Knowledge base (solutions): categories, folders, articles and their translations | Knowledge base collections and articles with the original dates and author. See "Knowledge base" below |
 
@@ -577,7 +577,7 @@ What comes over on each pass:
 | A new reply, note or forward, with its attachments and inline images | Added |
 | Status, priority, assignee, subject | Replaced by Freshdesk's: Freshdesk is where the team answers until the switch |
 | A tag added | Added. A tag removed in Freshdesk stays here |
-| A time entry added | Added |
+| A time entry added | Added. One changed or deleted in Colliedesk stays as you left it |
 | A reply or a description edited | Not changed: what came over stays as it was |
 | A ticket deleted, spammed or archived | Nothing is removed here; the last check of the switch reports them |
 | Contacts, companies, saved replies, the knowledge base | Brought over again by the last catch-up of the switch |
@@ -795,7 +795,7 @@ An import into the wrong workspace can be removed:
 Undo removes the conversations the import created, with their messages, attachments, inline
 images and time entries, the saved replies it created that nobody edited since, and the contacts and tags it created
 that nothing else uses. A conversation where your
-team wrote a message after the import is kept, and so is a saved reply your team edited (the command
+team wrote a message after the import, logged time, or changed imported time is kept, and so is a saved reply your team edited (the command
 lists its Freshdesk id). Contacts and tags that existed before the import
 are kept. Changes without a new message (status, assignee or tags changed in Colliedesk) are
 removed together with their conversation. Run the import again afterwards if you want the data back.

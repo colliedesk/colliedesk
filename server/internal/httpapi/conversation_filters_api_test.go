@@ -40,7 +40,7 @@ func seedFilterDesk(t *testing.T, api http.Handler, token string, pool *pgxpool.
 	}
 	desk.ada = create(t, api, token, "/api/v1/contacts", map[string]any{"name": "Ada Lovelace", "email": prefix + "-ada@analytical.example"})
 	desk.bob = create(t, api, token, "/api/v1/contacts", map[string]any{"name": "Bob Builder", "email": prefix + "-bob@builders.example"})
-	if _, err := pool.Exec(ctx, `UPDATE contacts SET organization='Analytical Engines Ltd' WHERE id=$1`, desk.ada); err != nil {
+	if _, err := pool.Exec(ctx, `UPDATE contacts SET organization=' Analytical Engines Ltd ' WHERE id=$1`, desk.ada); err != nil {
 		t.Fatal(err)
 	}
 	desk.billing = create(t, api, token, "/api/v1/tags", map[string]any{"name": "billing"})

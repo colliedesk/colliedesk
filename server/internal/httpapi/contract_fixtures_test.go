@@ -41,24 +41,26 @@ type contractFixture struct {
 	contactID, conversationID string
 	// mergeDuplicateID is merged by the contract case; undoMergeID is a merge the undo case reverts.
 	mergeDuplicateID, undoMergeID string
-	inviteID, sessionID           string
-	updateTagID, deleteTagID      string
-	updateReplyID, deleteReplyID  string
-	updateReplySeen               string
-	trashReplyID, restoreReplyID  string
-	restoreReplySeen              string
-	deleteReplySeen               string
-	trashReplySeen                string
-	updateViewID, deleteViewID    string
-	updateViewSeen                string
-	trashViewID                   string
-	attachmentID                  string
-	mailImagePath                 string
-	remoteImageURL                string
-	redeemToken, logoutToken      string
-	usedInviteToken               string
-	inboundSecret                 string
-	failedReplyID                 string
+	// timeEntryID is time logged on conversationID: changed, deleted and restored by the cases.
+	timeEntryID                  string
+	inviteID, sessionID          string
+	updateTagID, deleteTagID     string
+	updateReplyID, deleteReplyID string
+	updateReplySeen              string
+	trashReplyID, restoreReplyID string
+	restoreReplySeen             string
+	deleteReplySeen              string
+	trashReplySeen               string
+	updateViewID, deleteViewID   string
+	updateViewSeen               string
+	trashViewID                  string
+	attachmentID                 string
+	mailImagePath                string
+	remoteImageURL               string
+	redeemToken, logoutToken     string
+	usedInviteToken              string
+	inboundSecret                string
+	failedReplyID                string
 	// noteID is a note of the admin that the contract case asks the agent on.
 	noteID                   string
 	deleteChannelToken       string
@@ -147,6 +149,7 @@ func newContractFixture(t *testing.T) contractFixture {
 	})
 	attachmentID := seedAttachment(t, pool, storage, adminToken, api, noteID, "contract.txt", "contract bytes")
 	seedImportDetails(t, pool, workspaceID(t, api, adminToken), conversationID, noteID)
+	timeEntryID := logTime(t, api, adminToken, conversationID, map[string]any{"minutes": 5}).ID
 	fixID := seedContractFix(t, api, pool, adminToken, conversationID)
 	github := seedContractGitHub(t, api, fakeGitHub, adminToken)
 	updateTagID := create(t, api, adminToken, "/api/v1/tags", map[string]any{"name": "Update contract tag"})
@@ -320,7 +323,7 @@ func newContractFixture(t *testing.T) contractFixture {
 	}
 	oauthClientID := registerContractOAuthClient(t, api)
 	return contractFixture{trialOfferToken: trialOfferToken, trialAcceptToken: trialAcceptToken, oauthClientID: oauthClientID, intakeCardID: intakeCardID, operatorRequestID: operatorRequestID, operatorCancelID: operatorCancelID, operatorLink: operatorLink, operatorToken: operatorToken, operatorLogoutToken: operatorLogoutToken, operatorCookie: operatorCookie, github: github, fixID: fixID, webFormChannelID: channelIDs["web_form"], emailChannelID: channelIDs["email"], secondEmailChannelID: billing.ID, aiTriageAutoID: aiTriageAutoID, aiTriageAutoConversation: autoTriageConversation, aiDraftID: aiDraftID, aiChatID: aiChatID, backtestID: backtestID, backtestDeleteID: backtestDeleteID, aiTriageID: aiTriageID, aiTriageOtherID: aiTriageOtherID, aiTriageOtherConversation: otherTriageConversation, aiTriageNewConversation: newTriageConversation, aiDraftsProviderID: draftsProvider, aiProviderID: aiProviderID, imports: imports, requestToken: requestToken, approveRequestID: approveRequestID, rejectRequestID: rejectRequestID, cancelRequestID: cancelRequestID, roleID: roleID, spareRoleID: spareRoleID, deletedRoleID: deletedRoleID, agentID: agentID, api: api, portalToken: portalToken, webhookBody: string(subscription.event("subscription.updated")), inboundSecret: inboundSecret, failedReplyID: failedReplyID, noteID: noteID, deleteChannelToken: deleteChannelToken, adminToken: adminToken, agentToken: agentSession.Token,
-		contactID: contactID, conversationID: conversationID, mergeDuplicateID: mergeDuplicateID, undoMergeID: undoMergeID, inviteID: inviteID, sessionID: sessionID,
+		contactID: contactID, conversationID: conversationID, mergeDuplicateID: mergeDuplicateID, undoMergeID: undoMergeID, timeEntryID: timeEntryID, inviteID: inviteID, sessionID: sessionID,
 		updateTagID: updateTagID, deleteTagID: deleteTagID, updateReplyID: updateReplyID, updateReplySeen: updateReplySeen, deleteReplyID: deleteReplyID, trashReplyID: trashReplyID, restoreReplyID: restoreReplyID, restoreReplySeen: restoreReplySeen, deleteReplySeen: deleteReplySeen, trashReplySeen: trashReplySeen, updateViewID: updateViewID, updateViewSeen: updateViewSeen, deleteViewID: deleteViewID, trashViewID: trashViewID, attachmentID: attachmentID, mailImagePath: mailImagePath, remoteImageURL: imageHost.URL + "/pasted.png", redeemToken: linkToken(t, redeemURL), usedInviteToken: linkToken(t, agentURL), logoutToken: logout.Token, kb: kb, kbTemplates: kbTemplates, kbReviews: kbReviews, rules: rules}
 }
 

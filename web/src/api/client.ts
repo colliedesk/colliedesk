@@ -1,5 +1,5 @@
 import { routePermissions } from './route-permissions';
-import type { z } from 'zod';
+import { z } from 'zod';
 import { AttachmentsTooLargeError, AttachmentStorageError } from './attachments-error';
 import { NotAnAgentError, signUpCloud } from './cloud-signup';
 import { OutboundRefusedError } from './outbound-error';
@@ -11,7 +11,7 @@ import type { operations } from './generated';
 import {
   agentListSchema, agentSchema, contactListSchema, contactSchema, conversationPageSchema, conversationSchema, inboxActivitySchema,
   cloudWorkspaceChoicesSchema, cloudWorkspacesSchema, consentLinkSchema, channelCountsSchema, emailChannelSettingsSchema, inboundSecretSchema, testMessageResultSchema, webFormSettingsSchema,
-  inviteCreatedSchema, inviteListSchema, invitePreviewSchema, markMentionsResultSchema, mentionEmailSchema, mentionListSchema, meSchema, oauthAllowedSchema, oauthClientSchema, setupGuideHiddenSchema, kbEditorChoiceSchema, setupProgressSchema, messageListSchema, messageSchema, timeEntryListSchema,
+  inviteCreatedSchema, inviteListSchema, invitePreviewSchema, markMentionsResultSchema, mentionEmailSchema, mentionListSchema, meSchema, oauthAllowedSchema, oauthClientSchema, setupGuideHiddenSchema, kbEditorChoiceSchema, setupProgressSchema, messageListSchema, messageSchema,
   agentTokenSchema, roleListSchema, roleSchema, billingLinkSchema, bulkUpdateResultSchema, spamResultSchema, billingSchema, foundingSlotsSchema, migrationRequestSchema, trialOfferSchema, trialOfferAcceptedSchema, publicConfigSchema, redeemedSchema, renamedWorkspaceSchema, savedReplyListSchema, savedReplySchema, savedReplyVersionListSchema, noContentSchema, trashedSavedReplyListSchema, sessionListSchema, tagListSchema, tagSchema, teamMemberSchema, workspaceSchema,
 } from './schemas';
 import { forgetSignOut, rememberSignOut } from '../lib/sign-out-intent';
@@ -151,7 +151,7 @@ async function outboundRefusal(response: Response): Promise<Error> {
     const { code, message, retry_after_seconds: retry, refused_cc: refused, reply_to: replyTo, reason } = body.error ?? {};
     // A permission the caller lacks, a role beyond theirs, a member who outranks them: the message says
     // what is missing and how to get it, and detail keeps missing_permissions and ask.
-    if (['permission_missing', 'role_exceeds_yours', 'member_outranks_you', 'person_only'].includes(String(code)) && typeof message === 'string' && message)
+    if (['permission_missing', 'role_exceeds_yours', 'member_outranks_you', 'person_only', 'not_your_time_entry'].includes(String(code)) && typeof message === 'string' && message)
       return new PermissionError(message, body.error as { code?: unknown; [field: string]: unknown });
     if (code === 'storage_limit_reached' && typeof message === 'string' && message) return new AttachmentStorageError(message);
     // The knowledge base's video uploads: the answer says which upload holds the place, or whose it is.
@@ -487,7 +487,8 @@ export const api = {
   // offering the text again. The server waits for a send under the key that is still running.
   sentUnderKey: (id: string, key: string) => request(`/api/v1/conversations/${id}/messages?${new URLSearchParams({ idempotency_key: key })}`, messageListSchema)
     .then((page) => page.items.length > 0),
-  timeEntries: (id: string) => request(`/api/v1/conversations/${id}/time-entries`, timeEntryListSchema),
+  // Checked where it is drawn (features/inbox/time/time-api.ts), outside the first bundle.
+  timeEntries: (id: string) => request(`/api/v1/conversations/${id}/time-entries`, z.custom<unknown>()),
   // seen is the newest reply number the sender had seen when they started writing (409 ReplyConflictError when older).
   // aiDraft names the AI draft a reply was written from.
   // key names this submit (Idempotency-Key): a retry with the same key returns the message the first stored.

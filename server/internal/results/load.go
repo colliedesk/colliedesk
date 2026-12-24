@@ -209,7 +209,9 @@ func LoadBaseline(ctx context.Context, tx pgx.Tx, workspaceID, source string, an
 		in.End = newest.UTC()
 	}
 	rows, err := tx.Query(ctx, `SELECT c.id::text,c.created_at,f.created_at,r.created_at,c.origin->'stats',
-		(SELECT COALESCE(sum(t.minutes),0) FROM time_entries t WHERE t.workspace_id=c.workspace_id AND t.conversation_id=c.id) `+imported+customerStarted+`
+		(SELECT COALESCE(sum(t.minutes),0) FROM time_entries t WHERE t.workspace_id=c.workspace_id AND t.conversation_id=c.id
+			AND t.deleted_at IS NULL AND EXISTS (SELECT 1 FROM import_items k WHERE k.workspace_id=t.workspace_id AND k.target_id=t.id
+				AND k.entity='time_entry' AND k.source=$3)) `+imported+customerStarted+`
 		WHERE i.workspace_id=$1 AND i.source=$3 AND i.entity='ticket' AND c.created_at>$4 AND c.created_at<=$5`,
 		workspaceID, anchor, source, in.End.Add(-lookback), in.End)
 	if err != nil {

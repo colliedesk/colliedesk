@@ -222,17 +222,6 @@ test('shows imported HTML by default, only inside a sandboxed frame that runs no
   expect(screen.getByText('Forwarding the logs')).toBeInTheDocument();
 });
 
-test('lists time entries with the total time logged', () => {
-  render(<InboxPage selected={conversation} conversations={[conversation]} timeline={[]} timeEntries={[
-    { id: '88888888-8888-4888-8888-888888888888', conversation_id: conversation.id, agent_id: null, agent_name: 'Alice Agent', minutes: 90, note: 'Call', billable: true, executed_at: '2025-01-16T02:00:00Z' },
-    { id: '99999999-9999-4999-8999-999999999999', conversation_id: conversation.id, agent_id: null, agent_name: 'Bob Former', minutes: 15, note: '', billable: false, executed_at: '2025-01-16T07:00:00Z' },
-  ]} />);
-  const section = screen.getByRole('region', { name: /time logged/i });
-  expect(within(section).getByText('Total 1 h 45 min')).toBeInTheDocument();
-  expect(within(section).getByText(/Alice Agent/)).toBeInTheDocument();
-  expect(within(section).getByText('Billable')).toBeInTheDocument();
-});
-
 test('shows where an imported conversation came from', () => {
   const origin = { system: 'freshdesk', external_id: '41', type: 'Problem', source: 'email', due_at: '2025-01-18T23:30:00Z', first_response_due_at: null, cc: [], forwarded_to: [] };
   render(<InboxPage selected={{ ...conversation, origin }} conversations={[conversation]} />);

@@ -21,6 +21,19 @@ main.contact-page > :not(.dialog-backdrop):not(.sr-only) { width: 100%; max-widt
 .contact-page .contact-rename label { flex-basis: 100%; color: var(--text-1); font-size: var(--fs-small); font-weight: 600; line-height: 20px; }
 .contact-page .contact-rename input { flex: 1 1 20rem; max-width: 360px; min-height: var(--control); }
 
+/* Company in the facts: its value with Change beside it, or Add company; the form takes the facts' whole width. */
+.contact-page .contact-company dd { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); }
+.contact-page .contact-company .link-button { font-size: var(--fs-small); line-height: 20px; }
+.contact-page .contact-facts > .contact-company[data-editing] { flex: 1 0 100%; order: 1; }
+.contact-page .contact-company dd > .contact-rename { flex: 1 1 100%; }
+.contact-page .contact-company-label { display: inline-flex; align-items: center; gap: var(--space-1); }
+@media (pointer: coarse), (max-width: 30rem) {
+  .contact-page .contact-facts > .contact-company { flex: 1 0 100%; }
+  .contact-page .contact-company-label { min-height: var(--touch); }
+  .contact-page .contact-company dd { align-items: center; }
+  .contact-page .contact-company .link-button { display: inline-flex; align-items: center; justify-content: flex-start; min-width: var(--touch); min-height: var(--touch); margin: 0; padding: 0; }
+}
+
 /* Section titles and the cards under them. */
 .contact-page .contact-merges, .contact-page .contact-history { display: flex; flex-direction: column; gap: var(--space-3); }
 .contact-page .contact-merges h2, .contact-page .contact-history h2 { margin: 0; color: var(--text-1); font-size: 16px; font-weight: 600; line-height: 24px; }

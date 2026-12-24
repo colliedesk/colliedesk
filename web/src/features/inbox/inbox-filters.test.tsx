@@ -257,7 +257,7 @@ test('Source, Organization, who replies next and the date ranges are not in the 
   expect(screen.getByLabelText('3 filters active')).toBeInTheDocument();
   const chips = screen.getByRole('list', { name: 'Active filters' });
   // Ho Chi Minh City is UTC+7: the range starts at 17:00 UTC on September 30 and ends where October 8 starts.
-  expect(within(chips).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Source: Imported', 'Organization: Acme', 'Created: 2026-10-01 to 2026-10-07']);
+  expect(within(chips).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Source: Imported', 'Company: Acme', 'Created: 2026-10-01 to 2026-10-07']);
   fireEvent.click(within(chips).getByRole('button', { name: 'Remove filter Created: 2026-10-01 to 2026-10-07' }));
   expect(onChange).toHaveBeenLastCalledWith({ source: 'imported', organization: 'Acme' });
 });
@@ -268,7 +268,7 @@ test('every active filter shows as a chip that removes it, and Clear goes back t
   const chips = await screen.findByRole('list', { name: 'Active filters' });
   expect(within(chips).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
     // In the order of the Filter menu; a value the menu no longer offers keeps its chip.
-    'Priority: High', 'Priority: Urgent', 'Assignee: Me', 'Assignee: Assigned to anyone', 'Tag: Billing', 'Waiting on the customer', 'Reply draft waiting to be sent', 'Organization: Acme',
+    'Priority: High', 'Priority: Urgent', 'Assignee: Me', 'Assignee: Assigned to anyone', 'Tag: Billing', 'Waiting on the customer', 'Reply draft waiting to be sent', 'Company: Acme',
   ]);
   fireEvent.click(within(chips).getByRole('button', { name: 'Remove filter Priority: High' }));
   expect(onChange).toHaveBeenLastCalledWith({ status: 'pending', priority: 'urgent', assignee: 'me,anyone', tag: billing.id, awaiting: 'customer', has_pending_draft: true, organization: 'Acme', search: 'refund' });

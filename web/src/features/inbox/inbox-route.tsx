@@ -249,7 +249,8 @@ export function InboxRoute({ list }: { list?: 'mentions' } = {}) {
     void client.invalidateQueries({ queryKey: ['messages', conversationId] });
     return refresh();
   };
-  const timeEntries = useQuery({ queryKey: ['time-entries', openID], queryFn: () => api.timeEntries(openID!), enabled: Boolean(openID) });
+  // Asked for with the open ticket; the Time logged part of the details reads the answer.
+  useQuery({ queryKey: ['time-entries', openID], queryFn: () => api.timeEntries(openID!), enabled: Boolean(openID) });
   // The side lists come after everything the open ticket needs: a browser allows six HTTP/1.1 connections per
   // host, and a request that waits for one is a request the person waits for.
   const agents = useQuery({ queryKey: ['agents'], queryFn: api.agents, enabled: reads('team:read') });
@@ -429,7 +430,7 @@ export function InboxRoute({ list }: { list?: 'mentions' } = {}) {
     const replace = typedKeys.some((key) => (next[key] ?? '') !== (filters[key] ?? ''));
     void navigate({ to: params.conversationId ? '/conversations/$conversationId' : '/', params: params.conversationId ? { conversationId: params.conversationId } : {}, search: next, replace });
   };
-  return <PermissionsContext.Provider value={me.data?.permissions}><InboxPage hosted={config?.billing.enabled ?? false} workspaceId={me.data?.workspace?.id} conversations={conversations.data?.items} selected={selected} timeline={selected ? timeline.data?.items : undefined} timelineRules={selected ? timeline.data : undefined} timeEntries={selected ? timeEntries.data?.items : undefined}
+  return <PermissionsContext.Provider value={me.data?.permissions}><InboxPage hosted={config?.billing.enabled ?? false} workspaceId={me.data?.workspace?.id} conversations={conversations.data?.items} selected={selected} timeline={selected ? timeline.data?.items : undefined} timelineRules={selected ? timeline.data : undefined}
     agents={agents.data?.items} tags={tags.data?.items} timezone={me.data?.timezone}
     start={{ setup: setup.data, me: me.data, step: emptyStep, admins: me.data?.plan?.admins }}
     onTestMessage={mailboxes > 0 ? () => testMessage.run().then((test) => {

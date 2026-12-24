@@ -130,5 +130,7 @@ export const routePermissions: ReadonlyArray<readonly [string, string]> = [
   ['/api/v1/saved-views', 'saved_views:read'],
   ['/api/v1/saved-views/trash', 'saved_views:read'],
   ['/api/v1/tags', 'tags:read'],
+  ['/api/v1/time-entries/export.csv', 'results:read'],
+  ['/api/v1/time-entries/report', 'results:read'],
   ['/api/v1/workspace/setup', 'conversations:read'],
 ];

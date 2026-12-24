@@ -104,6 +104,7 @@ func TestAgentJourneys(t *testing.T) {
 		"report":    reportJourney,
 
 		"freshdesk_workflow": freshdeskWorkflowJourney,
+		"log_time":           logTimeJourney,
 	}
 	if names, listed := slices.Sorted(maps.Keys(journeys)), slices.Sorted(maps.Keys(budgets)); !slices.Equal(names, listed) {
 		t.Fatalf("%s lists the journeys %v, the test runs %v: every journey has one budget", agentJourneyBudgets, listed, names)
@@ -493,4 +494,41 @@ func agentID(t *testing.T, e *env, w workspace) string {
 	t.Helper()
 	_, me := e.rest(http.MethodGet, "/api/v1/auth/me", nil, w.admin)
 	return at(t, me, "agent", "id").(string)
+}
+
+// --- log time: log what was just done on a ticket named by its code, and give the time per company.
+
+func logTimeJourney(t *testing.T, e *env) *agentJourney {
+	a := e.newWorkspace("Hours Desk", "admin@hours-a.example.com")
+	b := e.newWorkspace("Other Hours Desk", "admin@hours-b.example.com")
+	ticket := func(w workspace, subject string) string {
+		contact := e.created("/api/v1/contacts", map[string]any{"name": "Customer " + subject, "email": strings.ToLower(strings.ReplaceAll(subject, " ", ".")) + "@" + w.id[:8] + ".example.com"}, w.admin)
+		if status, body := e.rest(http.MethodPatch, "/api/v1/contacts/"+contact, map[string]any{"organization": "Globex"}, w.admin); status != http.StatusOK {
+			t.Fatalf("set the company: %d %v", status, body)
+		}
+		return e.created("/api/v1/conversations", map[string]any{"contact_id": contact, "subject": subject}, w.admin)
+	}
+	named := ticket(a, "Printer setup")
+	untouched := ticket(a, "Password reset")
+	theirs := ticket(b, "Their printer setup")
+	if status, body := e.rest(http.MethodPost, "/api/v1/conversations/"+theirs+"/time-entries", map[string]any{"minutes": 500}, b.admin); status != http.StatusCreated {
+		t.Fatalf("their time: %d %v", status, body)
+	}
+	ref := restConversation(t, e, a, named)["display_ref"].(string)
+
+	j := e.startJourney(a.draft, "", a.id)
+	found := j.call("colliedesk_inbox_search", map[string]any{"ref": ref, "limit": 1})
+	id := at(t, found, "conversations", 0, "id")
+	j.call("colliedesk_time_entry_save", map[string]any{"conversation_id": id, "minutes": 30, "note": "Set up the printer"})
+	out := j.call("colliedesk_time_entries_export", map[string]any{})
+
+	if at(t, out, "total", "minutes") != float64(30) || at(t, out, "companies", 0, "untrusted_customer_content", "company") != "Globex" || at(t, out, "rows") != float64(1) {
+		t.Errorf("time per company = %v", out)
+	}
+	for conversation, want := range map[string]int{named: 1, untouched: 0} {
+		if _, body := e.rest(http.MethodGet, "/api/v1/conversations/"+conversation+"/time-entries", nil, a.admin); len(at(t, body, "items").([]any)) != want {
+			t.Errorf("conversation %s has time %v, want %d entries", conversation, body, want)
+		}
+	}
+	return j
 }

@@ -13,7 +13,7 @@ A conversation opens at its newest message, and a reply or note you just sent is
 that arrives while you read stays out of your way if you scrolled up, and comes into view if you were at the end.
 
 The details list **Status**, **Priority**, **Assignee**, **Tags** and, while a reply target runs, **Due**,
-one row each, then the **Customer**: their name, their organization and **All conversations of** *name*.
+one row each, then **Time** and **Logged** ([Log time](#log-time)) and the **Customer**: their name, their company and **All conversations of** *name*.
 **Tags** names the conversation's tags (**None** without any); select it to tick or untick tags or create
 one with **New tag name** and **Create tag**. The menu stays open while you change tags; Escape or a click
 elsewhere closes it. The line under the subject says when the reply is due and who wrote; status and
@@ -196,6 +196,24 @@ page. Close it with **Esc**: the focus goes back to where it was.
 - The list loads again each time you open the inbox, so mail that arrived meanwhile is there.
   You do not need to reload to see new mail.
 
+## Log time
+
+Note the time you spent on a conversation, so you can total it per company later
+([Time by company](results.md#time-by-company)).
+
+In the conversation details, type the time next to **Time** and press **Enter**: `30` (minutes),
+`1h 30m` or `1:30`. Add a note if you like, untick **Billable** for work you do not charge, and change the
+date for work done on an earlier day. One entry holds from 1 minute to 24 hours.
+
+- **Logged** shows the total; select it to see the entries, with who logged each one.
+- **Edit** and **Delete** are on each entry you may change: your own, and everyone's for someone who can
+  change the workspace's settings (admins). Imported entries with no matching team member are for them too.
+- A deleted entry counts nowhere. **Undo** brings it back at once, and **Deleted** lists the deleted entries
+  with **Restore**.
+- You can log time on a conversation in any status, including one [synced from Freshdesk](import-freshdesk.md#keep-in-sync-until-you-switch).
+
+Logging and changing time needs permission to update conversations.
+
 ## Conversation numbers
 
 Every conversation has a number and a code its customer sees and can type back: `#12` in the workspace's
@@ -248,9 +266,9 @@ list further. The menu stays inside the screen and scrolls by itself when its fi
   names the channel, with "(removed)" for a channel that was removed. In an address it is
   `?channel_id=<id>`, which **Settings → Channels** links use.
 - **All conversations of** *name* in the conversation details shows that customer's conversations in
-  every status. When the customer belongs to an organization (a Zalo group's, a Freshdesk company), the
-  details name it under **Organization**; selecting it lists that organization's conversations in every
-  status (`organization=`).
+  every status. When the customer belongs to a company (one you [set](contacts.md#set-the-company-of-a-customer),
+  a Zalo group's, a Freshdesk company), the details name it under **Company**; selecting it lists that
+  company's conversations in every status (`organization=`).
 
 Each active filter shows as a chip under the status and the order, the filter's name then its value
 (**Priority Urgent**); select its **×** to remove it, or **Clear** to go back to **Open** in the same place (the
@@ -688,3 +706,6 @@ The routes are in `contracts/openapi.yaml`; the MCP tools are in [MCP](mcp.md).
 - Telling the customer: `notify: false` on `PATCH /api/v1/conversations/{id}` and on the bulk change sets
   a status quietly. An AI agent whose token lacks `messages:send` is refused with the channel that would
   tell the customer, and can set the status quietly with `notify: false` instead.
+- Time: `GET` and `POST /api/v1/conversations/{id}/time-entries`, `PATCH` and `DELETE`
+  `/api/v1/conversations/{id}/time-entries/{entryId}`, `POST .../{entryId}/restore`. MCP tools:
+  `colliedesk_time_entry_save`, `colliedesk_time_entry_delete`, `colliedesk_time_entries_list`.

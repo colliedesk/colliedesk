@@ -120,7 +120,7 @@ test('a ticket opened by address that is not in the list never shows another tic
     api.tags.mockResolvedValue({ items: [] });
     api.messages.mockReset();
     api.messages.mockResolvedValue({ items: [] });
-    api.timeEntries.mockResolvedValue({ items: [] });
+    api.timeEntries.mockResolvedValue({ items: [], deleted_count: 0 });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(<QueryClientProvider client={client}><InboxRoute /></QueryClientProvider>);
     await waitFor(() => expect(api.messages).toHaveBeenCalledWith(bravo.id));
@@ -150,7 +150,7 @@ test('a ticket whose detail fails to load never gets a usable composer, and noth
     api.tags.mockResolvedValue({ items: [] });
     api.messages.mockReset();
     api.messages.mockResolvedValue({ items: [] });
-    api.timeEntries.mockResolvedValue({ items: [] });
+    api.timeEntries.mockResolvedValue({ items: [], deleted_count: 0 });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(<QueryClientProvider client={client}><InboxRoute /></QueryClientProvider>);
     await screen.findByRole('button', { name: /alpha conversation/i });
@@ -178,7 +178,7 @@ test('opening a listed ticket renders its header and asks for its messages witho
   api.tags.mockResolvedValue({ items: [] });
   api.messages.mockReset();
   api.messages.mockResolvedValue({ items: [] });
-  api.timeEntries.mockResolvedValue({ items: [] });
+  api.timeEntries.mockResolvedValue({ items: [], deleted_count: 0 });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><InboxRoute /></QueryClientProvider>);
   await screen.findByRole('button', { name: /bravo conversation/i });
@@ -204,7 +204,7 @@ test('a listed email ticket opened from the list names the rules that ran on it 
     arrival_rules: [{ rule_id: null, name: 'Billing → Ana', at: '2026-12-01T10:24:01Z', outcome: 'applied', skipped: [], applied: [{ action: 'priority', priority: 'urgent' }] }],
     time_rules: [{ rule_id: null, name: 'Escalate', at: '2026-12-02T10:24:01Z', outcome: 'applied', skipped: [], applied: [{ action: 'priority', priority: 'high' }],
       wait: { state: 'waiting_on_team', hours: 24, since: '2026-12-01T10:24:01Z' } }] } : { items: [], arrival_rules: [], time_rules: [] }));
-  api.timeEntries.mockResolvedValue({ items: [] });
+  api.timeEntries.mockResolvedValue({ items: [], deleted_count: 0 });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><InboxRoute /></QueryClientProvider>);
   await screen.findByRole('button', { name: /bravo conversation/i });
@@ -228,7 +228,7 @@ test('a ticket opened by an address that is in the list renders from its row whi
     api.tags.mockResolvedValue({ items: [] });
     api.messages.mockReset();
     api.messages.mockResolvedValue({ items: [] });
-    api.timeEntries.mockResolvedValue({ items: [] });
+    api.timeEntries.mockResolvedValue({ items: [], deleted_count: 0 });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(<QueryClientProvider client={client}><InboxRoute /></QueryClientProvider>);
     expect(await screen.findByRole('heading', { name: 'Bravo conversation' })).toBeInTheDocument();
@@ -253,7 +253,7 @@ test('a ticket whose detail fails to load says so and Retry asks for it again', 
     api.tags.mockResolvedValue({ items: [] });
     api.messages.mockReset();
     api.messages.mockResolvedValue({ items: [] });
-    api.timeEntries.mockResolvedValue({ items: [] });
+    api.timeEntries.mockResolvedValue({ items: [], deleted_count: 0 });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(<QueryClientProvider client={client}><InboxRoute /></QueryClientProvider>);
     const alert = await screen.findByRole('alert');
@@ -278,7 +278,7 @@ test('inline tag creation stays bound to the conversation selected at call time'
   api.agents.mockResolvedValue({ items: [] });
   api.tags.mockResolvedValue({ items: [] });
   api.messages.mockResolvedValue({ items: [] });
-  api.timeEntries.mockResolvedValue({ items: [] });
+  api.timeEntries.mockResolvedValue({ items: [], deleted_count: 0 });
   api.createTag.mockReturnValue(new Promise((resolve) => { resolveTag = resolve; }));
   api.addConversationTag.mockResolvedValue({ ...alpha, tags: [tag] });
 
@@ -302,11 +302,11 @@ test('loads the time entries of the selected conversation', async () => {
   api.agents.mockResolvedValue({ items: [] });
   api.tags.mockResolvedValue({ items: [] });
   api.messages.mockResolvedValue({ items: [] });
-  api.timeEntries.mockResolvedValue({ items: [{ id: '55555555-5555-4555-8555-555555555555', conversation_id: alpha.id, agent_id: null,
-    agent_name: 'Alice Agent', minutes: 30, note: 'Setup', billable: true, executed_at: '2025-01-16T02:00:00Z' }] });
+  api.timeEntries.mockResolvedValue({ deleted_count: 0, items: [{ id: '55555555-5555-4555-8555-555555555555', conversation_id: alpha.id, agent_id: null,
+    agent_name: 'Alice Agent', minutes: 30, note: 'Setup', billable: true, executed_at: '2025-01-16T02:00:00Z', updated_at: null, token_label: null, imported: true, editable: false }] });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><InboxRoute /></QueryClientProvider>);
-  expect(await screen.findByText('Total 30 min')).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: 'Logged 30 min' })).toBeInTheDocument();
   expect(api.timeEntries).toHaveBeenCalledWith(alpha.id);
 });
 
@@ -318,7 +318,7 @@ test('coming back to the inbox shows mail that arrived meanwhile, even within th
   api.agents.mockResolvedValue({ items: [] });
   api.tags.mockResolvedValue({ items: [] });
   api.messages.mockResolvedValue({ items: [] });
-  api.timeEntries.mockResolvedValue({ items: [] });
+  api.timeEntries.mockResolvedValue({ items: [], deleted_count: 0 });
   // Same cache settings as the app (main.tsx).
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 15_000 } } });
   const first = render(<QueryClientProvider client={client}><InboxRoute /></QueryClientProvider>);
@@ -335,7 +335,7 @@ test('a reply the trial refuses stays in the composer with the reason', async ()
   api.agents.mockResolvedValue({ items: [] });
   api.tags.mockResolvedValue({ items: [] });
   api.messages.mockResolvedValue({ items: [] });
-  api.timeEntries.mockResolvedValue({ items: [] });
+  api.timeEntries.mockResolvedValue({ items: [], deleted_count: 0 });
   api.createMessage.mockRejectedValue(new OutboundRefusedError('trial_outbound_restricted', 'server text'));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><InboxRoute /></QueryClientProvider>);
@@ -355,7 +355,7 @@ test('a failed delivery on the open conversation reloads the email channel', asy
   api.conversations.mockResolvedValue({ items: [alpha], page: 1, page_size: 50 });
   api.agents.mockResolvedValue({ items: [] });
   api.tags.mockResolvedValue({ items: [] });
-  api.timeEntries.mockResolvedValue({ items: [] });
+  api.timeEntries.mockResolvedValue({ items: [], deleted_count: 0 });
   api.messages.mockResolvedValue({ items: [{
     id: '44444444-4444-4444-8444-444444444444', conversation_id: alpha.id, author_agent_id: null, author_name: null, agent_token: null, agent_request_id: null, kind: 'outgoing', body: 'Answer.',
     body_html: null, origin: null, attachments: [], cc: [], created_at: '2026-10-14T00:00:00Z', email: null,
@@ -374,7 +374,7 @@ test('a retry the trial refuses says why instead of doing nothing', async () => 
   api.conversations.mockResolvedValue({ items: [alpha], page: 1, page_size: 50 });
   api.agents.mockResolvedValue({ items: [] });
   api.tags.mockResolvedValue({ items: [] });
-  api.timeEntries.mockResolvedValue({ items: [] });
+  api.timeEntries.mockResolvedValue({ items: [], deleted_count: 0 });
   api.messages.mockResolvedValue({ items: [{
     id: '33333333-3333-4333-8333-333333333333', conversation_id: alpha.id, author_agent_id: null, author_name: null, agent_token: null, agent_request_id: null, kind: 'outgoing', body: 'Answer.',
     body_html: null, origin: null, attachments: [], cc: [], created_at: '2026-10-14T00:00:00Z', email: null,
@@ -398,7 +398,7 @@ test('typing in search keeps the previous rows until the new response arrives', 
   api.agents.mockResolvedValue({ items: [] });
   api.tags.mockResolvedValue({ items: [] });
   api.messages.mockResolvedValue({ items: [] });
-  api.timeEntries.mockResolvedValue({ items: [] });
+  api.timeEntries.mockResolvedValue({ items: [], deleted_count: 0 });
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><InboxRoute /></QueryClientProvider>);
   await screen.findByRole('button', { name: /alpha conversation/i });
   act(() => askInbox('search'));
@@ -419,7 +419,7 @@ test('opening a conversation shows the loading status in its timeline until the 
   api.agents.mockResolvedValue({ items: [] });
   api.tags.mockResolvedValue({ items: [] });
   api.messages.mockReturnValue(new Promise(() => {}));
-  api.timeEntries.mockResolvedValue({ items: [] });
+  api.timeEntries.mockResolvedValue({ items: [], deleted_count: 0 });
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><InboxRoute /></QueryClientProvider>);
   await screen.findByRole('button', { name: /alpha conversation/i });
   expect(within(screen.getByRole('region', { name: /timeline/i })).getByRole('status')).toHaveTextContent('Loading workspace…');
@@ -437,7 +437,7 @@ test('a conversation list still loading after 5 seconds offers Try again, which 
     api.agents.mockResolvedValue({ items: [] });
     api.tags.mockResolvedValue({ items: [] });
     api.messages.mockResolvedValue({ items: [] });
-    api.timeEntries.mockResolvedValue({ items: [] });
+    api.timeEntries.mockResolvedValue({ items: [], deleted_count: 0 });
     render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><InboxRoute /></QueryClientProvider>);
     await waitFor(() => expect(api.conversations).toHaveBeenCalledTimes(1));
     act(() => { vi.advanceTimersByTime(5_000); });
@@ -462,7 +462,7 @@ test('a timeline still loading after 5 seconds offers Try again, which asks for 
     api.messages.mockReset();
     api.messages.mockReturnValueOnce(new Promise(() => {}));
     api.messages.mockResolvedValue({ items: [] });
-    api.timeEntries.mockResolvedValue({ items: [] });
+    api.timeEntries.mockResolvedValue({ items: [], deleted_count: 0 });
     render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><InboxRoute /></QueryClientProvider>);
     await screen.findByRole('button', { name: /alpha conversation/i });
     await waitFor(() => expect(api.messages).toHaveBeenCalledTimes(1));
@@ -486,7 +486,7 @@ test('a bulk status change sends the selected ids, then reloads the list and rep
   api.agents.mockResolvedValue({ items: [] });
   api.tags.mockResolvedValue({ items: [] });
   api.messages.mockResolvedValue({ items: [] });
-  api.timeEntries.mockResolvedValue({ items: [] });
+  api.timeEntries.mockResolvedValue({ items: [], deleted_count: 0 });
   api.bulkUpdateConversations.mockResolvedValue({ updated: 2 });
 
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -511,7 +511,7 @@ test('a refused bulk change reloads the list, so a conversation that is gone sto
   api.agents.mockResolvedValue({ items: [] });
   api.tags.mockResolvedValue({ items: [] });
   api.messages.mockResolvedValue({ items: [] });
-  api.timeEntries.mockResolvedValue({ items: [] });
+  api.timeEntries.mockResolvedValue({ items: [], deleted_count: 0 });
   api.bulkUpdateConversations.mockRejectedValue(new Error('API 404'));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><InboxRoute /></QueryClientProvider>);
@@ -528,7 +528,7 @@ const quietApis = () => {
   api.agents.mockResolvedValue({ items: [] });
   api.tags.mockResolvedValue({ items: [] });
   api.messages.mockResolvedValue({ items: [] });
-  api.timeEntries.mockResolvedValue({ items: [] });
+  api.timeEntries.mockResolvedValue({ items: [], deleted_count: 0 });
 };
 const renderRoute = () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -994,7 +994,7 @@ test('the server limit from the config warns about oversized files before anythi
   api.agents.mockResolvedValue({ items: [] });
   api.tags.mockResolvedValue({ items: [] });
   api.messages.mockResolvedValue({ items: [] });
-  api.timeEntries.mockResolvedValue({ items: [] });
+  api.timeEntries.mockResolvedValue({ items: [], deleted_count: 0 });
   api.createMessage.mockReset();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><InboxRoute /></QueryClientProvider>);
@@ -1015,7 +1015,7 @@ test('a saved reply inserted the moment a conversation is selected already has t
   api.agents.mockResolvedValue({ items: [] });
   api.tags.mockResolvedValue({ items: [] });
   api.messages.mockResolvedValue({ items: [] });
-  api.timeEntries.mockResolvedValue({ items: [] });
+  api.timeEntries.mockResolvedValue({ items: [], deleted_count: 0 });
   api.savedReplies.mockResolvedValue({ items: [{ id: '77777777-7777-4777-8777-777777777777', title: 'Greeting', body: 'Hi {{customer.name}}, {{agent.name}} here.',
     created_by_agent_id: null, created_at: '2026-10-14T00:00:00Z', updated_at: '2026-10-14T00:00:00Z' }] });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -1034,7 +1034,7 @@ test('a saved reply signs with the email name of an agent who has no display nam
   api.agents.mockResolvedValue({ items: [] });
   api.tags.mockResolvedValue({ items: [] });
   api.messages.mockResolvedValue({ items: [] });
-  api.timeEntries.mockResolvedValue({ items: [] });
+  api.timeEntries.mockResolvedValue({ items: [], deleted_count: 0 });
   api.savedReplies.mockResolvedValue({ items: [{ id: '77777777-7777-4777-8777-777777777777', title: 'Closing', body: 'Best regards,\n{{agent.name}}',
     created_by_agent_id: null, created_at: '2026-10-14T00:00:00Z', updated_at: '2026-10-14T00:00:00Z' }] });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -1053,7 +1053,7 @@ test('Manage saved replies opens Settings in a new tab, so a draft is not lost',
   api.agents.mockResolvedValue({ items: [] });
   api.tags.mockResolvedValue({ items: [] });
   api.messages.mockResolvedValue({ items: [] });
-  api.timeEntries.mockResolvedValue({ items: [] });
+  api.timeEntries.mockResolvedValue({ items: [], deleted_count: 0 });
   api.savedReplies.mockResolvedValue({ items: [] });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><InboxRoute /></QueryClientProvider>);
@@ -1076,7 +1076,7 @@ test('the filters in the address are the list, and changing one keeps the open c
   api.agents.mockResolvedValue({ items: [] });
   api.tags.mockResolvedValue({ items: [] });
   api.messages.mockResolvedValue({ items: [] });
-  api.timeEntries.mockResolvedValue({ items: [] });
+  api.timeEntries.mockResolvedValue({ items: [], deleted_count: 0 });
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><InboxRoute /></QueryClientProvider>);
   await waitFor(() => expect(api.conversations).toHaveBeenCalledWith('priority=high%2Curgent&sort=waiting_longest&has_pending_draft=true&status=open&page=1&page_size=50&counts=true', expect.anything()));
   expect(await screen.findByRole('list', { name: 'Active filters' })).toHaveTextContent('Reply draft waiting to be sent');
@@ -1121,7 +1121,7 @@ test('on the trial with an unverified domain, New conversation says it cannot se
   api.agents.mockResolvedValue({ items: [] });
   api.tags.mockResolvedValue({ items: [] });
   api.messages.mockResolvedValue({ items: [] });
-  api.timeEntries.mockResolvedValue({ items: [] });
+  api.timeEntries.mockResolvedValue({ items: [], deleted_count: 0 });
   const channel = { support_address: 'support@desk.example', domain_verified_at: null };
   api.emailChannel.mockResolvedValue({ channel, inbound_url: 'https://desk.example.com/x', smtp: { configured: true, host: '', port: 587, starttls: true, authenticated: false },
     from_policy: 'verified', sending_from: 'support@desk.example' } as never);
@@ -1163,7 +1163,7 @@ test('New conversation takes no input until the plan and the email channel are k
   api.agents.mockResolvedValue({ items: [] });
   api.tags.mockResolvedValue({ items: [] });
   api.messages.mockResolvedValue({ items: [] });
-  api.timeEntries.mockResolvedValue({ items: [] });
+  api.timeEntries.mockResolvedValue({ items: [], deleted_count: 0 });
   api.emailChannel.mockResolvedValue({ channel: { support_address: 'support@desk.example', domain_verified_at: null }, inbound_url: 'https://desk.example.com/x',
     smtp: { configured: true, host: '', port: 587, starttls: true, authenticated: false }, from_policy: 'verified', sending_from: 'support@desk.example' } as never);
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><InboxRoute /></QueryClientProvider>);
@@ -1181,7 +1181,7 @@ test('Search and New conversation asked from the sidebar on another page are don
   api.me.mockResolvedValue({ timezone: 'UTC', permissions: permissionsOf('agent') });
   api.conversations.mockResolvedValue({ items: [alpha], page: 1, page_size: 50 });
   api.messages.mockResolvedValue({ items: [] });
-  api.timeEntries.mockResolvedValue({ items: [] });
+  api.timeEntries.mockResolvedValue({ items: [], deleted_count: 0 });
   // Asked while another page is on screen: the inbox is not mounted yet.
   askInbox('search');
   const first = render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><InboxRoute /></QueryClientProvider>);
@@ -1206,7 +1206,7 @@ test('the open ticket is announced only after its own requests and the side list
     api.tags.mockResolvedValue({ items: [] });
     api.messages.mockReset();
     api.messages.mockResolvedValue({ items: [] });
-    api.timeEntries.mockResolvedValue({ items: [] });
+    api.timeEntries.mockResolvedValue({ items: [], deleted_count: 0 });
     api.announcePresence.mockReset();
     api.announcePresence.mockResolvedValue({ viewers: [{ agent_id: '44444444-4444-4444-8444-444444444444', name: 'Lan', writing: true,
       writing_since: new Date().toISOString(), edited_at: new Date().toISOString(), agent_token: null }], heartbeat_seconds: 5 });
@@ -1293,7 +1293,7 @@ const phoneInbox = (alpha: ReturnType<typeof conversation>) => {
   api.agents.mockResolvedValue({ items: [] });
   api.tags.mockResolvedValue({ items: [] });
   api.messages.mockResolvedValue({ items: [] });
-  api.timeEntries.mockResolvedValue({ items: [] });
+  api.timeEntries.mockResolvedValue({ items: [], deleted_count: 0 });
   return render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><InboxRoute /></QueryClientProvider>);
 };
 
@@ -1349,7 +1349,7 @@ test('a conversation whose channel is off says its reply waits, and an admin is 
   api.tags.mockResolvedValue({ items: [] });
   api.messages.mockReset();
   api.messages.mockResolvedValue({ items: [] });
-  api.timeEntries.mockResolvedValue({ items: [] });
+  api.timeEntries.mockResolvedValue({ items: [], deleted_count: 0 });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><InboxRoute /></QueryClientProvider>);
   const notice = (await screen.findByText(/Email is off: this reply is saved but not sent until the channel is on/)).closest('p')!;
@@ -1373,7 +1373,7 @@ test('a web form conversation with no email connected can still be answered, and
   api.tags.mockResolvedValue({ items: [] });
   api.messages.mockReset();
   api.messages.mockResolvedValue({ items: [] });
-  api.timeEntries.mockResolvedValue({ items: [] });
+  api.timeEntries.mockResolvedValue({ items: [], deleted_count: 0 });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><InboxRoute /></QueryClientProvider>);
   const notice = (await screen.findByText('Replies to this conversation are not emailed until you connect your support email.')).closest('p')!;
@@ -1398,7 +1398,7 @@ test('a conversation whose channel was removed takes private notes but no reply'
   api.tags.mockResolvedValue({ items: [] });
   api.messages.mockReset();
   api.messages.mockResolvedValue({ items: [] });
-  api.timeEntries.mockResolvedValue({ items: [] });
+  api.timeEntries.mockResolvedValue({ items: [], deleted_count: 0 });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><InboxRoute /></QueryClientProvider>);
   expect(await screen.findByText('Replies to this conversation cannot be sent: Email was removed.')).toBeInTheDocument();
@@ -1427,7 +1427,7 @@ test('a conversation synced from Freshdesk, opened from the list, takes private 
   api.tags.mockResolvedValue({ items: [] });
   api.messages.mockReset();
   api.messages.mockResolvedValue({ items: [] });
-  api.timeEntries.mockResolvedValue({ items: [] });
+  api.timeEntries.mockResolvedValue({ items: [], deleted_count: 0 });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><InboxRoute /></QueryClientProvider>);
   expect(await screen.findByText('Synced from Freshdesk ticket #10482: reply there until your team switches.')).toBeInTheDocument();
@@ -1454,7 +1454,7 @@ test('an admin is led from a synced conversation to Settings > Data, and a conve
   api.tags.mockResolvedValue({ items: [] });
   api.messages.mockReset();
   api.messages.mockResolvedValue({ items: [] });
-  api.timeEntries.mockResolvedValue({ items: [] });
+  api.timeEntries.mockResolvedValue({ items: [], deleted_count: 0 });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = render(<QueryClientProvider client={client}><InboxRoute /></QueryClientProvider>);
   // Without a Freshdesk ticket number it still names Freshdesk.
@@ -1488,7 +1488,7 @@ test('with two mailboxes the composer names the one a reply leaves from', async 
   api.tags.mockResolvedValue({ items: [] });
   api.messages.mockReset();
   api.messages.mockResolvedValue({ items: [] });
-  api.timeEntries.mockResolvedValue({ items: [] });
+  api.timeEntries.mockResolvedValue({ items: [], deleted_count: 0 });
   testRouter.params = { conversationId: alpha.id };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const { unmount } = render(<QueryClientProvider client={client}><InboxRoute /></QueryClientProvider>);
@@ -1524,7 +1524,7 @@ test('the composer warns about the mailbox a reply leaves from, and leads to tha
   api.tags.mockResolvedValue({ items: [] });
   api.messages.mockReset();
   api.messages.mockResolvedValue({ items: [] });
-  api.timeEntries.mockResolvedValue({ items: [] });
+  api.timeEntries.mockResolvedValue({ items: [], deleted_count: 0 });
   testRouter.params = { conversationId: alpha.id };
   try {
     // The default mailbox's Gmail broke; Sales sends: nothing to warn about.
@@ -1581,7 +1581,7 @@ test('a reply that lands after the person opened another conversation reloads th
   api.agents.mockResolvedValue({ items: [] });
   api.tags.mockResolvedValue({ items: [] });
   api.messages.mockResolvedValue({ items: [] });
-  api.timeEntries.mockResolvedValue({ items: [] });
+  api.timeEntries.mockResolvedValue({ items: [], deleted_count: 0 });
   api.createMessage.mockReturnValue(new Promise((resolve) => { land = resolve; }));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><InboxRoute /></QueryClientProvider>);
@@ -1655,7 +1655,7 @@ test('a role that reads only conversations asks for nothing else and is offered 
   api.me.mockResolvedValue({ timezone: 'UTC', permissions: ['conversations:read', 'conversations:update', 'messages:read', 'messages:note'] });
   api.conversations.mockResolvedValue({ items: [alpha], page: 1, page_size: 50 });
   api.messages.mockResolvedValue({ items: [] });
-  api.timeEntries.mockResolvedValue({ items: [] });
+  api.timeEntries.mockResolvedValue({ items: [], deleted_count: 0 });
   for (const call of [api.agents, api.tags, api.savedReplies, api.emailChannel]) call.mockClear();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><InboxRoute /></QueryClientProvider>);

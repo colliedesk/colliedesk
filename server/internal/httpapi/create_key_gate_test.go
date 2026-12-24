@@ -26,6 +26,7 @@ var postWithoutKey = map[string]string{
 	"POST /api/v1/contacts/{id}/merges":                                  "The duplicate merges once: a repeat finds it merged already and is refused.",
 	"POST /api/v1/saved-views/{id}/restore":                              "Brings one view out of the trash: a view not in the trash is answered unchanged.",
 	"POST /api/v1/saved-replies/{id}/restore":                            "Brings one reply out of the trash: a reply not in the trash is answered unchanged.",
+	"POST /api/v1/conversations/{id}/time-entries/{entryId}/restore":     "Brings one deleted time entry back: an entry that is not deleted is answered unchanged.",
 	"POST /api/v1/saved-replies/{id}/versions/{version}/restore":         "Carries the updated_at it read: the version it adds changes updated_at, so a repeat is refused (409 changed_elsewhere).",
 	"POST /api/v1/imports/{id}/start":                                    "Starts one previewed job: a started job is no longer previewed, so a repeat is refused (409 import_state).",
 	"POST /api/v1/imports/{id}/cancel":                                   "Cancels one job: a repeat finds it cancelled.",
@@ -105,8 +106,9 @@ var postWithoutKey = map[string]string{
 // with its reason above; the help center analytics test, which stores nothing; a conversation's one
 // request for an article; stopping a reply AI was about to send and the customer's answer under one (#281);
 // the customer's rating page, a browser form that sends no header, like /f/ (#120); a web form page's
-// suggestions, which store nothing, and its request avoided, counted once per signed list (#344).
-const maxPostWithoutKey = 74
+// suggestions, which store nothing, and its request avoided, counted once per signed list (#344); restoring
+// a deleted time entry (#119).
+const maxPostWithoutKey = 75
 
 func takesIdempotencyKey(path *openapi3.PathItem, operation *openapi3.Operation) bool {
 	for _, parameters := range []openapi3.Parameters{path.Parameters, operation.Parameters} {

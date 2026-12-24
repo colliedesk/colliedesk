@@ -59,6 +59,8 @@ export const contactApi = {
     return request('/api/v1/conversations', conversationSchema, { method: 'POST', headers: { 'Idempotency-Key': key }, body });
   },
   renameContact: (id: string, name: string) => request(`/api/v1/contacts/${id}`, contactSchema, { method: 'PATCH', body: json<'updateContact'>({ name }) }),
+  // The company the customer's time is reported under; null takes it away.
+  setCompany: (id: string, organization: string | null) => request(`/api/v1/contacts/${id}`, contactSchema, { method: 'PATCH', body: json<'updateContact'>({ organization }) }),
   // Merges the duplicate into the contact kept (id); undoMerge moves its conversations back.
   mergeContact: (id: string, duplicateId: string) => request(`/api/v1/contacts/${id}/merges`, contactMergeSchema, { method: 'POST', body: json<'mergeContact'>({ contact_id: duplicateId }) }),
   undoMerge: (id: string, mergeId: string) => request(`/api/v1/contacts/${id}/merges/${mergeId}`, contactMergeSchema, { method: 'DELETE' }),

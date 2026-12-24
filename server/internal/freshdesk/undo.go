@@ -107,8 +107,9 @@ const targetExists = `CASE i.entity
 // Help Scout thread being "thread") created in a workspace: its conversations
 // (with their messages, attachments and time entries), and the contacts and
 // tags it created that nothing else uses. A conversation that gained a
-// message after the import is kept with its ledger rows, so work done in
-// Colliedesk is never lost and a later import does not duplicate it.
+// message after the import, time logged in Colliedesk, or a change to imported
+// time is kept with its ledger rows, so work done in Colliedesk is never lost
+// and a later import does not duplicate it.
 // Markdown is the undo as a person reads it: what was removed, and what stayed because the team
 // changed it since the import.
 func (u UndoResult) Markdown() string {
@@ -121,7 +122,7 @@ func (u UndoResult) Markdown() string {
 		what string
 		ids  []string
 	}{
-		{"Conversations kept because they have messages written after the import (Freshdesk ticket ids)", u.KeptConversationTickets},
+		{"Conversations kept because they have messages written or time logged or changed after the import (Freshdesk ticket ids)", u.KeptConversationTickets},
 		{"Saved replies kept because an agent edited them (Freshdesk canned response ids)", u.KeptSavedReplies},
 		{"Articles kept because they or one of their translations were changed in Colliedesk (Freshdesk article ids)", u.KeptKBArticles},
 		{"Translations kept because they were changed in Colliedesk (Freshdesk article id:language)", u.KeptKBTranslations},
@@ -239,9 +240,13 @@ func undoRows(ctx context.Context, tx pgx.Tx, workspaceID, source string) (UndoR
 	result := UndoResult{Source: source, KeptConversationTickets: []string{}, KeptSavedReplies: []string{}, KeptKBArticles: []string{}, KeptKBTranslations: []string{},
 		KeptKBHelpCenters: []string{}, KeptKBCollectionsOffPrimary: []string{}}
 	rows, err := tx.Query(ctx, `SELECT i.source_id FROM import_items i JOIN conversations c ON c.workspace_id=i.workspace_id AND c.id=i.target_id
-		WHERE i.workspace_id=$1 AND i.source=$2 AND i.entity='ticket' AND EXISTS (
+		WHERE i.workspace_id=$1 AND i.source=$2 AND i.entity='ticket' AND (EXISTS (
 			SELECT 1 FROM messages m WHERE m.workspace_id=c.workspace_id AND m.conversation_id=c.id AND NOT EXISTS (
 				SELECT 1 FROM import_items j WHERE j.workspace_id=$1 AND j.source=$2 AND j.entity IN ('description','conversation','thread') AND j.target_id=m.id))
+			-- Time logged in Colliedesk, or imported time changed there, is the team's work too.
+			OR EXISTS (SELECT 1 FROM time_entries t WHERE t.workspace_id=c.workspace_id AND t.conversation_id=c.id AND t.deleted_at IS NULL
+				AND (t.updated_at IS NOT NULL OR NOT EXISTS (
+					SELECT 1 FROM import_items k WHERE k.workspace_id=$1 AND k.source=$2 AND k.entity='time_entry' AND k.target_id=t.id))))
 		ORDER BY length(i.source_id),i.source_id`, workspaceID, source)
 	if err != nil {
 		return result, nil, fmt.Errorf("find conversations to keep: %w", err)

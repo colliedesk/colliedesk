@@ -26,7 +26,7 @@ export const filterMessages = {
   deliveryFailed: 'Reply delivery failed',
   noDeliveryFailed: 'No failed delivery',
   aiToCheck: 'AI sent · to check',
-  organization: 'Organization',
+  organization: 'Company',
   targets: 'Targets',
   targetStates: { overdue: 'Overdue', due_soon: 'Due soon' } as Record<'overdue' | 'due_soon', string>,
   reference: 'Reference',

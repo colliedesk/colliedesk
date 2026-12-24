@@ -71,6 +71,10 @@ var freshdeskActions = map[string]struct{ tools, tests []string }{
 		[]string{"colliedesk_agents_list", "colliedesk_tags_list"},
 		[]string{"TestLookupToolsReturnNamesNotJustIDs"},
 	},
+	"Log time": {
+		[]string{"colliedesk_time_entry_save"},
+		[]string{"TestTimeEntrySaveLogsAndChangesTime"},
+	},
 }
 
 // freshdeskIssueActions are the actions #375 asks the page to cover; the map may hold more, never less.

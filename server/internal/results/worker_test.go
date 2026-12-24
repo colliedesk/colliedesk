@@ -126,7 +126,9 @@ func TestWorkerStoresTheNumbersAndTheConversationsBehindThem(t *testing.T) {
 		conversation := f.conversation("imported", created, origin, in(0), out(reply))
 		f.exec(`INSERT INTO import_items(workspace_id,source,entity,source_id,target_id,status) VALUES($1,'freshdesk:account:9','ticket',$2,$3,'done')`, f.workspace, id, conversation)
 		if minutes > 0 {
-			f.exec(`INSERT INTO time_entries(workspace_id,conversation_id,minutes,billable,executed_at) VALUES($1,$2,$3,false,$4)`, f.workspace, conversation, minutes, created)
+			f.exec(`WITH t AS (INSERT INTO time_entries(workspace_id,conversation_id,minutes,billable,executed_at) VALUES($1,$2,$3,false,$4) RETURNING id)
+				INSERT INTO import_items(workspace_id,source,entity,source_id,target_id,status) SELECT $1,'freshdesk:account:9','time_entry',$5,id,'done' FROM t`,
+				f.workspace, conversation, minutes, created, id)
 		}
 		return conversation
 	}

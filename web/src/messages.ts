@@ -207,7 +207,7 @@ export const messages = {
   bulkUpdateFailed: 'The conversations could not be updated. Nothing was changed; try again.',
   clearFilters: 'Clear filters',
   showContactConversations: (name: string) => `All conversations of ${name}`,
-  organization: 'Organization',
+  organization: 'Company',
   showOrganizationConversations: (name: string) => `All conversations of ${name}`,
   // The Filter, Sort and Views buttons load with the first screen; the rest of the filter and saved view
   // wording loads with their menus (src/features/inbox/filter-messages.ts).
@@ -296,10 +296,6 @@ export const messages = {
   showPlainText: 'Show plain text',
   showFormattedEmail: 'Show formatted email',
   originalMessage: 'Original message',
-  timeLogged: 'Time logged',
-  totalTime: (duration: string) => `Total ${duration}`,
-  billable: 'Billable',
-  notBillable: 'Not billable',
   importedTicket: (system: string, id: string) => `${system} ticket ${id}`,
   ticketType: (type: string) => `Type: ${type}`,
   dueAt: 'Due',

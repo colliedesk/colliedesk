@@ -147,8 +147,9 @@ func seedResultsFixture(t *testing.T, pool *pgxpool.Pool, workspace string, now,
 		{`INSERT INTO conversation_status_changes(workspace_id,conversation_id,from_status,to_status,changed_at)
 			SELECT $1,id,'open','resolved',created_at + interval '1 day' FROM conversations
 			WHERE workspace_id=$1 AND channel='email' AND right(subject,1) IN ('0','2','4','6','8')`, []any{workspace}},
-		{`INSERT INTO time_entries(workspace_id,conversation_id,minutes,billable,executed_at)
-			SELECT $1,id,12,false,created_at FROM conversations WHERE workspace_id=$1 AND channel='imported' AND (origin->>'external_id')::int % 4 = 0`, []any{workspace}},
+		{`WITH t AS (INSERT INTO time_entries(workspace_id,conversation_id,minutes,billable,executed_at)
+				SELECT $1,id,12,false,created_at FROM conversations WHERE workspace_id=$1 AND channel='imported' AND (origin->>'external_id')::int % 4 = 0 RETURNING id)
+			INSERT INTO import_items(workspace_id,source,entity,source_id,target_id,status) SELECT $1,'freshdesk:account:1','time_entry',id::text,id,'done' FROM t`, []any{workspace}},
 		{`INSERT INTO results_state(workspace_id,baseline_source,baseline_anchor_at,baseline_import_status) VALUES($1,'freshdesk:account:1',$2,'OK')
 			ON CONFLICT (workspace_id) DO UPDATE SET baseline_source=EXCLUDED.baseline_source,baseline_anchor_at=EXCLUDED.baseline_anchor_at`, []any{workspace, anchor}},
 	}

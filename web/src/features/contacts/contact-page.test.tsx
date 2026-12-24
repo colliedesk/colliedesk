@@ -140,3 +140,42 @@ test('the merge dialog asks for the other contact in one line, and says nothing 
   expect(dialog).toHaveTextContent('Find the other contact of the same person.');
   expect(within(dialog).getByRole('button', { name: 'About merging' })).toHaveAccessibleDescription('Nothing is deleted, and you can undo the merge here.');
 });
+
+test('the company is added, changed and removed in place, and the focus returns to its button', async () => {
+  const onCompany = vi.fn().mockRejectedValueOnce(new Error('API 500')).mockResolvedValue(undefined);
+  const page = (organization: string | null) => <ContactPage contact={contact({ organization })} page={1} pageSize={25} onPage={vi.fn()} onCompany={onCompany} />;
+  const { rerender } = wrap(page(null));
+  const redraw = (organization: string | null) => rerender(<QueryClientProvider client={new QueryClient()}>{page(organization)}</QueryClientProvider>);
+  fireEvent.click(screen.getByRole('button', { name: 'Add company' }));
+  const field = () => screen.getByRole('textbox', { name: 'Company' });
+  expect(screen.getByRole('button', { name: 'Save company' })).toBeDisabled();
+  fireEvent.change(field(), { target: { value: '  Northwind ' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save company' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('The company could not be saved. Try again.');
+  fireEvent.click(screen.getByRole('button', { name: 'Save company' }));
+  expect(await screen.findByText('Company saved.')).toBeInTheDocument();
+  expect(onCompany).toHaveBeenLastCalledWith('Northwind');
+  redraw('Northwind');
+  fireEvent.click(screen.getByRole('button', { name: 'Change company' }));
+  fireEvent.change(field(), { target: { value: '' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Remove company' }));
+  expect(await screen.findByText('Company removed.')).toBeInTheDocument();
+  expect(onCompany).toHaveBeenLastCalledWith(null);
+});
+
+test('Escape closes the company field and gives the focus back to its button', () => {
+  wrap(<ContactPage contact={contact()} page={1} pageSize={25} onPage={vi.fn()} onCompany={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Change company' }));
+  fireEvent.keyDown(screen.getByRole('textbox', { name: 'Company' }), { key: 'Escape' });
+  expect(screen.queryByRole('textbox', { name: 'Company' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Change company' })).toHaveFocus();
+});
+
+test('without the permission the company is only read, and an empty one has no row', () => {
+  const { unmount } = wrap(<ContactPage contact={contact()} page={1} pageSize={25} onPage={vi.fn()} />);
+  expect(screen.getByText('Acme Ltd')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Change company' })).toBeNull();
+  unmount();
+  wrap(<ContactPage contact={contact({ organization: null })} page={1} pageSize={25} onPage={vi.fn()} />);
+  expect(screen.queryByText('Company')).toBeNull();
+});

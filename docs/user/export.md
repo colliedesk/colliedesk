@@ -177,7 +177,8 @@ chat message only thanked or acknowledged and kept a resolved conversation resol
 `size`, `sha256`, `created_at` and `path`, the file's location in the ZIP.
 
 Each time entry has `id`, `conversation_id`, `agent_id`, `agent_name`, `minutes`, `note`,
-`billable` and `executed_at`.
+`billable`, `executed_at`, `updated_at` (`null` when it was never changed here) and `token_label` (the
+agent token that logged it, or `null`). Deleted time entries are not exported.
 
 Each status change has `id`, `from_status`, `to_status`, `changed_at`, `actor_agent_id`, `source`
 (`colliedesk`, or `import` when an import set the status it read from the old helpdesk), `cause`,

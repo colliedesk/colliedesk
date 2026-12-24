@@ -3675,6 +3675,7 @@
  "TestTimeEntriesAreWorkspaceScoped": 0.33,
  "TestTimeEntriesFallBackToPerTicketWhenTheAccountListIsRefused": 1.63,
  "TestTimeEntriesListShowsLoggedTimeOfOneConversation": 1.25,
+ "TestTimeReportLatencyBudget": 6.48,
  "TestTimeRulesDueLatencyBudget": 14.1,
  "TestTimelineListsAttachmentsAndDownloadStreamsRecordedBytes": 1.15,
  "TestTimelineReadWithHeavyHTMLMailStaysInBudget": 0.73,

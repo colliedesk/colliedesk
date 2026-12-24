@@ -9,6 +9,7 @@ import { expect, test } from 'vitest';
 const root = join(__dirname);
 const keyMakers: Record<string, string> = {
   'api/use-create.ts': 'The shared create hooks: one request per press, under the key of its input.',
+  'api/use-held-create.ts': 'The create of a form that can close while it saves (time logging): its keys outlive the form. Loaded with it.',
   'features/inbox/reply-composer.tsx': 'A reply\'s key is stored with its draft, so a page reloaded mid-send asks the server about it.',
 };
 

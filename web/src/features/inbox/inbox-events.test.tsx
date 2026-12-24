@@ -43,7 +43,7 @@ beforeEach(() => {
   api.agents.mockResolvedValue({ items: [] });
   api.tags.mockResolvedValue({ items: [] });
   api.messages.mockResolvedValue({ items: [] });
-  api.timeEntries.mockResolvedValue({ items: [] });
+  api.timeEntries.mockResolvedValue({ items: [], deleted_count: 0 });
   api.config.mockResolvedValue({ billing: { enabled: false }, limits: undefined });
 });
 
