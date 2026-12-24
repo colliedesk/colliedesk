@@ -38,7 +38,7 @@ type Spec struct {
 // server registers from it and the user guide and the generated references read it.
 func Catalog() []Spec {
 	specs := []Spec{
-		whoamiSpec(), inboxSearchSpec(), inboxActivitySpec(), liveChatsSpec(), conversationGetSpec(), conversationPresenceSpec(), timeEntriesListSpec(), attachmentGetSpec(),
+		whoamiSpec(), inboxSearchSpec(), inboxActivitySpec(), liveChatsSpec(), conversationGetSpec(), conversationPresenceSpec(), timeEntriesListSpec(), timeEntrySaveSpec(), timeEntryDeleteSpec(), timeEntriesExportSpec(), attachmentGetSpec(),
 		conversationUpdateSpec(), conversationsBulkUpdateSpec(), conversationsSpamSpec(), noteAddSpec(), noteMentionSpec(), mentionsListSpec(), mentionsMarkReadSpec(), replySendSpec(), replyRetrySpec(), conversationCreateSpec(),
 		conversationStartSpec(),
 		contactsFindSpec(), contactGetSpec(), contactCreateSpec(), contactUpdateSpec(), contactMergeSpec(), tagsListSpec(), tagRenameSpec(), tagDeleteSpec(), agentsListSpec(),

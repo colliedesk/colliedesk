@@ -83,7 +83,7 @@ func getContact(ctx context.Context, tx pgx.Tx, workspaceID, id string) (domain.
 	return detail, nil
 }
 
-const contactColumns = `id::text,name,email,organization,merged_into_id::text,created_at,updated_at,
+const contactColumns = `id::text,name,email,NULLIF(organization,''),merged_into_id::text,created_at,updated_at,
 	(SELECT COALESCE(json_agg(json_build_object('channel_id',i.channel_id,'kind',i.kind,'value',i.value,'display_name',i.display_name)
 		ORDER BY i.created_at,i.id),'[]') FROM contact_identities i WHERE i.workspace_id=contacts.workspace_id AND i.contact_id=contacts.id)`
 
@@ -173,20 +173,22 @@ func listContacts(ctx context.Context, tx pgx.Tx, workspaceID string, filter Con
 	return contacts, hasMore, nil
 }
 
-// RenameContact changes the name the team sees and later emails address; the email stays.
-func (s *Store) RenameContact(ctx context.Context, workspaceID, id, name string) (domain.Contact, error) {
+// UpdateContact changes the name the team sees and later emails address, or the company; nil ones
+// stay and the email stays. An empty organization is stored as such, not NULL: a later import or
+// sync fills only a missing company, so it does not bring a cleared one back.
+func (s *Store) UpdateContact(ctx context.Context, workspaceID, id string, name, organization *string) (domain.Contact, error) {
 	return scoped(ctx, s, workspaceID, func(tx pgx.Tx) (domain.Contact, error) {
-		contact, err := scanContact(tx.QueryRow(ctx, `UPDATE contacts SET name=$3,updated_at=now() WHERE workspace_id=$1 AND id=$2
-			RETURNING `+contactColumns, workspaceID, id, name))
+		contact, err := scanContact(tx.QueryRow(ctx, `UPDATE contacts SET name=COALESCE($3,name),organization=COALESCE($4,organization),updated_at=now()
+			WHERE workspace_id=$1 AND id=$2 RETURNING `+contactColumns, workspaceID, id, name, organization))
 		if err != nil {
-			return domain.Contact{}, fmt.Errorf("rename contact: %w", err)
+			return domain.Contact{}, fmt.Errorf("update contact: %w", err)
 		}
 		return contact, nil
 	})
 }
 
 const contactMergeColumns = `m.id::text,m.contact_id::text,m.conversation_ids::text[],m.merged_by_agent_id::text,m.created_at,m.undone_at,
-	k.id::text,k.name,k.email,k.organization,k.merged_into_id::text,k.created_at,k.updated_at,
+	k.id::text,k.name,k.email,NULLIF(k.organization,''),k.merged_into_id::text,k.created_at,k.updated_at,
 	(SELECT ch.id::text FROM channels ch WHERE ch.workspace_id=m.workspace_id AND ch.id=m.merged_by_channel_id),
 	(SELECT ch.name FROM channels ch WHERE ch.workspace_id=m.workspace_id AND ch.id=m.merged_by_channel_id)`
 

@@ -2284,8 +2284,84 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** @description Time logged on a conversation, oldest first (for example imported from Freshdesk). */
+        /** @description Time logged on a conversation, oldest first: what the team logged and what an import brought. Deleted entries are left out; `deleted_count` says how many there are and `deleted=true` lists only them, so one can be restored. */
         get: operations["listTimeEntries"];
+        put?: never;
+        /** @description Logs time on the conversation as the caller; there is no logging for someone else. An agent token logs it as the person behind it and the entry keeps the token's label. Any status, and a conversation that is still kept in sync with Freshdesk, take time. */
+        post: operations["createTimeEntry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conversations/{id}/time-entries/{entryId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+                entryId: components["parameters"]["TimeEntryID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Deletes an entry: it leaves every total and file at once and can be restored. Repeating it answers the same entry. The same rule as changing it says who may. */
+        delete: operations["deleteTimeEntry"];
+        options?: never;
+        head?: never;
+        /** @description Changes an entry; send at least one field. Your own entries need `conversations:update`; another person's, and an imported one that matches no team member, also need `workspace:update`, else 403 `not_your_time_entry`. A deleted entry is 404: restore it first. */
+        patch: operations["updateTimeEntry"];
+        trace?: never;
+    };
+    "/api/v1/conversations/{id}/time-entries/{entryId}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+                entryId: components["parameters"]["TimeEntryID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Brings a deleted entry back; on one that is not deleted it changes nothing. The same rule as changing it says who may. */
+        post: operations["restoreTimeEntry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/time-entries/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Time logged per company over a period of calendar days in the workspace's timezone: minutes, billable minutes, entries and conversations. A company is the organization of the conversation's customer, whatever its case; entries of customers without one are the row with `company: null`, always last, so no minute is left out. Deleted entries are not counted. The sum of the CSV of the same request is exactly this total. */
+        get: operations["getTimeReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/time-entries/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The entries of `GET /time-entries/report` for the same parameters as one CSV file to download: UTF-8 with a byte order mark, a header row, then one row per entry, no total rows. Columns: date (the day the work was done, in the workspace's timezone), company, contact, conversation (its reference, like #12), subject, agent, via_token (the label of the agent token it was logged with), minutes, hours (minutes / 60 to two decimals), billable, note, entry_id and timezone. No customer email address. A cell that starts with =, +, -, @, a tab or a carriage return starts with ' instead, so a spreadsheet never reads it as a formula. At most 50,000 entries; more is a 400 that says to narrow the period. A failure after the file started breaks the download instead of ending the file early. */
+        get: operations["exportTimeEntries"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2454,7 +2530,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** @description Rename the contact. The name is what the team sees and the display name of the `To` line of later emails; the email address does not change. Rename it again to undo. */
+        /** @description Change the contact's name or company; send at least one. The name is what the team sees and the display name of the `To` line of later emails; the email address does not change. The company (`organization`) is what time is reported by; `null` or an empty string clears it, and a later import or sync does not fill it again. Change it back to undo. */
         patch: operations["updateContact"];
         trace?: never;
     };
@@ -13822,6 +13898,40 @@ export interface components {
             billable: boolean;
             /** Format: date-time */
             executed_at: string;
+            /**
+             * Format: date-time
+             * @description When a person last changed it here; null when nobody did.
+             */
+            updated_at: string | null;
+            /** @description The label of the agent token it was logged with; null when a person logged it in the app or an import brought it. */
+            token_label: string | null;
+            /** @description True when an import brought the entry. */
+            imported: boolean;
+            /** @description True when the caller may change, delete and restore it. */
+            editable: boolean;
+        };
+        TimeTotals: {
+            minutes: number;
+            billable_minutes: number;
+            entries: number;
+            conversations: number;
+        };
+        TimeCompany: components["schemas"]["TimeTotals"] & {
+            /** @description The organization of the customers; null for customers without one. */
+            company: string | null;
+        };
+        TimeReport: {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            /** @description The workspace's IANA timezone the days are cut in. */
+            timezone: string;
+            total: components["schemas"]["TimeTotals"];
+            /** @description Most minutes first; customers without a company last. At most 500 named companies, those with the most minutes, plus the entry without a company; the total and companies_total count every one. */
+            companies: components["schemas"]["TimeCompany"][];
+            /** @description How many companies (the row without one included) have time in the period. */
+            companies_total: number;
         };
         Attachment: {
             /** Format: uuid */
@@ -15956,6 +16066,15 @@ export interface components {
         ResultsReportFrom: string;
         /** @description The period's last day (YYYY-MM-DD) in the workspace's timezone, included; no later than today there. Left out, today. */
         ResultsReportTo: string;
+        TimeEntryID: string;
+        /** @description The period's first day (YYYY-MM-DD) in the workspace's timezone, included. Left out with `to`: the last 30 days, today included. At most 366 days. */
+        TimeReportFrom: string;
+        /** @description The period's last day (YYYY-MM-DD) in the workspace's timezone, included; no later than today there. Left out, today. */
+        TimeReportTo: string;
+        /** @description One company, whatever its case. Present but empty: only customers without a company. Left out: everyone. */
+        TimeReportCompany: string;
+        /** @description true counts billable entries only, false the others; left out, both. */
+        TimeReportBillable: boolean;
         /** @description The help center to act on (GET /api/v1/help-centers). Left out, the primary help center, as before a workspace could have several. Not a uuid is 400; a help center that is not this workspace's, or was deleted, is 404 and nothing changes. */
         HelpCenterIDQuery: string;
         KBListQ: string;
@@ -20779,7 +20898,10 @@ export interface operations {
     };
     listTimeEntries: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description true lists only the deleted entries. */
+                deleted?: boolean;
+            };
             header?: never;
             path: {
                 id: components["parameters"]["ID"];
@@ -20796,11 +20918,223 @@ export interface operations {
                 content: {
                     "application/json": {
                         items: components["schemas"]["TimeEntry"][];
+                        /** @description How many entries of the conversation are deleted and can be restored. */
+                        deleted_count: number;
                     };
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    createTimeEntry: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Whole minutes. */
+                    minutes: number;
+                    /** @default  */
+                    note?: string;
+                    /** @default true */
+                    billable?: boolean;
+                    /**
+                     * Format: date-time
+                     * @description When the work was done; left out, now. From 1970 on, at most 24 hours ahead.
+                     */
+                    executed_at?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The entry an earlier request with the same Idempotency-Key logged; nothing new was stored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeEntry"];
+                };
+            };
+            /** @description The logged entry */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeEntry"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    deleteTimeEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+                entryId: components["parameters"]["TimeEntryID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The deleted entry */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeEntry"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateTimeEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+                entryId: components["parameters"]["TimeEntryID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    minutes?: number;
+                    note?: string;
+                    billable?: boolean;
+                    /** Format: date-time */
+                    executed_at?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The changed entry */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeEntry"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    restoreTimeEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+                entryId: components["parameters"]["TimeEntryID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The restored entry */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeEntry"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getTimeReport: {
+        parameters: {
+            query?: {
+                /** @description The period's first day (YYYY-MM-DD) in the workspace's timezone, included. Left out with `to`: the last 30 days, today included. At most 366 days. */
+                from?: components["parameters"]["TimeReportFrom"];
+                /** @description The period's last day (YYYY-MM-DD) in the workspace's timezone, included; no later than today there. Left out, today. */
+                to?: components["parameters"]["TimeReportTo"];
+                /** @description One company, whatever its case. Present but empty: only customers without a company. Left out: everyone. */
+                company?: components["parameters"]["TimeReportCompany"];
+                /** @description true counts billable entries only, false the others; left out, both. */
+                billable?: components["parameters"]["TimeReportBillable"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The totals of the period */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeReport"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    exportTimeEntries: {
+        parameters: {
+            query?: {
+                /** @description The period's first day (YYYY-MM-DD) in the workspace's timezone, included. Left out with `to`: the last 30 days, today included. At most 366 days. */
+                from?: components["parameters"]["TimeReportFrom"];
+                /** @description The period's last day (YYYY-MM-DD) in the workspace's timezone, included; no later than today there. Left out, today. */
+                to?: components["parameters"]["TimeReportTo"];
+                /** @description One company, whatever its case. Present but empty: only customers without a company. Left out: everyone. */
+                company?: components["parameters"]["TimeReportCompany"];
+                /** @description true counts billable entries only, false the others; left out, both. */
+                billable?: components["parameters"]["TimeReportBillable"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The entries as CSV, sent as an attachment named time-<from>-<to>.csv */
+            200: {
+                headers: {
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     putConversationPresence: {
@@ -21240,12 +21574,13 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    name: string;
+                    name?: string;
+                    organization?: string | null;
                 };
             };
         };
         responses: {
-            /** @description Renamed contact */
+            /** @description Changed contact */
             200: {
                 headers: {
                     [name: string]: unknown;

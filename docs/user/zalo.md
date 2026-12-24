@@ -22,7 +22,7 @@ An admin, in this order:
    **Intake settings**, among them the words that mark a secret in your customers' language ("mật khẩu",
    "OTP") ([What AI does by itself, per channel](ai.md#what-ai-does-by-itself-per-channel)). Intake runs on
    groups only: one-to-one messages follow the channel's rules.
-5. **Groups** and **Staff**: link each group to its customer's organization, and add your team's Zalo
+5. **Groups** and **Staff**: link each group to its customer's company, and add your team's Zalo
    accounts, so what they write in a group is never a request.
 6. **Messages**: the commands customers type, what the OA says, the words for each status and when a
    resolved conversation closes ([The Messages tab](#the-messages-tab)).
@@ -62,8 +62,8 @@ The channel's page then has four tabs of its own, before AI and History:
    numbered in and shows the code the next one gets (`CHD-2026-0143`). A pick saves at once and the page says
    **Saved** with **Undo**; the series themselves are changed in Settings → General → Conversation numbers.
 2. **Groups**: every group that wrote to the OA (and every group linked before it did). **Link…** files the
-   group under an organization, written as your contacts' organization is: a conversation of that group
-   then names it. **Unlink** stops that for new conversations; earlier ones keep their organization.
+   group under a company, written as your contacts' company is: a conversation of that group
+   then names it. **Unlink** stops that for new conversations; earlier ones keep their company.
 3. **Staff**: the Zalo accounts of your team. What they write in a group is the team's, never a customer's
    request. **Add staff account** picks one of the people who wrote to the OA lately, or takes a pasted
    Zalo user id; **Remove** asks first, then their new messages count as a customer's.

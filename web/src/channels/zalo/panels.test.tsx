@@ -204,7 +204,7 @@ test('the tokens are saved refresh first; when only the refresh token got in, th
   expect(channelsApi.setCredential.mock.calls.map((call) => call[1])).toEqual(['refresh_token', 'access_token', 'access_token']);
 });
 
-test('groups lists the groups that wrote, links one to an organization and unlinks it, keeping the others', async () => {
+test('groups lists the groups that wrote, links one to a company and unlinks it, keeping the others', async () => {
   channelsApi.threads.mockResolvedValue({ items: [thread('group', 'group:6127000931'), thread('group', 'group:8821004410')], next_cursor: null });
   const linked = channel({ groups: { 8821004410: 'Bếp Mây Co., Ltd.' } });
   view(<Tabs.groups channel={linked} canManage timezone="UTC" />);
@@ -212,8 +212,8 @@ test('groups lists the groups that wrote, links one to an organization and unlin
   expect(within(list).getAllByRole('listitem')).toHaveLength(2);
   expect(within(list).getByText('Not linked')).toBeInTheDocument();
   fireEvent.click(within(list).getByRole('button', { name: 'Link…' }));
-  const dialog = screen.getByRole('dialog', { name: 'Link “Group 6127000931” to an organization' });
-  fireEvent.change(within(dialog).getByLabelText('Organization'), { target: { value: 'HC Labs' } });
+  const dialog = screen.getByRole('dialog', { name: 'Link “Group 6127000931” to a company' });
+  fireEvent.change(within(dialog).getByLabelText('Company'), { target: { value: 'HC Labs' } });
   fireEvent.click(within(dialog).getByRole('button', { name: 'Link' }));
   await waitFor(() => expect(channelsApi.update).toHaveBeenCalledWith(ID, { config: { groups: { 8821004410: 'Bếp Mây Co., Ltd.', 6127000931: 'HC Labs' } } }));
   fireEvent.click(within(list).getByRole('button', { name: 'Unlink Group 8821004410' }));
@@ -641,7 +641,7 @@ test('the tokens dialog asks for the newest pair in one line and says in a tip w
 test('Groups and Staff open with one line each and keep what the lists mean in a tip', async () => {
   view(<Tabs.groups channel={channel()} canManage timezone="UTC" />);
   expect(await screen.findByText('Add the OA to a group; it shows after its first message.')).toBeInTheDocument();
-  expect(screen.getByText('Link each group to its customer’s organization.')).toBeInTheDocument();
+  expect(screen.getByText('Link each group to its customer’s company.')).toBeInTheDocument();
   expect(tip('Zalo groups')).toHaveAccessibleDescription(/^Messages in a group are gathered into cards in Review.*Link each group to file its requests under the right customer\.$/);
   expect(tip('Zalo groups')).toHaveAccessibleDescription(/A group shows here after its first message\./);
 });
@@ -650,9 +650,9 @@ test('linking a group says in one line whose conversations change, and the organ
   channelsApi.threads.mockResolvedValue({ items: [thread('group', 'group:8821004410')], next_cursor: null });
   view(<Tabs.groups channel={channel()} canManage timezone="UTC" />);
   fireEvent.click(await screen.findByRole('button', { name: 'Link…' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Link “Group 8821004410” to an organization' });
+  const dialog = await screen.findByRole('dialog', { name: 'Link “Group 8821004410” to a company' });
   expect(within(dialog).getByText('New conversations belong to it; earlier ones keep theirs.')).toBeInTheDocument();
-  expect(within(dialog).getByRole('button', { name: 'About Organization' })).toHaveAccessibleDescription('As your contacts’ organization is written, for example in the inbox filter. At most 200 characters.');
+  expect(within(dialog).getByRole('button', { name: 'About Company' })).toHaveAccessibleDescription('As your contacts’ company is written, for example in the inbox filter. At most 200 characters.');
 });
 
 test('Staff says whose messages these are in one line, and the add dialog says what to do when nobody wrote yet', async () => {

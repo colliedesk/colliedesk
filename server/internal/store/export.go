@@ -194,7 +194,7 @@ func exportRoles(ctx context.Context, tx pgx.Tx, workspaceID string, sink export
 }
 
 func exportContacts(ctx context.Context, tx pgx.Tx, workspaceID string, sink export.Sink) error {
-	rows, err := tx.Query(ctx, `SELECT id::text,name,email,organization,merged_into_id::text,spam_since,created_at,updated_at,
+	rows, err := tx.Query(ctx, `SELECT id::text,name,email,NULLIF(organization,''),merged_into_id::text,spam_since,created_at,updated_at,
 		(SELECT COALESCE(json_agg(json_build_object('channel_id',i.channel_id,'kind',i.kind,'value',i.value,'display_name',i.display_name)
 			ORDER BY i.created_at,i.id),'[]') FROM contact_identities i WHERE i.workspace_id=contacts.workspace_id AND i.contact_id=contacts.id)
 		FROM contacts WHERE workspace_id=$1 ORDER BY id`, workspaceID)
@@ -654,18 +654,17 @@ func exportPageAttachments(ctx context.Context, tx pgx.Tx, workspaceID string, i
 }
 
 func exportPageTimeEntries(ctx context.Context, tx pgx.Tx, workspaceID string, ids []string, into map[string][]domain.TimeEntry) error {
-	rows, err := tx.Query(ctx, `SELECT id::text,conversation_id::text,agent_id::text,agent_name,minutes,note,billable,executed_at
-		FROM time_entries WHERE workspace_id=$1 AND conversation_id=ANY($2::text[]::uuid[]) ORDER BY conversation_id,executed_at,id`, workspaceID, ids)
+	rows, err := tx.Query(ctx, `SELECT `+timeEntryColumns+` FROM time_entries t`+timeEntryJoins+`
+		WHERE t.workspace_id=$1 AND t.conversation_id=ANY($2::text[]::uuid[]) AND t.deleted_at IS NULL ORDER BY t.conversation_id,t.executed_at,t.id`, workspaceID, ids)
 	if err != nil {
 		return fmt.Errorf("export time entries: %w", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var item domain.TimeEntry
-		if err := rows.Scan(&item.ID, &item.ConversationID, &item.AgentID, &item.AgentName, &item.Minutes, &item.Note, &item.Billable, &item.ExecutedAt); err != nil {
+		item, err := scanTimeEntry(rows)
+		if err != nil {
 			return fmt.Errorf("export time entries: %w", err)
 		}
-		item.ExecutedAt = domain.UTC(item.ExecutedAt)
 		into[item.ConversationID] = append(into[item.ConversationID], item)
 	}
 	return rowsError("export time entries", rows)

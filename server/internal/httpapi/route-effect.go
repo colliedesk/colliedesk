@@ -81,24 +81,25 @@ var routeEffects = map[string]Effect{
 	"POST /api/v1/operator/lifecycle-emails/{workspace_id}/{key}/discard": Final,
 
 	// A DELETE that cannot be undone: gone for good, or a revocation.
-	"DELETE /api/v1/auth/sessions/{id}":                Final,
-	"DELETE /api/v1/auth/invites/{id}":                 Final,
-	"DELETE /api/v1/operator/operators/{id}":           Final,
-	"DELETE /api/v1/operator/sessions/{id}":            Final,
-	"DELETE /api/v1/tags/{id}":                         Final,
-	"DELETE /api/v1/channels/{id}":                     Final,
-	"DELETE /api/v1/channels/email":                    Final,
-	"DELETE /api/v1/channels/email/gmail":              Final,
-	"DELETE /api/v1/channels/{id}/email/gmail":         Final,
-	"DELETE /api/v1/channels/email/microsoft":          Final,
-	"DELETE /api/v1/channels/{id}/email/microsoft":     Final,
-	"DELETE /api/v1/ai/providers/{id}":                 Final, // erases its key
-	"DELETE /api/v1/ai/chat/sessions/{id}":             Final,
-	"DELETE /api/v1/ai/backtests/{id}":                 Final, // erases its drafts
-	"DELETE /api/v1/autofix/github/installations/{id}": Final,
-	"DELETE /api/v1/autofix/repos/{id}":                Final,
-	"DELETE /api/v1/autofix/connectors/cursor_api/key": Final, // erases the key
-	"DELETE /api/v1/results/share-link":                Final, // the link stops; a new one has a new address
+	"DELETE /api/v1/auth/sessions/{id}":                        Final,
+	"DELETE /api/v1/auth/invites/{id}":                         Final,
+	"DELETE /api/v1/operator/operators/{id}":                   Final,
+	"DELETE /api/v1/operator/sessions/{id}":                    Final,
+	"DELETE /api/v1/conversations/{id}/time-entries/{entryId}": Changes, // restore brings it back
+	"DELETE /api/v1/tags/{id}":                                 Final,
+	"DELETE /api/v1/channels/{id}":                             Final,
+	"DELETE /api/v1/channels/email":                            Final,
+	"DELETE /api/v1/channels/email/gmail":                      Final,
+	"DELETE /api/v1/channels/{id}/email/gmail":                 Final,
+	"DELETE /api/v1/channels/email/microsoft":                  Final,
+	"DELETE /api/v1/channels/{id}/email/microsoft":             Final,
+	"DELETE /api/v1/ai/providers/{id}":                         Final, // erases its key
+	"DELETE /api/v1/ai/chat/sessions/{id}":                     Final,
+	"DELETE /api/v1/ai/backtests/{id}":                         Final, // erases its drafts
+	"DELETE /api/v1/autofix/github/installations/{id}":         Final,
+	"DELETE /api/v1/autofix/repos/{id}":                        Final,
+	"DELETE /api/v1/autofix/connectors/cursor_api/key":         Final, // erases the key
+	"DELETE /api/v1/results/share-link":                        Final, // the link stops; a new one has a new address
 
 	// A DELETE that another call reverses: a trash with undelete, an unlink, a switch turned off.
 	"DELETE /api/v1/conversations/{id}/tags/{tagId}": Changes,

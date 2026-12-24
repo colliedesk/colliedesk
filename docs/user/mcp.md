@@ -131,7 +131,7 @@ https://<your-colliedesk>/mcp?toolsets=kb,help_center
 <!-- generated:toolsets -->
 | Toolset | Tools | For |
 |---|---|---|
-| `inbox` (default) | 56 | Daily inbox work: conversations, replies, notes, drafts, customers, tags, saved replies to use, reading the knowledge base, and the first-run setup |
+| `inbox` (default) | 59 | Daily inbox work: conversations, replies, notes, drafts, customers, tags, saved replies to use, reading the knowledge base, and the first-run setup |
 | `kb` | 72 | Writing the knowledge base: articles, drafts, reviews, collections, templates, translations, images, files and videos, knowledge gaps and article statistics |
 | `help_center` | 19 | The public help centers: create, address and domain, languages, theme, analytics and Search Console |
 | `ai` | 38 | Colliedesk's own AI: providers and models, AI drafts and triage, automatic answers and their checks, backtests, the help chat AI and its usage |
@@ -141,7 +141,7 @@ https://<your-colliedesk>/mcp?toolsets=kb,help_center
 | `autofix` | 19 | Autofix: fixes a coding agent writes from conversations, the GitHub repositories and coding agents they use |
 | `team` | 11 | The team: invites, roles and members, sign-in sessions and tokens |
 | `workspace` | 19 | The workspace and your account: settings, name and address, reply targets, numbering, results, history and team reports, billing, export and your own preferences |
-| `all` | 285 | Every tool |
+| `all` | 288 | Every tool |
 <!-- /generated -->
 
 - **Claude and ChatGPT (custom connector):** put the URL with `?toolsets=…` in the connector's URL
@@ -174,6 +174,9 @@ which toolset a task needs.
 | `colliedesk_conversation_get` | inbox | Reads one conversation with its messages, attachment ids and customer, and who else has it open | `contacts:read`, `conversations:read`, `messages:read`, `team:read` |
 | `colliedesk_conversation_presence` | inbox | Shows the team that the agent is working on a conversation (as "your name via the token label", for 2 minutes), lists who else has it open and warns when someone has a reply not sent yet; `leave` takes it off the list | `conversations:read` |
 | `colliedesk_time_entries_list` | inbox | Lists the time logged on a conversation, with the total | `conversations:read`, `team:read` |
+| `colliedesk_time_entry_save` | inbox | Logs time on a conversation, or changes an entry | `conversations:read`, `conversations:update`, `team:read` |
+| `colliedesk_time_entry_delete` | inbox | Deletes a time entry, or restores it | `conversations:read`, `conversations:update`, `team:read` |
+| `colliedesk_time_entries_export` | inbox | Totals logged time per company and gives it as CSV | `conversations:read`, `results:read` |
 | `colliedesk_attachment_get` | inbox | Reads an attachment, or a file of a reply draft (with `conversation_id` and `draft_id`): name, size, type, the text of a plain text file, and a PNG, JPEG, GIF or WebP image up to 2 MiB | `ai_assist:read`, `messages:read` |
 | `colliedesk_conversation_update` | inbox | Sets status, priority, assignee and adds or removes tags in one idempotent call; a tag name that does not exist yet is created | `conversations:update`, `tags:create`, `tags:read`, `team:read` |
 | `colliedesk_conversations_bulk_update` | inbox | Sets status, assignee and tags of up to 50 conversations at once, all or nothing | `conversations:update`, `tags:read`, `team:read` |
@@ -189,7 +192,7 @@ which toolset a task needs.
 | `colliedesk_contacts_find` | inbox | Finds customers by part of a name or email; `truncated` says when more matched than were returned | `contacts:read` |
 | `colliedesk_contact_get` | inbox | Reads one customer with their conversations (any status, in pages of `limit`), the customer they were merged into and the merges into them | `contacts:read`, `conversations:read`, `team:read` |
 | `colliedesk_contact_create` | inbox | Adds a customer | `contacts:create` |
-| `colliedesk_contact_update` | inbox | Renames a customer | `contacts:update` |
+| `colliedesk_contact_update` | inbox | Renames a customer or sets their company | `contacts:update` |
 | `colliedesk_contact_merge` | inbox | Merges a duplicate customer into another, moving its conversations; nothing is deleted, and a merge can be undone | `contacts:update` |
 | `colliedesk_tags_list` | inbox | Lists tags | `tags:read` |
 | `colliedesk_tag_rename` | inbox | Renames a tag everywhere | `tags:read`, `tags:update` |

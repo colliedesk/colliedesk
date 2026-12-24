@@ -141,7 +141,7 @@ docker compose exec server /app/collie import undo --workspace <slug>
 If the workspace holds more than one import, add `--source helpscout:mailbox:<id>` (the report names
 the source). Undo removes the conversations the import created, with their messages, attachments
 and images, and the contacts and tags it created that nothing else uses. A conversation where your
-team wrote a message after the import is kept; the command lists its Help Scout conversation id.
+team wrote a message after the import, logged time, or changed imported time is kept; the command lists its Help Scout conversation id.
 
 ## Read the report
 

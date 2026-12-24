@@ -31,7 +31,7 @@ func inboxSearchSpec() Spec {
 			`"tag_match":{"type":"string","enum":["any","all"],"default":"any"},` +
 			`"contact_id":{"type":"string",` + uuid + `,"description":"Only conversations of this contact (colliedesk_contacts_find)."},` +
 			`"ref":{"type":"string","maxLength":60,"description":"The conversation with this code (display_ref) as a customer typed it (any case or leading zeros). q finds a code too."},` +
-			`"organization":{"type":"string","maxLength":200,"description":"Only conversations of contacts of this organization, ignoring case."},` +
+			`"organization":{"type":"string","maxLength":200,"description":"Only conversations of customers of this company (organization), ignoring case."},` +
 			`"awaiting":{"type":"string","enum":["team","customer"],"description":"team: the customer wrote last (notes do not count); with status open, the team owes an answer. customer: the team answered last."},` +
 			`"has_pending_draft":{"type":"boolean","description":"true: a reply draft an agent token wrote waits for a person to send it. false: none waits."},` +
 			`"delivery_failed":{"type":"boolean","description":"true: a reply could not be delivered by email and was not retried since."},` +

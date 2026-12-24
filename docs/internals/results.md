@@ -182,3 +182,16 @@ tag. It shares the results page's cohort and first-response rule (`liveFacts`, `
 | The list a count opens (`report=` on `GET /conversations`, `report` of `colliedesk_inbox_search`) reads the same facts by the same conditions, assignee and tags included; it is not a saved-view filter | The list then holds exactly the conversations counted, until the next refresh |
 | The JSON answer has at most 200 tags (`tag_limit`), most conversations first, with `tags_total`; the CSV has every tag | One MCP answer stays bounded |
 | The fact tables are derived and left out of the workspace export | The export has every message and status change they come from; the next refresh counts them again |
+
+## Logged time (#119)
+
+| Decision | Why |
+|---|---|
+| One condition (`timeSource` in `store/time-entries.go`) picks the entries for the totals and the CSV rows | The totals on the screen are the sum of the file's `minutes` column |
+| The totals add entries up per conversation, then contact, then company spelling | A year of 50,000 entries reads a company name once per contact: 125 ms of query became 33 ms |
+| A company is the contact's `organization`, grouped by `lower(btrim())`; the most used spelling names it | Imports write the name as the old help desk had it; two spellings are one customer |
+| A cleared company is stored as `''`, read as `null` | An import fills only `NULL`, so it never writes back what an agent removed |
+| Delete is soft (`deleted_at`); every reader filters it | Restore works, and a rerun or sync finds the ledger row and writes nothing again |
+| The "before the move" handle time counts only entries the baseline import's ledger names, not deleted | Time logged in Colliedesk is not what the old help desk took. A date cannot tell the two apart: a rerun moves the history's window, and time can be logged while the first import runs |
+| Undo keeps a conversation with time logged here, or imported time changed here | It is the team's work, like a reply written after the import |
+| The CSV is read whole (at most 50,000 rows) before the 200 | A refused period is a 400 with a fix, and no transaction stays open while the file is written |

@@ -3781,7 +3781,15 @@ paths:
     get:
       operationId: listTimeEntries
       x-permission: conversations:read
-      description: Time logged on a conversation, oldest first (for example imported from Freshdesk).
+      description: >-
+        Time logged on a conversation, oldest first: what the team logged and what an import brought.
+        Deleted entries are left out; `deleted_count` says how many there are and `deleted=true` lists
+        only them, so one can be restored.
+      parameters:
+        - name: deleted
+          in: query
+          description: true lists only the deleted entries.
+          schema: {type: boolean}
       responses:
         '200':
           description: Time entries of the conversation
@@ -3789,11 +3797,165 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items]
+                required: [items, deleted_count]
                 properties:
                   items: {type: array, items: {$ref: '#/components/schemas/TimeEntry'}}
+                  deleted_count: {type: integer, minimum: 0, description: How many entries of the conversation are deleted and can be restored.}
+        '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '404': {$ref: '#/components/responses/NotFound'}
+    post:
+      operationId: createTimeEntry
+      x-permission: conversations:update
+      description: >-
+        Logs time on the conversation as the caller; there is no logging for someone else. An agent
+        token logs it as the person behind it and the entry keeps the token's label. Any status, and a
+        conversation that is still kept in sync with Freshdesk, take time.
+      parameters:
+        - {$ref: '#/components/parameters/CreateIdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [minutes]
+              properties:
+                minutes: {type: integer, minimum: 1, maximum: 1440, description: Whole minutes.}
+                note: {type: string, maxLength: 2000, default: ''}
+                billable: {type: boolean, default: true}
+                executed_at:
+                  type: string
+                  format: date-time
+                  description: When the work was done; left out, now. From 1970 on, at most 24 hours ahead.
+      responses:
+        '201':
+          description: The logged entry
+          content: {application/json: {schema: {$ref: '#/components/schemas/TimeEntry'}}}
+        '200':
+          description: The entry an earlier request with the same Idempotency-Key logged; nothing new was stored
+          content: {application/json: {schema: {$ref: '#/components/schemas/TimeEntry'}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/IdempotencyKeyReused'}
+  /api/v1/conversations/{id}/time-entries/{entryId}:
+    parameters:
+      - {$ref: '#/components/parameters/ID'}
+      - {$ref: '#/components/parameters/TimeEntryID'}
+    patch:
+      operationId: updateTimeEntry
+      x-permission: conversations:update
+      description: >-
+        Changes an entry; send at least one field. Your own entries need `conversations:update`; another
+        person's, and an imported one that matches no team member, also need `workspace:update`, else 403
+        `not_your_time_entry`. A deleted entry is 404: restore it first.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                minutes: {type: integer, minimum: 1, maximum: 1440}
+                note: {type: string, maxLength: 2000}
+                billable: {type: boolean}
+                executed_at: {type: string, format: date-time}
+      responses:
+        '200':
+          description: The changed entry
+          content: {application/json: {schema: {$ref: '#/components/schemas/TimeEntry'}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    delete:
+      operationId: deleteTimeEntry
+      x-permission: conversations:update
+      description: >-
+        Deletes an entry: it leaves every total and file at once and can be restored. Repeating it
+        answers the same entry. The same rule as changing it says who may.
+      responses:
+        '200':
+          description: The deleted entry
+          content: {application/json: {schema: {$ref: '#/components/schemas/TimeEntry'}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/conversations/{id}/time-entries/{entryId}/restore:
+    parameters:
+      - {$ref: '#/components/parameters/ID'}
+      - {$ref: '#/components/parameters/TimeEntryID'}
+    post:
+      operationId: restoreTimeEntry
+      x-permission: conversations:update
+      description: >-
+        Brings a deleted entry back; on one that is not deleted it changes nothing. The same rule as
+        changing it says who may.
+      responses:
+        '200':
+          description: The restored entry
+          content: {application/json: {schema: {$ref: '#/components/schemas/TimeEntry'}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/time-entries/report:
+    get:
+      operationId: getTimeReport
+      x-permission: results:read
+      x-also-permissions: [conversations:read]
+      description: >-
+        Time logged per company over a period of calendar days in the workspace's timezone: minutes,
+        billable minutes, entries and conversations. A company is the organization of the conversation's
+        customer, whatever its case; entries of customers without one are the row with `company: null`,
+        always last, so no minute is left out. Deleted entries are not counted. The sum of the CSV of the
+        same request is exactly this total.
+      parameters:
+        - {$ref: '#/components/parameters/TimeReportFrom'}
+        - {$ref: '#/components/parameters/TimeReportTo'}
+        - {$ref: '#/components/parameters/TimeReportCompany'}
+        - {$ref: '#/components/parameters/TimeReportBillable'}
+      responses:
+        '200':
+          description: The totals of the period
+          content: {application/json: {schema: {$ref: '#/components/schemas/TimeReport'}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /api/v1/time-entries/export.csv:
+    get:
+      operationId: exportTimeEntries
+      x-permission: results:read
+      x-also-permissions: [conversations:read]
+      description: >
+        The entries of `GET /time-entries/report` for the same parameters as one CSV file to download:
+        UTF-8 with a byte order mark, a header row, then one row per entry, no total rows. Columns: date
+        (the day the work was done, in the workspace's timezone), company, contact, conversation (its
+        reference, like #12), subject, agent, via_token (the label of the agent token it was logged
+        with), minutes, hours (minutes / 60 to two decimals), billable, note, entry_id and timezone.
+        No customer email address. A cell that starts with =, +, -, @, a tab or a carriage return starts
+        with ' instead, so a spreadsheet never reads it as a formula. At most 50,000 entries; more is a
+        400 that says to narrow the period. A failure after the file started breaks the download instead
+        of ending the file early.
+      parameters:
+        - {$ref: '#/components/parameters/TimeReportFrom'}
+        - {$ref: '#/components/parameters/TimeReportTo'}
+        - {$ref: '#/components/parameters/TimeReportCompany'}
+        - {$ref: '#/components/parameters/TimeReportBillable'}
+      responses:
+        '200':
+          description: The entries as CSV, sent as an attachment named time-<from>-<to>.csv
+          headers:
+            Content-Disposition: {schema: {type: string}}
+          content:
+            text/csv: {schema: {type: string}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
   /api/v1/conversations/{id}/presence:
     parameters: [{$ref: '#/components/parameters/ID'}]
     put:
@@ -4124,20 +4286,24 @@ paths:
       operationId: updateContact
       x-permission: contacts:update
       description: >-
-        Rename the contact. The name is what the team sees and the display name of the `To` line of
-        later emails; the email address does not change. Rename it again to undo.
+        Change the contact's name or company; send at least one. The name is what the team sees and the
+        display name of the `To` line of later emails; the email address does not change. The company
+        (`organization`) is what time is reported by; `null` or an empty string clears it, and a later
+        import or sync does not fill it again. Change it back to undo.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [name]
+              additionalProperties: false
+              minProperties: 1
               properties:
                 name: {type: string, minLength: 1, maxLength: 200}
+                organization: {type: [string, 'null'], maxLength: 200}
       responses:
         '200':
-          description: Renamed contact
+          description: Changed contact
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Contact'}
@@ -12509,6 +12675,39 @@ components:
       required: false
       description: "The period's last day (YYYY-MM-DD) in the workspace's timezone, included; no later than today there. Left out, today."
       schema: {type: string, format: date}
+    TimeEntryID:
+      name: entryId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    TimeReportFrom:
+      name: from
+      in: query
+      required: false
+      description: >-
+        The period's first day (YYYY-MM-DD) in the workspace's timezone, included. Left out with `to`: the
+        last 30 days, today included. At most 366 days.
+      schema: {type: string, format: date}
+    TimeReportTo:
+      name: to
+      in: query
+      required: false
+      description: "The period's last day (YYYY-MM-DD) in the workspace's timezone, included; no later than today there. Left out, today."
+      schema: {type: string, format: date}
+    TimeReportCompany:
+      name: company
+      in: query
+      required: false
+      description: >-
+        One company, whatever its case. Present but empty: only customers without a company. Left out:
+        everyone.
+      schema: {type: string, maxLength: 200}
+    TimeReportBillable:
+      name: billable
+      in: query
+      required: false
+      description: true counts billable entries only, false the others; left out, both.
+      schema: {type: boolean}
     HelpCenterIDQuery:
       name: help_center_id
       in: query
@@ -19745,7 +19944,7 @@ components:
         bcc: {type: array, items: {type: string}}
     TimeEntry:
       type: object
-      required: [id, conversation_id, agent_id, agent_name, minutes, note, billable, executed_at]
+      required: [id, conversation_id, agent_id, agent_name, minutes, note, billable, executed_at, updated_at, token_label, imported, editable]
       properties:
         id: {type: string, format: uuid}
         conversation_id: {type: string, format: uuid}
@@ -19755,6 +19954,38 @@ components:
         note: {type: string}
         billable: {type: boolean}
         executed_at: {type: string, format: date-time}
+        updated_at: {type: [string, 'null'], format: date-time, description: When a person last changed it here; null when nobody did.}
+        token_label: {type: [string, 'null'], description: 'The label of the agent token it was logged with; null when a person logged it in the app or an import brought it.'}
+        imported: {type: boolean, description: True when an import brought the entry.}
+        editable: {type: boolean, description: 'True when the caller may change, delete and restore it.'}
+    TimeTotals:
+      type: object
+      required: [minutes, billable_minutes, entries, conversations]
+      properties:
+        minutes: {type: integer, minimum: 0}
+        billable_minutes: {type: integer, minimum: 0}
+        entries: {type: integer, minimum: 0}
+        conversations: {type: integer, minimum: 0}
+    TimeCompany:
+      allOf:
+        - {$ref: '#/components/schemas/TimeTotals'}
+        - type: object
+          required: [company]
+          properties:
+            company: {type: [string, 'null'], description: 'The organization of the customers; null for customers without one.'}
+    TimeReport:
+      type: object
+      required: [from, to, timezone, total, companies, companies_total]
+      properties:
+        from: {type: string, format: date}
+        to: {type: string, format: date}
+        timezone: {type: string, description: The workspace's IANA timezone the days are cut in.}
+        total: {$ref: '#/components/schemas/TimeTotals'}
+        companies:
+          type: array
+          description: 'Most minutes first; customers without a company last. At most 500 named companies, those with the most minutes, plus the entry without a company; the total and companies_total count every one.'
+          items: {$ref: '#/components/schemas/TimeCompany'}
+        companies_total: {type: integer, minimum: 0, description: How many companies (the row without one included) have time in the period.}
     Attachment:
       type: object
       required: [id, message_id, filename, content_type, size, sha256, inline, created_at]

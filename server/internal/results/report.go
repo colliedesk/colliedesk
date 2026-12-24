@@ -85,10 +85,12 @@ type ReportPeriod struct {
 
 // ParseReportPeriod reads from and to (either may be empty) as days in loc, today (at now) the latest.
 func ParseReportPeriod(now time.Time, loc *time.Location, from, to string) (ReportPeriod, error) {
+	// A calendar day is held as its midnight in UTC, so no clock change moves it; only Start and End
+	// are instants in loc.
 	local := now.In(loc)
-	today := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc)
+	today := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC)
 	day := func(value string) (time.Time, error) {
-		parsed, err := time.ParseInLocation(DateLayout, value, loc)
+		parsed, err := time.Parse(DateLayout, value)
 		if err != nil || parsed.Format(DateLayout) != value {
 			return time.Time{}, &PeriodError{fmt.Sprintf("%q is not a day. %s", value, periodFix)}
 		}
@@ -121,8 +123,21 @@ func ParseReportPeriod(now time.Time, loc *time.Location, from, to string) (Repo
 	if days := daysBetween(first, last) + 1; days > ReportMaxDays {
 		return ReportPeriod{}, &PeriodError{fmt.Sprintf("The period has %d days. %s", days, periodFix)}
 	}
-	end := time.Date(last.Year(), last.Month(), last.Day()+1, 0, 0, 0, 0, loc)
-	return ReportPeriod{From: first.Format(DateLayout), To: last.Format(DateLayout), Start: first.UTC(), End: end.UTC()}, nil
+	return ReportPeriod{From: first.Format(DateLayout), To: last.Format(DateLayout),
+		Start: startOfDay(first, loc), End: startOfDay(last.AddDate(0, 0, 1), loc)}, nil
+}
+
+// startOfDay is the first instant of a calendar day in loc, in UTC. Some zones move their clock at
+// midnight, so 00:00 does not exist on one day (Santiago) or happens twice (Havana), and time.Date may
+// then answer with an hour of the day before, or the second midnight.
+func startOfDay(day time.Time, loc *time.Location) time.Time {
+	date := day.Format(DateLayout)
+	// No zone is 36 hours away from UTC.
+	earliest := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, time.UTC).Add(-36 * time.Hour)
+	seconds := sort.Search(72*60*60, func(s int) bool {
+		return earliest.Add(time.Duration(s)*time.Second).In(loc).Format(DateLayout) >= date
+	})
+	return earliest.Add(time.Duration(seconds) * time.Second)
 }
 
 // daysBetween counts calendar days from a to b, whatever the clock change between them.

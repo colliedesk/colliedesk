@@ -20,6 +20,7 @@ import type { NumberLink } from './results-page';
 import { can } from '../../lib/can';
 import { zonedDay } from '../../lib/zoned-day';
 import { ResultsTeam } from './results-team';
+import { ResultsTime } from './results-time';
 import type { ReportLink } from './results-team';
 import { daysOf, searchOf } from './results-team-period';
 import type { TeamSearch } from './results-team-period';
@@ -116,7 +117,8 @@ export function ResultsRoute({ window = '30d', onWindow, team = {}, onTeam, view
   const weeklyState = results.data?.weekly_email && weekly.isPending && weekly.variables !== undefined
     ? { ...results.data.weekly_email, subscribed: weekly.variables } : results.data?.weekly_email;
   const timezone = me.data?.timezone ?? 'UTC';
-  const teamCard = <ResultsTeam report={report.data} busy={report.isPlaceholderData} failed={report.isError} onRetry={() => void report.refetch()}
+  const period = useRef<HTMLSelectElement>(null);
+  const teamCard = <ResultsTeam periodRef={period} report={report.data} busy={report.isPlaceholderData} failed={report.isError} onRetry={() => void report.refetch()}
     tags={tags.data} tagsBusy={tags.isPlaceholderData} tagsFailed={tags.isError} onRetryTags={() => void tags.refetch()}
     days={days} onDays={(next) => onTeam(searchOf(next, today))} today={today} workspaceTimezone={workspaceZone} viewerTimezone={timezone} link={reportLink}
     daysRefused={report.error instanceof InvalidRequestError ? report.error.message : undefined}
@@ -147,7 +149,8 @@ export function ResultsRoute({ window = '30d', onWindow, team = {}, onTeam, view
         </div>}
     </main>;
   }
-  return <ResultsPage tabs={tabs} team={teamCard} results={results.data} loading={results.isPending || me.isPending} failed={results.isError || me.isError}
+  return <ResultsPage tabs={tabs} team={<>{teamCard}{can(me.data, 'conversations:read') && <ResultsTime days={days} workspaceTimezone={workspaceZone} viewerTimezone={timezone}
+    onChangeDays={() => period.current?.focus()} />}</>} results={results.data} loading={results.isPending || me.isPending} failed={results.isError || me.isError}
     onRetry={() => void results.refetch()} window={window} onWindow={onWindow}
     timezone={timezone} isAdmin={isAdmin} now={now} link={numberLink}
     backtest={<BacktestResultsCard isAdmin={can(me.data, 'ai_settings:update')} timezone={timezone} />}

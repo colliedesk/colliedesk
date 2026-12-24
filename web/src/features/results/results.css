@@ -396,3 +396,30 @@ th[aria-sort] .results-sort .results-sort-mark { color: var(--text-1); }
 .results-panel > header.results-rolling-head { margin-top: var(--space-2); }
 .results-rolling-title { margin: 0; font-size: 16px; font-weight: 600; line-height: 24px; }
 .results-rolling-head .results-title p:not(.results-muted) { margin-top: 2px; }
+
+/* Time by company: the satisfaction table's shape (.results-agent-table) on the Team report's days. */
+.results-time { display: grid; gap: var(--space-4); padding: var(--space-5); min-width: 0; }
+.results-time[data-empty] { gap: var(--space-1); }
+.results-time .results-muted .link-button { color: var(--text-2); font-size: inherit; }
+.results-time p.results-time-next { margin: 0; color: var(--text-2); font-size: var(--fs-ui); }
+.results-time-table td:last-child { width: 1%; min-width: 0; padding-block: 0; padding-right: 0; vertical-align: middle; }
+.results-time-table :is(th, td) { vertical-align: middle; }
+.results-time-table thead th { vertical-align: bottom; }
+.results-time-table tbody tr[data-rest] th { color: var(--text-2); font-weight: 400; }
+.results-time-table tfoot :is(th, td) { border-bottom: 0; color: var(--text-1); font-weight: 600; }
+.results-time-table a.icon-button { width: var(--control); padding: 0; border-color: transparent; color: var(--text-3); }
+.results-time-table a.icon-button:hover { color: var(--text-1); }
+.results-time-table a.icon-button svg { width: 14px; height: 14px; }
+.results-time-table [data-tip]::after { left: auto; right: 0; translate: 0 0; }
+.results-time-name { display: inline-flex; align-items: center; gap: var(--space-1); }
+.results-time[aria-busy="true"] .results-time-table { opacity: 0.6; }
+@media (max-width: 44rem) {
+  .results-time { padding: var(--space-4); }
+  .results-time-table tr { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-1) var(--space-3); padding: var(--space-3) 0; }
+  .results-time-table :is(tbody, tfoot) th { grid-column: 1 / -1; padding-right: var(--space-12); text-align: left; }
+  .results-time-table td { display: grid; justify-items: start; gap: 0; white-space: normal; }
+  .results-time-table td .results-narrow { display: block; font-weight: 400; line-height: 16px; }
+  .results-time-table td:last-child { position: absolute; top: 0; right: 0; width: auto; }
+  .results-time-table tfoot tr { border-bottom: 0; }
+  .results-time .results-team-actions .button { flex: 1; }
+}

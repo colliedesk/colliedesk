@@ -409,7 +409,7 @@ func conversationConditions(workspaceID string, filter ConversationFilter, now t
 		q.and("c.id=ANY(" + q.arg(filter.refIDs) + "::uuid[])")
 	}
 	if filter.Organization != "" {
-		q.and(`EXISTS(SELECT 1 FROM contacts k WHERE k.workspace_id=c.workspace_id AND k.id=c.contact_id AND lower(k.organization)=lower(` + q.arg(filter.Organization) + `))`)
+		q.and(`EXISTS(SELECT 1 FROM contacts k WHERE k.workspace_id=c.workspace_id AND k.id=c.contact_id AND lower(btrim(k.organization))=lower(btrim(` + q.arg(filter.Organization) + `)))`)
 	}
 	switch filter.Awaiting {
 	case "team":

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import type { ReportRow, ResultsReport, TagReport } from '../../api/results';
 import { reportCSV } from '../../api/results';
 import { HelpTip } from '../../ui/help-tip';
@@ -43,6 +43,8 @@ export interface ResultsTeamProps {
   connect?: ReactNode;
   // daysRefused is the server's sentence when it refused the custom days.
   daysRefused?: string;
+  // periodRef is the period select, so the cards counting the same days can send the person to it.
+  periodRef?: Ref<HTMLSelectElement>;
 }
 
 type Tab = 'agent' | 'tag';
@@ -99,7 +101,7 @@ function timeCell(value: number | null, n: number, what: string) {
 // ResultsTeam is the Team report card at the top of Reports: a period of whole days, four totals, then a table per team
 // member or per tag. Every count opens its conversations; the CSV holds the same numbers with every tag.
 export function ResultsTeam(props: ResultsTeamProps) {
-  const { report, busy = false, failed = false, onRetry, tags, tagsBusy = false, tagsFailed = false, onRetryTags, days, onDays, today, workspaceTimezone, viewerTimezone, link, connect, daysRefused } = props;
+  const { report, busy = false, failed = false, onRetry, tags, tagsBusy = false, tagsFailed = false, onRetryTags, days, onDays, today, workspaceTimezone, viewerTimezone, link, connect, daysRefused, periodRef } = props;
   const preset = presetOf(days, today);
   // customOpen is the person picking Custom days…; days that are no preset show as Custom by themselves.
   const [customOpen, setCustomOpen] = useState(false);
@@ -151,7 +153,7 @@ export function ResultsTeam(props: ResultsTeamProps) {
     </div>
     <div className="results-team-actions">
       <label className="sr-only" htmlFor={`${errorID}-period`}>{t.periodLabel}</label>
-      <select id={`${errorID}-period`} className="results-team-period" value={custom ? 'custom' : preset} onChange={(event) => choose(event.target.value)}>
+      <select ref={periodRef} id={`${errorID}-period`} className="results-team-period" value={custom ? 'custom' : preset} onChange={(event) => choose(event.target.value)}>
         {options}<option value="custom">{custom ? t.customOn(range) : t.custom}</option>
       </select>
       {ready && <a className="button" href={reportCSV(days.from, days.to)} download><DownloadIcon />{t.download}</a>}

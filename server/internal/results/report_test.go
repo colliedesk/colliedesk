@@ -315,6 +315,40 @@ func TestParseReportPeriod(t *testing.T) {
 	}
 }
 
+// Some zones move their clock at midnight: 00:00 does not exist on one day (Santiago in September,
+// clocks jump to 01:00) or happens twice (Havana in November). A day starts at its first instant.
+func TestParseReportPeriodWhereTheClockMovesAtMidnight(t *testing.T) {
+	now := time.Date(2025, 12, 1, 12, 0, 0, 0, time.UTC)
+	utc := func(month time.Month, day, hour int) time.Time {
+		return time.Date(2025, month, day, hour, 0, 0, 0, time.UTC)
+	}
+	for _, c := range []struct {
+		zone, from, to string
+		start, end     time.Time
+	}{
+		{"America/Santiago", "2025-09-06", "2025-09-06", utc(9, 6, 4), utc(9, 7, 4)},
+		{"America/Santiago", "2025-09-07", "2025-09-07", utc(9, 7, 4), utc(9, 8, 3)},
+		{"America/Havana", "2025-11-02", "2025-11-02", utc(11, 2, 4), utc(11, 3, 5)},
+	} {
+		zone, err := time.LoadLocation(c.zone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		period, err := ParseReportPeriod(now, zone, c.from, c.to)
+		if err != nil || period.From != c.from || period.To != c.to || !period.Start.Equal(c.start) || !period.End.Equal(c.end) {
+			t.Errorf("%s %s..%s = %+v %v, want %s..%s", c.zone, c.from, c.to, period, err, c.start, c.end)
+		}
+	}
+	santiago, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 01:00 on the 7th, the first hour of that day there.
+	if period, err := ParseReportPeriod(utc(9, 7, 4), santiago, "", ""); err != nil || period.To != "2025-09-07" || period.From != "2025-08-09" {
+		t.Errorf("today on the day the clock moves = %+v %v", period, err)
+	}
+}
+
 // lastResolution is the last entry into resolved or closed from another status, while it stays there.
 func TestLastResolution(t *testing.T) {
 	at := func(hours int) time.Time { return time.Date(2026, 1, 1, hours, 0, 0, 0, time.UTC) }

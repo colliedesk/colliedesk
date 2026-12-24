@@ -401,11 +401,6 @@ a.saved-reply-button { display: inline-flex; align-items: center; justify-conten
 /* Customer email keeps its own light styling; a white page stays readable in either theme. The frame is as
    tall as the mail (see fit-frame.ts), so the conversation scrolls once and the frame never does. */
 .email-frame { display: block; width: 100%; height: 6rem; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; color-scheme: light; }
-.time-entries { border: 1px dashed var(--line-strong); border-radius: var(--radius-lg); padding: var(--space-3) var(--space-5); font-size: var(--fs-label); }
-.time-entries h3 { font-size: var(--fs-ui); font-weight: 600; }
-.time-entries ul { display: grid; gap: var(--space-1); margin: var(--space-2) 0 0; padding: 0; list-style: none; }
-.time-entries li { display: flex; flex-wrap: wrap; gap: var(--space-3); }
-.time-entry-note { color: var(--text-3); }
 
 /* Composer: a raised card at the foot of the thread; it turns amber while it writes a private note. */
 .composer { padding: var(--space-2) var(--space-6) var(--space-4); }

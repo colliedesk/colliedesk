@@ -324,6 +324,22 @@ are not affected.
 tag, with each number in seconds and the period, its timezone and the day resolutions count from.
 The file is UTF-8 and opens in any spreadsheet.
 
+## Time by company
+
+Below the Team report, **Time by company** adds up the [time logged](inbox.md#log-time) on the same days,
+by the company of each conversation's customer: time, billable time and conversations, the most time
+first. **No company** holds the customers without one; [set their company](contacts.md#set-the-company-of-a-customer)
+to count them under it. Time counts on the date the work was done, in the workspace's timezone.
+
+**Download CSV** gives every entry of those days, one line each, and the button on a company's row gives
+that company's only. The columns are `date`, `company`, `contact`, `conversation`, `subject`, `agent`,
+`via_token` (the agent token that logged it), `minutes`, `hours`, `billable`, `note`, `entry_id` and
+`timezone`. The `minutes` column adds up to the totals on the screen. A cell that would start a spreadsheet
+formula starts with `'`.
+
+The table lists up to 500 companies and one file holds up to 50,000 entries: pick fewer days or one company
+for more. Seeing it needs permission to read results and conversations.
+
 ## Open the conversations behind a number
 
 Click a number (or a count under it, such as "8 waiting for a first reply"). The inbox opens with
@@ -387,3 +403,6 @@ returns both groups in one call, or the CSV with `csv: true`, and the `report` a
 `colliedesk_inbox_search` (for example `resolved:2026-11-01:2026-11-30:agent:<id>`) lists the
 conversations behind one of its counts. The report's facts are worked out from your conversations
 and are not in the [workspace export](export.md): the export has everything they come from.
+- Time by company: `GET /api/v1/time-entries/report` and `GET /api/v1/time-entries/export.csv`, with
+  `from`, `to`, `company` (empty for customers without one) and `billable`. MCP tool:
+  `colliedesk_time_entries_export`.

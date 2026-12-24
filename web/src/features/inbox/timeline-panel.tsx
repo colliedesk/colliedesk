@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
-import type { Conversation, ConversationViewer, Message, MessageList, SettableStatus, TimeEntry } from '../../api/schemas';
+import type { Conversation, ConversationViewer, Message, MessageList, SettableStatus } from '../../api/schemas';
 import { messages } from '../../messages';
 import { BanIcon, CheckCircleIcon, CheckIcon, ChevronLeftIcon, CircleDotIcon, ClockIcon, CopyIcon, PanelRightIcon, RotateCcwIcon } from '../../ui/icons';
 import { formatDate, stampTitle, zoneSuffix } from '../../lib/format-date';
@@ -17,7 +17,6 @@ import { presenceViewPart } from './presence-part';
 import { ownRef } from './conversation-ref';
 import { slaMark, slaOf } from '../../lib/sla';
 import { useMinuteNow } from '../../lib/use-now';
-import { TimeEntriesSection } from './time-entries-section';
 import { AutofixStrip } from '../autofix/autofix-slot';
 import { useHolds } from '../../lib/permissions-context';
 import { LoadingStatus } from '../../ui/loading-status';
@@ -38,7 +37,6 @@ interface TimelinePanelProps {
   items: Message[];
   // Shown after the first customer message: what AI suggested or applied for it.
   afterFirstCustomerMessage?: ReactNode;
-  timeEntries?: TimeEntry[];
   loading?: boolean;
   // The ticket an address names could not be loaded: say so, and offer to try again.
   loadFailed?: boolean;
@@ -153,7 +151,7 @@ function SpamButton({ spam, onSpam }: { spam: boolean; onSpam: (spam: boolean) =
     {spam ? <BanIcon /> : <RotateCcwIcon />}<span className={spam ? 'spam-button-label' : undefined}>{spam ? messages.spam : messages.notSpam}</span></button>;
 }
 
-export function TimelinePanel({ conversation, rules, channelLabel, helpCenterLabel, items, afterFirstCustomerMessage, timeEntries = [], loading = false, loadFailed = false, onRetryLoad, onRetryTimeline, emptyText, timezone, onRetryDelivery, detailsOpen = false, suggestionWaiting = false, onToggleDetails, detailsToggleRef, agentNames, viewers = [], onSetStatus, resolveTip, onSpam, headerActions, noticesFailed = false, canManageChannels = false, onBack, autofix = false, before, messageLabel, messageMenu, messageNote, shadowDrafts, checkNext, currentAgentId }: TimelinePanelProps) {
+export function TimelinePanel({ conversation, rules, channelLabel, helpCenterLabel, items, afterFirstCustomerMessage, loading = false, loadFailed = false, onRetryLoad, onRetryTimeline, emptyText, timezone, onRetryDelivery, detailsOpen = false, suggestionWaiting = false, onToggleDetails, detailsToggleRef, agentNames, viewers = [], onSetStatus, resolveTip, onSpam, headerActions, noticesFailed = false, canManageChannels = false, onBack, autofix = false, before, messageLabel, messageMenu, messageNote, shadowDrafts, checkNext, currentAgentId }: TimelinePanelProps) {
   // A role that reads conversations but not their messages is told so instead of waiting for them.
   const readsMessages = useHolds()('messages:read');
   const firstCustomer = items.findIndex((item) => item.kind === 'incoming');
@@ -265,7 +263,6 @@ export function TimelinePanel({ conversation, rules, channelLabel, helpCenterLab
           {eventAt === items.length && event}
           {discards(items.length)}
           </>}
-          {timeEntries.length > 0 && <TimeEntriesSection items={timeEntries} timezone={timezone} />}
         </div>
       </div>
       {opened && <MediaGalleryAt items={items} media={media} attachmentId={opened} timezone={timezone} onClose={closeMedia} />}

@@ -13,6 +13,8 @@ import { StatusLabel } from './conversation-labels';
 import { chatNoticesOf, mayTell, noticesOf, ratingOf } from './status-tell';
 import { AutofixDetails } from '../autofix/autofix-slot';
 import { useHolds } from '../../lib/permissions-context';
+import { Part } from '../../ui/lazy-part';
+import { timePart } from './time/time-part';
 
 interface DetailsPanelProps {
   conversation?: Conversation;
@@ -195,6 +197,7 @@ export function DetailsPanel({ conversation, agents, tags, onUpdate, onAddTag, o
         </div>
         {edits.error('tags')}
         {conversation && slaOf(conversation) && <DueRow sla={slaOf(conversation)!} timezone={timezone} canManage={canManage} />}
+        <Part part={timePart} render={({ TimeLog }) => <TimeLog key={conversation?.id} conversationId={conversation?.id} timezone={timezone} />} />
       </section>
       {conversation && (
         <section className="details-section conversation-source" aria-labelledby="details-customer">

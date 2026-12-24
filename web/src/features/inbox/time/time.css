@@ -1,0 +1,53 @@
+/* Time in Details: the last property row is a field that reads as a value until someone types in it. */
+.time-row > input { width: 100%; min-width: 0; padding: 0 var(--space-2) 0 var(--space-8); text-overflow: ellipsis; }
+.time-log > form > .time-row > input:not([data-draft]) { border-color: transparent; background: transparent; }
+.time-log > form > .time-row > input:not([data-draft]):hover { background: var(--surface-2); }
+.time-log .time-row > input::placeholder { color: var(--text-2); opacity: 1; }
+.time-row > svg { position: absolute; left: calc(var(--label) + var(--space-3) + var(--space-2)); top: 50%; width: 16px; height: 16px; translate: 0 -50%; color: var(--text-3); pointer-events: none; }
+.time-log input[aria-invalid="true"] { border-color: var(--danger); }
+/* What a draft adds under the row, and the edit form of an entry. */
+.time-more { display: grid; gap: var(--space-2); margin-top: var(--space-2); }
+.time-log > form:has(.time-more) { padding-bottom: var(--space-3); }
+.time-more p { margin: 0; font-size: var(--fs-small); }
+.time-more textarea { width: 100%; min-height: calc(2lh + var(--space-3)); padding: var(--space-1) var(--space-2); font-size: var(--fs-ui); resize: vertical; }
+.time-options { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--space-3); }
+.time-options .link-button { padding-inline: var(--space-1); margin-inline: calc(-1 * var(--space-1)); text-decoration: underline; }
+.time-options input[type="date"] { width: 9rem; }
+.time-more .button-row button { flex: 0 1 auto; }
+/* What just happened, with its way back. */
+.time-said { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); margin: 0; color: var(--text-2); font-size: var(--fs-small); }
+.time-said:not(:empty) { padding-block: var(--space-1); }
+.details-panel .time-said .link-button { color: var(--text-1); text-decoration: underline; }
+/* Logged: the total; it opens the entries. */
+.time-total { justify-content: flex-start; width: 100%; min-width: 0; border-color: transparent; background: transparent; box-shadow: none; padding: 0 var(--space-2) 0 var(--space-8); font-size: var(--fs-ui); font-weight: 400; font-variant-numeric: tabular-nums; }
+.time-total:hover:not(:disabled) { border-color: transparent; }
+.time-total > svg { flex: none; margin-left: auto; color: var(--text-3); transition: rotate var(--dur-fast) var(--ease); }
+.time-total[aria-expanded="true"] > svg { rotate: 180deg; }
+.time-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.time-entry { min-width: 0; border-top: 1px solid var(--line); padding: var(--space-1) 0 var(--space-2); font-size: var(--fs-small); line-height: 18px; }
+.time-panel { margin-top: var(--space-1); }
+.time-panel > .time-list:first-child > .time-entry:first-child { border-top: 0; }
+.time-entry-head { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control); }
+.time-entry-head > strong { color: var(--text-1); font-size: var(--fs-ui); font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.time-entry-head > time { color: var(--text-3); white-space: nowrap; }
+.time-entry-actions { display: flex; flex: none; margin: 0 calc(-1 * var(--space-2)) 0 auto; }
+.time-entry-actions svg { width: 14px; height: 14px; }
+.time-entry-actions > [data-tip]:last-child::after { left: auto; right: 0; translate: 0 0; }
+.time-entry p { margin: 0; overflow-wrap: anywhere; }
+.time-entry-who { color: var(--text-3); }
+.time-entry-note { margin-top: 2px !important; color: var(--text-2); white-space: pre-line; }
+.time-entry-note[data-clamped] { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.time-entry[data-deleted] :is(strong, .time-entry-note) { color: var(--text-3); }
+.time-entry .link-button, .time-foot .link-button { font-size: var(--fs-small); }
+.time-foot { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); border-top: 1px solid var(--line); padding-top: var(--space-2); }
+.time-foot:empty { display: none; }
+.time-list + .time-list { margin-top: var(--space-2); }
+/* A finger: every text button here is its own 44 px box, with no negative margin, so no two targets overlap. */
+@media (pointer: coarse), (max-width: 30rem) {
+  .details-panel .time-log .link-button { display: inline-flex; align-items: center; justify-content: center; min-width: var(--touch); min-height: var(--touch); margin: 0; padding: 0; }
+  .details-panel .time-log :is(.time-foot, .time-said) .link-button { justify-content: flex-start; }
+  .time-said:not(:empty) { align-items: center; padding-block: 0; }
+}
+/* Every entry deleted: the foot is the panel's first line, with nothing above it to divide from. */
+.time-panel > .time-foot:first-child { border-top: 0; padding-top: 0; }
+.time-entry[data-deleted] .time-entry-actions .link-button { margin-right: var(--space-2); }

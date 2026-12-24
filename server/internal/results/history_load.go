@@ -148,7 +148,9 @@ func LoadHistory(ctx context.Context, tx pgx.Tx, workspaceID string) (HistoryInp
 			(SELECT count(*) FROM messages m WHERE m.workspace_id=c.workspace_id AND m.conversation_id=c.id AND m.kind='outgoing'
 				AND m.notice_kind IS NULL AND m.detached_at IS NULL
 				AND NOT EXISTS (SELECT 1 FROM ai_drafts ad WHERE ad.workspace_id=m.workspace_id AND ad.id=m.ai_draft_id AND ad.outcome='auto_sent')),
-			(SELECT COALESCE(sum(t.minutes),0) FROM time_entries t WHERE t.workspace_id=c.workspace_id AND t.conversation_id=c.id),
+			(SELECT COALESCE(sum(t.minutes),0) FROM time_entries t WHERE t.workspace_id=c.workspace_id AND t.conversation_id=c.id
+				AND t.deleted_at IS NULL AND EXISTS (SELECT 1 FROM import_items k WHERE k.workspace_id=t.workspace_id AND k.target_id=t.id
+					AND k.entity='time_entry' AND k.source=$4)),
 			c.created_at
 		FROM conversations c WHERE c.workspace_id=$1 AND c.status<>'spam' AND `+domain.ConversationAskedAtSQL+` > $2 AND `+domain.ConversationAskedAtSQL+` <= $3
 			AND c.id IN (SELECT i.target_id FROM import_items i WHERE i.workspace_id=$1 AND i.source=$4 AND i.entity='ticket' AND i.target_id IS NOT NULL)

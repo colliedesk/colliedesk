@@ -12,14 +12,15 @@ const contactMergeSchema = `{"type":"object","required":["merge_id","contact_id"
 func contactUpdateSpec() Spec {
 	return Spec{
 		Name:  "colliedesk_contact_update",
-		Title: "Rename a customer",
-		Description: `Change the name of a customer (contact). The team sees the new name, and later emails address the customer by it; the email address stays. ` +
-			`Rename again to undo.` +
+		Title: "Rename a customer or set their company",
+		Description: `Change the name or the company (organization) of a customer (contact); give one or both. The team sees the new name, and later emails address the customer by it; ` +
+			`the email address stays. organization groups logged time in colliedesk_time_entries_export; "" clears it. Change it again to undo.` +
 			"\n\n" + untrustedNotice,
 
 		REST: []string{"PATCH /api/v1/contacts/{id}"},
-		Input: `{"type":"object","additionalProperties":false,"required":["contact_id","name"],"properties":{` +
-			`"contact_id":{"type":"string",` + uuid + `},"name":{"type":"string","minLength":1,"maxLength":200}}}`,
+		Input: `{"type":"object","additionalProperties":false,"required":["contact_id"],"properties":{` +
+			`"contact_id":{"type":"string",` + uuid + `},"name":{"type":"string","minLength":1,"maxLength":200},` +
+			`"organization":{"type":"string","maxLength":200,"description":"The customer's company; an empty string clears it."}}}`,
 		Output: `{"type":"object","required":["contact"],"properties":{"contact":` + contactRowSchema + `}}`,
 		run:    contactUpdate,
 	}

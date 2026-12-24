@@ -48,6 +48,7 @@ work together, keep the knowledge base. Tag `@journey`; CI job `e2e`.
 - `selects conversations with the keyboard and resolves them in one action` (`web/e2e/bulk-actions.spec.ts`)
 - `bulk select at 1280, 1024, 768 and 390 px, with a mouse and a fingertip: nothing in the top bar overlaps, the workspace stays readable and the bulk bar never scrolls sideways` (`web/e2e/bulk-actions.spec.ts`)
 - `two people on one conversation: who is writing, a warning before a second reply, and leaving` (`web/e2e/collision.spec.ts`)
+- `time on a ticket: a customer gets a company, time is logged, edited, deleted and undone, and Reports totals it by company with its CSV` (`web/e2e/time-entries.spec.ts`; at 1280, then 390)
 - `a private note asks a teammate with @: Mentions counts it, opening it marks it read, the writer sees it was seen` (`web/e2e/mentions.spec.ts`)
 - `review: the rail counts the cards, a person opens one as a conversation, sets one aside and puts it back` (`web/e2e/review.spec.ts`)
 - `search palette: from an open conversation, ⌘K and choosing another conversation (Recent or typed) opens it` (`web/e2e/frame-search-quick-start.spec.ts`)
@@ -97,6 +98,7 @@ seeds a second workspace with rows that would fit better, and asserts they are n
 - `follow_up` (5 calls with two conversations due, send token; given 3 days): list pending conversations waiting on the customer for more than 3 days, read each and send a reminder that keeps it pending.
 - `report` (2 calls, read token, `?toolsets=workspace`; given "today"): read the workspace timezone, then the team report for today, created and resolved per tag.
 - `freshdesk_workflow` (7 calls, send token; given a tag): take the open ticket with the tag, read it, read the refund policy, leave a note, tag it, make it urgent and mine, answer and keep it pending. It is the example on `docs/user/freshdesk-mcp-map.md`, and fails when the page shows other calls (#375).
+- `log_time` (3 calls, draft token; given a code and the minutes): find the conversation, log the time, give this period's time per company (#119).
 
 The budgets are in `server/internal/mcpserver/testdata/agent-journeys.json`. A journey must make exactly
 its budget, counted by the test and by the server's `mcp tool call` log lines. When a tool or field saves a

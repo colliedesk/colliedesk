@@ -130,10 +130,6 @@ export const messageOriginSchema = z.object({
   kind: z.enum(['description', 'reply', 'incoming', 'automated_response', 'private_note', 'public_note', 'forward', 'forwarded_email', 'other']),
   from: z.string().nullable(), to: stringList, cc: stringList, bcc: stringList,
 }) satisfies z.ZodType<Generated<'MessageOrigin'>>;
-export const timeEntrySchema = z.object({
-  id: z.string().uuid(), conversation_id: z.string().uuid(), agent_id: z.string().uuid().nullable(), agent_name: z.string(),
-  minutes: z.number().int().nonnegative(), note: z.string(), billable: z.boolean(), executed_at: z.string().datetime(),
-}) satisfies z.ZodType<Generated<'TimeEntry'>>;
 // A conversation's response targets (docs/user/response-targets.md): its clocks as the server counts them in
 // business hours. null when targets are off, its channel is left out, or it was imported.
 const slaClockSchema = z.object({
@@ -476,7 +472,6 @@ export const inboxActivitySchema = z.object({
 export const messageListSchema = z.object({ items: z.array(messageSchema), arrival_rules: ruleRuns, time_rules: ruleRuns }) satisfies z.ZodType<JsonResponse<'listMessages', 200>>;
 export const contactListSchema = z.object({ items: z.array(contactSchema), has_more: z.boolean().optional() }) satisfies z.ZodType<JsonResponse<'listContacts', 200>>;
 export const agentListSchema = z.object({ items: z.array(teamMemberSchema) }) satisfies z.ZodType<JsonResponse<'listAgents', 200>>;
-export const timeEntryListSchema = z.object({ items: z.array(timeEntrySchema) }) satisfies z.ZodType<JsonResponse<'listTimeEntries', 200>>;
 export const savedReplyListSchema = z.object({ items: z.array(savedReplySchema) }) satisfies z.ZodType<JsonResponse<'listSavedReplies', 200>>;
 export const trashedSavedReplyListSchema = z.object({ items: z.array(trashedSavedReplySchema), next_cursor: z.string().nullable() }) satisfies z.ZodType<JsonResponse<'listTrashedSavedReplies', 200>>;
 export const savedReplyVersionListSchema = z.object({ items: z.array(savedReplyVersionSchema), next_before_version: z.number().int().nullable() }) satisfies z.ZodType<JsonResponse<'listSavedReplyVersions', 200>>;
@@ -497,7 +492,6 @@ export type OnboardingGoal = Generated<'OnboardingGoal'>;
 export type Attachment = Generated<'Attachment'>;
 export type ConversationOrigin = Generated<'ConversationOrigin'>;
 export type MessageOrigin = Generated<'MessageOrigin'>;
-export type TimeEntry = Generated<'TimeEntry'>;
 export type ConversationViewer = Generated<'ConversationViewer'>;
 export type WorkspaceChoice = Generated<'WorkspaceChoice'>;
 export type Conversation = Generated<'Conversation'>;

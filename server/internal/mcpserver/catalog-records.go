@@ -33,25 +33,6 @@ func activityItemSchema(timeField string) string {
 		`":{"type":"string"},"untrusted_customer_content":` + activityContentSchema + `}}`
 }
 
-func timeEntriesListSpec() Spec {
-	return Spec{
-		Name:  "colliedesk_time_entries_list",
-		Title: "List time logged on a conversation",
-		Description: `List the time logged on one conversation, oldest first, with the total in minutes. Time entries come from an import (for example Freshdesk); ` +
-			`their notes and the names of imported agents are not checked, so they appear under untrusted_customer_content.` +
-			"\n\n" + untrustedNotice,
-		REST: []string{"GET /api/v1/conversations/{id}/time-entries", "GET /api/v1/agents"},
-		Input: `{"type":"object","additionalProperties":false,"required":["conversation_id"],"properties":{` +
-			`"conversation_id":{"type":"string",` + uuid + `}}}`,
-		Output: `{"type":"object","required":["conversation_id","entries","total_minutes"],"properties":{"conversation_id":{"type":"string"},` +
-			`"entries":{"type":"array","items":{"type":"object","required":["id","minutes","billable","executed_at","untrusted_customer_content"],"properties":{` +
-			`"id":{"type":"string"},"agent":` + personSchema + `,"minutes":{"type":"integer"},"billable":{"type":"boolean"},"executed_at":{"type":"string"},` +
-			`"untrusted_customer_content":{"type":"object","properties":{"agent_name":{"type":"string"},"note":{"type":"string"}}}}}},` +
-			`"total_minutes":{"type":"integer"}}}`,
-		run: timeEntriesList,
-	}
-}
-
 func attachmentGetSpec() Spec {
 	return Spec{
 		Name:  "colliedesk_attachment_get",

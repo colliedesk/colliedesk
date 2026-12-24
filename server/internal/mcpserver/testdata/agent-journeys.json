@@ -3,5 +3,6 @@
   "answer": 5,
   "follow_up": 5,
   "report": 2,
-  "freshdesk_workflow": 7
+  "freshdesk_workflow": 7,
+  "log_time": 3
 }

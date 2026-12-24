@@ -24,6 +24,7 @@ needs no `?toolsets=`.
 | Search the knowledge base | `GET /search/solutions` | `colliedesk_kb_articles_search` | Gives titles and links, not the text. Use `status: "published"` for a link to send a customer. |
 | Read a knowledge base article | `GET /solutions/articles/{id}` | `colliedesk_kb_article_get` | The whole text in Markdown and its public address. |
 | Find agents and tags | `GET /agents`, tags on tickets | `colliedesk_agents_list`, `colliedesk_tags_list` | Team members with name and email; each tag with its number of conversations. |
+| Log time | `POST /tickets/{id}/time_entries` | `colliedesk_time_entry_save` | Minutes, a note and billable. `colliedesk_time_entries_export` totals it per company and gives a CSV. |
 
 ## Differences to expect
 
@@ -47,8 +48,7 @@ needs no `?toolsets=`.
 ## What has no tool yet
 
 - **Custom ticket fields** (`custom_fields`, `GET /ticket_fields`): [#443](https://github.com/colliedesk/colliedesk/issues/443).
-- **Log time** (`POST /tickets/{id}/time_entries`): [#119](https://github.com/colliedesk/colliedesk/issues/119). `colliedesk_time_entries_list` reads the time an import brought over.
-- **Companies** (`GET /companies`): [#926](https://github.com/colliedesk/colliedesk/issues/926). A customer's organization name is shown, and `colliedesk_inbox_search` filters by `organization`.
+- **Companies** (`GET /companies`): [#926](https://github.com/colliedesk/colliedesk/issues/926). A customer's company name is shown, and `colliedesk_inbox_search` filters by `organization`.
 - **Delete a ticket** (`DELETE /tickets/{id}`): [#935](https://github.com/colliedesk/colliedesk/issues/935). The closest today is `colliedesk_conversations_spam`: it takes the conversation out of the inbox and can be undone. It keeps the data, and later mail from that customer goes to Spam too.
 - **Forward a ticket** (`POST /tickets/{id}/forward`): [#936](https://github.com/colliedesk/colliedesk/issues/936). Cc is not the same: the customer sees the people in Cc.
 - **Find a ticket by its Freshdesk number**: [#937](https://github.com/colliedesk/colliedesk/issues/937). An imported ticket gets a new number, and no tool shows or searches the old one. Search by `tag`, by customer (`contact_id`) or by words (`q`). A person sees the old number in the conversation's details in the app.

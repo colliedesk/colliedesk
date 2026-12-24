@@ -375,6 +375,10 @@ type TimeEntry struct {
 	Note           string    `json:"note"`
 	Billable       bool      `json:"billable"`
 	ExecutedAt     time.Time `json:"executed_at"`
+	// UpdatedAt is when a person last changed it here, nil when nobody did; TokenLabel the label of the
+	// agent token it was logged with.
+	UpdatedAt  *time.Time `json:"updated_at"`
+	TokenLabel *string    `json:"token_label"`
 }
 
 // MessageToken names the agent token a message was written with. AgentName is the display name of
