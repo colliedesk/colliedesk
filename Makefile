@@ -33,7 +33,8 @@ e2e-cross-browser:
 
 # The AI chat eval asks Claude the questions of server/internal/ai/testdata/chat-eval.json with the real
 # prompt (a few cents; never in CI). It needs PostgreSQL and ANTHROPIC_API_KEY; AI_CHAT_EVAL_MODEL picks
-# another model. Record the results in docs/internals/ai-chat.md.
+# another model. Each run ends with its tokens, cache hit rate and cost. Record the results in
+# docs/internals/ai-chat.md.
 eval-chat:
 	cd server && AI_CHAT_EVAL=1 TEST_DATABASE_URL='$(TEST_DATABASE_URL)' go test ./internal/ai -run TestChatEval -count=1 -v
 	cd server && AI_CHAT_EVAL=1 TEST_DATABASE_URL='$(TEST_DATABASE_URL)' go test ./internal/httpapi -run TestHelpChatAgainstClaude -count=1 -v

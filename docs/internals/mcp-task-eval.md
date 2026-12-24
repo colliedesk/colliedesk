@@ -54,8 +54,13 @@ task.
 
 ## Results
 
-Cost is the API price of the tokens the runs used. "Error calls" counts every call that returned
-an error: refusals and invalid calls.
+Cost is the API price of the tokens the runs used, priced call by call with the list prices in
+`server/internal/evalprice`; a model not listed there, or a run with a call that reported no usage,
+prints `unknown`. Each run's JSON line carries `cost_usd` (null when unknown) beside its token counts,
+and the summary line gives the input, cache write, cache read and output tokens and the hit rate. The
+request caches the tools and instructions and, since 2026-12-24, the earlier turns too (automatic
+caching). Costs before 2026-12-24 counted a Sonnet cache read at $0.20 per million instead of $0.10.
+"Error calls" counts every call that returned an error: refusals and invalid calls.
 
 ### 2026-12-04 merged tools (#857)
 
