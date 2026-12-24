@@ -120,7 +120,49 @@ is `blocked_address`, so Settings can say the address is on a private network.
 
 Claude's prompt cache is isolated per Anthropic organization and workspace, not per Colliedesk
 workspace, and a hit needs a byte-identical prefix: it cannot return one workspace's text to another,
-it only makes a repeated prefix cheaper. Colliedesk keeps no AI answers in memory.
+it only makes a repeated prefix cheaper. Colliedesk keeps no AI answers in memory. OpenAI-compatible
+servers cache by themselves, without a marker; the marks below change nothing in their requests
+(`TestSystemPartsSendTheSameBodyAsSystem`).
+
+What is cached (`aiprovider.Request`: a `SystemPart` marked `Cache`, and `CacheHistory`):
+
+- **Help chat**: the rules, the workspace's block and, when it fits, the whole knowledge base are one
+  cached system prefix; the history is cached after it (automatic caching). A pre-warm request writes
+  the prefix when a visitor focuses the question, unless a call used it in the last 4 minutes
+  ([ai-chat.md](ai-chat.md)).
+- **Evals**: the chat eval (the help chat's prompt); the MCP task eval (tools and instructions, and
+  automatic caching, so each turn of a task reads the earlier ones); `collie intake-eval` (the system
+  prompt, and with `--runs` above 1 the case's messages too, asked that many times in a row).
+
+What is not cached, and why:
+
+- **Reply drafts** (system prompt 1,332 bytes), **triage** (1,023) and the **backtest judge** (1,237,
+  about 310–410 tokens): the system prompt is under the 512-token minimum, and everything else in their
+  prompts differs from ticket to ticket, so a mark would save little or nothing.
+- The **backtest's sorting** (957 bytes and the category list), the **knowledge base conflict check**
+  (692) and **knowledge base article drafts** (802): short system prompts, marked neither.
+- **Live AI intake**: it marks nothing. Its system prompt is about 1,600 bytes, near the minimum, and
+  the rest differs from card to card.
+
+The lifetime is five minutes and each read starts it again for free; a write costs 1.25 times the input
+price. The one-hour lifetime costs 2 times and is not used: an eval reads its shared parts again within
+seconds, and a help chat's next question usually follows within minutes (a quiet one writes the prefix
+again).
+
+Claude caches a prefix only above a minimum length; under it there is no error, just no cache. Claude
+Opus 5.6 and 5.5, Sonnet 5.6 and 5.5 and Haiku 5.5 need 512 tokens; other models differ, see
+[Claude's prompt caching reference](https://platform.claude.com/docs/en/build-with-claude/prompt-caching).
+Changing the tools or the system prompt loses the cache, and requests sent in parallel read it only
+once the first answer has started; changing `output_config.format` loses it too
+([structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs)).
+Checked against those pages on 2026-12-24.
+
+The evals print what their calls used: input, cache write, cache read and output tokens, the hit rate
+(cache read ÷ all prompt tokens) and the cost, priced call by call. A figure the provider does not
+report, or a model with no listed price, is `unknown` (`null` in JSON), never 0; an OpenAI-compatible
+server's cache writes are always unknown, and its cache reads until it reports a cached token. The eval prices are
+list prices in `internal/evalprice`, which only tests import; `intake-eval` uses the operator's
+`ai.server.prices`.
 
 ## Settings: providers, slots, consent
 
