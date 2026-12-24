@@ -7,6 +7,9 @@ import type { Generated, JsonResponse } from '../../api/schemas';
 // AI reply drafts load with their part of the reply box, so their schemas and calls are not in the first bundle.
 
 const nullableDate = z.string().datetime().nullable();
+// What AI read from the workspace's lookup servers while writing the draft. Only the type is here: this file is in
+// the first bundle, and the block that shows the lookups loads with the draft panel.
+export type AIDraftLookup = Generated<'AIDraftLookup'>;
 export const aiDraftSchema = z.object({
   id: z.string().uuid(), conversation_id: z.string().uuid(), status: z.enum(['queued', 'running', 'ready', 'failed', 'cancelled']),
   // written: words someone (usually an agent token) left for a person to send, shown even while AI drafts are off.
@@ -16,7 +19,8 @@ export const aiDraftSchema = z.object({
   files: z.array(z.object({ id: z.string().uuid(), filename: z.string(), content_type: z.string(), size: z.number().int().nonnegative(), created_at: z.string().datetime() })),
   error_code: z.string().nullable(), prompt: z.string(), text: z.string().nullable(), missing_info: z.string().nullable(),
   sources: z.array(aiSourceSchema),
-  warnings: z.array(z.object({ kind: z.enum(['email', 'number', 'name', 'script', 'placeholder', 'link']), value: z.string() })),
+  lookups: z.array(z.unknown() as z.ZodType<AIDraftLookup>),
+  warnings: z.array(z.object({ kind: z.enum(['email', 'number', 'name', 'script', 'placeholder', 'link', 'unverified_customer']), value: z.string() })),
   model: z.string().nullable(), outcome: z.enum(['sent_unchanged', 'sent_edited', 'discarded', 'superseded', 'expired', 'auto_sent']).nullable(),
   similarity: z.number().nullable(), sent_message_id: z.string().uuid().nullable(), requested_by_agent_id: z.string().uuid().nullable(),
   automatic: z.boolean(), answers_message_id: z.string().uuid().nullable(), reply_needed: z.boolean().nullable(),
@@ -25,13 +29,13 @@ export const aiDraftSchema = z.object({
   // Auto-answer, measured once a person decided (null before, so it never sways them): whether AI would have sent this
   // automatic draft by itself, why not, and the gate at the time. An unknown reason from a newer server is kept.
   auto_send_candidate: z.boolean().nullable(), would_auto_send: z.boolean().nullable(),
-  auto_send_excluded: z.enum(['no_reply_needed', 'not_email', 'missing_info', 'warnings', 'no_article', 'not_public', 'not_open', 'sender_unverified',
+  auto_send_excluded: z.enum(['no_reply_needed', 'not_email', 'looked_up', 'missing_info', 'warnings', 'no_article', 'not_public', 'not_open', 'sender_unverified',
     'workspace_not_ready', 'article_not_ready']).nullable().catch(null),
   gate_snapshot: z.object({ at: z.string().datetime(), workspace: autoAnswerWorkspaceGateSchema, articles: z.array(autoAnswerArticleGateSchema) }).nullable(),
   // AI sends by itself: when the held reply goes unless someone stops it, and why and by whom it stopped.
   auto_send_at: nullableDate, auto_send_stopped_at: nullableDate,
-  auto_send_stopped_reason: z.enum(['stopped', 'used_or_discarded', 'agent_replied', 'customer_wrote', 'switched_off', 'gate_closed', 'not_open', 'sender_unaligned',
-    'not_public', 'trial_limit', 'send_failed', 'workspace_not_ready', 'synced_from_freshdesk']).nullable().catch(null),
+  // Only the type lists the reasons (the first bundle carries this file): one without words shows no line.
+  auto_send_stopped_reason: z.string().nullable() as z.ZodType<Generated<'AIDraft'>['auto_send_stopped_reason']>,
   auto_send_stopped_by_name: z.string().nullable(),
 }) satisfies z.ZodType<Generated<'AIDraft'>>;
 const aiDraftListSchema = z.object({ items: z.array(aiDraftSchema), next_before: z.string().uuid().nullable() }) satisfies z.ZodType<JsonResponse<'listAIDrafts', 200>>;

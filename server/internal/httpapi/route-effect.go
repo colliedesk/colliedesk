@@ -94,6 +94,7 @@ var routeEffects = map[string]Effect{
 	"DELETE /api/v1/channels/email/microsoft":                  Final,
 	"DELETE /api/v1/channels/{id}/email/microsoft":             Final,
 	"DELETE /api/v1/ai/providers/{id}":                         Final, // erases its key
+	"DELETE /api/v1/ai/lookup-servers/{id}":                    Final, // erases its credential
 	"DELETE /api/v1/ai/chat/sessions/{id}":                     Final,
 	"DELETE /api/v1/ai/backtests/{id}":                         Final, // erases its drafts
 	"DELETE /api/v1/autofix/github/installations/{id}":         Final,
@@ -179,6 +180,9 @@ var routesReachingOutside = map[string]string{
 	"PATCH /api/v1/ai/providers/{id}":                            "AI provider",
 	"PUT /api/v1/ai/providers/{id}/key":                          "AI provider",
 	"POST /api/v1/ai/providers/{id}/check":                       "AI provider",
+	"POST /api/v1/ai/lookup-servers":                             "the workspace's MCP server",
+	"PUT /api/v1/ai/lookup-servers/{id}/credential":              "the workspace's MCP server",
+	"POST /api/v1/ai/lookup-servers/{id}/check":                  "the workspace's MCP server",
 	"POST /api/v1/imports":                                       "Freshdesk",
 	"POST /api/v1/imports/{id}/start":                            "Freshdesk",
 	"PUT /api/v1/imports/{id}/sync":                              "Freshdesk",

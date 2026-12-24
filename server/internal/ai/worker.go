@@ -245,6 +245,11 @@ func (w *Worker) sweep(ctx context.Context) error {
 			WHERE status='started' AND started_at<$2`, now, now.Add(-w.options.Lease-2*time.Minute)); err != nil {
 			return err
 		}
+		// So does a lookup left started; a call takes seconds.
+		if _, err := tx.Exec(ctx, `UPDATE ai_lookup_calls SET status='error',error_code='timeout',finished_at=$1
+			WHERE status='started' AND started_at<$2`, now, now.Add(-w.options.Lease-2*time.Minute)); err != nil {
+			return err
+		}
 		// A ready draft or suggestion nobody decided on for a week expired (a suggestion partly applied
 		// counts as partly accepted, one that named nothing stays without an outcome); 90 days after a draft ended, its text and prompt are erased and
 		// its numbers stay.
@@ -259,6 +264,12 @@ func (w *Worker) sweep(ctx context.Context) error {
 		}
 		if _, err := tx.Exec(ctx, `UPDATE ai_drafts SET text=NULL,prompt='',missing_info=NULL,warnings='[]',text_cleared_at=$1
 			WHERE text_cleared_at IS NULL AND (decided_at IS NOT NULL OR status<>'ready') AND COALESCE(decided_at,created_at)<$2`, now, now.Add(-draftTextRetention)); err != nil {
+			return err
+		}
+		// What a draft's lookups sent and got goes with its text.
+		if _, err := tx.Exec(ctx, `UPDATE ai_lookup_calls c SET input=NULL,result=NULL,text_cleared_at=$1
+			WHERE c.text_cleared_at IS NULL AND c.started_at<$2 AND EXISTS(SELECT 1 FROM ai_drafts d
+				WHERE d.workspace_id=c.workspace_id AND d.id=c.draft_id AND d.text_cleared_at IS NOT NULL)`, now, now.Add(-draftTextRetention)); err != nil {
 			return err
 		}
 		// A suggestion's reason, the only generated text it holds, goes 90 days after it ended too.

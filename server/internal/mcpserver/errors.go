@@ -61,6 +61,9 @@ func (c *call) refuse(err error, notFound string) error {
 	case failure.Status == 409 && failure.Code == "media_kept":
 		return c.refusal("conflict", "Colliedesk refused this: "+failure.Message+" colliedesk_kb_media_replace_undo (replacement_id) undoes it; "+
 			"then purge the items again, leaving them in the trash until then.")
+	case failure.Status == 409 && failure.Code == "lookup_tool_changed":
+		return c.refusal("conflict", "Colliedesk refused this: "+failure.Message+" colliedesk_ai_lookup_server_check reads the server again, "+
+			"colliedesk_ai_lookup_servers_get shows the tool with its new fingerprint.")
 	case failure.Status == 409:
 		return c.refusal("conflict", "Colliedesk refused this: "+failure.Message)
 	case failure.Status == 400 || failure.Status == 422:

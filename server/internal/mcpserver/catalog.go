@@ -74,6 +74,7 @@ func Catalog() []Spec {
 		importsListSpec(), importGetSpec(), importPreviewSpec(), importStartSpec(), importCancelSpec(), importKeySetSpec(), importReportSpec(), importUndoSpec(),
 		importPeopleListSpec(), importPersonLinkSpec(), importSyncSpec(), importSwitchSpec(),
 		aiSettingsGetSpec(), aiModelsListSpec(), aiProviderAddSpec(), aiProviderUpdateSpec(), aiProviderKeySetSpec(), aiProviderCheckSpec(), aiProviderRemoveSpec(), aiSlotSetSpec(), aiUsageGetSpec(), aiAutomaticLimitsSetSpec(),
+		aiLookupServersGetSpec(), aiLookupServerAddSpec(), aiLookupServerUpdateSpec(), aiLookupServerCredentialSetSpec(), aiLookupServerCheckSpec(), aiLookupServerRemoveSpec(),
 		aiBacktestStartSpec(), aiBacktestGetSpec(), aiBacktestRowsListSpec(), aiBacktestCancelSpec(), aiBacktestDeleteSpec(),
 		aiChatUsageGetSpec(), aiChatSessionsListSpec(), aiChatSessionGetSpec(), aiChatSessionDeleteSpec(), aiChatPreviewSpec(), helpChatGetSpec(), helpChatLiveSetSpec(),
 		channelAIGetSpec(), channelAISetSpec(), aiSourceConsentSetSpec(),

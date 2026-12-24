@@ -86,6 +86,7 @@ work together, keep the knowledge base. Tag `@journey`; CI job `e2e`.
 - `help center requests on a phone: the same at 390 px, and no page scrolls sideways` (`web/e2e/help-center-request.spec.ts`)
 - `requests avoided: a customer writing a request sees an article first, says it answered them, and Results and the article count one request avoided` (`web/e2e/requests-avoided.spec.ts`)
 - `in your history: a trial reads its Freshdesk history in hours, opens what a number counts, keeps the workspace and starts the switch` (`web/e2e/results-history.spec.ts`; at 1280, then 390)
+- `lookups: an admin connects an MCP server and allows one tool, a draft shows what was looked up, and when the server is down the draft says the lookup failed` (`web/e2e/ai-lookups.spec.ts`)
 
 ## Agent journeys
 

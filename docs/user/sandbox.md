@@ -31,6 +31,7 @@ space.
 ## What does not happen there
 
 - No email or chat message is sent. A reply is marked **Sent (sandbox)**.
+- No lookup server is called: its customers are made up.
 - No notification email goes to your team: no mentions, review requests, response target alerts or reports.
 - No email arrives.
 - You cannot connect channels, import, set up Autofix or billing, invite people, share a results link,

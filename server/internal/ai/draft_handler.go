@@ -66,6 +66,10 @@ type draftContext struct {
 	sources                               []store.AIRetrievedDoc
 	// otherNames are the names of the contacts of the past conversations offered as sources.
 	otherNames map[string]string
+	// looked are what the lookups the draft was written with answered.
+	looked []string
+	// provenEmail is the contact's address when a draft that looked them up may repeat it.
+	provenEmail string
 }
 
 func (s *Service) loadDraftContext(ctx context.Context, run *Run) (draftContext, error) {
@@ -310,7 +314,15 @@ func draftWarnings(reply string, c draftContext) []DraftWarning {
 	warnings := []DraftWarning{}
 	known := strings.ToLower(c.subject + "\n" + c.threadText + "\n" + c.prompt)
 	knownDigits := digits(known)
-	for _, email := range emailPattern.FindAllString(reply, -1) {
+	// A number a lookup answered has a source. An address or a link from there still has none: the
+	// other system's text does not vouch for where a customer should write or click.
+	for _, answer := range c.looked {
+		for _, number := range numberPattern.FindAllString(answer, -1) {
+			knownDigits += "|" + digits(number)
+		}
+	}
+	// The contact's own address goes out whole first: emailPattern cuts "o'jane@…" down to "jane@…".
+	for _, email := range emailPattern.FindAllString(withoutAddress(reply, c.provenEmail), -1) {
 		if !strings.Contains(known, strings.ToLower(email)) {
 			warnings = append(warnings, DraftWarning{Kind: "email", Value: email})
 		}
@@ -369,7 +381,11 @@ func (s *Service) runDraft(ctx context.Context, run *Run) error {
 	if err != nil {
 		return err
 	}
-	written, err := s.writeDraft(ctx, run, c)
+	session, err := s.lookupSessionFor(ctx, run, c.draftID)
+	if err != nil {
+		return err
+	}
+	written, err := s.writeDraft(ctx, run, c, session)
 	if err != nil {
 		return err
 	}
@@ -400,11 +416,17 @@ func (s *Service) runDraft(ctx context.Context, run *Run) error {
 			return err
 		}
 		// The model's view on whether a reply is needed matters only for a draft nobody asked for.
+		// looked_up outlives the log's rows: a draft that asked another system is never sent by itself.
 		tag, err := tx.Exec(ctx, `UPDATE ai_drafts SET status='ready',text=$3,missing_info=$4,sources=$5,warnings=$6,model=$7,ready_at=$8,
-				reply_needed=CASE WHEN automatic THEN COALESCE($9,true) END
+				reply_needed=CASE WHEN automatic THEN COALESCE($9,true) END,
+				looked_up=EXISTS(SELECT 1 FROM ai_lookup_calls l WHERE l.workspace_id=$1 AND l.draft_id=$2 AND l.server_id IS NOT NULL)
 			WHERE workspace_id=$1 AND id=$2 AND status='pending'`, run.Task.WorkspaceID, c.draftID, reply, nullable(missing), encodedSources, encodedWarnings,
 			nullable(response.Model), s.now().UTC(), answer.ReplyNeeded)
 		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE ai_lookup_calls SET used=(id=ANY($3::uuid[])) WHERE workspace_id=$1 AND draft_id=$2`,
+			run.Task.WorkspaceID, c.draftID, session.used()); err != nil {
 			return err
 		}
 		if err := store.NotifyDraftIn(ctx, tx, run.Task.WorkspaceID, c.draftID); err != nil {
@@ -438,13 +460,21 @@ type draftAnswer struct {
 	ReplyNeeded *bool    `json:"reply_needed"`
 }
 
-// writeDraft asks the task's model for a draft of c, the one call a reply draft costs, and checks it.
-// A reply draft and a backtest's replay write their drafts through it, so a backtest measures the
-// drafts people get.
-func (s *Service) writeDraft(ctx context.Context, run *Run, c draftContext) (writtenDraft, error) {
+// writeDraft asks the task's model for a draft of c, the one call a reply draft costs unless it looks
+// something up (session, nil for none), and checks it. A reply draft and a backtest's replay write
+// their drafts through it, so a backtest measures the drafts people get; a backtest looks nothing up,
+// as what another system says today is not what it said then.
+func (s *Service) writeDraft(ctx context.Context, run *Run, c draftContext, session *lookupSession) (writtenDraft, error) {
 	user, ids := draftUserTurn(c)
-	response, err := run.Metered(ctx, aiprovider.Request{System: draftSystem, Messages: []aiprovider.Message{{Role: aiprovider.RoleUser, Text: user}},
-		MaxOutput: draftMaxOutput, Schema: draftSchema})
+	request := aiprovider.Request{System: draftSystem, Messages: []aiprovider.Message{{Role: aiprovider.RoleUser, Text: user}},
+		MaxOutput: draftMaxOutput, Schema: draftSchema}
+	var response aiprovider.Response
+	var err error
+	if session == nil {
+		response, err = run.Metered(ctx, request)
+	} else {
+		response, err = session.ask(ctx, run, request)
+	}
 	if err != nil {
 		return writtenDraft{}, err
 	}
@@ -468,7 +498,13 @@ func (s *Service) writeDraft(ctx context.Context, run *Run, c draftContext) (wri
 		return writtenDraft{}, &TaskError{Code: "empty_answer"}
 	}
 	written.sources = citedSources(ids, answer.SourceIDs)
-	written.warnings = draftWarnings(written.reply, c)
+	c.looked = session.results()
+	// Repeating the contact's own address is no surprise when a lookup read their account and the
+	// newest message is proven theirs. Only with a result: such a draft is never sent by itself.
+	if len(c.looked) > 0 && session.unproven == nil {
+		c.provenEmail = strings.TrimSpace(session.email)
+	}
+	written.warnings = append(draftWarnings(written.reply, c), session.warnings()...)
 	written.missing = strings.TrimSpace(answer.MissingInfo)
 	return written, nil
 }

@@ -41,6 +41,7 @@ var (
 	noAutofix     = refused("A sandbox connects to no coding agent or GitHub. Set up Autofix in your workspace.")
 	noBilling     = refused("A sandbox has no plan or billing of its own. Do this in your workspace.")
 	noSupport     = refused("A sandbox sends nothing to anyone. Send this from your workspace.")
+	noLookups     = refused("A sandbox connects to no lookup server: its customers are samples. Do this in your workspace.")
 	ownAIKey      = allowed("the AI provider is the workspace's own key (the included AI is off on Cloud)")
 	closedSite    = allowed("the sandbox's help center cannot be turned on, so nothing of it is public")
 	nothingToStop = allowed("it removes or revokes something the sandbox cannot have been given")
@@ -75,6 +76,12 @@ var sandboxRoutes = map[string]sandboxRule{
 	"PATCH /api/v1/ai/providers/{id}":               ownAIKey,
 	"PUT /api/v1/ai/providers/{id}/key":             ownAIKey,
 	"POST /api/v1/ai/providers/{id}/check":          ownAIKey,
+
+	"POST /api/v1/ai/lookup-servers":                noLookups,
+	"PATCH /api/v1/ai/lookup-servers/{id}":          noLookups,
+	"PUT /api/v1/ai/lookup-servers/{id}/credential": noLookups,
+	"POST /api/v1/ai/lookup-servers/{id}/check":     noLookups,
+	"DELETE /api/v1/ai/lookup-servers/{id}":         nothingToStop,
 
 	"POST /api/v1/imports":             noImports,
 	"POST /api/v1/imports/{id}/start":  noImports,

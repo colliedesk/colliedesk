@@ -15,6 +15,7 @@ import (
 
 	"github.com/colliedesk/colliedesk/server/internal/aiprovider"
 	"github.com/colliedesk/colliedesk/server/internal/database"
+	"github.com/colliedesk/colliedesk/server/internal/lookup"
 	"github.com/colliedesk/colliedesk/server/internal/netguard"
 	"github.com/colliedesk/colliedesk/server/internal/tokenseal"
 	"github.com/jackc/pgx/v5"
@@ -93,6 +94,12 @@ type Service struct {
 	checks checkLimiter
 	// wakeup tells the worker a task was queued, so it does not wait for its next tick.
 	wakeup chan struct{}
+	// lookups reaches the workspaces' lookup servers (lookup_servers.go).
+	lookups *lookup.Client
+	// What lookups.go bounds a draft's lookups with, and the tool sets providers refused (key to the
+	// time they are offered again).
+	lookupTurns, lookupEach, lookupTotal time.Duration
+	refusedTools                         sync.Map
 	// chats bounds the chat answers streaming at once (chat.go).
 	chats *ChatGate
 	// draftWaitRecheck is how often a wait that is woken by notifications also reads the draft again.
@@ -108,7 +115,8 @@ func NewService(db *database.DB, config Config) *Service {
 	if chats == nil {
 		chats = NewChatGate()
 	}
-	return &Service{db: db, config: config, now: time.Now, checks: checkLimiter{seen: map[string][]time.Time{}}, wakeup: make(chan struct{}, 1), chats: chats, draftWaitRecheck: defaultDraftWaitRecheck}
+	lookups := lookup.NewClient(lookup.Options{Guarded: !config.AllowPrivateBaseURLs})
+	return &Service{db: db, config: config, lookups: lookups, lookupTurns: lookupTurnsTimeout, lookupEach: lookup.CallTimeout, lookupTotal: lookupTotalTimeout, now: time.Now, checks: checkLimiter{seen: map[string][]time.Time{}}, wakeup: make(chan struct{}, 1), chats: chats, draftWaitRecheck: defaultDraftWaitRecheck}
 }
 
 // SetClock replaces the clock; tests use it.
@@ -390,18 +398,26 @@ func (s *Service) cleanBaseURL(value string) (string, error) {
 	if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" || len(value) > 500 {
 		return "", invalid("The base URL is the provider's API address with its version path, for example https://openrouter.ai/api/v1.")
 	}
-	if s.config.AllowPrivateBaseURLs {
-		return value, nil
-	}
-	host := parsed.Hostname()
-	ip := net.ParseIP(host)
-	if (ip != nil && netguard.Blocked(ip)) || strings.EqualFold(host, "localhost") || strings.HasSuffix(strings.ToLower(host), ".localhost") {
+	blocked, insecure := s.publicAddress(parsed)
+	if blocked {
 		return "", &CheckError{Code: aiprovider.ErrorBlockedAddress}
 	}
-	if parsed.Scheme != "https" {
+	if insecure {
 		return "", invalid("Use an https address: a key must not cross the network in clear.")
 	}
 	return value, nil
+}
+
+// publicAddress says why an address a workspace typed may not be dialled: it names a private or
+// loopback address, or is not https. The operator's switch allows both.
+func (s *Service) publicAddress(parsed *url.URL) (blocked, insecure bool) {
+	if s.config.AllowPrivateBaseURLs {
+		return false, false
+	}
+	host := parsed.Hostname()
+	ip := net.ParseIP(host)
+	blocked = (ip != nil && netguard.Blocked(ip)) || strings.EqualFold(host, "localhost") || strings.HasSuffix(strings.ToLower(host), ".localhost")
+	return blocked, parsed.Scheme != "https"
 }
 
 func lockProviders(ctx context.Context, tx pgx.Tx, workspaceID string) error {

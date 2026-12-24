@@ -119,10 +119,9 @@ func (s *Service) MeteredStream(ctx context.Context, call Call, provider aiprovi
 // estimateTokens is the most a request can use: its text at one token per 3 bytes (about one per CJK
 // character, more than English uses), and all of its output.
 func estimateTokens(request aiprovider.Request) (input, output int64) {
-	size := len(request.SystemText())
+	size := aiprovider.TextBytes(request)
 	images := 0
 	for _, message := range request.Messages {
-		size += len(message.Text)
 		images += len(message.Images)
 	}
 	if request.Schema != nil {
@@ -288,11 +287,16 @@ func nullable(value string) any {
 // A typical reply draft: the conversation, a few articles and excerpts in, a short reply out.
 const typicalDraftInput, typicalDraftOutput = 6000, 500
 
+// averageDraftCostSQL is what a draft of workspace $1 cost on average since $2: all the calls of its
+// task, as one that looks something up makes more than one (#104).
+const averageDraftCostSQL = `(SELECT avg(d.cost)::float8 FROM (SELECT sum(cost_micro_usd) AS cost FROM ai_usage
+	WHERE workspace_id=$1 AND feature='draft' AND billed_to='server' AND cost_micro_usd>0 AND started_at>=$2
+	GROUP BY COALESCE(task_id,id)) d)`
+
 func (s *Service) allowanceView(ctx context.Context, tx pgx.Tx, workspaceID string, left, limit int64, resets time.Time) (*AllowanceView, error) {
 	view := &AllowanceView{LimitMicroUSD: limit, UsedMicroUSD: limit - left, ResetsAt: resets}
 	var average *float64
-	if err := tx.QueryRow(ctx, `SELECT avg(cost_micro_usd)::float8 FROM ai_usage WHERE workspace_id=$1 AND feature='draft' AND billed_to='server'
-		AND cost_micro_usd>0 AND started_at>=$2`, workspaceID, s.now().Add(-30*24*time.Hour)).Scan(&average); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT `+averageDraftCostSQL, workspaceID, s.now().Add(-30*24*time.Hour)).Scan(&average); err != nil {
 		return nil, err
 	}
 	if average == nil && s.config.Server != nil {
@@ -315,7 +319,7 @@ func (s *Service) autoDraftEstimate(ctx context.Context, tx pgx.Tx, workspaceID 
 	var average *float64
 	since := s.now().Add(-30 * 24 * time.Hour)
 	if err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM messages WHERE workspace_id=$1 AND kind='incoming' AND origin IS NULL AND created_at>=$2),
-			(SELECT avg(cost_micro_usd)::float8 FROM ai_usage WHERE workspace_id=$1 AND feature='draft' AND billed_to='server' AND cost_micro_usd>0 AND started_at>=$2)`,
+			`+averageDraftCostSQL,
 		workspaceID, since).Scan(&estimate.CustomerMessages, &average); err != nil {
 		return estimate, err
 	}

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
 import type { Conversation, Message, Satisfaction } from '../../api/schemas';
 import { formatDate, formatListTime, formatMonthDay, stampTitle, zoneSuffix } from '../../lib/format-date';
@@ -6,6 +6,7 @@ import { HelpTip } from '../../ui/help-tip';
 import { messages } from '../../messages';
 import { BanIcon, CheckIcon, ClockIcon, Icon } from '../../ui/icons';
 import './satisfaction-marks.css';
+import { useClamped } from '../../lib/use-clamped';
 
 // The rating lines of the timeline, in a chunk of their own (satisfaction-part.ts): a conversation never asked for a
 // rating never loads them. Ratings are a mark and a word, never a colour alone (docs/internals/design.md).
@@ -79,18 +80,8 @@ export function RatedLine({ satisfaction, contact, timezone }: { satisfaction: S
 function Comment({ id, text }: { id: string; text: string }) {
   const block = useRef<HTMLParagraphElement>(null);
   const [open, setOpen] = useState(false);
-  const [long, setLong] = useState(false);
-  // Show more only when the four lines hide some of it: measured clamped, again when the width changes.
-  useLayoutEffect(() => {
-    const node = block.current;
-    if (!node || open) return;
-    const measure = () => setLong(node.scrollHeight > node.clientHeight + 1);
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const watch = new ResizeObserver(measure);
-    watch.observe(node);
-    return () => watch.disconnect();
-  }, [open, text]);
+  // Show more only when the four lines hide some of it.
+  const long = useClamped(block, open, text);
   return <div className="satisfaction-comment-box">
     <p ref={block} className="satisfaction-comment" id={id} data-clamped={open ? undefined : ''}>{text}</p>
     {(long || open) && <button type="button" className="link-button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>

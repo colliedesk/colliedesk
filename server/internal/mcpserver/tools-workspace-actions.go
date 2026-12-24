@@ -98,7 +98,11 @@ func replyDraftRestore(c *call, arguments map[string]any) (any, error) {
 	if err := c.send(http.MethodPost, aiDraftsPath(args.ConversationID, "/"+url.PathEscape(args.DraftID)+"/restore"), nil, &draft); err != nil {
 		return nil, err
 	}
-	return map[string]any{"draft": draft,
+	fenced, err := fenceDraft(draft)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"draft": fenced,
 		"next": "The draft waits above the reply box again, with its files; nothing reached the customer. A person sends, edits or discards it."}, nil
 }
 

@@ -1084,10 +1084,13 @@ func exportAI(ctx context.Context, tx pgx.Tx, workspaceID string, sink export.Si
 		return err
 	}
 	usage.Close()
+	if err := exportAILookups(ctx, tx, workspaceID, sink); err != nil {
+		return err
+	}
 	drafts, err := tx.Query(ctx, `SELECT id::text,conversation_id::text,task_id::text,requested_by_agent_id::text,requested_by_token_id::text,prompt,status,source,cc,text,missing_info,
 			sources,warnings,model,outcome,similarity::float8,sent_message_id::text,automatic,answers_message_id::text,reply_needed,created_at,ready_at,decided_at,decided_by_agent_id::text,text_cleared_at,
 			restored_at,restored_by_agent_id::text,auto_send_candidate,would_auto_send,auto_send_excluded,COALESCE(gate_snapshot,'null'),
-			auto_send_at,auto_send_stopped_at,auto_send_stopped_by_agent_id::text,auto_send_stopped_reason,auto_check_wanted,
+			auto_send_at,auto_send_stopped_at,auto_send_stopped_by_agent_id::text,auto_send_stopped_reason,auto_check_wanted,looked_up,
 			COALESCE((SELECT jsonb_build_object('verdict',k.verdict,'checked_by_agent_id',k.checked_by_agent_id,'checked_by_token_id',k.checked_by_token_id,
 				'checked_at',k.checked_at) FROM ai_auto_answer_checks k WHERE k.workspace_id=d.workspace_id AND k.draft_id=d.id),'null'),
 			COALESCE((SELECT jsonb_agg(jsonb_build_object('id',f.id,'filename',f.filename,'content_type',f.content_type,'size',f.size,'sha256',f.sha256,
@@ -1103,7 +1106,7 @@ func exportAI(ctx context.Context, tx pgx.Tx, workspaceID string, sink export.Si
 		if err := drafts.Scan(&r.ID, &r.ConversationID, &r.TaskID, &r.RequestedByAgentID, &r.RequestedByTokenID, &r.Prompt, &r.Status, &r.Source, &r.CC, &r.Text, &r.MissingInfo,
 			&sources, &warnings, &r.Model, &r.Outcome, &r.Similarity, &r.SentMessageID, &r.Automatic, &r.AnswersMessageID, &r.ReplyNeeded, &r.CreatedAt, &r.ReadyAt, &r.DecidedAt, &r.DecidedByAgentID, &r.TextClearedAt,
 			&r.RestoredAt, &r.RestoredByAgentID, &r.AutoSendCandidate, &r.WouldAutoSend, &r.AutoSendExcluded, &r.GateSnapshot,
-			&r.AutoSendAt, &r.AutoSendStoppedAt, &r.AutoSendStoppedByAgentID, &r.AutoSendStoppedReason, &r.AutoCheckWanted, &r.AutoCheck, &files); err != nil {
+			&r.AutoSendAt, &r.AutoSendStoppedAt, &r.AutoSendStoppedByAgentID, &r.AutoSendStoppedReason, &r.AutoCheckWanted, &r.LookedUp, &r.AutoCheck, &files); err != nil {
 			return fmt.Errorf("export AI drafts: %w", err)
 		}
 		var stored []struct {
@@ -1394,6 +1397,57 @@ func exportResultsBaseline(ctx context.Context, tx pgx.Tx, workspaceID string, s
 	return sink.ResultsBaseline(record)
 }
 
+// exportAILookups writes the lookup servers with their tools, never the sealed credential, and every
+// call drafts asked them for.
+func exportAILookups(ctx context.Context, tx pgx.Tx, workspaceID string, sink export.Sink) error {
+	rows, err := tx.Query(ctx, `SELECT id::text,label,url,auth_kind,header_name,credential_hint,enabled,check_status,check_error_code,checked_at,created_by::text,created_at,updated_at,
+			COALESCE((SELECT jsonb_agg(jsonb_build_object('name',t.name,'title',t.title,'description',t.description,'input_schema',t.input_schema,'read_only',t.read_only,
+				'fingerprint',encode(t.fingerprint,'hex'),'offered',t.offered,'allowed',t.allowed,'customer_argument',t.customer_argument,'any_customer',t.any_customer,
+				'changed_at',t.changed_at,'allowed_by',t.allowed_by,'allowed_at',t.allowed_at) ORDER BY t.name)
+				FROM ai_lookup_tools t WHERE t.workspace_id=s.workspace_id AND t.server_id=s.id),'[]')
+		FROM ai_lookup_servers s WHERE workspace_id=$1 ORDER BY created_at,id`, workspaceID)
+	if err != nil {
+		return fmt.Errorf("export lookup servers: %w", err)
+	}
+	servers, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (export.AILookupServer, error) {
+		var r export.AILookupServer
+		err := row.Scan(&r.ID, &r.Label, &r.URL, &r.AuthKind, &r.HeaderName, &r.CredentialHint, &r.Enabled, &r.CheckStatus, &r.CheckErrorCode, &r.CheckedAt, &r.CreatedBy,
+			&r.CreatedAt, &r.UpdatedAt, &r.Tools)
+		r.CheckedAt, r.CreatedAt, r.UpdatedAt = domain.UTC(r.CheckedAt), domain.UTC(r.CreatedAt), domain.UTC(r.UpdatedAt)
+		return r, err
+	})
+	if err != nil {
+		return fmt.Errorf("export lookup servers: %w", err)
+	}
+	for _, record := range servers {
+		if err := sink.AILookupServer(record); err != nil {
+			return err
+		}
+	}
+	// The log can be long: stream it.
+	calls, err := tx.Query(ctx, `SELECT id::text,draft_id::text,task_id::text,server_id::text,server_label,tool,tool_title,any_customer,filled_by_colliedesk,input,result,result_cut,
+			sent,used,automatic,status,error_code,started_at,finished_at,latency_ms,text_cleared_at
+		FROM ai_lookup_calls WHERE workspace_id=$1 ORDER BY started_at,seq`, workspaceID)
+	if err != nil {
+		return fmt.Errorf("export lookup calls: %w", err)
+	}
+	defer calls.Close()
+	for calls.Next() {
+		var r export.AILookupCall
+		var input []byte
+		if err := calls.Scan(&r.ID, &r.DraftID, &r.TaskID, &r.ServerID, &r.ServerLabel, &r.Tool, &r.ToolTitle, &r.AnyCustomer, &r.FilledByColliedesk, &input, &r.Result, &r.ResultCut,
+			&r.Sent, &r.Used, &r.Automatic, &r.Status, &r.ErrorCode, &r.StartedAt, &r.FinishedAt, &r.LatencyMS, &r.TextClearedAt); err != nil {
+			return fmt.Errorf("export lookup calls: %w", err)
+		}
+		r.Input = input
+		r.StartedAt, r.FinishedAt, r.TextClearedAt = domain.UTC(r.StartedAt), domain.UTCOptional(r.FinishedAt), domain.UTCOptional(r.TextClearedAt)
+		if err := sink.AILookupCall(r); err != nil {
+			return err
+		}
+	}
+	return rowsError("export lookup calls", calls)
+}
+
 // exportResultsHistory writes what the team typed into "In your history", once they typed something.
 func exportResultsHistory(ctx context.Context, tx pgx.Tx, workspaceID string, sink export.Sink) error {
 	var record export.ResultsHistory
@@ -1414,8 +1468,8 @@ func exportResultsHistory(ctx context.Context, tx pgx.Tx, workspaceID string, si
 // limits, the response targets, and the requests for migration help.
 func exportWorkspaceSettings(ctx context.Context, tx pgx.Tx, workspaceID string, sink export.Sink) error {
 	var limits export.AIAutomaticLimits
-	err := tx.QueryRow(ctx, `SELECT per_day,per_minute,draft_per_day,intake_per_day,updated_by::text,updated_at FROM ai_automatic_limits WHERE workspace_id=$1`, workspaceID).
-		Scan(&limits.PerDay, &limits.PerMinute, &limits.DraftPerDay, &limits.IntakePerDay, &limits.UpdatedBy, &limits.UpdatedAt)
+	err := tx.QueryRow(ctx, `SELECT per_day,per_minute,draft_per_day,intake_per_day,lookup_per_day,updated_by::text,updated_at FROM ai_automatic_limits WHERE workspace_id=$1`, workspaceID).
+		Scan(&limits.PerDay, &limits.PerMinute, &limits.DraftPerDay, &limits.IntakePerDay, &limits.LookupPerDay, &limits.UpdatedBy, &limits.UpdatedAt)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 	case err != nil:

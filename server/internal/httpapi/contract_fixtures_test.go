@@ -16,6 +16,7 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/database"
 	"github.com/colliedesk/colliedesk/server/internal/google"
 	"github.com/colliedesk/colliedesk/server/internal/httpapi"
+	"github.com/colliedesk/colliedesk/server/internal/lookup/lookuptest"
 	"github.com/colliedesk/colliedesk/server/internal/mailimage"
 	"github.com/colliedesk/colliedesk/server/internal/microsoft"
 	"github.com/colliedesk/colliedesk/server/internal/store"
@@ -79,6 +80,8 @@ type contractFixture struct {
 	aiProviderID string
 	// aiDraftID is a draft of conversationID, still queued: read, then discarded by the cases.
 	aiDraftID string
+	// lookupURL is a stand-in MCP server, lookupServerID the lookup server added for it.
+	lookupURL, lookupServerID string
 	// backtestID is a finished backtest of conversationID that the cases read; backtestDeleteID one they delete.
 	backtestID, backtestDeleteID string
 	// aiTriageID is a ready suggestion of conversationID (high priority), accepted by the cases;
@@ -128,6 +131,8 @@ func newContractFixture(t *testing.T) contractFixture {
 		config.Google = google.Config{ClientID: "contract-client", ClientSecret: "not-a-secret", Keys: keys, Base: "http://127.0.0.1:1"}
 		config.Microsoft = microsoft.Config{ClientID: "contract-client", ClientSecret: "not-a-secret", Tenant: "common", Keys: keys, Base: "http://127.0.0.1:1"}
 		config.AI = fakeAIConfig(&aiprovider.Fake{})
+		// The stand-in lookup server is on loopback.
+		config.AI.AllowPrivateBaseURLs = true
 		config.GitHub = fakeGitHub.Config()
 		config.Cursor = &autofixworker.Cursor{Base: cursorStandIn.URL()}
 	})
@@ -288,6 +293,13 @@ func newContractFixture(t *testing.T) contractFixture {
 		t.Fatalf("ask for an AI draft: %d %s", queued.Code, queued.Body.String())
 	}
 	aiDraftID := draft.ID
+	lookups := lookuptest.New(t, nil)
+	lookups.Add(lookuptest.Tool{Name: "get_subscription", ReadOnly: true})
+	lookupServerID := create(t, api, adminToken, "/api/v1/ai/lookup-servers", map[string]any{"label": "Contract billing", "url": lookups.URL(), "auth_kind": "bearer", "credential": "lk-contract-0001"})
+	if _, err := pool.Exec(context.Background(), `INSERT INTO ai_lookup_calls(workspace_id,draft_id,server_id,server_label,tool,any_customer,sent,automatic,status,started_at,finished_at,latency_ms)
+		SELECT d.workspace_id,d.id,$2,'Contract billing','get_subscription',false,true,false,'ok',now(),now(),3 FROM ai_drafts d WHERE d.id=$1`, aiDraftID, lookupServerID); err != nil {
+		t.Fatal(err)
+	}
 	aiChatID := seedChatSession(t, pool, workspaceID(t, api, adminToken), conversationID)
 	backtestID, backtestDeleteID := seedBacktests(t, pool, workspaceID(t, api, adminToken), conversationID)
 	if response := request(t, api, http.MethodPut, "/api/v1/ai/slots/triage", map[string]any{"source": "provider", "provider_id": draftsProvider, "enabled": true}, adminToken, nil); response.Code != http.StatusOK {
@@ -322,7 +334,7 @@ func newContractFixture(t *testing.T) contractFixture {
 		t.Fatal(err)
 	}
 	oauthClientID := registerContractOAuthClient(t, api)
-	return contractFixture{trialOfferToken: trialOfferToken, trialAcceptToken: trialAcceptToken, oauthClientID: oauthClientID, intakeCardID: intakeCardID, operatorRequestID: operatorRequestID, operatorCancelID: operatorCancelID, operatorLink: operatorLink, operatorToken: operatorToken, operatorLogoutToken: operatorLogoutToken, operatorCookie: operatorCookie, github: github, fixID: fixID, webFormChannelID: channelIDs["web_form"], emailChannelID: channelIDs["email"], secondEmailChannelID: billing.ID, aiTriageAutoID: aiTriageAutoID, aiTriageAutoConversation: autoTriageConversation, aiDraftID: aiDraftID, aiChatID: aiChatID, backtestID: backtestID, backtestDeleteID: backtestDeleteID, aiTriageID: aiTriageID, aiTriageOtherID: aiTriageOtherID, aiTriageOtherConversation: otherTriageConversation, aiTriageNewConversation: newTriageConversation, aiDraftsProviderID: draftsProvider, aiProviderID: aiProviderID, imports: imports, requestToken: requestToken, approveRequestID: approveRequestID, rejectRequestID: rejectRequestID, cancelRequestID: cancelRequestID, roleID: roleID, spareRoleID: spareRoleID, deletedRoleID: deletedRoleID, agentID: agentID, api: api, portalToken: portalToken, webhookBody: string(subscription.event("subscription.updated")), inboundSecret: inboundSecret, failedReplyID: failedReplyID, noteID: noteID, deleteChannelToken: deleteChannelToken, adminToken: adminToken, agentToken: agentSession.Token,
+	return contractFixture{lookupURL: lookups.URL(), lookupServerID: lookupServerID, trialOfferToken: trialOfferToken, trialAcceptToken: trialAcceptToken, oauthClientID: oauthClientID, intakeCardID: intakeCardID, operatorRequestID: operatorRequestID, operatorCancelID: operatorCancelID, operatorLink: operatorLink, operatorToken: operatorToken, operatorLogoutToken: operatorLogoutToken, operatorCookie: operatorCookie, github: github, fixID: fixID, webFormChannelID: channelIDs["web_form"], emailChannelID: channelIDs["email"], secondEmailChannelID: billing.ID, aiTriageAutoID: aiTriageAutoID, aiTriageAutoConversation: autoTriageConversation, aiDraftID: aiDraftID, aiChatID: aiChatID, backtestID: backtestID, backtestDeleteID: backtestDeleteID, aiTriageID: aiTriageID, aiTriageOtherID: aiTriageOtherID, aiTriageOtherConversation: otherTriageConversation, aiTriageNewConversation: newTriageConversation, aiDraftsProviderID: draftsProvider, aiProviderID: aiProviderID, imports: imports, requestToken: requestToken, approveRequestID: approveRequestID, rejectRequestID: rejectRequestID, cancelRequestID: cancelRequestID, roleID: roleID, spareRoleID: spareRoleID, deletedRoleID: deletedRoleID, agentID: agentID, api: api, portalToken: portalToken, webhookBody: string(subscription.event("subscription.updated")), inboundSecret: inboundSecret, failedReplyID: failedReplyID, noteID: noteID, deleteChannelToken: deleteChannelToken, adminToken: adminToken, agentToken: agentSession.Token,
 		contactID: contactID, conversationID: conversationID, mergeDuplicateID: mergeDuplicateID, undoMergeID: undoMergeID, timeEntryID: timeEntryID, inviteID: inviteID, sessionID: sessionID,
 		updateTagID: updateTagID, deleteTagID: deleteTagID, updateReplyID: updateReplyID, updateReplySeen: updateReplySeen, deleteReplyID: deleteReplyID, trashReplyID: trashReplyID, restoreReplyID: restoreReplyID, restoreReplySeen: restoreReplySeen, deleteReplySeen: deleteReplySeen, trashReplySeen: trashReplySeen, updateViewID: updateViewID, updateViewSeen: updateViewSeen, deleteViewID: deleteViewID, trashViewID: trashViewID, attachmentID: attachmentID, mailImagePath: mailImagePath, remoteImageURL: imageHost.URL + "/pasted.png", redeemToken: linkToken(t, redeemURL), usedInviteToken: linkToken(t, agentURL), logoutToken: logout.Token, kb: kb, kbTemplates: kbTemplates, kbReviews: kbReviews, rules: rules}
 }

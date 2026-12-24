@@ -1689,7 +1689,7 @@ test('a role without messages:read is told why the messages are not shown, and n
 // A written draft waiting on a conversation; outcome discarded is what resolving or closing makes of it.
 const writtenDraft = (conversationId: string, outcome: 'discarded' | null) => ({ id: '77777777-7777-4777-8777-777777777777', conversation_id: conversationId,
   status: 'ready', source: 'written', cc: null, written_by: { token_label: 'Claude', agent_name: 'Alice' }, files: [], error_code: null, prompt: '',
-  text: 'Your refund is on its way.', missing_info: null, sources: [], warnings: [], model: null, outcome, similarity: null, sent_message_id: null,
+  text: 'Your refund is on its way.', missing_info: null, sources: [], lookups: [], warnings: [], model: null, outcome, similarity: null, sent_message_id: null,
   requested_by_agent_id: null, automatic: false, answers_message_id: null, reply_needed: null, created_at: '2026-10-14T00:00:00Z', ready_at: '2026-10-14T00:00:00Z',
   decided_at: outcome ? '2026-10-14T01:00:00Z' : null, decided_by_name: null, restored_at: null, auto_send_candidate: null, would_auto_send: null, auto_send_excluded: null, gate_snapshot: null, auto_send_at: null, auto_send_stopped_at: null, auto_send_stopped_reason: null, auto_send_stopped_by_name: null });
 

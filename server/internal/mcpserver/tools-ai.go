@@ -155,7 +155,7 @@ func aiDraftCreate(c *call, arguments map[string]any) (any, error) {
 	if err := c.send(http.MethodPost, aiDraftsPath(args.ConversationID, ""), map[string]any{"prompt": args.Prompt}, &draft); err != nil {
 		return nil, err
 	}
-	return map[string]any{"draft": draft}, nil
+	return draftAnswer(draft)
 }
 
 func aiDraftGet(c *call, arguments map[string]any) (any, error) {
@@ -172,7 +172,7 @@ func aiDraftGet(c *call, arguments map[string]any) (any, error) {
 	if err := c.get(aiDraftsPath(args.ConversationID, "/"+url.PathEscape(args.DraftID)), query, &draft); err != nil {
 		return nil, err
 	}
-	return map[string]any{"draft": draft}, nil
+	return draftAnswer(draft)
 }
 
 func aiDraftsList(c *call, arguments map[string]any) (any, error) {
@@ -194,10 +194,15 @@ func aiDraftsList(c *call, arguments map[string]any) (any, error) {
 	if err := c.get(aiDraftsPath(args.ConversationID, ""), query, &list); err != nil {
 		return nil, err
 	}
-	if list.Items == nil {
-		list.Items = []json.RawMessage{}
+	drafts := []any{}
+	for _, item := range list.Items {
+		fenced, err := fenceDraft(item)
+		if err != nil {
+			return nil, err
+		}
+		drafts = append(drafts, fenced)
 	}
-	return map[string]any{"drafts": list.Items, "next_before": list.NextBefore}, nil
+	return map[string]any{"drafts": drafts, "next_before": list.NextBefore}, nil
 }
 
 func aiDraftDiscard(c *call, arguments map[string]any) (any, error) {
@@ -210,7 +215,7 @@ func aiDraftDiscard(c *call, arguments map[string]any) (any, error) {
 	if err := c.send(http.MethodPost, aiDraftsPath(args.ConversationID, "/"+url.PathEscape(args.DraftID)+"/discard"), nil, &draft); err != nil {
 		return nil, err
 	}
-	return map[string]any{"draft": draft}, nil
+	return draftAnswer(draft)
 }
 
 const aiTriageNotFound = "No AI triage suggestion with that id on this conversation. Read it with colliedesk_ai_triage_get."

@@ -5,7 +5,7 @@ import type { AIView } from './settings-anchors';
 import type { AutoSendState } from './auto-send-state';
 import type { Shown } from './settings-nav';
 
-export type AITab = 'features' | 'providers' | 'chat' | 'backtest' | 'usage' | 'history';
+export type AITab = 'features' | 'providers' | 'lookups' | 'chat' | 'backtest' | 'usage' | 'history';
 // FieldError places a refusal under the field it is about.
 export interface FieldError { field: 'label' | 'base_url' | 'api_key' | 'models' | 'form'; text: string }
 
@@ -34,7 +34,7 @@ export interface AIPageProps {
   onListModels: (input: AIModelsInput) => Promise<string[] | FieldError>;
   onSetKey: (id: string, key: string) => Promise<FieldError | undefined>;
   onRemove: (id: string) => Promise<FieldError | undefined>;
-  onSetAutomatic: (perDay: number, perMinute: number, draftPerDay?: number) => Promise<FieldError | undefined>;
+  onSetAutomatic: (perDay: number, perMinute: number, draftPerDay?: number, lookupPerDay?: number) => Promise<FieldError | undefined>;
   // The usage of the month shown in the Usage tab, asked for when the tab opens or the month changes.
   usage?: AIUsage;
   usageFailed?: boolean;

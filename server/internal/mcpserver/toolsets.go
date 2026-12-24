@@ -75,7 +75,9 @@ var toolsets = []Toolset{
 	{Name: "ai", Doc: "Colliedesk's own AI: providers and models, AI drafts and triage, automatic answers and their checks, backtests, the help chat AI and its usage", Tools: []string{
 		"colliedesk_ai_settings_get", "colliedesk_ai_models_list", "colliedesk_ai_provider_add", "colliedesk_ai_provider_update",
 		"colliedesk_ai_provider_key_set", "colliedesk_ai_provider_check", "colliedesk_ai_provider_remove", "colliedesk_ai_slot_set",
-		"colliedesk_ai_usage_get", "colliedesk_ai_automatic_limits_set", "colliedesk_ai_backtest_start", "colliedesk_ai_backtest_get",
+		"colliedesk_ai_usage_get", "colliedesk_ai_automatic_limits_set",
+		"colliedesk_ai_lookup_servers_get", "colliedesk_ai_lookup_server_add", "colliedesk_ai_lookup_server_update",
+		"colliedesk_ai_lookup_server_credential_set", "colliedesk_ai_lookup_server_check", "colliedesk_ai_lookup_server_remove", "colliedesk_ai_backtest_start", "colliedesk_ai_backtest_get",
 		"colliedesk_ai_backtest_rows_list", "colliedesk_ai_backtest_cancel", "colliedesk_ai_backtest_delete", "colliedesk_ai_chat_usage_get",
 		"colliedesk_ai_chat_sessions_list", "colliedesk_ai_chat_session_get", "colliedesk_ai_chat_session_delete", "colliedesk_ai_chat_preview",
 		"colliedesk_channel_ai_get", "colliedesk_channel_ai_set", "colliedesk_ai_source_consent_set",

@@ -1,6 +1,8 @@
 import { spawn, spawnSync } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { scratchDir } from './checkout';
 import { goEnv } from './cli';
@@ -22,4 +24,40 @@ export async function startStandIn(name: string, args: string[], ready: string):
   }
   child.kill('SIGTERM');
   throw new Error(`${name} did not start`);
+}
+
+// What a draft's model is asked with (the OpenAI-compatible API).
+export interface ToolModelRequest {
+  messages: Array<{ role: string; content: string | null; tool_call_id?: string; tool_calls?: unknown[] }>;
+  tools?: Array<{ type: 'function'; function: { name: string; description?: string; parameters: { properties?: Record<string, unknown> } } }>;
+  tool_choice?: unknown;
+}
+
+// startToolModel stands in for a model that reads data while it drafts. Asked with tools and nothing read yet,
+// it calls the tools that calls names (by the end of their name: the server's label comes first), once. Its
+// reply then quotes every result it was given, so a test sees that the lookup reached the draft.
+export async function startToolModel(calls: (request: ToolModelRequest) => Array<{ tool: string; arguments?: Record<string, unknown> }>) {
+  const requests: ToolModelRequest[] = [];
+  const server = createServer((request, response) => {
+    let body = '';
+    request.on('data', (chunk: Buffer) => { body += chunk.toString(); });
+    request.on('end', () => {
+      const chat = JSON.parse(body || '{}') as ToolModelRequest;
+      requests.push(chat);
+      const results = (chat.messages ?? []).filter((message) => message.role === 'tool').map((message) => message.content ?? '');
+      const wanted = chat.tools && chat.tool_choice !== 'none' && results.length === 0
+        ? calls(chat).flatMap((call, index) => {
+          const name = chat.tools?.find((tool) => tool.function.name.endsWith(call.tool))?.function.name;
+          return name ? [{ id: `call_${index + 1}`, type: 'function', function: { name, arguments: JSON.stringify(call.arguments ?? {}) } }] : [];
+        })
+        : [];
+      const message = wanted.length > 0
+        ? { role: 'assistant', content: null, tool_calls: wanted }
+        : { role: 'assistant', content: JSON.stringify({ reply_text: results.length > 0 ? `Here is what we have: ${results.join(' ')}` : 'Thanks, we are looking into it.', source_ids: [], missing_info: '' }) };
+      response.setHeader('Content-Type', 'application/json');
+      response.end(JSON.stringify({ id: 'fake', model: 'llama-4-scout', choices: [{ message, finish_reason: wanted.length > 0 ? 'tool_calls' : 'stop' }], usage: { prompt_tokens: 900, completion_tokens: 40 } }));
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, requests, close: () => { server.closeAllConnections(); server.close(); } };
 }

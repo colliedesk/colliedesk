@@ -46,6 +46,7 @@ export const aiAutomaticSchema = z.object({
   per_day: z.number().int(), per_minute: z.number().int(), used_today: z.number().int(), paused_until: nullableDate,
   draft_per_day: z.number().int(), drafts_today: z.number().int(), drafts_paused_until: nullableDate, drafts_reserved_until: nullableDate,
   intake_per_day: z.number().int(), intake_today: z.number().int(), intake_paused_until: nullableDate,
+  lookup_per_day: z.number().int(), lookups_today: z.number().int(),
 }) satisfies z.ZodType<Generated<'AIAutomaticLimits'>>;
 const aiAllowanceSchema = z.object({
   limit_micro_usd: z.number().int(), used_micro_usd: z.number().int(), resets_at: z.string().datetime(),
@@ -60,7 +61,8 @@ export const aiUsageSchema = z.object({
   })),
 }) satisfies z.ZodType<Generated<'AIUsage'>>;
 const aiEventSchema = z.object({
-  id: z.string().uuid(), kind: z.enum(['provider_added', 'provider_changed', 'provider_key_changed', 'provider_removed', 'slot_changed', 'automatic_limits_changed', 'chat_deleted', 'channel_level_changed', 'source_consent_changed', 'backtest_confirmed']),
+  id: z.string().uuid(), kind: z.enum(['provider_added', 'provider_changed', 'provider_key_changed', 'provider_removed', 'slot_changed', 'automatic_limits_changed', 'chat_deleted', 'channel_level_changed', 'source_consent_changed', 'backtest_confirmed',
+    'lookup_server_added', 'lookup_server_changed', 'lookup_credential_changed', 'lookup_server_removed', 'lookup_tools_changed']),
   actor_agent_id: z.string().uuid().nullable(), actor_name: z.string().nullable(), via_token: z.boolean(),
   provider_id: z.string().uuid().nullable(), provider_label: z.string().nullable(), slot: aiSlotNameSchema.nullable(),
   detail: z.record(z.string(), z.unknown()), created_at: z.string().datetime(),
@@ -196,7 +198,8 @@ export const aiApi = {
     request('/api/v1/ai/chat/preview', aiChatPreviewSchema, { method: 'POST', headers: { 'Idempotency-Key': key },
       body: JSON.stringify({ question, ...(at.channel ? { channel_id: at.channel } : {}), ...(at.locale ? { locale: at.locale } : {}) } satisfies RequestBody<'previewAIChat'>) }),
   deleteChatSession: (id: string) => requestNoContent(`/api/v1/ai/chat/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  setAutomatic: (perDay: number, perMinute: number, draftPerDay?: number) =>
+  setAutomatic: (perDay: number, perMinute: number, draftPerDay?: number, lookupPerDay?: number) =>
     request('/api/v1/ai/automatic-limits', aiAutomaticSchema, { method: 'PUT',
-      body: json<'setAIAutomaticLimits'>({ per_day: perDay, per_minute: perMinute, ...(draftPerDay === undefined ? {} : { draft_per_day: draftPerDay }) }) }),
+      body: json<'setAIAutomaticLimits'>({ per_day: perDay, per_minute: perMinute, ...(draftPerDay === undefined ? {} : { draft_per_day: draftPerDay }),
+        ...(lookupPerDay === undefined ? {} : { lookup_per_day: lookupPerDay }) }) }),
 };

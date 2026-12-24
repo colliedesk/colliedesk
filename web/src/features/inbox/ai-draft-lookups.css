@@ -1,0 +1,59 @@
+/* What AI looked up for a draft, under its sources, and the warning about who wrote. In the AI draft chunk. */
+.ai-looked { display: grid; gap: var(--space-1); min-width: 0; font-size: var(--fs-small); }
+.ai-looked h4 { margin: 0; color: var(--text-3); font: 400 var(--fs-small)/20px var(--font-sans); }
+.ai-looked-list { display: grid; margin: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-1); padding: 0; list-style: none; }
+.ai-looked-list > li { display: grid; gap: 2px; min-width: 0; padding: var(--space-2) var(--space-3); }
+.ai-looked-list > li + li { border-top: 1px solid var(--line); }
+.ai-looked-head { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); align-items: center; margin: 0; }
+.ai-looked-head b { font-weight: 600; overflow-wrap: anywhere; }
+.ai-looked-head > span:first-child { color: var(--text-2); }
+.ai-looked-any { display: inline-flex; gap: 4px; align-items: center; color: var(--warn); font-weight: 500; }
+.ai-looked-any svg, .ai-looked-failed svg { flex: none; width: 14px; height: 14px; }
+/* What AI chose is what the person checks, so it is the darker line; what Colliedesk filled in is quiet. */
+.ai-looked-inputs { display: grid; gap: 0; margin: 0; }
+.ai-looked-inputs > div { position: relative; min-width: 0; padding-left: 20px; line-height: 20px; overflow-wrap: anywhere; }
+.ai-looked-inputs svg { position: absolute; top: 3px; left: 0; width: 14px; height: 14px; color: var(--text-3); }
+.ai-looked-inputs :is(dt, dd) { display: inline; margin: 0; color: var(--text-3); }
+.ai-looked-inputs [data-by="ai"] :is(dt, dd) { color: var(--text-1); }
+.ai-looked-inputs [data-by="ai"] dd { font-weight: 500; }
+.ai-looked-answer { display: -webkit-box; margin: 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ai-looked-answer[data-open] { display: block; max-height: 12rem; overflow-y: auto; overscroll-behavior: contain; -webkit-line-clamp: none; }
+.ai-looked-answer:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.ai-looked-list .link-button { justify-self: start; font-size: var(--fs-small); }
+.ai-looked-failed { display: flex; gap: 6px; align-items: flex-start; margin: 0; color: var(--text-2); }
+.ai-looked-failed svg { margin-top: 3px; }
+.ai-looked-failed b { color: var(--text-1); font-weight: 600; }
+.ai-looked-next { margin: 0; color: var(--text-3); }
+/* The person who wrote may not be the customer the data is about: a warning, never the amber of notes. */
+.ai-who { display: flex; gap: var(--space-2); align-items: flex-start; margin: 0; border-radius: var(--radius); background: var(--warn-soft); padding: var(--space-2) var(--space-3); color: var(--text-1); font-size: var(--fs-small); }
+.ai-who svg { flex: none; width: 16px; height: 16px; margin-top: 2px; }
+.ai-who b { font-weight: 600; }
+.ai-who span { min-width: 0; overflow-wrap: anywhere; }
+/* With lookups the automatic card scrolls as the panel does, its buttons at its foot: one scrolling area, and Use draft always in sight. */
+.ai-auto-draft:has(> .ai-looked) { max-height: min(26rem, 50dvh); overflow-y: auto; overscroll-behavior: contain; padding-bottom: 0; }
+.ai-auto-draft:has(> .ai-looked) > .ai-auto-draft-row { position: sticky; bottom: 0; z-index: 1; background: var(--accent-soft); padding-block: var(--space-2); }
+/* A lower card on a short screen or a phone: the notice above it is not covered, and Send stays on the screen. The
+   floor keeps three lines of the draft in sight under the warning about who wrote. */
+@media (max-height: 820px) { .ai-auto-draft:has(> .ai-looked) { max-height: max(34dvh, 17rem); } }
+@media (max-width: 44rem) {
+  .ai-auto-draft:has(> .ai-looked) { max-height: 40dvh; }
+  .ai-auto-draft:has(> .ai-looked) > .ai-auto-draft-row > .muted-copy { display: none; }
+}
+/* A short phone has no room for both: the line about who sees the draft gives way, so three lines of it show. */
+@media (max-width: 44rem) and (max-height: 700px) {
+  .ai-auto-draft:has(> .ai-looked) { gap: var(--space-1); padding-top: var(--space-1); }
+  .ai-auto-draft:has(> .ai-looked) > :is(.ai-who, .ai-auto-draft-text, .ai-auto-draft-row) { padding-block: var(--space-1); }
+  .ai-auto-draft:has(> .ai-looked) > .ai-auto-draft-head > .muted-copy { display: none; }
+  .ai-auto-draft:has(> .ai-looked) > .ai-auto-draft-head > b { flex: 1 1 0; min-width: 0; }
+}
+.ai-auto-draft .ai-looked-answer[data-open] { max-height: none; }
+/* Tab never leaves a link or button of the lookups under the buttons at the foot. */
+:is(.ai-draft, .ai-auto-draft):has(.ai-looked) { scroll-padding-bottom: calc(var(--control) + var(--space-6)); }
+@media (pointer: coarse), (max-width: 30rem) {
+  .ai-looked-failed a { display: inline-block; padding-block: calc((var(--touch) - 1lh) / 2); margin-block: calc((1lh - var(--touch)) / 2); }
+}
+/* A folded draft says on its own row what to read before using it, as what stopped AI does. */
+.ai-auto-draft-strip > .ai-looked-flag { display: flex; flex: 1 1 100%; gap: 6px; align-items: center; min-width: 0; margin: 0; color: var(--text-1); }
+.ai-looked-flag svg { flex: none; width: 14px; height: 14px; }
+.composer > section.ai-auto-draft-strip:has(> .ai-looked-flag) { flex-wrap: wrap; }
+.composer > section.ai-auto-draft-strip:has(> .ai-looked-flag) > span:not(.ai-chip, .ai-auto-draft-acts) { flex-basis: 0; min-width: 0; }

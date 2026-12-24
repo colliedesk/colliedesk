@@ -3,6 +3,7 @@ package aiprovider
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -116,22 +117,66 @@ func (p *anthropicProvider) params(request Request, fallbacks bool) anthropic.Be
 		params.CacheControl = anthropic.NewBetaCacheControlEphemeralParam()
 	}
 	for _, message := range request.Messages {
-		blocks := []anthropic.BetaContentBlockParamUnion{anthropic.NewBetaTextBlock(message.Text)}
-		for _, image := range message.Images {
-			blocks = append(blocks, anthropic.NewBetaImageBlock(anthropic.BetaBase64ImageSourceParam{
-				Data: base64.StdEncoding.EncodeToString(image.Data), MediaType: anthropic.BetaBase64ImageSourceMediaType(image.MediaType)}))
-		}
-		role := anthropic.BetaMessageParamRoleUser
-		if message.Role == RoleAssistant {
-			role = anthropic.BetaMessageParamRoleAssistant
-		}
-		params.Messages = append(params.Messages, anthropic.BetaMessageParam{Role: role, Content: blocks})
+		params.Messages = append(params.Messages, anthropicMessage(message))
 	}
-	if fallbacks && p.fallbacks && fallbackModels[request.Model] {
+	for _, tool := range request.Tools {
+		params.Tools = append(params.Tools, anthropic.BetaToolUnionParam{OfTool: anthropicTool(tool)})
+	}
+	if request.NoMoreTools && len(request.Tools) > 0 {
+		none := anthropic.NewBetaToolChoiceNoneParam()
+		params.ToolChoice = anthropic.BetaToolChoiceUnionParam{OfNone: &none}
+	}
+	// No fallbacks with tools: a fallback block sent back with a tool_use is not known to be
+	// accepted (docs/internals/ai.md "Lookups").
+	if fallbacks && p.fallbacks && len(request.Tools) == 0 && fallbackModels[request.Model] {
 		params.Betas = []anthropic.AnthropicBeta{anthropic.AnthropicBetaServerSideFallback2026_07_01}
 		params.Fallbacks = anthropic.BetaFallbacksParamUnion{OfDefault: constant.ValueOf[constant.Default]()}
 	}
 	return params
+}
+
+// anthropicMessage is one turn. The provider's own assistant turn goes back as it came. A user's
+// turn with results starts with them, all in this one turn, as the API requires.
+func anthropicMessage(message Message) anthropic.BetaMessageParam {
+	if native, ok := message.native.(anthropic.BetaMessageParam); ok {
+		return native
+	}
+	var blocks []anthropic.BetaContentBlockParamUnion
+	for _, result := range message.ToolResults {
+		blocks = append(blocks, anthropic.NewBetaToolResultBlock(result.CallID, result.Text, result.IsError))
+	}
+	// The API refuses an empty text block, which a turn of only calls or results would carry.
+	if message.Text != "" || len(message.ToolCalls)+len(message.ToolResults) == 0 {
+		blocks = append(blocks, anthropic.NewBetaTextBlock(message.Text))
+	}
+	for _, image := range message.Images {
+		blocks = append(blocks, anthropic.NewBetaImageBlock(anthropic.BetaBase64ImageSourceParam{
+			Data: base64.StdEncoding.EncodeToString(image.Data), MediaType: anthropic.BetaBase64ImageSourceMediaType(image.MediaType)}))
+	}
+	for _, call := range message.ToolCalls {
+		input := call.Input
+		if len(input) == 0 {
+			input = json.RawMessage(`{}`)
+		}
+		blocks = append(blocks, anthropic.NewBetaToolUseBlock(call.ID, input, call.Name))
+	}
+	role := anthropic.BetaMessageParamRoleUser
+	if message.Role == RoleAssistant {
+		role = anthropic.BetaMessageParamRoleAssistant
+	}
+	return anthropic.BetaMessageParam{Role: role, Content: blocks}
+}
+
+func anthropicTool(tool Tool) *anthropic.BetaToolParam {
+	// The schema goes as it is; the SDK writes type "object" itself.
+	schema := map[string]any{}
+	for key, value := range tool.InputSchema {
+		if key != "type" {
+			schema[key] = value
+		}
+	}
+	return &anthropic.BetaToolParam{Name: tool.Name, Description: anthropic.String(tool.Description),
+		InputSchema: anthropic.BetaToolInputSchemaParam{ExtraFields: schema}}
 }
 
 // callError maps a failed call: the API's error, an answer that is not the API's (a redirect, a
@@ -172,6 +217,9 @@ func (p *anthropicProvider) Stream(ctx context.Context, request Request, onText 
 	}
 	if request.Warm {
 		return Response{}, errors.New("aiprovider: a request that warms the cache is never streamed")
+	}
+	if len(request.Tools) > 0 {
+		return Response{}, errors.New("aiprovider: a request with tools is never streamed")
 	}
 	var raw *http.Response
 	stream := p.client.Beta.Messages.NewStreaming(ctx, p.params(request, false), option.WithResponseInto(&raw))
@@ -220,6 +268,9 @@ func (p *anthropicProvider) CountTokens(ctx context.Context, request Request) (i
 	}
 	params := p.params(request, false)
 	count := anthropic.BetaMessageCountTokensParams{Model: params.Model, Messages: params.Messages, OutputConfig: params.OutputConfig}
+	for _, tool := range params.Tools {
+		count.Tools = append(count.Tools, anthropic.BetaMessageCountTokensParamsToolUnion{OfTool: tool.OfTool})
+	}
 	if len(params.System) > 0 {
 		count.System = anthropic.BetaMessageCountTokensParamsSystemUnion{OfBetaTextBlockArray: params.System}
 	}
@@ -236,12 +287,16 @@ func (p *anthropicProvider) CountTokens(ctx context.Context, request Request) (i
 // entry per model that ran, which is what each model bills.
 func anthropicResponse(request Request, message *anthropic.BetaMessage, requestID string) Response {
 	var text strings.Builder
+	var calls []ToolCall
 	for _, block := range message.Content {
 		switch block.Type {
 		case "fallback":
 			text.Reset()
+			calls = nil
 		case "text":
 			text.WriteString(block.Text)
+		case "tool_use":
+			calls = append(calls, ToolCall{ID: block.ID, Name: block.Name, Input: json.RawMessage(block.Input)})
 		}
 	}
 	response := Response{Text: text.String(), Model: string(message.Model), RequestID: requestID}
@@ -255,11 +310,17 @@ func anthropicResponse(request Request, message *anthropic.BetaMessage, requestI
 		response.Stop = StopMaxTokens
 	case anthropic.BetaStopReasonRefusal:
 		response.Stop = StopRefused
+	case anthropic.BetaStopReasonToolUse:
+		response.Stop = StopToolUse
 	default:
 		response.Stop = StopOther
 	}
 	if response.Stop == StopDone {
 		response.JSON = schemaJSON(request, response.Text)
+	}
+	if response.Stop == StopToolUse && len(calls) > 0 && len(request.Tools) > 0 {
+		response.ToolCalls = calls
+		response.Turn = Message{Role: RoleAssistant, Text: response.Text, ToolCalls: calls, native: message.ToParam()}
 	}
 
 	for _, iteration := range message.Usage.Iterations {

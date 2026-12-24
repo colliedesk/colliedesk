@@ -10,7 +10,7 @@ request that proves an endpoint, key and model work) and `Stream` (the answer ha
 written, for the help center's chat only; see [AI chat](ai-chat.md)). A `Request` carries a model, an
 effort level (`low`, `medium`, `high`), Colliedesk's own system text (optionally in blocks, one of
 which may end a cached prefix), the conversation, an output limit and an optional JSON Schema. There
-are no sampling knobs and no tool use:
+are no sampling knobs, and only reply drafts send tools ([Lookups](#lookups)):
 
 1. Claude models refuse `temperature`, `top_p` and `top_k` (HTTP 400 since 2026-10-21). Turning
    thinking off (`NoThinking`) is sent only to models that take it at the effort asked (Claude Haiku
@@ -26,8 +26,9 @@ are no sampling knobs and no tool use:
 5. Team features do not stream: they run as background tasks, so an answer is a resource the web
    app, the API and MCP read the same way. Only the end-user chat streams; a stream never asks for a
    refusal fallback, because text already shown cannot be replaced by another model's.
-6. No tool use: the model never acts. The worst a bad answer can do is a suggestion a person
-   declines or a draft a person rewrites.
+6. Tools only read, and only for reply drafts. The model still never acts: it sends nothing and writes
+   nothing, and a person reads every draft that looked something up. The worst a bad answer can do is
+   a suggestion a person declines or a draft a person rewrites.
 
 ## One call is one attempt
 
@@ -716,6 +717,57 @@ Migrations `20261129100000-ai-backtests`, `20261129101000-ai-backtest-sorting` a
    denominator; deleting the earlier run sets `sample_of_run_id` NULL and drops `before`. A `sample_of`
    of another workspace is the same 404 as one that never existed.
 
+## Lookups
+
+A reply draft may read from the MCP servers its workspace added (`internal/lookup`, `ai/lookups.go`).
+Customer text reaches the model in the same request as the tools, so nothing here relies on the model
+behaving:
+
+- **Read-only twice.** A tool needs the server's `readOnlyHint` and an admin's tick. The hint alone is
+  the other system's word.
+- **Fingerprint.** The tick holds the SHA-256 of name, description, input schema and `readOnlyHint`.
+  Before the first call of an attempt the server is listed again; a tool that differs is not called and
+  is turned off for the workspace. The description is in it because the model reads it. Each call is
+  checked again, as it is reserved, against what the admin allows now, so turning a server or tool off
+  holds for a draft already running.
+- **The customer is Colliedesk's to name.** `customer_argument` is taken out of the schema the model
+  sees and filled with the contact's email. In what the model chose, any `@domain` that is not part of
+  the contact's whole address refuses the call, so quoting or spacing the local part hides nothing. A tool without it is allowed only as `any_customer`, and says so under the draft.
+- **Limits over all attempts of a draft**, counted from `ai_lookup_calls`: 3 rounds a writing, 5 sent
+  calls, 10 s a call, 20 s together, the turns that may call a tool within 45 s of the task, and
+  `lookup_per_day` for the workspace (a row is written under an advisory lock before anything is sent).
+  A retried task answers a repeated question from the log instead of asking again. No cache otherwise:
+  an answer is about one moment.
+- **A deploy stopping a lookup.** When the task's context is cancelled, nothing is recorded then about
+  the call or the list: the task is released and asks again, and a call already sent stays `started`,
+  counting toward the 5. The sweep closes it as `timeout` once it is a lease and two minutes old, so it
+  does count in `failed_30d` and reads as no answer in time; a task that runs again only after that
+  reads this `timeout` and does not ask again.
+- **No transaction is open** while a server or the provider is asked.
+- **Failure writes the draft anyway.** A provider that refuses the tools (bad request, unknown model)
+  gets the request a workspace without lookups sends, and is not offered that tool set again for an
+  hour (in memory, per workspace, key, provider, model and tool set).
+- **No `fallbacks` with tools:** nothing shows that a `fallback` block sent back beside a `tool_use` is
+  accepted. The assistant turn goes back as the provider wrote it, so thinking and its signature are
+  unchanged, and the output schema stays on every turn.
+- **No prompt caching for the loop:** writing the cache costs 1.25 times on every draft that has tools
+  and pays only when enough drafts really look something up. Measure it from the usage's `cache_*`
+  tokens and call counts before adding a breakpoint.
+- **Without an allowed tool the request is byte-identical** to one from before lookups.
+- **A looked-up draft** (`ai_drafts.looked_up`, set when any tool call was recorded) is never sent by
+  AI and never counts toward an article's gate: the other system's text can ask for anything.
+- **Nothing is looked up** for a sandbox, a backtest, or a live chat still going with a visitor who has
+  not proven the address (they would read the answer at once).
+- **The credential** is sealed (`tokenseal`, context `ai-lookup-server:<workspace>:<id>`), opened only
+  to build the request and set only on requests to the saved host; netguard dials, no redirect is
+  followed, a response is cut at 1 MB, and the SDK's errors, which can quote the address and body, are
+  reduced to a code at once. An answer that echoes the credential has it hidden before it is stored.
+- **The lookup's context carries only its deadline.** The MCP SDK reads values from a context, so a
+  call made while serving an MCP tool would send the caller's protocol version to the other server.
+
+Not used: the provider's own MCP connector (the credential would leave Colliedesk and the calls could
+not be checked), resources, prompts, sampling, elicitation and roots.
+
 ## Prompt injection: what is stopped and what is accepted
 
 Customer text can ask a model anything, and wrapping it as data only lowers the odds that the model obeys.
@@ -733,7 +785,12 @@ So nothing a model writes acts outside its feature's own narrow answer, and each
 - Autofix: an agent token sends only the text the preview built (`fix_text_edited`); Cursor gets a fixed
   opening and the title in `<customer-subject>` (`autofix.AgentPrompt`).
 
-Accepted: triage applied by itself may be talked into another priority, tag or assignee of the
+- A lookup's answer reaches the model as data in `<lookup_result>` with its closing tags escaped, and
+  the draft it helped write is read by a person ([Lookups](#lookups)).
+
+Accepted: a tool allowed as `any_customer` can be talked into another customer's data by an order number
+in a message (the draft says so and a person sends it), and one server's answer can reach another's
+input; triage applied by itself may be talked into another priority, tag or assignee of the
 workspace's own (the admin chose the parts, and Undo takes them back); text inside an image intake sends;
 what a Cursor agent can reach while it runs is set in Cursor, not here.
 

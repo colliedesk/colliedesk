@@ -43,6 +43,7 @@ const (
 	createHelpCenterOperation            = "help_center"
 	createChannelOperation               = "channel"
 	addAIProviderOperation               = "ai_provider"
+	addAILookupServerOperation           = "ai_lookup_server"
 	problemReportOperation               = "problem_report"
 	previewImportOperation               = "import_preview"
 	previewAIChatOperation               = "ai_chat_preview"

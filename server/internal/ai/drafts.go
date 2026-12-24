@@ -117,6 +117,9 @@ type Draft struct {
 	AutoSendStoppedAt     *time.Time `json:"auto_send_stopped_at"`
 	AutoSendStoppedReason *string    `json:"auto_send_stopped_reason"`
 	AutoSendStoppedByName *string    `json:"auto_send_stopped_by_name"`
+	// Lookups are the calls to the workspace's lookup servers the text was written with, and those of
+	// that writing that failed.
+	Lookups []DraftLookup `json:"lookups"`
 }
 
 // DraftWrittenBy names who left a written draft: the agent token (nil when a person did) and the person.
@@ -160,7 +163,7 @@ func scanDraft(row pgx.Row) (Draft, error) {
 	if err != nil {
 		return Draft{}, err
 	}
-	d.Sources, d.Warnings, d.Files = []DraftSource{}, []DraftWarning{}, []domain.AIDraftFile{}
+	d.Sources, d.Warnings, d.Files, d.Lookups = []DraftSource{}, []DraftWarning{}, []domain.AIDraftFile{}, []DraftLookup{}
 	if d.Source == DraftWritten {
 		d.WrittenBy = &DraftWrittenBy{TokenLabel: tokenLabel}
 		if agentName != nil {
@@ -185,6 +188,9 @@ func readDraft(ctx context.Context, tx pgx.Tx, workspaceID, where string, args .
 		return Draft{}, err
 	}
 	drafts := []Draft{draft}
+	if err := withLookups(ctx, tx, workspaceID, drafts, false); err != nil {
+		return Draft{}, err
+	}
 	err = withFiles(ctx, tx, workspaceID, drafts)
 	return drafts[0], err
 }
@@ -550,6 +556,9 @@ func (s *Service) ListDrafts(ctx context.Context, workspaceID, conversationID, b
 		if len(drafts) > limit {
 			drafts = drafts[:limit]
 			next = drafts[limit-1].ID
+		}
+		if err := withLookups(ctx, tx, workspaceID, drafts, true); err != nil {
+			return err
 		}
 		return withFiles(ctx, tx, workspaceID, drafts)
 	})

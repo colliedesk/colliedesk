@@ -15,6 +15,8 @@ export const routePermissions: ReadonlyArray<readonly [string, string]> = [
   ['/api/v1/ai/chat/sessions/{id}', 'messages:read'],
   ['/api/v1/ai/chat/usage', 'billing:read'],
   ['/api/v1/ai/draft/readiness', 'ai_settings:read'],
+  ['/api/v1/ai/lookup-calls', 'ai_settings:read'],
+  ['/api/v1/ai/lookup-servers', 'ai_settings:read'],
   ['/api/v1/ai/usage', 'billing:read'],
   ['/api/v1/attachments/{id}', 'messages:read'],
   ['/api/v1/attachments/{id}/thumbnail', 'messages:read'],

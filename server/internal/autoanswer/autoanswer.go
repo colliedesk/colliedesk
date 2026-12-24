@@ -74,6 +74,8 @@ const (
 	// StoppedSyncedFromFreshdesk: the conversation is kept in sync with Freshdesk, where the team answers
 	// until it switches (#98); nothing failed.
 	StoppedSyncedFromFreshdesk = "synced_from_freshdesk"
+	// StoppedLookedUp: the draft read data from another system; a person checks it (#104).
+	StoppedLookedUp = "looked_up"
 )
 
 // Why an automatic draft would not have been sent: the first rule it failed, in this order. A draft
@@ -81,6 +83,7 @@ const (
 const (
 	ExcludedNoReplyNeeded     = "no_reply_needed"
 	ExcludedNotEmail          = "not_email"
+	ExcludedLookedUp          = "looked_up"
 	ExcludedMissingInfo       = "missing_info"
 	ExcludedWarnings          = "warnings"
 	ExcludedNoArticle         = "no_article"
@@ -180,7 +183,8 @@ func articleResets() []string {
 // ArticleGateSQL counts, per article of wanted (a query of article_id in workspace $1), the drafts AI wrote
 // (source ai, asked for or automatic) that cite it and that a person sent nearly as written after its last
 // reset: article_id, sent_as_written, since (the last reset, NULL without one), since_reason. A draft AI
-// sent by itself never counts (#232), nor does one sent edited or discarded (it resets nothing either).
+// sent by itself never counts (#232), nor does one sent edited or discarded (it resets nothing either),
+// nor one that looked something up: it may be right because of that data, not the article (#104).
 // $2 is now.
 func ArticleGateSQL(wanted string) string {
 	return `WITH wanted AS (` + wanted + `),
@@ -188,7 +192,7 @@ func ArticleGateSQL(wanted string) string {
 		last AS (SELECT DISTINCT ON (article_id) article_id,at,reason FROM resets WHERE at<=$2 ORDER BY article_id,at DESC,reason)
 	SELECT x.article_id,
 		(SELECT count(DISTINCT d.id) FROM ai_draft_sources s JOIN ai_drafts d ON d.workspace_id=s.workspace_id AND d.id=s.draft_id
-			WHERE s.workspace_id=$1 AND s.kb_article_id=x.article_id AND d.source='ai' AND d.outcome='sent_unchanged'
+			WHERE s.workspace_id=$1 AND s.kb_article_id=x.article_id AND d.source='ai' AND d.outcome='sent_unchanged' AND NOT d.looked_up
 				AND d.decided_at<=$2 AND (l.at IS NULL OR d.decided_at>l.at)),
 		l.at,l.reason
 	FROM wanted x LEFT JOIN last l ON l.article_id=x.article_id`
@@ -198,7 +202,9 @@ func ArticleGateSQL(wanted string) string {
 type Facts struct {
 	ReplyNeeded bool
 	// Email: the message came by email (live only; a replay is of an email conversation or not at all).
-	Email       bool
+	Email bool
+	// LookedUp: the draft asked a lookup server about the customer (live only; a replay looks nothing up).
+	LookedUp    bool
 	MissingInfo bool
 	Warnings    int
 	Articles    int
@@ -217,6 +223,8 @@ func Excluded(f Facts) string {
 		return ExcludedNoReplyNeeded
 	case !f.Email:
 		return ExcludedNotEmail
+	case f.LookedUp:
+		return ExcludedLookedUp
 	case f.MissingInfo:
 		return ExcludedMissingInfo
 	case f.Warnings > 0:

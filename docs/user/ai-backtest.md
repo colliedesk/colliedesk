@@ -34,6 +34,7 @@ sorted. **Delete** removes it. **Run again on these conversations** replays the 
 A replayed draft sees only what existed before the agent's first reply:
 
 - the customer's messages before that reply (never private notes, never later messages);
+- never your other systems: a backtest [looks nothing up](ai.md#look-up-customer-data-in-your-other-systems);
 - past conversations whose every message came before that reply;
 - with **Knowledge: as it was then** (the default), knowledge base articles not edited since that
   reply. An article edited later is left out, and the report says how many were. An imported article
