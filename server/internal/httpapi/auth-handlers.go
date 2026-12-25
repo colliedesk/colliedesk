@@ -65,6 +65,10 @@ func (a *API) redeem(response http.ResponseWriter, request *http.Request) {
 	if _, err := a.imports.LinkByEmail(request.Context(), result.Workspace.ID, result.Agent.ID, result.Agent.Email); err != nil {
 		slog.Error("link imported Freshdesk agent", "workspace_id", result.Workspace.ID, "error", err)
 	}
+	// And the groups an import found them in, in a transaction of its own: neither blocks the other.
+	if err := a.store.PlaceGroupMembersByEmail(request.Context(), result.Workspace.ID, result.Agent.Email); err != nil {
+		slog.Error("join imported groups", "workspace_id", result.Workspace.ID, "error", err)
+	}
 	a.startOnBrowserTimezone(request.Context(), &result, input.Timezone)
 	if input.SessionType == "cookie" && !a.finishBrowserSignIn(response, request, &result, input.Next) {
 		return

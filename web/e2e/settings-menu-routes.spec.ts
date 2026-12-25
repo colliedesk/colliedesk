@@ -130,7 +130,7 @@ test('Members has the tabs People, Invites, Groups and Advanced in the address, 
   await newDesk(page, 'E2E settings members tabs');
   await page.goto(`${baseURL}/settings/members`);
   const tabs = page.getByRole('tablist', { name: 'Members' });
-  await expect(tabs.getByRole('tab')).toHaveText([/^People/, /^Invites/, /^Groups Coming/, 'Advanced']);
+  await expect(tabs.getByRole('tab')).toHaveText([/^People/, /^Invites/, /^Groups/, 'Advanced']);
   await expect(tabs.getByRole('tab', { name: /^People/ })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('region', { name: 'Team' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Roles' })).toHaveCount(0);
@@ -147,7 +147,7 @@ test('Members has the tabs People, Invites, Groups and Advanced in the address, 
   await expect(page.getByRole('region', { name: 'Invites', exact: true })).toBeVisible();
 
   await tabs.getByRole('tab', { name: /^Groups/ }).click();
-  await expect(page.getByRole('tabpanel').getByText(/^Coming — groups/)).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Groups' })).toBeVisible();
   // A reload keeps the tab: it is in the address.
   await page.reload();
   await expect(page.getByRole('tab', { name: /^Groups/ })).toHaveAttribute('aria-selected', 'true');

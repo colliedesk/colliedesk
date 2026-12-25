@@ -76,9 +76,11 @@ export function ImportRoute() {
   const jobPhase = job?.phase;
   useEffect(() => {
     if (jobState && moving.has(jobState) && jobPhase !== 'sync') watched.current = jobId;
-    else if (jobKind === 'import' && (jobState === 'finished' || jobState === 'syncing') && watched.current === jobId) {
+    else if (jobState && watched.current === jobId) {
       watched.current = undefined;
-      void Promise.all(['me', 'setup'].map((key) => client.invalidateQueries({ queryKey: [key] })));
+      // An import or undo that stops moving has changed the groups the sidebar lists.
+      const read = jobKind === 'import' && (jobState === 'finished' || jobState === 'syncing') ? ['me', 'setup', 'groups'] : ['groups'];
+      void Promise.all(read.map((key) => client.invalidateQueries({ queryKey: [key] })));
     }
   }, [client, jobId, jobState, jobKind, jobPhase]);
   // A preview or an import moves the setup progress's import step too.

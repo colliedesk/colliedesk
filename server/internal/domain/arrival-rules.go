@@ -34,6 +34,9 @@ const (
 	RuleActionAddTags  = "add_tags"
 	RuleActionPriority = "priority"
 	RuleActionStatus   = "status"
+	RuleActionGroup    = "group"
+	// RuleActionUnassign records that putting a conversation in a group removed an assignee outside it.
+	RuleActionUnassign = "unassign"
 )
 
 // When a rule runs (#867): as a customer's message opens a conversation, or after a conversation waited.
@@ -75,6 +78,7 @@ type RuleRunWait struct {
 const (
 	RuleWarningAgentInactive = "agent_inactive"
 	RuleWarningNoActions     = "no_actions"
+	RuleWarningGroupArchived = "group_archived"
 )
 
 type ArrivalRuleCondition struct {
@@ -99,6 +103,8 @@ type ArrivalRuleActions struct {
 	Tags     []NamedRef           `json:"tags"`
 	Priority *string              `json:"priority"`
 	Status   *string              `json:"status"`
+	// Group is the group it puts the conversation in, nil when it does not.
+	Group *ConversationGroup `json:"group"`
 }
 
 // ArrivalRule is a rule as the API shows it, with what it did in the last 30 days.
@@ -133,6 +139,7 @@ type ArrivalRuleApplied struct {
 	Tags     []NamedRef `json:"tags,omitempty"`
 	Priority string     `json:"priority,omitempty"`
 	Status   string     `json:"status,omitempty"`
+	Group    *NamedRef  `json:"group,omitempty"`
 }
 
 // ArrivalRuleSkipped is an action a rule could not take; the others still ran.
@@ -140,6 +147,7 @@ type ArrivalRuleSkipped struct {
 	Action string    `json:"action"`
 	Reason string    `json:"reason"`
 	Agent  *NamedRef `json:"agent,omitempty"`
+	Group  *NamedRef `json:"group,omitempty"`
 }
 
 // ArrivalRuleRun is one rule that ran on a conversation, named as it was then: as it opened, or after a

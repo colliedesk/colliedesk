@@ -60,7 +60,7 @@ connect the agent to your real workspace, where its replies reach customers.
 
 ## Reset or delete it
 
-- **Reset** deletes every conversation, customer, tag, saved reply, article and rule in the sandbox,
+- **Reset** deletes every conversation, customer, tag, saved reply, article, rule and group in the sandbox,
   also those you added, and adds the samples again. People, roles, agent tokens, AI settings and
   [conversation fields](conversation-fields.md) stay (their values go with the conversations).
 - **Delete** removes the sandbox and everything in it for good; its agent tokens stop working. Delete

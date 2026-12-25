@@ -478,3 +478,7 @@ html[data-sidebar-resizing] iframe { pointer-events: none; }
 
 /* Serif is for page titles; an h2 in a settings header (AI empty state) is sans. */
 .settings-page header > h2 { font-family: var(--font-sans); letter-spacing: 0; }
+/* "Show all" under the groups of the sidebar reads as the links above it (sidebar-groups.tsx, a lazy part; a CSS file of its own would be listed in the first bundle). */
+.sidebar-section button.rail-link { width: 100%; justify-content: flex-start; border-color: transparent; background: none; box-shadow: none; text-align: left; }
+.sidebar-section button.rail-link:hover:not(:disabled) { border-color: transparent; background: var(--surface-2); }
+.sidebar-section button.rail-link > .view-mark { visibility: hidden; }

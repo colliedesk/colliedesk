@@ -17,7 +17,7 @@ export const conversationFiltersSchema = z.object({
   created_after: z.string().datetime({ offset: true }).optional(), created_before: z.string().datetime({ offset: true }).optional(),
   updated_after: z.string().datetime({ offset: true }).optional(), updated_before: z.string().datetime({ offset: true }).optional(),
   // What the customer said when last asked for a rating (docs/user/satisfaction.md).
-  satisfaction: z.array(z.enum(['good', 'bad', 'unrated', 'asked', 'none'])).optional(), field: z.any(),
+  satisfaction: z.array(z.enum(['good', 'bad', 'unrated', 'asked', 'none'])).optional(), field: z.any(), group: z.any(),
   rated_after: z.string().datetime({ offset: true }).optional(), rated_before: z.string().datetime({ offset: true }).optional(),
   sort: conversationSortSchema.optional(), search: z.string().optional(),
 }) satisfies z.ZodType<Generated<'ConversationFilters'>>;

@@ -126,6 +126,10 @@ var routeAccess = map[string]TokenAccess{
 	"POST /api/v1/conversation-fields":        need(auth.PermWorkspaceUpdate),
 	"PATCH /api/v1/conversation-fields/{id}":  need(auth.PermWorkspaceUpdate),
 	"DELETE /api/v1/conversation-fields/{id}": need(auth.PermWorkspaceUpdate),
+	"GET /api/v1/groups":                      need(auth.PermConversationsRead),
+	"POST /api/v1/groups":                     need(auth.PermWorkspaceUpdate),
+	"PATCH /api/v1/groups/{id}":               need(auth.PermWorkspaceUpdate),
+	"DELETE /api/v1/groups/{id}":              need(auth.PermWorkspaceUpdate),
 	"GET /api/v1/conversations/{id}/fields":   need(auth.PermConversationsRead),
 	// Arrival rules route incoming mail like a channel's defaults, so they take the channel permissions.
 	"GET /api/v1/rules":                                                              need(auth.PermChannelsRead),

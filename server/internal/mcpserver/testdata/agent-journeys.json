@@ -7,5 +7,6 @@
   "log_time": 3,
   "sandbox_reply": 4,
   "resolve_with_fields": 2,
-  "invite_team": 1
+  "invite_team": 1,
+  "group_queue": 2
 }

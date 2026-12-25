@@ -26,6 +26,8 @@ const (
 	entityTag         = "tag"
 	// entityTicketField maps a Freshdesk custom field (its name) to a conversation field.
 	entityTicketField = "ticket_field"
+	// entityTicketGroup maps a Freshdesk group to a team group.
+	entityTicketGroup = "ticket_group"
 	entitySavedReply  = "saved_reply"
 	// entityCannedFolder marks a canned response folder that could not be read; a later run that reads it clears the mark.
 	entityCannedFolder = "saved_reply_folder"
@@ -87,6 +89,10 @@ type ticketMeta struct {
 	Renamed   string `json:"renamed,omitempty"`
 	Reused    bool   `json:"reused,omitempty"`
 	Shortened bool   `json:"shortened,omitempty"`
+	// Group is a ticket's Freshdesk group ("" none); nil: not read yet (imported before groups were).
+	Group *string `json:"group,omitempty"`
+	// GroupName is a group's name at Freshdesk (entity ticket_group).
+	GroupName string `json:"group_name,omitempty"`
 }
 
 type ledgerEntry struct {

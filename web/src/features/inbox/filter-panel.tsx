@@ -7,6 +7,7 @@ import { defaultSort, shownSort } from '../../lib/inbox-query';
 import { activeFilterCount } from '../../lib/inbox-scope';
 import { channelLabel, filterMessages as text } from './filter-messages';
 import { FieldFilter } from './fields/field-filter';
+import { GroupFilter } from './groups/group-filter';
 import { slaOf } from '../../lib/sla';
 import { useHolds } from '../../lib/permissions-context';
 import { changeOf, useChannelList } from './filter-part';
@@ -107,6 +108,7 @@ function FilterPanel(props: FilterPartProps & { opened: boolean }) {
         {agents.filter((agent) => !agent.deactivated_at && agent.id !== currentAgentId).map((agent) => check('assignee', agent.id, agent.display_name || agent.email))}
         {check('assignee', 'unassigned', messages.unassigned)}
       </fieldset>
+      <GroupFilter value={listOf(query, 'group')} opened={opened} onChange={(values) => set('group', values.join(','))} />
       {readsTags && <fieldset><legend>{text.tags}</legend>
         {tags.length === 0 ? <p className="filter-hint">{text.noTags}</p> : tags.map((tag) => check('tag', tag.id, tag.name))}
         {(chosenTags.length > 1 || query.tag_match === 'all') && <label className="check-row filter-match"><input type="checkbox" checked={query.tag_match === 'all'}
