@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { openQuickStart } from './support/browser';
 import { servers, uniqueSuffix } from './support/cli';
 import { IdentityProvider } from './support/identity-provider';
@@ -65,36 +66,41 @@ test('the Connection tab sends one test message before an inbound secret exists 
   await expect(list.getByText('Test message from Colliedesk')).toHaveCount(1);
 });
 
-// A first visitor reaches the first reply without touching the forwarding: the last step leads to the email setup,
-// which offers the test message as soon as the address is saved, and skipping the forwarding opens the next step.
-test('the first reply is one press after the support address, before any forwarding, and a skipped forwarding holds nothing back', async ({ page }) => {
-  const suffix = uniqueSuffix();
+// openEmailStep signs a new team up and saves its support address in the setup flow, coming from the last step.
+async function openEmailStep(page: Page, suffix: string) {
   expect((await signUp(page, provider, `owner-${suffix}@acme.example`, `First Reply ${suffix}`)).status()).toBe(201);
   await page.goto(`${baseURL}/setup/first_reply`);
   await page.getByRole('link', { name: 'Set up email first' }).click();
   await page.getByRole('textbox', { name: 'Support address' }).fill(`support-${suffix}@acme.example`);
   await page.getByRole('button', { name: 'Save support address' }).click();
+  return { forward: page.getByRole('group', { name: 'Forward its mail to Colliedesk' }),
+    next: page.getByRole('navigation', { name: 'Setup flow' }).getByRole('button', { name: /^Next: / }) };
+}
 
-  const forward = page.getByRole('group', { name: 'Forward its mail to Colliedesk' });
+test('the first reply is one press after the support address, before any forwarding; back in the setup, forwarding is what is left', async ({ page }) => {
+  const suffix = uniqueSuffix();
+  const { forward, next } = await openEmailStep(page, suffix);
   const send = forward.getByRole('button', { name: 'Send yourself a test message', exact: true });
   await expect(send).toBeInViewport();
-  const next = page.getByRole('navigation', { name: 'Setup flow' }).getByRole('button', { name: /^Next: / });
-  await expect(next).toBeDisabled();
-  await forward.getByRole('button', { name: 'Skip for now' }).click();
-  await expect(next).toBeEnabled();
-  await expect(page.getByText(/Your email needs attention/)).toHaveCount(0);
-
-  await forward.getByRole('button', { name: 'Set up' }).click();
   await send.click();
   await expect(page).toHaveURL(/\/conversations\/[0-9a-f-]{36}$/);
   await page.getByLabel('Message body').last().fill(`First reply (${suffix}).`);
   await page.getByRole('button', { name: 'Send reply' }).click();
   await expect(page.getByText('Sent', { exact: true })).toBeVisible({ timeout: 30_000 });
 
-  // Back in the setup, forwarding is what is left: it is open, nothing says customer email arrives, and the next step is free.
   await page.goto(`${baseURL}/setup/email`);
   await expect(page.getByRole('group', { name: 'Try it with a test message' })).toContainText('Reply delivered');
   await expect(forward).toContainText('Step 2 of 4');
   await expect(page.getByRole('status', { name: 'Email is set up' })).toHaveCount(0);
   await expect(next).toBeEnabled();
+});
+
+test('skipping the forwarding opens the next step of the setup flow', async ({ page }) => {
+  const { forward, next } = await openEmailStep(page, uniqueSuffix());
+  await expect(next).toBeDisabled();
+  await forward.getByRole('button', { name: 'Skip for now' }).click();
+  await expect(next).toBeEnabled();
+  await expect(page.getByText(/Your email needs attention/)).toHaveCount(0);
+  await next.click();
+  await expect(page).toHaveURL(`${baseURL}/setup/import`);
 });

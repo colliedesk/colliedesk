@@ -96,7 +96,7 @@ The step then reads **Waiting for first email**. Send a message to your support 
 address. When it arrives the step reads **First email received** with its time, without reloading the
 page (the inbox checks for new mail every 20 seconds). **Continue** unlocks only then. **Skip for now**
 is always there: the address stays **Waiting for first email** in the table until mail arrives. When you come
-back after answering a test message, this step is open again, because forwarding is what is left.
+back after answering a test message, this step is open again, because forwarding is what is left; if you skipped it, it stays folded.
 Mail from the support address itself is never turned into a conversation, so test from a different
 address.
 
