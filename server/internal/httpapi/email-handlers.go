@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"net/mail"
 	"strconv"
 	"strings"
 	"time"
@@ -374,10 +373,7 @@ func (a *API) foreignHostedAddress(workspaceSlug, address string) bool {
 }
 
 // plainAddress accepts a bare addr-spec only: no display name, no comments, no line breaks.
-func plainAddress(value string) bool {
-	parsed, err := mail.ParseAddress(value)
-	return err == nil && parsed.Name == "" && parsed.Address == value && len(value) <= 254 && !strings.ContainsAny(value, "\r\n<>")
-}
+func plainAddress(value string) bool { return email.PlainAddress(value) }
 
 func (a *API) deleteEmailChannel(response http.ResponseWriter, request *http.Request) {
 	workspaceID := principal(request).Workspace.ID

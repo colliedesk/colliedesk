@@ -93,7 +93,7 @@ A sign-up on the website starts with an empty inbox.
 A tool the token has no permission for fails with the message, `missing_permissions` and
 `missing_from` of [a refused call](roles-and-permissions.md#when-a-permission-is-missing): `token`
 means you hold the permission and a token that includes it would work, `person` that you would need a
-role that holds it. An invite, a new inbound email secret, an export link or a results share link is
+role that holds it. An invite link that is not emailed, a new inbound email secret, an export link or a results share link is
 returned to the agent so it can give it to you. Connecting Gmail, Microsoft 365 or GitHub, sending a
 fix through GitHub, and billing checkout and portal answer an address only you can finish, in a
 browser signed in to Colliedesk. Creating a token is for people only: no tool makes one.
@@ -115,6 +115,7 @@ Then ask the agent, for example: "Triage the open conversations nobody owns: tag
 with `billing` and leave a note with a summary."
 
 Coming from a Freshdesk MCP server? [Which tool does each Freshdesk action](freshdesk-mcp-map.md).
+Still choosing a helpdesk? See [helpdesk MCP servers compared](https://colliedesk.com/helpdesk-mcp-server).
 
 ## Toolsets
 
@@ -141,9 +142,9 @@ https://<your-colliedesk>/mcp?toolsets=kb,help_center
 | `library` | 8 | Keeping saved replies, saved views and conversation fields: write, change, delete, restore and their history |
 | `imports` | 12 | Moving data in from another helpdesk: preview, run, report and undo an import |
 | `autofix` | 19 | Autofix: fixes a coding agent writes from conversations, the GitHub repositories and coding agents they use |
-| `team` | 11 | The team: invites, roles and members, sign-in sessions and tokens |
+| `team` | 12 | The team: invites, roles and members, sign-in sessions and tokens |
 | `workspace` | 19 | The workspace and your account: settings, name and address, reply targets, numbering, results, history and team reports, billing, export and your own preferences |
-| `all` | 304 | Every tool |
+| `all` | 305 | Every tool |
 <!-- /generated -->
 
 - **Claude and ChatGPT (custom connector):** put the URL with `?toolsets=…` in the connector's URL
@@ -329,7 +330,8 @@ which toolset a task needs.
 | `colliedesk_my_kb_settings_set` | kb | Chooses the editor you write articles in (visual or Markdown) and the columns of your article list; only for you | `profile:update` |
 | `colliedesk_team_member_update` | team | Changes a team member's display name or public name, deactivates or reactivates them, or sets their roles by name | `team:manage_roles`, `team:read` |
 | `colliedesk_invites_list` | team | Lists invites and their state, never their links | `team:read` |
-| `colliedesk_invite_create` | inbox | Invites a person with roles by name and returns the one-time link | `team:invite` |
+| `colliedesk_invite_create` | inbox | Invites up to 50 people at once and emails each their link, or returns the links | `team:invite` |
+| `colliedesk_invite_resend` | team | Emails a pending invite again or makes a new link | `team:invite`, `team:read` |
 | `colliedesk_invite_revoke` | team | Revokes a pending invite. Cannot be undone | `team:revoke` |
 | `colliedesk_sessions_list` | team | Lists sign-ins and agent tokens (the whole workspace with `admin`, otherwise your own) | any token |
 | `colliedesk_session_revoke` | team | Revokes a token or signs out a session; another person's needs team:revoke. Cannot be undone | any token |

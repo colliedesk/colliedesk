@@ -582,7 +582,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Redeems a one-time link (pairing, invite or hand-off) for a session. On a workspace's own host `<slug>.<HELP_CENTER_DOMAIN>` only that workspace's links are accepted; another workspace's link is refused like an invalid one and stays unused. */
+        /** @description Redeems a one-time link (pairing, invite or hand-off) for a session. On a workspace's own host `<slug>.<HELP_CENTER_DOMAIN>` only that workspace's links are accepted; another workspace's link is refused like an invalid one and stays unused. An invite signs someone new in only while the person responsible for it (who made it, or last sent it again) is active and holds every permission of its roles; otherwise 401 `invalid_link`, with a message to ask an admin for a new invite. */
         post: operations["redeemLink"];
         delete?: never;
         options?: never;
@@ -600,6 +600,23 @@ export interface paths {
         /** @description Describes an invite link without using it: the workspace, who invited, the invited email, the roles it gives, when it expires, and whether it still works (`pending`) or was `used`, `revoked` or has `expired`. The invite page shows it before the person joins; redeeming still works afterwards. Any token that is not an invite (unknown, mistyped, a pairing or hand-off link) gets 401 `invalid_link`, the answer an invalid link gets from `POST /api/v1/auth/redeem`, so the preview never tells whether a token exists. The token is already in the address of the page that asks (`/sign-in?token=`), so a query adds no exposure. On a workspace's own host `<slug>.<HELP_CENTER_DOMAIN>` only that workspace's invites are described; another workspace's gets the same 401. Tokens no link has count toward the same limit as redeem. */
         get: operations["previewInvite"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/invite-opened": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Records that a person opened an invite page: the page calls it on their first real action (a touch, click, key, scroll or pointer move), never on load, so a mail scanner does not count. It never uses the link; only the first call of an invite is recorded. Any token that is not an invite answers as `GET /api/v1/auth/invite-preview` does, and counts toward the same limit. */
+        put: operations["markInviteOpened"];
         post?: never;
         delete?: never;
         options?: never;
@@ -733,8 +750,25 @@ export interface paths {
         };
         get: operations["listInvites"];
         put?: never;
-        /** @description Creates an invite and returns its one-time URL once, to a person or an agent token alike. Needs `team:invite`, and every permission of the roles it gives (403 `role_exceeds_yours`). The invited person gets these roles on joining, added to any they hold. Inviting someone already in the workspace signs in as them, so it needs a person session holding `team:manage_roles` and every permission that member holds (403 `role_exceeds_yours`); an agent token gets 409 `already_a_member`. The link signs in only the member it was made for while its creator may still change their roles: a link made before its address joined no longer signs in. A `role_ceiling` (the old field) is refused with 400. */
+        /** @description Creates an invite and returns its one-time URL once, to a person or an agent token alike. Needs `team:invite`, and every permission of the roles it gives (403 `role_exceeds_yours`). The invited person gets these roles on joining, added to any they hold. Inviting someone already in the workspace signs in as them, so it needs a person session holding `team:manage_roles` and every permission that member holds (403 `role_exceeds_yours`); an agent token gets 409 `already_a_member`. The link signs in only the member it was made for while its creator may still change their roles: a link made before its address joined no longer signs in. A `role_ceiling` (the old field) is refused with 400. The link works once: 7 days for a person with no account here, 15 minutes for someone already in the workspace (it opens their account). This route never emails it (see `POST /api/v1/auth/invites/bulk`). */
         post: operations["createInvite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/invites/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Invites up to 50 people with one set of roles, and answers what happened to each address. Not all or nothing: every address that can be invited is, and the others say why they were not. Addresses are compared without regard to case; a repeated one counts once. Seats are given in the order the addresses are listed. With `delivery` `email` the server emails each person their own link; with `link` nothing is sent and each item holds its link, shown once. Left out, it is `email` when this server can send mail and `link` otherwise. No one already in the workspace changes: they answer `already_member` (`PUT /api/v1/agents/{id}/roles` changes their roles). An address that already has a working invite answers `already_invited` and is not emailed again (`POST /api/v1/auth/invites/{id}/resend` does that). The caller needs `team:invite` and every permission of the roles (403 `role_exceeds_yours`). */
+        post: operations["createInvites"];
         delete?: never;
         options?: never;
         head?: never;
@@ -754,6 +788,25 @@ export interface paths {
         put?: never;
         post?: never;
         delete: operations["revokeInvite"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/invites/{id}/resend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Sends an invite again, or makes another link to copy, keeping the same invite: its expiry starts again (7 days, or 15 minutes for someone already in the workspace) and every earlier link keeps working until one is used or the invite is revoked. The caller is checked as for a new invite: `team:invite`, every permission of the invite's roles, and, for an invite to someone already in the workspace, the right to change their roles (an agent token gets 409 `already_a_member`). From then on the caller is the person responsible for the invite (`created_by_email`). An expired invite takes a seat again. One email of an invite goes at most every 60 seconds. */
+        post: operations["resendInvite"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2668,7 +2721,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** @description Change a member's display name, public name or active state; send at least one of `display_name`, `public_name` and `active`. Roles change with `PUT /api/v1/agents/{id}/roles` (a `role` here is refused with 400). The caller needs `team:manage_roles` and every permission the member holds (403 `member_outranks_you`), and the workspace keeps at least one active member with the Admin role (409 `last_admin`). Deactivating an agent, in one transaction: sets `deactivated_at`, revokes the agent's sessions and unused sign-in links and invites, and moves the agent's open and pending conversations to `reassign_to` (to Unassigned when it is absent). Resolved and closed conversations keep their assignee. A deactivated agent cannot sign in and holds no seat. Reactivating clears `deactivated_at`, takes a seat again and does not restore assignments; the agent signs in through a new link. Sending the state an agent already has changes nothing. `public_name` is the name customers see on the help center articles the member wrote, when a help center shows authors (`show_author`); a deactivated member's articles keep showing it. */
+        /** @description Change a member's display name, public name or active state; send at least one of `display_name`, `public_name` and `active`. Roles change with `PUT /api/v1/agents/{id}/roles` (a `role` here is refused with 400). The caller needs `team:manage_roles` and every permission the member holds (403 `member_outranks_you`), and the workspace keeps at least one active member with the Admin role (409 `last_admin`). Deactivating an agent, in one transaction: sets `deactivated_at`, revokes the agent's sessions and unused sign-in links and invites, and moves the agent's open and pending conversations to `reassign_to` (to Unassigned when it is absent). Resolved and closed conversations keep their assignee. A deactivated agent cannot sign in and holds no seat. Reactivating clears `deactivated_at`, takes a seat again and does not restore assignments; the agent signs in through a new link. Sending the state an agent already has changes nothing. `public_name` is the name customers see on the help center articles the member wrote, when a help center shows authors (`show_author`); a deactivated member's articles keep showing it. Deactivating also revokes their unused sign-in links, the invites to their email and the invites they are responsible for; a waiting email of one is not sent. */
         patch: operations["updateAgent"];
         trace?: never;
     };
@@ -12035,6 +12088,53 @@ export interface components {
             /** @description The client ID metadata document is on a known AI vendor's host (claude.ai, anthropic.com, chatgpt.com, openai.com, cursor.com, or a subdomain), so the name is theirs. False for a registration and any other host: the app named itself. */
             verified: boolean;
         };
+        /**
+         * @description `email`: the server emails each person their link. `link`: nothing is sent; the answer holds the link to send yourself, shown once.
+         * @enum {string}
+         */
+        InviteDelivery: "email" | "link";
+        /** @description Agent seats not taken by a member or a pending invite; null when the plan has no limit (every self-hosted server). */
+        SeatsLeft: number | null;
+        InviteBatch: {
+            delivery: components["schemas"]["InviteDelivery"];
+            items: components["schemas"]["InviteBatchItem"][];
+            seats_left: components["schemas"]["SeatsLeft"];
+        };
+        InviteBatchItem: {
+            /** @description The address as it was sent. */
+            input: string;
+            /** @description The address read from it, lower case; null when it is not one. */
+            email: string | null;
+            /**
+             * @description `invited`; `already_invited` (a working invite exists; nothing was sent); `already_member`; `deactivated` (reactivate them instead); `invalid_email` (also a domain without a dot, such as `name@host`); `no_seat` (the plan's agents are all used); `email_limit` (this address cannot be emailed right now: make a link and send it yourself).
+             * @enum {string}
+             */
+            outcome: "invited" | "already_invited" | "already_member" | "deactivated" | "invalid_email" | "no_seat" | "email_limit";
+            /** @description What happened and what to do next, in words. */
+            message: string;
+            /** @description The invite made, or the working one for `already_invited`; null otherwise. */
+            invite: components["schemas"]["Invite"] | null;
+            /**
+             * Format: uri
+             * @description The one-time link, only for `delivery` `link` and only in the first answer.
+             */
+            url: string | null;
+            /** @description For `already_member`, who they are; null otherwise. A sign-in link for them is `POST /api/v1/auth/invites` with their email and these role_ids (it needs `team:manage_roles` and every permission they hold), and works 15 minutes. */
+            member: {
+                /** Format: uuid */
+                id: string;
+                /** @description The roles they hold; null without `team:read`. */
+                role_ids: string[] | null;
+            } | null;
+        };
+        InviteResent: {
+            invite: components["schemas"]["Invite"];
+            /**
+             * Format: uri
+             * @description The new one-time link, only for `delivery` `link` and only in the first answer.
+             */
+            url: string | null;
+        };
         Invite: {
             /** Format: uuid */
             id: string;
@@ -12042,7 +12142,10 @@ export interface components {
             email: string;
             /** @description The roles the invited person gets on joining, added to any they already hold. */
             roles: components["schemas"]["RoleRef"][];
-            /** Format: email */
+            /**
+             * Format: email
+             * @description The person responsible for the invite: who made it, or who last sent it again.
+             */
             created_by_email: string;
             /** Format: date-time */
             created_at: string;
@@ -12052,16 +12155,36 @@ export interface components {
             used_at: string | null;
             /** Format: date-time */
             revoked_at: string | null;
+            /**
+             * @description In this order: `joined`; `revoked`; `expired`; `opened` (a person opened the invite page, and no email was asked for since); then the latest email of the invite: `sending` (waiting or being retried), `sent` (the mail relay took it; delivery is not known) or `not_sent` (`send_error` says why); `link_made` when no email was asked for.
+             * @enum {string}
+             */
+            state: "sending" | "sent" | "not_sent" | "link_made" | "opened" | "joined" | "expired" | "revoked";
+            /**
+             * Format: date-time
+             * @description When the mail relay last took an email of the invite.
+             */
+            sent_at: string | null;
+            /**
+             * Format: date-time
+             * @description When a person first opened the invite page.
+             */
+            opened_at: string | null;
+            /**
+             * @description Why the latest email did not go: `refused` (the relay refused the address or the message for good), `gave_up` (it kept failing for 24 hours) or `inviter_changed` (the person responsible for the invite could no longer give its roles; send it again yourself).
+             * @enum {string|null}
+             */
+            send_error: "refused" | "gave_up" | "inviter_changed" | null;
         };
         InvitePreview: {
             /**
-             * @description `pending` still signs in; `used` already signed someone in (sign in instead); `revoked` was cancelled by the workspace; `expired` passed `expires_at` unused. A used link stays `used`, and a revoked one `revoked`, after it expires.
+             * @description `pending` still signs in; `used` already signed someone in (sign in instead); `revoked` was cancelled by the workspace, or the person responsible for it can no longer give its roles; `expired` passed `expires_at` unused. A used link stays `used`, and a revoked one `revoked`, after it expires.
              * @enum {string}
              */
             state: "pending" | "expired" | "revoked" | "used";
             workspace_name: string;
-            /** @description The inviter's display name, or their email when they have none. */
-            invited_by: string;
+            /** @description The inviter's display name, or their email when they have none. Null when they are deactivated or can no longer give the invite's roles: an admin has to invite again. */
+            invited_by: string | null;
             /**
              * Format: email
              * @description The address the invite was made for; the person signs in with it next time.
@@ -18448,6 +18571,41 @@ export interface operations {
             };
         };
     };
+    markInviteOpened: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    token: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Recorded */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            /** @description Error code `rate_limited`. This client address tried 30 tokens that no link has in the last minute (redeem, invite preview and this call count together); `Retry-After` says when to try again. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     logout: {
         parameters: {
             query?: never;
@@ -18680,6 +18838,9 @@ export interface operations {
                 content: {
                     "application/json": {
                         items: components["schemas"]["Invite"][];
+                        /** @description This server can email invite links (a mail relay and a sender domain are set up). Without it, each link is copied and sent by hand. */
+                        can_email: boolean;
+                        seats_left: components["schemas"]["SeatsLeft"];
                     };
                 };
             };
@@ -18747,6 +18908,61 @@ export interface operations {
             422: components["responses"]["IdempotencyKeyReused"];
         };
     };
+    createInvites: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    emails: string[];
+                    role_ids?: components["schemas"]["RoleIDs"];
+                    roles?: components["schemas"]["RoleNames"];
+                    delivery?: components["schemas"]["InviteDelivery"];
+                };
+            };
+        };
+        responses: {
+            /** @description The answer an earlier request with the same Idempotency-Key got, without the links (shown once); nothing new was created or sent */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteBatch"];
+                };
+            };
+            /** @description What happened to each address */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteBatch"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            402: components["responses"]["PlanLimitReached"];
+            403: components["responses"]["Forbidden"];
+            /** @description Error code `email_not_available`. `delivery` is `email` and this server cannot send mail; nothing was created. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
     revokeInvite: {
         parameters: {
             query?: never;
@@ -18768,6 +18984,79 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            /** @description Error code `invite_joined`: the person joined with it. Deactivate them to end their access. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    resendInvite: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    delivery?: components["schemas"]["InviteDelivery"];
+                };
+            };
+        };
+        responses: {
+            /** @description The answer an earlier request with the same Idempotency-Key got, without the link (shown once); nothing new was sent */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteResent"];
+                };
+            };
+            /** @description The invite, with its new link when `delivery` is `link` */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteResent"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            402: components["responses"]["PlanLimitReached"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Error codes `invite_joined` (the person joined), `invite_revoked` (make a new invite), `email_not_available` (this server cannot send mail, or the invite's address cannot be emailed; send `delivery` `link`), `agent_deactivated` or `already_a_member`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            422: components["responses"]["IdempotencyKeyReused"];
+            /** @description Error code `resend_too_soon` (less than 60 seconds since the last email of this invite) or `email_limit` (the daily cap of invite emails); `Retry-After` says when to try again. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     redeemOperatorLink: {

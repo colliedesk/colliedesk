@@ -11,6 +11,7 @@ import { SavedRepliesSection } from './saved-replies-section';
 import { SessionsSection } from './sessions-section';
 import { SettingsEditsProvider } from './settings-edits';
 import { SettingsPage } from './settings-page';
+import type { InvitesSectionData } from './use-invites';
 import { TeamSection } from './team-section';
 import { WebFormSection } from './web-form-section';
 
@@ -25,13 +26,13 @@ function line(text: string) {
 const tip = (label: string) => screen.getByRole('button', { name: `About ${label}` });
 
 test('General says what it holds in one line, and the tip says who the default timezone is for', () => {
-  render(<SettingsPage page="general" sessions={[]} invites={[]} timezone="UTC" canManageWorkspace workspaceName="Acme" workspaceTimezone="UTC" />);
+  render(<SettingsPage page="general" sessions={[]} timezone="UTC" canManageWorkspace workspaceName="Acme" workspaceTimezone="UTC" />);
   line('The workspace name and default timezone.');
   expect(tip('General')).toHaveAccessibleDescription('The default timezone applies to everyone who has not chosen their own.');
 });
 
 test('the workspace name says where the team sees it, and the tip says what customers and replies show', () => {
-  render(<SettingsPage page="general" sessions={[]} invites={[]} timezone="UTC" canManageWorkspace workspaceName="Acme" workspaceTimezone="UTC" />);
+  render(<SettingsPage page="general" sessions={[]} timezone="UTC" canManageWorkspace workspaceName="Acme" workspaceTimezone="UTC" />);
   const input = screen.getByRole('textbox', { name: 'Workspace name' });
   expect(input).toHaveAccessibleDescription(/^Your team sees this name in Colliedesk\./);
   line('Your team sees this name in Colliedesk.');
@@ -49,10 +50,12 @@ test('Team keeps one line about who is listed, and the tip says what a deactivat
   expect(tip('Team')).toHaveAccessibleDescription('A deactivated person cannot sign in and does not use a seat.');
 });
 
-test('Invites keeps the one-time link in one line, and the tip says who gets which roles', () => {
-  render(<SettingsPage page="members" membersTab="invites" sessions={[]} invites={[]} timezone="UTC" canCreateInvites inviteRoles={builtInRoles} />);
-  line('A one-time sign-in link for a new teammate.');
-  expect(tip('Invites')).toHaveAccessibleDescription('The person joins with the roles you choose; someone already in the workspace gets them added to theirs.');
+test('Invites says what a person gets in one line, and the tip says what happens to the link and the seat', () => {
+  const roles = builtInRoles;
+  const invitesSection: InvitesSectionData = { invites: [], canEmail: true, seatsLeft: null, loaded: true, loadFailed: false, onReload: vi.fn(), roles, actions: { bulk: {}, revoke: {} } as InvitesSectionData['actions'], last: undefined, setLast: vi.fn() };
+  render(<QueryClientProvider client={new QueryClient()}><SettingsPage page="members" membersTab="invites" sessions={[]} timezone="UTC" canCreateInvites inviteRoles={roles} invitesSection={invitesSection} /></QueryClientProvider>);
+  line('Each person gets their own link to join.');
+  expect(tip('Invites')).toHaveAccessibleDescription(/^They join with the roles you choose\. A link works once, for 7 days\. An invite holds a seat until it is used, revoked or expires\./);
 });
 
 test('Sessions keeps one line, and the tip says what revoking does', () => {

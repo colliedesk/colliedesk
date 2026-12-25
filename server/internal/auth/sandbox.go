@@ -340,7 +340,7 @@ func (s *Service) openedFrom(ctx context.Context, linkWorkspace, token, raw stri
 	var email string
 	err := s.db.InWorkspace(ctx, linkWorkspace, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `SELECT w.sandbox_of::text,p.email FROM pairing_links p JOIN workspaces w ON w.id=p.workspace_id
-			WHERE p.workspace_id=$1 AND p.token_hash=$2`, linkWorkspace, tokenHash(token)).Scan(&parentID, &email)
+			WHERE p.workspace_id=$1 AND `+linkOfToken("$2"), linkWorkspace, tokenHash(token)).Scan(&parentID, &email)
 	})
 	if err != nil || parentID == nil {
 		return "", err

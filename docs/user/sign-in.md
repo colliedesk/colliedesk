@@ -5,7 +5,9 @@ Colliedesk has no passwords. You sign in with a one-time link.
 - **Pairing link**: printed by the `create-workspace` or `pair` command for a specific person.
 - **Invite link**: created by an admin in **Settings → Members → Invites** (see [Invite your team](invites.md)).
 
-Each link works once and expires after 15 minutes. Colliedesk stores only a hash of the link,
+Each link works once. A pairing link expires after 15 minutes. An invite link lasts 7 days for someone with
+no account in the workspace, and 15 minutes when it signs in an account that already exists. Colliedesk
+stores only a hash of the link,
 so nobody, including us, can read it back later. If a link is invalid, expired or already used,
 ask your admin for a new one. An invite link names its workspace, who invited you and your roles before
 you join, and says which of these happened when it no longer works ([Invite your team](invites.md)).

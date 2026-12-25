@@ -40,6 +40,10 @@ domain the relay is allowed to send for.
 The relay must be allowed to send for the From domain. Set up SPF and DKIM for that domain with
 your relay provider, or receiving servers will mark replies as spam.
 
+Invites are emailed from `noreply@<mail_from.domain>` the same way ([Invite your team](../user/invites.md)).
+Without `smtp.host` or `mail_from.domain` the server cannot email invites, and the app gives the links to pass
+on by hand.
+
 Mail the server writes by itself (import notices, the weekly [results](../user/results.md) email to
 admins) leaves from `noreply@<mail_from.domain>` through the same relay, so it needs `smtp.host` and
 `mail_from.domain`. Without them the results page says the weekly email cannot be sent.

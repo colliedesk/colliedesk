@@ -6,5 +6,6 @@
   "freshdesk_workflow": 7,
   "log_time": 3,
   "sandbox_reply": 4,
-  "resolve_with_fields": 2
+  "resolve_with_fields": 2,
+  "invite_team": 1
 }

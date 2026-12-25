@@ -106,6 +106,7 @@ test('deactivating asks first, shows the open work and moves it to Unassigned by
 
   const confirm = screen.getByRole('group', { name: 'Deactivate ann@example.com?' });
   expect(confirm).toHaveTextContent('2 open or pending conversations are assigned to them');
+  expect(confirm).toHaveTextContent('Invites they sent that nobody has used yet stop working.');
   expect(within(confirm).getByRole('radio', { name: 'Move them to Unassigned' })).toBeChecked();
   fireEvent.click(within(confirm).getByRole('button', { name: 'Yes, deactivate' }));
   expect(onDeactivate).toHaveBeenCalledWith(ann.id, null);

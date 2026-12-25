@@ -144,7 +144,7 @@ test('Members has the tabs People, Invites, Groups and Advanced in the address, 
 
   await tabs.getByRole('tab', { name: /^Invites/ }).click();
   await expect(page).toHaveURL(`${baseURL}/settings/members?tab=invites`);
-  await expect(page.getByRole('region', { name: 'Invites' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Invites', exact: true })).toBeVisible();
 
   await tabs.getByRole('tab', { name: /^Groups/ }).click();
   await expect(page.getByRole('tabpanel').getByText(/^Coming — groups/)).toBeVisible();
@@ -158,16 +158,16 @@ test('a typed invite email and the picked roles stay when another tab of Members
   await page.setViewportSize({ width: 1440, height: 900 });
   await newDesk(page, 'E2E settings invite draft');
   await page.goto(`${baseURL}/settings/members?tab=invites`);
-  await page.getByLabel('Invite email').fill('half-typed@example.com');
-  await page.getByRole('button', { name: /^Roles: / }).click();
+  await page.getByRole('textbox', { name: 'Email addresses' }).fill('half-typed@example.com');
+  await page.getByRole('button', { name: /^Roles / }).click();
   await page.locator('#invite-roles').getByRole('checkbox', { name: /Admin/ }).check();
-  await expect(page.getByRole('button', { name: /^Roles: Admin/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Roles Admin/ })).toBeVisible();
   await page.getByRole('tab', { name: /^People/ }).click();
   await expect(page.getByRole('region', { name: 'Team' })).toBeVisible();
-  await expect(page.getByLabel('Invite email')).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Email addresses' })).toHaveCount(0);
   await page.getByRole('tab', { name: /^Invites/ }).click();
-  await expect(page.getByLabel('Invite email')).toHaveValue('half-typed@example.com');
-  await expect(page.getByRole('button', { name: /^Roles: Admin/ })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Email addresses' })).toHaveValue('half-typed@example.com');
+  await expect(page.getByRole('button', { name: /^Roles Admin/ })).toBeVisible();
   // A click on a tab is a step: Back returns to the tab before.
   await page.goBack();
   await expect(page).toHaveURL(`${baseURL}/settings/members?tab=people`);
