@@ -118,6 +118,38 @@ set of them. Code: `auth/principal.go`, `auth/permissions.go`, `auth/legacy.go`,
 - **Operator requests remain.** `POST /agent-requests/{id}/approve` and `/reject` still serve the
   operator console (`X-Colliedesk-Realm: operator`); for the workspace realm they answer 410.
 
+## Invite links
+
+An invite (`pairing_links`, kind `invite`) can have several live links (`invite_link_tokens`, only hashes).
+Using one uses the invite: redeem locks the invite row. Revoke ends them all.
+
+- **Two lifetimes.** 7 days for an address with no account in the workspace, 15 minutes when the invite signs
+  in an existing member (`pairing_links.agent_id`), because that link opens an account in use. Pairing,
+  sandbox and cloud sign-in links keep 15 minutes. Each link has its own expiry and works while both it and
+  the invite are unexpired, so renewing an invite never brings an old link back.
+- **The token is made when the email goes**, not when the invite is made, so no token waits in the database
+  (`invite_emails` holds none). A send that certainly did not happen (connect failure, or a refusing
+  reply) removes its hash. One whose outcome is unknown (the message was written and no reply came,
+  `email.ErrOutcomeUnknown`, or an abandoned claim) keeps it, so a mail that did arrive still signs in. This is why a resend cannot replace
+  the earlier link. `maxLinksPerInvite` only stops unbounded growth.
+- **Older invites** have their hash on `pairing_links.token_hash`; lookup tries `invite_link_tokens` first.
+  The first resend moves that hash to the child table with its old expiry. An image from before this change
+  cannot open links made after it: invite again after a rollback.
+- **`pairing_links.created_by_agent_id` is the person responsible**: who made the invite, then who last
+  sent it again. Deactivating them revokes it; redeeming as someone new, the preview and the email claim also
+  check that they are active and hold every permission of its roles (`store.InviterMayStillGive`), which is
+  what catches a demotion. The invite list does not compute that: it shows it only for an email that was
+  waiting, which fails as `inviter_changed`. No creator, no check.
+- **Lock order is invite, then email, then seats.** Redeem, resend, revoke, deactivation and the email claim
+  all take the `pairing_links` row first.
+- **A resend checks the caller as a new invite does** (roles within theirs, `RequireMayReinviteTx` for a
+  member), or `team:invite` alone would mint a link into an Admin invite.
+- **Opened** is recorded only on a person's first action on the page (`PUT /auth/invite-opened`) or on
+  redeem. Loading the page or previewing does not count: link scanners do both.
+- **Daily caps** (hosted only) are counted on `invite_emails`, so revoking and inviting again does not dodge
+  them. The workspace and per-address caps answer with one neutral message, so nobody learns that another
+  workspace invited an address.
+
 ## Agent tokens
 
 An agent token is a `sessions` row with a non-null `scope` (`role`, `custom`, or a legacy tier); a

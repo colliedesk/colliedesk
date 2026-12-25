@@ -81,6 +81,8 @@ What happens, in one step:
   their assignee.
 - On the hosted cloud, the seat is free again right away, so you can invite someone else.
 - They no longer appear in assignee lists, and nobody can assign a conversation to them.
+- Invites they made and nobody used yet are revoked. [Invite your team](invites.md) again if those people
+  still need to join. Their invite page names nobody and asks them to get a new invite from an admin.
 
 If you deactivate yourself, you are signed out. You can only do that while another active person holds the Admin role.
 

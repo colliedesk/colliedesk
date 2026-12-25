@@ -32,6 +32,8 @@ const (
 	restoreKBTemplateVersionOperation    = "kb_template_version_restore"
 	sendTestMessageOperation             = "test_message"
 	createInviteOperation                = "invite"
+	createInvitesOperation               = "invite_bulk"
+	resendInviteOperation                = "invite_resend"
 	createAgentTokenOperation            = "agent_token"
 	createConversationOperation          = "conversation"
 	createContactOperation               = "contact"

@@ -64,6 +64,8 @@ type contractFixture struct {
 	remoteImageURL                    string
 	redeemToken, logoutToken          string
 	usedInviteToken                   string
+	waitingInviteID                   string
+	revocableInviteID                 string
 	inboundSecret                     string
 	failedReplyID                     string
 	// noteID is a note of the admin that the contract case asks the agent on.
@@ -191,6 +193,8 @@ func newContractFixture(t *testing.T) contractFixture {
 	fieldID, fieldSeen, deleteFieldID := seedContractFields(t, api, adminToken, conversationID)
 
 	inviteID, agentURL := createContractInvite(t, api, adminToken, "agent@contract-all.example.com", "agent")
+	waitingInviteID, _ := createContractInvite(t, api, adminToken, "waiting@contract-all.example.com", "agent")
+	revocableInviteID, _ := createContractInvite(t, api, adminToken, "revocable@contract-all.example.com", "agent")
 	agentRedeem := request(t, api, http.MethodPost, "/api/v1/auth/redeem", map[string]any{"token": linkToken(t, agentURL)}, "", nil)
 	var agentSession struct {
 		Token string `json:"token"`
@@ -346,7 +350,7 @@ func newContractFixture(t *testing.T) contractFixture {
 	}
 	oauthClientID := registerContractOAuthClient(t, api)
 	return contractFixture{procedures: procedures, lookupURL: lookups.URL(), lookupServerID: lookupServerID, trialOfferToken: trialOfferToken, trialAcceptToken: trialAcceptToken, oauthClientID: oauthClientID, intakeCardID: intakeCardID, operatorRequestID: operatorRequestID, operatorCancelID: operatorCancelID, operatorLink: operatorLink, operatorToken: operatorToken, operatorLogoutToken: operatorLogoutToken, operatorCookie: operatorCookie, github: github, fixID: fixID, webFormChannelID: channelIDs["web_form"], emailChannelID: channelIDs["email"], secondEmailChannelID: billing.ID, aiTriageAutoID: aiTriageAutoID, aiTriageAutoConversation: autoTriageConversation, aiDraftID: aiDraftID, aiChatID: aiChatID, backtestID: backtestID, backtestDeleteID: backtestDeleteID, aiTriageID: aiTriageID, aiTriageOtherID: aiTriageOtherID, aiTriageOtherConversation: otherTriageConversation, aiTriageNewConversation: newTriageConversation, aiDraftsProviderID: draftsProvider, aiProviderID: aiProviderID, imports: imports, requestToken: requestToken, approveRequestID: approveRequestID, rejectRequestID: rejectRequestID, cancelRequestID: cancelRequestID, roleID: roleID, spareRoleID: spareRoleID, deletedRoleID: deletedRoleID, agentID: agentID, api: api, portalToken: portalToken, webhookBody: string(subscription.event("subscription.updated")), inboundSecret: inboundSecret, failedReplyID: failedReplyID, noteID: noteID, deleteChannelToken: deleteChannelToken, adminToken: adminToken, agentToken: agentSession.Token,
-		contactID: contactID, conversationID: conversationID, mergeDuplicateID: mergeDuplicateID, undoMergeID: undoMergeID, timeEntryID: timeEntryID, inviteID: inviteID, sessionID: sessionID,
+		contactID: contactID, conversationID: conversationID, mergeDuplicateID: mergeDuplicateID, undoMergeID: undoMergeID, timeEntryID: timeEntryID, inviteID: inviteID, waitingInviteID: waitingInviteID, revocableInviteID: revocableInviteID, sessionID: sessionID,
 		updateTagID: updateTagID, deleteTagID: deleteTagID, updateReplyID: updateReplyID, updateReplySeen: updateReplySeen, deleteReplyID: deleteReplyID, trashReplyID: trashReplyID, restoreReplyID: restoreReplyID, restoreReplySeen: restoreReplySeen, deleteReplySeen: deleteReplySeen, trashReplySeen: trashReplySeen, updateViewID: updateViewID, updateViewSeen: updateViewSeen, deleteViewID: deleteViewID, trashViewID: trashViewID, fieldID: fieldID, fieldSeen: fieldSeen, deleteFieldID: deleteFieldID, attachmentID: attachmentID, mailImagePath: mailImagePath, remoteImageURL: imageHost.URL + "/pasted.png", redeemToken: linkToken(t, redeemURL), usedInviteToken: linkToken(t, agentURL), logoutToken: logout.Token, kb: kb, kbTemplates: kbTemplates, kbReviews: kbReviews, rules: rules}
 }
 

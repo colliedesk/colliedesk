@@ -12,6 +12,7 @@ Customers leaving Freshdesk judge Colliedesk in their first hour. Tag `@onboardi
 
 - `self-host first run: fresh database, create-workspace, pairing link, empty inbox that explains the next step` (`web/e2e/onboarding-self-host.spec.ts`)
 - `invite teammate: admin invites, teammate joins with the Agent role, admin revokes, revoked session refused` (`web/e2e/onboarding-invite.spec.ts`)
+- `invite five teammates by email: each gets a working link, one joins, one is sent again` (`web/e2e/onboarding-invite.spec.ts`)
 - `email channel: forwarded mail opens a conversation, the reply is delivered by SMTP with threading headers, the customer reply threads back` (`web/e2e/onboarding-email.spec.ts`)
 - `freshdesk import: reconcile OK with exact counts, tickets searchable with original timestamps, undo removes exactly the import` (`web/e2e/onboarding-freshdesk-import.spec.ts`)
 - `freshdesk import: an account without canned responses still migrates its tickets and says so` (`web/e2e/onboarding-freshdesk-import.spec.ts`)
@@ -107,6 +108,7 @@ seeds a second workspace with rows that would fit better, and asserts they are n
 - `freshdesk_workflow` (7 calls, send token; given a tag): take the open ticket with the tag, read it, read the refund policy, leave a note, tag it, make it urgent and mine, answer and keep it pending. It is the example on `docs/user/freshdesk-mcp-map.md`, and fails when the page shows other calls (#375).
 - `log_time` (3 calls, draft token; given a code and the minutes): find the conversation, log the time, give this period's time per company (#119).
 - `resolve_with_fields` (2 calls, draft token; given a conversation): resolve it, be told which required field is empty and what it takes, send the value with the resolve (#443).
+- `invite_team` (1 call, an admin token; given five addresses): invite them all, each with their own outcome (#444).
 
 The budgets are in `server/internal/mcpserver/testdata/agent-journeys.json`. A journey must make exactly
 its budget, counted by the test and by the server's `mcp tool call` log lines. When a tool or field saves a

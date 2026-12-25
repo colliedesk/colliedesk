@@ -16,6 +16,7 @@ export const setupMessages = {
   replies: (address?: string) => `Send replies from ${address ?? 'your address'}`,
   test: 'Try it with a test message',
   // Step 2
+  tryFirst: 'Try it first. You can forward your mail later.',
   forwardTo: 'Forward to this address',
   copy: 'Copy',
   providerTabs: 'Your mail provider',

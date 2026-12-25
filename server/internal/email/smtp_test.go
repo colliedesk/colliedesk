@@ -214,3 +214,17 @@ func TestProbeNamesTheStageThatFailed(t *testing.T) {
 		})
 	}
 }
+
+// Only a 5xx answer to the recipient or the message says the message itself was refused: a relay that
+// turns down the login or the sender says nothing about it.
+func TestOnlyARefusedRecipientOrMessageIsARefusal(t *testing.T) {
+	for verb, want := range map[string]bool{"AUTH": false, "MAIL": false, "RCPT": true, "DATA": true} {
+		relay := &fakeRelay{extensions: []string{"AUTH PLAIN"}, replies: map[string]string{verb: "550 no"}}
+		config := relay.start(t)
+		config.Username, config.Password = "agent", "secret"
+		err := email.SMTPSender{Config: config}.Send(probeContext(t), "noreply@mail.example.com", []string{"a@x.example.com"}, []byte("Subject: x\r\n\r\nx"))
+		if err == nil || email.IsRefusal(err) != want || !email.IsPermanent(err) {
+			t.Errorf("%s 550: err=%v refusal=%v, want %v", verb, err, email.IsRefusal(err), want)
+		}
+	}
+}

@@ -98,7 +98,7 @@ function serve(world: { setup: ReturnType<typeof progress>; server?: boolean; zo
       return json(200, { ...targetsDoc, ...(init?.body ? JSON.parse(String(init.body)) as object : {}), enabled_at: '2026-11-11T08:00:00Z', updated_at: '2026-11-11T08:00:00Z' });
     }
     if (path === '/api/v1/response-targets') return json(200, world.doc?.() ?? targetsDoc);
-    if (path === '/api/v1/auth/invites') return json(200, { items: [] });
+    if (path === '/api/v1/auth/invites') return json(200, { items: [], can_email: true, seats_left: null });
     if (path === '/api/v1/roles') return json(200, { items: [] });
     return json(404, { error: { code: 'not_found', message: 'no' } });
   });

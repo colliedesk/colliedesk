@@ -28,7 +28,7 @@
    Another section opts in by marking its body .settings-rows and each of its rows .settings-row. */
 .settings-v2 .settings-body { gap: var(--space-3); border-radius: var(--radius-lg); background: var(--surface-1); box-shadow: var(--shadow-1); padding: var(--space-4); }
 .settings-v2 .settings-body.settings-rows { gap: 0; padding: 0; }
-.settings-v2 .settings-rows > :is(.settings-row, .field, .form-row, .invite-form, .invite-link, .export-action, .button-row, .notice, p:not(.sr-only), .num-loading, .roles-loading) {
+.settings-v2 .settings-rows > :is(.settings-row, .field, .form-row, .invite-link, .export-action, .button-row, .notice, p:not(.sr-only), .num-loading, .roles-loading) {
   min-width: 0; margin: 0; border-bottom: 1px solid var(--line); padding: var(--space-3) var(--space-4); }
 .settings-v2 .settings-rows > :is(.data-list, .num-rows) { min-width: 0; margin: 0; border-bottom: 1px solid var(--line); }
 .settings-v2 .settings-rows > :last-child { border-bottom: 0; }
@@ -67,7 +67,6 @@
 .settings-v2 .team-list .role-chip { border-radius: 0; box-shadow: none; background: none; padding: 0; color: var(--text-2); font-size: var(--fs-small); font-weight: 500; }
 
 /* Invites (S5-b/c): the form is the first row of the card, the link and the list follow. */
-.settings-v2 .settings-rows > .invite-form { align-items: end; }
 .settings-v2 .settings-rows > .invite-link { gap: var(--space-1); }
 
 /* A muted line under a card (Connected AI apps, export status). */

@@ -43,6 +43,7 @@ var publicRouteAudience = map[string]string{
 	"POST /api/v1/auth/cloud/signup":                     "team",
 	"POST /api/v1/auth/redeem":                           "team",
 	"GET /api/v1/auth/invite-preview":                    "team",
+	"PUT /api/v1/auth/invite-opened":                     "team",
 	"GET /api/v1/autofix/github/callback":                "team",
 	"GET /api/v1/founding":                               "team",
 	"GET /api/v1/export/download/{token}":                "team",

@@ -103,5 +103,6 @@ export const roleMessages = {
   atLeastOne: 'Everyone needs at least one role.',
   nowHas: (name: string, roles: readonly string[]) => `${name} now has ${roles.join(', ')}.`,
   outranks: "Holds permissions you don't hold",
-  invitesRoles: (list: readonly string[]) => (list.length <= 1 ? `Roles: ${list[0] ?? ''}` : `Roles: ${list[0]} +${list.length - 1}`),
+  // The button beside the label Roles: its name reads "Roles Agent".
+  invitesRoles: (list: readonly string[]) => (list.length <= 1 ? (list[0] ?? '') : `${list[0]} +${list.length - 1}`),
 };

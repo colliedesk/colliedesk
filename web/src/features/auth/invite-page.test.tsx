@@ -85,3 +85,13 @@ test('a pending invite that redeem refuses for another reason shows the generic 
   render(<InvitePage preview={invite} cloud timeZone="UTC" now={now} failed />);
   expect(screen.getByRole('alert')).toHaveTextContent('This link is invalid, expired, or already used. Ask your workspace admin for a new link.');
 });
+
+// The server names no inviter who was deactivated.
+test.each([
+  ['revoked', 'This invite to Northwind Support was cancelled. Ask an admin for a new invite.'],
+  ['expired', 'Your invite to Northwind Support expired on Nov 12. Ask an admin for a new invite.'],
+  ['used', 'This invite was used to join Northwind Support. Sign in from a browser that joined, or ask an admin for a new invite.'],
+] as const)('a %s invite with no inviter to name sends the person to an admin', (state, line) => {
+  render(<InvitePage preview={{ ...invite, state, invited_by: null }} cloud={false} timeZone="UTC" now={now} />);
+  expect(screen.getByText(line)).toBeInTheDocument();
+});
