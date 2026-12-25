@@ -105,7 +105,7 @@ const savedReplyChangeFields = {
 };
 export const savedReplyChangeSchema = z.object(savedReplyChangeFields) satisfies z.ZodType<Generated<'SavedReplyChange'>>;
 // What a saved reply does on send (#117): read by the composer and Settings as the server names it.
-const savedReplyActions = { actions: z.any().optional() as z.ZodType<Generated<'SavedReplyActions'>> };
+const savedReplyActions = { actions: z.any() as z.ZodType<Generated<'SavedReplyActions'>> };
 const savedReplyFields = {
   id: z.string().uuid(), title: z.string(), body: z.string(), ...savedReplyActions, created_by_agent_id: z.string().uuid().nullable(),
   created_at: z.string().datetime(), updated_at: z.string().datetime(), last_change: savedReplyChangeSchema.nullable(),
@@ -130,9 +130,9 @@ export const conversationOriginSchema = z.object({
   system: z.string(), external_id: z.string(), type: z.string().nullable(), source: z.string().nullable(),
   due_at: nullableDate, first_response_due_at: nullableDate, cc: stringList, forwarded_to: stringList, mailboxes: stringList.optional(),
   // Values of the source's ticket fields that fit no field here (#443).
-  custom_fields: z.any().optional(),
+  custom_fields: z.any(),
   // The group the ticket was in at the source (#442).
-  group: z.any().optional(),
+  group: z.any(),
 }) satisfies z.ZodType<Generated<'ConversationOrigin'>>;
 export const messageOriginSchema = z.object({
   system: z.string(), external_id: z.string(),
@@ -156,7 +156,7 @@ export type SLAClock = z.infer<typeof slaClockSchema>;
 // A rating request (docs/user/satisfaction.md) and the customer's last answer, read as the contract types it: the
 // first bundle carries no schema of its fields (the lines that show it load on their own), and a state or reason a
 // newer server adds draws no line.
-export const satisfactionSchema = z.any().optional() as z.ZodType<Generated<'Satisfaction'> | null | undefined>;
+export const satisfactionSchema = z.any() as z.ZodType<Generated<'Satisfaction'> | null | undefined>;
 const settableList = z.array(statusSchema.exclude(['spam'])).optional();
 export type Satisfaction = Generated<'Satisfaction'>;
 export type MessageList = z.infer<typeof messageListSchema>;
@@ -168,7 +168,7 @@ export const conversationSchema = z.object({
   status: statusSchema, priority: prioritySchema, assignee_id: z.string().uuid().nullable(),
   tags: z.array(tagSchema),
   // The group it is in (#442), read as the contract types it: the parts that draw it load on their own.
-  group: z.any().optional() as z.ZodType<Generated<'ConversationGroup'> | null | undefined>, channel: channelSchema, origin: conversationOriginSchema.nullable(), created_at: z.string().datetime(), updated_at: z.string().datetime(),
+  group: z.any() as z.ZodType<Generated<'ConversationGroup'> | null | undefined>, channel: channelSchema, origin: conversationOriginSchema.nullable(), created_at: z.string().datetime(), updated_at: z.string().datetime(),
   latest_reply_number: z.number().int().nonnegative(),
   number: z.number().int().positive().optional(), number_series: z.string().optional(), display_ref: z.string().optional(),
   // An older server sends none.
@@ -448,7 +448,7 @@ export const meSchema = z.object({
   // An older server stores no columns: the list shows the default ones.
   kb_list_columns: z.object({ columns: z.array(kbListColumnSchema), default: z.boolean() }).catch({ columns: ['status', 'author', 'updated'], default: true }),
   // Whether the workspace asks customers for a rating after a resolve; an older server asks none.
-  satisfaction: z.any().optional() as z.ZodType<Generated<'SatisfactionSettings'> | undefined>,
+  satisfaction: z.any() as z.ZodType<Generated<'SatisfactionSettings'> | undefined>,
   plan: z.object({ plan: planSchema, trial_ends_at: z.string().datetime(), locked: z.boolean(), trial_extended: z.boolean(), agents_over: z.number().int(), seat_paused: z.boolean(), internal: z.boolean(), admins: z.array(z.string()).optional() }).nullable(),
 }) satisfies z.ZodType<Generated<'Me'>>;
 export const sessionListSchema = z.object({ items: z.array(sessionSchema) }) satisfies z.ZodType<JsonResponse<'listSessions', 200>>;
