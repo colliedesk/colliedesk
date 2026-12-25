@@ -300,6 +300,15 @@ func draftNumbers(reply string, known func(digits string) bool, numbers []string
 	return found
 }
 
+// numbersByLine are the numbers text gives, each on one line: amounts listed one per line are not one number.
+func numbersByLine(text string) []string {
+	var numbers []string
+	for _, line := range strings.FieldsFunc(text, func(r rune) bool { return strings.ContainsRune("\n\r\v\f\u0085\u2028\u2029", r) }) {
+		numbers = append(numbers, phoneDigits(line)...)
+	}
+	return numbers
+}
+
 // scripts are the alphabets a draft's words are checked against: a word in one the conversation never
 // used is a model slipping into another language. Latin is left out: links, product names and codes
 // are written in it whatever the language.
@@ -373,7 +382,7 @@ func draftWarnings(reply string, c draftContext) []DraftWarning {
 	}
 	// A number written with other digits is known whole: joining all of them, as digits does for ASCII, would
 	// let amounts next to each other vouch for a number nobody gave.
-	numbers := phoneDigits(known)
+	numbers := numbersByLine(known)
 	knownDigits := digits(known) + "|" + strings.Join(numbers, "|")
 	// A number a lookup answered has a source. An address or a link from there still has none: the
 	// other system's text does not vouch for where a customer should write or click.
@@ -381,8 +390,9 @@ func draftWarnings(reply string, c draftContext) []DraftWarning {
 		for _, number := range numberPattern.FindAllString(answer, -1) {
 			knownDigits += "|" + digits(number)
 		}
-		numbers = append(numbers, phoneDigits(answer)...)
-		knownDigits += "|" + strings.Join(phoneDigits(answer), "|")
+		looked := numbersByLine(answer)
+		numbers = append(numbers, looked...)
+		knownDigits += "|" + strings.Join(looked, "|")
 	}
 	// The contact's own address goes out whole first: emailPattern cuts "o'jane@…" down to "jane@…".
 	for _, email := range emailPattern.FindAllString(withoutAddress(reply, c.provenEmail), -1) {

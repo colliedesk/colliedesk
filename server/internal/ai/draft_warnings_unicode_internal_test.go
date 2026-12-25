@@ -175,3 +175,18 @@ func TestADraftStillWarnsOfEveryNumberTheASCIICheckLists(t *testing.T) {
 		}
 	}
 }
+
+// Amounts a customer lists one per line in another script are three amounts, whatever ends the lines.
+func TestAmountsOnSeparateLinesDoNotVouchForANumber(t *testing.T) {
+	for _, lineEnd := range []string{"\n", "\r\n", "\r", "\u2028", "\u2029", "\u0085", "\v"} {
+		c := draftContext{subject: "Order", threadText: "Customer: my order:" + lineEnd + "０９８７" + lineEnd + "６５４" + lineEnd + "３２１"}
+		if got := numberWarnings("Call 0987 654 321 now.", c); len(got) == 0 {
+			t.Errorf("line end %q: no number warning, so auto-send would send it", lineEnd)
+		}
+	}
+	// A number the customer wrote on one line is still known.
+	c := draftContext{subject: "Call", threadText: "Customer: hello\n０９８７ ６５４ ３２１\nthanks"}
+	if got := numberWarnings("We will call 0987 654 321.", c); len(got) != 0 {
+		t.Errorf("a number the customer gave is listed: %v", got)
+	}
+}
