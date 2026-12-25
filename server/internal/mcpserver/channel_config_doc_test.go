@@ -10,7 +10,7 @@ import (
 )
 
 // An agent sets up any channel type in one call only when the tools say what each type takes: the config
-// of colliedesk_channels_create and _update names every registered type, and
+// of colliedesk_channels_save names every registered type, and
 // colliedesk_channels_credentials_set names every secret a type keeps.
 func TestTheChannelToolsDescribeEveryRegisteredType(t *testing.T) {
 	specs := map[string]mcpserver.Spec{}
@@ -31,7 +31,7 @@ func TestTheChannelToolsDescribeEveryRegisteredType(t *testing.T) {
 	reg := registry.New(registry.Config{})
 	for _, kind := range reg.Types() {
 		adapter, _ := reg.Adapter(kind)
-		for _, tool := range []string{"colliedesk_channels_create", "colliedesk_channels_update"} {
+		for _, tool := range []string{"colliedesk_channels_save"} {
 			if !strings.Contains(configOf(tool), string(kind)+" {") {
 				t.Errorf("the config of %s does not say what %s takes: add `%s {fields}` to channelConfig in server/internal/mcpserver/catalog-channels.go", tool, kind, kind)
 			}

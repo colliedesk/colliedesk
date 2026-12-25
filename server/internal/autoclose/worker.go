@@ -87,3 +87,37 @@ func (n Notices) Run(ctx context.Context, interval time.Duration) {
 		}
 	}
 }
+
+// Surveys sends the rating requests whose hour after the resolve is over, in every workspace (#120,
+// store.SendDueSatisfactionSurveys).
+type Surveys struct {
+	Store *store.Store
+}
+
+// RunOnce sends every due request and returns how many it sent or cancelled.
+func (v Surveys) RunOnce(ctx context.Context, now time.Time) (int, error) {
+	total := 0
+	for {
+		done, err := v.Store.SendDueSatisfactionSurveys(ctx, now, batch)
+		total += done
+		if err != nil || done < batch {
+			return total, err
+		}
+	}
+}
+
+// Run sends what is due every interval until ctx ends.
+func (v Surveys) Run(ctx context.Context, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		if _, err := v.RunOnce(ctx, time.Now().UTC()); err != nil && ctx.Err() == nil {
+			slog.Warn("rating request round failed", "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}

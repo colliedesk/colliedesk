@@ -1,0 +1,30 @@
+{{define "content"}}
+{{- $f := .Request}}
+{{- if $f.SignedIn}}
+<div class="requests-head"><section class="page-head request-head"><h1>{{.R.MyRequests}}</h1>{{template "signedIn" .}}</section>
+<div class="request-actions"><a class="request-secondary" href="{{.RequestURL}}">{{.R.Submit}}</a></div></div>
+{{- if $f.Requests}}
+<ul class="request-list" aria-label="{{.R.YourRequests}}">{{range $f.Requests}}<li><a class="request-row" href="{{.URL}}"><span class="request-subject">{{.Subject}}</span><span class="request-status" data-status="{{.Status}}">{{.StatusLabel}}</span><span class="request-meta">{{.Meta}}</span></a></li>{{end}}</ul>
+{{- if or $f.Newer $f.Older}}
+<nav class="pager" aria-label="{{.R.Pages}}">{{with $f.Newer}}<a href="{{.}}" rel="prev"><span aria-hidden="true">←</span> {{$.R.Newer}}</a>{{end}}{{with $f.Older}}<a href="{{.}}" rel="next">{{$.R.Older}} <span aria-hidden="true">→</span></a>{{end}}</nav>
+{{- end}}
+{{- else}}
+<p class="empty">{{.R.Empty}}</p>
+{{- end}}
+{{- else}}
+<section class="page-head request-head"><h1>{{.R.MyRequests}}</h1><p class="lede">{{.R.SignInLede}}</p></section>
+{{- if $f.Limit}}
+<div class="request-summary" role="alert" tabindex="-1" autofocus aria-labelledby="request-summary-title"><h2 id="request-summary-title">{{.R.LimitTitle}}</h2>
+<p>{{.R.LimitText}} {{$f.LimitBefore}}{{with $f.LimitLink}}{{with $.Contact}}<a href="{{.URL}}">{{.Name}}</a>{{end}}{{end}}{{$f.LimitAfter}}</p></div>
+{{- else if $f.ErrorList}}
+<div class="request-summary" role="alert" tabindex="-1" autofocus aria-labelledby="request-summary-title"><h2 id="request-summary-title">{{.R.CheckField}}</h2>
+<ul>{{range $f.ErrorList}}<li><a href="#s-{{.Field}}">{{.Message}}</a></li>{{end}}</ul></div>
+{{- end}}
+<form class="request-form request-form-narrow" method="post" action="{{$f.MyRequestsAction}}" novalidate>
+<div class="request-field"><label for="s-email">{{.R.Email}}</label>
+{{- with index $f.Errors "email"}}<p class="request-error" id="s-email-error">{{.}}</p>{{end}}
+<input type="email" id="s-email" name="email" autocomplete="email" maxlength="254" required value="{{$f.Email}}"{{if index $f.Errors "email"}} aria-describedby="s-email-error" aria-invalid="true"{{end}}></div>
+<div class="request-actions"><button type="submit" class="request-primary">{{.R.EmailLink}}</button></div>
+</form>
+{{- end}}
+{{end}}

@@ -1,7 +1,9 @@
 package channels_test
 
 import (
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/colliedesk/colliedesk/server/internal/channels"
 )
@@ -125,5 +127,21 @@ func TestMatchCommandTakesASigilBeforeAPhraseWithout(t *testing.T) {
 		if name, _, _, ok := channels.MatchCommand(text, commands); !ok || name != "cancel" {
 			t.Errorf("%q: %q ok=%v, want cancel", text, name, ok)
 		}
+	}
+}
+
+// A line of thousands of characters is no command, and costs no more than a short one to check: the
+// typo distance is only measured between texts of a phrase's size.
+func TestALongLineIsNoCommandAndIsCheckedAtOnce(t *testing.T) {
+	commands := map[string]channels.Command{"bug": {Phrases: []string{"report bug"}}}
+	long := strings.Repeat("report", 50000)
+	started := time.Now()
+	for _, text := range []string{long, long + " bug", "report " + long} {
+		if name, _, _, ok := channels.MatchCommand(text, commands); ok {
+			t.Fatalf("a long line matched %q", name)
+		}
+	}
+	if took := time.Since(started); took > time.Second {
+		t.Fatalf("checking long lines took %s", took)
 	}
 }

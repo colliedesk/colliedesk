@@ -2,12 +2,14 @@ import { useMemo } from 'react';
 import Markdown from 'react-markdown';
 import type { Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { callouts } from './callouts';
+import { formatting } from './format-preview';
 import { closes, fragment, hidesWhatFollows } from './kb-html';
 import type { HtmlNode } from './kb-html';
 import { kbMessages } from './kb-messages';
 
 // Blocks whose raw HTML is an HTML block of its own; anywhere else it is inline.
-const blockParents = ['root', 'listItem', 'blockquote', 'footnoteDefinition'];
+const blockParents = ['root', 'listItem', 'blockquote', 'footnoteDefinition', 'kbCell'];
 
 // hiddenText removes what inline raw HTML hides, as the help center does: the words between an inline
 // <script>, <style>, <iframe>… and its closing tag (or the end of the paragraph).
@@ -30,7 +32,8 @@ function hiddenText() {
   return (tree: Tree) => visit(tree);
 }
 
-const plugins = [remarkGfm, hiddenText];
+// Formatting is read before hidden text goes, as on the server.
+const plugins = [remarkGfm, formatting, hiddenText, callouts];
 
 interface Tree {
   type: string;
@@ -102,8 +105,8 @@ const rehypePlugins = [articleHtml];
 // Only images uploaded to the knowledge base are shown, as on the help center (its pages allow images from
 // their own site only); an image from another site would also tell that site who is reading the preview.
 const components: Components = {
-  img: ({ src, alt }) => (typeof src === 'string' && src.startsWith('/api/v1/kb/images/')
-    ? <img src={src} alt={alt ?? ''} />
+  img: ({ src, alt, title, width }) => (typeof src === 'string' && src.startsWith('/api/v1/kb/images/')
+    ? <img src={src} alt={alt ?? ''} title={title} loading="lazy" width={width} />
     : <span className="kb-external-image">{kbMessages.externalImage(alt ?? '', typeof src === 'string' ? src : '')}</span>),
 };
 

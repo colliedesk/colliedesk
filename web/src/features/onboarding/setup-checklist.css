@@ -35,5 +35,14 @@
 /* A phone: every row is a fingertip tall. */
 @media (max-width: 44rem) {
   .checklist-step > a { min-height: var(--touch); }
-  .quick-start-skip { min-height: var(--touch); }
+  .quick-start-skip, .quick-start-plan { min-height: var(--touch); }
 }
+
+/* The setup plan (#242): the link to the plan under the title, a dismissed step's quiet mark and name, a fourth column for the ⋯ menu. */
+.quick-start-plan { display: inline-flex; align-items: center; align-self: flex-start; font-size: var(--fs-small); font-weight: 500; }
+.checklist-step[data-state="dismissed"] .setup-title { color: var(--text-3); }
+.checklist-step[data-state="dismissed"] .setup-mark { color: var(--text-3); }
+.checklist-step { grid-template-columns: 16px minmax(0, 1fr) auto auto; }
+/* A tablet is a touch screen too: rows and links get 44 px there, not only under 44rem. */
+@media (pointer: coarse) { .checklist-step > a, .quick-start-skip, .quick-start-plan { min-height: var(--touch); } }
+.checklist-alert { grid-column: 2 / -1; margin: 0; font-size: var(--fs-small); }

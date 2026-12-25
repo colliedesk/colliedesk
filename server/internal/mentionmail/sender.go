@@ -9,14 +9,13 @@ import (
 	"time"
 
 	"github.com/colliedesk/colliedesk/server/internal/email"
+	"github.com/colliedesk/colliedesk/server/internal/mailgate"
 	"github.com/colliedesk/colliedesk/server/internal/store"
 	"github.com/colliedesk/colliedesk/server/internal/workspacehost"
 )
 
-// Mailer hands one composed message to the mail relay (the shape of email.SMTPSender).
-type Mailer interface {
-	Send(ctx context.Context, from string, to []string, message []byte) error
-}
+// Mailer hands one composed message of a workspace to the mail relay; a sandbox sends none.
+type Mailer = mailgate.Mailer
 
 // Sender emails the mentions that wait for their email, from the platform address.
 type Sender struct {
@@ -77,7 +76,7 @@ func (s Sender) send(ctx context.Context, mail store.MentionEmail, logger *slog.
 		logger.Error("mention email cannot be composed", "workspace_id", mail.WorkspaceID, "error", err)
 		return "rejected"
 	}
-	switch err := s.Mailer.Send(ctx, s.From, []string{mail.To}, message); {
+	switch err := s.Mailer.Send(ctx, mail.WorkspaceID, s.From, []string{mail.To}, message); {
 	case err == nil:
 		return "sent"
 	case email.IsPermanent(err):

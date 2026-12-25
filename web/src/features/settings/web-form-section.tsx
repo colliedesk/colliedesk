@@ -4,6 +4,7 @@ import { InvalidRequestError, request } from '../../api/client';
 import { useCreateAction } from '../../api/use-create';
 import type { ReactNode } from 'react';
 import type { WebFormSettings } from '../../api/schemas';
+import { messages } from '../../messages';
 import { HelpTip } from '../../ui/help-tip';
 import { settingsMessages } from './settings-messages';
 import { channelSetupMessages } from './channel-setup-messages';
@@ -22,13 +23,15 @@ interface WebFormSectionProps {
   part?: 'all' | 'embed';
   // nameField is the form's name, first, where the form is being added.
   nameField?: ReactNode;
+  // onSuggestions saves the form's article suggestions (the Embed tab of a form with its own address).
+  onSuggestions?: (on: boolean) => Promise<unknown>;
 }
 
 function parseOrigins(text: string): string[] {
   return text.split('\n').map((line) => line.trim()).filter(Boolean);
 }
 
-export function WebFormSection({ settings, canManage, save, onSave, part = 'all', nameField }: WebFormSectionProps) {
+export function WebFormSection({ settings, canManage, save, onSave, part = 'all', nameField, onSuggestions }: WebFormSectionProps) {
   const originsHelp = useId();
   const [enabled, setEnabled] = useState(settings?.enabled ?? false);
   const [origins, setOrigins] = useState((settings?.allowed_origins ?? []).join('\n'));
@@ -75,6 +78,8 @@ export function WebFormSection({ settings, canManage, save, onSave, part = 'all'
           <input readOnly value={submitURL} /><small>{settingsMessages.webFormSubmitHelp}{' '}
             <a className="web-form-guide" href={tryMessages.guideURL} target="_blank" rel="noreferrer">{tryMessages.guide}</a></small></label>}
         {settings && embed && <EmbedCode url={submitURL} />}
+        {settings?.channel_id && embed && <Suggestions base={`${window.location.origin}/api/v1/public/web-forms/${settings.channel_id}`}
+          on={settings.request_suggestions} canManage={canManage} onChange={onSuggestions} />}
         {older && <details className="muted-copy"><summary>{olderMessages.summary}</summary><p>{olderMessages.body(older)} <HelpTip label={olderMessages.summary} text={olderMessages.why} /></p></details>}
       </div>;
   if (embed) return body;
@@ -159,6 +164,73 @@ await fetch('${url}', {
       <span className="button-row"><CopyButton value={code} copiedText={embedMessages.codeCopied}>{embedMessages.copyCode}</CopyButton></span>
     </section>
   </>;
+}
+
+const suggestMessages = {
+  heading: 'Article suggestions',
+  why: 'Show up to 3 articles while the visitor writes. A press on This answered my question counts as a request avoided. If the visitor sends the message after all, it no longer counts as avoided.',
+  label: 'Suggest articles before a message is sent',
+  counted: 'Counted in Results as requests avoided.',
+};
+
+// suggestCode is what a page adds to its form: it asks for articles as the visitor writes (the server's rules: 12
+// characters or more, after 400 ms without typing), counts the one that answered, and sends the token with the message.
+const suggestCode = (base: string) => `// Suggest articles while the visitor writes (12 characters or more, 400 ms after typing stops).
+let token = null;
+let timer;
+function suggest() {
+  clearTimeout(timer);
+  timer = setTimeout(async () => {
+    if (\`\${subject.value} \${message.value}\`.trim().length < 12) return;
+    const answer = await fetch('${base}/suggestions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ subject: subject.value, message: message.value }),
+    }).then((response) => response.json());
+    token = answer.token;
+    showArticles(answer.articles); // up to 3: title, collection, excerpt, url
+  }, 400);
+}
+subject.addEventListener('input', suggest);
+message.addEventListener('input', suggest);
+
+// The visitor pressed "This answered my question": count it, send nothing.
+function answered(article) {
+  fetch('${base}/avoided', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token, article: article.number }),
+  });
+}
+// When the message is sent anyway, add suggestion_token: token to its body.`;
+
+// Suggestions is the form's switch of the articles suggested while a visitor writes, saved on the click, and the
+// code a page adds for them while it is on.
+function Suggestions({ base, on, canManage, onChange }: { base: string; on: boolean; canManage: boolean; onChange?: (on: boolean) => Promise<unknown> }) {
+  const [pending, setPending] = useState<boolean>();
+  const [failed, setFailed] = useState<string>();
+  const shown = pending ?? on;
+  const change = (next: boolean) => {
+    if (!onChange) return;
+    setPending(next);
+    setFailed(undefined);
+    onChange(next).then(() => setPending(undefined), (error: unknown) => {
+      setPending(undefined);
+      setFailed(error instanceof InvalidRequestError ? error.message : messages.settingsActionFailed);
+    });
+  };
+  const code = suggestCode(base);
+  return <section className="embed-code" aria-labelledby="suggestions-heading">
+    <div className="heading-with-tip"><h3 id="suggestions-heading" className="field-label">{suggestMessages.heading}</h3><HelpTip label={suggestMessages.heading} text={suggestMessages.why} /></div>
+    <label className="field-inline"><input type="checkbox" checked={shown} disabled={!canManage || pending !== undefined}
+      onChange={(event) => change(event.target.checked)} /><span>{suggestMessages.label}</span></label>
+    {failed && <p role="alert" className="error-copy">{failed}</p>}
+    {shown && <>
+      <pre><code>{code}</code></pre>
+      <p className="muted-copy">{suggestMessages.counted}</p>
+      <span className="button-row"><CopyButton value={code} copiedText={embedMessages.codeCopied}>{embedMessages.copyCode}</CopyButton></span>
+    </>}
+  </section>;
 }
 
 const olderMessages = {

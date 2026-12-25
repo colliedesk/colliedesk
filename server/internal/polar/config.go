@@ -11,6 +11,11 @@ import (
 // DefaultAPIURL is Polar production. Sandbox is https://sandbox-api.polar.sh.
 const DefaultAPIURL = "https://api.polar.sh"
 
+// APIVersion is the Polar API contract this package is written against, sent as Polar-Version on every
+// request. Without it Polar applies its Current version, which changes at each quarterly release.
+// 2026-10 is removed in April 2027: move to 2027-01 before then (https://polar.sh/docs/api-reference/versioning).
+const APIVersion = "2026-10"
+
 // Products holds the Polar product id sold for each paid plan.
 type Products struct {
 	TeamMonthly string

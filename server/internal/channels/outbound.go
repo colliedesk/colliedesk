@@ -80,7 +80,15 @@ const (
 	DeliveryQueued = "queued"
 	DeliveryFailed = "failed"
 	DeliverySent   = "sent"
+	// DeliveryFallback, from a type that names RepliesVia (a fallback type), says it cannot reach the
+	// customer now: the frame routes the reply as the carrier type would and runs the carrier's Prepare,
+	// whose rules (a trial's among them) then apply. Code says why, for the people reading the delivery.
+	DeliveryFallback = "fallback"
 )
+
+// FallbackNotLive is why a fallback type's reply left by its carrier when the type itself was not asked:
+// its own channel is off or removed, or the customer has no address of its ReplyTo kind.
+const FallbackNotLive = "not_live"
 
 // Prepared is what the type decided when a reply was queued, in the transaction that stores it.
 type Prepared struct {
@@ -101,6 +109,9 @@ const (
 	OutcomeSent = iota
 	OutcomeFailed
 	OutcomeDeferred
+	// OutcomeFallback moves the same delivery to the carrier type (Definition.RepliesVia): the frame
+	// routes it, runs the carrier's Prepare and queues it there; Code says why, Note is kept with it.
+	OutcomeFallback
 )
 
 // SendResult is what one attempt to send did.
@@ -138,6 +149,11 @@ func Failed(reason string) SendResult { return SendResult{Outcome: OutcomeFailed
 // Retry is a failure tried again after a backoff.
 func Retry(reason string) SendResult {
 	return SendResult{Outcome: OutcomeFailed, Reason: reason, Retryable: true}
+}
+
+// Fallback hands the delivery to the carrier type, with the code that says why.
+func Fallback(code, note string) SendResult {
+	return SendResult{Outcome: OutcomeFallback, Code: code, Note: note}
 }
 
 // Defer waits until at without spending the attempt.

@@ -39,7 +39,7 @@ test('the workspace name says where the team sees it, and the tip says what cust
 });
 
 const member = (overrides: Partial<TeamMember> & Pick<TeamMember, 'id' | 'email'>): TeamMember => ({
-  display_name: '', roles: rolesOf('agent'), manageable: true, timezone_override: null, deactivated_at: null, last_active_at: null, open_conversations: 0, ...overrides,
+  display_name: '', roles: rolesOf('agent'), manageable: true, timezone_override: null, public_name: null, deactivated_at: null, last_active_at: null, open_conversations: 0, ...overrides,
 });
 
 test('Team keeps one line about who is listed, and the tip says what a deactivated person is', () => {
@@ -62,7 +62,7 @@ test('Sessions keeps one line, and the tip says what revoking does', () => {
 });
 
 test('Web form keeps one line, and the tip says the visitor gets no email', () => {
-  const settings: WebFormSettings = { enabled: false, allowed_origins: [], submit_path: '/api/v1/public/forms/acme' };
+  const settings: WebFormSettings = { enabled: false, allowed_origins: [], submit_path: '/api/v1/public/forms/acme', request_suggestions: true };
   render(<WebFormSection settings={settings} canManage onSave={vi.fn()} />);
   line('Let a form on your website open a conversation.');
   expect(tip('Web form')).toHaveAccessibleDescription('The visitor gets no email from Colliedesk.');
@@ -103,7 +103,7 @@ test('Export says the download started in one line, and the tip says who saves t
 });
 
 function rolesPage() {
-  const me = { agent: { id: '11111111-1111-4111-8111-111111111111', email: 'ada@example.com', display_name: 'Ada', roles: rolesOf('admin'), timezone_override: null },
+  const me = { agent: { id: '11111111-1111-4111-8111-111111111111', email: 'ada@example.com', display_name: 'Ada', roles: rolesOf('admin'), timezone_override: null, public_name: null },
     permissions: permissionsOf('admin'), workspace: { id: '22222222-2222-4222-8222-222222222222', slug: 'acme', name: 'Acme', timezone: 'UTC' }, timezone: 'UTC', token: null, plan: null };
   return { me, roles: builtInRoles as Role[] };
 }

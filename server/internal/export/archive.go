@@ -29,20 +29,20 @@ const (
 
 // Record files in archive order. A record of an earlier file after a later one is a programming
 // error, because a ZIP entry is written in one piece.
-var recordFiles = []string{"agents.ndjson", "roles.ndjson", "agent-roles.ndjson", "contacts.ndjson", "contact-merges.ndjson", "tags.ndjson", "saved-replies.ndjson", "saved-reply-versions.ndjson", "saved-views.ndjson",
-	"kb-collections.ndjson", "kb-articles.ndjson", "kb-article-versions.ndjson", "kb-article-translations.ndjson", "kb-article-translation-versions.ndjson", "kb-images.ndjson", "kb-videos.ndjson", "kb-media-replacements.ndjson", "help-center.ndjson",
+var recordFiles = []string{"agents.ndjson", "roles.ndjson", "agent-roles.ndjson", "contacts.ndjson", "contact-merges.ndjson", "tags.ndjson", "conversation-fields.ndjson", "saved-replies.ndjson", "saved-reply-versions.ndjson", "saved-views.ndjson", "arrival-rules.ndjson", "conversation-rule-runs.ndjson",
+	"kb-templates.ndjson", "kb-template-versions.ndjson", "kb-collections.ndjson", "kb-articles.ndjson", "kb-article-versions.ndjson", "kb-article-translations.ndjson", "kb-article-translation-versions.ndjson", "kb-article-drafts.ndjson", "kb-images.ndjson", "kb-videos.ndjson", "kb-files.ndjson", "kb-article-attachments.ndjson", "kb-media-replacements.ndjson", "kb-article-vote-resets.ndjson", "kb-article-votes.ndjson", "kb-article-views.ndjson", "kb-article-uses.ndjson", "kb-article-requests-opened.ndjson", "kb-requests-avoided.ndjson", "kb-searches.ndjson", "kb-reviews.ndjson", "kb-review-reviewers.ndjson", "kb-article-conflicts.ndjson", "help-center.ndjson",
 	"agent-requests.ndjson", "import-jobs.ndjson", "import-people.ndjson", "import-items.ndjson",
-	"ai-providers.ndjson", "ai-slots.ndjson", "ai-settings-events.ndjson", "ai-source-consents.ndjson", "ai-usage.ndjson", "ai-drafts.ndjson", "ai-triage.ndjson", "ai-chat-sessions.ndjson", "results-baselines.ndjson", "ai-automatic-limits.ndjson", "response-targets.ndjson", "migration-requests.ndjson",
+	"ai-providers.ndjson", "ai-slots.ndjson", "ai-settings-events.ndjson", "ai-source-consents.ndjson", "ai-usage.ndjson", "ai-lookup-servers.ndjson", "ai-lookup-calls.ndjson", "ai-procedures.ndjson", "ai-procedure-versions.ndjson", "ai-procedure-runs.ndjson", "ai-drafts.ndjson", "ai-auto-answer-feedback.ndjson", "ai-auto-answer-resolutions.ndjson", "ai-triage.ndjson", "ai-chat-sessions.ndjson", "live-chats.ndjson", "results-baselines.ndjson", "results-history.ndjson", "ai-automatic-limits.ndjson", "response-targets.ndjson", "migration-requests.ndjson", "satisfaction-surveys.ndjson",
 	"autofix-installations.ndjson", "autofix-repos.ndjson", "autofix-connectors.ndjson", "fixes.ndjson", "fix-events.ndjson",
-	"channels.ndjson", "channel-events.ndjson", "channel-ai-levels.ndjson", "channel-inbound-events.ndjson", "channel-threads.ndjson", "channel-thread-items.ndjson", "channel-senders.ndjson", "number-series.ndjson", "conversation-thread-items.ndjson", "conversation-thread-keys.ndjson", "intake-gatherings.ndjson", "intake-decisions.ndjson", "intake-eval-runs.ndjson", "message-moves.ndjson", "conversations.ndjson"}
+	"channels.ndjson", "channel-events.ndjson", "channel-ai-levels.ndjson", "channel-inbound-events.ndjson", "channel-threads.ndjson", "channel-thread-items.ndjson", "channel-senders.ndjson", "number-series.ndjson", "conversation-thread-items.ndjson", "conversation-thread-keys.ndjson", "intake-gatherings.ndjson", "intake-decisions.ndjson", "intake-eval-runs.ndjson", "message-moves.ndjson", "saved-reply-applications.ndjson", "ai-backtests.ndjson", "conversations.ndjson"}
 
 var countKeys = map[string]string{
-	"agents.ndjson": "agents", "roles.ndjson": "roles", "agent-roles.ndjson": "agent_roles", "contacts.ndjson": "contacts", "contact-merges.ndjson": "contact_merges", "tags.ndjson": "tags", "saved-replies.ndjson": "saved_replies", "saved-reply-versions.ndjson": "saved_reply_versions", "saved-views.ndjson": "saved_views",
-	"kb-collections.ndjson": "kb_collections", "kb-articles.ndjson": "kb_articles", "kb-article-versions.ndjson": "kb_article_versions",
-	"kb-article-translations.ndjson": "kb_article_translations", "kb-article-translation-versions.ndjson": "kb_article_translation_versions", "kb-images.ndjson": "kb_images", "kb-videos.ndjson": "kb_videos", "kb-media-replacements.ndjson": "kb_media_replacements", "help-center.ndjson": "help_center", "agent-requests.ndjson": "agent_requests", "import-jobs.ndjson": "import_jobs", "import-people.ndjson": "import_people", "import-items.ndjson": "import_items",
-	"ai-providers.ndjson": "ai_providers", "ai-slots.ndjson": "ai_slots", "ai-settings-events.ndjson": "ai_settings_events", "ai-source-consents.ndjson": "ai_source_consents", "ai-usage.ndjson": "ai_usage", "ai-drafts.ndjson": "ai_drafts", "ai-triage.ndjson": "ai_triage_suggestions", "ai-chat-sessions.ndjson": "ai_chat_sessions", "results-baselines.ndjson": "results_baselines", "ai-automatic-limits.ndjson": "ai_automatic_limits", "response-targets.ndjson": "response_targets", "migration-requests.ndjson": "migration_requests",
+	"agents.ndjson": "agents", "roles.ndjson": "roles", "agent-roles.ndjson": "agent_roles", "contacts.ndjson": "contacts", "contact-merges.ndjson": "contact_merges", "tags.ndjson": "tags", "conversation-fields.ndjson": "conversation_fields", "saved-replies.ndjson": "saved_replies", "saved-reply-versions.ndjson": "saved_reply_versions", "saved-views.ndjson": "saved_views", "arrival-rules.ndjson": "arrival_rules", "conversation-rule-runs.ndjson": "conversation_rule_runs",
+	"kb-templates.ndjson": "kb_templates", "kb-template-versions.ndjson": "kb_template_versions", "kb-collections.ndjson": "kb_collections", "kb-articles.ndjson": "kb_articles", "kb-article-versions.ndjson": "kb_article_versions",
+	"kb-article-translations.ndjson": "kb_article_translations", "kb-article-translation-versions.ndjson": "kb_article_translation_versions", "kb-article-drafts.ndjson": "kb_article_drafts", "kb-images.ndjson": "kb_images", "kb-videos.ndjson": "kb_videos", "kb-files.ndjson": "kb_files", "kb-article-attachments.ndjson": "kb_article_attachments", "kb-media-replacements.ndjson": "kb_media_replacements", "kb-article-vote-resets.ndjson": "kb_article_vote_resets", "kb-article-votes.ndjson": "kb_article_votes", "kb-article-views.ndjson": "kb_article_views", "kb-article-uses.ndjson": "kb_article_uses", "kb-article-requests-opened.ndjson": "kb_article_requests_opened", "kb-requests-avoided.ndjson": "kb_requests_avoided", "kb-searches.ndjson": "kb_searches", "kb-reviews.ndjson": "kb_reviews", "kb-review-reviewers.ndjson": "kb_review_reviewers", "kb-article-conflicts.ndjson": "kb_article_conflicts", "help-center.ndjson": "help_center", "agent-requests.ndjson": "agent_requests", "import-jobs.ndjson": "import_jobs", "import-people.ndjson": "import_people", "import-items.ndjson": "import_items",
+	"ai-providers.ndjson": "ai_providers", "ai-slots.ndjson": "ai_slots", "ai-settings-events.ndjson": "ai_settings_events", "ai-source-consents.ndjson": "ai_source_consents", "ai-usage.ndjson": "ai_usage", "ai-lookup-servers.ndjson": "ai_lookup_servers", "ai-lookup-calls.ndjson": "ai_lookup_calls", "ai-procedures.ndjson": "ai_procedures", "ai-procedure-versions.ndjson": "ai_procedure_versions", "ai-procedure-runs.ndjson": "ai_procedure_runs", "ai-drafts.ndjson": "ai_drafts", "ai-auto-answer-feedback.ndjson": "ai_auto_answer_feedback", "ai-auto-answer-resolutions.ndjson": "ai_auto_answer_resolutions", "ai-triage.ndjson": "ai_triage_suggestions", "ai-chat-sessions.ndjson": "ai_chat_sessions", "live-chats.ndjson": "live_chats", "results-baselines.ndjson": "results_baselines", "results-history.ndjson": "results_history", "ai-automatic-limits.ndjson": "ai_automatic_limits", "response-targets.ndjson": "response_targets", "migration-requests.ndjson": "migration_requests", "satisfaction-surveys.ndjson": "satisfaction_surveys",
 	"autofix-installations.ndjson": "autofix_installations", "autofix-repos.ndjson": "autofix_repos", "autofix-connectors.ndjson": "autofix_connectors", "fixes.ndjson": "fixes", "fix-events.ndjson": "fix_events",
-	"channels.ndjson": "channels", "channel-events.ndjson": "channel_events", "channel-ai-levels.ndjson": "channel_ai_levels", "channel-inbound-events.ndjson": "channel_inbound_events", "channel-threads.ndjson": "channel_threads", "channel-thread-items.ndjson": "channel_thread_items", "channel-senders.ndjson": "channel_senders", "number-series.ndjson": "conversation_number_series", "conversation-thread-items.ndjson": "conversation_thread_items", "conversation-thread-keys.ndjson": "conversation_thread_keys", "intake-gatherings.ndjson": "intake_gatherings", "intake-decisions.ndjson": "intake_decisions", "intake-eval-runs.ndjson": "intake_eval_runs", "message-moves.ndjson": "message_moves",
+	"channels.ndjson": "channels", "channel-events.ndjson": "channel_events", "channel-ai-levels.ndjson": "channel_ai_levels", "channel-inbound-events.ndjson": "channel_inbound_events", "channel-threads.ndjson": "channel_threads", "channel-thread-items.ndjson": "channel_thread_items", "channel-senders.ndjson": "channel_senders", "number-series.ndjson": "conversation_number_series", "conversation-thread-items.ndjson": "conversation_thread_items", "conversation-thread-keys.ndjson": "conversation_thread_keys", "intake-gatherings.ndjson": "intake_gatherings", "intake-decisions.ndjson": "intake_decisions", "intake-eval-runs.ndjson": "intake_eval_runs", "message-moves.ndjson": "message_moves", "saved-reply-applications.ndjson": "saved_reply_applications", "ai-backtests.ndjson": "ai_backtests",
 	"conversations.ndjson": "conversations",
 }
 
@@ -87,8 +87,8 @@ func NewWriter(out io.Writer, opener Opener, workspaceID string, exportedAt time
 	return &Writer{
 		zip: zip.NewWriter(out), out: out, opener: opener, workspaceID: workspaceID,
 		exportedAt: exportedAt.UTC(), current: -1,
-		counts: map[string]int{"agents": 0, "roles": 0, "agent_roles": 0, "contacts": 0, "tags": 0, "saved_replies": 0, "saved_reply_versions": 0, "saved_views": 0,
-			"kb_collections": 0, "kb_articles": 0, "kb_article_versions": 0, "kb_article_translations": 0, "kb_article_translation_versions": 0, "kb_images": 0, "kb_videos": 0, "kb_media_replacements": 0, "help_center": 0, "agent_requests": 0, "conversations": 0, "messages": 0, "attachments": 0, "time_entries": 0, "status_changes": 0},
+		counts: map[string]int{"agents": 0, "roles": 0, "agent_roles": 0, "contacts": 0, "tags": 0, "saved_replies": 0, "saved_reply_versions": 0, "saved_reply_applications": 0, "saved_views": 0, "arrival_rules": 0, "conversation_rule_runs": 0,
+			"kb_templates": 0, "kb_template_versions": 0, "kb_collections": 0, "kb_articles": 0, "kb_article_versions": 0, "kb_article_translations": 0, "kb_article_translation_versions": 0, "kb_article_drafts": 0, "kb_images": 0, "kb_videos": 0, "kb_files": 0, "kb_article_attachments": 0, "kb_media_replacements": 0, "kb_article_vote_resets": 0, "kb_article_votes": 0, "kb_article_views": 0, "kb_article_uses": 0, "kb_article_requests_opened": 0, "kb_searches": 0, "kb_reviews": 0, "kb_review_reviewers": 0, "kb_article_conflicts": 0, "help_center": 0, "agent_requests": 0, "conversations": 0, "messages": 0, "attachments": 0, "time_entries": 0, "status_changes": 0},
 	}
 }
 
@@ -104,6 +104,12 @@ func (w *Writer) Role(record Role) error { return w.record("roles.ndjson", recor
 func (w *Writer) AgentRole(record AgentRole) error { return w.record("agent-roles.ndjson", record) }
 func (w *Writer) Contact(record Contact) error     { return w.record("contacts.ndjson", record) }
 func (w *Writer) Tag(record Tag) error             { return w.record("tags.ndjson", record) }
+func (w *Writer) ConversationField(record ConversationField) error {
+	if record.Options == nil {
+		record.Options = []ConversationFieldOption{}
+	}
+	return w.record("conversation-fields.ndjson", record)
+}
 func (w *Writer) ContactMerge(record ContactMerge) error {
 	return w.record("contact-merges.ndjson", record)
 }
@@ -115,6 +121,15 @@ func (w *Writer) SavedReplyVersion(record SavedReplyVersion) error {
 }
 func (w *Writer) SavedView(record SavedView) error {
 	return w.record("saved-views.ndjson", record)
+}
+func (w *Writer) ArrivalRule(record ArrivalRule) error {
+	if record.TagIDs == nil {
+		record.TagIDs = []string{}
+	}
+	return w.record("arrival-rules.ndjson", record)
+}
+func (w *Writer) ConversationRuleRun(record ConversationRuleRun) error {
+	return w.record("conversation-rule-runs.ndjson", record)
 }
 func (w *Writer) KBCollection(record KBCollection) error {
 	return w.record("kb-collections.ndjson", record)
@@ -136,6 +151,30 @@ func (w *Writer) KBArticleTranslationVersion(record KBArticleTranslationVersion)
 }
 func (w *Writer) KBMediaReplacement(record KBMediaReplacement) error {
 	return w.record("kb-media-replacements.ndjson", record)
+}
+
+func (w *Writer) KBArticleVoteReset(record KBArticleVoteReset) error {
+	return w.record("kb-article-vote-resets.ndjson", record)
+}
+
+func (w *Writer) KBArticleVote(record KBArticleVote) error {
+	return w.record("kb-article-votes.ndjson", record)
+}
+
+func (w *Writer) KBArticleView(record KBArticleView) error {
+	return w.record("kb-article-views.ndjson", record)
+}
+
+func (w *Writer) KBArticleUse(record KBArticleUse) error {
+	return w.record("kb-article-uses.ndjson", record)
+}
+
+func (w *Writer) KBArticleRequestOpened(record KBArticleRequestOpened) error {
+	return w.record("kb-article-requests-opened.ndjson", record)
+}
+
+func (w *Writer) KBRequestAvoided(record KBRequestAvoided) error {
+	return w.record("kb-requests-avoided.ndjson", record)
 }
 func (w *Writer) HelpCenter(record HelpCenter) error {
 	return w.record("help-center.ndjson", record)
@@ -222,8 +261,16 @@ func (w *Writer) IntakeEvalRun(record IntakeEvalRun) error {
 	return w.record("intake-eval-runs.ndjson", record)
 }
 
+func (w *Writer) AIBacktest(record AIBacktest) error {
+	return w.record("ai-backtests.ndjson", record)
+}
+
 func (w *Writer) MessageMove(record MessageMove) error {
 	return w.record("message-moves.ndjson", record)
+}
+
+func (w *Writer) SavedReplyApplication(record SavedReplyApplication) error {
+	return w.record("saved-reply-applications.ndjson", record)
 }
 
 func (w *Writer) ChannelThread(record ChannelThread) error {
@@ -254,6 +301,26 @@ func (w *Writer) AIUsage(record AIUsage) error {
 	return w.record("ai-usage.ndjson", record)
 }
 
+func (w *Writer) AILookupServer(record AILookupServer) error {
+	return w.record("ai-lookup-servers.ndjson", record)
+}
+
+func (w *Writer) AILookupCall(record AILookupCall) error {
+	return w.record("ai-lookup-calls.ndjson", record)
+}
+
+func (w *Writer) AIProcedure(record AIProcedure) error {
+	return w.record("ai-procedures.ndjson", record)
+}
+
+func (w *Writer) AIProcedureVersion(record AIProcedureVersion) error {
+	return w.record("ai-procedure-versions.ndjson", record)
+}
+
+func (w *Writer) AIProcedureRun(record AIProcedureRun) error {
+	return w.record("ai-procedure-runs.ndjson", record)
+}
+
 // AIDraft writes a draft and copies its files into the archive under ai-drafts/<id>/.
 func (w *Writer) AIDraft(record AIDraft) error {
 	if err := w.open("ai-drafts.ndjson"); err != nil {
@@ -272,6 +339,18 @@ func (w *Writer) AIDraft(record AIDraft) error {
 	return w.record("ai-drafts.ndjson", record)
 }
 
+func (w *Writer) AIAutoAnswerFeedback(record AIAutoAnswerFeedback) error {
+	return w.record("ai-auto-answer-feedback.ndjson", record)
+}
+
+func (w *Writer) AIAutoAnswerResolution(record AIAutoAnswerResolution) error {
+	return w.record("ai-auto-answer-resolutions.ndjson", record)
+}
+
+func (w *Writer) SatisfactionSurvey(record SatisfactionSurvey) error {
+	return w.record("satisfaction-surveys.ndjson", record)
+}
+
 func (w *Writer) AITriage(record AITriage) error {
 	return w.record("ai-triage.ndjson", record)
 }
@@ -283,8 +362,16 @@ func (w *Writer) AIChatSession(record AIChatSession) error {
 	return w.record("ai-chat-sessions.ndjson", record)
 }
 
+func (w *Writer) LiveChat(record LiveChat) error {
+	return w.record("live-chats.ndjson", record)
+}
+
 func (w *Writer) ResultsBaseline(record ResultsBaseline) error {
 	return w.record("results-baselines.ndjson", record)
+}
+
+func (w *Writer) ResultsHistory(record ResultsHistory) error {
+	return w.record("results-history.ndjson", record)
 }
 
 func (w *Writer) ImportItem(record ImportItem) error {
@@ -386,6 +473,9 @@ func (w *Writer) BeginConversation(head ConversationHead) error {
 	}
 	if head.TagIDs == nil {
 		head.TagIDs = []string{}
+	}
+	if head.Fields == nil {
+		head.Fields = []ConversationFieldValue{}
 	}
 	if err := w.open("conversations.ndjson"); err != nil {
 		return err

@@ -2,7 +2,7 @@
 <html lang="{{.Lang}}">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1{{if .ChatBox}}, viewport-fit=cover, interactive-widget=resizes-content{{end}}">
+<meta name="viewport" content="width=device-width, initial-scale=1{{if .ChatBox}}, viewport-fit=cover, interactive-widget=resizes-content{{else if .SuggestScript}}, interactive-widget=resizes-content{{end}}">
 <meta name="color-scheme" content="{{if .LightOnly}}light{{else}}light dark{{end}}">
 {{- if .NoIndex}}
 <meta name="robots" content="noindex">
@@ -16,9 +16,11 @@
 {{- end}}
 {{- with .Description}}
 <meta name="description" content="{{.}}">
+{{- if not $.Private}}
 <meta property="og:description" content="{{.}}">
 {{- end}}
-{{- with .Canonical}}
+{{- end}}
+{{- if not .Private}}{{with .Canonical}}
 <link rel="canonical" href="{{.}}">
 <meta property="og:url" content="{{.}}">
 {{- if $.Alternates}}
@@ -37,7 +39,7 @@
 {{- if $.SiteTitle}}
 <meta property="og:site_name" content="{{$.SiteTitle}}">
 {{- end}}
-{{- end}}
+{{- end}}{{end}}
 {{- with .Markdown}}
 <link rel="alternate" type="text/markdown" href="{{.}}">
 {{- end}}
@@ -52,10 +54,11 @@
 {{- end}}
 {{- with .Favicon}}
 <link rel="icon" href="{{.}}">
+<link rel="apple-touch-icon" href="{{.}}">
 {{- end}}
-{{- range .StructuredData}}
+{{- if not .Private}}{{range .StructuredData}}
 <script type="application/ld+json">{{.}}</script>
-{{- end}}
+{{- end}}{{end}}
 </head>
 <body>
 <a class="skip" href="#main">{{.T.SkipToContent}}</a>
@@ -63,6 +66,7 @@
 <header class="masthead">
 <div class="wrap masthead-row">
 <a class="brand" href="{{.Home}}">{{with .Logo}}<img class="brand-logo" src="{{.URL}}" alt="{{.Alt}}"{{if and .Width .Height}} width="{{.Width}}" height="{{.Height}}"{{end}}>{{else}}{{.SiteTitle}}{{end}}</a>
+{{- if not .TabsRow}}{{template "siteNav" .}}{{end}}
 {{- with .Website}}
 <a class="site-link" href="{{.URL}}" title="{{.Name}}">{{.Name}}</a>
 {{- end}}
@@ -70,7 +74,7 @@
 <a class="ask-link" href="{{.}}" aria-label="{{$.AskLabel}}"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/></svg><span class="ask-label">{{$.AskLabel}}</span></a>
 {{- end}}
 {{- if not .HeroSearch}}
-<form class="search search-compact" role="search" action="{{.SearchURL}}" method="get">
+<form class="search search-compact" role="search" action="{{.SearchURL}}" method="get"{{with .SuggestURL}} data-suggest="{{.}}"{{end}}>
 <label class="visually-hidden" for="q-top">{{.T.SearchArticles}}</label>
 <input id="q-top" name="q" type="search" value="{{.Query}}" placeholder="{{.T.SearchArticles}}" maxlength="200" autocomplete="off">
 <button type="submit"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="visually-hidden">{{.T.SearchButton}}</span></button>
@@ -80,11 +84,19 @@
 <nav class="languages" aria-label="{{.T.Language}}"><ul>{{range .Languages}}<li>{{if .Current}}<a href="{{.URL}}" hreflang="{{.Lang}}" lang="{{.Lang}}" aria-current="page">{{.Name}}</a>{{else}}<a href="{{.URL}}" hreflang="{{.Lang}}" lang="{{.Lang}}">{{.Name}}</a>{{end}}</li>{{end}}</ul></nav>
 {{- end}}
 </div>
+{{- if .TabsRow}}
+<div class="wrap masthead-tabs">{{template "siteNav" .}}</div>
+{{- end}}
 </header>
 {{- end}}
 <main id="main" class="wrap">
 {{- if .Crumbs}}
-<nav class="crumbs" aria-label="{{.T.Breadcrumb}}"><ol>{{range .Crumbs}}<li><a href="{{.URL}}">{{.Name}}</a></li>{{end}}</ol></nav>
+{{- with .Trail}}
+<nav class="crumbs" aria-label="{{$.T.Breadcrumb}}"><ol{{if .Folded}} class="crumbs-folded"{{end}}>
+{{- range .Head}}<li><a href="{{.URL}}">{{.Name}}</a></li>{{end}}
+{{- if .Folded}}<li class="crumbs-fold"><details><summary><span aria-hidden="true">…</span><span class="visually-hidden">{{$.T.FullPath}}</span></summary><ol>{{range .Path}}<li><a href="{{.URL}}">{{.Name}}</a></li>{{end}}</ol></details></li>{{end}}
+{{- range .Tail}}<li><a href="{{.URL}}">{{.Name}}</a></li>{{end}}</ol></nav>
+{{- end}}
 {{- end}}
 {{template "content" .}}
 </main>
@@ -96,7 +108,17 @@
 {{- with .Phone}}
 <a href="{{.URL}}">{{.Number}}</a>
 {{- end}}
-</div></footer>
+{{- with .Social}}
+<ul class="foot-social">{{range .}}<li><a href="{{.URL}}" aria-label="{{.Name}}"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" width="20" height="20" fill="currentColor"{{if .EvenOdd}} fill-rule="evenodd"{{end}}><path d="{{.Path}}"/></svg></a></li>{{end}}</ul>
+{{- end}}
+</div>
+{{- with .FooterLinks}}
+<div class="wrap"><ul class="foot-links">{{range .}}<li><a href="{{.URL}}">{{.Name}}</a></li>{{end}}</ul></div>
+{{- end}}
+</footer>
+{{- end}}
+{{- if .SuggestScript}}
+<script src="{{.SuggestScript}}" defer></script>
 {{- end}}
 {{- if .ChatBox}}
 <button type="button" class="ask-launch" id="ask-launch" aria-controls="chatbox" aria-expanded="false" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/></svg><span class="label">{{if .AskLabel}}{{.AskLabel}}{{else}}Ask AI{{end}}</span></button>
@@ -105,8 +127,9 @@
 {{- end}}
 </body>
 </html>
+{{define "audienceTag"}}<span class="audience-tag"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21a8 8 0 0 0-16 0"/><path d="M12 13a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z"/></svg>{{.}}</span>{{end}}
 {{define "heroSearch"}}
-<form class="search search-hero" role="search" action="{{.SearchURL}}" method="get">
+<form class="search search-hero" role="search" action="{{.SearchURL}}" method="get"{{with .SuggestURL}} data-suggest="{{.}}"{{end}}>
 <label class="hero-label" for="q">{{.T.SearchForAnswer}}</label>
 <div class="search-field">
 <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -115,3 +138,10 @@
 </div>
 </form>
 {{end}}
+{{- define "topicCount"}}{{if .ShowCount}} <span class="topic-count"><span aria-hidden="true">{{.Count}}</span><span class="visually-hidden">{{.CountLabel}}</span></span>{{end}}{{end}}
+{{- define "siteNav"}}
+<nav class="site-nav" aria-label="{{.T.HelpCenterMenu}}"><ul><li><a href="{{.Home}}"{{if eq .Tab "home"}} aria-current="page"{{end}}>{{.T.Home}}</a></li><li><a href="{{.SolutionsURL}}"{{if eq .Tab "solutions"}} aria-current="page"{{end}}>{{.T.Solutions}}</a></li>
+{{- if .RequestURL}}<li><a href="{{.RequestURL}}"{{if eq .Tab "request"}} aria-current="page"{{end}}>{{.R.Submit}}</a></li><li><a href="{{.RequestsURL}}"{{if eq .Tab "requests"}} aria-current="page"{{end}}>{{.R.MyRequests}}</a></li>{{end}}
+{{- range .HeaderLinks}}<li><a href="{{.URL}}">{{.Name}}</a></li>{{end}}</ul></nav>
+{{- end}}
+{{- define "signedIn"}}<div class="requests-who"><span>{{.Request.SignedBefore}}<strong>{{.Request.SignedIn}}</strong>{{.Request.SignedAfter}}</span><form class="request-inline-form" method="post" action="{{.Request.SignOutURL}}"><button type="submit" class="request-linkish">{{.R.SignOut}}</button></form></div>{{end}}

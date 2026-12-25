@@ -10,6 +10,7 @@ import (
 
 	"github.com/colliedesk/colliedesk/server/internal/channels"
 	"github.com/colliedesk/colliedesk/server/internal/domain"
+	"github.com/colliedesk/colliedesk/server/internal/results"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -29,6 +30,9 @@ type ConversationFilter struct {
 	Awaiting        string
 	HasPendingDraft *bool
 	DeliveryFailed  *bool
+	// AIToCheck keeps the conversations with a reply AI sent by itself that a person is asked to check and
+	// nobody checked yet (true), or none (false).
+	AIToCheck *bool
 	// Source is "imported" or "native".
 	Source   string
 	Channels []string
@@ -39,6 +43,12 @@ type ConversationFilter struct {
 	CreatedBefore *time.Time
 	UpdatedAfter  *time.Time
 	UpdatedBefore *time.Time
+	// Satisfaction keeps the conversations by what the customer said when the team last sent them a rating
+	// request: good, bad, unrated (no answer yet), asked (any), none (never sent one). RatedAfter and
+	// RatedBefore narrow by when they last answered.
+	Satisfaction []string
+	RatedAfter   *time.Time
+	RatedBefore  *time.Time
 	// Ref keeps the conversations whose code (display_ref) is the one a person typed, read by the
 	// formats of the workspace's series: another case or padding matches, another year does not.
 	Ref string
@@ -51,6 +61,9 @@ type ConversationFilter struct {
 	// Sort is one of the ConversationSort* values; empty is ConversationSortUpdatedDesc.
 	Sort   string
 	Search string
+	// HelpCenters keep the conversations that came through one of the live help centers with these
+	// handles; "primary" is the primary help center.
+	HelpCenters []string
 	// ResultSnapshotID and ResultMetric keep the conversations one number of the results page counts
 	// (results_members); a snapshot no longer kept is ErrResultsRefreshed.
 	ResultSnapshotID string
@@ -60,6 +73,12 @@ type ConversationFilter struct {
 	PageSize         int
 	// Counts asks for StatusCounts with the page.
 	Counts bool
+	// Report keeps the conversations one count of the team report counts; nil for none.
+	Report *ReportFilter
+	// Fields keeps the conversations by the values of their conversation fields.
+	Fields []FieldCondition
+	// fieldGroups are Fields checked against their fields, before the list is read.
+	fieldGroups []fieldGroup
 }
 
 // Orders of the inbox list. Every order ends with the id, so a page never repeats or skips a row.
@@ -79,8 +98,10 @@ var conversationOrders = map[string]string{
 	ConversationSortCreatedDesc: `c.created_at DESC,c.id DESC`,
 	ConversationSortCreatedAsc:  `c.created_at ASC,c.id ASC`,
 	ConversationSortPriority:    `CASE c.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,c.updated_at DESC,c.id DESC`,
-	// Conversations awaiting the team, the oldest customer message first, then the rest by last update.
-	ConversationSortWaitingLongest: `CASE WHEN c.last_public_kind='incoming' THEN c.last_public_at END ASC NULLS LAST,c.updated_at DESC,c.id DESC`,
+	// Conversations awaiting the team, the oldest customer message first, then the rest by last update. Only an
+	// open one awaits: pending waits on the customer, and a team that resolves without answering in the chat
+	// (common on Zalo) leaves the customer's message last on a conversation nobody owes anything.
+	ConversationSortWaitingLongest: `CASE WHEN c.status='open' AND c.last_public_kind='incoming' THEN c.last_public_at END ASC NULLS LAST,c.updated_at DESC,c.id DESC`,
 	// The earliest running response target first, then the rest as the inbox shows them.
 	ConversationSortDue: `c.sla_due_at ASC NULLS LAST,c.updated_at DESC,c.id DESC`,
 }
@@ -89,6 +110,8 @@ type ConversationPage struct {
 	Items []domain.Conversation `json:"items"`
 	Page  int                   `json:"page"`
 	Size  int                   `json:"page_size"`
+	// Sort is the order the rows are in: the one asked for, except due while reply targets are off.
+	Sort string `json:"sort"`
 	// StatusCounts is how many conversations each status holds under every filter but the status, when
 	// the filter asked for them (the inbox's status tabs).
 	StatusCounts map[string]int `json:"status_counts,omitempty"`
@@ -223,7 +246,17 @@ func (s *Store) GetConversation(ctx context.Context, workspaceID, id string) (do
 		if err != nil {
 			return item, err
 		}
-		// Which statuses would tell the customer is read for one conversation, not for a list.
+		// Which statuses would tell the customer, and which arrival rules ran, are read for one
+		// conversation, not for a list.
+		if item.ArrivalRules, item.TimeRules, err = arrivalRuleRuns(ctx, tx, workspaceID, item.ID); err != nil {
+			return item, err
+		}
+		if importID, err := SyncedFromFreshdesk(ctx, tx, workspaceID, item.ID); err != nil {
+			return item, err
+		} else if importID != "" {
+			freshdesk := "freshdesk"
+			item.SyncedFrom = &freshdesk
+		}
 		return item, s.attachStatusNotices(ctx, tx, workspaceID, &item)
 	})
 }
@@ -244,6 +277,9 @@ func (s *Store) withChannelRef(ctx context.Context, tx pgx.Tx, workspaceID strin
 		if err := attachStatusChanges(ctx, tx, workspaceID, items); err != nil {
 			return domain.Conversation{}, err
 		}
+		if err := attachSatisfaction(ctx, tx, workspaceID, items); err != nil {
+			return domain.Conversation{}, err
+		}
 		return items[0], nil
 	}
 }
@@ -254,13 +290,19 @@ const conversationChatChannel = `(SELECT i.channel_id::text FROM conversation_th
 		JOIN channel_thread_items i ON i.workspace_id=l.workspace_id AND i.id=l.item_id
 		WHERE l.workspace_id=c.workspace_id AND l.conversation_id=c.id AND l.unlinked_at IS NULL ORDER BY l.linked_at DESC,l.id DESC LIMIT 1)`
 
+// conversationHelpCenter is the help center the conversation c came in through, as JSON; null for none.
+// A help center without a name is called what the app calls it: its title, its handle, else the workspace's name.
+const conversationHelpCenter = `(SELECT jsonb_build_object('id',h.id::text,'handle',COALESCE(h.handle,''),'primary',h.primary_help_center,
+		'name',COALESCE(NULLIF(h.name,''),NULLIF(h.title,''),h.handle,(SELECT w.name FROM workspaces w WHERE w.id=h.workspace_id)))
+		FROM help_centers h WHERE h.workspace_id=c.workspace_id AND h.id=c.help_center_id)`
+
 func getConversation(ctx context.Context, tx pgx.Tx, workspaceID, id string) (domain.Conversation, error) {
 	var item domain.Conversation
 	err := tx.QueryRow(ctx, `SELECT c.id::text,c.contact_id::text,k.name,NULLIF(k.organization,''),c.subject,c.status,c.priority,c.assignee_id::text,c.channel,c.channel_id::text,c.reply_channel_id::text,c.origin,c.created_at,c.updated_at,(SELECT coalesce(max(m.reply_number),0) FROM messages m WHERE m.workspace_id=c.workspace_id AND m.conversation_id=c.id AND m.reply_number IS NOT NULL),
-		COALESCE(c.number,0),c.number_series,COALESCE(c.display_ref,''),`+conversationChatChannel+`
+		COALESCE(c.number,0),c.number_series,COALESCE(c.display_ref,''),`+conversationChatChannel+`,`+conversationHelpCenter+`
 		FROM conversations c JOIN contacts k ON k.workspace_id=c.workspace_id AND k.id=c.contact_id WHERE c.workspace_id=$1 AND c.id=$2`, workspaceID, id).
 		Scan(&item.ID, &item.ContactID, &item.ContactName, &item.ContactOrganization, &item.Subject, &item.Status, &item.Priority, &item.AssigneeID, &item.Channel, &item.ChannelID, &item.ReplyChannelID, &item.Origin, &item.CreatedAt, &item.UpdatedAt, &item.LatestReplyNumber,
-			&item.Number, &item.NumberSeries, &item.DisplayRef, &item.ChatChannelID)
+			&item.Number, &item.NumberSeries, &item.DisplayRef, &item.ChatChannelID, &item.HelpCenter)
 	if err != nil {
 		return domain.Conversation{}, fmt.Errorf("get conversation: %w", err)
 	}
@@ -283,6 +325,9 @@ func (s *Store) ListConversations(ctx context.Context, workspaceID string, filte
 			return page, err
 		}
 		if err := attachStatusChanges(ctx, tx, workspaceID, page.Items); err != nil {
+			return page, err
+		}
+		if err := attachSatisfaction(ctx, tx, workspaceID, page.Items); err != nil {
 			return page, err
 		}
 		return page, s.attachSLA(ctx, tx, workspaceID, page.Items)
@@ -368,7 +413,7 @@ func conversationConditions(workspaceID string, filter ConversationFilter, now t
 		q.and("c.id=ANY(" + q.arg(filter.refIDs) + "::uuid[])")
 	}
 	if filter.Organization != "" {
-		q.and(`EXISTS(SELECT 1 FROM contacts k WHERE k.workspace_id=c.workspace_id AND k.id=c.contact_id AND lower(k.organization)=lower(` + q.arg(filter.Organization) + `))`)
+		q.and(`EXISTS(SELECT 1 FROM contacts k WHERE k.workspace_id=c.workspace_id AND k.id=c.contact_id AND lower(btrim(k.organization))=lower(btrim(` + q.arg(filter.Organization) + `)))`)
 	}
 	switch filter.Awaiting {
 	case "team":
@@ -381,6 +426,33 @@ func conversationConditions(workspaceID string, filter ConversationFilter, now t
 		draft := `EXISTS(SELECT 1 FROM ai_drafts d WHERE d.workspace_id=c.workspace_id AND d.conversation_id=c.id
 			AND d.source='written' AND d.status='ready' AND d.outcome IS NULL)`
 		q.and(negateUnless(*filter.HasPendingDraft, draft))
+	}
+	if filter.AIToCheck != nil {
+		toCheck := `EXISTS(SELECT 1 FROM ai_drafts d WHERE d.workspace_id=c.workspace_id AND d.conversation_id=c.id AND d.outcome='auto_sent'
+			AND d.auto_check_wanted AND NOT EXISTS(SELECT 1 FROM ai_auto_answer_checks k WHERE k.workspace_id=d.workspace_id AND k.draft_id=d.id))`
+		q.and(negateUnless(*filter.AIToCheck, toCheck))
+	}
+	if len(filter.Satisfaction) > 0 || filter.RatedAfter != nil || filter.RatedBefore != nil {
+		// The last request sent (index satisfaction_surveys_conversation).
+		last := `(SELECT %s FROM satisfaction_surveys v WHERE v.workspace_id=c.workspace_id AND v.conversation_id=c.id AND v.state='sent'
+			ORDER BY v.created_at DESC,v.id DESC LIMIT 1)`
+		if len(filter.Satisfaction) > 0 {
+			values := []string{}
+			for _, value := range filter.Satisfaction {
+				if value == "asked" {
+					values = append(values, "good", "bad", "unrated")
+				} else {
+					values = append(values, value)
+				}
+			}
+			q.and(fmt.Sprintf(`COALESCE(`+last+`,'none')=ANY(`+q.arg(values)+`::text[])`, "COALESCE(v.rating,'unrated')"))
+		}
+		if filter.RatedAfter != nil {
+			q.and(fmt.Sprintf(last, "v.rated_at") + `>` + q.arg(*filter.RatedAfter))
+		}
+		if filter.RatedBefore != nil {
+			q.and(fmt.Sprintf(last, "v.rated_at") + `<` + q.arg(*filter.RatedBefore))
+		}
 	}
 	if filter.DeliveryFailed != nil {
 		failed := `EXISTS(SELECT 1 FROM channel_outbox o JOIN messages m ON m.workspace_id=o.workspace_id AND m.id=o.message_id
@@ -412,25 +484,86 @@ func conversationConditions(workspaceID string, filter ConversationFilter, now t
 		}
 	}
 	if filter.Search != "" {
-		pattern := q.arg(escapeLikePattern(filter.Search))
-		like := `ILIKE '%'||` + pattern + `||'%' ESCAPE '\'`
 		// The words may be a conversation's code, read as ?ref= reads it; only then do they change the order.
+		var either []string
 		if len(filter.refIDs) > 0 {
 			q.searchRef = "c.id=ANY(" + q.arg(filter.refIDs) + "::uuid[])"
+			either = append(either, q.searchRef)
 		}
-		byCode := ""
-		if q.searchRef != "" {
-			byCode = q.searchRef + ` OR `
+		// Every word must be somewhere in the conversation, each in any of its fields and in any order.
+		var every []string
+		for _, word := range searchWords(filter.Search) {
+			like := `ILIKE '%'||` + q.arg(escapeLikePattern(word)) + `||'%' ESCAPE '\'`
+			every = append(every, `(c.subject `+like+
+				` OR EXISTS(SELECT 1 FROM messages m WHERE m.workspace_id=c.workspace_id AND m.conversation_id=c.id AND m.detached_at IS NULL AND m.body `+like+`)`+
+				` OR EXISTS(SELECT 1 FROM contacts k WHERE k.workspace_id=c.workspace_id AND k.id=c.contact_id AND (k.name `+like+` OR k.email `+like+`)))`)
 		}
-		q.and(`(` + byCode + `c.subject ` + like +
-			` OR EXISTS(SELECT 1 FROM messages m WHERE m.workspace_id=c.workspace_id AND m.conversation_id=c.id AND m.detached_at IS NULL AND m.body ` + like + `)` +
-			` OR EXISTS(SELECT 1 FROM contacts k WHERE k.workspace_id=c.workspace_id AND k.id=c.contact_id AND (k.name ` + like + ` OR k.email ` + like + `)))`)
+		if len(every) > 0 {
+			either = append(either, strings.Join(every, " AND "))
+		}
+		if len(either) > 0 {
+			q.and(`(` + strings.Join(either, " OR ") + `)`)
+		}
+	}
+	if len(filter.HelpCenters) > 0 {
+		// A deleted help center has given its handle up: a new one may hold it now.
+		handles := q.arg(filter.HelpCenters) + "::text[]"
+		q.and(`c.help_center_id IN (SELECT h.id FROM help_centers h WHERE h.workspace_id=c.workspace_id AND h.deleted_at IS NULL AND (h.handle=ANY(` +
+			handles + `) OR (h.primary_help_center AND ` + q.arg(domain.PrimaryHelpCenterHandle) + `::text=ANY(` + handles + `))))`)
 	}
 	if filter.ResultSnapshotID != "" {
 		q.and(`EXISTS(SELECT 1 FROM results_members rm WHERE rm.workspace_id=c.workspace_id AND rm.snapshot_id=` + q.arg(filter.ResultSnapshotID) +
 			`::uuid AND rm.metric=` + q.arg(filter.ResultMetric) + ` AND rm.conversation_id=c.id)`)
 	}
+	if filter.Report != nil {
+		reportCondition(q, filter.Report)
+	}
+	for _, group := range filter.fieldGroups {
+		q.and(group.condition(q))
+	}
 	return q
+}
+
+// ReportFilter names one count of the team report: its metric (results.ReportMetrics), its period's days
+// (From, To in the workspace's timezone), and at most one row: a team member, Unassigned, a tag or No tag.
+type ReportFilter struct {
+	Metric, From, To string
+	AgentID, TagID   string
+	Unassigned       bool
+	Untagged         bool
+	// start, end and resolvedFrom are the period as instants, read before the list.
+	start, end, resolvedFrom time.Time
+}
+
+// reportCondition keeps what one count of the team report counts, from the same facts and by the same
+// conditions as results.ReadReport, so the list holds exactly the conversations counted.
+func reportCondition(q *conversationQuery, report *ReportFilter) {
+	facts := `SELECT 1 FROM report_conversations r WHERE r.workspace_id=c.workspace_id AND r.conversation_id=c.id AND `
+	switch report.Metric {
+	case results.ReportResolved:
+		facts += `r.resolved_at>=` + q.arg(report.resolvedFrom) + ` AND r.resolved_at<` + q.arg(report.end)
+	default:
+		facts += `r.created_at>=` + q.arg(report.start) + ` AND r.created_at<` + q.arg(report.end)
+		switch report.Metric {
+		case results.ReportAnswered:
+			facts += ` AND r.first_reply_at IS NOT NULL`
+		case results.ReportWaiting:
+			facts += ` AND r.first_reply_at IS NULL AND NOT r.ai_answered`
+		}
+	}
+	// The assignee and tags are the facts' (as the counts read them), not the conversation's now, so the
+	// list holds exactly what was counted until the next refresh.
+	switch {
+	case report.AgentID != "":
+		facts += ` AND r.assignee_id=` + q.arg(report.AgentID) + `::uuid`
+	case report.Unassigned:
+		facts += ` AND r.assignee_id IS NULL`
+	case report.TagID != "":
+		facts += ` AND r.tag_ids @> ARRAY[` + q.arg(report.TagID) + `::uuid]`
+	case report.Untagged:
+		facts += ` AND r.tag_ids='{}'`
+	}
+	q.and(`EXISTS(` + facts + `)`)
 }
 
 // conversationsByCode are the conversations whose code is the one a person typed: read by every format
@@ -464,9 +597,9 @@ func negateUnless(keep bool, condition string) string {
 }
 
 func listConversations(ctx context.Context, tx pgx.Tx, workspaceID string, filter ConversationFilter, now time.Time) (ConversationPage, error) {
-	order, ok := conversationOrders[filter.Sort]
-	if !ok {
-		order = conversationOrders[ConversationSortUpdatedDesc]
+	sort := filter.Sort
+	if _, ok := conversationOrders[sort]; !ok {
+		sort = ConversationSortUpdatedDesc
 	}
 	if filter.ResultSnapshotID != "" {
 		var kept bool
@@ -477,16 +610,39 @@ func listConversations(ctx context.Context, tx pgx.Tx, workspaceID string, filte
 			return ConversationPage{}, domain.ErrResultsRefreshed
 		}
 	}
+	if filter.Report != nil {
+		// The period is days in the workspace's timezone, as the report reads them.
+		setting, err := results.ReadReportSetting(ctx, tx, workspaceID)
+		if err != nil {
+			return ConversationPage{}, err
+		}
+		period, err := results.ParseReportPeriod(now, results.Location(setting.Timezone), filter.Report.From, filter.Report.To)
+		if err != nil {
+			return ConversationPage{}, err
+		}
+		if setting.UpdatedAt == nil {
+			// An empty list would read as "none counted".
+			return ConversationPage{}, results.ErrReportNotReady
+		}
+		report := *filter.Report
+		report.start, report.end, report.resolvedFrom = period.Start, period.End, setting.ResolvedFrom(period)
+		filter.Report = &report
+	}
 	if len(filter.SLA) > 0 || filter.Sort == ConversationSortDue {
 		if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT enabled FROM response_targets WHERE workspace_id=$1),false)`, workspaceID).Scan(&filter.slaOn); err != nil {
 			return ConversationPage{}, fmt.Errorf("read response targets: %w", err)
 		}
-		// Without reply targets nothing is due: Due first is who has waited longest, as Today orders it.
-		if !filter.slaOn && filter.Sort == ConversationSortDue {
-			filter.Sort = ConversationSortWaitingLongest
-			order = conversationOrders[ConversationSortWaitingLongest]
+		// Without reply targets nothing is due: Due first is who has waited longest, and the page says so.
+		if !filter.slaOn && sort == ConversationSortDue {
+			sort = ConversationSortWaitingLongest
 		}
 	}
+	order := conversationOrders[sort]
+	fieldGroups, err := resolveFieldConditions(ctx, tx, workspaceID, filter.Fields)
+	if err != nil {
+		return ConversationPage{}, err
+	}
+	filter.fieldGroups = fieldGroups
 	if filter.Ref != "" || filter.Search != "" {
 		code := filter.Ref
 		if code == "" {
@@ -521,13 +677,13 @@ func listConversations(ctx context.Context, tx pgx.Tx, workspaceID string, filte
 		return ConversationPage{}, fmt.Errorf("scan conversation ids: %w", err)
 	}
 	if len(ids) == 0 {
-		return ConversationPage{Items: []domain.Conversation{}, Page: filter.Page, Size: filter.PageSize, StatusCounts: counts}, nil
+		return ConversationPage{Items: []domain.Conversation{}, Page: filter.Page, Size: filter.PageSize, Sort: sort, StatusCounts: counts}, nil
 	}
 
 	// The rows come back in the order of ids, so the two queries can never disagree on the order.
 	rows, err := tx.Query(ctx, `SELECT c.id::text,c.contact_id::text,k.name,NULLIF(k.organization,''),c.subject,c.status,c.priority,
-		c.assignee_id::text,c.channel,c.channel_id::text,c.reply_channel_id::text,c.origin,c.created_at,c.updated_at,(SELECT coalesce(max(m.reply_number),0) FROM messages m WHERE m.workspace_id=c.workspace_id AND m.conversation_id=c.id AND m.reply_number IS NOT NULL),COALESCE(tag_data.tags,'[]'::jsonb),
-		COALESCE(c.number,0),c.number_series,COALESCE(c.display_ref,''),`+conversationChatChannel+`,
+		c.assignee_id::text,c.channel,c.channel_id::text,c.reply_channel_id::text,c.origin-'custom_fields',c.created_at,c.updated_at,(SELECT coalesce(max(m.reply_number),0) FROM messages m WHERE m.workspace_id=c.workspace_id AND m.conversation_id=c.id AND m.reply_number IS NOT NULL),COALESCE(tag_data.tags,'[]'::jsonb),
+		COALESCE(c.number,0),c.number_series,COALESCE(c.display_ref,''),`+conversationChatChannel+`,`+conversationHelpCenter+`,
 		left(regexp_replace(btrim(left(latest.body,`+strconv.Itoa(excerptReadRunes*4)+`)),'\s+',' ','g'),`+strconv.Itoa(excerptReadRunes)+`),latest.created_at
 		FROM unnest($2::uuid[]) WITH ORDINALITY AS listed(id,position)
 		JOIN conversations c ON c.workspace_id=$1 AND c.id=listed.id
@@ -558,7 +714,7 @@ func listConversations(ctx context.Context, tx pgx.Tx, workspaceID string, filte
 		var latestAt *time.Time
 		if err := rows.Scan(&item.ID, &item.ContactID, &item.ContactName, &item.ContactOrganization, &item.Subject, &item.Status, &item.Priority,
 			&item.AssigneeID, &item.Channel, &item.ChannelID, &item.ReplyChannelID, &item.Origin, &item.CreatedAt, &item.UpdatedAt, &item.LatestReplyNumber, &tagsJSON,
-			&item.Number, &item.NumberSeries, &item.DisplayRef, &item.ChatChannelID, &latestText, &latestAt); err != nil {
+			&item.Number, &item.NumberSeries, &item.DisplayRef, &item.ChatChannelID, &item.HelpCenter, &latestText, &latestAt); err != nil {
 			return ConversationPage{}, fmt.Errorf("scan conversation: %w", err)
 		}
 		if err := json.Unmarshal(tagsJSON, &item.Tags); err != nil {
@@ -573,7 +729,7 @@ func listConversations(ctx context.Context, tx pgx.Tx, workspaceID string, filte
 	if err := rows.Err(); err != nil {
 		return ConversationPage{}, fmt.Errorf("iterate conversations: %w", err)
 	}
-	return ConversationPage{Items: items, Page: filter.Page, Size: filter.PageSize, StatusCounts: counts}, nil
+	return ConversationPage{Items: items, Page: filter.Page, Size: filter.PageSize, Sort: sort, StatusCounts: counts}, nil
 }
 
 func conversationTags(ctx context.Context, tx pgx.Tx, workspaceID, conversationID string) ([]domain.Tag, error) {

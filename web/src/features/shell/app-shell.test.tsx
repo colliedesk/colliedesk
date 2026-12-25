@@ -9,12 +9,14 @@ import type { SidebarChannel, SidebarView } from './sidebar-items';
 import { sidebarStorageKey } from './sidebar-layout';
 
 const me = {
-  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: '', roles: rolesOf('agent'), timezone_override: null },
-  workspace: { id: '22222222-2222-4222-8222-222222222222', slug: 'beta-desk', name: 'Beta Desk', timezone: 'UTC' },
+  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: '', roles: rolesOf('agent'), timezone_override: null, public_name: null },
+  workspace: { id: '22222222-2222-4222-8222-222222222222', slug: 'beta-desk', name: 'Beta Desk', timezone: 'UTC', sandbox: false },
   timezone: 'UTC',
   token: null, permissions: permissionsOf('agent'),
   plan: null,
-  ai_features: { triage: false, draft: false }, onboarding_goal: null, setup_guide_hidden: false,
+  ai_features: { triage: false, draft: false }, onboarding_goal: null, setup_guide_hidden: false, trial_emails: true,
+  kb_list_columns: { columns: ['status' as const, 'author' as const, 'updated' as const], default: true },
+  kb_editor: null,
 };
 
 test('shows the page content next to the rail', () => {
@@ -72,13 +74,12 @@ test('the avatar opens an account menu with who is signed in and Sign out', () =
   expect(signOut).toHaveBeenCalledTimes(1);
 });
 
-test('the account menu names the person and their role, and leaves the workspace and address to the bar above', () => {
+test('the account menu names the person, their role and their address, and leaves the workspace to the bar above', () => {
   render(<AppShell me={{ ...me, agent: { ...me.agent, display_name: 'Sam Lee', roles: rolesOf('admin') } }} onSignOut={() => {}}><p>inbox</p></AppShell>);
   fireEvent.click(screen.getByRole('button', { name: /^Account/ }));
   const menu = screen.getByRole('group', { name: 'Account' });
   expect(menu).toHaveTextContent('Sam Lee');
-  expect(menu).toHaveTextContent('Admin');
-  expect(menu).not.toHaveTextContent('sam@example.com');
+  expect(menu).toHaveTextContent('Admin · sam@example.com');
   expect(menu).not.toHaveTextContent('Beta Desk');
   expect(screen.getAllByRole('button').filter((button) => menu.contains(button)).map((button) => button.textContent)).toEqual(['Report a problem', 'Sign out']);
 });

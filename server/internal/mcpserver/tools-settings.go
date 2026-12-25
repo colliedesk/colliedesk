@@ -2,10 +2,13 @@ package mcpserver
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/colliedesk/colliedesk/server/internal/domain"
 )
 
 type restMember struct {
@@ -14,6 +17,7 @@ type restMember struct {
 	DisplayName   string        `json:"display_name"`
 	Roles         []restRoleRef `json:"roles"`
 	DeactivatedAt *time.Time    `json:"deactivated_at"`
+	PublicName    *string       `json:"public_name"`
 }
 
 type restInvite struct {
@@ -62,13 +66,22 @@ type restEmailSettings struct {
 	} `json:"smtp"`
 	SendingFrom   *string `json:"sending_from"`
 	HostedAddress *string `json:"hosted_address"`
-	Gmail         struct {
+	KBAddress     *string `json:"kb_address"`
+	// KBAddressDrops passes through as the REST answer has it.
+	KBAddressDrops json.RawMessage `json:"kb_address_drops"`
+	Gmail          struct {
 		Available  bool `json:"available"`
+		ReadsInbox bool `json:"reads_inbox"`
 		Connection *struct {
 			Address string  `json:"address"`
 			Status  string  `json:"status"`
 			Error   *string `json:"error"`
 		} `json:"connection"`
+		Inbox *struct {
+			State   string  `json:"state"`
+			ReadAt  *string `json:"read_at"`
+			Message string  `json:"message"`
+		} `json:"inbox"`
 	} `json:"gmail"`
 	Microsoft struct {
 		Available         bool    `json:"available"`
@@ -103,7 +116,8 @@ func workspaceSettingsGet(c *call, _ map[string]any) (any, error) {
 		yours, isDefault = *me.Agent.TimezoneOverride, false
 	}
 	return map[string]any{"workspace": map[string]any{"name": me.Workspace.Name, "slug": me.Workspace.Slug, "timezone": me.Workspace.Timezone},
-		"your_timezone": yours, "your_timezone_is_the_workspace_default": isDefault}, nil
+		"your_timezone": yours, "your_timezone_is_the_workspace_default": isDefault, "your_kb_list_columns": me.KBListColumns,
+		"ratings": me.Satisfaction}, nil
 }
 
 func workspaceSettingsUpdate(c *call, arguments map[string]any) (any, error) {
@@ -112,22 +126,79 @@ func workspaceSettingsUpdate(c *call, arguments map[string]any) (any, error) {
 		Slug     string `json:"slug"`
 		Timezone string `json:"timezone"`
 	}
-	if err := c.send(http.MethodPatch, "/api/v1/workspace/timezone", map[string]any{"timezone": arguments["timezone"]}, &workspace); err != nil {
-		return nil, err
+	_, named := arguments["name"]
+	_, timezone := arguments["timezone"]
+	ratings, rated := arguments["ratings"]
+	if !named && !timezone && !rated {
+		return nil, &toolError{"Nothing to change. Give timezone (an IANA name such as Europe/Berlin), ratings (true or false), name, or several."}
 	}
-	return map[string]any{"workspace": workspace}, nil
+	out := map[string]any{}
+	if named {
+		if err := c.send(http.MethodPatch, "/api/v1/workspace/name", map[string]any{"name": arguments["name"]}, &workspace); err != nil {
+			return nil, err
+		}
+		out["workspace"] = workspace
+	}
+	if timezone {
+		if err := c.send(http.MethodPatch, "/api/v1/workspace/timezone", map[string]any{"timezone": arguments["timezone"]}, &workspace); err != nil {
+			return nil, err
+		}
+		out["workspace"] = workspace
+	}
+	if rated {
+		var settings domain.SatisfactionSettings
+		if err := c.send(http.MethodPatch, "/api/v1/workspace/satisfaction", map[string]any{"enabled": ratings}, &settings); err != nil {
+			return nil, err
+		}
+		out["ratings"] = settings
+	}
+	return out, nil
 }
 
-func workspaceRename(c *call, arguments map[string]any) (any, error) {
-	var workspace struct {
-		Name     string `json:"name"`
-		Slug     string `json:"slug"`
-		Timezone string `json:"timezone"`
+// mySettingsSet changes each personal setting it is given, one REST call each, and answers the stored values.
+func mySettingsSet(c *call, arguments map[string]any) (any, error) {
+	steps := []struct {
+		key    string
+		method string
+		path   string
+		field  string
+	}{
+		{"sla_alert_email", http.MethodPatch, "/api/v1/agents/me/sla-alerts", "email"},
+		{"mention_email", http.MethodPatch, "/api/v1/agents/me/mention-email", "email"},
+		{"results_email", http.MethodPatch, "/api/v1/agents/me/results-email", "weekly"},
+		{"trial_emails", http.MethodPut, "/api/v1/agents/me/trial-emails", "subscribed"},
 	}
-	if err := c.send(http.MethodPatch, "/api/v1/workspace/name", map[string]any{"name": arguments["name"]}, &workspace); err != nil {
-		return nil, err
+	answer := map[string]any{}
+	if _, given := arguments["timezone"]; given {
+		out, err := myTimezoneSet(c, arguments)
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(answer, out.(map[string]any))
 	}
-	return map[string]any{"workspace": workspace}, nil
+	_, displayName := arguments["display_name"]
+	if _, publicName := arguments["public_name"]; displayName || publicName {
+		out, err := myDisplayNameSet(c, arguments)
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(answer, out.(map[string]any))
+	}
+	for _, step := range steps {
+		value, given := arguments[step.key]
+		if !given {
+			continue
+		}
+		var out map[string]any
+		if err := c.send(step.method, step.path, map[string]any{step.field: value}, &out); err != nil {
+			return nil, err
+		}
+		answer[step.key] = out[step.field]
+	}
+	if len(answer) == 0 {
+		return nil, &toolError{"Nothing to change. Give timezone, display_name, public_name, sla_alert_email, mention_email, results_email or trial_emails."}
+	}
+	return answer, nil
 }
 
 func myTimezoneSet(c *call, arguments map[string]any) (any, error) {
@@ -140,12 +211,26 @@ func myTimezoneSet(c *call, arguments map[string]any) (any, error) {
 	return map[string]any{"your_timezone": agent.TimezoneOverride}, nil
 }
 
+// myDisplayNameSet sends display_name and public_name, each only when given, in one call; it answers
+// the names given.
 func myDisplayNameSet(c *call, arguments map[string]any) (any, error) {
+	body, answer := map[string]any{}, map[string]any{}
+	for _, key := range []string{"display_name", "public_name"} {
+		if value, given := arguments[key]; given {
+			body[key] = value
+		}
+	}
 	var agent restAgent
-	if err := c.send(http.MethodPatch, "/api/v1/agents/me/display-name", map[string]any{"display_name": arguments["display_name"]}, &agent); err != nil {
+	if err := c.send(http.MethodPatch, "/api/v1/agents/me/display-name", body, &agent); err != nil {
 		return nil, err
 	}
-	return map[string]any{"your_display_name": agent.DisplayName}, nil
+	if _, given := body["display_name"]; given {
+		answer["your_display_name"] = agent.DisplayName
+	}
+	if _, given := body["public_name"]; given {
+		answer["your_public_name"] = agent.PublicName
+	}
+	return answer, nil
 }
 
 // memberByEmailOrID finds a team member of this workspace, deactivated ones included, by id, email
@@ -184,7 +269,7 @@ func (c *call) memberByEmailOrID(value string) (restMember, error) {
 // memberView is a team member as the tools show it: names, never only ids.
 func memberView(member restMember) map[string]any {
 	return map[string]any{"id": member.ID, "email": member.Email, "display_name": member.DisplayName,
-		"roles": roleNames(member.Roles), "active": member.DeactivatedAt == nil}
+		"roles": roleNames(member.Roles), "active": member.DeactivatedAt == nil, "public_name": member.PublicName}
 }
 
 func teamMemberUpdate(c *call, arguments map[string]any) (any, error) {
@@ -197,16 +282,41 @@ func teamMemberUpdate(c *call, arguments map[string]any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if args.DisplayName == nil && args.Active == nil {
-		return nil, &toolError{"Nothing to change. Give display_name, active, or both."}
+	withRoles := false
+	for _, key := range []string{"roles", "add_roles", "remove_roles"} {
+		if _, given := arguments[key]; given {
+			withRoles = true
+		}
+	}
+	if args.ReassignTo != "" && (args.Active == nil || *args.Active) {
+		return nil, &toolError{"reassign_to goes with active: false: it names who takes over the conversations of a member you deactivate."}
+	}
+	publicName, withPublicName := arguments["public_name"]
+	if args.DisplayName == nil && args.Active == nil && !withPublicName {
+		if withRoles {
+			return memberRolesSet(c, arguments)
+		}
+		return nil, &toolError{"Nothing to change. Give display_name, public_name, active, roles, add_roles or remove_roles."}
 	}
 	member, err := c.memberByEmailOrID(args.Member)
 	if err != nil {
 		return nil, err
 	}
+	if withRoles {
+		// Roles first, by id: they are checked before anything is saved, so a refused role change
+		// leaves the name and the active state as they were.
+		roles := maps.Clone(arguments)
+		roles["member"] = member.ID
+		if _, err := memberRolesSet(c, roles); err != nil {
+			return nil, err
+		}
+	}
 	body := map[string]any{}
 	if args.DisplayName != nil {
 		body["display_name"] = *args.DisplayName
+	}
+	if withPublicName {
+		body["public_name"] = publicName
 	}
 	if args.Active != nil {
 		body["active"] = *args.Active
@@ -358,20 +468,31 @@ func webFormUpdate(c *call, arguments map[string]any) (any, error) {
 	return map[string]any{"web_form": form}, nil
 }
 
+// kbAddressDrops is the REST answer's kb_address_drops: null when it is null or absent.
+func kbAddressDrops(drops json.RawMessage) json.RawMessage {
+	if len(drops) == 0 {
+		return json.RawMessage("null")
+	}
+	return drops
+}
+
 // emailChannelView keeps only what an agent needs; the REST answer has no secret, and this view has
 // no room for one either.
 func emailChannelView(settings restEmailSettings) map[string]any {
 	view := map[string]any{"connected": settings.Channel != nil, "inbound_url": settings.InboundURL, "hosted_address": settings.HostedAddress,
-		"smtp_configured": settings.SMTP.Configured, "sending_from": settings.SendingFrom,
+		"kb_address": settings.KBAddress, "kb_address_drops": kbAddressDrops(settings.KBAddressDrops), "smtp_configured": settings.SMTP.Configured, "sending_from": settings.SendingFrom,
 		"mail_through_mailbox": settings.MailThroughMailbox, "answers_before_forwarding": settings.AnswersBeforeForwarding}
 	mailboxes := make([]map[string]any, 0, len(settings.MailSwitch.Mailboxes))
 	for _, mailbox := range settings.MailSwitch.Mailboxes {
 		mailboxes = append(mailboxes, map[string]any{"channel_id": mailbox.ChannelID, "name": mailbox.Name, "support_address": mailbox.SupportAddress, "old_help_desk": mailbox.OldHelpDesk})
 	}
 	view["mail_switch"] = map[string]any{"imported": settings.MailSwitch.Imported, "mailboxes": mailboxes}
-	gmail := map[string]any{"available": settings.Gmail.Available, "connected": false}
+	gmail := map[string]any{"available": settings.Gmail.Available, "connected": false, "reads_inbox": settings.Gmail.ReadsInbox}
 	if connection := settings.Gmail.Connection; connection != nil {
 		gmail["connected"], gmail["address"], gmail["status"], gmail["error"] = true, connection.Address, connection.Status, connection.Error
+		if inbox := settings.Gmail.Inbox; inbox != nil {
+			gmail["inbox"] = map[string]any{"state": inbox.State, "read_at": inbox.ReadAt, "message": inbox.Message}
+		}
 	}
 	view["gmail"] = gmail
 	microsoft := map[string]any{"available": settings.Microsoft.Available, "connected": false, "admin_consent_url": settings.Microsoft.AdminConsentURL,

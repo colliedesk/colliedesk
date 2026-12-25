@@ -25,7 +25,7 @@ type fakeMailer struct {
 }
 
 // Send keeps the message with its body decoded from quoted-printable, as a reader sees it.
-func (f *fakeMailer) Send(_ context.Context, from string, to []string, message []byte) error {
+func (f *fakeMailer) Send(_ context.Context, _, from string, to []string, message []byte) error {
 	head, body, _ := strings.Cut(string(message), "\r\n\r\n")
 	decoded, _ := io.ReadAll(quotedprintable.NewReader(strings.NewReader(body)))
 	f.mu.Lock()
@@ -64,7 +64,7 @@ func TestTheAdminsHearWhenAnImportEnds(t *testing.T) {
 		t.Fatalf("to=%v from=%s", to, mailer.sent[0].from)
 	}
 	mail := mailer.sent[0]
-	for _, want := range []string{"Subject: Freshdesk import complete: acme.freshdesk.com", "300 of 300 tickets", "https://desk.example.com/settings/import-freshdesk", "Auto-Submitted: auto-generated"} {
+	for _, want := range []string{"Subject: Freshdesk import complete: acme.freshdesk.com", "300 of 300 tickets", "https://desk.example.com/settings/import-freshdesk", "https://desk.example.com/knowledge/gaps", "Auto-Submitted: auto-generated"} {
 		if !strings.Contains(mail.message, want) {
 			t.Errorf("mail lacks %q:\n%s", want, mail.message)
 		}

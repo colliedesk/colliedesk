@@ -26,6 +26,8 @@ type Access struct {
 	// storageBytes is the largest storage cap among the paid plans held, which can be above the cap
 	// of Plan: Founding outranks Small on agents but Small stores more. 0 means StorageCap(Plan).
 	storageBytes int64
+	// Sandbox is true when the plan in effect is a sandbox's complimentary one.
+	Sandbox bool `json:"-"`
 }
 
 // StorageLimit is the attachment storage cap in effect: the largest cap among the paid plans the
@@ -50,7 +52,11 @@ func NewAccess(subscriptions []Subscription, trialEndsAt, now time.Time) Access 
 		if best == nil || betterThan(*candidate, *best) {
 			best = candidate
 		}
-		access.storageBytes = max(access.storageBytes, StorageCap(candidate.Plan))
+		storage := StorageCap(candidate.Plan)
+		if candidate.Sandbox {
+			storage, access.Sandbox = TrialStorageBytes, true
+		}
+		access.storageBytes = max(access.storageBytes, storage)
 	}
 	switch {
 	case best != nil:
