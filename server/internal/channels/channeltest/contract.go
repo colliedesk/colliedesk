@@ -81,7 +81,8 @@ func Run(t *testing.T, h Harness) {
 	if c.async {
 		t.Run("an event whose processing failed is processed again, once", c.failedAgain)
 	}
-	if adapter.Outbound() != nil {
+	// A fallback type (it sends, and names a carrier) shows its replies leaving through the carrier.
+	if adapter.Outbound() != nil && c.definition.RepliesVia == "" {
 		t.Run("a reply is queued on the channel and sent, failed or retried as the sender says", c.send)
 		t.Run("a reply while the channel is off is kept and sent after a retry once it is on", c.sendWhileOff)
 	} else {

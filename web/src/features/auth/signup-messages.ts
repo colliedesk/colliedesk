@@ -2,11 +2,10 @@
 export const signupMessages = {
   cloudSigningIn: 'Signing in…',
   retryCloudSignIn: 'Try cloud sign-in again',
-  // Clerk's script was blocked or could not be reached.
-  cloudSignInNotLoaded: 'Sign-in could not load. Check your connection or ad blocker, then retry.',
   // Clerk refused the server's publishable key (missing or malformed): the visitor cannot fix it.
-  cloudSignInNotSetUp: 'Sign-in is not set up correctly on this server. Ask your workspace admin.',
+  cloudSignInNotSetUp: 'Sign-in is not set up correctly on this server. Ask the person who runs it.',
   signingOut: 'Signing out…',
+  // The page's one title once the code is entered and the email has no workspace yet (RedeemPage).
   signupHeading: 'Create your workspace',
   signupExplanation: 'No workspace uses this email. 14-day free trial, no card.',
   startTrial: 'Start free trial',
@@ -44,7 +43,7 @@ export const signupMessages = {
   },
   // The questions of a visitor who came with a plan in mind sit under this heading, closed.
   signupOptional: 'Tell us about your team (optional)',
-  signupAnswerEach: 'Answer each question to continue.',
+  // The questions still to answer when the form was sent, named in the words of the sentence.
   signupChooseOne: 'Choose one',
   signupErrors: {
     trial_already_used: 'This email already started a Colliedesk trial. Sign in to that workspace instead, or contact us if you need help.',

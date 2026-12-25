@@ -4,7 +4,7 @@ import type { InvitePreview } from '../../api/schemas';
 import { InvitePage } from './invite-page';
 
 const invite: InvitePreview = {
-  state: 'pending', workspace_name: 'Northwind Support', invited_by: 'Mai Tran', email: 'paul@droptrack.io',
+  state: 'pending', workspace_name: 'Northwind Support', invited_by: 'Mai Tran', email: 'paul@northwind.example',
   roles: ['Agent'], expires_at: '2026-11-12T14:30:00Z',
 };
 const now = new Date('2026-11-12T14:20:00Z');
@@ -15,10 +15,10 @@ test('A2-a names the workspace, the inviter, the email, the role and the expiry 
   expect(screen.getByRole('heading', { level: 1, name: 'Join Northwind Support' })).toBeInTheDocument();
   expect(screen.getByText('Mai Tran invited you to the support team.')).toBeInTheDocument();
   const facts = screen.getByRole('list', { name: 'Invite' });
-  expect(within(facts).getByText('Your email').nextSibling).toHaveTextContent('paul@droptrack.io');
+  expect(within(facts).getByText('Your email').nextSibling).toHaveTextContent('paul@northwind.example');
   expect(within(facts).getByText('Role').nextSibling).toHaveTextContent('Agent');
   expect(within(facts).getByText('Expires').nextSibling).toHaveTextContent('Nov 12, 2:30 PM');
-  expect(screen.getByText('No password. Next time, sign in with a code we email to paul@droptrack.io. Not you? Ask Mai for an invite to your own address.')).toBeInTheDocument();
+  expect(screen.getByText('No password. Next time, sign in with a code we email to paul@northwind.example. Not you? Ask Mai for an invite to your own address.')).toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Join Northwind Support' }));
   expect(onJoin).toHaveBeenCalledOnce();
@@ -84,4 +84,14 @@ test('A2-c for a used invite without cloud sign-in says to ask the inviter for a
 test('a pending invite that redeem refuses for another reason shows the generic link error', () => {
   render(<InvitePage preview={invite} cloud timeZone="UTC" now={now} failed />);
   expect(screen.getByRole('alert')).toHaveTextContent('This link is invalid, expired, or already used. Ask your workspace admin for a new link.');
+});
+
+// The server names no inviter who was deactivated.
+test.each([
+  ['revoked', 'This invite to Northwind Support was cancelled. Ask an admin for a new invite.'],
+  ['expired', 'Your invite to Northwind Support expired on Nov 12. Ask an admin for a new invite.'],
+  ['used', 'This invite was used to join Northwind Support. Sign in from a browser that joined, or ask an admin for a new invite.'],
+] as const)('a %s invite with no inviter to name sends the person to an admin', (state, line) => {
+  render(<InvitePage preview={{ ...invite, state, invited_by: null }} cloud={false} timeZone="UTC" now={now} />);
+  expect(screen.getByText(line)).toBeInTheDocument();
 });

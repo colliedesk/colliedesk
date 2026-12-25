@@ -102,3 +102,74 @@ func TestSignupAttributionDownDropsTheColumnsWhenUnused(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+const signupLandingPathMigration = "20261223121556-signup-landing-path.up.sql"
+
+func TestSignupLandingPathUpgradeKeepsAnswersAndStoresOnlyAPath(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	if err := Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	if err := rollbackThrough(ctx, pool, signupLandingPathMigration); err != nil {
+		t.Fatal(err)
+	}
+	db := New(pool)
+	source := "search"
+	if err := storeOnboardingSource(t, db, "before-landing", &source); err != nil {
+		t.Fatal(err)
+	}
+	if err := Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	var workspace string
+	var landing *string
+	if err := pool.QueryRow(ctx, `SELECT workspace_id::text, source, landing_path FROM workspace_onboarding`).Scan(&workspace, &source, &landing); err != nil {
+		t.Fatal(err)
+	}
+	if source != "search" || landing != nil {
+		t.Fatalf("after upgrade source=%q landing_path=%v, want the answer unchanged and no landing page", source, landing)
+	}
+	if err := execPrivileged(t, db, `UPDATE workspace_onboarding SET landing_path='/vs/zendesk' WHERE workspace_id=$1`, workspace); err != nil {
+		t.Fatalf("store landing path: %v", err)
+	}
+	refused := map[string]string{
+		"a query":              `UPDATE workspace_onboarding SET landing_path='/vs/zendesk?q=1' WHERE workspace_id=$1`,
+		"an uppercase path":    `UPDATE workspace_onboarding SET landing_path='/VS/Zendesk' WHERE workspace_id=$1`,
+		"a host":               `UPDATE workspace_onboarding SET landing_path='https://colliedesk.com/' WHERE workspace_id=$1`,
+		"202 characters":       `UPDATE workspace_onboarding SET landing_path='/'||repeat('a',201) WHERE workspace_id=$1`,
+		"no leading slash":     `UPDATE workspace_onboarding SET landing_path='vs/zendesk' WHERE workspace_id=$1`,
+		"an escaped character": `UPDATE workspace_onboarding SET landing_path='/a%20b' WHERE workspace_id=$1`,
+	}
+	for name, sql := range refused {
+		if err := execPrivileged(t, db, sql, workspace); err == nil {
+			t.Fatalf("the database accepted %s", name)
+		}
+	}
+
+	if err := rollbackThrough(ctx, pool, signupLandingPathMigration); err == nil || !strings.Contains(err.Error(), "1 onboarding row") {
+		t.Fatalf("down=%v, want a refusal naming the one row with a landing page", err)
+	}
+	var kept string
+	if err := pool.QueryRow(ctx, `SELECT landing_path FROM workspace_onboarding WHERE workspace_id=$1`, workspace).Scan(&kept); err != nil || kept != "/vs/zendesk" {
+		t.Fatalf("landing_path after refused down=%q err=%v, want it untouched", kept, err)
+	}
+
+	if err := execPrivileged(t, db, `UPDATE workspace_onboarding SET landing_path=NULL WHERE workspace_id=$1`, workspace); err != nil {
+		t.Fatal(err)
+	}
+	if err := rollbackThrough(ctx, pool, signupLandingPathMigration); err != nil {
+		t.Fatalf("down without landing pages=%v, want the column dropped", err)
+	}
+	var columns int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM information_schema.columns WHERE table_schema=current_schema()
+		AND table_name='workspace_onboarding' AND column_name='landing_path'`).Scan(&columns); err != nil || columns != 0 {
+		t.Fatalf("landing_path columns after down=%d err=%v, want 0", columns, err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT source FROM workspace_onboarding`).Scan(&source); err != nil || source != "search" {
+		t.Fatalf("source after down=%q err=%v, want search", source, err)
+	}
+	if err := Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+}

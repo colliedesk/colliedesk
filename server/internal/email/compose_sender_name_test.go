@@ -19,7 +19,7 @@ func TestLongNonLatinSenderNamesAreFoldedAndReadBackExactly(t *testing.T) {
 	for script, name := range names {
 		t.Run(script, func(t *testing.T) {
 			message := outgoing()
-			message.FromName = name + " via Colliedesk"
+			message.FromName = name
 			message.ReplyTo, message.ReplyToName = "reply+token@mail.colliedesk.example", name
 			raw, err := email.Compose(message)
 			if err != nil {
@@ -36,7 +36,7 @@ func TestLongNonLatinSenderNamesAreFoldedAndReadBackExactly(t *testing.T) {
 				t.Fatal(err)
 			}
 			from, err := mail.ParseAddress(parsed.Header.Get("From"))
-			if err != nil || from.Name != name+" via Colliedesk" || from.Address != "support@acme.example" {
+			if err != nil || from.Name != name || from.Address != "support@acme.example" {
 				t.Fatalf("From read back as %+v (err %v)", from, err)
 			}
 			replyTo, err := mail.ParseAddress(parsed.Header.Get("Reply-To"))

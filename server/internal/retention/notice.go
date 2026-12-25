@@ -55,7 +55,7 @@ func (s *Service) notify(ctx context.Context, tx pgx.Tx, st state, now time.Time
 			return ActionNone, nil, err
 		}
 		status := "sent"
-		switch err := s.config.Mailer.Send(ctx, s.config.From, []string{a.Email}, message); {
+		switch err := s.config.Mailer.SendIn(ctx, tx, st.WorkspaceID, s.config.From, []string{a.Email}, message); {
 		case err == nil:
 		case email.IsPermanent(err):
 			status = "rejected"

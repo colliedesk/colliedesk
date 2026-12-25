@@ -46,3 +46,13 @@ test('a missing key also says sign-in is not set up', () => {
 
   expect(screen.getByRole('alert')).toHaveTextContent('Sign-in is not set up correctly.');
 });
+
+test('a corrected key starts Clerk: the refusal does not outlive the key it was about', () => {
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const { rerender } = render(<ClerkLoadGuard publishableKey="pk_test_e2e_colliedesk" copy={copy}><p>form</p></ClerkLoadGuard>);
+  expect(screen.getByRole('alert')).toBeInTheDocument();
+  rerender(<ClerkLoadGuard publishableKey={wellFormedKey} copy={copy}><p>form</p></ClerkLoadGuard>);
+
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(screen.getByText('form')).toBeInTheDocument();
+});

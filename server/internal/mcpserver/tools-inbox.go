@@ -50,6 +50,7 @@ type inboxArgs struct {
 	Awaiting        string     `json:"awaiting"`
 	HasPendingDraft *bool      `json:"has_pending_draft"`
 	DeliveryFailed  *bool      `json:"delivery_failed"`
+	AIToCheck       *bool      `json:"ai_to_check"`
 	Source          string     `json:"source"`
 	Channel         stringList `json:"channel"`
 	ChannelID       stringList `json:"channel_id"`
@@ -59,16 +60,24 @@ type inboxArgs struct {
 	UpdatedBefore   string     `json:"updated_before"`
 	Sort            string     `json:"sort"`
 	SLA             stringList `json:"sla"`
+	Satisfaction    stringList `json:"satisfaction"`
+	RatedAfter      string     `json:"rated_after"`
+	RatedBefore     string     `json:"rated_before"`
 	Q               string     `json:"q"`
+	Query           string     `json:"query"`
 	Result          string     `json:"result"`
-	Limit           int        `json:"limit"`
-	Cursor          string     `json:"cursor"`
-	Detail          string     `json:"detail"`
+	Report          string     `json:"report"`
+	// Fields are conditions on conversation fields, by name.
+	Fields []fieldCondition `json:"fields"`
+	Limit  int              `json:"limit"`
+	Cursor string           `json:"cursor"`
+	Detail string           `json:"detail"`
 }
 
 type inboxOut struct {
 	Conversations []conversationOut `json:"conversations"`
 	Count         int               `json:"count"`
+	Sort          string            `json:"sort"`
 	NextCursor    *string           `json:"next_cursor"`
 	Timezone      string            `json:"timezone"`
 	Detail        string            `json:"detail"`
@@ -79,6 +88,14 @@ func inboxSearch(c *call, arguments map[string]any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	// query is q under the name the other search tools use; after this only Q is read.
+	if args.Query != "" && args.Q != "" && args.Query != args.Q {
+		return nil, &toolError{"query and q are the same argument and differ here. Give only one of them."}
+	}
+	if args.Q == "" {
+		args.Q = args.Query
+	}
+	args.Query = ""
 	if args.Limit == 0 {
 		args.Limit = defaultInboxLimit
 	}
@@ -102,6 +119,7 @@ func inboxSearch(c *call, arguments map[string]any) (any, error) {
 	query.Set("page_size", strconv.Itoa(args.Limit))
 	var found struct {
 		Items []restConversation `json:"items"`
+		Sort  string             `json:"sort"`
 	}
 	if err := c.get("/api/v1/conversations", query, &found); err != nil {
 		return nil, err
@@ -114,7 +132,7 @@ func inboxSearch(c *call, arguments map[string]any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := inboxOut{Conversations: make([]conversationOut, 0, len(found.Items)), Count: len(found.Items), Timezone: me.Workspace.Timezone, Detail: args.Detail}
+	out := inboxOut{Conversations: make([]conversationOut, 0, len(found.Items)), Count: len(found.Items), Sort: found.Sort, Timezone: me.Workspace.Timezone, Detail: args.Detail}
 	for _, conversation := range found.Items {
 		var contact *restContact
 		if known, ok := contacts[conversation.ContactID]; ok {
@@ -162,22 +180,33 @@ func (c *call) inboxQuery(args inboxArgs) (url.Values, error) {
 	if len(args.SLA) > 0 {
 		set("sla", strings.Join(args.SLA, ","))
 	}
+	if len(args.Satisfaction) > 0 {
+		set("satisfaction", strings.Join(args.Satisfaction, ","))
+	}
 	for key, value := range map[string]string{"tag_match": args.TagMatch, "contact": args.ContactID, "ref": args.Ref, "organization": args.Organization,
 		"awaiting": args.Awaiting, "source": args.Source, "created_after": args.CreatedAfter, "created_before": args.CreatedBefore,
-		"updated_after": args.UpdatedAfter, "updated_before": args.UpdatedBefore, "sort": args.Sort, "search": args.Q, "result": args.Result} {
+		"updated_after": args.UpdatedAfter, "updated_before": args.UpdatedBefore, "sort": args.Sort, "search": args.Q, "result": args.Result, "report": args.Report,
+		"rated_after": args.RatedAfter, "rated_before": args.RatedBefore} {
 		set(key, value)
 	}
-	for key, value := range map[string]*bool{"has_pending_draft": args.HasPendingDraft, "delivery_failed": args.DeliveryFailed} {
+	for key, value := range map[string]*bool{"has_pending_draft": args.HasPendingDraft, "delivery_failed": args.DeliveryFailed, "ai_to_check": args.AIToCheck} {
 		if value != nil {
 			query.Set(key, strconv.FormatBool(*value))
 		}
+	}
+	if len(args.Fields) > 0 {
+		filter, err := c.fieldFilter(args.Fields)
+		if err != nil {
+			return nil, err
+		}
+		set("field", filter)
 	}
 	return query, nil
 }
 
 // savedViewFilters reads a live view the caller can see and turns its filters into query values.
 func (c *call) savedViewFilters(id string) (url.Values, error) {
-	views, err := c.savedViews(false)
+	views, err := c.savedViews("", false)
 	if err != nil {
 		return nil, err
 	}
@@ -204,7 +233,8 @@ func (c *call) savedViewFilters(id string) (url.Values, error) {
 		}
 		return query, nil
 	}
-	return nil, &toolError{"No saved view with that id that this token's person can see. List them with colliedesk_saved_views_list."}
+	return nil, &toolError{"No saved view with that id that this token's person can see in the inbox. List them with colliedesk_saved_views_list; " +
+		"a knowledge base view (area kb) is not opened here: pass its filters to colliedesk_kb_articles_search."}
 }
 
 func contactIDs(items []restConversation) []string {

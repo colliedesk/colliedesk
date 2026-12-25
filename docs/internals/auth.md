@@ -39,8 +39,13 @@ set of them. Code: `auth/principal.go`, `auth/permissions.go`, `auth/legacy.go`,
   `anyone`, `personOnly(why)`/`personOnlyNeeding(p, why)`, or `notForPeople`. `refuseByAccess` runs
   right after `Authenticate`, before CSRF and the lock: a route missing from the table is closed to
   everyone. There is no second, role-based table any more, and no handler checks `Role == "admin"`.
-  `kb_articles:publish` is still checked in the handlers (`refuseUnlessHeld`) on every change the help
-  center shows.
+  A route that always takes a second permission says so on its row, `need(p).and(q)` (`Also`):
+  `refuseByAccess` checks both and one 403 names every one the call lacks, the contract repeats it in
+  `x-also-permissions`, and MCP `Needs` lists it (#790). A handler does not check an unconditional
+  second permission by itself: `TestGeneratedDocsMatchTheCatalog` scans the handlers and fails on one
+  that its route's row does not declare or its tools' `Needs` do not list. What depends on the body or the article (publishing a change to
+  a published article, a visibility raise) stays in the handler (`refuseUnlessHeld` with a condition,
+  `byHandler` rows and `BodyNeeds`).
 - **A call may do what person ∩ token allows.** `Principal.person` is the union of the person's roles
   (cut to `LimitedTo` for a limited session); `given` is what a token was given; `Can(p)` needs both.
   Both are read on every call, so a role change, a role taken away or a deactivation applies to every
@@ -112,6 +117,38 @@ set of them. Code: `auth/principal.go`, `auth/permissions.go`, `auth/legacy.go`,
   release cannot read), reopens the requests the upgrade closed and drops the written drafts.
 - **Operator requests remain.** `POST /agent-requests/{id}/approve` and `/reject` still serve the
   operator console (`X-Colliedesk-Realm: operator`); for the workspace realm they answer 410.
+
+## Invite links
+
+An invite (`pairing_links`, kind `invite`) can have several live links (`invite_link_tokens`, only hashes).
+Using one uses the invite: redeem locks the invite row. Revoke ends them all.
+
+- **Two lifetimes.** 7 days for an address with no account in the workspace, 15 minutes when the invite signs
+  in an existing member (`pairing_links.agent_id`), because that link opens an account in use. Pairing,
+  sandbox and cloud sign-in links keep 15 minutes. Each link has its own expiry and works while both it and
+  the invite are unexpired, so renewing an invite never brings an old link back.
+- **The token is made when the email goes**, not when the invite is made, so no token waits in the database
+  (`invite_emails` holds none). A send that certainly did not happen (connect failure, or a refusing
+  reply) removes its hash. One whose outcome is unknown (the message was written and no reply came,
+  `email.ErrOutcomeUnknown`, or an abandoned claim) keeps it, so a mail that did arrive still signs in. This is why a resend cannot replace
+  the earlier link. `maxLinksPerInvite` only stops unbounded growth.
+- **Older invites** have their hash on `pairing_links.token_hash`; lookup tries `invite_link_tokens` first.
+  The first resend moves that hash to the child table with its old expiry. An image from before this change
+  cannot open links made after it: invite again after a rollback.
+- **`pairing_links.created_by_agent_id` is the person responsible**: who made the invite, then who last
+  sent it again. Deactivating them revokes it; redeeming as someone new, the preview and the email claim also
+  check that they are active and hold every permission of its roles (`store.InviterMayStillGive`), which is
+  what catches a demotion. The invite list does not compute that: it shows it only for an email that was
+  waiting, which fails as `inviter_changed`. No creator, no check.
+- **Lock order is invite, then email, then seats.** Redeem, resend, revoke, deactivation and the email claim
+  all take the `pairing_links` row first.
+- **A resend checks the caller as a new invite does** (roles within theirs, `RequireMayReinviteTx` for a
+  member), or `team:invite` alone would mint a link into an Admin invite.
+- **Opened** is recorded only on a person's first action on the page (`PUT /auth/invite-opened`) or on
+  redeem. Loading the page or previewing does not count: link scanners do both.
+- **Daily caps** (hosted only) are counted on `invite_emails`, so revoking and inviting again does not dodge
+  them. The workspace and per-address caps answer with one neutral message, so nobody learns that another
+  workspace invited an address.
 
 ## Agent tokens
 
@@ -275,11 +312,61 @@ email claim defaults
 to `email`. `CLERK_PUBLISHABLE_KEY` is returned only by the public config endpoint and is safe for the
 browser; no Clerk Secret Key is required because Colliedesk never calls Clerk's Backend API.
 
+### The sign-in page's own form (Colliedesk Cloud, #268)
+
+Clerk (about 370 KB) and its bot check kept a phone busy for seconds before the page settled. So on the hosted
+cloud (cloud sign-in and billing) the sign-in page draws a form of its own (`cloud-sign-in-start.tsx`):
+**Continue with Google**, an email field and **Continue**. Nothing of Clerk is downloaded until a person
+touches it. A press mounts Clerk's `<SignIn>` hidden with the typed email (`initialValues` is read only at
+mount) and presses Clerk's button once (`clerk-session.tsx`), then shows Clerk as soon as it leaves its first
+step, or after 2 seconds, so errors, CAPTCHA and sign-up checks are seen. Clerk still does all of the
+authentication: the page never calls `signIn.create` itself, or the CAPTCHA and sign-up paths would need a
+second implementation.
+
+Clerk loads at once, as before, when `clerkNeededNow` says so (`clerk-session-hint.ts`): a `__client_uat`
+cookie that is not `0` (a live Clerk session), a `#/` fragment (Google, or a later Clerk step), a workspace
+chosen ahead, or **Use another email**. It is decided once when the form mounts: Clerk changes the fragment
+and writes the cookie while a person signs in, and a second look would remount it and lose the sign-in.
+
+Traps:
+
+- **A new sign-in method in Cloud's Clerk** (Microsoft, a password) needs this form changed too. A self-hosted
+  server keeps Clerk's own form for that reason.
+- **The press depends on Clerk's class names** `.cl-signIn-start`, `.cl-formButtonPrimary`,
+  `.cl-socialButtonsBlockButton__google` and `.cl-formFieldInput`. If an upgrade renames them nothing is
+  pressed, and after 5 seconds Clerk's form is shown: check them with real Clerk on an upgrade
+  (`e2e/support/fake-clerk.ts` only copies them).
+- **`ClerkProvider` throws on a key it refuses**, which would replace the whole page. Every use goes through
+  `KeyedClerkProvider` (`clerk-load-guard.tsx`), which catches only that error (#602).
+- **Trying again** takes `ClerkProvider` off the page for one render first: its library keeps one instance per
+  page, which a remount in the same render would get back, failed. A chunk that fails twice reloads the page.
+- The email is not stored and not put in the address.
+
 ### Switching workspace
 
-Decided 2026-11-13 (owner: "best practice"): inside a workspace, the account menu lists the person's other
-workspaces, and choosing one signs them in there without a new code. Code: `listCloudWorkspaces`
-(`httpapi/cloud-auth-handlers.go`), `auth.Service.CloudWorkspaces`, `web/src/features/shell/other-workspaces.tsx`.
+Decided 2026-11-13 (owner: "best practice"): inside a workspace, the person can open another of their
+workspaces signed in, without a new code. Changed 2026-11-23 (owner, Paper "05 Access" A6-a to A6-c): the
+account menu has a **Switch workspace…** button that opens a dialog, in place of an inline list of links.
+Code: `listCloudWorkspaces` (`httpapi/cloud-auth-handlers.go`), `auth.Service.CloudWorkspaces`,
+`web/src/features/shell/switch-workspace-dialog.tsx`, `other-workspaces.tsx`, `web/src/ui/workspace-row.tsx`.
+
+- **The button shows whenever the switch can work, before anything is read.** It is there wherever
+  `workspace_hosts` and cloud sign-in are on, also for a person with one workspace. The inline list it replaced
+  showed only after Clerk had loaded and the list had answered, and turned every failure into an empty list, so
+  a failure looked the same as having no other workspace (#773). On 2026-11-23 a fresh code sign-in on Cloud
+  (`edge-0348e3e27e5c`, the same switch code as `edge-8020193cec97`) listed the other workspace on both hosts,
+  1–2 s after the menu opened, so the report was not reproduced; the dialog now makes each state visible.
+- **The dialog says which state it is in.** Opening it shows the current workspace at once (from `me`) with two
+  placeholder rows, and only then loads Clerk (its own chunk, so no page load pays for it) and asks for the list.
+  It ends in the list, "This is your only workspace", or "Could not load your other workspaces" with Try again
+  and a link to `APP_ORIGIN/sign-in`, whose chooser needs no workspace host. Each failure is logged with its
+  reason (`not-loaded` after 10 s, `not-signed-in`, `no-token`, `request-failed`, `chunk-failed`). Tests:
+  `web/src/workspace-switch.test.tsx`, `other-workspaces.test.tsx`.
+- **Each choice says where it runs and who the person is there.** The list and the 409 chooser both carry each
+  workspace's `host` (null without workspace hosts) and the person's role names in it; the 409 also names the
+  verified `email`, which the sign-in chooser shows with "Use another email" (signs Clerk out and returns to the
+  email step). Both use the same `WorkspaceRow`. Tests: `TestEachWorkspaceChoiceNamesItsAddressAndThePersonsRoles`,
+  `TestWorkspaceChoicesHaveNoAddressWithoutWorkspaceHosts`.
 
 - **The proof is the identity token, never the session.** `GET /api/v1/auth/cloud/workspaces` takes the
   Clerk session token as bearer, verifies it like the exchange (its `azp` must be `APP_ORIGIN` or this
@@ -290,9 +377,8 @@ workspaces, and choosing one signs them in there without a new code. Code: `list
   Tests: `TestTheVerifiedEmailListsOnlyItsOwnWorkspaces`, `TestOnlyAVerifiedIdentityTokenOfThisHostListsWorkspaces`.
 - **A workspace host can get that token.** Cloud's Clerk is a production instance on the root domain (its
   publishable key names `clerk.colliedesk.com`), so one Clerk session serves `app.` and every
-  `<slug>.colliedesk.com`; the host's own sign-in page already exchanges it. The menu loads Clerk in its own
-  chunk when the pointer or the focus reaches the avatar, only where `workspace_hosts` and cloud sign-in are
-  both on.
+  `<slug>.colliedesk.com`; the host's own sign-in page already exchanges it. Checked 2026-11-23: Clerk's
+  Frontend API answers CORS for a workspace host, and the token minted there (`azp` = the host) is accepted.
 - **The switch is the existing chooser and hand-off.** Each entry links to `APP_ORIGIN/sign-in?workspace=<slug>`;
   that page exchanges the live Clerk session with `workspace_slug` and hands the browser off to the chosen
   host (one-minute `handoff` link). The session on the host it came from is untouched.

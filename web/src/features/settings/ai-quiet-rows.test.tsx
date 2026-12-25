@@ -97,12 +97,12 @@ test('the dialogs that ask before AI does more by itself lead with one line, and
   closeSheet();
 });
 
-test('the dialog before automatic drafts says in one line that AI never sends', async () => {
+test('the dialog before automatic drafts says in one line that a person sends each draft', async () => {
   const drafts = slot({ slot: 'draft', source: 'server', model: 'claude-sonnet-5-5', enabled: true, active: true });
   page({ settings: settings({ server, slots: [slot(), drafts], allowance: { limit_micro_usd: 9_000_000, used_micro_usd: 0, resets_at: '2026-11-01T00:00:00Z', drafts_left: 140 },
     auto_draft_estimate: { customer_messages: 412, draft_cost_micro_usd: 64_000 } }) });
   openSheet('Reply drafts');
   fireEvent.click(within(screen.getByRole('group', { name: 'Reply drafts: default for channels' })).getByRole('radio', { name: 'Suggest' }));
   const dialog = await screen.findByRole('dialog', { name: 'Write a draft for every customer message?' });
-  expect(within(dialog).getByText('AI never sends; a person reads each draft and presses Send.')).toBeVisible();
+  expect(within(dialog).getByText('A person reads each draft and presses Send.')).toBeVisible();
 });

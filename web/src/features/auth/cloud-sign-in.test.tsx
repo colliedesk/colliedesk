@@ -1,31 +1,30 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { NotAnAgentError } from '../../api/cloud-signup';
 import { clerkAppearance, clerkFrontendHost, narrowViewport } from './clerk-appearance';
 import { CloudSignIn } from './cloud-sign-in';
 import { answerSignupQuestions } from './test-signup-answers';
 
-const clerk = vi.hoisted(() => ({ getToken: vi.fn(), signOut: vi.fn(), signedIn: true, signInProps: vi.fn(), status: 'ready' }));
+const clerk = vi.hoisted(() => ({ getToken: vi.fn(), signOut: vi.fn(), signedIn: true, loaded: true, signInProps: vi.fn(), status: 'ready' }));
 
 vi.mock('@clerk/clerk-react', () => ({
   ClerkProvider: ({ children }: { children: React.ReactNode }) => children,
   SignIn: (props: Record<string, unknown>) => { clerk.signInProps(props); return <div>Clerk widget</div>; },
-  useAuth: () => ({ getToken: clerk.getToken, isLoaded: true, isSignedIn: clerk.signedIn }),
+  useAuth: () => ({ getToken: clerk.getToken, isLoaded: clerk.loaded, isSignedIn: clerk.signedIn }),
   useClerk: () => ({ signOut: clerk.signOut, status: clerk.status }),
 }));
 
-beforeEach(() => { vi.clearAllMocks(); clerk.signedIn = true; clerk.status = 'ready'; });
+beforeEach(() => { vi.clearAllMocks(); clerk.signedIn = true; clerk.loaded = true; clerk.status = 'ready'; });
 
-test('Clerk that failed to start says sign-in could not load, and Retry shows the form once Clerk loads', async () => {
-  clerk.signedIn = false;
-  clerk.status = 'error';
+test('Clerk that failed to start says sign-in could not load, and Try again shows the form once Clerk loads', async () => {
+  Object.assign(clerk, { signedIn: false, loaded: false, status: 'error' });
   render(<CloudSignIn publishableKey="pk_test_example" onSessionToken={vi.fn()} />);
 
-  expect(await screen.findByRole('alert')).toHaveTextContent('Sign-in could not load.');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Sign-in could not load. Check your connection or ad blocker, then try again.');
   expect(screen.queryByText('Clerk widget')).not.toBeInTheDocument();
 
-  clerk.status = 'ready';
-  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  Object.assign(clerk, { loaded: true, status: 'ready' });
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
   expect(await screen.findByText('Clerk widget')).toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
@@ -174,8 +173,10 @@ test('the Clerk form drops its own first-step header and fits the panel width', 
   expect(appearance.elements.cardBox).toMatchObject({ width: '100%', maxWidth: '100%' });
 });
 
-test('on a window 480 px wide or less, the sign-in form\'s buttons and fields are 44 px tall', () => {
+test('on a touch screen or a window 480 px wide or less, the sign-in form\'s buttons and fields are 44 px tall, and its field text 16 px', () => {
 	const elements = clerkAppearance().elements as Record<string, Record<string, unknown>>;
+	expect(narrowViewport).toBe('@media (pointer: coarse), (max-width: 30rem)');
+	expect(elements.formFieldInput?.[narrowViewport]).toEqual(expect.objectContaining({ fontSize: '16px' }));
 	for (const element of ['formButtonPrimary', 'socialButtonsBlockButton', 'formFieldInput', 'otpCodeFieldInput']) {
 		expect(elements[element]?.[narrowViewport], element).toEqual(expect.objectContaining({ minHeight: '44px' }));
 	}
@@ -186,4 +187,30 @@ test('the Clerk host to warm up is read from the publishable key, and a malforme
 	expect(clerkFrontendHost('pk_live_Y2xlcmsuY29sbGllZGVzay5jb20k')).toBe('clerk.colliedesk.com');
 	expect(clerkFrontendHost('pk_test_not-base64!')).toBeUndefined();
 	expect(clerkFrontendHost('')).toBeUndefined();
+});
+
+// Clerk's script, then its form, arrive after the page: until the form is drawn, grey blocks in its shape
+// hold the panel, so nothing jumps when it comes and a person sees where the form will be.
+test('while Clerk loads, grey blocks in the shape of its form hold the panel and the wait is named for screen readers', () => {
+  clerk.loaded = false;
+  clerk.signedIn = false;
+  const { container } = render(<CloudSignIn publishableKey="pk_test_example" onSessionToken={vi.fn()} />);
+  expect(screen.getByRole('status')).toHaveTextContent('Loading sign in…');
+  expect(screen.getByRole('status')).toHaveClass('sr-only');
+  expect(container.querySelector('[aria-hidden="true"] .signin-skeleton')).not.toBeNull();
+  expect(screen.queryByText('Clerk widget')).not.toBeInTheDocument();
+});
+
+test('once Clerk has loaded, the blocks stay until its form is drawn, then give way to it', async () => {
+  clerk.signedIn = false;
+  render(<CloudSignIn publishableKey="pk_test_example" onSessionToken={vi.fn()} />);
+  expect(screen.getByText('Clerk widget')).not.toBeVisible();
+  expect(screen.getByRole('status')).toHaveTextContent('Loading sign in…');
+
+  const button = document.createElement('button');
+  button.className = 'cl-formButtonPrimary';
+  act(() => { screen.getByText('Clerk widget').append(button); });
+
+  await waitFor(() => expect(screen.getByText('Clerk widget')).toBeVisible());
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
 });

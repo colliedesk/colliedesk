@@ -10,6 +10,7 @@ import type { MembersTab } from './settings-anchors';
 import { SettingsPage } from './settings-page';
 import { TeamSection } from './team-section';
 import { useInvites } from './use-invites';
+import { pendingInvite } from './invite-list';
 
 // Settings → Members: everyone who can sign in, the invites that add people and, under Advanced, the roles they
 // hold, one tab each. A person whose roles may not read the team (team:read) is asked for none of it.
@@ -23,7 +24,7 @@ export function MembersRoute({ tab, onTab }: { tab?: MembersTab; onTab?: (tab: M
   // A team change also moves seats, sessions and assignments, so every view that shows them reloads.
   const afterTeamChange = () => { for (const key of ['agents', 'sessions', 'invites', 'billing', 'conversations', 'me', 'roles']) void refresh(key); };
   const updateAgent = useMutation({
-    mutationFn: ({ id, ...change }: { id: string; display_name?: string; active?: boolean; reassign_to?: string | null }) => api.updateAgent(id, change),
+    mutationFn: ({ id, ...change }: { id: string; display_name?: string; public_name?: string | null; active?: boolean; reassign_to?: string | null }) => api.updateAgent(id, change),
     // A rename also shows in the account menu when it is your own row.
     onSuccess: afterTeamChange,
   });
@@ -33,17 +34,16 @@ export function MembersRoute({ tab, onTab }: { tab?: MembersTab; onTab?: (tab: M
   useScrollToHashWhenReady(!loading);
   const roles = invites.roles;
   const activePeople = team.data?.items.filter((member) => !member.deactivated_at).length;
-  const pendingInvites = invites.section.invites.filter((invite) => !invite.used_at && !invite.revoked_at && Date.parse(invite.expires_at) > Date.now()).length;
-  return <SettingsPage page="members" membersTab={tab} onMembersTab={onTab} memberCounts={{ people: activePeople, invites: readsTeam ? pendingInvites : undefined }} loading={loading} timezone={me.data?.timezone ?? 'UTC'} showBilling={billingShown} showInvites={readsTeam}
-    invites={invites.section.invites} canCreateInvites={can(me.data, 'team:invite')} canRevokeInvites={can(me.data, 'team:revoke')} inviteRoles={roles.data?.items} myPermissions={me.data?.permissions}
-    inviteError={invites.section.inviteError} createdInvite={invites.section.createdInvite} creatingInvite={invites.section.creatingInvite}
-    onCreateInvite={invites.section.onCreateInvite} onRevokeInvite={invites.section.onRevokeInvite} onResendInvite={invites.section.onResendInvite} inviteNotice={invites.section.inviteNotice}
-    error={invites.revokeFailed ? messages.settingsActionFailed : undefined}
+  const pendingInvites = invites.section.invites.filter(pendingInvite).length;
+  return <SettingsPage page="members" sandbox={me.data?.workspace?.sandbox} membersTab={tab} onMembersTab={onTab} memberCounts={{ people: activePeople, invites: readsTeam ? pendingInvites : undefined }} loading={loading} timezone={me.data?.timezone ?? 'UTC'} showBilling={billingShown} showInvites={readsTeam}
+    invitesSection={invites.section} canCreateInvites={can(me.data, 'team:invite')} canRevokeInvites={can(me.data, 'team:revoke')} canManageRoles={can(me.data, 'team:manage_roles')}
+    billingLink={billingShown} inviteRoles={roles.data?.items} myPermissions={me.data?.permissions}
+    error={invites.revokeError}
     teamSection={readsTeam ? <TeamSection members={team.data?.items ?? []} currentAgentId={me.data?.agent.id} canManage={can(me.data, 'team:manage_roles')}
       roles={roles.data?.items} myPermissions={me.data?.permissions} timezone={me.data?.timezone ?? 'UTC'}
       error={updateAgent.error instanceof PlanLimitError || updateAgent.error instanceof InvalidRequestError ? updateAgent.error.message : updateAgent.isError ? messages.settingsActionFailed : undefined}
       onSetRoles={(id, roleIds) => setRoles.mutateAsync({ id, roleIds })}
-      onRename={(id, name) => updateAgent.mutateAsync({ id, display_name: name })}
+      onRename={(id, names) => updateAgent.mutateAsync({ id, ...names })}
       onDeactivate={(id, reassignTo) => updateAgent.mutate({ id, active: false, ...(reassignTo ? { reassign_to: reassignTo } : {}) })}
       onReactivate={(id) => updateAgent.mutate({ id, active: true })} /> : undefined}
     rolesSection={readsTeam ? <RolesSection /> : undefined} />;

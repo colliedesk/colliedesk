@@ -1,6 +1,7 @@
 package aiprovider
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
@@ -183,5 +184,26 @@ func TestOpenAICompatibleNeverRetries(t *testing.T) {
 	}
 	if hits := len(fake.recorded(t)); hits != 1 {
 		t.Fatalf("%d attempts, want 1", hits)
+	}
+}
+
+// The prompt marks a request carries for Claude change nothing on an OpenAI-compatible server: the same
+// system text and messages make the same body, byte for byte.
+func TestSystemPartsSendTheSameBodyAsSystem(t *testing.T) {
+	fake := newFakeAPI(t, http.StatusOK, openAIReplyText)
+	provider := newTestOpenAI(t, fake, secretKey)
+	plain := Request{Model: "llama-4", Effort: EffortLow, MaxOutput: 100, System: "rules\n\narticles",
+		Messages: []Message{{Role: RoleUser, Text: "hi"}}}
+	marked := plain
+	marked.System, marked.CacheHistory = "", true
+	marked.SystemParts = []SystemPart{{Text: "rules", Cache: true}, {Text: "articles"}}
+	for _, request := range []Request{plain, marked} {
+		if _, err := provider.Complete(context.Background(), request); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hits := fake.recorded(t)
+	if len(hits) != 2 || !bytes.Equal(hits[0].raw, hits[1].raw) {
+		t.Errorf("bodies differ:\n%s\n%s", hits[0].raw, hits[len(hits)-1].raw)
 	}
 }

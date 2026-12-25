@@ -5,9 +5,11 @@
 // with the tab or after a day. The server checks every value again.
 // The site whose link first opened the sign-in page in the tab is kept beside it, as its host name only: an
 // AI assistant's link has no utm_* keys, so the referrer is all that says where the person came from.
-const keys = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'ttclid', 'fbclid'] as const;
+// landing_path is the first colliedesk.com page of the visit (/vs/zendesk), only a lowercase path.
+const keys = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'ttclid', 'fbclid', 'landing_path'] as const;
 const clickIDs = ['ttclid', 'fbclid'] as const;
 const plainValue = /^[A-Za-z0-9._-]{1,300}$/;
+const landingPath = /^\/[a-z0-9/._-]{0,200}$/;
 const storageKey = 'colliedesk.signup-attribution';
 const referrerKey = 'colliedesk.signup-referrer';
 const hostName = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
@@ -28,7 +30,7 @@ export function attributionFromSearch(search: string): Values {
   const values: Values = {};
   for (const key of keys) {
     const value = params.get(key);
-    if (value !== null && plainValue.test(value)) values[key] = value;
+    if (value !== null && (key === 'landing_path' ? landingPath : plainValue).test(value)) values[key] = value;
   }
   return values;
 }

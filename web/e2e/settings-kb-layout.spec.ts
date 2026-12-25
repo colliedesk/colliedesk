@@ -25,7 +25,7 @@ test('on a 390 px screen Knowledge base → Settings fits the screen, with nothi
   await page.setViewportSize({ width: 390, height: 844 });
   await newDesk(page, 'Narrow Help Center');
   await page.goto(`${servers.main}/knowledge/settings`);
-  const card = page.getByRole('region', { name: 'Help center' });
+  const card = page.getByRole('region', { name: 'Help center', exact: true });
   await expect(card.locator('.settings-body input').first()).toBeVisible();
   const widths = await page.evaluate(() => {
     const main = document.querySelector('main')!;
@@ -90,7 +90,9 @@ async function frameOf(page: Page) {
     const rules = Array.from(document.querySelectorAll<HTMLElement>('main *')).filter((element) => {
       const rect = element.getBoundingClientRect();
       const style = getComputedStyle(element);
-      const drawn = parseFloat(style.borderBottomWidth) > 0 && style.borderBottomStyle !== 'none' || parseFloat(style.borderTopWidth) > 0 && style.borderTopStyle !== 'none';
+      // A rule is a border, or a 1 px inset shadow (the tab row's line, drawn inside its scroll box).
+      const drawn = parseFloat(style.borderBottomWidth) > 0 && style.borderBottomStyle !== 'none' || parseFloat(style.borderTopWidth) > 0 && style.borderTopStyle !== 'none'
+        || /\b0px -1px 0px( 0px)? inset/.test(style.boxShadow);
       return drawn && rect.width >= 600 && rect.height < 500 && rect.bottom <= first.getBoundingClientRect().top + 1 && rect.top >= tabsBottom - 40;
     }).length;
     return { title: box(document.querySelector('main h1')!), tabs: box(tabs), rules };
@@ -192,7 +194,7 @@ test('Settings → Data: the Export card is one row, the title and what it does 
   await page.screenshot({ path: test.info().outputPath('data-export-1440.png') });
 });
 
-for (const [width, least] of [[1440, 32], [390, 44]] as const) {
+for (const [width, least] of [[1440, 28], [390, 44]] as const) {
   test(`Settings → Members: the role buttons are as tall as the buttons around them at ${width} px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await newDesk(page, `Role Buttons ${width}`);

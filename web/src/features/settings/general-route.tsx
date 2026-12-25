@@ -4,6 +4,7 @@ import { can } from '../../lib/can';
 import { useScrollToHashWhenReady } from '../../lib/scroll-to-hash';
 import { useBillingShown } from '../billing/billing-shown';
 import { NumbersSection } from './numbers/numbers-section';
+import { SatisfactionSection } from './satisfaction-section';
 import { saveState } from './save-feedback';
 import { SettingsPage } from './settings-page';
 
@@ -22,5 +23,6 @@ export function GeneralRoute() {
     workspaceTimezoneSave={saveState(workspaceTimezone)} workspaceName={me.data?.workspace.name} workspaceNameSave={saveState(workspaceName)}
     onSetWorkspaceName={(name) => workspaceName.mutateAsync(name)} workspaceTimezone={me.data?.workspace.timezone}
     onSetWorkspaceTimezone={(value) => workspaceTimezone.mutateAsync(value)}
+    satisfactionSection={<SatisfactionSection settings={me.data?.satisfaction} />}
     numbersSection={can(me.data, 'conversations:read') ? <NumbersSection /> : undefined} />;
 }

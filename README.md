@@ -4,7 +4,7 @@
 
 **The open-source alternative to Freshdesk, Zendesk and Help Scout** for small support teams
 ([compare](https://colliedesk.com/compare)).
-Leave Freshdesk with all your data. AI that actually answers tickets is included, not an add-on.
+Leave Freshdesk with all your data. AI reply drafts are included, not an add-on.
 Flat price, no per-agent fees ([pricing](https://colliedesk.com/pricing)).
 
 Think of Colliedesk as the sheepdog for your support queue: the AI herds every ticket home,
@@ -47,10 +47,27 @@ one-time sign-in URL. Colliedesk does not use passwords. Details: [docs/self-hos
 
 ## What works today
 
-- Passwordless sign-in with one-time pairing and invite links, optional cloud sign-in, and revocable sessions.
-- Shared inbox: reply, private notes, status, assignee, tags, search, pagination.
-- Workspaces fully isolated from each other.
-- Per-workspace timezone with per-agent override.
+- **Shared inbox**: reply, private notes with @mentions, status, assignee, tags, saved replies and
+  search ([inbox](docs/user/inbox.md)).
+- **Channels**: support email, a web form, a help chat on your site and Zalo OA
+  ([channels](docs/user/channels.md)).
+- **Help center**: a knowledge base with an AI chat that answers customers from your published
+  articles only and hands the chat to a person on request ([knowledge base](docs/user/knowledge-base.md),
+  [AI chat](docs/user/ai-chat.md)).
+- **AI reply drafts**: a person accepts each draft. An [AI backtest](docs/user/ai-backtest.md) shows how
+  drafts would have answered your past tickets before you rely on them ([AI](docs/user/ai.md)).
+- **MCP server**: Claude Code, Codex, Cursor, VS Code or Claude Desktop can work your inbox with the
+  permissions of the person who connected them ([connect an AI agent](docs/user/mcp.md)).
+- **Rules, response targets and satisfaction ratings**: route new conversations, measure reply and
+  resolve times in business hours, and ask customers "Good or Bad?" after a resolve
+  ([rules](docs/user/rules.md), [response targets](docs/user/response-targets.md),
+  [ratings](docs/user/satisfaction.md)).
+- **Import from Freshdesk and Help Scout**, each with a reconcile report, and
+  [export all your data](docs/user/export.md) as one ZIP at any time
+  ([Freshdesk](docs/user/import-freshdesk.md), [Help Scout](docs/user/import-helpscout.md)).
+- **Team and security**: passwordless sign-in, invite links, [roles and permissions](docs/user/roles-and-permissions.md),
+  per-workspace timezone with per-agent override, revocable sessions, and workspaces fully isolated
+  from each other.
 
 User guides: [docs/user](docs/user/README.md). Running your own server: [docs/self-host](docs/self-host/README.md). Both are also published at [colliedesk.com/docs](https://colliedesk.com/docs) by [colliedesk/colliedesk.com](https://github.com/colliedesk/colliedesk.com).
 

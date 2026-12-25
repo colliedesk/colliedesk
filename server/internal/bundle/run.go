@@ -27,8 +27,13 @@ import (
 // everything in a transaction it rolls back, and stores no file.
 type Options struct {
 	WorkspaceSlug string
-	DryRun        bool
-	Storage       attachments.Storage
+	// WorkspaceID, when the caller already knows it, skips the lookup of WorkspaceSlug.
+	WorkspaceID string
+	DryRun      bool
+	Storage     attachments.Storage
+	// Exclusive: the caller already keeps other writers out of the workspace, so the run takes no lock
+	// of its own, which would hold a second connection for as long as it writes.
+	Exclusive bool
 }
 
 // Line is one count of the reconcile: what the source system holds, what the bundle carries, what was
@@ -68,19 +73,27 @@ func (e *ErrTarget) Error() string {
 // Run imports an archive into a workspace, in one transaction, and reconciles it: a single difference
 // rolls everything back and the report says FAILED.
 func Run(ctx context.Context, pool *pgxpool.Pool, archive Archive, options Options) (Report, error) {
-	db := database.New(pool)
+	return RunWithDB(ctx, database.New(pool), archive, options)
+}
+
+// RunWithDB is Run on db as is, for example one built with database.NewSplit.
+func RunWithDB(ctx context.Context, db *database.DB, archive Archive, options Options) (Report, error) {
 	b := archive.Bundle
 	source := "bundle:" + b.Source
 	report := Report{Source: source, Workspace: options.WorkspaceSlug, DryRun: options.DryRun, Problems: []string{}}
-	workspaceID, err := db.WorkspaceIDBySlug(ctx, options.WorkspaceSlug)
-	if err != nil {
-		return report, err
+	workspaceID, err := options.WorkspaceID, error(nil)
+	if workspaceID == "" {
+		if workspaceID, err = db.WorkspaceIDBySlug(ctx, options.WorkspaceSlug); err != nil {
+			return report, err
+		}
 	}
-	release, err := importkit.AcquireRunLock(ctx, db, workspaceID)
-	if err != nil {
-		return report, err
+	if !options.Exclusive {
+		release, err := importkit.AcquireRunLock(ctx, db, workspaceID)
+		if err != nil {
+			return report, err
+		}
+		defer release()
 	}
-	defer release()
 	w := &writer{db: db, workspaceID: workspaceID, source: source, archive: archive, dryRun: options.DryRun, storage: options.Storage,
 		contacts: map[string]string{}, agents: map[string]string{}, channels: map[string]string{}, objects: map[string]attachments.Object{}, chats: map[string]bool{}}
 	if err := w.refuseImported(ctx, db, options.WorkspaceSlug); err != nil {

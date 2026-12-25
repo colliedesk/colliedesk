@@ -6,6 +6,8 @@ set -eu
 main() {
 
 DOCKER=${DOCKER:-docker}
+# What a fresh install runs: the PostgreSQL release Colliedesk Cloud runs, pinned by digest.
+POSTGRES_IMAGE=postgres:19.0-bookworm@sha256:f4859caf96de494e38efa69ed703b08a5bbd9605e152e604f2daec8841c87c41
 OPENSSL=${OPENSSL:-openssl}
 SLEEP=${SLEEP:-sleep}
 TARGET_DIR=./colliedesk
@@ -146,8 +148,10 @@ name: colliedesk
 
 services:
   postgres:
-    image: postgres:17-bookworm
+    image: @POSTGRES_IMAGE@
     environment:
+      # Where PostgreSQL 17 kept its data (19's image moved it), so the volume's path never depends on the major.
+      PGDATA: /var/lib/postgresql/data
       POSTGRES_DB: colliedesk
       POSTGRES_USER: ${POSTGRES_USER:-colliedesk}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -204,6 +208,71 @@ volumes:
   postgres-data:
   attachments-data:
 COMPOSE
+# PostgreSQL cannot open data written by another major, and Colliedesk runs on 19: a fresh install gets 19,
+# and a bundled volume made by 16, 17 or 18 stops the installer until upgrade-postgres.sh moved it
+# (docs/self-host/upgrade.md#postgresql-versions).
+# PG_VERSION is read with the compose file that runs the install today, or with this run's when there is none.
+cd "$TARGET_DIR"
+# The data stays in the volume compose.yaml names: postgres19-data once upgrade-postgres.sh moved it.
+PG_KEY=
+if [ -f compose.yaml ]; then
+  PG_KEY=$(sed -n 's#^      - \([A-Za-z0-9_.-]*\):/var/lib/postgresql/data$#\1#p' compose.yaml | head -n 1)
+elif [ -f .postgres-upgrade ]; then
+  # compose.yaml lost after upgrade-postgres.sh: the state it left names the volume of the data.
+  case $(sed -n 's/^state=//p' .postgres-upgrade | tail -n 1) in
+    done) PG_KEY=postgres19-data ;;
+    failed | rolled_back) PG_KEY=$(sed -n 's/^old_key=\([A-Za-z0-9_.-]*\)$/\1/p' .postgres-upgrade | tail -n 1) ;;
+    *)
+      rm -f compose.yaml.next
+      fail "compose.yaml is gone and the PostgreSQL upgrade recorded in .postgres-upgrade has not finished, so either data volume may hold the data. Nothing was changed. Put compose.yaml back from a backup, then finish what upgrade-postgres.sh started (run it again, or with --rollback): docs/self-host/upgrade.md#postgresql-versions"
+      ;;
+  esac
+fi
+PG_KEY=${PG_KEY:-postgres-data}
+render_compose() {
+  sed -e "s|@POSTGRES_IMAGE@|$1|" -e "s#^      - postgres-data:/var/lib/postgresql/data\$#      - $PG_KEY:/var/lib/postgresql/data#" \
+    -e "s#^  postgres-data:\$#  $PG_KEY:#" compose.yaml.next >"$2"
+}
+refuse() { rm -f compose.yaml.next compose.yaml.probe compose.yaml.tmp; fail "$1"; }
+# The probe reads the compose setup docker compose up reads (overrides included) when there is one.
+probe() {
+  if [ -f compose.yaml.probe ]; then "$DOCKER" compose -f compose.yaml.probe "$@"; else "$DOCKER" compose "$@"; fi
+}
+rm -f compose.yaml.probe
+if ! grep -q '^  postgres:' compose.yaml 2>/dev/null; then render_compose "$POSTGRES_IMAGE" compose.yaml.probe; fi
+PG_MAJOR=$(probe run --rm --no-deps -T --entrypoint sh postgres -c \
+  'if [ -f /var/lib/postgresql/data/PG_VERSION ]; then cat /var/lib/postgresql/data/PG_VERSION; else echo none; fi' </dev/null) ||
+  refuse "could not read the PostgreSQL version of the database volume. Run docker compose ps in $TARGET_DIR for details."
+rm -f compose.yaml.probe
+# An install on an external database does not use the bundled volume: its DATABASE_URL names a host
+# other than the bundled service postgres.
+DB_URL=$(sed -n 's/^DATABASE_URL=//p' .env | tail -n 1)
+DB_HOST=${DB_URL#*://}
+DB_HOST=${DB_HOST%%[/?]*}
+DB_HOST=${DB_HOST##*@}
+DB_HOST=${DB_HOST%%:*}
+case $DB_URL:$DB_HOST in : | *:postgres) BUNDLED=1 ;; *) BUNDLED= ;; esac
+case $PG_MAJOR in
+  none)
+    if [ -n "$BUNDLED" ] && [ -f .initialized ]; then
+      refuse 'the database volume holds no PostgreSQL data, but this install was set up before. Restore the volume or the backup (docs/self-host/upgrade.md#roll-back) before running the installer again.'
+    fi
+    PG_IMAGE=$POSTGRES_IMAGE ;;
+  19) PG_IMAGE=$POSTGRES_IMAGE ;;
+  16 | 17 | 18)
+    # The script comes from main, like this installer, so the two agree on the image and the volume.
+    [ -z "$BUNDLED" ] || refuse "the database volume holds PostgreSQL $PG_MAJOR; Colliedesk runs on PostgreSQL 19 or newer. compose.yaml was not changed. Move the database to 19 in $TARGET_DIR, then run the installer again:
+  curl -fsSLO https://raw.githubusercontent.com/colliedesk/colliedesk/main/upgrade-postgres.sh
+  sh upgrade-postgres.sh
+See https://github.com/colliedesk/colliedesk/blob/main/docs/self-host/upgrade.md#postgresql-versions"
+    # An external database leaves the bundled volume unused; the server checks the version of the one it uses.
+    PG_IMAGE=postgres:$PG_MAJOR-bookworm ;;
+  *) refuse "the database volume holds PostgreSQL $PG_MAJOR, which this installer does not run (19, or 16 to 18 for an install on an external database). compose.yaml was not changed." ;;
+esac
+render_compose "$PG_IMAGE" compose.yaml.tmp
+mv compose.yaml.tmp compose.yaml.next
+cd - >/dev/null
+
 # The compose file this run replaces stays next to it, so the older image can run again with it.
 REPLACED=
 if [ -f "$TARGET_DIR/compose.yaml" ] && ! cmp -s "$TARGET_DIR/compose.yaml" "$TARGET_DIR/compose.yaml.next"; then

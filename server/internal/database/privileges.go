@@ -38,11 +38,13 @@ const (
 	PrivilegeRetention Privilege = "retention"
 	// PrivilegeWorkspaceBySlug resolves the workspace a CLI command names (pair, import, undo).
 	PrivilegeWorkspaceBySlug Privilege = "workspace-by-slug"
-	// PrivilegeSessionToken resolves the workspace of a session from its token hash.
+	// PrivilegeSessionToken resolves the workspace of a session from its token hash, and for a session of
+	// a sandbox whether its person is still active in the workspace it copies (a yes or no).
 	PrivilegeSessionToken Privilege = "session-token"
 	// PrivilegeLinkToken resolves the workspace of a pairing or invite link from its token hash.
 	PrivilegeLinkToken Privilege = "link-token"
-	// PrivilegeCloudIdentity lists the workspaces where a verified cloud email is an agent.
+	// PrivilegeCloudIdentity lists the workspaces where a verified cloud email is an agent, with that
+	// agent's role names there; only slugs, names, ids and role names leave the transaction.
 	PrivilegeCloudIdentity Privilege = "cloud-identity"
 	// PrivilegeReplyToken resolves the workspace of inbound mail from the reply token in its address.
 	PrivilegeReplyToken Privilege = "reply-token"
@@ -69,6 +71,10 @@ const (
 	// them by itself and whose time came, for the auto-close worker; each is then closed in its own
 	// workspace.
 	PrivilegeAutoCloseClaim Privilege = "auto-close-claim"
+	// PrivilegeTimeRuleClaim lists the pairs of an enabled rule after a wait and a conversation of the
+	// same workspace that are due (#867), for the time rule worker; each pair then runs in its own
+	// workspace. Only ids and the wait leave the transaction.
+	PrivilegeTimeRuleClaim Privilege = "time-rule-claim"
 	// PrivilegeStatusNoticeClaim lists the conversations of every workspace a bulk status change marked to
 	// tell their customers, for the status notice worker; each is then told in its own workspace.
 	PrivilegeStatusNoticeClaim Privilege = "status-notice-claim"
@@ -100,6 +106,18 @@ const (
 	// stopped, or whose text was erased. Only keys leave the transaction; the stored bytes go through the
 	// scoped DiscardObject.
 	PrivilegeDraftFileSweep Privilege = "draft-file-sweep"
+	// PrivilegeKBArticleViews adds the help center article views counted in memory, for every
+	// workspace, to kb_article_views in one statement; each row names its own workspace and article, a
+	// count whose article is gone is skipped, and nothing leaves the transaction.
+	PrivilegeKBArticleViews Privilege = "kb-article-views"
+	// PrivilegeKBSearchRetention deletes, in every workspace, the help center searches older than the
+	// server's kb_searches.retention_days with one DELETE; nothing leaves the transaction.
+	PrivilegeKBSearchRetention Privilege = "kb-search-retention"
+	// PrivilegeHelpCenterAnalytics lists the workspaces that send their help center page views to GA4 or
+	// Plausible, and records in one statement, for every workspace, when a page view was last accepted
+	// or refused. Only workspace ids leave the transaction; each target and its sealed API secret are
+	// read in their own workspace.
+	PrivilegeHelpCenterAnalytics Privilege = "help-center-analytics"
 	// PrivilegeBillingReconcile reads every workspace id and every stored Polar subscription, so the
 	// operator command can compare them with Polar's list. Writes go through the scoped path.
 	PrivilegeBillingReconcile Privilege = "billing-reconcile"
@@ -109,40 +127,86 @@ const (
 	PrivilegeMailboxGrantShared Privilege = "mailbox-grant-shared"
 	// PrivilegeHelpCenterHost finds the workspace whose help center serves on a custom host name (the
 	// request's Host, or the name the reverse proxy asks a certificate for), and, for the certificate
-	// question, the workspaces still waiting to prove they own it. Only workspace ids leave the
-	// transaction; the token, the check and the pages run scoped to each workspace.
+	// question, the help centers still waiting to prove they own it. Only workspace and help center ids
+	// leave the transaction; the token, the check and the pages run scoped to each workspace.
 	PrivilegeHelpCenterHost Privilege = "help-center-host"
+	// PrivilegeInviteEmails lists, in every workspace, the invite emails that wait to be sent (workspace ids
+	// and row ids only; each is claimed, written and sent in its own workspace), and counts the invite emails
+	// an address got from every workspace in a day, to cap them. Only ids and numbers leave the transaction.
+	PrivilegeInviteEmails Privilege = "invite-emails"
+	// PrivilegeHelpCenterRequestEmails counts the emails of help center requests (confirmations and
+	// sign-in links) one address got from every workspace of the server in the last hour and day, with the
+	// workspace's own count and its waiting files' size, to cap them. Only the numbers leave the
+	// transaction; nothing of another workspace's requests does.
+	PrivilegeHelpCenterRequestEmails Privilege = "help-center-request-emails"
+	// PrivilegeHelpCenterRequestSweep deletes, in every workspace, the help center requests not confirmed
+	// within 7 days and the ended sessions of My requests; only the workspace ids and storage keys of the
+	// deleted files leave it, each file then removed in its own workspace when nothing else uses it. It
+	// also lists the emails of help center requests that wait to be sent (workspace ids and row ids only;
+	// each is claimed, written and sent in its own workspace).
+	PrivilegeHelpCenterRequestSweep Privilege = "help-center-request-sweep"
 	// PrivilegeHelpCenterDomainTakeover moves a custom help center host name from the workspace active on
 	// it to another workspace whose claim DNS proves now, when the same DNS answer does not prove the
 	// holder's claim (its CNAME target or its TXT token). One transaction locks the holder's row,
 	// compares its claim and token with what DNS showed inside the database, puts it back to pending and
 	// activates the new claim; only the holder's workspace id leaves it, to refresh the server's cache.
 	PrivilegeHelpCenterDomainTakeover Privilege = "help-center-domain-takeover"
-	// PrivilegeHelpCenterDomainRecheck lists the workspaces with an active custom help center domain for
-	// the daily DNS re-check. Only workspace ids leave the transaction; each check reads and records in
-	// its own workspace.
+	// PrivilegeHelpCenterDomainRecheck lists the help centers with an active custom domain for the daily
+	// DNS re-check. Only workspace and help center ids leave the transaction; each check reads and
+	// records in its own workspace.
 	PrivilegeHelpCenterDomainRecheck Privilege = "help-center-domain-recheck"
 	// PrivilegeMailboxKeepAlive lists, in every workspace, the connected mailboxes of a provider whose grant
 	// was not renewed for a week, so a quiet Microsoft 365 grant is refreshed before it expires unused. Only
 	// workspace and channel ids leave the transaction; each grant is read and renewed in its own workspace.
 	PrivilegeMailboxKeepAlive Privilege = "mailbox-keep-alive"
+	// PrivilegeMailboxInboxRead lists, in every workspace, the connected Gmail mailboxes whose grant may read
+	// the inbox, least recently read first, so the inbox reader brings their new mail in. Only workspace and
+	// channel ids leave the transaction; each mailbox is read and its mail stored in its own workspace.
+	PrivilegeMailboxInboxRead Privilege = "mailbox-inbox-read"
 	// PrivilegeAIJobClaim leases due AI tasks of every workspace for the AI worker; closes the usage rows
-	// a dead process left started; expires AI drafts and triage suggestions nobody decided on for a week and erases the text of
-	// drafts that ended 90 days ago. Only task ids, workspace ids and claim tokens leave the claim; each
-	// task is then read, run and recorded in its own workspace, and the sweeps return nothing.
+	// and lookups a dead process left started; erases what a draft's lookups sent and got with its text; expires AI drafts and triage suggestions nobody decided on for a week and erases the text of
+	// drafts that ended 90 days ago; ends AI backtests left without a task (interrupted) and erases the texts of backtests that
+	// ended 90 days ago; and claims the emails of backtests that ended. Only task ids, workspace ids and claim tokens leave the
+	// task claim, and only workspace and backtest ids the email claim; each task is then read, run and recorded, and each email
+	// read and sent, in its own workspace, and the sweeps return nothing.
 	PrivilegeAIJobClaim Privilege = "ai-job-claim"
 	// PrivilegeAIRetrievalQueue lists the workspaces that have knowledge base articles or conversations
 	// queued for AI retrieval to build. Only workspace ids leave the transaction; each is built in its
 	// own scope.
 	PrivilegeAIRetrievalQueue Privilege = "ai-retrieval-queue"
+	// PrivilegeKBGapQueue lists the workspaces that have knowledge gap signals queued for the gap
+	// worker. Only workspace ids leave the transaction; each workspace's signals are read, masked and
+	// grouped in its own scope.
+	PrivilegeKBGapQueue Privilege = "kb-gap-queue"
+	// PrivilegeKBGapTopics lists the workspaces that resolved enough conversations in the last 30 days
+	// to look for recurring topics no article answers. Only workspace ids leave the transaction; each
+	// workspace's conversations and articles are compared in its own scope.
+	PrivilegeKBGapTopics Privilege = "kb-gap-topics"
 	// PrivilegeResultsClaim adds a results_state row for every workspace without one and leases the
 	// workspaces whose results page numbers are due. Only workspace ids leave the transaction; each is
 	// computed and stored in its own scope.
 	PrivilegeResultsClaim Privilege = "results-claim"
+	// PrivilegeResultsHistoryMail lists the workspaces where an email about their history, their old help
+	// desk's renewal or their plan's renewal may be due, and the active subscriptions the operator has not
+	// heard of. Only workspace and subscription ids leave the transaction; each workspace is read, claimed
+	// and mailed in its own scope.
+	PrivilegeResultsHistoryMail Privilege = "results-history-mail"
 	// PrivilegeTrialReminder lists the workspaces whose trial ends within three days, for the trial-ending
 	// emails to their admins. Only workspace ids leave the transaction; each workspace's access is read, its
 	// admins found, their reminders claimed and settled in its own scope.
 	PrivilegeTrialReminder Privilege = "trial-reminder"
+	// PrivilegeQuietMailbox lists, in every workspace, the live email channels that were busy before a
+	// silence of 24 hours or more, for the quiet-mailbox warning. Only workspace ids, channel ids and the
+	// time of the last email leave the transaction; each channel is checked again, its spell recorded and
+	// its admins found and emailed in its own scope.
+	PrivilegeQuietMailbox Privilege = "quiet-mailbox"
+	// PrivilegeLifecycleEmail lists the cloud sign-ups in the trial email sequence (#242) and their setup steps,
+	// for the sequence's passes and the operator console's Trials screen: workspace ids, names, slugs, times,
+	// the emails' keys, status, the drafts' text and the name and address of a draft's recipient leave the transaction; each workspace's facts are read and
+	// its emails claimed and settled in its own scope. It also reads, in the one workspace the operator named
+	// for replies (lifecycle.reply_workspace), the sender address and time of incoming mail, to pause the
+	// workspace whose recipient replied; nothing of the message leaves.
+	PrivilegeLifecycleEmail Privilege = "lifecycle-email"
 	// PrivilegeAutofixClaim leases the Autofix fixes in progress of every workspace whose next check is
 	// due (a Cursor run to start or to read), for the Autofix worker. Only workspace ids, fix ids and
 	// connectors leave the transaction; each fix is then read, sent and moved in its own workspace.
@@ -189,4 +253,41 @@ const (
 	// sending by a stopped server, for the mention email sender. Only workspace ids and mention ids leave
 	// the transaction; each email is then claimed, read, sent and settled in its own workspace.
 	PrivilegeMentionEmailClaim Privilege = "mention-email-claim"
+	// PrivilegeKBReviewEmailClaim lists the knowledge base review emails of every workspace (to a reviewer,
+	// or to the author once decided) that are queued, or left sending by a stopped server. Only workspace,
+	// review and agent ids leave the transaction; each email is then claimed, read, sent and settled in its
+	// own workspace.
+	PrivilegeKBReviewEmailClaim Privilege = "kb-review-email-claim"
+	// PrivilegeKBConflictQueue lists the workspaces that have sent replies queued to be checked against
+	// their knowledge base. Only workspace ids leave the transaction; each reply is then matched, sent to
+	// the workspace's model and flagged in its own workspace.
+	PrivilegeKBConflictQueue Privilege = "kb-conflict-queue"
+	// PrivilegeAutoSendClaim lists the AI drafts of every workspace whose hold before AI sends them by
+	// itself ended (#281). Only workspace and draft ids leave the transaction; each draft is then checked
+	// again, sent or stopped in its own workspace.
+	PrivilegeAutoSendClaim Privilege = "auto-send-claim"
+	// PrivilegeAutoAnswerFeedback resolves the workspace and draft of a customer's feedback link (/f/<token>)
+	// from the hash of its token. Only the two ids leave the transaction; the page is read and the answer
+	// recorded in that workspace.
+	PrivilegeAutoAnswerFeedback Privilege = "auto-answer-feedback"
+	// PrivilegeAutoAnswerQuietClaim lists the replies AI sent of every workspace whose conversation stayed
+	// quiet for 7 days. Only workspace, draft and conversation ids leave the transaction; each is checked
+	// again and resolved in its own workspace.
+	PrivilegeAutoAnswerQuietClaim Privilege = "auto-answer-quiet-claim"
+	// PrivilegeSatisfactionLink resolves the workspace and survey of a customer's rating link (/r/<token>)
+	// from the hash of its token (#120). Only the two ids leave the transaction; the page is read and the
+	// rating recorded in that workspace.
+	PrivilegeSatisfactionLink Privilege = "satisfaction-link"
+	// PrivilegeSatisfactionClaim lists the rating requests of every workspace whose hour after the resolve
+	// is over (#120). Only workspace and survey ids leave the transaction; each is checked again and sent
+	// or cancelled in its own workspace.
+	PrivilegeSatisfactionClaim Privilege = "satisfaction-claim"
+	// PrivilegeSandbox finds the sandbox of a workspace or the workspace a sandbox copies, and creates a
+	// sandbox. Only ids, slugs and names leave the transaction; members, content and links are read and
+	// written in one workspace's scope.
+	PrivilegeSandbox Privilege = "sandbox"
+	// PrivilegeTriage counts, over every workspace, the mail waiting and failed in each direction and the
+	// age of the oldest one waiting, for the operator's `collie triage`. Only numbers leave the
+	// transaction.
+	PrivilegeTriage Privilege = "triage"
 )

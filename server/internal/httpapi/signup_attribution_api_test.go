@@ -135,3 +135,60 @@ func TestFirstPaymentCarriesTheSiteThatSentTheSignup(t *testing.T) {
 		t.Fatalf("subscription_activated=%+v, want one for plan founding with referrer_host claude.ai", events)
 	}
 }
+
+func TestSignupStoresTheLandingPageAndCountsItWithTheTrial(t *testing.T) {
+	funnel := &recordingFunnel{}
+	f := newSignupFixture(t, func(config *httpapi.Config) { config.Funnel = funnel })
+	// The person first opened colliedesk.com on its Zendesk comparison page, then signed up from there.
+	created := f.signUpWith(t, "vera@landing.example.com", defaultPeer, map[string]any{
+		"workspace_name": "Landed Acme", "source": "search", "attribution": map[string]any{"landing_path": "/vs/zendesk"},
+	})
+	wantResponse(t, created, http.StatusCreated, "")
+	me := f.meAfter(t, created)
+	if got := queryString(t, f.pool, `SELECT COALESCE(landing_path,'none') FROM workspace_onboarding WHERE workspace_id=$1`, me.Workspace.ID); got != "/vs/zendesk" {
+		t.Fatalf("stored landing_path=%q, want /vs/zendesk", got)
+	}
+	events := funnel.named("trial_started")
+	if len(events) != 1 || events[0].Properties["landing_path"] != "/vs/zendesk" || events[0].Properties["source"] != "search" {
+		t.Fatalf("trial_started=%+v, want one with landing_path /vs/zendesk and source search", events)
+	}
+}
+
+func TestSignupDropsALandingPathThatIsNotAPath(t *testing.T) {
+	for _, path := range []string{"/VS/Zendesk", "vs/zendesk", "/vs/zendesk?q=1", "/a b", "/a%20b", "https://colliedesk.com/vs/zendesk"} {
+		t.Run(path, func(t *testing.T) {
+			funnel := &recordingFunnel{}
+			f := newSignupFixture(t, func(config *httpapi.Config) { config.Funnel = funnel })
+			created := f.signUpWith(t, "drop@landing.example.com", defaultPeer, map[string]any{"workspace_name": "Dropped Acme", "attribution": map[string]any{"landing_path": path}})
+			wantResponse(t, created, http.StatusCreated, "")
+			me := f.meAfter(t, created)
+			if got := queryString(t, f.pool, `SELECT COALESCE(landing_path,'none') FROM workspace_onboarding WHERE workspace_id=$1`, me.Workspace.ID); got != "none" {
+				t.Fatalf("stored landing_path=%q for %q, want none", got, path)
+			}
+			if events := funnel.named("trial_started"); len(events) != 1 || events[0].Properties["landing_path"] != nil {
+				t.Fatalf("trial_started=%+v, want one without landing_path", events)
+			}
+		})
+	}
+}
+
+func TestFirstPaymentCarriesTheLandingPageOfTheSignup(t *testing.T) {
+	funnel := &recordingFunnel{}
+	f := newBillingFixtureWith(t, func(config *httpapi.Config) { config.Funnel = funnel })
+	if _, err := f.pool.Exec(t.Context(), `INSERT INTO workspace_onboarding(workspace_id, source, landing_path) VALUES($1,'search','/vs/zendesk')`, f.workspaceA); err != nil {
+		t.Fatal(err)
+	}
+	f.mustDeliver(t, "msg_landed_founding", f.foundingEvent(f.workspaceA, "sub_landed_founding"))
+	f.mustDeliver(t, "msg_unlanded_founding", f.foundingEvent(f.workspaceB, "sub_unlanded_founding"))
+	byWorkspace := map[string]map[string]any{}
+	for _, event := range funnel.named("subscription_activated") {
+		byWorkspace[event.Workspace] = event.Properties
+	}
+	if landed := byWorkspace[f.workspaceA]; len(landed) != 2 || landed["landing_path"] != "/vs/zendesk" || landed["plan"] != "founding" {
+		t.Fatalf("workspace A properties=%v, want plan founding with landing_path /vs/zendesk", landed)
+	}
+	// Workspace B paid too: it must not get A's landing page.
+	if other := byWorkspace[f.workspaceB]; len(other) != 1 || other["plan"] != "founding" {
+		t.Fatalf("workspace B properties=%v, want only plan founding", other)
+	}
+}

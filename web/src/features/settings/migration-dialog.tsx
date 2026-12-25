@@ -20,6 +20,10 @@ interface MigrationDialogProps {
   plan?: MigrationPlan;
   onSend: (input: { freshdesk_address: string; times: string }) => Promise<MigrationRequest>;
   onDismiss: () => void;
+  // defaultAddress starts the Freshdesk address field, from the latest import where there is one.
+  defaultAddress?: string;
+  // selfServe false leaves out "Import it myself", for a dialog opened from the import page itself.
+  selfServe?: boolean;
 }
 
 const fieldMessage = (error: unknown, field: string): string | undefined => {
@@ -29,9 +33,9 @@ const fieldMessage = (error: unknown, field: string): string | undefined => {
 
 // MigrationDialog is the one job after paying for Founding or Team 25: send us the Freshdesk address (and
 // times that suit) so we can move the data. A failed send keeps what was typed; a sent one says when to expect an answer.
-export function MigrationDialog({ welcome, plan: asked, onSend, onDismiss }: MigrationDialogProps) {
+export function MigrationDialog({ welcome, plan: asked, onSend, onDismiss, defaultAddress, selfServe = true }: MigrationDialogProps) {
   const plan = welcome?.plan ?? asked ?? 'founding';
-  const [address, setAddress] = useState('');
+  const [address, setAddress] = useState(defaultAddress ?? '');
   const [times, setTimes] = useState('');
   const [state, setState] = useState<State>('editing');
   const [addressError, setAddressError] = useState<string>();
@@ -66,7 +70,7 @@ export function MigrationDialog({ welcome, plan: asked, onSend, onDismiss }: Mig
     : <>
       <button type="submit" className="primary-action" aria-busy={sending || undefined} disabled={sending}>
         {sending ? <><span className="spinner" aria-hidden="true" />{billingMessages.migrationSending}</> : state === 'failed' ? billingMessages.migrationRetry : billingMessages.migrationSend}</button>
-      <a className="link-action" href="/settings/data" onClick={onDismiss}>{billingMessages.migrationSelfServe}</a>
+      {selfServe && <a className="link-action" href="/settings/data" onClick={onDismiss}>{billingMessages.migrationSelfServe}</a>}
       <button type="button" className="link-button" onClick={onDismiss}>{billingMessages.migrationLater}</button>
     </>;
   return (

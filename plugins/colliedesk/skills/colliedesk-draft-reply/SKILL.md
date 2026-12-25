@@ -26,20 +26,24 @@ Colliedesk.
 3. If someone else is already writing a reply, or replied since you read the conversation, stop and
    show the person before anything else.
 4. Show the person the draft and where its content came from.
+5. A saved reply with actions (a macro) also changes the conversation's status, priority, assignee
+   or tags. Say what it changes; once the person approves, send the reply and apply the actions in
+   one call, as the saved replies guide says. Its undo takes the actions back; the reply stays sent.
 
 ## Before you start
 
 1. Call `colliedesk_whoami` and work only with the tools in its `tools_you_can_use`; stop and tell
    the person when it says the workspace is locked. A tool's description says how to call it.
 2. Read the pages under Reference: they say how the feature works today.
-3. When a page describes something your tools do not offer, the person's server is older than the
-   page: trust `tools_you_can_use` and tell the person what their server does not have yet.
+3. When a page describes something your tools do not offer, look in whoami's `toolsets`: when an
+   available toolset holds it, tell the person to add that toolset as `how_to_add` says. Otherwise
+   their server is older than the page: tell them what it does not have yet.
 4. Without web access, `colliedesk_docs_search` with the page's name returns the same guide from
    the person's server.
 
 ## Reference
 
-1. [Work the inbox](https://colliedesk.com/docs/inbox.md)
+1. [Inbox overview](https://colliedesk.com/docs/inbox.md)
 2. [Saved replies](https://colliedesk.com/docs/saved-replies.md)
 3. [Knowledge base](https://colliedesk.com/docs/knowledge-base.md)
 4. [AI providers and features](https://colliedesk.com/docs/ai.md)

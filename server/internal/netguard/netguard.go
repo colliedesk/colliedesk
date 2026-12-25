@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
+	"strings"
 	"syscall"
 )
 
@@ -64,4 +66,40 @@ func Control(allow map[string]bool) func(network, address string, c syscall.RawC
 		}
 		return nil
 	}
+}
+
+// PublicOrigin says whether origin (a server's APP_ORIGIN) is an address a person on the internet can open:
+// http or https, a host that is not localhost (nor a .localhost name) and not an address Blocked lists.
+// The default http://localhost:8080 of a server nobody configured is not one.
+func PublicOrigin(origin string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(origin))
+	if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Hostname() == "" {
+		return false
+	}
+	host := strings.ToLower(parsed.Hostname())
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return false
+	}
+	if ip := net.ParseIP(host); ip != nil && Blocked(ip) {
+		return false
+	}
+	return true
+}
+
+// LinkableOrigin says whether a link to origin can be sent to a customer: a public origin, or, when the
+// operator runs the server on a network of its own (privateNetwork), an address on that network the
+// customers there can open. Never this machine itself (localhost, a loopback or unspecified address): no
+// customer opens it, whatever the network (an end-to-end build allows it, e2e_origin.go).
+func LinkableOrigin(origin string, privateNetwork bool) bool {
+	if PublicOrigin(origin) {
+		return true
+	}
+	parsed, err := url.Parse(strings.TrimSpace(origin))
+	if !privateNetwork || err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Hostname() == "" {
+		return false
+	}
+	host := strings.ToLower(parsed.Hostname())
+	ip := net.ParseIP(host)
+	local := host == "localhost" || strings.HasSuffix(host, ".localhost") || (ip != nil && (ip.IsLoopback() || ip.IsUnspecified()))
+	return !local || e2eLoopbackOrigin
 }

@@ -71,7 +71,8 @@ func (v view) splitLanguage(sub string) (lang, rest, segment string, ok bool) {
 // a collection, an article (and its Markdown) or an old Freshdesk address. Images, videos, the style
 // sheets and the files for crawlers exist once, below the help center itself.
 func languagePage(rest string) bool {
-	if rest == "" || rest == "/" || rest == "/search" || strings.HasPrefix(rest, "/c/") || strings.HasPrefix(rest, "/a/") {
+	if rest == "" || rest == "/" || rest == "/search" || rest == suggestPath || rest == searchContactPath || strings.HasPrefix(rest, "/c/") || strings.HasPrefix(rest, "/a/") ||
+		rest == requestsPath || strings.HasPrefix(rest, requestsPath+"/") {
 		return true
 	}
 	_, legacy := ParseLegacyPath(rest)

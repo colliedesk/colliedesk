@@ -18,21 +18,26 @@ import (
 	"unicode/utf8"
 
 	"github.com/colliedesk/colliedesk/server/internal/domain"
+	"github.com/colliedesk/colliedesk/server/internal/pageview"
 )
 
-//go:embed templates/*.html static/site.css
+//go:embed templates/*.html static/site.css static/suggest.js
 var files embed.FS
 
 // pages are the parsed templates and the style sheet, named by its hash. fingerprint changes with
 // any template or style, so a page's ETag does too even on a build without a version.
 type pages struct {
-	templates   map[string]*template.Template
-	style       []byte
-	styleName   string
+	templates map[string]*template.Template
+	style     []byte
+	styleName string
+	// script is the search box's script and scriptName its address below stylePath, with its hash.
+	script      []byte
+	scriptName  string
 	fingerprint string
 }
 
-var pageNames = []string{"home", "collection", "article", "search", "missing", "busy"}
+var pageNames = []string{"home", "solutions", "collection", "article", "print", "search", "missing", "busy",
+	"request-form", "request-notice", "requests", "request", "request-before", "request-glad"}
 
 func parsePages() pages {
 	style, err := files.ReadFile("static/site.css")
@@ -41,6 +46,12 @@ func parsePages() pages {
 	}
 	sum := sha256.Sum256(style)
 	parsed := pages{templates: map[string]*template.Template{}, style: style, styleName: "site-" + hex.EncodeToString(sum[:6]) + ".css"}
+	script, err := files.ReadFile("static/suggest.js")
+	if err != nil {
+		panic(err)
+	}
+	scriptSum := sha256.Sum256(script)
+	parsed.script, parsed.scriptName = script, "suggest."+hex.EncodeToString(scriptSum[:6])+".js"
 	all := sha256.New()
 	for _, name := range append([]string{"layout"}, pageNames...) {
 		source, err := files.ReadFile("templates/" + name + ".html")
@@ -49,10 +60,12 @@ func parsePages() pages {
 		}
 		all.Write(source)
 		if name != "layout" {
-			parsed.templates[name] = template.Must(template.New("layout.html").ParseFS(files, "templates/layout.html", "templates/"+name+".html"))
+			parsed.templates[name] = template.Must(template.New("layout.html").Funcs(template.FuncMap{"requestIcon": requestIcon}).
+				ParseFS(files, "templates/layout.html", "templates/"+name+".html"))
 		}
 	}
 	all.Write(style)
+	all.Write(script)
 	parsed.fingerprint = hex.EncodeToString(all.Sum(nil)[:8])
 	return parsed
 }
@@ -73,17 +86,32 @@ type link struct {
 type articleLink struct {
 	Title, URL string
 	Current    bool
+	// Badge marks an article only signed-in customers see (signed-in.go).
+	Badge string
+}
+
+// chip is a section of a home card: its link and, while the help center shows counts, its number.
+type chip struct {
+	Name, URL  string
+	Count      int
+	CountLabel string
+	ShowCount  bool
 }
 
 type collectionCard struct {
 	Name, Description, URL string
 	Count                  int
 	Articles               []articleLink
-	Children               []link
+	Children               []chip
 	More                   bool
+	// Sub is true for a collection inside another, on the Solutions page.
+	Sub bool
 	// The card's words in the page's language: how many articles, the link to all of them (or to the
 	// collection) and the name of its list of sections.
 	CountLabel, MoreLabel, SectionsLabel string
+	// ShowCount shows Count beside the name, with CountLabel for a screen reader, while the theme
+	// turns the article counts on (domain.HelpCenterTheme.ShowArticleCounts).
+	ShowCount bool
 }
 
 // languageLink is one language of the page in the language menu, or a hreflang alternate.
@@ -93,12 +121,22 @@ type languageLink struct {
 }
 
 type searchResult struct {
-	Title, URL, Excerpt, Collection string
+	URL, Collection string
+	// Badge marks an article only signed-in customers see (signed-in.go).
+	Badge string
+	// Title and Excerpt hold the words the search matched apart (mark.go); the template makes the <mark>.
+	Title, Excerpt []Segment
 }
 
 // page is what a template shows; each page fills its own part.
 type page struct {
 	Lang, Title, SiteTitle, Home, SearchURL, Style string
+	// SolutionsURL is the page of every collection and its articles, linked from the header beside Home;
+	// Tab is the header link of the page the reader is on: tabHome, tabSolutions or none.
+	SolutionsURL, Tab string
+	// TabsRow puts Home and Solutions in a row of their own under the header's first, for the room a
+	// label the admin wrote may need: set on the pages that show one.
+	TabsRow bool
 	// T are the help center's own words in the page's language (ui-text.go).
 	T uiText
 	// Languages are the page in every language it exists in, for the menu; Alternates the same for
@@ -116,6 +154,13 @@ type page struct {
 	// Markdown is the address of an article's Markdown, for AI assistants.
 	Markdown            string
 	NoIndex, HeroSearch bool
+	// Private: the page is a signed-in visitor's (signed-in.go). It leaves out what is for search
+	// engines and link previews: structured data and the Open Graph tags.
+	Private bool
+	// Badge marks an article only signed-in customers see, AudienceNote says why its address opens for
+	// no one else; SignIn is the sign-in box of a missing page (signed-in.go).
+	Badge, AudienceNote string
+	SignIn              *signInBox
 	// GoogleVerification and BingVerification are the workspace's Search Console tokens.
 	GoogleVerification, BingVerification string
 	Query                                string
@@ -133,9 +178,35 @@ type page struct {
 	Updated, UpdatedISO        string
 	CollectionName, Collection string
 	Neighbours                 []articleLink
+	// Related are the articles closest to the article, listed below its text.
+	Related []articleLink
+	// Contents are the article's headings, listed above its text and in the rail.
+	Contents []contentsItem
+	// Votes is the article's "Was this article helpful?" box (votes.go).
+	Votes *voteBox
+	// Files are the files the article lists for download under its text (files.go).
+	Files []fileLink
+	// Tags are the article's tags, when the help center shows them.
+	Tags []string
+	// PrintURL is the address of the article's print page (print.go); Print are that page's words.
+	PrintURL string
+	Print    printText
+	// Article is the article's own address, on its print page.
+	Article string
+	// StillHelp is the article's "Still need help?" block (still-help.go).
+	StillHelp *stillHelp
+	// ByAuthor is the meta line's "By <author>" of an article, "" when the help center shows no
+	// author (author.go).
+	ByAuthor string
+
+	// SuggestScript is the address of the search box's script, SuggestURL where it asks for suggestions;
+	// "" on a page that has no search box (or runs no script).
+	SuggestScript, SuggestURL string
 
 	Searched bool
 	Results  []searchResult
+	// SearchContact is the team's contact link under a search that found nothing (search-contact.go).
+	SearchContact *searchContact
 
 	// StructuredData are the page's JSON-LD blocks (structured-data.go).
 	StructuredData []template.JS
@@ -147,6 +218,19 @@ type page struct {
 	Logo                *pageImage
 	Website, Contact    *link
 	Phone               *phoneLink
+	// The admin's own links (theme-links.go): after Home and Solutions in the header, in the footer row,
+	// and the social icons in the footer.
+	HeaderLinks, FooterLinks []link
+	Social                   []socialLink
+
+	// RequestURL and RequestsURL are the help center's Submit a request and My requests pages, linked
+	// from the header and Still need help? while it takes requests ("" otherwise); R is their words.
+	RequestURL, RequestsURL string
+	R                       requestText
+	// Request is what a request page shows (requests.go).
+	Request *requestPage
+	// BeforeText is Before you send's and Glad it helped's words (request-suggest.go).
+	BeforeText beforeSendText
 
 	// What a channel type adds (channels.HelpCenterAdditions): the header's link on every page, and on an
 	// article its style sheet, its script and its box, with the article it is about.
@@ -166,9 +250,18 @@ func (s *Site) page(v view, title string, crumbs []link) page {
 	if title != "" {
 		full = title + " · " + siteTitle
 	}
-	data := page{Lang: v.locale(), Title: full, SiteTitle: siteTitle, Home: v.home, SearchURL: v.root + "/search", T: v.text,
-		Style: v.base + stylePath + s.pages.styleName, NoIndex: v.site.Trial, Crumbs: crumbs,
+	data := page{Lang: v.locale(), Title: full, SiteTitle: siteTitle, Home: v.home, SearchURL: v.root + "/search", SolutionsURL: v.root + CollectionPath(nil), T: v.text, TabsRow: v.tabsRow,
+		Style: v.base + stylePath + s.pages.styleName, Favicon: v.base + stylePath + blankIconName, NoIndex: v.site.Trial, Crumbs: crumbs,
 		GoogleVerification: v.site.SearchConsole.Google, BingVerification: v.site.SearchConsole.Bing}
+	if v.signedIn {
+		// A signed-in visitor's page is theirs: no search engine or link preview reads it.
+		data.NoIndex, data.Private = true, true
+	}
+	data.SuggestScript, data.SuggestURL = v.base+stylePath+s.pages.scriptName, v.root+suggestPath
+	data.R = requestTextFor(v.locale())
+	if v.site.RequestForm {
+		data.RequestURL, data.RequestsURL = v.root+requestFormPath, v.root+requestsPath
+	}
 	v.brand.fill(&data, v)
 	if v.additions.Link != "" {
 		data.AskLink, data.AskLabel = v.base+v.additions.Link, v.additions.LinkLabel
@@ -318,15 +411,24 @@ func (v view) crumbs(n *node) []link {
 func (v view) articleLinks(articles []domain.PublicKBArticle, current int64) []articleLink {
 	links := make([]articleLink, 0, len(articles))
 	for _, article := range articles {
-		links = append(links, articleLink{Title: article.Title, URL: v.root + ArticlePath(article.Number, article.Slug), Current: article.Number == current})
+		links = append(links, articleLink{Title: article.Title, URL: v.root + ArticlePath(article.Number, article.Slug), Current: article.Number == current,
+			Badge: v.badge(article)})
 	}
 	return links
+}
+
+// badge is the mark of an article only signed-in customers see, "" for any other.
+func (v view) badge(article domain.PublicKBArticle) string {
+	if !article.SignedIn {
+		return ""
+	}
+	return signedInTextFor(v.locale()).Badge
 }
 
 func (v view) card(n *node, articles []articleLink) collectionCard {
 	card := collectionCard{Name: n.Name, Description: n.Description, URL: v.collectionURL(n), Count: n.total, Articles: articles}
 	for _, child := range visible(n.children) {
-		card.Children = append(card.Children, link{Name: child.Name, URL: v.collectionURL(child)})
+		card.Children = append(card.Children, chip{Name: child.Name, URL: v.collectionURL(child), Count: child.total, CountLabel: v.count(child.total)})
 	}
 	card.More = n.total > len(articles)
 	card.CountLabel = v.count(n.total)
@@ -347,7 +449,7 @@ func (v view) count(n int) string {
 }
 
 func (s *Site) loadTree(ctx context.Context, v view) (tree, error) {
-	collections, err := s.config.Store.HelpCenterCollectionsIn(ctx, v.site.WorkspaceID, v.lang)
+	collections, err := s.config.Store.HelpCenterCollectionsIn(ctx, v.site.WorkspaceID, v.site.HelpCenterID, v.lang)
 	if err != nil {
 		return tree{}, err
 	}
@@ -364,6 +466,7 @@ func (s *Site) home(response http.ResponseWriter, request *http.Request, v view)
 		return
 	}
 	s.writePage(response, request, v, http.StatusOK, s.pages.render("home", data))
+	s.viewed(request, v, pageview.Home, data, "", "")
 }
 
 // homePage is what the home page shows: the top collections with their first articles.
@@ -378,7 +481,7 @@ func (s *Site) homePage(ctx context.Context, v view) (page, error) {
 		for index, root := range roots {
 			ids[index] = root.ID
 		}
-		if articles, err = s.config.Store.HelpCenterArticlesIn(ctx, v.site.WorkspaceID, v.lang, ids, 0, homeArticles); err != nil {
+		if articles, err = s.config.Store.HelpCenterArticlesIn(ctx, v.site.WorkspaceID, v.site.HelpCenterID, v.lang, ids, 0, homeArticles); err != nil {
 			return page{}, err
 		}
 	}
@@ -392,10 +495,19 @@ func (s *Site) homeOf(v view, t tree, articles []domain.PublicKBArticle) page {
 		byCollection[article.CollectionID] = append(byCollection[article.CollectionID], v.articleLinks([]domain.PublicKBArticle{article}, 0)...)
 	}
 	data := s.page(v, "", nil)
-	data.HeroSearch, data.Canonical = true, v.homeURL()
+	data.HeroSearch, data.Canonical, data.Tab = true, v.homeURL(), tabHome
 	data.StructuredData = []template.JS{v.breadcrumbs(nil, link{Name: v.text.Home, URL: v.home})}
+	counts := v.site.Theme.ShowArticleCounts
 	for _, root := range visible(t.roots) {
-		data.Collections = append(data.Collections, v.card(root, byCollection[root.ID]))
+		card := v.card(root, byCollection[root.ID])
+		if counts {
+			// Every card ends with View all N, even when it lists all of them, as a Freshdesk portal's do.
+			card.ShowCount, card.MoreLabel = true, fmt.Sprintf(v.text.ViewAllN, root.total)
+			for index := range card.Children {
+				card.Children[index].ShowCount = true
+			}
+		}
+		data.Collections = append(data.Collections, card)
 	}
 	// The home of every language with something published in it; the primary one always.
 	paths := pagePaths{"": ""}
@@ -448,23 +560,28 @@ func (s *Site) collection(response http.ResponseWriter, request *http.Request, v
 		s.writeError(response, err)
 		return
 	}
+	if len(slugs) == 0 && pageNumber == 1 {
+		s.solutions(response, request, v, t)
+		return
+	}
 	current := t.find(slugs)
 	if len(slugs) > domain.MaxKBDepth || current == nil {
-		s.writeSiteNotFound(response, v)
+		s.writeMissingPage(response, request, v)
 		return
 	}
 	pages := max(1, (current.Published+collectionPageSize-1)/collectionPageSize)
 	if pageNumber > pages {
-		s.writeSiteNotFound(response, v)
+		s.writeMissingPage(response, request, v)
 		return
 	}
-	articles, err := s.config.Store.HelpCenterArticlesIn(request.Context(), v.site.WorkspaceID, v.lang, []string{current.ID}, (pageNumber-1)*collectionPageSize, collectionPageSize)
+	articles, err := s.config.Store.HelpCenterArticlesIn(request.Context(), v.site.WorkspaceID, v.site.HelpCenterID, v.lang, []string{current.ID}, (pageNumber-1)*collectionPageSize, collectionPageSize)
 	if err != nil {
 		s.writeError(response, err)
 		return
 	}
 	crumbs := v.crumbs(current)
 	data := s.page(v, current.Name, crumbs[:len(crumbs)-1])
+	data.Tab = tabSolutions
 	data.StructuredData = []template.JS{v.breadcrumbs(crumbs[:len(crumbs)-1], crumbs[len(crumbs)-1])}
 	data.Heading, data.Description = current.Name, current.Description
 	data.Canonical = v.rootAddress + strings.TrimPrefix(v.collectionURL(current), v.root)
@@ -485,7 +602,7 @@ func (s *Site) collection(response http.ResponseWriter, request *http.Request, v
 		for index, child := range children {
 			ids[index] = child.ID
 		}
-		previews, err := s.config.Store.HelpCenterArticlesIn(request.Context(), v.site.WorkspaceID, v.lang, ids, 0, homeArticles)
+		previews, err := s.config.Store.HelpCenterArticlesIn(request.Context(), v.site.WorkspaceID, v.site.HelpCenterID, v.lang, ids, 0, homeArticles)
 		if err != nil {
 			s.writeError(response, err)
 			return
@@ -511,35 +628,48 @@ func (s *Site) collection(response http.ResponseWriter, request *http.Request, v
 		data.Next = here + "?page=" + strconv.Itoa(pageNumber+1)
 	}
 	s.writePage(response, request, v, http.StatusOK, s.pages.render("collection", data))
+	s.viewed(request, v, pageview.Collection, data, "", "")
 }
 
 func (s *Site) article(response http.ResponseWriter, request *http.Request, v view, address string) {
-	address, asMarkdown := strings.CutSuffix(address, markdownSuffix)
+	address, asPrint := strings.CutSuffix(address, printSuffix)
+	asMarkdown := false
+	if !asPrint {
+		address, asMarkdown = strings.CutSuffix(address, markdownSuffix)
+	}
 	suffix := ""
-	if asMarkdown {
+	switch {
+	case asMarkdown:
 		suffix = markdownSuffix
+	case asPrint:
+		suffix = printSuffix
 	}
 	match := articleAddress.FindStringSubmatch(address)
 	if match == nil {
-		s.writeSiteNotFound(response, v)
+		s.writeMissingPage(response, request, v)
 		return
 	}
 	number, err := strconv.ParseInt(match[1], 10, 64)
 	if err != nil {
-		s.writeSiteNotFound(response, v)
+		s.writeMissingPage(response, request, v)
 		return
 	}
 	// A query names no other article: the address without it is the canonical one, checked below.
-	if request.URL.RawQuery == "" && fresh(response, request, v.etag) {
+	votes, err := s.config.Store.KBArticleVotesVersion(request.Context(), v.site.WorkspaceID, v.site.HelpCenterID, number)
+	if err != nil {
+		s.writeError(response, err)
 		return
 	}
-	article, err := s.config.Store.HelpCenterArticleIn(request.Context(), v.site.WorkspaceID, number, v.lang)
+	if request.URL.RawQuery == "" && fresh(response, request, v.articleTag(votes)) {
+		return
+	}
+	article, err := s.config.Store.HelpCenterArticleIn(request.Context(), v.site.WorkspaceID, v.site.HelpCenterID, number, v.lang)
 	if errors.Is(err, domain.ErrKBArticleNotFound) && v.lang != "" {
 		// Not published in this language (yet): the article in the primary language, at its own address
 		// in one step. 302, since a translation may come; none in the primary language is a 404 here.
-		primary, err := s.config.Store.HelpCenterArticle(request.Context(), v.site.WorkspaceID, number)
+		primary, err := s.config.Store.HelpCenterArticleIn(request.Context(), v.site.WorkspaceID, v.site.HelpCenterID, number, "")
 		if errors.Is(err, domain.ErrKBArticleNotFound) {
-			s.writeSiteNotFound(response, v)
+			s.writeMissingPage(response, request, v)
 			return
 		}
 		if err != nil {
@@ -551,7 +681,7 @@ func (s *Site) article(response http.ResponseWriter, request *http.Request, v vi
 		return
 	}
 	if errors.Is(err, domain.ErrKBArticleNotFound) {
-		s.writeSiteNotFound(response, v)
+		s.writeMissingPage(response, request, v)
 		return
 	}
 	if err != nil {
@@ -559,13 +689,39 @@ func (s *Site) article(response http.ResponseWriter, request *http.Request, v vi
 		return
 	}
 	// The number finds the article; any other slug, an old one included, or a query moves to the
-	// current address.
-	if match[2] != article.Slug || request.URL.RawQuery != "" {
-		moveTo(response, request, v.root+ArticlePath(article.Number, article.Slug)+suffix)
+	// current address. ?voted= after a vote is the one query kept: it shows the box's next step.
+	voted := ""
+	if !asMarkdown && !asPrint {
+		voted = voteState(request)
+	}
+	if value := request.URL.Query().Get(searchParam); value != "" && voted == "" && !asMarkdown && !asPrint {
+		// Opened from a search: counted, then the canonical address. 302, since the address is not moved.
+		s.openedFromSearch(request, v, value, article.ID)
+		response.Header().Set("Cache-Control", "no-store")
+		http.Redirect(response, request, v.root+ArticlePath(article.Number, article.Slug), http.StatusFound)
+		return
+	}
+	if value := request.URL.Query().Get(suggestParam); value != "" && voted == "" && !asMarkdown && !asPrint {
+		// Opened from the search box's list: counted, then the canonical address, as from a result.
+		s.openedFromSuggestion(request, v, value, article.ID)
+		response.Header().Set("Cache-Control", "no-store")
+		http.Redirect(response, request, v.root+ArticlePath(article.Number, article.Slug), http.StatusFound)
+		return
+	}
+	if match[2] != article.Slug || request.URL.RawQuery != "" && voted == "" {
+		kept := ""
+		if voted != "" {
+			kept = "?voted=" + voted
+		}
+		moveTo(response, request, v.root+ArticlePath(article.Number, article.Slug)+suffix+kept)
 		return
 	}
 	if asMarkdown {
 		s.articleMarkdown(response, request, v, article)
+		return
+	}
+	if asPrint {
+		s.articlePrint(response, request, v, article)
 		return
 	}
 	data, plain, err := s.articlePage(request.Context(), v, article)
@@ -573,12 +729,17 @@ func (s *Site) article(response http.ResponseWriter, request *http.Request, v vi
 		s.writeError(response, err)
 		return
 	}
-	if plain {
-		// The next visit may get the rendered page under the same ETag.
+	if voted != "" {
+		data.Votes.State = voted
+	}
+	if plain || voted != "" {
+		// The next visit may get the rendered page under the same ETag; a page after a vote is one
+		// reader's.
 		response.Header().Del("ETag")
 		response.Header().Set("Cache-Control", "no-store")
 	}
 	s.writePage(response, request, v, http.StatusOK, s.pages.render("article", data))
+	s.viewed(request, v, pageview.Article, data, article.ID, "")
 }
 
 // articlePage is what an article's page shows. plain is true when it shows the text as written because
@@ -588,23 +749,41 @@ func (s *Site) articlePage(ctx context.Context, v view, article domain.PublicKBA
 	if err != nil {
 		return page{}, false, err
 	}
-	neighbours, err := s.config.Store.HelpCenterArticlesIn(ctx, v.site.WorkspaceID, v.lang, []string{article.CollectionID}, 0, articleNeighbours)
+	neighbours, err := s.config.Store.HelpCenterArticlesIn(ctx, v.site.WorkspaceID, v.site.HelpCenterID, v.lang, []string{article.CollectionID}, 0, articleNeighbours)
 	if err != nil {
 		return page{}, false, err
 	}
+	key := relatedKey{workspaceID: v.site.WorkspaceID, helpCenterID: v.site.HelpCenterID, version: v.site.ContentVersion, lang: v.lang, number: article.Number, signedIn: v.signedIn}
+	related, ok := s.related.get(key)
+	if !ok {
+		if related, err = s.config.Store.HelpCenterRelatedArticlesIn(ctx, v.site.WorkspaceID, v.site.HelpCenterID, v.lang, article.Number, relatedArticles); err != nil {
+			return page{}, false, err
+		}
+		s.related.keep(key, related)
+	}
 	data, plain = s.articleOf(v, t, article, neighbours)
+	data.Related = v.articleLinks(related, article.Number)
 	return data, plain, nil
 }
 
 // articleOf is the page of article in the tree t, beside neighbours, the first articles of its
 // collection. plain is true when it shows the text as written because rendering took too long.
 func (s *Site) articleOf(v view, t tree, article domain.PublicKBArticle, neighbours []domain.PublicKBArticle) (data page, plain bool) {
-	rendered := s.renders.article(v.site.WorkspaceID, article.Number, v.base, article.BodyMD, article.Videos...)
+	rendered := s.renders.article(v.site.WorkspaceID, article.Number, v.base, textKey(v.locale()), article.BodyMD, article.Videos...)
 	collection := t.byID[article.CollectionID]
 	data = s.page(v, article.Title, v.crumbs(collection))
-	data.Heading, data.Body = article.Title, rendered.body
+	data.Heading, data.Body, data.Tab = article.Title, rendered.body, tabSolutions
+	if article.ShowContents {
+		data.Contents = rendered.contents
+	}
 	data.Description, data.Canonical = rendered.description, v.rootAddress+ArticlePath(article.Number, article.Slug)
-	data.Markdown = data.Canonical + markdownSuffix
+	if !article.SignedIn {
+		data.Markdown = data.Canonical + markdownSuffix
+	}
+	if data.Badge = v.badge(article); data.Badge != "" {
+		data.AudienceNote = signedInTextFor(v.locale()).Only
+	}
+	data.PrintURL, data.Print = v.root+ArticlePath(article.Number, article.Slug)+printSuffix, printTextFor(v.locale())
 	// The article's own search title and description replace the defaults.
 	if article.SEOTitle != "" {
 		data.Title = article.SEOTitle
@@ -626,6 +805,13 @@ func (s *Site) articleOf(v view, t tree, article domain.PublicKBArticle, neighbo
 		data.RailLabel = fmt.Sprintf(v.text.InCollection, collection.Name)
 	}
 	data.Neighbours = v.articleLinks(neighbours, article.Number)
+	data.Votes = voteBoxOf(v, article)
+	data.StillHelp = stillHelpOf(data, article.Number, article.Title, data.Canonical, v.locale())
+	if len(article.Attachments) > 0 {
+		data.Files = v.fileLinks(article.Attachments)
+	}
+	data.Tags = article.Tags
+	data.ByAuthor = v.byAuthor(article)
 	paths := pagePaths{}
 	for lang, slug := range article.Alternates {
 		paths[lang] = ArticlePath(article.Number, slug)
@@ -639,14 +825,22 @@ func (s *Site) articleOf(v view, t tree, article domain.PublicKBArticle, neighbo
 	return data, rendered.plain
 }
 
-func (s *Site) search(response http.ResponseWriter, request *http.Request, v view) {
-	// Postgres refuses NUL and invalid UTF-8 in text; neither can be part of a word anyway.
+// searchWords are the words of a request's q: valid UTF-8, without NUL (Postgres refuses both in text,
+// and neither can be part of a word), spaces folded, at most maxSearchChars.
+func searchWords(request *http.Request) string {
 	query := strings.ReplaceAll(strings.ToValidUTF8(request.URL.Query().Get("q"), ""), "\x00", "")
 	query = strings.Join(strings.Fields(query), " ")
 	if utf8.RuneCountInString(query) > maxSearchChars {
 		query = string([]rune(query)[:maxSearchChars])
 	}
-	if fresh(response, request, v.etag) {
+	return query
+}
+
+func (s *Site) search(response http.ResponseWriter, request *http.Request, v view) {
+	query := searchWords(request)
+	// A kept search is a new row each time: its page is never answered 304 from an ETag.
+	logged := s.logsSearch(request, query)
+	if !logged && fresh(response, request, v.etag) {
 		return
 	}
 	title := v.text.Search
@@ -667,7 +861,7 @@ func (s *Site) search(response http.ResponseWriter, request *http.Request, v vie
 	}
 	v.languages(&data, paths, false)
 	if query != "" {
-		articles, err := s.config.Store.SearchHelpCenterIn(request.Context(), v.site.WorkspaceID, v.lang, query, searchResults)
+		articles, err := s.config.Store.SearchHelpCenterIn(request.Context(), v.site.WorkspaceID, v.site.HelpCenterID, v.lang, query, searchResults)
 		if err != nil {
 			s.writeError(response, err)
 			return
@@ -679,8 +873,14 @@ func (s *Site) search(response http.ResponseWriter, request *http.Request, v vie
 				return
 			}
 		}
+		opened := ""
+		if logged {
+			opened = s.logSearch(request, v, query, len(articles))
+			response.Header().Set("Cache-Control", loggedSearchCache)
+		}
 		for _, article := range articles {
-			result := searchResult{Title: article.Title, URL: v.root + ArticlePath(article.Number, article.Slug), Excerpt: excerpt(article.Excerpt, excerptChars)}
+			result := searchResult{Title: markWords(article.Title, query, true), URL: v.root + ArticlePath(article.Number, article.Slug) + opened,
+				Excerpt: markWords(excerpt(article.Excerpt, excerptChars), query, false), Badge: v.badge(article)}
 			if collection := t.byID[article.CollectionID]; collection != nil {
 				result.Collection = collection.Name
 			}
@@ -689,6 +889,7 @@ func (s *Site) search(response http.ResponseWriter, request *http.Request, v vie
 		switch len(data.Results) {
 		case 0:
 			data.ResultsLabel = fmt.Sprintf(v.text.NoResults, query)
+			data.SearchContact = searchContactOf(data, query, v.locale(), v.root, opened)
 		case 1:
 			data.ResultsLabel = fmt.Sprintf(v.text.ResultOne, 1, query)
 		default:
@@ -696,4 +897,5 @@ func (s *Site) search(response http.ResponseWriter, request *http.Request, v vie
 		}
 	}
 	s.writePage(response, request, v, http.StatusOK, s.pages.render("search", data))
+	s.viewed(request, v, pageview.Search, data, "", query)
 }
