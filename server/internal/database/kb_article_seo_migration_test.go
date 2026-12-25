@@ -18,7 +18,7 @@ func TestKBArticleSEOFromFreshdeskFillsOnlyArticlesUnchangedSinceImport(t *testi
 	if err := Migrate(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
-	if err := rollbackThrough(ctx, pool, "20261231190512-kb-article-seo-from-freshdesk.up.sql"); err != nil {
+	if err := rollbackThrough(ctx, pool, "20270101190512-kb-article-seo-from-freshdesk.up.sql"); err != nil {
 		t.Fatalf("roll back the backfill: %v", err)
 	}
 	ids := seedTwoWorkspaces(t, pool)
@@ -118,7 +118,7 @@ func TestKBArticleSEOFromFreshdeskFillsOnlyArticlesUnchangedSinceImport(t *testi
 	}
 	// Rolling back keeps the filled fields: they are what Freshdesk sent, and the columns go only with
 	// the migration that added them.
-	if err := rollbackThrough(ctx, pool, "20261231190512-kb-article-seo-from-freshdesk.up.sql"); err != nil {
+	if err := rollbackThrough(ctx, pool, "20270101190512-kb-article-seo-from-freshdesk.up.sql"); err != nil {
 		t.Fatalf("rollback: %v", err)
 	}
 	var title string
