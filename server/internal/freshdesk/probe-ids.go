@@ -38,7 +38,7 @@ func (r *run) probeOne(ctx context.Context, id int64) probeResult {
 		_, err := r.client.getJSON(ctx, r.endpoint("/api/v2/tickets/archived/"+key, nil), &ticket)
 		switch {
 		case err == nil:
-			return probeResult{id: id, outcome: outcomeArchived, updatedAt: ticket.UpdatedAt.UTC()}
+			return probeResult{id: id, outcome: outcomeArchived, updatedAt: ticket.UpdatedAt.UTC(), groupID: ticket.GroupID}
 		case errors.Is(err, errForbidden):
 			r.archiveUnavailable.Store(true)
 		case !errors.Is(err, errNotFound):
@@ -56,7 +56,7 @@ func (r *run) probeOne(ctx context.Context, id int64) probeResult {
 	case ticket.Deleted:
 		return probeResult{id: id, outcome: outcomeTrashed}
 	default:
-		return probeResult{id: id, outcome: outcomeLive, updatedAt: ticket.UpdatedAt.UTC()}
+		return probeResult{id: id, outcome: outcomeLive, updatedAt: ticket.UpdatedAt.UTC(), groupID: ticket.GroupID}
 	}
 }
 
@@ -72,10 +72,10 @@ func (r *run) applyProbes(ctx context.Context, results []probeResult) []int64 {
 		case outcomeAbsent:
 			absent = append(absent, result.id)
 		case outcomeArchived:
-			r.refs = append(r.refs, ticketRef{id: result.id, updatedAt: result.updatedAt, archived: true})
+			r.refs = append(r.refs, ticketRef{id: result.id, updatedAt: result.updatedAt, archived: true, groupRead: true, groupID: result.groupID})
 			r.archived++
 		case outcomeLive:
-			r.refs = append(r.refs, ticketRef{id: result.id, updatedAt: result.updatedAt})
+			r.refs = append(r.refs, ticketRef{id: result.id, updatedAt: result.updatedAt, groupRead: true, groupID: result.groupID})
 			r.warn("ticket_not_listed", "Ticket exists in Freshdesk but the list endpoint did not return it; it was found by id and imported.", key)
 		case outcomeTrashed, outcomeSpam:
 			reason := map[probeOutcome]string{outcomeTrashed: skipTrashed, outcomeSpam: skipSpam}[result.outcome]

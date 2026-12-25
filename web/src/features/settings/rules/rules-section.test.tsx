@@ -295,3 +295,12 @@ test('a rule after a wait restored while off says it is back and nothing about w
   expect(statusLine(1)).toHaveTextContent('“Sweep” is back as rule 1 after a wait.');
   expect(statusLine(1)).not.toHaveTextContent('acts from');
 });
+
+test('a rule that puts in a group says so first, and warns when the group is archived', () => {
+  const invoices = rule({ name: 'Invoices', actions: { assignee: null, tags: [], priority: 'high', status: null, group: { id: ana.id, name: 'Billing', archived: false } } });
+  const old = rule({ name: 'Region', actions: { assignee: null, tags: [], priority: null, status: null, group: { id: ana.id, name: 'Old region', archived: true } }, warnings: ['group_archived'] });
+  render(<RulesSection rules={[invoices, old]} canEdit agents={[ana]} tags={[]} timezone="UTC" now={now} {...handlers()} />);
+  const rows = within(screen.getByRole('list')).getAllByRole('listitem');
+  expect(rows[0]).toHaveTextContent(/Then put in Billing, priority\s↑\sHigh/);
+  expect(rows[1]).toHaveTextContent('Old region is archived: put in group is skipped');
+});

@@ -19,10 +19,11 @@ export const arrivalRuleSchema = z.object({
   actions: z.object({
     assignee: z.object({ id: z.string().uuid(), name: z.string(), active: z.boolean() }).nullable(),
     tags: z.array(named), priority: prioritySchema.nullable(), status: statusSchema.nullable(),
+    group: named.extend({ archived: z.boolean() }).nullable().optional(),
   }),
   matched_count: z.number().int().nonnegative(), last_matched_at: nullableDate, last_error: z.string().nullable(), last_error_at: nullableDate,
   // A warning a newer server adds is left out, not a failed list.
-  warnings: z.array(z.string()).transform((items) => items.filter((item): item is 'agent_inactive' | 'no_actions' => item === 'agent_inactive' || item === 'no_actions')),
+  warnings: z.array(z.string()).transform((items) => items.filter((item): item is 'agent_inactive' | 'group_archived' | 'no_actions' => item === 'agent_inactive' || item === 'group_archived' || item === 'no_actions')),
   created_at: z.string().datetime(), updated_at: z.string().datetime(), deleted_at: nullableDate, purges_at: nullableDate,
   deleted_by: z.object({ agent_id: z.string().uuid().nullable(), name: z.string() }).nullable(),
 }) satisfies z.ZodType<Generated<'ArrivalRule'>>;

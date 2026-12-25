@@ -85,6 +85,9 @@ func (s *Store) ExportWorkspace(ctx context.Context, workspaceID string, sink ex
 	if err := exportConversationFields(ctx, tx, workspaceID, sink); err != nil {
 		return err
 	}
+	if err := exportGroups(ctx, tx, workspaceID, sink); err != nil {
+		return err
+	}
 	if err := exportSavedReplies(ctx, tx, workspaceID, sink); err != nil {
 		return err
 	}
@@ -301,7 +304,7 @@ func exportArrivalRules(ctx context.Context, tx pgx.Tx, workspaceID string, sink
 	rows, err := tx.Query(ctx, `SELECT r.id::text,r.name,r.enabled,r.position,r.match,r.conditions,r.assignee_id::text,
 		COALESCE((SELECT array_agg(t.tag_id::text ORDER BY t.tag_id) FROM arrival_rule_tags t WHERE t.workspace_id=r.workspace_id AND t.rule_id=r.id),'{}'),
 		r.priority,r.status,r.created_by_agent_id::text,r.created_at,r.updated_at,r.deleted_at,r.deleted_by_agent_id::text,
-		r.trigger,r.wait_state,r.wait_hours,r.active_since
+		r.trigger,r.wait_state,r.wait_hours,r.active_since,r.group_id::text
 		FROM arrival_rules r WHERE r.workspace_id=$1 ORDER BY r.id`, workspaceID)
 	if err != nil {
 		return fmt.Errorf("export arrival rules: %w", err)
@@ -312,7 +315,7 @@ func exportArrivalRules(ctx context.Context, tx pgx.Tx, workspaceID string, sink
 		var conditions []byte
 		if err := rows.Scan(&record.ID, &record.Name, &record.Enabled, &record.Position, &record.Match, &conditions, &record.AssigneeID, &record.TagIDs,
 			&record.Priority, &record.Status, &record.CreatedByAgentID, &record.CreatedAt, &record.UpdatedAt, &record.DeletedAt, &record.DeletedByAgentID,
-			&record.Trigger, &record.WaitState, &record.WaitHours, &record.ActiveSince); err != nil {
+			&record.Trigger, &record.WaitState, &record.WaitHours, &record.ActiveSince, &record.GroupID); err != nil {
 			return fmt.Errorf("export arrival rules: %w", err)
 		}
 		// The waited condition of a rule after a wait is left out, as the API leaves it out.
@@ -573,7 +576,8 @@ func exportConversationPage(ctx context.Context, tx pgx.Tx, workspaceID, after s
 			'resolution',json_build_object('state',c.sla_resolution_state,'due_at',c.sla_resolution_due_at,'warn_at',c.sla_resolution_warn_at),
 			'alert_since',c.sla_alert_since,
 			'alerts',COALESCE((SELECT json_agg(json_build_object('clock',a.clock,'threshold',a.threshold,'due_at',a.due_at,'recipient',a.recipient,'status',a.status,'at',a.created_at)
-				ORDER BY a.created_at,a.id) FROM conversation_sla_alerts a WHERE a.workspace_id=c.workspace_id AND a.conversation_id=c.id),'[]')) END
+				ORDER BY a.created_at,a.id) FROM conversation_sla_alerts a WHERE a.workspace_id=c.workspace_id AND a.conversation_id=c.id),'[]')) END,
+		c.group_id::text,c.group_source
 		FROM conversations c WHERE c.workspace_id=$1 AND c.id>$2::uuid ORDER BY c.id LIMIT $3`, workspaceID, after, exportPageConversations)
 	if err != nil {
 		return page, fmt.Errorf("export conversations: %w", err)
@@ -584,7 +588,7 @@ func exportConversationPage(ctx context.Context, tx pgx.Tx, workspaceID, after s
 		var messages int
 		if err := rows.Scan(&head.ID, &head.ContactID, &head.Subject, &head.Status, &head.Priority, &head.AssigneeID,
 			&head.Channel, &head.ChannelID, &head.ChannelScope, &head.ReplyChannelID, &head.MergedIntoID, &head.HelpCenterID, &head.Origin, &head.CreatedAt, &head.UpdatedAt, &head.AssignedAt, &head.AssignedByAgentID, &head.HeldAt, &messages,
-			&head.NumberSeries, &head.Number, &head.NumberYear, &head.DisplayRef, &head.NumberFormat, &head.SLAApplies, &head.SLA); err != nil {
+			&head.NumberSeries, &head.Number, &head.NumberYear, &head.DisplayRef, &head.NumberFormat, &head.SLAApplies, &head.SLA, &head.GroupID, &head.GroupSource); err != nil {
 			rows.Close()
 			return page, fmt.Errorf("export conversations: %w", err)
 		}

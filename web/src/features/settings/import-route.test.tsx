@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { permissionsOf, rolesOf } from '../../test-roles';
 import { ImportRoute } from './import-route';
@@ -171,4 +171,28 @@ test('a role that imports without reading the team is offered no invite and show
   expect(invitesApi.list).not.toHaveBeenCalled();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /^Invite/ })).not.toBeInTheDocument();
+});
+
+test('an import or undo that finishes reads the groups again, which the sidebar lists', async () => {
+  imports.list.mockResolvedValue({ items: [{ ...previewed, kind: 'undo', state: 'running' }] });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const invalidated = vi.spyOn(client, 'invalidateQueries');
+  render(<QueryClientProvider client={client}><ImportRoute /></QueryClientProvider>);
+  await waitFor(() => expect(client.getQueryData(['imports'])).toBeDefined());
+  await act(async () => {});
+  imports.list.mockResolvedValue({ items: [{ ...previewed, kind: 'undo', state: 'finished' }] });
+  await act(async () => { await client.refetchQueries({ queryKey: ['imports'] }); });
+  await waitFor(() => expect(invalidated).toHaveBeenCalledWith({ queryKey: ['groups'] }));
+});
+
+test('an import that finishes reads the groups, the account and the setup steps again', async () => {
+  imports.list.mockResolvedValue({ items: [{ ...previewed, state: 'running' }] });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const invalidated = vi.spyOn(client, 'invalidateQueries');
+  render(<QueryClientProvider client={client}><ImportRoute /></QueryClientProvider>);
+  await waitFor(() => expect(client.getQueryData(['imports'])).toBeDefined());
+  await act(async () => {});
+  imports.list.mockResolvedValue({ items: [{ ...previewed, state: 'finished' }] });
+  await act(async () => { await client.refetchQueries({ queryKey: ['imports'] }); });
+  for (const key of ['me', 'setup', 'groups']) await waitFor(() => expect(invalidated).toHaveBeenCalledWith({ queryKey: [key] }));
 });

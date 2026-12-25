@@ -92,7 +92,7 @@ const onlyASandbox = ` AND EXISTS(SELECT 1 FROM workspaces w WHERE w.id=$1 AND w
 // sandboxContent are the tables a reset empties, parents after what points at them without a cascade.
 // Members, roles, tokens, channels and settings are not content and stay.
 var sandboxContent = []string{
-	"conversations", "contacts", "tags", "saved_replies", "arrival_rules",
+	"conversations", "contacts", "tags", "saved_replies", "arrival_rules", "agent_groups",
 	"kb_articles", "kb_collections", "kb_media", "kb_media_batches", "kb_media_uploads", "kb_bulk_operations",
 	"kb_import_drafts", "kb_import_reads", "kb_email_drops", "kb_searches", "kb_gaps", "kb_gap_signals", "kb_gap_pending",
 	"ai_backtest_runs", "mail_image_cache", "import_items",
