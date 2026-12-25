@@ -67,7 +67,9 @@ export const conflictLink = (conflict: NonNullable<SaveState['conflict']>) =>
 // TestMessage sends the signed-in person a test email on this channel, the way a customer's arrives, and
 // opens the conversation it started, as the inbox's action does: the whole loop without a forwarder or a
 // terminal. Every press ends in something on screen: that conversation, why it could not, or what to do first.
-export function TestMessage({ channelID, ready, forwarding, navigate, onSent }: { channelID: string; ready: boolean; forwarding: boolean; navigate?: (href: string) => void;
+export function TestMessage({ channelID, ready, forwarding, secondary = false, navigate, onSent }: { channelID: string; ready: boolean; forwarding: boolean; navigate?: (href: string) => void;
+  // secondary: the page around it has a main button of its own.
+  secondary?: boolean;
   onSent?: (conversationID: string) => void }) {
   const client = useQueryClient();
   const [notReady, setNotReady] = useState(false);
@@ -87,7 +89,7 @@ export function TestMessage({ channelID, ready, forwarding, navigate, onSent }: 
     send.mutate();
   };
   return <div className="email-channel-test">
-    <p><button type="button" className="primary-action" disabled={send.isPending} onClick={press}>{send.isPending ? emailMessages.testSending : emailMessages.testSend}</button>
+    <p><button type="button" className={secondary ? undefined : 'primary-action'} disabled={send.isPending} onClick={press}>{send.isPending ? emailMessages.testSending : emailMessages.testSend}</button>
       <HelpTip label={emailMessages.testSend} text={emailMessages.testHelp} /></p>
     {notReady && <p role="status" tabIndex={-1} ref={result}>{emailMessages.testNeedsAddress}</p>}
     {send.data && !notReady && <p role="status" tabIndex={-1} ref={result}>{emailMessages.testSent(send.data.sent_to)}{' '}

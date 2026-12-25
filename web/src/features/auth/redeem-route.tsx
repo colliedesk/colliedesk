@@ -15,6 +15,7 @@ import { InvitePage, LinkPageLoading } from './invite-page';
 import { clerkNeededNow } from './clerk-session-hint';
 import { CloudSignInStart, loadCloudSignIn } from './cloud-sign-in-start';
 import { RedeemPage } from './redeem-page';
+import { useInviteOpened } from './use-invite-opened';
 
 // buy is the plan named in the sign-in address when a visitor came from the website to buy it.
 // signedOut marks the arrival right after the browser's session ended. trial marks the website's
@@ -78,6 +79,7 @@ export function RedeemRoute({ token, buy, trial = false, signedOut = false, next
   // unknown) answers 401 and keeps the link page. The preview never uses the link up.
   // The route's loader asked already (app.tsx): a refused preview (a pairing link) is not asked again on mount.
   const preview = useQuery({ queryKey: ['invite-preview', token], queryFn: () => api.previewInvite(token), enabled: token !== '', retry: false, retryOnMount: false, staleTime: Infinity });
+  useInviteOpened(token, preview.data?.state === 'pending');
   const exchange = useCallback(async (sessionToken: string) => {
     // A token means the sign-in for another email is done: a later remount (a workspace chosen) keeps it.
     setAnotherEmail(false);

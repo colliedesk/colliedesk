@@ -42,7 +42,7 @@ test('in-app freshdesk import: an admin reads the account, imports it in the bac
     // The Freshdesk agents come along: the admin is linked by email, the former agent can be invited.
     const agents = page.getByRole('region', { name: 'Freshdesk agents' });
     await expect(agents.getByRole('listitem').filter({ hasText: 'Alice Agent' })).toContainText('Linked to');
-    await expect(agents.getByRole('listitem').filter({ hasText: 'Bob Former' }).getByRole('button', { name: 'Invite' })).toBeVisible();
+    await expect(agents.getByRole('listitem').filter({ hasText: 'Bob Former' }).getByRole('button', { name: 'Make a link for Bob Former' })).toBeVisible();
     // Nothing is written by the preview.
     const before = await (await page.request.get(`${baseURL}/api/v1/conversations`)).json() as { items: unknown[] };
     expect(before.items).toHaveLength(0);

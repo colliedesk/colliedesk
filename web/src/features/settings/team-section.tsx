@@ -143,7 +143,7 @@ function DeactivateConfirm({ member, others, isSelf, onCancel, onConfirm }: Deac
   return (
     <div role="group" aria-labelledby={headingId} className="team-confirm" tabIndex={-1} ref={group}>
       <strong id={headingId}>{settingsMessages.teamDeactivateQuestion(name)}</strong>
-      <p>{settingsMessages.teamOpenWork(member.open_conversations)} {settingsMessages.teamKeepsHistory}{isSelf && ` ${settingsMessages.teamSignedOut}`}</p>
+      <p>{settingsMessages.teamOpenWork(member.open_conversations)} {settingsMessages.teamKeepsHistory} {settingsMessages.teamInvitesStop}{isSelf && ` ${settingsMessages.teamSignedOut}`}</p>
       {hasWork && <>
         <label><input type="radio" name={`reassign-${member.id}`} checked={!assign} onChange={() => setAssign(false)} /> {settingsMessages.teamMoveToUnassigned}</label>
         <label><input type="radio" name={`reassign-${member.id}`} checked={assign} disabled={others.length === 0} onChange={() => setAssign(true)} /> {settingsMessages.teamAssignToAnother}</label>

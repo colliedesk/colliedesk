@@ -25,6 +25,9 @@
 .setup-pill-muted::before { background: var(--line-control, var(--line-strong)); }
 .setup-body { display: grid; gap: var(--space-3); min-width: 0; padding-left: calc(20px + var(--space-3)); }
 .setup-body > .settings-body { padding: 0; }
+/* The test message, before the forwarding: one line, its button beside it. */
+.setup-try { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); border-radius: var(--radius-lg); background: var(--surface-2); padding: var(--space-3); }
+.setup-try p { margin: 0; }
 .setup-copy input { font-family: var(--font-mono); font-size: var(--fs-small); background: var(--surface-2); }
 .setup-instructions { margin: 0; padding-left: var(--space-5); list-style: decimal; }
 .setup-instructions li + li { margin-top: var(--space-2); }

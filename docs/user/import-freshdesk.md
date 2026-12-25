@@ -549,9 +549,12 @@ Under **Freshdesk agents** the page lists the agents of the account. Each one li
 agent becomes the author of their imported replies and the assignee of the imported tickets they held
 (unless someone reassigned a ticket since); the original times do not change. Agents with the same email
 are linked when the account is read, and an agent links by itself when they join Colliedesk with the same
-email as in Freshdesk. **Invite by email** sends a real invitation from Colliedesk to that address and creates a one-time invite link for the others, shown
-once in their row with **Copy link** and when it expires: send it to them. When they join they are
-linked by their email, before or after the import. **Revoke invite** takes a waiting invite back. To link someone whose email differs, choose
+email as in Freshdesk. **Invite** in their row has Colliedesk email that person their invite link, and
+**Invite all N** does it for everyone not linked yet, with the Agent role. On a server that cannot send email the
+buttons are **Make link** and **Make links for all N**: you get a one-time link per person to pass on, shown once in their row. See
+[Invite your team](invites.md) for how long a link works.
+When they join they are linked by their email, before or after the import. **Revoke invite** takes a waiting
+invite back. To link someone whose email differs, choose
 the agent and select **Link**; **Unlink** takes it back. A link is applied within seconds.
 
 When an import ends on its own (complete, incomplete or stopped by an error), the admins of the
@@ -569,8 +572,8 @@ provider bills those calls.
 If the server cannot record the end of an import (a database fault, not a Freshdesk problem), the page
 says so and when the import tries again. After three tries the import stops with what it brought in kept
 and its reconcile report shown; start a new import to finish it (nothing is copied twice), or report the
-problem. An undo whose end cannot be recorded tries again the same way and removes nothing twice. A sync
-pass or a switch that cannot be recorded: see [Keep in sync until you switch](#keep-in-sync-until-you-switch).
+problem. An undo whose end cannot be recorded tries again the same way and removes nothing twice; after three
+tries it stops, and **Try undo again** finishes it. A sync pass or a switch that cannot be recorded: see [Keep in sync until you switch](#keep-in-sync-until-you-switch).
 A preview whose result cannot be recorded stops at once and says so: Freshdesk was read, nothing was
 imported, and **Try again** reads it again.
 

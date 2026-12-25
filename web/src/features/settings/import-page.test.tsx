@@ -831,6 +831,16 @@ test('a switch whose end the server could not record says so and tries again', (
   expect(onSwitch).toHaveBeenCalledWith(job().id);
 });
 
+test('a switch whose end was not recorded never heads a report with missing items "Import complete"', () => {
+  const report: ImportReport = { status: 'UNVERIFIED', tickets: { source: 10, imported: 9, failed: 0, unresolved_ids: ['1007'] } };
+  page({ job: syncing({ state: 'switch_paused', last_error_code: 'end_failed' },
+    { state: 'sync_paused', phase: 'switch', status: 'UNVERIFIED', error_code: 'end_failed', error_message: 'update import job: refused' }), report });
+  expect(screen.getByRole('heading', { name: 'Switch not finished' })).toBeInTheDocument();
+  const first = screen.getByRole('region', { name: 'Import done, not verified' });
+  expect(within(first).getByRole('row', { name: /^Tickets/ })).toHaveTextContent('9');
+  expect(screen.queryByText(/Import complete/)).not.toBeInTheDocument();
+});
+
 test('a switch whose storage is full on the last catch-up offers Plan and billing', () => {
   page({ job: syncing({ state: 'switch_paused', last_error_code: 'storage_cap' }, { state: 'sync_paused', phase: 'switch', status: 'OK', error_code: 'storage_cap' }),
     report: okReport, showBilling: true });

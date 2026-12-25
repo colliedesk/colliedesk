@@ -516,7 +516,7 @@ const settingsServer = () => serve({
   '/api/v1/inbox/activity': () => json(200, { now: '2026-10-15T10:00:00Z', new_conversations: [], assigned_to_me: [], updated: [] }),
   '/api/v1/auth/sessions': () => json(200, { items: [] }),
   '/api/v1/agents': () => json(200, { items: [] }),
-  '/api/v1/auth/invites': () => json(200, { items: [] }),
+  '/api/v1/auth/invites': () => json(200, { items: [], can_email: true, seats_left: null }),
   '/api/v1/roles': () => json(200, { items: [] }),
   '/api/v1/channels': () => json(200, { types: [], items: [] }),
 });

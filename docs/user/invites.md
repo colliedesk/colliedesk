@@ -2,35 +2,85 @@
 
 Invite people from **Settings → Members → Invites** (it needs `team:invite`, which the Admin role holds).
 
-1. Enter the person's email in **Invite email**.
-2. Choose their **Roles** (**Agent** is selected). You can pick several; you can give only roles
-   whose permissions you all hold.
-3. Select **Create invite** and copy the **One-time invite link**. It is shown only once.
-4. Send the link to the person through a channel you trust.
+1. Type or paste up to 50 addresses in **Email addresses**: separated by commas, semicolons, spaces or new
+   lines, with or without names (`Ana Ruiz <ana@example.com>`).
+2. Choose their **Roles** (**Agent** is selected). One set of roles applies to everyone; you can give only
+   roles whose permissions you all hold.
+3. Select **Send invites**. Colliedesk emails each person their own link.
+
+Each address gets its own answer. Addresses that were not invited stay in the box, so you can fix them and
+send again:
+
+| Answer | What it means |
+|---|---|
+| Invited | The invite is made and the email is on its way |
+| Already invited | They have a pending invite. No second email: use **Resend** on it |
+| Already in the workspace | Change their roles in [Manage your team](team.md), or make them a sign-in link |
+| Deactivated | Reactivate them in [Manage your team](team.md) instead |
+| Not an email address | Fix the typing |
+| No seat left | Revoke an invite, remove a member or upgrade your plan (hosted cloud) |
+| Email limit | The daily limit of invite emails is reached: make a link and send it yourself |
+
+Sending the same list again never invites anyone twice.
+
+## Send the links yourself
+
+Choose **Make links instead** to get one link per person to pass on through a channel you trust. Each link
+is shown once. On a server that cannot send email (no mail server or no `mail_from.domain`, see
+[Email](../self-host/email.md)), this is the only way, and the button says **Make links**.
+
+## Follow up
+
+Each invite shows what Colliedesk knows:
+
+| State | Meaning |
+|---|---|
+| **Sending** | The email waits to go, or is being tried again |
+| **Sent** | The mail server accepted the email. Colliedesk cannot know whether it reached the inbox |
+| **Not sent** | The address was refused, a day of tries failed, or the person who invited them can no longer give the role before the email went. **Resend** it or **Copy new link** |
+| **Link made** | No email: you pass the link on |
+| **Opened** | A person used the invite page. A mail scanner that only loads it does not count |
+| **Joined** | They signed in with the invite |
+| **Expired** | Nobody used it in time |
+| **Revoked** | You ended it |
+
+The row's **⋯** menu has:
+
+- **Resend** emails the same invite again, and **Copy new link** makes another link for you to pass on
+  (`team:invite`). The invite stays one, its expiry starts again, and earlier links keep working until one
+  of them is used or they expire. You need the permissions its roles give. At most one email a minute per
+  invite.
+- **Revoke** ends the invite and every link of it, and frees its seat (`team:revoke`). An email that has not
+  gone yet is not sent.
+
+An invite the person joined with cannot be revoked: deactivate them to end their access.
+
+Taking a role away from someone also revokes their unused invites that would give it back.
+
+An invite also depends on the person who made it, or who last sent it again:
+
+- Deactivating them revokes their unused invites, and waiting emails of those are not sent.
+- Taking a permission away from them stops their invites that give it: the link says it no longer works.
+  Someone who holds the permission can **Resend** the invite to make it work again.
+
+## How long a link works
+
+A link works once. For someone with no account in the workspace it lasts **7 days**. A link that signs in an
+account that already exists (someone who is already a member) lasts **15 minutes**, because it opens an
+account in use.
 
 When the person joins, they get the invite's roles, added to any roles they already hold. See
-[Roles and permissions](roles-and-permissions.md) for what each role allows. Revoke an unused invite
-with **Revoke** in the row's **⋯** menu (`team:revoke`). Taking a role away from someone also revokes
-their unused invites that would give it back.
+[Roles and permissions](roles-and-permissions.md) for what each role allows.
 
-Inviting someone who is already in the workspace adds the invite's roles and signs in as them, so
-only someone who may change their roles can do it: you need `team:manage_roles` and every permission
-they hold.
-An invite link made before its address joined the workspace no longer signs anyone in.
+Inviting someone who is already in the workspace adds the invite's roles and signs in as them, so only
+someone who may change their roles can do it: you need `team:manage_roles` and every permission they hold.
+An invite link made before its address joined the workspace no longer signs anyone in. To end a teammate's
+access after they joined, deactivate them in [Manage your team](team.md).
 
-Each invite shows its state: **Pending** (not used yet), **Accepted**, **Revoked** or **Expired**, and
-its roles. Only a pending invite can be revoked. Colliedesk does not email an invite: its link is shown once,
-and it is not kept. If the link is lost, or the invite expired, choose **New invite link** in the row's **⋯**
-menu (`team:invite`): it makes a new invite for the same address and roles, shows its one-time link and moves the
-focus to it. The server keeps both invites, so the old link keeps working until it is revoked, expires or is used.
-When you may revoke (`team:revoke`), Colliedesk revokes the old pending invite right after the new link is made;
-if that revoke fails, the page says "New link made. The old link still works: revoke it." and the old invite stays
-listed. Without `team:revoke` the page says the earlier link still works until it expires, or until someone who may
-revoke invites revokes it. The menu offers no new link for an invite whose roles hold a permission you lack: the
-server refuses it. A pending invite already holds its address's seat, so a new link for it
-never meets a full plan; a new link for an expired invite takes a seat and is refused, with the plan's message, when
-the plan has none left. To end a teammate's access after they joined,
-deactivate them in [Manage your team](team.md).
+## Daily limits on the hosted cloud
+
+On Colliedesk Cloud a workspace can send 50 invite emails a day, and one address gets at most 5 a day. Past
+that, **Copy new link** and **Make links instead** still work. A self-hosted server has no daily limit.
 
 ## What the invited person sees
 
@@ -41,8 +91,9 @@ that email; on a server without cloud sign-in, they ask for a new link.
 
 When the link no longer works, the page says why and whom to ask:
 
-- **Expired**: the date it expired; ask the person who invited you for a new one.
-- **Revoked**: the invite was cancelled; ask the person who invited you if you still need access.
+- **Expired**: the date it expired; ask the person who invited you to send it again.
+- **Revoked**: the invite was cancelled, or the person who sent it can no longer give its roles; ask an
+  admin to invite you again.
 - **Already used**: the person already joined; **Sign in** instead.
 
 If the workspace has no free seat (hosted cloud), the page says so, names who invited you, and says
@@ -62,16 +113,20 @@ subscription ended) cannot create or accept invites until it has a plan.
 
 ## For developers and AI agents
 
-- An AI agent whose [token](sessions.md#agent-tokens) holds `team:invite` creates an invite at once
-  with the MCP tool `colliedesk_invite_create`. It names the roles by name or id and gets the one-time
-  link back to give to you. Nothing waits for approval.
-- `colliedesk_invites_list` lists invites (`team:read`). `colliedesk_invite_revoke` revokes one
-  (`team:revoke`).
+- `colliedesk_invite_create` invites up to 50 addresses in one call (`emails`) with the roles by name.
+  Colliedesk emails each person when it can (`delivery: "email"`), or the answer holds the links
+  (`delivery: "link"`), shown this once. The token needs `team:invite`. Nothing waits for approval.
+- `colliedesk_invite_resend` sends a pending or expired invite again, by email address or invite id.
+- `colliedesk_invites_list` lists invites with their state (`team:read`). `colliedesk_invite_revoke`
+  revokes one (`team:revoke`).
+- Over REST: `POST /api/v1/auth/invites/bulk`, `POST /api/v1/auth/invites/{id}/resend`,
+  `GET /api/v1/auth/invites`, `DELETE /api/v1/auth/invites/{id}`. `POST /api/v1/auth/invites` still
+  makes one invite and answers its link; it sends no email.
 - A token created before roles cannot create invites; create a new token for it.
-- An agent token cannot invite someone who is already in the workspace. It changes their roles in
-  [Manage your team](team.md) instead.
-- A new link for an invite whose roles hold a permission you lack is refused with
-  `role_exceeds_yours`.
-- `GET /api/v1/auth/invite-preview?token=…` returns what the invite page shows. It needs no session
-  and does not use the invite up. A client address that tries 30 tokens no link has within a minute
-  must wait a minute before it opens or previews another link.
+- An agent token cannot invite, or send again an invite for, someone who is already in the workspace. It
+  changes their roles in [Manage your team](team.md) instead.
+- A call for an invite whose roles hold a permission you lack is refused with `role_exceeds_yours`.
+- `GET /api/v1/auth/invite-preview?token=…` returns what the invite page shows, and
+  `PUT /api/v1/auth/invite-opened` records that a person opened it. Neither needs a session or uses the
+  invite up. A client address that tries 30 tokens no link has within a minute must wait a minute before
+  it opens or previews another link.

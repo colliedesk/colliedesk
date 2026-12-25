@@ -154,6 +154,10 @@ func TestASwitchWhoseEndKeepsFailingPausesWithItsKey(t *testing.T) {
 			if got.State != importjobs.StateSyncPaused || got.Sync.State != importjobs.SyncSwitchPaused || code(got) != importjobs.CodeEndFailed || !got.HasKey || !got.HasReport {
 				t.Fatalf("job = %+v sync=%+v (code %s), want the switch paused with its key and report", got, got.Sync, code(got))
 			}
+			// The page heads the report with the job's status: "OK" over a report with missing items reads as done.
+			if status := e.reportStatus(t, job.ID); got.Status == nil || *got.Status != c.status || status != c.status {
+				t.Fatalf("job status = %v over a report that says %s, want both %s", value(got.Status), status, c.status)
+			}
 			if n := len(mailer.sent) - mails; n != 1 {
 				t.Fatalf("%d mails, want one", n)
 			}
@@ -170,6 +174,86 @@ func TestASwitchWhoseEndKeepsFailingPausesWithItsKey(t *testing.T) {
 			tick(t, w)
 			if got := e.get(t, job.ID); got.Sync.State != importjobs.SyncSwitched || got.HasKey {
 				t.Fatalf("after switching again = %+v sync=%+v", got, got.Sync)
+			}
+		})
+	}
+}
+
+// reportStatus is the status the kept report itself says.
+func (e *env) reportStatus(t *testing.T, id string) string {
+	t.Helper()
+	status, _ := e.column(t, id, "report->>'status'").(string)
+	return status
+}
+
+func value(s *string) string {
+	if s == nil {
+		return "null"
+	}
+	return *s
+}
+
+// A paused switch whose new report the database refuses keeps the report it had, and the status of that report.
+func TestAPausedSwitchWhoseReportIsRefusedKeepsTheOldReportWithItsStatus(t *testing.T) {
+	e := newEnv(t, true)
+	stub := &syncStub{}
+	w := e.syncWorker(t, stub, nil)
+	job := e.syncing(t, w)
+	stub.set(walking(freshdesk.Report{Status: freshdesk.StatusUnverified}))
+	if _, err := e.service.Switch(context.Background(), e.a.id, job.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	e.refuse(t, "UPDATE", "import_jobs", `NEW.report IS DISTINCT FROM OLD.report`, always)
+	e.keepRunning(t, w, job.ID)
+	got := e.get(t, job.ID)
+	if got.Sync.State != importjobs.SyncSwitchPaused || value(got.Status) != freshdesk.StatusOK || e.reportStatus(t, job.ID) != freshdesk.StatusOK {
+		t.Fatalf("job = %+v (status %s) with a report that says %s, want the switch paused with the old report and its status", got, value(got.Status), e.reportStatus(t, job.ID))
+	}
+}
+
+// Refused ends count in a row: a pass whose result was recorded in between starts the count again, so the end
+// after it gets its three tries.
+func TestARecordedPassStartsTheCountOfRefusedEndsAgain(t *testing.T) {
+	failed := freshdesk.Report{Status: freshdesk.StatusFailed, Failures: []freshdesk.Failure{{Entity: "ticket", FreshdeskID: "1"}}}
+	for name, c := range map[string]struct {
+		phase, refusedOnce string
+		// answer is what full pass n (from 1) reports; passes is how many full passes three refused ends in a row take.
+		answer func(n int) freshdesk.Report
+		passes int
+	}{
+		"the move to the full pass": {importjobs.PhaseRecent, `OLD.phase='recent' AND NEW.phase='full'`,
+			func(int) freshdesk.Report { return freshdesk.Report{Status: freshdesk.StatusOK} }, 3},
+		// Pass 1 is refused its wait, pass 2 records it, passes 3 to 5 are refused their end.
+		"the wait for failed items": {importjobs.PhaseFull, `NEW.error_code='retrying_failed_items'`,
+			func(n int) freshdesk.Report {
+				if n <= 2 {
+					return failed
+				}
+				return freshdesk.Report{Status: freshdesk.StatusOK}
+			}, 5},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t, true)
+			job := e.started(t)
+			e.exec(t, `UPDATE import_jobs SET phase=$2 WHERE id=$1`, job.ID, c.phase)
+			e.refuse(t, "UPDATE", "import_jobs", c.refusedOnce, 1)
+			e.refuseMilestone(t)
+			full := 0
+			stub := &syncStub{answer: func(o freshdesk.Options) (*freshdesk.Report, error) {
+				report := freshdesk.Report{Status: freshdesk.StatusOK}
+				if o.Mode == freshdesk.ModeFull {
+					full++
+					report = c.answer(full)
+				}
+				return walking(report)(o)
+			}}
+			w := e.syncWorker(t, stub, nil)
+			e.keepRunning(t, w, job.ID)
+			if got := e.get(t, job.ID); full != c.passes || got.State != importjobs.StateFailed || code(got) != importjobs.CodeEndFailed {
+				t.Fatalf("job = %s (code %s) after %d full passes, want failed with %q after %d", got.State, code(got), full, importjobs.CodeEndFailed, c.passes)
+			}
+			if n := e.column(t, job.ID, "end_failures").(int32); n != 3 {
+				t.Fatalf("end_failures = %d, want 3", n)
 			}
 		})
 	}

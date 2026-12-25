@@ -284,15 +284,23 @@ any of them. An undo job holds no key.
 | `knowledge_base_limit` | The knowledge base passes a limit (`KnowledgeBaseLimitError`) | `failed` |
 | `key_unavailable` | The key cannot be opened | `waiting_key` |
 | `no_progress` | Found running after a crash five times without progress in between | `failed` |
-| `end_failed` | The write that closes a run over Freshdesk was refused: the end of an import with its other writes (relinks, the `import_finished` milestone), the start of a sync, the check of a switch, the move from the recent to the full pass, the wait before failed items, or an undo's end (its people). Counted in `end_failures`, apart from the crash count: a rerun ticks progress for every ticket it skips, which clears `attempts_without_progress`. An undo has committed what it removed (and its ledger) before its end, so its rerun does not undo again: it only ends the job, with the report saved by the refused end | `retry_wait` 1, then 2 minutes; on the third in a row `failed` without those writes, keeping the run's report, or for a switch `sync_paused` (`switch_paused`) with its key |
+| `end_failed` | The write that closes a run over Freshdesk was refused: the end of an import with its other writes (relinks, the `import_finished` milestone), the start of a sync, the check of a switch, the move from the recent to the full pass, the wait before failed items, or an undo's end (its people). Counted in `end_failures`, apart from the crash count: a rerun ticks progress for every ticket it skips, which clears `attempts_without_progress`. An undo has committed what it removed (and its ledger) before its end, so its rerun does not undo again: it only ends the job, with the report saved by the refused end | `retry_wait` 1, then 2 minutes; on the third in a row `failed` without those writes, keeping the run's report, or for a switch `sync_paused` (`switch_paused`) with its key and the report with its `status`. A recorded move to the full pass or wait for failed items sets the count back to 0 |
 | `import_error` | Anything else: never retried, the message is kept | `failed` |
 
-An end that writes only the job (a preview, a stop, a failure with its own code) is never `end_failed`:
+An end that writes only the job (a preview that failed, a stop, a failure with its own code) is never `end_failed`:
 waiting would let a preview take the one-active slot, or, with an import active, leave it `previewing` to
 run again for ever. When that write is refused, the end is written again with only the columns that end
 a job (no imported-conversation count), keeping its state and code; the third `end_failed` falls back to
 the same write. A write refused with its report is made once more without it (`withReport`). A job found with `cancel_requested_at` (its cancelled end did not commit) ends `cancelled`
 without asking Freshdesk again.
+
+`status` and `report` of a switch are one: the pause saves both, and when it is written
+again without the report leaves both, so the page never heads a report with missing items "Import complete".
+
+An undo given up with `end_failed` had removed everything and its ledger, so a new undo of the account
+finds no import (`ErrNoImport`). It then ends `finished` with the report of the undo that was given up
+(`givenUpUndo`), unless an undo finished since. What was imported in between is undone as usual, with a
+report of its own.
 
 A preview's own end (`previewed`, with the Freshdesk agents it read in `import_people`) is the one
 end with other writes that does not wait: a `previewing` claim does not count toward `no_progress`, so a

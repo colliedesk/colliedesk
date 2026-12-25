@@ -210,11 +210,14 @@ func (s *Store) deactivateAgent(ctx context.Context, tx pgx.Tx, workspaceID, age
 	return nil
 }
 
-// revokeUnusedLinks revokes the unused links of one person: the pairing links of agentID (when given)
-// and the invites sent to email.
+// revokeUnusedLinks revokes the unused links of one person: the pairing links of agentID (when given), the
+// invites sent to email and the invites agentID is responsible for. Their waiting emails are not sent.
 func (s *Store) revokeUnusedLinks(ctx context.Context, tx pgx.Tx, workspaceID, agentID, email string) error {
-	if _, err := tx.Exec(ctx, `UPDATE pairing_links SET revoked_at=$4 WHERE workspace_id=$1 AND used_at IS NULL AND revoked_at IS NULL
-		AND (($2<>'' AND agent_id::text=$2) OR (kind='invite' AND email=lower($3)))`, workspaceID, agentID, email, s.now()); err != nil {
+	if _, err := tx.Exec(ctx, `WITH gone AS (UPDATE pairing_links SET revoked_at=$4 WHERE workspace_id=$1 AND used_at IS NULL AND revoked_at IS NULL
+			AND (($2<>'' AND agent_id::text=$2) OR (kind='invite' AND (email=lower($3) OR ($2<>'' AND created_by_agent_id::text=$2))))
+			RETURNING id)
+		UPDATE invite_emails SET status='cancelled' WHERE workspace_id=$1 AND status='queued' AND link_id IN (SELECT id FROM gone)`,
+		workspaceID, agentID, email, s.now()); err != nil {
 		return fmt.Errorf("revoke links: %w", err)
 	}
 	return nil
