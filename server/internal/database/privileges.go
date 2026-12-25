@@ -130,6 +130,10 @@ const (
 	// question, the help centers still waiting to prove they own it. Only workspace and help center ids
 	// leave the transaction; the token, the check and the pages run scoped to each workspace.
 	PrivilegeHelpCenterHost Privilege = "help-center-host"
+	// PrivilegeInviteEmails lists, in every workspace, the invite emails that wait to be sent (workspace ids
+	// and row ids only; each is claimed, written and sent in its own workspace), and counts the invite emails
+	// an address got from every workspace in a day, to cap them. Only ids and numbers leave the transaction.
+	PrivilegeInviteEmails Privilege = "invite-emails"
 	// PrivilegeHelpCenterRequestEmails counts the emails of help center requests (confirmations and
 	// sign-in links) one address got from every workspace of the server in the last hour and day, with the
 	// workspace's own count and its waiting files' size, to cap them. Only the numbers leave the

@@ -113,10 +113,10 @@ The whole knowledge base is imported on every run, whatever `--since` says:
 | Category | Top-level collection |
 | Folder, subfolder | Collection inside it, then a collection inside that one |
 | A folder nested deeper | A third-level collection named after its folders, for example `Advanced / Deep`, listed under the warning `kb_folder_flattened` |
-| Article | Article in Markdown with its title, search title and description, original created and updated dates, and the author when a Colliedesk agent has the same email. Tags, views and votes stay in the export (`source_meta`) |
+| Article | Article in Markdown with its title, search title and description, original created and updated dates, and the author when a Colliedesk agent has the same email. Its Freshdesk votes count toward the article's [helpful count](knowledge-base.md#votes-from-readers) until someone resets it. Tags and views stay in the export (`source_meta`) |
 | Article images hosted by Freshdesk | Stored by Colliedesk in the knowledge base media library, named after the file in the image address, with the alt text of the image (at most 500 characters); the article points at the stored copy. Their bytes stay as Freshdesk served them |
 | Files attached to an article or a translation | [Files](knowledge-base.md#attach-files) in the knowledge base media library, listed under the article (or translation) in the same order. A file over 25 MB, of a type Colliedesk does not accept, or past 100 MB per article fails, and the report gives the file name and the reason |
-| Translations | [Translations](knowledge-base.md#translations) of the same article, with their status (published in Freshdesk stays published, everything else is a draft), search title and description. Tags, views and votes stay in the export (`source_meta`) |
+| Translations | [Translations](knowledge-base.md#translations) of the same article, with their status (published in Freshdesk stays published, everything else is a draft), search title and description. The votes of a published translation count toward its article's [helpful count](knowledge-base.md#votes-from-readers) until someone resets it. Tags and views stay in the export (`source_meta`) |
 | Category and folder names in other languages | The collection's [names in other languages](knowledge-base.md#collection-names) |
 | Supported languages | The help center's [languages](knowledge-base.md#languages): those your Freshdesk portal shows (`portal_languages`) are shown, the others hidden. The Freshdesk primary language becomes the help center's while it has no languages or articles of its own; otherwise it stays and the report warns `kb_primary_language_differs`. `import undo` gives back the primary language the help center had, unless someone changed it since (undo then says it kept it) |
 
@@ -549,9 +549,12 @@ Under **Freshdesk agents** the page lists the agents of the account. Each one li
 agent becomes the author of their imported replies and the assignee of the imported tickets they held
 (unless someone reassigned a ticket since); the original times do not change. Agents with the same email
 are linked when the account is read, and an agent links by itself when they join Colliedesk with the same
-email as in Freshdesk. **Invite by email** sends a real invitation from Colliedesk to that address and creates a one-time invite link for the others, shown
-once in their row with **Copy link** and when it expires: send it to them. When they join they are
-linked by their email, before or after the import. **Revoke invite** takes a waiting invite back. To link someone whose email differs, choose
+email as in Freshdesk. **Invite** in their row has Colliedesk email that person their invite link, and
+**Invite all N** does it for everyone not linked yet, with the Agent role. On a server that cannot send email the
+buttons are **Make link** and **Make links for all N**: you get a one-time link per person to pass on, shown once in their row. See
+[Invite your team](invites.md) for how long a link works.
+When they join they are linked by their email, before or after the import. **Revoke invite** takes a waiting
+invite back. To link someone whose email differs, choose
 the agent and select **Link**; **Unlink** takes it back. A link is applied within seconds.
 
 When an import ends on its own (complete, incomplete or stopped by an error), the admins of the

@@ -360,6 +360,10 @@ log	import notice
 log	imported secrets kept in the environment until the key ring existed
 log	imported settings from the environment into the database
 log	intake sweep
+log	invite email not sent, will retry
+log	invite email not settled
+log	invite email rejected for good
+log	invite emails
 log	keep a mailbox grant alive
 log	keep rotated mailbox grant
 log	knowledge base email dropped

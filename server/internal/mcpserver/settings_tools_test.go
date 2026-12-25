@@ -83,11 +83,11 @@ func TestAnAdminRoleTokenRunsTheWorkspaceThroughTheTools(t *testing.T) {
 	e.ok(session, "colliedesk_team_member_update", map[string]any{"member": "agent@settings-tools.example.com", "active": true})
 
 	invited := e.ok(session, "colliedesk_invite_create", map[string]any{"email": "new@settings-tools.example.com", "roles": []string{"agent"}})
-	link, _ := invited["url"].(string)
-	if !strings.Contains(link, "token=") || at(t, invited, "invite", "roles", 0) != "Agent" || !strings.Contains(stringify(invited), "privately") {
+	link, _ := at(t, invited, "people", 0, "url").(string)
+	if !strings.Contains(link, "token=") || at(t, invited, "people", 0, "invite", "roles", 0) != "Agent" || !strings.Contains(stringify(invited), "privately") {
 		t.Fatalf("invite = %v, want the one-time link once, the Agent role by name and how to pass the link on", invited)
 	}
-	inviteID := at(t, invited, "invite", "id").(string)
+	inviteID := at(t, invited, "people", 0, "invite", "id").(string)
 	if listed := stringify(e.ok(session, "colliedesk_invites_list", nil)); !strings.Contains(listed, inviteID) || strings.Contains(listed, "token=") {
 		t.Fatalf("invites = %s", listed)
 	}

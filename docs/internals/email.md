@@ -6,6 +6,13 @@ Decisions and traps only. Code: `server/internal/email` (parse, compose, SMTP, c
 
 ## Decisions
 
+- **Invite emails queue a row, never a token** (`invite_emails`, sent by `invitemail`; docs/internals/auth.md
+  "Invite links"). The workspace, person and role names in the mail are typed by customers and reach
+  strangers, so one that looks like a web address or names a well-known brand (hosted) gives way to the
+  inviter's email or the workspace slug. Plain text only. It goes through `mailgate`. Only a 5xx to the
+  recipient or the message (`email.IsRefusal`) is final; a 5xx to the login or sender is retried, since it
+  says nothing about the address.
+
 - **Server mail about a workspace goes through `mailgate`** (#116): mentions, reviews, reminders, reports,
   alerts. A sandbox's is dropped and counts as sent. Mail that belongs to no workspace passes
   `mailgate.Platform`. A new mailer takes a `mailgate.Mailer`, never the SMTP sender. Mail to customers

@@ -6,14 +6,14 @@ func (a *API) routeSpecs() []routeSpec {
 	routes := Routes()
 	handlers := []http.HandlerFunc{
 		a.getConfig, a.exchangeCloudSession, a.listCloudWorkspaces, a.signUpCloud,
-		a.redeem, a.previewInvite, a.redeemOperatorLink, a.confirmOperatorCode, a.signInOperatorWithCloud, a.getOperatorMe, a.operatorLogout, a.createOperatorToken,
+		a.redeem, a.previewInvite, a.markInviteOpened, a.redeemOperatorLink, a.confirmOperatorCode, a.signInOperatorWithCloud, a.getOperatorMe, a.operatorLogout, a.createOperatorToken,
 		a.getOperatorStatus, a.getOperatorConfig, a.changeOperatorConfig, a.checkOperatorConfig, a.listOperatorConfigVersions, a.restoreOperatorConfigVersion,
 		a.confirmOperatorConfigTrial, a.revertOperatorConfigTrial, a.listOperatorProducts, a.addOperatorProduct, a.setOperatorProductOnSale,
 		a.listOperatorAudit, a.listOperatorRequests, a.getOperatorRequest, a.cancelOperatorRequest, a.listOperators, a.inviteOperator, a.revokeOperator, a.revokeOperatorSession,
 		a.listOperatorTrials, a.getOperatorTrialActivation, a.pauseOperatorTrialEmails, a.resumeOperatorTrialEmails,
 		a.listOperatorLifecycleEmails, a.sendOperatorLifecycleEmail, a.discardOperatorLifecycleEmail,
 		a.logout, a.me, a.listSessions, a.revokeSession, a.createAgentToken,
-		a.createInvite, a.listInvites, a.revokeInvite,
+		a.createInvite, a.listInvites, a.revokeInvite, a.createInvites, a.resendInvite,
 		a.listConversations, a.createConversation, a.bulkUpdateConversations, a.getConversation, a.updateConversation, a.markSpam,
 		a.addConversationTag, a.removeConversationTag,
 		a.listMessages, a.createMessage, a.listTimeEntries, a.createTimeEntry, a.updateTimeEntry, a.deleteTimeEntry, a.restoreTimeEntry, a.getTimeReport, a.exportTimeEntries, a.putConversationPresence, a.deleteConversationPresence, a.inboxActivity, a.listLiveChats, a.downloadAttachment, a.getAttachmentThumbnail, a.mailImage,
