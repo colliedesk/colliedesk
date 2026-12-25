@@ -18,7 +18,7 @@ func TestEveryTransportSendsAsTheChannelSenderNameNotTheWorkspaceName(t *testing
 		name, verified, wantFrom string
 	}{
 		{"relay with a verified domain", "now()", `"Colliedesk Support" <support@outbound.example.com>`},
-		{"relay with an unverified domain", "", `"Colliedesk Support via Colliedesk" <reply+`},
+		{"relay with an unverified domain", "", `"Colliedesk Support" <reply+`},
 	}
 	for _, item := range relay {
 		t.Run(item.name, func(t *testing.T) {

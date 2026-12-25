@@ -11,7 +11,8 @@ and include the relevant lines of `docker compose logs server`, without secrets.
 
 You can still report problems in the product:
 
-- **Bugs:** open an issue at
+- **Bugs:** [let a coding agent investigate](troubleshooting.md#let-a-coding-agent-investigate) and
+  write the issue, or open one at
   [github.com/colliedesk/colliedesk/issues](https://github.com/colliedesk/colliedesk/issues).
 - **From inside the app:** the [problem report](../user/problem-reports.md) dialog offers to open
   a GitHub issue with the details filled in.

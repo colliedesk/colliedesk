@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { BillingRoute } from './billing-route';
 import { readCheckoutIntent, rememberCheckoutIntent } from './checkout-intent';
 import { permissionsOf, rolesOf } from '../../test-roles';
@@ -20,10 +20,10 @@ const embed = vi.hoisted(() => ({ create: vi.fn() }));
 vi.mock('@polar-sh/checkout/embed', () => ({ PolarEmbedCheckout: { create: embed.create } }));
 
 const me = (role: 'admin' | 'agent', admins?: string[]) => ({
-  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: '', roles: rolesOf(role), timezone_override: null }, permissions: permissionsOf(role),
+  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: '', roles: rolesOf(role), timezone_override: null, public_name: null }, permissions: permissionsOf(role),
   workspace: { id: '22222222-2222-4222-8222-222222222222', slug: 'beta-desk', name: 'Beta Desk', timezone: 'UTC' },
   timezone: 'UTC',
-  plan: admins ? { plan: 'trial', trial_ends_at: '2026-10-15T09:00:00Z', locked: false, trial_extended: false, agents_over: 0, seat_paused: false, admins } : null,
+  plan: admins ? { plan: 'trial', trial_ends_at: '2026-10-15T09:00:00Z', locked: false, trial_extended: false, agents_over: 0, seat_paused: false, internal: false, admins } : null,
 });
 const free = {
   plan: 'trial', trial_ends_at: '2026-10-15T09:00:00Z', locked: false, status: 'none', current_period_end: null, cancel_at_period_end: false, active_subscriptions: 0, checkout_refusals: [], storage_upgrade_plan: null, purchased_plan: null, complimentary: false, complimentary_until: null, migration_requested_at: null, checkout_plans: ['solo_monthly', 'solo_yearly', 'small_monthly', 'small_yearly', 'team_monthly', 'team_yearly', 'team25_monthly', 'team25_yearly', 'founding'],
@@ -154,10 +154,13 @@ test('a stored founding intent starts the founding checkout once and clears the 
   expect(readCheckoutIntent()).toBeUndefined();
 });
 
+// A team of three: a team of one is offered Solo as well, which these tests are not about.
+const teamOfThree = { ...free, usage: { ...free.usage, agents: 3 } };
+
 test('a remembered Team 25 plan puts its card first and marked, starts no checkout and stays remembered', async () => {
   rememberPlanIntent('team25');
   api.me.mockResolvedValue(me('admin'));
-  api.billing.mockResolvedValue(free);
+  api.billing.mockResolvedValue(teamOfThree);
   renderRoute();
   const team25 = await screen.findByRole('article', { name: 'Team 25' });
   expect(screen.getAllByRole('article').map((card) => card.getAttribute('aria-label'))).toEqual(['Team 25', 'Founding']);
@@ -168,7 +171,7 @@ test('a remembered Team 25 plan puts its card first and marked, starts no checko
 
 test('without a remembered plan no card is called the visitor\'s pick; the one that fits the team is marked', async () => {
   api.me.mockResolvedValue(me('admin'));
-  api.billing.mockResolvedValue(free);
+  api.billing.mockResolvedValue(teamOfThree);
   renderRoute();
   await screen.findByRole('article', { name: 'Team 25' });
   expect(screen.queryByText('Your pick')).not.toBeInTheDocument();
@@ -181,7 +184,7 @@ test('the agents of the Freshdesk account the workspace read decide which plan f
     preview: { agents: Array.from({ length: 14 }, (_, index) => agent(index + 1)) } }] });
   api.foundingSlots.mockResolvedValue({ slots: 10, taken: 3, open: true });
   api.me.mockResolvedValue(me('admin'));
-  api.billing.mockResolvedValue(free);
+  api.billing.mockResolvedValue(teamOfThree);
   renderRoute();
   await waitFor(() => expect(screen.getAllByRole('article').map((card) => card.getAttribute('aria-label'))).toEqual(['Team 25', 'Founding']));
   expect(screen.getByText('Your Freshdesk has 14 agents.')).toBeInTheDocument();
@@ -394,4 +397,75 @@ test('a workspace on a plan with no migration never asks for setup progress and 
   await screen.findByRole('button', { name: /open billing portal/i });
   expect(api.setupProgress).not.toHaveBeenCalled();
   expect(migrationRow()).not.toBeInTheDocument();
+});
+
+// The provider can confirm a payment long after the person left the page the checkout sent them back to.
+describe('the wait for a payment outlives the page', () => {
+  const workspace = '33333333-3333-4333-8333-333333333333';
+  const mark = (id = workspace) => `colliedesk.checkout-wait.${id}`;
+  const admin = () => ({ ...me('admin'), workspace: { ...me('admin').workspace, id: workspace } });
+  const confirming = () => screen.findByRole('heading', { name: 'Confirming your payment' });
+  const sold = () => screen.queryByRole('button', { name: /team, \$69 per month/i });
+  const onSale = () => screen.findByRole('button', { name: /team, \$69 per month/i });
+  beforeEach(() => {
+    api.me.mockResolvedValue(admin());
+    api.billing.mockResolvedValue(foundingFull);
+  });
+
+  test('opened again without checkout in the address, here or in another tab, it still waits and sells nothing', async () => {
+    renderRoute({ checkoutReturned: true });
+    await confirming();
+    cleanup();
+    sessionStorage.clear();
+    renderRoute();
+    expect(await confirming()).toBeVisible();
+    expect(sold()).toBeNull();
+  });
+
+  test('a checkout that was only opened writes nothing', async () => {
+    api.startCheckout.mockResolvedValue({ url: 'https://polar.example/checkout/1' });
+    renderRoute();
+    fireEvent.click(await onSale());
+    await waitFor(() => expect(api.startCheckout).toHaveBeenCalled());
+    expect(localStorage.getItem(mark())).toBeNull();
+  });
+
+  test('it gives up after an hour, and another workspace’s wait is not this one’s', async () => {
+    localStorage.setItem(mark(), String(Date.now() - 61 * 60_000));
+    localStorage.setItem(mark('44444444-4444-4444-8444-444444444444'), String(Date.now()));
+    renderRoute();
+    expect(await onSale()).toBeVisible();
+  });
+
+  test('a remembered plan does not open a second checkout while the first is waited for', async () => {
+    localStorage.setItem(mark(), String(Date.now()));
+    sessionStorage.setItem('colliedesk.checkout-intent', JSON.stringify({ plan: 'team_monthly', at: Date.now() }));
+    renderRoute();
+    await confirming();
+    expect(api.startCheckout).not.toHaveBeenCalled();
+  });
+
+  test('once the plan is there the mark goes', async () => {
+    api.billing.mockResolvedValue({ ...foundingFull, plan: 'team', status: 'active' });
+    localStorage.setItem(mark(), String(Date.now()));
+    renderRoute();
+    expect(await screen.findByText(/Payment confirmed/)).toBeVisible();
+    expect(localStorage.getItem(mark())).toBeNull();
+  });
+
+  test('a browser that refuses storage sells as before', async () => {
+    const refused = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('SecurityError'); });
+    renderRoute();
+    expect(await onSale()).toBeVisible();
+    refused.mockRestore();
+  });
+});
+
+test('a paid sandbox offers no Invite people: nobody is invited into a sandbox', async () => {
+  const who = me('admin');
+  api.me.mockResolvedValue({ ...who, workspace: { ...who.workspace, sandbox: true } });
+  api.billing.mockResolvedValue({ ...free, plan: 'team25', status: 'active', current_period_end: '2026-11-15T09:00:00Z', active_subscriptions: 1 });
+  renderRoute();
+  expect(await screen.findByRole('meter', { name: 'Agents' })).toBeTruthy();
+  expect(screen.queryByRole('link', { name: 'Invite people' })).toBeNull();
 });

@@ -26,15 +26,18 @@ var stdin io.Reader = os.Stdin
 // version is stamped at image build time with -ldflags "-X main.version=..."; see server/Dockerfile.
 var version = "dev"
 
+// postgresFloor is the oldest PostgreSQL major a database command runs on; tests raise it.
+var postgresFloor = database.MinPostgresMajor
+
 // clock is the time source of operator commands; tests replace it.
 var clock = func() time.Time { return time.Now().UTC() }
 
 func run(ctx context.Context, args []string, output io.Writer, databaseURL, origin string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("expected subcommand: serve, migrate, config, operator, create-workspace, pair, token, import, trial, plan, billing, email, retention, intake-eval, healthcheck, mcp, or version")
+		return fmt.Errorf("expected subcommand: serve, migrate, config, operator, create-workspace, pair, token, sandbox, import, trial, plan, billing, email, retention, lifecycle, intake-eval, healthcheck, triage, mcp, or version")
 	}
 	if args[0] == "--help" || args[0] == "help" {
-		_, err := fmt.Fprintln(output, "Usage: collie <serve|migrate|config|operator|create-workspace|pair|token|import|trial|plan|billing|email|retention|intake-eval|healthcheck|mcp|version>")
+		_, err := fmt.Fprintln(output, "Usage: collie <serve|migrate|config|operator|create-workspace|pair|token|sandbox|import|trial|plan|billing|email|retention|lifecycle|intake-eval|healthcheck|triage|mcp|version>")
 		return err
 	}
 	if args[0] == "version" {
@@ -43,6 +46,10 @@ func run(ctx context.Context, args []string, output io.Writer, databaseURL, orig
 	}
 	if args[0] == "healthcheck" {
 		return healthcheck(ctx, args[1:], databaseURL)
+	}
+	// triage diagnoses the database and the server, so it runs before either is needed.
+	if args[0] == "triage" {
+		return triageCommand(ctx, args[1:], output, databaseURL, origin)
 	}
 	// mcp runs on a person's computer next to their AI host: no database, and stdout carries MCP only.
 	if args[0] == "mcp" {
@@ -56,6 +63,9 @@ func run(ctx context.Context, args []string, output io.Writer, databaseURL, orig
 		return fmt.Errorf("open database: %w", err)
 	}
 	defer pool.Close()
+	if err := database.New(pool).CheckPostgresVersion(ctx, postgresFloor); err != nil {
+		return err
+	}
 
 	switch args[0] {
 	case "migrate":
@@ -78,6 +88,8 @@ func run(ctx context.Context, args []string, output io.Writer, databaseURL, orig
 		return pairAgent(ctx, pool, origin, args[1:], output)
 	case "token":
 		return tokenCommand(ctx, auth.New(pool, origin), args[1:], output)
+	case "sandbox":
+		return sandboxCommand(ctx, pool, origin, args[1:], output)
 	case "serve":
 		return serve(ctx, pool, origin, args[1:])
 	case "import":
@@ -92,6 +104,8 @@ func run(ctx context.Context, args []string, output io.Writer, databaseURL, orig
 		return emailCommand(ctx, pool, args[1:], output)
 	case "retention":
 		return retentionCommand(ctx, pool, origin, args[1:], output)
+	case "lifecycle":
+		return lifecycleCommand(ctx, pool, origin, args[1:], output)
 	case "config":
 		return configCommand(ctx, pool, args[1:], output)
 	case "operator":

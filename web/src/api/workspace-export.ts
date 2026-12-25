@@ -1,4 +1,5 @@
 import { exportLinkSchema } from './schemas';
+import { sessionFetch } from './session-fetch';
 
 // ExportRefusedError means the server did not start the export. `busy` is another export of this
 // workspace still running (409), `server_busy` the server is at its limit (429, with a wait),
@@ -34,7 +35,7 @@ function refusal(response: Response): ExportRefusedError {
 export async function requestExportLink(): Promise<string> {
   let response: Response;
   try {
-    response = await fetch('/api/v1/export/link', { method: 'POST', credentials: 'same-origin' });
+    response = await sessionFetch('/api/v1/export/link', { method: 'POST' });
   } catch {
     throw new ExportRefusedError('failed');
   }

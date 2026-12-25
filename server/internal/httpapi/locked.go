@@ -38,6 +38,8 @@ var lockedAllowed = map[string]bool{
 	// A trial offer is sent to a team whose trial ran out: reading and accepting it is the way back in.
 	"GET /api/v1/trial-offer":         true,
 	"POST /api/v1/trial-offer/accept": true,
+	// The unsubscribe link of a trial email after the trial ended still works (#242).
+	"PUT /api/v1/agents/me/trial-emails": true,
 }
 
 // LockedAllowlist lists the allowlist as "METHOD pattern" strings, sorted.

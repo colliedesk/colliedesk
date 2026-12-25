@@ -54,7 +54,7 @@ func TestHelpCenterCustomCSSIsServedAfterTheBrandWithTheSamePolicyAndClears(t *t
 		t.Fatalf("saved custom_css = %q", saved.CustomCSS)
 	}
 	page := visit(site, base, "192.0.2.70")
-	if got := page.Header().Get("Content-Security-Policy"); got != pageCSP {
+	if got := page.Header().Get("Content-Security-Policy"); got != helpCenterPolicy(page) {
 		t.Fatalf("CSP with custom CSS = %q", got)
 	}
 	wantPage(t, page, http.StatusOK, nil, []string{"<style", "style=", "border-bottom"})
@@ -93,7 +93,7 @@ func TestHelpCenterCustomCSSIsServedAfterTheBrandWithTheSamePolicyAndClears(t *t
 		t.Fatalf("cleared custom_css = %q", cleared.CustomCSS)
 	}
 	plain := visit(site, base, "192.0.2.70")
-	if brandSheet(t, plain) != "" || plain.Header().Get("Content-Security-Policy") != pageCSP {
+	if brandSheet(t, plain) != "" || plain.Header().Get("Content-Security-Policy") != helpCenterPolicy(plain) {
 		t.Fatalf("page after clearing: sheets %v CSP %q", stylesheets(plain.Body.String()), plain.Header().Get("Content-Security-Policy"))
 	}
 	if response := visit(site, oldSheet, "192.0.2.70"); response.Code != http.StatusNotFound {

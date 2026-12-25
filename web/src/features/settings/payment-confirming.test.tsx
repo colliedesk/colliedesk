@@ -42,3 +42,9 @@ test('the wait is announced politely to a screen reader', () => {
   render(<PaymentConfirming plan="founding" onCheckAgain={vi.fn()} />);
   expect(screen.getByRole('region', { name: 'Confirming your payment' })).toHaveAttribute('aria-live', 'polite');
 });
+
+test('on the page of an ended trial it says the workspace opens by itself, not that work can go on', () => {
+  render(<PaymentConfirming locked plan="founding" onCheckAgain={vi.fn()} />);
+  expect(screen.getByText('This usually takes under a minute. Your workspace opens by itself.')).toBeInTheDocument();
+  expect(screen.queryByText(/keep using Colliedesk/)).toBeNull();
+});

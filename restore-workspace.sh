@@ -112,6 +112,18 @@ BEGIN
     IF to_regclass('ai_tasks') IS NOT NULL THEN
         DELETE FROM ai_tasks WHERE workspace_id = '$wid';
     END IF;
+    -- An import's drafts that were being written come back stopped, their topics to start again.
+    IF to_regclass('kb_import_drafts') IS NOT NULL THEN
+        UPDATE kb_import_draft_topics SET status = 'pending'
+            WHERE workspace_id = '$wid' AND status = 'queued';
+        UPDATE kb_import_drafts SET status = 'stopped', stop_reason = 'stopped', finished_at = now()
+            WHERE workspace_id = '$wid' AND status = 'running';
+    END IF;
+    -- Suggestions of procedures that were being written come back stopped: what was written stays.
+    IF to_regclass('ai_procedure_runs') IS NOT NULL THEN
+        UPDATE ai_procedure_runs SET state = 'cancelled', finished_at = now()
+            WHERE workspace_id = '$wid' AND state IN ('queued', 'running');
+    END IF;
     -- Nor does an automatic mode: AI applying suggestions or writing drafts by itself is turned on
     -- again by an admin, not by a restore.
     IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'ai_slots' AND column_name = 'automatic') THEN
@@ -121,6 +133,15 @@ BEGIN
     IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'ai_slots' AND column_name = 'default_level') THEN
         UPDATE ai_slots SET default_level = 'suggest' WHERE workspace_id = '$wid' AND default_level = 'auto';
         UPDATE ai_slots SET default_level = 'off' WHERE workspace_id = '$wid' AND slot = 'draft' AND default_level = 'suggest';
+    END IF;
+    -- A lookup server comes back turned off, also one removed after the backup: an admin turns it on
+    -- again before AI reaches another system with its old credential.
+    IF to_regclass('ai_lookup_servers') IS NOT NULL THEN
+        UPDATE ai_lookup_servers SET enabled = false WHERE workspace_id = '$wid';
+    END IF;
+    -- A procedure comes back not live: an admin turns it on again before AI follows it.
+    IF to_regclass('ai_procedures') IS NOT NULL THEN
+        UPDATE ai_procedures SET live_version = NULL WHERE workspace_id = '$wid';
     END IF;
     IF to_regclass('channel_ai_levels') IS NOT NULL THEN
         UPDATE channel_ai_levels SET level = 'suggest' WHERE workspace_id = '$wid' AND level = 'auto';
@@ -158,6 +179,11 @@ export_script() {
   emit '\set ON_ERROR_STOP on'
   emit 'BEGIN;'
   emit "SET LOCAL TimeZone = 'UTC'; SET LOCAL DateStyle = 'ISO, YMD'; SET LOCAL extra_float_digits = 3;"
+  # An article's files go before the workspace: on v1.1.0 their delete trigger queues the article for
+  # AI retrieval, which fails inside the workspace's cascade. Here the workspace still exists.
+  if grep -q '^kb_article_attachments ' "$work/plan"; then
+    emit "DELETE FROM kb_article_attachments WHERE workspace_id = '$wid';"
+  fi
   # Removing the workspace cascades to its rows; tables without a foreign key to it are emptied of it next.
   emit "DELETE FROM workspaces WHERE id = '$wid';"
   while read -r table columns; do

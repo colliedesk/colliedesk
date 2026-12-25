@@ -43,7 +43,8 @@ var cidPattern = regexp.MustCompile(`(?i)cid:([^"'\s)>]+)`)
 
 // inlineImages points cid: references in the HTML original at the matching image as a data: URI, so
 // the sandboxed original shows inline images without loading anything from the network. References
-// to missing or non-image parts, or beyond the size budget, are removed.
+// to missing or non-image parts, or beyond the size budget, are removed. Every reference spends the
+// budget, a repeat of an image already embedded too: each one copies the whole data: URI into the HTML.
 func inlineImages(html string, files []File) string {
 	byID := make(map[string]*File, len(files))
 	for i := range files {
@@ -55,16 +56,15 @@ func inlineImages(html string, files []File) string {
 	encoded := map[string]string{}
 	return cidPattern.ReplaceAllStringFunc(html, func(reference string) string {
 		id := strings.ToLower(cidPattern.FindStringSubmatch(reference)[1])
-		if uri, ok := encoded[id]; ok {
-			return uri
-		}
 		file, ok := byID[id]
 		if !ok || !strings.HasPrefix(file.ContentType, "image/") || len(file.Data) > budget {
 			return ""
 		}
 		budget -= len(file.Data)
-		file.Embedded = true
-		encoded[id] = "data:" + file.ContentType + ";base64," + base64.StdEncoding.EncodeToString(file.Data)
+		if _, ok := encoded[id]; !ok {
+			file.Embedded = true
+			encoded[id] = "data:" + file.ContentType + ";base64," + base64.StdEncoding.EncodeToString(file.Data)
+		}
 		return encoded[id]
 	})
 }

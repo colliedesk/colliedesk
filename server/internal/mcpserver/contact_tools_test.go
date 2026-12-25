@@ -49,14 +49,18 @@ func TestContactMergeMovesConversationsAndUnmergeMovesThemBack(t *testing.T) {
 		t.Fatalf("merged contact = %v, want merged_into_id %s", gone, grace)
 	}
 
-	undone := e.ok(send, "colliedesk_contact_unmerge", map[string]any{"contact_id": grace, "merge_id": mergeID})
+	if message := e.fails(send, "colliedesk_contact_merge", map[string]any{"contact_id": grace, "merge_id": mergeID, "duplicate_contact_id": grace}); !strings.Contains(message, "merge_id") {
+		t.Errorf("merge and undo in one call: %q", message)
+	}
+	undone := e.ok(send, "colliedesk_contact_merge", map[string]any{"contact_id": grace, "merge_id": mergeID})
+	e.requireMatchesOutputSchema(send, "colliedesk_contact_merge", undone)
 	if at(t, undone, "merge", "undone_at") == nil {
 		t.Fatalf("unmerge = %v", undone)
 	}
 	if back := e.ok(read, "colliedesk_contact_get", map[string]any{"contact_id": alan}); back["merged_into_id"] != nil || at(t, back, "conversations_total") != float64(1) {
 		t.Fatalf("after unmerge = %v", back)
 	}
-	if message := e.fails(send, "colliedesk_contact_unmerge", map[string]any{"contact_id": grace, "merge_id": mergeID}); !strings.Contains(message, "undone") {
+	if message := e.fails(send, "colliedesk_contact_merge", map[string]any{"contact_id": grace, "merge_id": mergeID}); !strings.Contains(message, "undone") {
 		t.Errorf("a second unmerge: %q", message)
 	}
 	_, other := e.rest(http.MethodGet, "/api/v1/conversations/"+f.otherConvID, nil, f.other.admin)

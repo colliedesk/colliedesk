@@ -45,7 +45,7 @@ test('a document without its own policy, or with a wider one, is never put in th
   for (const html of ['<!doctype html><title>x</title><h1>Unsafe</h1>', wider]) {
     const { unmount } = render(<HelpCenterPreview html={html} pending={false} page="home" onPage={() => {}} />);
     expect(screen.queryByTitle('Preview of the help center')).not.toBeInTheDocument();
-    expect(screen.getByRole('alert')).toHaveTextContent('The preview could not be shown: it was made for another web address than this page.');
+    expect(screen.getByRole('alert')).toHaveTextContent('The preview could not be shown: it does not match this page. If Retry does not help, reload the page; changes you have not saved are lost.');
     unmount();
   }
 });
@@ -106,7 +106,7 @@ test('a failed preview says so and keeps the last page shown', async () => {
   rerender({ value: { colors: { primary: '#000002' } } });
   await act(async () => { await vi.advanceTimersByTimeAsync(300); });
   expect(result.current.preview?.html).toBe('first');
-  expect(result.current.error).toBe('The preview could not be shown: the server could not make it.');
+  expect(result.current.error).toBe('The preview could not be shown: the server did not send it.');
 });
 
 test('after a failure Retry asks again for the same theme, and its answer replaces the error', async () => {
@@ -115,7 +115,7 @@ test('after a failure Retry asks again for the same theme, and its answer replac
   const calls = serve({ 'POST /api/v1/help-center/theme/preview': () => (fail ? json(500) : json(200, answer('back'))) });
   const { result } = renderHook(() => useThemePreview('home', { colors: { primary: '#000001' } }));
   await act(async () => { await vi.advanceTimersByTimeAsync(300); });
-  expect(result.current.error).toBe('The preview could not be shown: the server could not make it.');
+  expect(result.current.error).toBe('The preview could not be shown: the server did not send it.');
   expect(result.current.retry).toBeTypeOf('function');
   fail = false;
   await act(async () => { result.current.retry!(); await vi.advanceTimersByTimeAsync(0); });
@@ -139,22 +139,22 @@ test('a refusal that names no field is a failure to make the preview, with Retry
   serve({ 'POST /api/v1/help-center/theme/preview': () => json(400, { error: { code: 'invalid_request', message: 'Send page and theme.' } }) });
   const { result } = renderHook(() => useThemePreview('home', {}));
   await act(async () => { await vi.advanceTimersByTimeAsync(300); });
-  expect(result.current.error).toBe('The preview could not be shown: the server could not make it.');
+  expect(result.current.error).toBe('The preview could not be shown: the server did not send it.');
   expect(result.current.refused).toBeUndefined();
   expect(result.current.retry).toBeTypeOf('function');
 });
 
-test('the error offers Retry beside its cause, and a document made for another address says so', () => {
+test('the error offers Retry beside its cause, and a document that does not match this page says so', () => {
   const onRetry = vi.fn();
-  const { unmount } = render(<HelpCenterPreview pending={false} error="The preview could not be shown: the server could not make it." onRetry={onRetry} page="home" onPage={() => {}} />);
-  expect(screen.getByRole('alert')).toHaveTextContent('The preview could not be shown: the server could not make it.');
+  const { unmount } = render(<HelpCenterPreview pending={false} error="The preview could not be shown: the server did not send it." onRetry={onRetry} page="home" onPage={() => {}} />);
+  expect(screen.getByRole('alert')).toHaveTextContent('The preview could not be shown: the server did not send it.');
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
   expect(onRetry).toHaveBeenCalledTimes(1);
   unmount();
   const elsewhere = page('Other').replaceAll(origin, 'https://app.example.com');
   render(<HelpCenterPreview html={elsewhere} pending={false} onRetry={onRetry} page="home" onPage={() => {}} />);
   expect(screen.queryByTitle('Preview of the help center')).not.toBeInTheDocument();
-  expect(screen.getByRole('alert')).toHaveTextContent('The preview could not be shown: it was made for another web address than this page.');
+  expect(screen.getByRole('alert')).toHaveTextContent('The preview could not be shown: it does not match this page. If Retry does not help, reload the page; changes you have not saved are lost.');
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
   expect(onRetry).toHaveBeenCalledTimes(2);
 });

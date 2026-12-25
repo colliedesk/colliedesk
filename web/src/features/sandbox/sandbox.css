@@ -1,0 +1,60 @@
+/* The strip: ink like the trial strip, hatched like a drawing that is not the real thing. */
+.sandbox-strip { flex: none; display: flex; align-items: center; gap: var(--space-1) var(--space-3); min-width: 0; min-height: var(--control); margin: 0; border-radius: var(--radius); padding: 0 var(--space-1) 0 var(--space-3);
+  background: repeating-linear-gradient(-45deg, var(--surface-inverse) 0 6px, color-mix(in srgb, var(--text-inverse) 10%, var(--surface-inverse)) 6px 8px); color: var(--text-inverse); font-size: var(--fs-small); }
+.sandbox-strip p { flex: 1 1 auto; min-width: 0; margin: 0; color: var(--text-inverse); }
+.sandbox-strip strong { font-weight: 600; }
+.sandbox-strip button { --control: 24px; flex: none; border: 0; background: none; box-shadow: none; padding: 0 var(--space-2); color: var(--text-inverse); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.sandbox-strip button:hover:not(:disabled) { background: none; text-decoration-thickness: 2px; }
+.sandbox-strip button:focus-visible { outline-color: var(--text-inverse); outline-offset: -2px; }
+.sandbox-strip a { color: var(--text-inverse); }
+.sandbox-strip .sandbox-strip-line button { padding-inline: 0; }
+.sandbox-connect { flex: none; display: inline-flex; align-items: center; min-height: 24px; padding: 0 var(--space-2); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.sandbox-strip a:focus-visible { outline-color: var(--text-inverse); outline-offset: -2px; }
+.sandbox-back { max-width: 18rem; }
+.sandbox-back > span { overflow: hidden; text-overflow: ellipsis; }
+.sandbox-short { display: none; }
+.sandbox-strip .sandbox-strip-line { flex: 1 0 100%; }
+.sandbox-strip-line:empty { display: none; }
+.sandbox-strip:has(.sandbox-strip-line:not(:empty)) { flex-wrap: wrap; padding-block: var(--space-1); }
+/* The window wears an ink frame: it stays in sight on a phone, where the strip scrolls away with the page. */
+.app-shell:has(.sandbox-strip)::after { content: ""; position: fixed; inset: 0; z-index: 45; border: 2px solid var(--text-1); pointer-events: none; }
+@media (pointer: coarse), (max-width: 44rem) { .sandbox-strip button { --control: var(--touch); } .sandbox-connect { min-height: var(--touch); } }
+@media (max-width: 44rem) {
+  .sandbox-strip { min-height: var(--touch); margin: var(--space-2) var(--space-2) 0; }
+  .sandbox-connect + .sandbox-reset { display: none; }
+  .sandbox-long { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .sandbox-strip { position: relative; }
+  .sandbox-short { display: inline; }
+}
+@media (forced-colors: active) { .sandbox-strip { border: 1px solid CanvasText; } }
+
+/* The card in Settings → AI & agents → External AI agents: one row. */
+/* One column, as the tokens card below it: the page's two-column cards would squeeze the row into the heading's. */
+.settings-card.sandbox-card { grid-template-columns: minmax(0, 1fr); }
+.sandbox-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-6); }
+.sandbox-row > div:first-child { display: grid; gap: var(--space-1); flex: 1 1 16rem; min-width: 0; }
+.sandbox-row :is(h2, p) { margin: 0; }
+.sandbox-card .sandbox-row h2 { color: var(--text-1); font-size: var(--fs-ui); font-weight: 600; line-height: 20px; overflow-wrap: anywhere; }
+.sandbox-row p:not(.error-copy, .warning, .sandbox-facts) { color: var(--text-2); }
+.sandbox-row p { font-size: var(--fs-ui); line-height: 20px; }
+.sandbox-row .sandbox-facts { color: var(--text-3); font-size: var(--fs-small); overflow-wrap: anywhere; }
+.sandbox-row .warning { color: var(--warn); }
+.sandbox-card > .settings-body > p { margin: 0; font-size: var(--fs-small); }
+.sandbox-said { color: var(--text-2); }
+.sandbox-said:empty { display: none; }
+@media (max-width: 30rem) { .sandbox-row .button-row { width: 100%; } .sandbox-row .button-row > button:first-child { flex: 1 1 100%; } .sandbox-row .button-row > button:not(:first-child) { flex: 1; } }
+
+/* Reset and Delete: what goes and what stays, side by side in words. */
+.sandbox-dialog { width: min(30rem, 100%); }
+.sandbox-dialog dl { display: grid; gap: var(--space-3); margin: 0; }
+.sandbox-dialog dt { color: var(--text-1); font-size: var(--fs-ui); font-weight: 600; line-height: 20px; }
+.sandbox-dialog dd { margin: 0; color: var(--text-2); font-size: var(--fs-ui); line-height: 20px; }
+.sandbox-dialog .form-dialog-body p:not(.error-copy) { font-size: var(--fs-ui); line-height: 20px; }
+.sandbox-dialog .form-dialog-body p.error-copy { color: var(--danger); }
+.sandbox-danger { border-color: var(--danger); background: var(--danger); color: var(--on-accent); }
+.sandbox-danger:hover:not(:disabled) { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 88%, #000); }
+@media (max-width: 44rem) { .sandbox-dialog .form-dialog-footer > button { flex: 1 1 0; } }
+
+/* What the sandbox does not do, at the top of the settings pages it closes. */
+.sandbox-note { margin: 0; border-radius: var(--radius-lg); background: var(--surface-1); box-shadow: var(--shadow-1); padding: var(--space-3) var(--space-4); color: var(--text-2); font-size: var(--fs-ui); line-height: 20px; }
+@media (pointer: coarse), (max-width: 44rem) { :is(.sandbox-strip-line, .sandbox-note) a { display: flex; align-items: center; width: fit-content; min-height: var(--touch); } }

@@ -77,6 +77,9 @@ var keys = []Key{
 
 	{Name: "google.client_id", Env: "GOOGLE_OAUTH_CLIENT_ID", Group: GroupMailboxes, Import: "google"},
 	{Name: "google.client_secret", Env: "GOOGLE_OAUTH_CLIENT_SECRET", Secret: true, Group: GroupMailboxes, Import: "google", Guards: []Guard{GuardReauth}},
+	// Reading the inbox asks Google for gmail.readonly, a restricted scope: turn it on only once the OAuth
+	// client is verified for it (docs/self-host/email.md). Off, consent and sending are as they were.
+	{Name: "google.read_mailbox", Default: "false", Group: GroupMailboxes, Guards: []Guard{GuardReauth}},
 	{Name: "microsoft.client_id", Env: "MICROSOFT_OAUTH_CLIENT_ID", Group: GroupMailboxes, Import: "microsoft"},
 	{Name: "microsoft.client_secret", Env: "MICROSOFT_OAUTH_CLIENT_SECRET", Secret: true, Group: GroupMailboxes, Import: "microsoft", Guards: []Guard{GuardReauth}},
 	{Name: "microsoft.tenant", Env: "MICROSOFT_OAUTH_TENANT", Default: "common", Group: GroupMailboxes, Import: "microsoft"},
@@ -94,6 +97,14 @@ var keys = []Key{
 	{Name: "retention.delete", Env: "RETENTION_DELETE", Group: GroupBilling, Import: "retention", Guards: []Guard{GuardReauth, GuardPreview, GuardTypeToConfirm}},
 	{Name: "retention.max_deletions_per_day", Env: "RETENTION_MAX_DELETIONS_PER_DAY", Default: "5", Group: GroupBilling, Import: "retention", Guards: []Guard{GuardReauth}},
 
+	// The trial emails of cloud sign-ups (#242): the sender, where answers go, and the workspace whose inbox
+	// receives them (a reply there pauses the emails for 48 hours).
+	{Name: "lifecycle.from", Group: GroupSignups, Guards: []Guard{GuardReauth}},
+	{Name: "lifecycle.reply_to", Group: GroupSignups},
+	{Name: "lifecycle.reply_workspace", Group: GroupSignups},
+	// The first sign-up time (RFC3339) in the trial emails and the setup step events; unset is when the
+	// upgrade that added them ran.
+	{Name: "lifecycle.since", Group: GroupSignups},
 	{Name: "internal_signup.emails", Env: "INTERNAL_SIGNUP_EMAILS", Hot: true, Group: GroupSignups, Import: "internal-signup"},
 	{Name: "internal_signup.networks", Env: "INTERNAL_SIGNUP_NETWORKS", Hot: true, Group: GroupSignups, Import: "internal-signup"},
 
@@ -109,6 +120,12 @@ var keys = []Key{
 
 	{Name: "mail_image_cache.max_bytes", Env: "MAIL_IMAGE_CACHE_BYTES", Default: "1073741824", Hot: true, Group: GroupLimits, Import: "limits"},
 	{Name: "kb_video.max_bytes", Env: "KB_VIDEO_MAX_BYTES", Default: "209715200", Hot: true, Group: GroupLimits, Import: "limits", Guards: []Guard{GuardPreview}},
+	// How long help center searches are kept for the search report; a daily job deletes older ones.
+	{Name: "kb_searches.retention_days", Default: "180", Hot: true, Group: GroupLimits},
+	// How many mails to the knowledge base address make drafts in an hour, from one member and from the
+	// whole workspace; mail over either is dropped and listed in the email settings.
+	{Name: "kb_email.max_per_sender_per_hour", Default: "20", Hot: true, Group: GroupLimits},
+	{Name: "kb_email.max_per_workspace_per_hour", Default: "100", Hot: true, Group: GroupLimits},
 	{Name: "problem_report.workspace", Env: "PROBLEM_REPORT_WORKSPACE", Hot: true, Group: GroupLimits, Import: "problem-report", Guards: []Guard{GuardPreview}},
 	// The environment can still turn the usage report off (DISABLE_TELEMETRY, DO_NOT_TRACK), never on.
 	{Name: "telemetry.enabled", Default: "true", Group: GroupLimits},
@@ -126,6 +143,7 @@ var keys = []Key{
 	{Name: "features.cloud_sign_in", Group: GroupFeatures, Guards: []Guard{GuardReauth, GuardTypeToConfirm, GuardTrial}},
 	{Name: "features.billing", Group: GroupFeatures, Guards: []Guard{GuardReauth, GuardPreview, GuardTypeToConfirm}},
 	{Name: "features.signup", Group: GroupFeatures, Guards: []Guard{GuardReauth}},
+	{Name: "features.trial_emails", Group: GroupFeatures, Guards: []Guard{GuardReauth}},
 }
 
 // InstallerTrustedProxies is what the installer saves for trusted_proxies, as its compose file passed it

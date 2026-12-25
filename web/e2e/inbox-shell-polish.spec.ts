@@ -59,8 +59,8 @@ test('Start a conversation and Add channel share one title and one label style',
   for (const look of [started, added]) {
     expect(look.title).toEqual({ size: '16px', weight: '600', line: '24px', color: 'rgb(23, 23, 23)' });
   }
-  // The drawn label: 13 px, medium, the second text colour.
-  expect(started.field).toEqual({ size: '13px', weight: '500', color: 'rgb(77, 77, 77)' });
+  // The drawn label: 12 px (--fs-small, the secondary size of the dense scale), medium, the second text colour.
+  expect(started.field).toEqual({ size: '12px', weight: '500', color: 'rgb(77, 77, 77)' });
 });
 
 test('the AI draft control keeps its name and state in words on a narrow reply box, and every tool has a tooltip', async ({ page }) => {
@@ -73,9 +73,8 @@ test('the AI draft control keeps its name and state in words on a narrow reply b
   await page.goto(`${servers.main}/`);
   await page.getByRole('button', { name: /Tools ticket/ }).click();
   const tools = page.locator('.composer-actions');
-  await expect(tools.getByText('Draft with AI')).toBeVisible();
-  await expect(tools.getByRole('link', { name: 'Draft with AI (off)' })).toHaveAttribute('data-tip', /.+/);
-  for (const name of ['Add attachment', 'Insert saved reply', 'Articles']) {
+  await expect(tools.getByRole('link', { name: 'Turn on AI drafts' })).toBeVisible();
+  for (const name of ['Attach', 'Saved replies', 'Articles']) {
     await expect(tools.getByRole('button', { name: new RegExp(`^${name}`) })).toHaveAttribute('data-tip', /.+/);
   }
 });

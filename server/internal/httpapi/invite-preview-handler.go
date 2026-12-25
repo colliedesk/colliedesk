@@ -40,6 +40,31 @@ func (a *API) previewInvite(response http.ResponseWriter, request *http.Request)
 	writeJSON(response, http.StatusOK, preview)
 }
 
+// markInviteOpened records that a person opened an invite page, on their first action there. A scanner that
+// only loads the page never gets here; nothing is used up.
+func (a *API) markInviteOpened(response http.ResponseWriter, request *http.Request) {
+	var input struct {
+		Token string `json:"token"`
+	}
+	if err := decodeJSON(request, &input); err != nil || input.Token == "" {
+		writeError(response, http.StatusBadRequest, "invalid_request", "A one-time token is required.")
+		return
+	}
+	if a.tooManyRefusedLinks(response, request) {
+		return
+	}
+	err := a.auth.MarkInviteOpened(request.Context(), input.Token)
+	if errors.Is(err, auth.ErrNotAnInvite) || errors.Is(err, auth.ErrUnknownLink) {
+		a.refuseLink(response, request, err)
+		return
+	}
+	if err != nil {
+		writeStoreError(response, err)
+		return
+	}
+	response.WriteHeader(http.StatusNoContent)
+}
+
 // tooManyRefusedLinks answers 429 when the client address already tried refusedLinksPerAddressPerMinute
 // tokens no link has in the last minute.
 func (a *API) tooManyRefusedLinks(response http.ResponseWriter, request *http.Request) bool {

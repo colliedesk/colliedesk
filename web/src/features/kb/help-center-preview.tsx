@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { useHelpCenterTarget } from './help-center-target';
 import { themeMessages } from './help-center-theme-messages';
 import { ThemeInvalidError, themeApi } from './theme-api';
 import type { PreviewPage, PreviewTheme, ThemePreview } from './theme-api';
@@ -28,6 +29,7 @@ export const previewDelay = 300;
 // error, so it keeps retry too). Nothing is asked while enabled is false (the saved theme is still loading)
 // or after the caller goes away.
 export function useThemePreview(page: PreviewPage, theme: PreviewTheme, enabled = true) {
+  const target = useHelpCenterTarget();
   const key = JSON.stringify({ page, theme });
   const [shown, setShown] = useState<{ key?: string; preview?: ThemePreview; error?: string; refused?: Record<string, string> }>({});
   const queue = useRef({ latest: key, due: undefined as string | undefined, busy: false, timer: 0, alive: true });
@@ -38,7 +40,7 @@ export function useThemePreview(page: PreviewPage, theme: PreviewTheme, enabled 
     state.due = undefined;
     state.busy = true;
     const sent = JSON.parse(body) as { page: PreviewPage; theme: PreviewTheme };
-    themeApi.preview(sent.page, sent.theme).then(
+    themeApi.preview(sent.page, sent.theme, target).then(
       (preview) => { if (state.alive && body === state.latest) setShown({ key: body, preview }); },
       (error: unknown) => {
         if (!state.alive || body !== state.latest) return;
@@ -96,7 +98,7 @@ type Width = 'desktop' | 'phone';
 
 // HelpCenterPreview shows a preview document in a sandboxed frame, at desktop or phone width, with the
 // choice of the page it shows. An error says its cause, with Retry when onRetry is given; a document
-// without the policy for this page's address (made for another origin) is never shown, and says so.
+// without exactly the policy this page expects (another origin, or another version) is never shown, and says so.
 export function HelpCenterPreview({ html, pending, error, onRetry, page, onPage }: {
   html?: string; pending: boolean; error?: string; onRetry?: () => void; page: PreviewPage; onPage: (page: PreviewPage) => void;
 }) {
@@ -133,7 +135,7 @@ export function HelpCenterPreview({ html, pending, error, onRetry, page, onPage 
               <iframe title={themeMessages.previewTitle} sandbox={sandbox} srcDoc={html} inert={loaded !== html}
                 onLoad={(event) => { holdLinks(event); setLoaded(html); }} />
             </div>
-          : !error && failed(themeMessages.previewOtherAddress)}
+          : !error && failed(themeMessages.previewMismatch)}
     </section>
   );
 }

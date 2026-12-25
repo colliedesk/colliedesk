@@ -13,7 +13,7 @@ import (
 // sentMail accepts every message, so a migration request can go out.
 type sentMail struct{}
 
-func (sentMail) Send(context.Context, string, []string, []byte) error { return nil }
+func (sentMail) Send(context.Context, string, string, []string, []byte) error { return nil }
 
 // A token that holds billing:manage asks for a Freshdesk migration at once; one without it is refused
 // and nothing is sent.

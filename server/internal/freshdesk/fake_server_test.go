@@ -1,6 +1,7 @@
 package freshdesk_test
 
 import (
+	"bytes"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
@@ -101,6 +102,77 @@ type fakeFreshdesk struct {
 	// answers 404. portalAuth records the Authorization header of its requests.
 	portalPage string
 	portalAuth []string
+	// articlePages are the old portal's public article pages (/support/solutions/articles/<id>) by id;
+	// another id answers 404.
+	articlePages map[string]string
+	// changed is what changed in Freshdesk since the fixtures (sync tests): ticket fields by id, new
+	// tickets, new conversations by ticket id, and contacts and companies read by id.
+	changed fakeChanges
+	// ticketFields is what /api/v2/ticket_fields lists (none when nil); customFields are the
+	// custom_fields of a ticket by id, on the list, the ticket and the archived view.
+	ticketFields []map[string]any
+	customFields map[string]map[string]any
+}
+
+type fakeChanges struct {
+	tickets       map[string]map[string]any
+	newTickets    []map[string]any
+	conversations map[string][]map[string]any
+	// timeEntries are added to the account's time entries, each with its ticket_id.
+	timeEntries []map[string]any
+	contacts    map[string]map[string]any
+	companies   map[string]map[string]any
+}
+
+// change edits the account under the fake's lock; sync tests call it between passes.
+func (f *fakeFreshdesk) change(edit func(c *fakeChanges)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.changed.tickets == nil {
+		f.changed = fakeChanges{tickets: map[string]map[string]any{}, conversations: map[string][]map[string]any{},
+			contacts: map[string]map[string]any{}, companies: map[string]map[string]any{}}
+	}
+	edit(&f.changed)
+}
+
+// tickets are the fixture's tickets with the changes applied.
+func (f *fakeFreshdesk) tickets() []map[string]any {
+	items := f.list("tickets.json")
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, item := range items {
+		if values := f.customFields[fmt.Sprint(item["id"])]; values != nil {
+			item["custom_fields"] = values
+		}
+		for key, value := range f.changed.tickets[fmt.Sprint(item["id"])] {
+			item[key] = value
+		}
+	}
+	for _, item := range f.changed.newTickets {
+		copied := map[string]any{}
+		for key, value := range item {
+			copied[key] = value
+		}
+		items = append(items, copied)
+	}
+	return items
+}
+
+// changedObject answers a contact or company the changes hold; false when they hold none.
+func (f *fakeFreshdesk) changedObject(w http.ResponseWriter, kind, id string) bool {
+	f.mu.Lock()
+	var item map[string]any
+	if kind == "contacts" {
+		item = f.changed.contacts[id]
+	} else {
+		item = f.changed.companies[id]
+	}
+	f.mu.Unlock()
+	if item == nil {
+		return false
+	}
+	writeJSON(w, http.StatusOK, item)
+	return true
 }
 
 func newFakeFreshdesk(t *testing.T) *fakeFreshdesk {
@@ -134,7 +206,9 @@ func (f *fakeFreshdesk) allTimeEntries() []map[string]any {
 	for _, name := range names {
 		all = append(all, f.list(filepath.Base(name))...)
 	}
-	return all
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append(all, f.changed.timeEntries...)
 }
 
 // apiCalls is the number of requests the fake saw on the Freshdesk API (attachment downloads excluded).
@@ -171,6 +245,19 @@ func (f *fakeFreshdesk) stall(r *http.Request) {
 
 func (f *fakeFreshdesk) serveAPI(w http.ResponseWriter, r *http.Request) {
 	n := f.hit(r.URL.Path)
+	if id, ok := strings.CutPrefix(r.URL.Path, "/support/solutions/articles/"); ok {
+		f.mu.Lock()
+		f.portalAuth = append(f.portalAuth, r.Header.Get("Authorization"))
+		page := f.articlePages[id]
+		f.mu.Unlock()
+		if page == "" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(page))
+		return
+	}
 	if r.URL.Path == "/support/home" {
 		f.mu.Lock()
 		f.portalAuth = append(f.portalAuth, r.Header.Get("Authorization"))
@@ -261,7 +348,13 @@ func (f *fakeFreshdesk) serveAPI(w http.ResponseWriter, r *http.Request) {
 		}
 		f.page(w, r, f.list("contacts.json"))
 	case len(parts) == 2 && parts[0] == "contacts":
-		f.object(w, "contact-"+parts[1]+".json")
+		if !f.changedObject(w, "contacts", parts[1]) {
+			f.object(w, "contact-"+parts[1]+".json")
+		}
+	case len(parts) == 2 && parts[0] == "companies":
+		if !f.changedObject(w, "companies", parts[1]) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"message": "not found"})
+		}
 	case r.URL.Path == "/api/v2/tickets":
 		if f.allArchived || f.noTickets {
 			writeJSON(w, http.StatusOK, []any{})
@@ -302,11 +395,19 @@ func (f *fakeFreshdesk) serveAPI(w http.ResponseWriter, r *http.Request) {
 		f.ticket(w, parts[1], n)
 	case len(parts) == 3 && parts[2] == "conversations":
 		items := f.list("conversations-" + parts[1] + ".json")
+		f.mu.Lock()
+		items = append(items, f.changed.conversations[parts[1]]...)
+		f.mu.Unlock()
 		if parts[1] == "6" && f.extraReplyOnTicket6 {
 			items = append(items, map[string]any{"id": 7007, "body": "<p>Any news?</p>", "body_text": "Any news?", "incoming": true, "private": false,
 				"user_id": 299, "source": 0, "ticket_id": 6, "attachments": []any{}, "created_at": "2025-04-05T10:00:00Z", "updated_at": "2025-04-05T10:00:00Z"})
 		}
 		f.page(w, r, f.withFiles(items, n))
+	case r.URL.Path == "/api/v2/ticket_fields":
+		f.mu.Lock()
+		fields := f.ticketFields
+		f.mu.Unlock()
+		f.page(w, r, fields)
 	case r.URL.Path == "/api/v2/email_configs":
 		if f.emailConfigsStatus != 0 {
 			writeJSON(w, f.emailConfigsStatus, map[string]string{"message": "You are not authorized to perform this action."})
@@ -319,6 +420,9 @@ func (f *fakeFreshdesk) serveAPI(w http.ResponseWriter, r *http.Request) {
 		f.page(w, r, f.cannedResponses(parts[1]))
 	case f.solutions && r.URL.Path == "/api/v2/products":
 		f.page(w, r, []map[string]any{})
+	case f.solutions && r.URL.Path == "/api/v2/ticket-forms":
+		// Ticket forms name the portals they show on; the fixture key ticket_forms holds them.
+		f.page(w, r, items(map[string]any{"all": map[string]any{"forms": f.solutionsFixture()["ticket_forms"]}}, "all", "forms"))
 	case f.solutions && (parts[0] == "solutions" || r.URL.Path == "/api/v2/settings/helpdesk"):
 		f.serveSolutions(w, r, parts)
 	case r.URL.Path == "/api/v2/time_entries":
@@ -455,14 +559,34 @@ func (f *fakeFreshdesk) archived(w http.ResponseWriter, id string, n int) {
 			writeJSON(w, http.StatusOK, f.withFiles([]map[string]any{item}, n)[0])
 			return
 		}
-		f.object(w, "archived-"+id+".json")
+		f.archivedObject(w, id)
 	default:
-		f.object(w, "archived-"+id+".json")
+		f.archivedObject(w, id)
 	}
 }
 
+// archivedObject is the archived view of a ticket, with its custom fields when it has any.
+func (f *fakeFreshdesk) archivedObject(w http.ResponseWriter, id string) {
+	f.mu.Lock()
+	values := f.customFields[id]
+	f.mu.Unlock()
+	data, err := os.ReadFile(filepath.Join("testdata", "archived-"+id+".json"))
+	var ticket map[string]any
+	if values == nil || err != nil {
+		f.object(w, "archived-"+id+".json")
+		return
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	if err := decoder.Decode(&ticket); err != nil {
+		f.t.Errorf("fixture archived-%s: %v", id, err)
+	}
+	ticket["custom_fields"] = values
+	writeJSON(w, http.StatusOK, ticket)
+}
+
 func (f *fakeFreshdesk) listedTicket(id string) map[string]any {
-	for _, item := range f.list("tickets.json") {
+	for _, item := range f.tickets() {
 		if fmt.Sprint(item["id"]) == id {
 			if config, ok := f.ticketEmailConfig[id]; ok {
 				item["email_config_id"] = config
@@ -494,7 +618,7 @@ func (f *fakeFreshdesk) ticketList(since string) []map[string]any {
 		f.t.Errorf("tickets listed without a valid updated_since: %q", since)
 	}
 	var items []map[string]any
-	for _, item := range f.list("tickets.json") {
+	for _, item := range f.tickets() {
 		if (fmt.Sprint(item["id"]) == "6" && f.extraReplyOnTicket6) || (fmt.Sprint(item["id"]) == "1" && f.ticket1Updated) {
 			item["updated_at"] = "2025-04-05T10:00:00Z"
 		}
@@ -529,7 +653,10 @@ func (f *fakeFreshdesk) withFiles(items []map[string]any, version int) []map[str
 	text = strings.ReplaceAll(text, "{{files}}", f.files.URL)
 	text = f.inlineMarkup(text, version)
 	var out []map[string]any
-	_ = json.Unmarshal([]byte(text), &out)
+	// Numbers stay as they are written: a long one must not be rounded on its way through the fake.
+	decoder := json.NewDecoder(strings.NewReader(text))
+	decoder.UseNumber()
+	_ = decoder.Decode(&out)
 	return out
 }
 

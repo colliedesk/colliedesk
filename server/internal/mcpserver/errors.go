@@ -40,9 +40,35 @@ func (c *call) refuse(err error, notFound string) error {
 		return c.refusal("not_found", notFound)
 	case failure.Status == 404:
 		return c.refusal("not_found", "Colliedesk could not find that.")
+	case failure.Status == 410 && failure.Code == "results_refreshed":
+		// A number's list is kept a day; the same call can never work again.
+		return c.refusal("not_found", "These numbers were refreshed, so this result no longer opens anything. Read them again and use the new result: "+
+			"colliedesk_results_history_get for a result with :history., colliedesk_results_get for one with :30d. or :7d.")
+	case failure.Status == 409 && failure.Code == "synced_from_freshdesk":
+		return c.refusal("conflict", "Nothing was sent: this conversation is kept in sync with Freshdesk, which is still where the team answers customers. "+
+			"Write a note instead with colliedesk_note_add, or answer in Freshdesk. Once the support email reaches Colliedesk, an admin switches with "+
+			"colliedesk_import_switch (import_id "+failure.ImportID+"), and replies work here.")
+	case failure.Status == 409 && failure.Code == "required_fields_missing":
+		return c.refusal("conflict", c.missingFieldsText(failure))
+	case failure.Status == 409 && failure.Code == "field_in_use":
+		return c.refusal("conflict", "Nothing was deleted: a conversation holds a value of this field, or a saved view filters by it. "+
+			"Archive it instead with colliedesk_conversation_field_save (action archive): it comes off conversations and its values are kept.")
 	case failure.Status == 409 && failure.Code == "conversation_spam":
 		return c.refusal("conflict", "A conversation in Spam keeps its status, so nothing was changed. Take it out with colliedesk_conversations_spam (spam: false), "+
 			"which puts it back in the status it had; then change it.")
+	case failure.Status == 409 && failure.Code == "template_in_trash":
+		return c.refusal("conflict", "The template is in the trash; undelete it or pick another: colliedesk_kb_template_trash (restore) brings it back, "+
+			"colliedesk_kb_templates_list lists the others.")
+	case failure.Status == 409 && failure.Code == "approval_required":
+		return c.refusal("conflict", "A collection of this article needs an approved version of exactly this text before it is published. "+
+			"Send it for review with colliedesk_kb_article_send_for_review (reviewer_ids: teammates who may publish, from colliedesk_agents_list; "+
+			"locale for a translation, which must be a draft first); once one approves it, publish it. colliedesk_kb_reviews_list shows its reviews.")
+	case failure.Status == 409 && failure.Code == "media_kept":
+		return c.refusal("conflict", "Colliedesk refused this: "+failure.Message+" colliedesk_kb_media_replace_undo (replacement_id) undoes it; "+
+			"then purge the items again, leaving them in the trash until then.")
+	case failure.Status == 409 && failure.Code == "lookup_tool_changed":
+		return c.refusal("conflict", "Colliedesk refused this: "+failure.Message+" colliedesk_ai_lookup_server_check reads the server again, "+
+			"colliedesk_ai_lookup_servers_get shows the tool with its new fingerprint.")
 	case failure.Status == 409:
 		return c.refusal("conflict", "Colliedesk refused this: "+failure.Message)
 	case failure.Status == 400 || failure.Status == 422:
@@ -58,6 +84,10 @@ func (c *call) refuse(err error, notFound string) error {
 		wait := ""
 		if failure.RetryAfter != "" {
 			wait = " Try again in " + failure.RetryAfter + " seconds."
+		}
+		// Only this email waits: the rest of the workspace goes on, and so does a link.
+		if failure.Code == "resend_too_soon" || failure.Code == "email_limit" {
+			return c.refusal("rate_limited", "Nothing was sent: "+failure.Message+wait+` delivery "link" makes a link to pass on now.`)
 		}
 		return c.refusal("rate_limited", "Colliedesk is rate limiting this workspace."+wait)
 	}
@@ -82,13 +112,17 @@ func permissionText(c *call, failure *restError) string {
 	if len(failure.MissingPermissions) > 0 {
 		text += " Missing: " + strings.Join(failure.MissingPermissions, ", ") + "."
 	}
+	it := "it"
+	if len(failure.MissingPermissions) > 1 {
+		it = "them"
+	}
 	switch failure.MissingFrom {
 	case "token":
-		text += " Your person holds it but this token was not given it: tell them, so they can make a token that includes it (Settings → External AI agents). Do not try the call again with this token."
+		text += " Your person holds " + it + " but this token was not given " + it + ": tell them, so they can make a token that includes " + it + " (Settings → External AI agents). Do not try the call again with this token."
 	case "person":
-		text += " The person you act for does not hold it either"
+		text += " The person you act for does not hold " + it + " either"
 		if len(failure.Ask) > 0 {
-			text += "; " + strings.Join(failure.Ask, ", ") + " can give them a role that includes it"
+			text += "; " + strings.Join(failure.Ask, ", ") + " can give them a role that includes " + it
 		}
 		text += ". Tell them; do not try the call again until they have it."
 	}

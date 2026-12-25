@@ -67,8 +67,9 @@ func parsePrices(value string) (map[string]Price, error) {
 		if _, seen := prices[model]; seen {
 			return nil, configerr.Say("ai_server_prices_twice", configerr.Params{"model": model})
 		}
-		// A cache price left out is the providers' usual share of the input price (a read a tenth, a
-		// write of five minutes a quarter more), never free: a limit in dollars must count it.
+		// A cache price left out is the providers' usual share of the input price (a read a tenth, which
+		// overcounts the models that read at a twentieth, a write of five minutes a quarter more),
+		// never free: a limit in dollars must count it.
 		if len(parts) < 3 {
 			numbers[2] = numbers[0] * cacheReadShare
 		}
@@ -123,6 +124,19 @@ func estimateMicroUSD(prices map[string]Price, model string, input, output int64
 		}
 	}
 	return int64(math.Ceil(float64(input)*price.Input + float64(output)*price.Output))
+}
+
+// DeclaredCost is what an answer's hops cost at the prices the operator declared (ai.server.prices), in
+// micro-dollars; false without a server provider, without a hop, or when a model has no declared price.
+func (s *Service) DeclaredCost(hops []aiprovider.Hop) (int64, bool) {
+	if s.config.Server == nil || len(hops) == 0 {
+		return 0, false
+	}
+	cost, known := costMicroUSD(s.config.Server.Prices, hops)
+	if !known {
+		return 0, false
+	}
+	return cost, true
 }
 
 // costMicroUSD prices every hop of an answer at its own model's price. A model without a declared

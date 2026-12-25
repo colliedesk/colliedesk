@@ -16,6 +16,7 @@ var complete = map[string]string{
 	"hosted_mail.domain": "mail.example.com", "mail_from.inbound_secret": strings.Repeat("s", 32),
 	"cloud_auth.issuer": "https://clerk.example.com", "cloud_auth.jwks_url": "https://clerk.example.com/jwks", "cloud_auth.authorized_parties": "https://app.example.com", "clerk.publishable_key": "pk",
 	"polar.access_token": "token", "trusted_proxies": "10.0.0.0/8",
+	"lifecycle.from": "Chinh <chinh@example.com>", "smtp.host": "smtp.example.com", "mail_from.domain": "mail.example.com",
 }
 
 func snapshotOf(values map[string]string, ring bool) serverconfig.Snapshot {

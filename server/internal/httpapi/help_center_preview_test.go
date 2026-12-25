@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"encoding/json"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -186,7 +187,8 @@ func TestHelpCenterThemePreviewOfAnEmptyKnowledgeBase(t *testing.T) {
 	home := preview(t, api, admin, "home", map[string]any{}, http.StatusOK)
 	wantHTML(t, "empty home", home.HTML, []string{previewCSP, "Nothing is published here yet.", `<meta name="color-scheme" content="light dark">`}, []string{"--accent:#"})
 	article := preview(t, api, admin, "article", map[string]any{}, http.StatusOK)
-	wantHTML(t, "sample article", article.HTML, []string{previewCSP, "<h1>An example article</h1>"}, []string{"<script"})
+	// The vote question shows how it looks; a preview has no address to post a vote to.
+	wantHTML(t, "sample article", article.HTML, []string{previewCSP, "<h1>An example article</h1>", "Was this article helpful?"}, []string{"<script", `class="helpful-form"`})
 }
 
 func TestHelpCenterThemePreviewRefusesAWrongShape(t *testing.T) {
@@ -304,6 +306,16 @@ func TestHelpCenterThemePreviewOnTheWorkspaceHostNamesThatHostInItsPolicy(t *tes
 	}
 	onHost := strings.ReplaceAll(previewCSP, testOrigin, origin)
 	wantHTML(t, "preview on the workspace host", shown.HTML, []string{onHost}, []string{testOrigin})
+	// The sheet the document links is served on that host too, so the preview is styled there.
+	sheet := regexp.MustCompile(`href="(/help/_/[^"]+\.css)"`).FindStringSubmatch(shown.HTML)
+	if sheet == nil {
+		t.Fatal("the preview links no style sheet")
+	}
+	styled := newRequest(t, http.MethodGet, sheet[1], nil, "", sessionCookieOf(admin))
+	styled.Host = req.Host
+	if response := serve(site, styled); response.Code != http.StatusOK || !strings.HasPrefix(response.Header().Get("Content-Type"), "text/css") {
+		t.Errorf("sheet on the workspace host status=%d type=%q", response.Code, response.Header().Get("Content-Type"))
+	}
 	// APP_ORIGIN keeps its own origin in the policy.
 	wantHTML(t, "preview on the app host", preview(t, api, admin, "home", map[string]any{}, http.StatusOK).HTML, []string{previewCSP}, nil)
 }

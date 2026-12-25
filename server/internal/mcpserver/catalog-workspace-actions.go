@@ -6,9 +6,7 @@ package mcpserver
 // A result a person must open (a payment page, Google's or Microsoft's consent page) comes back as an
 // address for the person behind the token: only they can finish it, in their own browser.
 
-import (
-	"net/http"
-)
+import ()
 
 const (
 	// doneSchema is the answer of a change Colliedesk confirms without a body.
@@ -72,14 +70,17 @@ func workspaceExportSpec() Spec {
 func billingActionSpec() Spec {
 	return Spec{
 		Name:  "colliedesk_billing_action",
-		Title: "Start a checkout, open billing or request a Freshdesk migration",
+		Title: "Start a checkout, open billing or ask Colliedesk to move your data",
 		Description: `On the hosted cloud: start a plan checkout (action checkout, with a plan) or open the billing portal (action portal); either answers a payment page address ` +
-			`for the person you work for to open and pay. You never pay. Or request a Freshdesk data migration (action migration_request, with freshdesk_address and optionally times): ` +
-			`it emails Colliedesk support with the workspace and your person's address, and Plan and billing then shows when it was sent (migration_requested_at of colliedesk_billing_get).`,
+			`for the person you work for to open and pay. You never pay. Or ask Colliedesk to move the team's data (Move my data for me: action migration_request, with tool freshdesk and freshdesk_address, helpscout, zendesk, ` +
+			`or other with tool_name, and optionally times): it emails Colliedesk support with the workspace, the team's About your team answers and your person's address, ` +
+			`and the setup plan then shows it (migration_request of colliedesk_setup_progress_get, the import step running).`,
 		REST: []string{"POST /api/v1/billing/checkout", "POST /api/v1/billing/portal", "POST /api/v1/billing/migration-request"},
 		Input: `{"type":"object","additionalProperties":false,"required":["action"],"properties":{"action":{"type":"string","enum":["checkout","portal","migration_request"]},` +
 			`"plan":{"type":"string","enum":["solo_monthly","solo_yearly","small_monthly","small_yearly","team_monthly","team_yearly","team25_monthly","team25_yearly","founding"],"description":"For checkout: the plan to buy."},` +
-			`"freshdesk_address":{"type":"string","maxLength":253,"description":"For migration_request: the Freshdesk address, like yourcompany.freshdesk.com."},` +
+			`"tool":{"type":"string","enum":["freshdesk","helpscout","zendesk","other"],"default":"freshdesk","description":"For migration_request: the help desk the data is in."},` +
+			`"tool_name":{"type":"string","minLength":1,"maxLength":60,"description":"For migration_request with tool other: the help desk's name."},` +
+			`"freshdesk_address":{"type":"string","maxLength":253,"description":"For migration_request with tool freshdesk: the Freshdesk address, like yourcompany.freshdesk.com."},` +
 			`"times":{"type":"string","maxLength":500,"description":"For migration_request: times that suit your person for a call, with a time zone. Optional."}}}`,
 		Output: `{"type":"object","required":["next"],"properties":{"url":{"type":"string","description":"The payment page, for checkout and portal."},"next":{"type":"string"}}}`,
 		run:    billingAction,
@@ -121,7 +122,8 @@ func gmailConnectSpec() Spec {
 	return Spec{
 		Name:  "colliedesk_gmail_connect",
 		Title: "Connect Gmail for sending",
-		Description: `Start connecting a Gmail account to an email channel, so its replies are sent from that address through Gmail and kept in its Sent folder (incoming mail still arrives by forwarding). ` +
+		Description: `Start connecting a Gmail account to an email channel, so its replies are sent from that address through Gmail and kept in its Sent folder. ` +
+			`Incoming mail arrives by forwarding; on a server that reads inboxes (colliedesk_email_channel_get, gmail.reads_inbox) the consent also asks to read email, and new inbox mail then comes in by itself. ` +
 			`It answers Google's consent address: only the person this token acts as can finish it, by opening it within 10 minutes in a browser signed in to Colliedesk and agreeing on Google's page. ` +
 			`Connecting again replaces the account. Needs the email channel and the server's Google settings (see colliedesk_email_channel_get, gmail). ` + emailChannelChoice,
 		REST:   []string{"POST /api/v1/channels/email/gmail", "POST /api/v1/channels/{id}/email/gmail"},
@@ -208,24 +210,6 @@ func responseTargetsGetSpec() Spec {
 		Input:  `{"type":"object","additionalProperties":false,"properties":{}}`,
 		Output: responseTargetsSchema,
 		run:    responseTargetsGet,
-	}
-}
-
-func mySLAAlertsSetSpec() Spec {
-	return Spec{
-		Name: "colliedesk_my_sla_alerts_set", Title: "Turn your response target emails on or off",
-		Description: `Turn the reminder and overdue emails of response targets on or off for the person this token acts as (colliedesk_response_targets_get shows my_alert_email).`,
-		Idempotent:  true,
-		REST:        []string{"PATCH /api/v1/agents/me/sla-alerts"},
-		Input:       `{"type":"object","additionalProperties":false,"required":["email"],"properties":{"email":{"type":"boolean"}}}`,
-		Output:      `{"type":"object","required":["email"],"properties":{"email":{"type":"boolean"}}}`,
-		run: func(c *call, arguments map[string]any) (any, error) {
-			var out map[string]any
-			if err := c.send(http.MethodPatch, "/api/v1/agents/me/sla-alerts", arguments, &out); err != nil {
-				return nil, err
-			}
-			return out, nil
-		},
 	}
 }
 
