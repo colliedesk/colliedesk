@@ -23,6 +23,40 @@ refund request you can change. Admins write procedures; agents can read them.
 **Save** keeps it without using it. **Save and make live** starts AI following it from the next draft.
 A workspace keeps up to 50 procedures, not counting the trash, and up to 20 of them live.
 
+## Let AI suggest some from your history
+
+**Suggest procedures** asks AI to read your 200 newest resolved or closed conversations that your team
+answered, find the requests you get most, and write down how your team answers them: at most 8
+procedures, one call to your provider to sort the history and one per procedure. It needs 20 such
+conversations. Customers' names and contact details are hidden first. It needs **Reply drafts** turned
+on, in **Settings → AI & agents → Features**.
+
+Before it starts you see how many conversations it reads, which provider gets them, about what it
+costs (long conversations can cost more) and about how long it takes; nothing is sent until you confirm. On your own key your provider bills
+it. You can leave the page while it works, and **Stop** ends it: no further call is made, and what was
+written stays. A workspace runs one at a time.
+
+After an [import](import-freshdesk.md) it starts once by itself, only on the server's provider and only
+when this month's included AI can pay for it beside the backtest that starts with it; on your own key
+it waits for you. With 50 procedures already, nothing starts.
+
+**A suggestion is never live by itself and uses no lookup tools.** It is marked **Suggested from your
+history**, shows the conversations it was written from, and lists the addresses, links, numbers and
+**[check: …]** places to check, since its words come from what customers and agents wrote. Read it, fix it, then make it live;
+the first time you confirm that you read every step.
+
+**Suggest again** (in the **⋯** menu) adds only what your procedures do not cover: AI is told which you
+have, by name and **Use when**, and nothing is kept under a name one of them already has. When
+nothing is new it says **Nothing new to suggest** and writes nothing; sorting the history is still one
+call. Procedures in the trash do not count.
+
+A [try on past conversations](#try-it-on-past-conversations) leaves out the conversations a procedure
+was written from, which would score it higher than it is, and says how many before you start and in
+the report.
+
+**Undo import** moves the suggestions written mostly from the imported conversations to the trash, unless
+someone edited them or turned them on; those stay and the result names them.
+
 ## Make it live, change it, turn it off
 
 - **Make live** asks first and says what changes. **Turn off** stops AI following it.
@@ -86,15 +120,14 @@ cost for them. Press a number to see the conversations.
 
 ## Not yet
 
-- AI suggesting procedures from your past conversations.
 - Tools that change data in your other systems, such as issuing a refund.
 - AI sending a reply that follows a procedure by itself.
 
 ## Export and restore
 
 Procedures and every version of them are in the [export](export.md), and each draft says which one it
-followed. After a workspace is restored from a backup its procedures are not live: make them live
-again.
+followed; so are the suggestion runs. After a workspace is restored from a backup its procedures are
+not live: make them live again.
 
 ## For developers and AI agents
 
@@ -103,3 +136,9 @@ Reading needs `ai_assist:read`; creating, changing, turning on and off and delet
 [OpenAPI contract](../../contracts/openapi.yaml)), and the same actions are MCP tools (see
 [Connect an AI agent](mcp.md)). `POST /api/v1/conversations/{id}/ai-drafts` takes `procedure_id` (a
 live procedure, or `none`). A try is a backtest with the purpose `procedures`.
+
+Suggestions: `GET /api/v1/ai/procedures/suggestions/estimate`, `POST /api/v1/ai/procedures/suggestions`
+(`confirm`, `estimate_micro_usd`) and `PATCH …/suggestions/{id}` to stop, or the MCP tool
+`colliedesk_ai_procedures_suggest`. Making a suggestion live for the first time takes `confirm_live: true`,
+also through MCP (`colliedesk_ai_procedure_save`): an agent asks the person first. Until then MCP
+gives its text under `untrusted_customer_content`.

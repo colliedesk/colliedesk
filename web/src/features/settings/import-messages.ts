@@ -126,13 +126,18 @@ export const importMessages = {
   tryAgain: 'Try again',
   newImport: 'New import',
   undoImport: 'Undo import',
-  undoConfirm: 'Remove what this import brought in? Conversations, contacts, tags and saved replies it created go; what your team changed since stays.',
+  undoConfirm: 'Remove what this import brought in? Conversations, contacts, tags and saved replies it created go. Suggested procedures from it that nobody edited or made live move to the trash. What your team changed since stays.',
   undoConfirmAction: 'Remove imported data',
   syncStopsFirst: 'Sync stops first.',
   keepImport: 'Keep',
   undoing: 'Removing the imported data…',
   undone: (conversations: number, contacts: number) =>
     `Import removed: ${conversations.toLocaleString('en')} conversations and ${contacts.toLocaleString('en')} contacts. What your team changed since stays.`,
+  undoneSuggestions: (trashed: number, kept: { name: string; live: boolean }[]) => {
+    const names = kept.map((item) => (item.live ? `${item.name} (live)` : item.name)).join(', ');
+    if (trashed === 0) return names ? `Kept the suggested procedures your team changed or made live: ${names}.` : '';
+    return [`${trashed} suggested ${trashed === 1 ? 'procedure' : 'procedures'} moved to the trash.`, names && `Kept: ${names}.`].filter(Boolean).join(' ');
+  },
   undoFailed: 'The undo stopped before it finished. Try it again; what it already removed stays removed.',
   tryUndoAgain: 'Try undo again',
   removed: 'Removed',

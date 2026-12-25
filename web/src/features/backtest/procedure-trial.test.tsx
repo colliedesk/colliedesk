@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AIProcedure } from '../../api/ai-procedures';
@@ -21,7 +21,7 @@ function estimate(overrides: Record<string, unknown> = {}): BacktestEstimate {
   return estimateSchema.parse({
     knowledge: 'as_of_reply', purpose: 'procedures', skipped_checked: 0, requested_size: 200, sample_size: 200, available: 612, resolved: 700, capped_to: null, enough_replies: true, min_replies: 20,
     allowance_short: null, calls: 600, estimate_micro_usd: 4_100_000, recipients: [{ role: 'draft_and_judge', ...server }],
-    allowance: { left_micro_usd: 21_400_000, limit_micro_usd: 30_000_000 }, minutes: 14, draft: server, judge: server, sorting: null, per_model: [], sample_of: null, ...overrides,
+    allowance: { left_micro_usd: 21_400_000, limit_micro_usd: 30_000_000 }, minutes: 14, draft: server, judge: server, sorting: null, per_model: [], sample_of: null, procedure_sources_left_out: 0, ...overrides,
   });
 }
 const started = backtestSchema.parse({
@@ -29,7 +29,7 @@ const started = backtestSchema.parse({
   counts: { sampled: 200, drafted: 0, scored: 0, failed: 0, pending: 200, removed: 0, sorted: 0, sort_size: 0, sort_pending: 0, no_procedure: 0, pick_failed: 0 }, replies: { with_reply: 612, resolved: 700 }, kb_left_out: 0,
   draft: server, judge: server, grader_version: 'grade-1', estimate_micro_usd: 4_100_000, cost_micro_usd: null, provider_cost: null, seconds_per_draft: null,
   requested_by: null, stopped_by: null, created_at: '2026-12-24T10:00:00Z', started_at: null, finished_at: null, totals: { close: 0, partly: 0, off: 0 }, by_tag: [], by_cause: [], by_type: [], sorting: null,
-  group_id: id(1), group_position: 1, sample_of_run_id: null, procedures: [], by_procedure: [], group: [], before: null,
+  group_id: id(1), group_position: 1, sample_of_run_id: null, procedures: [], by_procedure: [], procedure_sources_left_out: 0, group: [], before: null,
 });
 const refund = procedure({ id: pid(1), name: 'Refund request', version: 4, live_version: 4 });
 const late = procedure({ id: pid(2), name: 'Late delivery', version: 4, live_version: 3, tools: [{ server_id: id(7), tool: 'get_order', server_label: 'Orders', title: 'Get order', available: true, unavailable_reason: null }] });
@@ -110,6 +110,35 @@ describe('the dialog that tries procedures on past conversations', () => {
   it('cannot start with too few replies, and never says it would sort the inbox', async () => {
     open({ shown: estimate({ enough_replies: false, available: 4, sample_size: 4 }) });
     expect(await screen.findByText('4 have an agent reply, under 20.')).toBeInTheDocument();
+    expect(submit()).toBeDisabled();
+  });
+
+  it('says how many conversations the procedures were written from are left out', async () => {
+    open({ shown: estimate({ procedure_sources_left_out: 8 }) });
+    await screen.findByText('At most 600');
+    expect(screen.getByRole('spinbutton', { name: 'Conversations' })).toHaveAccessibleDescription(
+      'Latest resolved, with an agent reply. 612 available. Leaves out 8 conversations these procedures were written from.');
+  });
+
+  it('counts one left out conversation as one, and says nothing when none is', async () => {
+    open({ shown: estimate({ procedure_sources_left_out: 1 }) });
+    expect(await screen.findByText(/Leaves out 1 conversation these procedures were written from\./)).toBeInTheDocument();
+    cleanup();
+    open();
+    await screen.findByText('At most 600');
+    expect(screen.queryByText(/Leaves out/)).not.toBeInTheDocument();
+  });
+
+  it('cannot start when every conversation was used to write the procedures, and says why', async () => {
+    open({ shown: estimate({ enough_replies: false, available: 0, sample_size: 0, calls: 0, procedure_sources_left_out: 26 }) });
+    expect(await screen.findByText('No conversation is left to try.')).toBeInTheDocument();
+    expect(screen.getByText(/Leaves out 26 conversations these procedures were written from\./)).toBeInTheDocument();
+    expect(submit()).toBeDisabled();
+  });
+
+  it('with too few left does not claim that only those have a reply', async () => {
+    open({ shown: estimate({ enough_replies: false, available: 11, sample_size: 0, procedure_sources_left_out: 15 }) });
+    expect(await screen.findByText('11 are left to try, under 20.')).toBeInTheDocument();
     expect(submit()).toBeDisabled();
   });
 

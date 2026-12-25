@@ -151,6 +151,7 @@ export const backtestMessages = {
     noLookupHead: 'Nothing was looked up in this try.',
     noLookupTail: 'Replies that need a lookup score lower here than live.',
     changed: (name: string, tried: number, newest: number) => `${name} changed since: this run tried version ${tried}, the newest is version ${newest}.`,
+    leftOut: (n: number, name?: string) => `The ${n} ${n === 1 ? 'conversation' : 'conversations'} ${name ?? 'the procedures tried'} ${name ? 'was' : 'were'} written from ${n === 1 ? 'is' : 'are'} left out.`,
     any: 'Any procedure',
     handedChip: 'Handed to a person',
     yes: 'Yes',
@@ -173,6 +174,9 @@ export const backtestMessages = {
     tryFor: (cost: string) => `Try for up to ${cost}`,
     tryCount: (n: number) => `Try ${n} conversations`,
     notEnough: (withReply: number, min: number) => `${withReply} have an agent reply, under ${min}.`,
+    // The dialog, when some were left out: those with a reply are more than those left.
+    leftToTry: (left: number, min: number) => (left === 0 ? 'No conversation is left to try.' : `${left} ${left === 1 ? 'is' : 'are'} left to try, under ${min}.`),
+    leaves: (n: number) => `Leaves out ${n} ${n === 1 ? 'conversation' : 'conversations'} these procedures were written from.`,
   },
   rowsTitle: 'Conversations',
   scoreFilter: 'Score',

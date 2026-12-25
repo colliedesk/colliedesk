@@ -407,6 +407,8 @@ export const aiMessages = {
   eventConsentOff: (source: string) => `stopped intake sending ${source}`,
   eventProcedureLive: (name: string, version: number) => `made ${name} live, version ${version}`,
   eventProcedureOff: (name: string) => `turned off ${name}`,
+  eventProcedureSuggest: (n: number) => `asked AI to suggest procedures from ${n} ${n === 1 ? 'conversation' : 'conversations'}`,
+  eventProcedureSuggestImport: (n: number) => `AI started suggesting procedures from ${n} ${n === 1 ? 'conversation' : 'conversations'} after an import`,
   eventLookupAdded: (label: string) => `added the MCP server ${label}`,
   eventLookupRemoved: (label: string) => `deleted the MCP server ${label}`,
   eventLookupRenamed: (from: string, to: string) => `renamed the MCP server ${from} to ${to}`,

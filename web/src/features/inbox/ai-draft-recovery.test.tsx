@@ -14,14 +14,14 @@ const draft = (x: object) => ({ id: '55555555-5555-4555-8555-555555555555', conv
 const show = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><PermissionsContext.Provider value={['ai_assist:read']}>
   <AIDraftPanel conversationId={c} agentId={agent} hasText={false} onUse={vi.fn()} onClose={vi.fn()} /></PermissionsContext.Provider></QueryClientProvider>);
 const serve = (first: object, retry: () => Response, items: unknown[] = []) => { let stored = first; vi.stubGlobal('fetch', vi.fn(async (u: string, i?: RequestInit) => {
-  if (u.startsWith('/api/v1/ai/procedures')) return json({ items, limit: 50, live_limit: 20 });
+  if (u.startsWith('/api/v1/ai/procedures')) return json({ items, limit: 50, live_limit: 20, suggestion: null });
   if (i?.method === 'POST' && u.endsWith('/ai-drafts')) return retry();
   if (u.includes('/ai-drafts/')) return json(stored = draft({ status: 'failed', text: null, error_code: 'timeout' }));
   return json({ items: [stored], next_before: null }); })); };
 test('says so when Try again asks for a procedure turned off meanwhile', async () => {
   let posts = 0;
   vi.stubGlobal('fetch', vi.fn(async (u: string, i?: RequestInit) => {
-    if (u.startsWith('/api/v1/ai/procedures')) return json({ items: [], limit: 50, live_limit: 20 });
+    if (u.startsWith('/api/v1/ai/procedures')) return json({ items: [], limit: 50, live_limit: 20, suggestion: null });
     if (i?.method === 'POST') return ++posts === 1 ? json(draft({ status: 'running', text: null }), 201) : json({ error: { code: 'procedure_not_live', message: 'off' } }, 409);
     if (u.includes('/ai-drafts/')) return json(draft({ status: 'failed', text: null, error_code: 'timeout' }));
     return json({ items: [], next_before: null });
@@ -34,7 +34,7 @@ test('says so when Try again asks for a procedure turned off meanwhile', async (
 test('says why when Try again is refused for another reason', async () => {
   let posts = 0;
   vi.stubGlobal('fetch', vi.fn(async (u: string, i?: RequestInit) => {
-    if (u.startsWith('/api/v1/ai/procedures')) return json({ items: [], limit: 50, live_limit: 20 });
+    if (u.startsWith('/api/v1/ai/procedures')) return json({ items: [], limit: 50, live_limit: 20, suggestion: null });
     if (i?.method === 'POST') return ++posts === 1 ? json(draft({ status: 'running', text: null }), 201) : json({ error: { code: 'ai_busy', message: 'Too many drafts at once.' } }, 409);
     if (u.includes('/ai-drafts/')) return json(draft({ status: 'failed', text: null, error_code: 'timeout' }));
     return json({ items: [], next_before: null });
@@ -53,7 +53,7 @@ test('gives Choose one a focus when no procedure is live any more', async () => 
 });
 test('Choose one on a draft written a moment ago focuses the Procedure field', async () => {
   vi.stubGlobal('fetch', vi.fn(async (u: string, i?: RequestInit) => {
-    if (u.startsWith('/api/v1/ai/procedures')) return json({ items: [procedure({ id: refunds, live_version: 1 })], limit: 50, live_limit: 20 });
+    if (u.startsWith('/api/v1/ai/procedures')) return json({ items: [procedure({ id: refunds, live_version: 1 })], limit: 50, live_limit: 20, suggestion: null });
     if (i?.method === 'POST') return json(draft({ status: 'running', text: null }), 201);
     if (u.includes('/ai-drafts/')) return json(draft({ procedure: null, procedure_pick: 'failed', procedure_chosen_by: 'ai' }));
     return json({ items: [], next_before: null });

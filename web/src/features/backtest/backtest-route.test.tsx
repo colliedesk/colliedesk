@@ -27,7 +27,7 @@ function run(overrides: Partial<Backtest> = {}): Backtest {
     replies: { with_reply: 388, resolved: 400 }, kb_left_out: 0, draft: model, judge: model, grader_version: 'grade-1', estimate_micro_usd: 710_000,
     cost_micro_usd: 700_000, provider_cost: null, seconds_per_draft: 4, requested_by: { id: id(9), name: 'Mai' }, stopped_by: null,
     created_at: '2026-11-29T02:12:00Z', started_at: '2026-11-29T02:12:00Z', finished_at: '2026-11-29T02:38:00Z',
-    totals: { close: 82, partly: 72, off: 46 }, by_tag: [], by_cause: [], by_type: [], sorting: null, group_id: id(1), group_position: 1, sample_of_run_id: null, procedures: [], by_procedure: [], group: [], before: null,  ...overrides,
+    totals: { close: 82, partly: 72, off: 46 }, by_tag: [], by_cause: [], by_type: [], sorting: null, group_id: id(1), group_position: 1, sample_of_run_id: null, procedures: [], by_procedure: [], procedure_sources_left_out: 0, group: [], before: null,  ...overrides,
   });
 }
 function estimate(overrides: Partial<BacktestEstimate> = {}): BacktestEstimate {
@@ -35,7 +35,7 @@ function estimate(overrides: Partial<BacktestEstimate> = {}): BacktestEstimate {
   return estimateSchema.parse({
     knowledge: 'as_of_reply', purpose: 'backtest', skipped_checked: 0, requested_size: 200, sample_size: 200, available: 230, resolved: 240, capped_to: null, enough_replies: true, min_replies: 20,
     allowance_short: null, calls: 400, estimate_micro_usd: 710_000, recipients: [{ role: 'draft_and_judge', ...own, calls: 400 }], allowance: null, minutes: 25,
-    draft: own, judge: own, sorting: null, per_model: [], sample_of: null, ...overrides,
+    draft: own, judge: own, sorting: null, per_model: [], sample_of: null, procedure_sources_left_out: 0, ...overrides,
   });
 }
 const admin = ['ai_settings:update', 'conversations:read', 'messages:read', 'results:read'];
@@ -279,7 +279,7 @@ describe('tries of procedures', () => {
   });
 
   it('says which procedure was edited since the try', async () => {
-    vi.spyOn(aiProcedureApi, 'list').mockResolvedValue({ items: [{ id: id(20), version: 5 } as never], limit: 50, live_limit: 20 });
+    vi.spyOn(aiProcedureApi, 'list').mockResolvedValue({ items: [{ id: id(20), version: 5 } as never], limit: 50, live_limit: 20, suggestion: null });
     show(<BacktestReportRoute runId={id(1)} search={{}} onSearch={() => {}} />, { runs: [trial()], permissions: [...admin, 'ai_assist:read'] });
     expect(await screen.findByText('Refund request changed since: this run tried version 4, the newest is version 5.')).toBeInTheDocument();
   });

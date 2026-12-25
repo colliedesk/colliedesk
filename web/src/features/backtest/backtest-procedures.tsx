@@ -63,9 +63,13 @@ export function ByProcedure({ run, links, readsRows }: { run: Backtest; links: L
 export function ProcedureNotices({ run, changed }: { run: Backtest; changed: ChangedProcedure[] }) {
   if (run.purpose !== 'procedures') return null;
   const needed = run.by_procedure.some((row) => row.needed_lookup > 0);
-  if (!needed && changed.length === 0) return null;
+  // A suggestion is never scored on the conversations it was written from.
+  const left = run.procedure_sources_left_out;
+  const one = run.procedures.length === 1 ? run.procedures[0]!.name : undefined;
+  if (!needed && changed.length === 0 && left === 0) return null;
   return <div className="results-notices">
     {needed && <div className="results-notice"><p data-quiet="state"><strong>{p.noLookupHead}</strong> {p.noLookupTail}</p></div>}
+    {left > 0 && <div className="results-notice"><p data-quiet="state">{p.leftOut(left, one)}</p></div>}
     {changed.map((item) => <div key={item.name} className="results-notice"><p data-quiet="state">{p.changed(item.name, item.tried, item.newest)}</p></div>)}
   </div>;
 }

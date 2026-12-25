@@ -69,6 +69,7 @@ const (
 	addAIProcedureOperation              = "ai_procedure"
 	restoreAIProcedureOperation          = "ai_procedure_restore"
 	restoreAIProcedureVersionOperation   = "ai_procedure_version_restore"
+	startAIProcedureSuggestionsOperation = "ai_procedure_suggestions"
 	syncImportNowOperation               = "import_sync_now"
 	switchImportOperation                = "import_switch"
 )

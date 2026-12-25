@@ -19,7 +19,7 @@ function run(overrides: Partial<Backtest> = {}): Backtest {
     totals: { close: 93, partly: 81, off: 52 },
     by_tag: [{ tag_id: null, name: '', replayed: 40, close: 10, partly: 20, off: 10 }, { tag_id: id(20), name: longTag, replayed: 60, close: 30, partly: 20, off: 10 },
       { tag_id: id(21), name: 'login', replayed: 3, close: 3, partly: 0, off: 0 }],
-    by_cause: [{ cause: 'needed_lookup', count: 40 }, { cause: 'missing_knowledge', count: 70 }], by_type: [], sorting: null, group_id: id(1), group_position: 1, sample_of_run_id: null, procedures: [], by_procedure: [], group: [], before: null,
+    by_cause: [{ cause: 'needed_lookup', count: 40 }, { cause: 'missing_knowledge', count: 70 }], by_type: [], sorting: null, group_id: id(1), group_position: 1, sample_of_run_id: null, procedures: [], by_procedure: [], procedure_sources_left_out: 0, group: [], before: null,
     ...overrides,
   });
 }

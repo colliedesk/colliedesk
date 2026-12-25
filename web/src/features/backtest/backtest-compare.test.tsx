@@ -25,7 +25,7 @@ function run(overrides: Partial<Backtest> = {}): Backtest {
     replies: { with_reply: 230, resolved: 240 }, kb_left_out: 0, draft: server, judge: server, grader_version: 'grade-1', estimate_micro_usd: 710_000,
     cost_micro_usd: 700_000, provider_cost: null, seconds_per_draft: 6, requested_by: { id: id(9), name: 'Mai' }, stopped_by: null,
     created_at: '2026-11-29T02:12:00Z', started_at: '2026-11-29T02:12:00Z', finished_at: '2026-11-29T02:38:00Z', totals: tally(88, 70, 42),
-    by_tag: [], by_cause: [], by_type: [], sorting: null, group_id: id(1), group_position: 1, sample_of_run_id: null, procedures: [], by_procedure: [], group: [], before: null, ...overrides,
+    by_tag: [], by_cause: [], by_type: [], sorting: null, group_id: id(1), group_position: 1, sample_of_run_id: null, procedures: [], by_procedure: [], procedure_sources_left_out: 0, group: [], before: null, ...overrides,
   });
 }
 const link = (children: ReactNode, className?: string) => <a href="#" className={className}>{children}</a>;
@@ -140,7 +140,7 @@ function estimateFor(over: Partial<BacktestEstimate> = {}): BacktestEstimate {
   return estimateSchema.parse({
     knowledge: 'as_of_reply', purpose: 'backtest', skipped_checked: 0, requested_size: 200, sample_size: 200, available: 230, resolved: 240, capped_to: null, enough_replies: true, min_replies: 20,
     allowance_short: null, calls: 400, estimate_micro_usd: 600_000, recipients: [{ role: 'draft_and_judge', source: 'server', provider_label: 'Colliedesk AI', model: 'claude-haiku-5-5', calls: 400, micro_usd: 600_000 }],
-    allowance: null, minutes: 25, draft: model, judge: model, sorting: { sort_size: 150, considered: 150, capped_to: null, calls: 150, micro_usd: 20_000 }, per_model: [model], sample_of: null, ...over,
+    allowance: null, minutes: 25, draft: model, judge: model, sorting: { sort_size: 150, considered: 150, capped_to: null, calls: 150, micro_usd: 20_000 }, per_model: [model], sample_of: null, procedure_sources_left_out: 0, ...over,
   });
 }
 function open({ sampleOf }: { sampleOf?: Backtest } = {}) {

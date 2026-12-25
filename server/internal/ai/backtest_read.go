@@ -26,7 +26,7 @@ const backtestRunColumns = `r.id::text,r.state,r.error_code,r.trigger,r.knowledg
 		WHERE u.workspace_id=r.workspace_id AND t.backtest_run_id=r.id),
 	r.sort_size,(SELECT count(*) FROM ai_backtest_sorted s WHERE s.workspace_id=r.workspace_id AND s.run_id=r.id AND s.state='sorted'),
 	(SELECT count(*) FROM ai_backtest_sorted s WHERE s.workspace_id=r.workspace_id AND s.run_id=r.id AND s.state='queued'),
-	r.group_id::text,r.group_position,r.sample_of_run_id::text,r.sorting_run_id::text,r.purpose,r.procedures,n.no_procedure,n.pick_failed
+	r.group_id::text,r.group_position,r.sample_of_run_id::text,r.sorting_run_id::text,r.purpose,r.procedures,n.no_procedure,n.pick_failed,r.procedure_sources_left_out
 	FROM ai_backtest_runs r LEFT JOIN agents a ON a.workspace_id=r.workspace_id AND a.id=r.requested_by_agent_id
 		LEFT JOIN agents x ON x.workspace_id=r.workspace_id AND x.id=r.cancelled_by_agent_id
 		CROSS JOIN LATERAL (SELECT count(*) FILTER (WHERE b.state IN ('drafted','scored')) AS drafted, count(*) FILTER (WHERE b.state='scored') AS scored,
@@ -51,7 +51,7 @@ func scanBacktestRun(row pgx.Row) (BacktestRun, error) {
 		&run.Counts.Drafted, &run.Counts.Scored, &run.Counts.Failed, &run.Counts.Pending, &rows, &run.Totals.Close, &run.Totals.Partly, &run.Totals.Off,
 		&draftMS, &run.ProviderCost, &running, &run.sortSize, &run.Counts.Sorted, &run.Counts.SortPending,
 		&run.GroupID, &run.GroupPosition, &run.SampleOfRunID, &run.sortingRunID, &run.Purpose, &run.Procedures, &run.Counts.NoProcedure,
-		&run.Counts.PickFailed)
+		&run.Counts.PickFailed, &run.ProcedureSourcesLeftOut)
 	if err != nil {
 		return run, err
 	}

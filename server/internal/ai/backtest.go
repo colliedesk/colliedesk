@@ -92,9 +92,11 @@ func featureOf(kind string) string {
 	return slotOf(kind)
 }
 
-// slotOf is the feature whose model a task of kind runs on: an import's draft is a reply draft's.
+// slotOf is the feature whose model a task of kind runs on: an import's draft and a suggested
+// procedure run on the reply drafts' model.
 func slotOf(kind string) string {
-	if kind == TaskKBImportDraft {
+	switch kind {
+	case TaskKBImportDraft, TaskProcedureKinds, TaskProcedureWrite:
 		return SlotDraft
 	}
 	return kind
@@ -347,23 +349,26 @@ type BacktestRun struct {
 		WithReply int `json:"with_reply"`
 		Resolved  int `json:"resolved"`
 	} `json:"replies"`
-	KBLeftOut        int                 `json:"kb_left_out"`
-	Draft            BacktestModel       `json:"draft"`
-	Judge            BacktestModel       `json:"judge"`
-	GraderVersion    string              `json:"grader_version"`
-	EstimateMicroUSD *int64              `json:"estimate_micro_usd"`
-	CostMicroUSD     *int64              `json:"cost_micro_usd"`
-	ProviderCost     *float64            `json:"provider_cost"`
-	SecondsPerDraft  *float64            `json:"seconds_per_draft"`
-	RequestedBy      *BacktestPerson     `json:"requested_by"`
-	StoppedBy        *BacktestPerson     `json:"stopped_by"`
-	CreatedAt        time.Time           `json:"created_at"`
-	StartedAt        *time.Time          `json:"started_at"`
-	FinishedAt       *time.Time          `json:"finished_at"`
-	Totals           BacktestTally       `json:"totals"`
-	ByTag            []BacktestTag       `json:"by_tag"`
-	ByType           []BacktestTypeTally `json:"by_type"`
-	ByCause          []BacktestCause     `json:"by_cause"`
+	KBLeftOut int `json:"kb_left_out"`
+	// ProcedureSourcesLeftOut is how many conversations a trial left out because a procedure it tried
+	// was written from them.
+	ProcedureSourcesLeftOut int                 `json:"procedure_sources_left_out"`
+	Draft                   BacktestModel       `json:"draft"`
+	Judge                   BacktestModel       `json:"judge"`
+	GraderVersion           string              `json:"grader_version"`
+	EstimateMicroUSD        *int64              `json:"estimate_micro_usd"`
+	CostMicroUSD            *int64              `json:"cost_micro_usd"`
+	ProviderCost            *float64            `json:"provider_cost"`
+	SecondsPerDraft         *float64            `json:"seconds_per_draft"`
+	RequestedBy             *BacktestPerson     `json:"requested_by"`
+	StoppedBy               *BacktestPerson     `json:"stopped_by"`
+	CreatedAt               time.Time           `json:"created_at"`
+	StartedAt               *time.Time          `json:"started_at"`
+	FinishedAt              *time.Time          `json:"finished_at"`
+	Totals                  BacktestTally       `json:"totals"`
+	ByTag                   []BacktestTag       `json:"by_tag"`
+	ByType                  []BacktestTypeTally `json:"by_type"`
+	ByCause                 []BacktestCause     `json:"by_cause"`
 	// Procedures are those the run uses (the ones a trial tries, or those live when a backtest
 	// started); ByProcedure how each went, in the report of one run only.
 	Procedures  []BacktestProcedure      `json:"procedures"`

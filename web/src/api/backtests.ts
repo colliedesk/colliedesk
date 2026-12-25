@@ -42,7 +42,7 @@ export const backtestSchema = z.object({
   // auto_answer_gate: a check of the workspace for AI sending by itself (#281); only such a run opens auto-answer.
   // procedures: a try of procedures before they go live.
   purpose: z.enum(['backtest', 'auto_answer_gate', 'procedures']),
-  procedures: z.array(procedureRefSchema), by_procedure: z.array(procedureTallySchema),
+  procedures: z.array(procedureRefSchema), by_procedure: z.array(procedureTallySchema), procedure_sources_left_out: count,
   replies: z.object({ with_reply: count, resolved: count }), kb_left_out: count,
   draft: modelSchema, judge: modelSchema, grader_version: z.string(),
   estimate_micro_usd: count.nullable(), cost_micro_usd: count.nullable(), provider_cost: z.number().nullable(), seconds_per_draft: z.number().nullable(),
@@ -81,6 +81,7 @@ export const estimateSchema = z.object({
   sorting: z.object({ sort_size: count, considered: count, capped_to: count.nullable(), calls: count, micro_usd: count.nullable() }).nullable(),
   per_model: z.array(estimateModelSchema),
   sample_of: z.object({ id, created_at: date, sample_size: count, kept: count, knowledge }).nullable(),
+  procedure_sources_left_out: count,
 }) satisfies z.ZodType<Generated<'AIBacktestEstimate'>>;
 
 const rowSchema = z.object({

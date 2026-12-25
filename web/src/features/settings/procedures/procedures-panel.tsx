@@ -26,6 +26,7 @@ import type { Behind } from './procedure-behind';
 import { editorGuard, ProcedureEditor } from './procedure-editor';
 import { procedureMessages as m } from './procedure-messages';
 import { problemText } from './procedure-problem';
+import { runGoes, SuggestDialog, SuggestionCard } from './suggestions';
 import './procedures.css';
 
 export const proceduresKey = ['ai-procedures'];
@@ -53,7 +54,8 @@ export function ProceduresPanel({ settings, timezone, leaveRef, onOpenProviders,
   const manage = holds('ai_settings:update');
   const read = holds('conversations:read');
   const client = useQueryClient();
-  const list = useQuery({ queryKey: proceduresKey, queryFn: () => aiProcedureApi.list() });
+  // A run of suggestions writes procedures one by one: the list is read again while it goes.
+  const list = useQuery({ queryKey: proceduresKey, queryFn: () => aiProcedureApi.list(), refetchInterval: (query) => (runGoes(query.state.data?.suggestion) ? 3000 : false) });
   const servers = useQuery({ queryKey: ['ai-lookup-servers'], queryFn: aiLookupApi.list });
   const confirmDrop = useConfirmDrop();
   const [view, setView] = useState<View>(() => (hashProcedure() ? { kind: 'editor', session: 0, id: hashProcedure() } : { kind: 'list' }));
@@ -66,6 +68,10 @@ export function ProceduresPanel({ settings, timezone, leaveRef, onOpenProviders,
   // trial is the dialog that tries procedures on past conversations: all of them, or the one it was opened from.
   const [trial, setTrial] = useState<{ only?: string }>();
   const [busy, setBusy] = useState<string>();
+  const [suggesting, setSuggesting] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  // A run just started is brought into view: the button that started it is gone.
+  const started = useRef(false);
   const topRef = useRef<HTMLParagraphElement>(null);
   const reveal = useRef<string>(undefined);
   const whyId = useId();
@@ -122,6 +128,16 @@ export function ProceduresPanel({ settings, timezone, leaveRef, onOpenProviders,
     if (said) document.querySelector<HTMLElement>(`#procedure-row-${said.id} .pr-note > span`)?.focus();
   }, [said]);
 
+  const run = list.data?.suggestion ?? null;
+  useEffect(() => {
+    const heading = started.current && document.querySelector<HTMLElement>('.pr-suggest h2');
+    if (!heading) return;
+    started.current = false;
+    heading.tabIndex = -1;
+    heading.focus();
+    heading.scrollIntoView?.({ block: 'nearest' });
+  }, [run?.id, run?.state]);
+
   if (list.isError && !list.data) {
     return <div className="pr"><section className="panel"><div className="pr-empty"><p role="alert" className="error-copy">{m.loadFailed}</p>
       <button type="button" onClick={() => void list.refetch()}>{m.tryAgain}</button></div></section></div>;
@@ -131,6 +147,7 @@ export function ProceduresPanel({ settings, timezone, leaveRef, onOpenProviders,
   const limit = list.data.limit;
   const liveLimit = list.data.live_limit;
   const liveCount = items.filter((item) => item.live_version !== null).length;
+  const unread = items.filter((item) => item.needs_confirmation).length;
   const full = items.length >= limit;
   const allowedTools = servers.data?.allowed_tools;
   const draftSlot = settings.slots.find((slot) => slot.slot === 'draft');
@@ -158,6 +175,20 @@ export function ProceduresPanel({ settings, timezone, leaveRef, onOpenProviders,
       reload();
     } finally {
       setBusy(undefined);
+    }
+  };
+  const setRun = (next: typeof run) => { client.setQueryData(proceduresKey, (data: typeof list.data) => data && { ...data, suggestion: next }); reload(); };
+  const suggest = () => { clear(); setSuggesting(true); };
+  const stop = async (going: NonNullable<typeof run>) => {
+    clear();
+    setStopping(true);
+    try {
+      setRun(await aiProcedureApi.stopSuggestions(going.id));
+    } catch (error) {
+      setTop({ text: problemText(error) });
+      reload();
+    } finally {
+      setStopping(false);
     }
   };
   const tryOn = (only?: string) => { clear(); setConfirm(undefined); setTrial({ only }); };
@@ -223,18 +254,23 @@ export function ProceduresPanel({ settings, timezone, leaveRef, onOpenProviders,
     : noProvider ? { strong: m.noProvider, text: m.noProviderRest, action: m.openProviders, run: onOpenProviders }
     : !draftSlot?.enabled && items.length > 0 ? { strong: m.draftsOff, text: '', action: m.openFeatures, run: onOpenFeatures } : undefined;
 
+  const again = manage && run && !runGoes(run) && <RowMenu label={m.heading} items={[{ key: 'suggest', label: m.suggestAgain, onSelect: suggest }]} />;
+  const card = manage && (run || !noProvider) && <SuggestionCard run={run} hasItems={items.length > 0} unread={unread} stopping={stopping} onSuggest={suggest} onStop={(going) => void stop(going)} />;
   const dialogs = <>
+    {suggesting && <SuggestDialog onClose={() => setSuggesting(false)} onOpenFeatures={() => { setSuggesting(false); onOpenFeatures(); }}
+      onStarted={(next) => { setSuggesting(false); readHistory(); started.current = true; setRun(next); }}
+      onRunning={() => { setSuggesting(false); started.current = true; reload(); }} />}
     {trial && <Part part={backtestPart} failed={<PartUnavailable />} render={({ ProcedureTrialDialog }) => <ProcedureTrialDialog procedures={rows} only={trial.only}
       onClose={() => setTrial(undefined)} onAddProvider={() => { setTrial(undefined); onOpenProviders(); }} />} />}
     {confirm?.kind === 'live' && <MakeLiveDialog name={confirm.procedure.name} version={confirm.procedure.version} liveVersion={confirm.procedure.live_version}
-      replay={confirm.procedure.last_replay} liveCount={liveCount} allowedTools={allowedTools} auto={auto} onCancel={() => setConfirm(undefined)}
+      replay={confirm.procedure.last_replay} needsConfirm={confirm.procedure.needs_confirmation} liveCount={liveCount} allowedTools={allowedTools} auto={auto} onCancel={() => setConfirm(undefined)}
       onTry={() => tryOn(confirm.procedure.id)}
       onConfirm={async () => {
         const before = confirm.procedure;
         clear();
         let next: AIProcedure;
         try {
-          next = await aiProcedureApi.update(before.id, { updated_at: before.updated_at, live: true });
+          next = await aiProcedureApi.update(before.id, { updated_at: before.updated_at, live: true, ...(before.needs_confirmation && { confirm_live: true }) });
         } catch (error) {
           // The row is read again, so the next Make live goes with what is saved now.
           reload();
@@ -285,8 +321,10 @@ export function ProceduresPanel({ settings, timezone, leaveRef, onOpenProviders,
         <span><strong>{notice.strong}</strong> {notice.text}</span>
         {notice.action && <div className="notice-actions"><button type="button" onClick={notice.run}>{notice.action}</button></div>}
       </div>}
-      <p className="pr-said" role="status" ref={topRef} tabIndex={-1}>{top && <><span>{top.text}</span>
-        {top.undo && <button type="button" onClick={top.undo}>{m.undo}</button>}</>}</p>
+      <p className="pr-said" role="status" ref={topRef} tabIndex={-1}>{top ? <><span>{top.text}</span>
+        {top.undo && <button type="button" onClick={top.undo}>{m.undo}</button>}</> : manage && unread > 0 && <span>{m.waiting(unread)}</span>}</p>
+      {/* A run and what came of it stand above the list, where Suggest again is; the offer before the first one below. */}
+      {run && card}
       <section className="panel" aria-label={m.heading}>
         {items.length === 0 ? <div className="pr-empty">
           <span className="heading-with-tip"><h2>{m.emptyHeading}</h2><HelpTip label={m.heading} text={m.tip} link={{ href: m.docs, label: m.learnMore }} /></span>
@@ -296,6 +334,7 @@ export function ProceduresPanel({ settings, timezone, leaveRef, onOpenProviders,
             <div className="button-row">
               <button type="button" className="primary-action" onClick={() => open({})}><PlusIcon />{m.add}</button>
               <button type="button" onClick={() => open({ example: true })}>{m.fromExample}</button>
+              {again}
             </div>
           </>}
         </div> : <>
@@ -305,6 +344,7 @@ export function ProceduresPanel({ settings, timezone, leaveRef, onOpenProviders,
             {manage && <div className="button-row">
               <button type="button" onPointerEnter={backtestPart.preload} onFocus={backtestPart.preload} onClick={() => tryOn()}>{m.tryPast}</button>
               <button type="button" disabled={full} aria-describedby={full ? whyId : undefined} onClick={() => open({})}><PlusIcon />{m.add}</button>
+              {again}
             </div>}
           </div>
           <ul className="pr-list" aria-label={m.heading}>{rows.map((procedure) => <ProcedureRow key={procedure.id} procedure={procedure} manage={manage} read={read} timezone={timezone}
@@ -319,6 +359,7 @@ export function ProceduresPanel({ settings, timezone, leaveRef, onOpenProviders,
           </p>
         </>}
       </section>
+      {!run && card}
       {manage && items.length === 0 && <p className="pr-foot"><button type="button" className="link-button" aria-expanded={trash} onClick={() => setTrash((open) => !open)}>{m.trashLink}</button></p>}
       {trash && <SavedReplyTrash key={trashRead} className="panel" timezone={timezone} now={new Date()} heading={m.trashHeading} description={m.trashNote} empty={m.trashEmpty} closeLabel={m.closeTrash}
         text={(item) => item.text} onClose={() => setTrash(false)}
@@ -373,6 +414,7 @@ function ProcedureRow({ procedure, manage, read, timezone, said, busy, onOpen, o
         {manage ? <button type="button" aria-label={m.openName(procedure.name)} onClick={onOpen}>{procedure.name}</button> : <strong>{procedure.name}</strong>}
         <span aria-live="polite">{live === null ? <span className="status ai-st-off">{m.notLive}</span>
           : <span className="status ai-st-ok">{newer ? m.liveVersion(live) : m.live}</span>}</span>
+        {procedure.needs_confirmation && <span className="pr-when">{m.suggestedFrom}</span>}
       </div>
       <p className="pr-when">{procedure.use_when}</p>
       {numbers.drafts === 0 ? live !== null && <ul className="pr-numbers"><li>{m.noDrafts}</li></ul>
@@ -384,7 +426,9 @@ function ProcedureRow({ procedure, manage, read, timezone, said, busy, onOpen, o
         </ul>}
       {replay && <p className="pr-numbers">{m.tried(replay.version, formatDay(replay.at, timezone))} {tryNote && `${tryNote} `}<a href={`/results/backtest/${replay.run_id}`}>{m.seeReport}</a></p>}
       {manage && <div className="pr-acts">
-        {live === null && <button type="button" aria-label={m.makeNameLive(procedure.name)} disabled={busy} onClick={onLive}>{m.makeLive}</button>}
+        {live === null && (procedure.needs_confirmation && procedure.version === 1
+          ? <button type="button" aria-label={m.readName(procedure.name)} onClick={onOpen}>{m.readIt}</button>
+          : <button type="button" aria-label={m.makeNameLive(procedure.name)} disabled={busy} onClick={onLive}>{m.makeLive}</button>)}
         <RowMenu label={procedure.name} items={menu} />
       </div>}
       {/* The live region stands empty until there is a result to say; the standing note is not read out. */}

@@ -74,6 +74,10 @@ type UndoResult struct {
 	// names those it left off because a person chose where they are shown since.
 	KBCollectionsBackOnPrimary  int      `json:"kb_collections_back_on_primary"`
 	KeptKBCollectionsOffPrimary []string `json:"kept_kb_collections_off_primary"`
+	// SuggestedProcedures counts the procedures suggested from the import's history that nobody had
+	// edited or turned on, moved to the trash; KeptSuggestedProcedures names the others, which stay.
+	SuggestedProcedures     int                   `json:"suggested_procedures"`
+	KeptSuggestedProcedures []store.KeptProcedure `json:"kept_suggested_procedures"`
 }
 
 // targetExists tells whether the Colliedesk row a ledger row points at still exists.
@@ -139,6 +143,19 @@ func (u UndoResult) Markdown() string {
 	}
 	if len(u.KeptConversationTickets) > 0 {
 		b.WriteString("- A conversation field set or cleared in Colliedesk keeps its conversation too\n")
+	}
+	if u.SuggestedProcedures > 0 {
+		fmt.Fprintf(&b, "- Suggested procedures moved to the trash: %d (written from the imported history, never edited or turned on)\n", u.SuggestedProcedures)
+	}
+	if len(u.KeptSuggestedProcedures) > 0 {
+		names := []string{}
+		for _, p := range u.KeptSuggestedProcedures {
+			if p.Live {
+				p.Name += " (live)"
+			}
+			names = append(names, p.Name)
+		}
+		fmt.Fprintf(&b, "- Suggested procedures kept because a person edited them or turned them on: %s; check them in Settings, Procedures\n", strings.Join(names, ", "))
 	}
 	if u.KBHelpCenters > 0 {
 		fmt.Fprintf(&b, "- Help centers removed: %d (made from Freshdesk portals; they are in the trash)\n", u.KBHelpCenters)
@@ -304,6 +321,10 @@ func undoRows(ctx context.Context, tx pgx.Tx, workspaceID, source string) (UndoR
 		{&result.Tags, `DELETE FROM tags t USING import_items i WHERE i.workspace_id=$1 AND i.source=$2 AND i.entity='tag'
 			AND (i.meta->>'created')::boolean AND t.workspace_id=i.workspace_id AND t.id=i.target_id
 			AND NOT EXISTS (SELECT 1 FROM conversation_tags ct WHERE ct.workspace_id=t.workspace_id AND ct.tag_id=t.id)`, []any{workspaceID, source}},
+	}
+	// Before the conversations go, and with them the record of what each suggestion was written from.
+	if result.SuggestedProcedures, result.KeptSuggestedProcedures, err = store.UndoImportSuggestions(ctx, tx, workspaceID, source); err != nil {
+		return result, nil, err
 	}
 	var orphanCandidates []string
 	// The files of the import's tickets and the thumbnails the web app made of them.

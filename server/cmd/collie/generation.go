@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/mail"
@@ -306,8 +307,10 @@ func newGeneration(p *process, loaded serverconfig.Loaded, config builtConfig, l
 	var backtests atomic.Pointer[ai.Service]
 	importOptions.AfterReport = func(ctx context.Context, workspaceID, agentID string) error {
 		if service := backtests.Load(); service != nil {
+			// The procedures suggested from the imported history start by themselves on the same terms.
 			_, err := service.StartBacktestAfterImport(ctx, workspaceID, agentID)
-			return err
+			_, suggestErr := service.StartSuggestionsAfterImport(ctx, workspaceID, agentID)
+			return errors.Join(err, suggestErr)
 		}
 		return nil
 	}
@@ -466,6 +469,8 @@ func newGeneration(p *process, loaded serverconfig.Loaded, config builtConfig, l
 	aiWorker.Handle(ai.TaskBacktestJudge, api.AI().BacktestJudgeHandler())
 	aiWorker.Handle(ai.TaskBacktestSort, api.AI().BacktestSortHandler())
 	aiWorker.Handle(ai.TaskKBImportDraft, api.AI().KBImportDraftHandler())
+	aiWorker.Handle(ai.TaskProcedureKinds, api.AI().ProcedureSuggestionHandler())
+	aiWorker.Handle(ai.TaskProcedureWrite, api.AI().ProcedureSuggestionHandler())
 	aiWorker.SendWith(api.Store())
 	g.Go(aiWorker.Run)
 	// Sent replies are checked against the published articles they are about, a capped number a day.

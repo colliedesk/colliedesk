@@ -62,7 +62,7 @@ export const aiUsageSchema = z.object({
 }) satisfies z.ZodType<Generated<'AIUsage'>>;
 const aiEventSchema = z.object({
   id: z.string().uuid(), kind: z.enum(['provider_added', 'provider_changed', 'provider_key_changed', 'provider_removed', 'slot_changed', 'automatic_limits_changed', 'chat_deleted', 'channel_level_changed', 'source_consent_changed', 'backtest_confirmed',
-    'lookup_server_added', 'lookup_server_changed', 'lookup_credential_changed', 'lookup_server_removed', 'lookup_tools_changed', 'procedure_live', 'procedure_off']),
+    'lookup_server_added', 'lookup_server_changed', 'lookup_credential_changed', 'lookup_server_removed', 'lookup_tools_changed', 'procedure_live', 'procedure_off', 'procedure_suggestions_confirmed']),
   actor_agent_id: z.string().uuid().nullable(), actor_name: z.string().nullable(), via_token: z.boolean(),
   provider_id: z.string().uuid().nullable(), provider_label: z.string().nullable(), slot: aiSlotNameSchema.nullable(),
   detail: z.record(z.string(), z.unknown()), created_at: z.string().datetime(),

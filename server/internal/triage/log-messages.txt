@@ -651,6 +651,7 @@ sentence	find imported help centers
 sentence	find knowledge base articles to keep
 sentence	find knowledge base translations to keep
 sentence	find saved replies to keep
+sentence	find suggestions to keep
 sentence	find the migration ledger
 sentence	find workspace %q
 sentence	forbidden by Freshdesk
@@ -745,6 +746,7 @@ sentence	secrets can be stored only with MAILBOX_TOKEN_KEYS set (a key ring)
 sentence	server is not healthy
 sentence	server is not healthy: HTTP %d
 sentence	shutdown HTTP server
+sentence	stop the suggestions
 sentence	store the sign-up hash key
 sentence	take advisory lock
 sentence	take import lock
@@ -762,6 +764,7 @@ sentence	too many redirects
 sentence	tool %s: input schema
 sentence	tool %s: no handler or a bad output schema
 sentence	tool %s: resolve input schema
+sentence	trash the suggestions of the import
 sentence	undo committed, but a stored file could not be removed
 sentence	undo help center %s
 sentence	undo help center languages

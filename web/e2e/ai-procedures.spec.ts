@@ -75,6 +75,40 @@ test('procedures: an admin writes one with a tool, tries it on past conversation
     await expect(panel).toContainText(/Follows ?Refund request.*, version 1/);
     await expect(panel.getByRole('list', { name: 'Looked up' })).toContainText('plan: Pro · seats: 8');
     expect(billing.calls).toEqual([{ name: 'get_subscription', arguments: { email: `anna-${suffix}@customer.example` } }]);
+
+    // The history suggests a second one: it is not live, names no tool, and is read and confirmed before it is.
+    await page.goto(`${baseURL}/settings/ai#procedures`);
+    const offer = page.getByRole('region', { name: 'Suggestions' });
+    await offer.getByRole('button', { name: 'Suggest procedures' }).click();
+    const ask = page.getByRole('dialog', { name: 'Suggest procedures from your history' });
+    await expect(ask).toContainText('25 conversations');
+    await ask.getByRole('button', { name: 'Suggest procedures' }).click();
+    await expect(page.getByText('1 suggestion from your history. Read it before you make it live.')).toBeVisible({ timeout: 60_000 });
+    await page.getByRole('button', { name: 'Read Money back' }).click();
+    await expect(page.getByText('Suggested from 5 of your conversations.')).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Check these before you make it live.' })).toContainText('refunds@pay-desk.example');
+    await expect(page.getByRole('checkbox', { name: /Get subscription/ })).not.toBeChecked();
+    await page.getByRole('button', { name: 'Make live' }).click();
+    const live = page.getByRole('alertdialog', { name: 'Make “Money back” live?' });
+    await expect(live.getByRole('button', { name: 'Make live' })).toBeDisabled();
+    await live.getByRole('checkbox', { name: 'I read every step, and this is how we work.' }).check();
+    await live.getByRole('button', { name: 'Make live' }).click();
+    await expect(page.getByText('Live now, version 1.')).toBeVisible();
+
+    // Asking again adds no copy of what is there, and a try says what it leaves out of the history.
+    // On a phone, the menu stays on the line of the buttons, and what comes of it is on the screen.
+    await page.setViewportSize({ width: 390, height: 844 });
+    const [add, menu] = await Promise.all(['New procedure', 'Actions for Procedures'].map((name) => page.getByRole('button', { name }).boundingBox()));
+    expect(Math.abs(add!.y + add!.height / 2 - (menu!.y + menu!.height / 2))).toBeLessThan(4);
+    await page.getByRole('button', { name: 'Actions for Procedures' }).click();
+    await page.getByRole('menuitem', { name: 'Suggest again' }).click();
+    await page.getByRole('dialog', { name: 'Suggest procedures from your history' }).getByRole('button', { name: 'Suggest procedures' }).click();
+    await expect(offer.getByRole('heading', { name: 'Nothing new to suggest' })).toBeInViewport({ timeout: 60_000 });
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await expect(page.getByRole('list', { name: 'Procedures' }).getByRole('button', { name: /^Open / })).toHaveCount(2);
+    await page.getByRole('button', { name: 'Try on past conversations' }).click();
+    await expect(dialog).toContainText('Leaves out 5 conversations these procedures were written from.');
+    await expect(dialog.getByRole('button', { name: 'Try 20 conversations' })).toBeEnabled();
   } finally {
     model.close();
     billing.close();

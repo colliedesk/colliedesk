@@ -750,6 +750,39 @@ under it may use.
   starts (`ai_backtest_runs.procedures`); the auto-answer check uses none, so it measures what AI may
   send.
 
+### Suggested from history
+
+Migration `20261230100000-ai-procedure-suggestions`, `ai/procedure_suggest.go`. One run: a grouping
+call over the newest 200 solved conversations (subject and first 300 characters asked, masked), then
+one write per kind of at least 5 conversations, at most 8, reading up to 8 of them from
+`ai_retrieval_docs`.
+
+- **Nothing it writes can act by itself.** A suggestion is never live and carries `tools: []`; the
+  answer's schema has neither field. Customer text can steer the words, not what they may do, so the
+  safety is a person reading it: `confirm_live` once (`confirmed_at`), `warnings` for addresses, links
+  and numbers (none is vouched for), and MCP gives the text under `untrusted_customer_content` until
+  confirmed.
+- **Writes are chained**, one queued at a time, so a stop costs at most the call in flight; a run's
+  cost is read from its calls, so that one is counted.
+- **Lock order: task, then procedures or run**, as the worker records an answer. A stop and an undone
+  import cancel the tasks first, and again once they hold the other lock (the answer they waited for
+  may have queued the next write); the other order is a deadlock.
+- **Asking again makes no copy.** The grouping call gets the procedures outside the trash (name and
+  use_when, in the user turn as data: a suggestion's words came from customers) as not to be repeated, but the code is what holds: a kind with one of their names (any
+  case) is dropped before its write, and a write that comes back under a taken name is not kept
+  (`covered`, not counted in `kinds_found`). No name gets a number. No kind left ends the run
+  `finished` with nothing, not failed.
+- **A trial leaves out source conversations** (`candidatesFor`, purpose `procedures`): a procedure
+  graded on what it was written from scores high for no reason.
+- **Automatic once per workspace**, after an import, on the server's provider within the allowance
+  (`firstRunReason`, like the first backtest), less what backtests that have not ended are still to
+  spend by their estimates. Any earlier run, also a failed one, stops it; `too_few` sent nothing and
+  does not.
+- **Undo import** trashes a suggestion with more than half of its sources in that import when it is at
+  version 1 and never confirmed; it runs before the conversations are deleted, as that cascades the
+  sources away.
+- **The kinds are model text from history**: erased 90 days after the run ended.
+
 ## Lookups
 
 A reply draft may read from the MCP servers its workspace added (`internal/lookup`, `ai/lookups.go`).

@@ -3804,6 +3804,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai/procedures/suggestions/estimate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description What asking AI to suggest procedures from the workspace's history would do, before it starts: how many conversations it would read (the newest resolved or closed ones with a reply from your team, at most 200), the calls it makes, what it costs on the server's provider (null on a workspace's own key, which bills it) and about how long it takes. Nothing is stored or sent. 409 `ai_feature_off` while reply drafts have no model. */
+        get: operations["estimateAIProcedureSuggestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/procedures/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description AI reads the workspace's newest resolved conversations (customers' names and contact details hidden first), groups them into at most 8 kinds of request and writes a procedure for each from how your team answered. What it writes is NOT live and names no tool: a person reads it, then turns it on. Send `confirm` true and `estimate_micro_usd` as `GET /api/v1/ai/procedures/suggestions/estimate` said (null when it had none): confirming is the consent to send that history to the reply-draft provider, kept in the AI settings history. 409 `estimate_changed` carries the new estimate when the history or the prices changed since; 409 `already_running` while a run is live; 409 `procedure_limit` when the workspace has 50 procedures already; 409 `ai_feature_off` while reply drafts have no model; 402 `ai_allowance_reached` when this month's included AI cannot pay for it. With fewer than 20 solved conversations nothing is sent and the run ends `too_few`. Progress is `suggestion` of `GET /api/v1/ai/procedures`; stop it with `PATCH /api/v1/ai/procedures/suggestions/{id}`. */
+        post: operations["startAIProcedureSuggestions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/procedures/suggestions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** @description Stops a live run of suggestions (`state` cancelled): no further call is made, so it costs nothing more (a call already running ends unrecorded, its usage stays); the procedures already written stay. Stopping a stopped run answers it unchanged; a run that ended otherwise is 409 `suggestion_ended`. A run of another workspace answers the same 404 as none. */
+        patch: operations["stopAIProcedureSuggestions"];
+        trace?: never;
+    };
     "/api/v1/ai/procedures/{id}": {
         parameters: {
             query?: never;
@@ -3821,7 +3874,7 @@ export interface paths {
         delete: operations["deleteAIProcedure"];
         options?: never;
         head?: never;
-        /** @description Changes the text or the tools, turns the procedure on or off, or both. Send back the `updated_at` you read; when it changed since, nothing happens and the answer is 409 `changed_elsewhere`. A change of text or tools adds a version and does NOT change what a live procedure does: the version that runs (`live_version`) stays until `live` true, which makes the newest version (after this change) the one that runs; `live` false stops it. At most 20 are live (409 `procedure_live_limit`). `tools` follows the rules of `POST`, except that a tool the procedure already has may stay while it cannot be used (it shows `available` false). Turning a procedure on or off is kept in the AI settings history. 404 for one in the trash. */
+        /** @description Changes the text or the tools, turns the procedure on or off, or both. Send back the `updated_at` you read; when it changed since, nothing happens and the answer is 409 `changed_elsewhere`. A change of text or tools adds a version and does NOT change what a live procedure does: the version that runs (`live_version`) stays until `live` true, which makes the newest version (after this change) the one that runs; `live` false stops it. At most 20 are live (409 `procedure_live_limit`). `tools` follows the rules of `POST`, except that a tool the procedure already has may stay while it cannot be used (it shows `available` false). Turning a procedure on or off is kept in the AI settings history. A procedure AI suggested from your history (`needs_confirmation`) goes live the first time only with `confirm_live` true, after a person read it; without it the answer is 400 `confirm_needed` and nothing changes. 404 for one in the trash. */
         patch: operations["updateAIProcedure"];
         trace?: never;
     };
@@ -8353,7 +8406,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "provider_added" | "provider_changed" | "provider_key_changed" | "provider_removed" | "slot_changed" | "automatic_limits_changed" | "chat_deleted" | "channel_level_changed" | "source_consent_changed" | "backtest_confirmed" | "lookup_server_added" | "lookup_server_changed" | "lookup_credential_changed" | "lookup_server_removed" | "lookup_tools_changed" | "procedure_live" | "procedure_off";
+            kind: "provider_added" | "provider_changed" | "provider_key_changed" | "provider_removed" | "slot_changed" | "automatic_limits_changed" | "chat_deleted" | "channel_level_changed" | "source_consent_changed" | "backtest_confirmed" | "lookup_server_added" | "lookup_server_changed" | "lookup_credential_changed" | "lookup_server_removed" | "lookup_tools_changed" | "procedure_live" | "procedure_off" | "procedure_suggestions_confirmed";
             /** Format: uuid */
             actor_agent_id: string | null;
             actor_name: string | null;
@@ -9616,6 +9669,8 @@ export interface components {
             minutes: number;
             draft: components["schemas"]["AIBacktestEstimateModel"];
             judge: components["schemas"]["AIBacktestEstimateModel"];
+            /** @description A trial of procedures: conversations it leaves out because one of the procedures it tries was written from them; available counts the rest. 0 otherwise. */
+            procedure_sources_left_out: number;
         };
         AIBacktestTally: {
             close: number;
@@ -9748,6 +9803,8 @@ export interface components {
                 version: number;
                 name: string;
             }[];
+            /** @description A trial: conversations left out of its sample because a procedure it tries was written from them (docs/user/ai-procedures.md), so its score is not measured on what it was taken from. 0 otherwise. */
+            procedure_sources_left_out: number;
             /** @description Only in the report of one run; empty in the list and when the run uses no procedure. Per procedure: conversations it was chosen for (chosen of counts.sampled is its coverage), how they scored, how many needed a lookup (the trial looks nothing up) and how many it hands to a person. Each number lists its conversations with GET /api/v1/ai/backtests/{id}/rows?procedure=. */
             by_procedure: {
                 /** Format: uuid */
@@ -10241,9 +10298,97 @@ export interface components {
             /** @description What those drafts cost on the server's provider; null on a workspace's own key. */
             cost_micro_usd: number | null;
         };
+        /** @description A conversation a suggested procedure was written from. */
+        AIProcedureSource: {
+            /** Format: uuid */
+            conversation_id: string;
+            number: number;
+            /** @description The customer's words; null for a caller without conversations:read. */
+            subject: string | null;
+            /**
+             * Format: date-time
+             * @description When it was last asked or answered.
+             */
+            resolved_at: string;
+        };
+        AIProcedureSuggestionEstimate: {
+            /** @description What would be read: the newest solved conversations, at most 200. */
+            conversations: number;
+            /** @description Resolved or closed conversations with a reply from your team. */
+            available: number;
+            min_conversations: number;
+            /** @description false below min_conversations: nothing would be sent. */
+            enough: boolean;
+            /** @description The most procedures one run writes. */
+            max_suggestions: number;
+            /** @description One that groups the conversations and at most one per suggestion. */
+            calls: number;
+            /** @description About what it would cost for this history on the server's provider, in millionths of a US dollar: long conversations can cost more (each call is still held to the included AI left). null when a workspace's own provider bills it. */
+            estimate_micro_usd: number | null;
+            /** @enum {string} */
+            billed_to: "server" | "workspace";
+            /** @description Where the history would be sent. */
+            provider_label: string;
+            model: string;
+            /** @description What is left of this month's included AI; null when billed to the workspace or the plan has no limit. */
+            allowance_left_micro_usd: number | null;
+            /** @description The included AI left cannot pay for it: a start is refused (402). */
+            allowance_short: boolean;
+            /** @description About how long it takes. */
+            minutes: number;
+        };
+        AIProcedureSuggestionRun: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description too_few: fewer than 20 solved conversations; nothing was sent.
+             * @enum {string}
+             */
+            state: "queued" | "running" | "finished" | "failed" | "cancelled" | "too_few";
+            /**
+             * @description import: it started by itself after an import, on the server's provider only.
+             * @enum {string}
+             */
+            trigger: "import" | "manual";
+            /** @description What it reads (at most 200); in a too_few run, what there is. */
+            conversations: number;
+            /** @description 0 while they are being grouped, then conversations. */
+            conversations_read: number;
+            /** @description Kinds of request found (at most 8); 0 until they are read. */
+            kinds: number;
+            /** @description Procedures it added, so far. */
+            written: number;
+            /** @description Why it failed: ai_allowance_reached, ai_failed, ai_feature_off, procedure_limit, internal or a provider's code. */
+            error_code: string | null;
+            estimate_micro_usd: number | null;
+            /** @description What it cost on the server's provider so far; null on a workspace's own key. */
+            cost_micro_usd: number | null;
+            /** @description About how long is left; null once ended. */
+            minutes_left: number | null;
+            requested_by: null | components["schemas"]["SavedReplyPerson"];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            finished_at: string | null;
+        };
         AIProcedure: {
             /** Format: uuid */
             id: string;
+            /**
+             * @description history: AI suggested it from past conversations.
+             * @enum {string}
+             */
+            origin: "person" | "history";
+            /** @description A suggestion never made live yet: live true needs confirm_live true. */
+            needs_confirmation: boolean;
+            /** @description Addresses, links and numbers a suggestion repeats from past conversations, while its text still holds them: check each before it goes live. */
+            warnings: {
+                /** @enum {string} */
+                kind: "email" | "number" | "name" | "link" | "placeholder" | "script";
+                value: string;
+            }[];
+            /** @description The conversations a suggestion was written from, newest first; empty for one a person wrote. */
+            source_conversations: components["schemas"]["AIProcedureSource"][];
             name: string;
             use_when: string;
             steps: string;
@@ -10283,6 +10428,8 @@ export interface components {
             items: components["schemas"]["AIProcedure"][];
             limit: number;
             live_limit: number;
+            /** @description The newest run of suggestions from history; null before one. */
+            suggestion: null | components["schemas"]["AIProcedureSuggestionRun"];
         };
         AIProcedureDraft: {
             /** Format: uuid */
@@ -25294,6 +25441,128 @@ export interface operations {
             422: components["responses"]["IdempotencyKeyReused"];
         };
     };
+    estimateAIProcedureSuggestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The estimate */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIProcedureSuggestionEstimate"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    startAIProcedureSuggestions: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Required true: the person confirmed the estimate. */
+                    confirm: boolean;
+                    /** @description The estimate as read; null when it had no price. */
+                    estimate_micro_usd: number | null;
+                };
+            };
+        };
+        responses: {
+            /** @description The run an earlier request with the same Idempotency-Key started; nothing new was started */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIProcedureSuggestionRun"];
+                };
+            };
+            /** @description The run, started (or ended at once as too_few) */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIProcedureSuggestionRun"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            /** @description This month's included AI cannot pay for it (`ai_allowance_reached`) */
+            402: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            /** @description A run is live (`already_running`), there is no room for a procedure (`procedure_limit`), reply drafts have no model (`ai_feature_off`), or the estimate changed (`estimate_changed`, with `estimate`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"] & {
+                        estimate?: components["schemas"]["AIProcedureSuggestionEstimate"];
+                    };
+                };
+            };
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    stopAIProcedureSuggestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    state: "cancelled";
+                };
+            };
+        };
+        responses: {
+            /** @description The run, stopped */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIProcedureSuggestionRun"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
     getAIProcedure: {
         parameters: {
             query?: never;
@@ -25366,6 +25635,8 @@ export interface operations {
                     hand_off_when?: string;
                     tools?: components["schemas"]["AIProcedureToolRef"][];
                     live?: boolean;
+                    /** @description With live true on a procedure that needs_confirmation: a person read it and it is how the team works. Ignored otherwise. */
+                    confirm_live?: boolean;
                 };
             };
         };

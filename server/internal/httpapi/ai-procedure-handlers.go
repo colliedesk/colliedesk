@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/colliedesk/colliedesk/server/internal/ai"
+	"github.com/colliedesk/colliedesk/server/internal/auth"
 )
 
 // Procedures (docs/user/ai-procedures.md): how reply drafts handle each kind of request.
@@ -28,6 +30,9 @@ func (a *API) listAIProcedures(response http.ResponseWriter, request *http.Reque
 		writeProcedureError(response, err)
 		return
 	}
+	for i := range list.Items {
+		showProcedureSources(request, &list.Items[i])
+	}
 	writeJSON(response, http.StatusOK, list)
 }
 
@@ -37,6 +42,7 @@ func (a *API) getAIProcedure(response http.ResponseWriter, request *http.Request
 		writeProcedureError(response, err)
 		return
 	}
+	showProcedureSources(request, &procedure)
 	writeJSON(response, http.StatusOK, procedure)
 }
 
@@ -67,6 +73,17 @@ func (a *API) createAIProcedure(response http.ResponseWriter, request *http.Requ
 	})
 }
 
+// showProcedureSources keeps the subjects of the conversations a suggestion was written from to those
+// who may read conversations.
+func showProcedureSources(request *http.Request, procedure *ai.Procedure) {
+	if principal(request).Can(auth.PermConversationsRead) {
+		return
+	}
+	for i := range procedure.SourceConversations {
+		procedure.SourceConversations[i].Subject = nil
+	}
+}
+
 func (a *API) updateAIProcedure(response http.ResponseWriter, request *http.Request) {
 	var input struct {
 		UpdatedAt   time.Time              `json:"updated_at"`
@@ -76,6 +93,7 @@ func (a *API) updateAIProcedure(response http.ResponseWriter, request *http.Requ
 		HandOffWhen *string                `json:"hand_off_when"`
 		Tools       *[]ai.ProcedureToolRef `json:"tools"`
 		Live        *bool                  `json:"live"`
+		ConfirmLive bool                   `json:"confirm_live"`
 	}
 	if err := decodeJSON(request, &input); err != nil || input.UpdatedAt.IsZero() {
 		writeError(response, http.StatusBadRequest, "invalid_request", "Send updated_at as you read it, and what to change: name, use_when, steps, hand_off_when, tools or live.")
@@ -83,11 +101,12 @@ func (a *API) updateAIProcedure(response http.ResponseWriter, request *http.Requ
 	}
 	procedure, err := a.ai.UpdateProcedure(request.Context(), principal(request).Workspace.ID, aiActor(request), request.PathValue("id"), ai.ProcedureEdit{
 		Seen: input.UpdatedAt, Name: input.Name, UseWhen: input.UseWhen, Steps: input.Steps, HandOffWhen: input.HandOffWhen,
-		Tools: input.Tools, Live: input.Live})
+		Tools: input.Tools, Live: input.Live, ConfirmLive: input.ConfirmLive})
 	if err != nil {
 		writeProcedureError(response, err)
 		return
 	}
+	showProcedureSources(request, &procedure)
 	writeJSON(response, http.StatusOK, procedure)
 }
 
@@ -129,6 +148,8 @@ func (a *API) restoreAIProcedure(response http.ResponseWriter, request *http.Req
 			writeProcedureError(response, err)
 			return nil, errAnswered
 		}
+		// Before it is kept for a retry, which answers it as it is.
+		showProcedureSources(request, &procedure)
 		return procedure, nil
 	})
 }
@@ -182,6 +203,7 @@ func (a *API) restoreAIProcedureVersion(response http.ResponseWriter, request *h
 			writeProcedureError(response, err)
 			return nil, errAnswered
 		}
+		showProcedureSources(request, &procedure)
 		return procedure, nil
 	})
 }
@@ -212,6 +234,82 @@ func (a *API) listAIProcedureDrafts(response http.ResponseWriter, request *http.
 	writeJSON(response, http.StatusOK, map[string]any{"items": drafts, "next_before": next})
 }
 
+// Suggestions from history (#825): an estimate, one run at a time, and its stop.
+
+func (a *API) estimateAIProcedureSuggestions(response http.ResponseWriter, request *http.Request) {
+	estimate, err := a.ai.EstimateSuggestions(request.Context(), principal(request).Workspace.ID)
+	if err != nil {
+		writeSuggestionError(response, err)
+		return
+	}
+	writeJSON(response, http.StatusOK, estimate)
+}
+
+func (a *API) startAIProcedureSuggestions(response http.ResponseWriter, request *http.Request) {
+	var input struct {
+		Confirm  bool            `json:"confirm"`
+		Estimate json.RawMessage `json:"estimate_micro_usd"`
+	}
+	var estimate *int64
+	err := decodeJSON(request, &input)
+	if err == nil && len(input.Estimate) > 0 {
+		err = json.Unmarshal(input.Estimate, &estimate)
+	}
+	if err != nil || !input.Confirm || len(input.Estimate) == 0 {
+		writeError(response, http.StatusBadRequest, "invalid_request",
+			"Send confirm true and estimate_micro_usd as GET /api/v1/ai/procedures/suggestions/estimate said, null when it had none.")
+		return
+	}
+	a.createOnce(response, request, startAIProcedureSuggestionsOperation, []string{string(input.Estimate)}, func(ctx context.Context) (any, error) {
+		run, err := a.ai.StartSuggestions(ctx, principal(request).Workspace.ID, aiActor(request), estimate)
+		if err != nil {
+			writeSuggestionError(response, err)
+			return nil, errAnswered
+		}
+		return run, nil
+	})
+}
+
+func (a *API) stopAIProcedureSuggestions(response http.ResponseWriter, request *http.Request) {
+	var input struct {
+		State string `json:"state"`
+	}
+	if err := decodeJSON(request, &input); err != nil || input.State != ai.TaskCancelled {
+		writeError(response, http.StatusBadRequest, "invalid_request", "Send state cancelled to stop the run.")
+		return
+	}
+	run, err := a.ai.StopSuggestions(request.Context(), principal(request).Workspace.ID, request.PathValue("id"))
+	if err != nil {
+		writeSuggestionError(response, err)
+		return
+	}
+	writeJSON(response, http.StatusOK, run)
+}
+
+func writeSuggestionError(response http.ResponseWriter, err error) {
+	var changed *ai.SuggestionEstimateChanged
+	switch {
+	case errors.As(err, &changed):
+		writeJSON(response, http.StatusConflict, map[string]any{"error": errorBody(response, map[string]any{"code": "estimate_changed",
+			"message": "The history or the prices changed since the estimate was read. Show the new estimate and confirm it. Nothing started."}), "estimate": changed.Estimate})
+	case errors.Is(err, ai.ErrSuggestionsRunning):
+		writeError(response, http.StatusConflict, "already_running",
+			"Suggestions are being written already: see suggestion in GET /api/v1/ai/procedures, or stop that run with PATCH /api/v1/ai/procedures/suggestions/{id}.")
+	case errors.Is(err, ai.ErrSuggestionNotFound):
+		writeError(response, http.StatusNotFound, "not_found", "No run of suggestions with that id in this workspace.")
+	case errors.Is(err, ai.ErrSuggestionEnded):
+		writeError(response, http.StatusConflict, "suggestion_ended", "That run already ended, so there is nothing to stop.")
+	case errors.Is(err, ai.ErrProcedureLimit):
+		writeError(response, http.StatusConflict, "procedure_limit",
+			"A workspace can have 50 procedures outside the trash, so there is no room for a suggestion. Move one you do not need to the trash first. Nothing started.")
+	case errors.Is(err, ai.ErrAllowanceReached):
+		writeError(response, http.StatusPaymentRequired, "ai_allowance_reached",
+			"This month's included AI cannot pay for the suggestions. Add your own provider in Settings → Built-in AI, or try next month. Nothing started.")
+	default:
+		writeAIError(response, err)
+	}
+}
+
 func writeProcedureError(response http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, ai.ErrProcedureNotFound):
@@ -226,6 +324,9 @@ func writeProcedureError(response http.ResponseWriter, err error) {
 		writeError(response, http.StatusConflict, "procedure_name_taken", "Another procedure of this workspace has that name. Pick another name.")
 	case errors.Is(err, ai.ErrProcedureLimit):
 		writeError(response, http.StatusConflict, "procedure_limit", "A workspace can have 50 procedures outside the trash. Move one you do not need to the trash first, then try again. Nothing changed.")
+	case errors.Is(err, ai.ErrConfirmLiveNeeded):
+		writeError(response, http.StatusBadRequest, "confirm_needed",
+			"AI wrote this procedure from your history and nobody has turned it on yet. Read its steps and warnings (GET /api/v1/ai/procedures/{id}), then send live true with confirm_live true. Nothing changed.")
 	case errors.Is(err, ai.ErrProcedureLiveLimit):
 		writeError(response, http.StatusConflict, "procedure_live_limit", "20 procedures can be live at once. Turn one off first. Nothing changed.")
 	default:

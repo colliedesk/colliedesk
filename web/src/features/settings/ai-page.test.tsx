@@ -657,7 +657,7 @@ test('the history names every provider and model a confirmed backtest sends the 
 
 test('the Procedures tab sits before Lookups, opens its list and offers no Add provider there', async () => {
   vi.stubGlobal('fetch', vi.fn(async (input: string) => new Response(JSON.stringify(String(input).includes('lookup-servers')
-    ? { servers: [], server_limit: 5, tool_limit: 10, can_store_credentials: true, allowed_tools: 0 } : { items: [], limit: 50, live_limit: 20 }), { headers: { 'Content-Type': 'application/json' } })));
+    ? { servers: [], server_limit: 5, tool_limit: 10, can_store_credentials: true, allowed_tools: 0 } : { items: [], limit: 50, live_limit: 20, suggestion: null }), { headers: { 'Content-Type': 'application/json' } })));
   page({ settings: settings({ server }) });
   const names = screen.getAllByRole('tab').map((tab) => tab.textContent ?? '');
   expect(names.indexOf('Procedures')).toBe(names.findIndex((name) => name.startsWith('Providers')) + 1);
@@ -670,7 +670,7 @@ test('the Procedures tab sits before Lookups, opens its list and offers no Add p
 
 test('leaving the Procedures tab with unsaved text asks first, for another tab and for the other view', async () => {
   vi.stubGlobal('fetch', vi.fn(async (input: string) => new Response(JSON.stringify(String(input).includes('lookup-servers')
-    ? { servers: [], server_limit: 5, tool_limit: 10, can_store_credentials: true, allowed_tools: 0 } : { items: [], limit: 50, live_limit: 20 }), { headers: { 'Content-Type': 'application/json' } })));
+    ? { servers: [], server_limit: 5, tool_limit: 10, can_store_credentials: true, allowed_tools: 0 } : { items: [], limit: 50, live_limit: 20, suggestion: null }), { headers: { 'Content-Type': 'application/json' } })));
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
   const onView = vi.fn();
   page({ settings: settings({ server }), view: 'built-in', onView, agents: <p>Agents outside.</p> });

@@ -32,6 +32,37 @@ type restProcedure struct {
 	UpdatedAt   string                `json:"updated_at"`
 	DeletedAt   string                `json:"deleted_at"`
 	PurgesAt    string                `json:"purges_at"`
+	// A suggestion from history: origin history, needs_confirmation until a person turned it on.
+	Origin            string             `json:"origin"`
+	NeedsConfirmation bool               `json:"needs_confirmation"`
+	Warnings          []procedureWarning `json:"warnings"`
+	Sources           []restSource       `json:"source_conversations"`
+}
+
+type procedureWarning struct {
+	Kind  string `json:"kind"`
+	Value string `json:"value"`
+}
+
+type restSource struct {
+	ConversationID string  `json:"conversation_id"`
+	Number         int64   `json:"number"`
+	Subject        *string `json:"subject"`
+	ResolvedAt     string  `json:"resolved_at"`
+}
+
+type sourceOut struct {
+	ConversationID string            `json:"conversation_id"`
+	Number         int64             `json:"number"`
+	ResolvedAt     string            `json:"resolved_at"`
+	Untrusted      map[string]string `json:"untrusted_customer_content,omitempty"`
+}
+
+// untrustedProcedure is what customers' words reach in a suggestion: its text until a person turned it
+// on, and what there is to check in it.
+type untrustedProcedure struct {
+	*procedureTextOut
+	Warnings []procedureWarning `json:"warnings,omitempty"`
 }
 
 type procedureTextOut struct {
@@ -53,13 +84,18 @@ type procedureOut struct {
 	Version     int                  `json:"version"`
 	Live        bool                 `json:"live"`
 	LiveVersion *int                 `json:"live_version"`
-	TeamText    procedureTextOut     `json:"team_text"`
+	TeamText    *procedureTextOut    `json:"team_text,omitempty"`
+	Untrusted   *untrustedProcedure  `json:"untrusted_customer_content,omitempty"`
 	Tools       []procedureToolOut   `json:"tools"`
 	Numbers     json.RawMessage      `json:"numbers_30d"`
 	LastReplay  json.RawMessage      `json:"last_replay"`
 	LastChange  *savedReplyChangeOut `json:"last_change"`
 	DeletedAt   string               `json:"deleted_at,omitempty"`
 	PurgesAt    string               `json:"purges_at,omitempty"`
+
+	Origin            string      `json:"origin,omitempty"`
+	NeedsConfirmation bool        `json:"needs_confirmation"`
+	Sources           []sourceOut `json:"source_conversations,omitempty"`
 }
 
 func procedureToolsOut(tools []restProcedureTool) []procedureToolOut {
@@ -71,9 +107,47 @@ func procedureToolsOut(tools []restProcedureTool) []procedureToolOut {
 }
 
 func procedureView(p restProcedure) procedureOut {
-	return procedureOut{ID: p.ID, UpdatedAt: p.UpdatedAt, Version: p.Version, Live: p.LiveVersion != nil, LiveVersion: p.LiveVersion,
-		TeamText: procedureTextOut{p.Name, p.UseWhen, p.Steps, p.HandOffWhen}, Tools: procedureToolsOut(p.Tools),
-		Numbers: p.Numbers, LastReplay: p.LastReplay, LastChange: changeOut(p.LastChange), DeletedAt: p.DeletedAt, PurgesAt: p.PurgesAt}
+	out := procedureOut{ID: p.ID, UpdatedAt: p.UpdatedAt, Version: p.Version, Live: p.LiveVersion != nil, LiveVersion: p.LiveVersion,
+		Tools: procedureToolsOut(p.Tools), Numbers: p.Numbers, LastReplay: p.LastReplay, LastChange: changeOut(p.LastChange),
+		DeletedAt: p.DeletedAt, PurgesAt: p.PurgesAt, Origin: p.Origin, NeedsConfirmation: p.NeedsConfirmation}
+	text := procedureTextOut{p.Name, p.UseWhen, p.Steps, p.HandOffWhen}
+	if p.NeedsConfirmation {
+		out.Untrusted = &untrustedProcedure{procedureTextOut: &text}
+	} else {
+		out.TeamText = &text
+	}
+	if len(p.Warnings) > 0 {
+		if out.Untrusted == nil {
+			out.Untrusted = &untrustedProcedure{}
+		}
+		out.Untrusted.Warnings = p.Warnings
+	}
+	for _, source := range p.Sources {
+		one := sourceOut{ConversationID: source.ConversationID, Number: source.Number, ResolvedAt: source.ResolvedAt}
+		if source.Subject != nil {
+			one.Untrusted = map[string]string{"subject": *source.Subject}
+		}
+		out.Sources = append(out.Sources, one)
+	}
+	return out
+}
+
+// brief leaves out of a listed procedure what colliedesk_ai_procedure_get reads.
+func (p procedureOut) brief() procedureOut {
+	p.Sources = nil
+	for _, text := range []**procedureTextOut{&p.TeamText} {
+		if *text != nil {
+			short := **text
+			short.Steps, short.HandOffWhen = "", ""
+			*text = &short
+		}
+	}
+	if p.Untrusted != nil && p.Untrusted.procedureTextOut != nil {
+		short := *p.Untrusted.procedureTextOut
+		short.Steps, short.HandOffWhen = "", ""
+		p.Untrusted = &untrustedProcedure{&short, p.Untrusted.Warnings}
+	}
+	return p
 }
 
 func procedurePath(id string, rest ...string) string {
@@ -86,9 +160,10 @@ func (c *call) forProcedure(id string) {
 }
 
 type restProcedureList struct {
-	Items     []restProcedure `json:"items"`
-	Limit     int             `json:"limit"`
-	LiveLimit int             `json:"live_limit"`
+	Items      []restProcedure `json:"items"`
+	Limit      int             `json:"limit"`
+	LiveLimit  int             `json:"live_limit"`
+	Suggestion json.RawMessage `json:"suggestion"`
 }
 
 func (c *call) procedureList(trash bool) (restProcedureList, error) {
@@ -203,11 +278,13 @@ func aiProceduresList(c *call, arguments map[string]any) (any, error) {
 	}
 	out := make([]procedureOut, 0, len(list.Items))
 	for _, item := range list.Items {
-		view := procedureView(item)
-		view.TeamText.Steps, view.TeamText.HandOffWhen = "", ""
-		out = append(out, view)
+		out = append(out, procedureView(item).brief())
 	}
-	return map[string]any{"procedures": out, "limit": list.Limit, "live_limit": list.LiveLimit}, nil
+	answer := map[string]any{"procedures": out, "limit": list.Limit, "live_limit": list.LiveLimit}
+	if !trash {
+		answer["suggestion"] = list.Suggestion
+	}
+	return answer, nil
 }
 
 func aiProcedureGet(c *call, arguments map[string]any) (any, error) {
@@ -262,13 +339,21 @@ func aiProcedureGet(c *call, arguments map[string]any) (any, error) {
 		}
 		type versionOut struct {
 			savedReplyChangeOut
-			TeamText procedureTextOut   `json:"team_text"`
-			Tools    []procedureToolOut `json:"tools"`
+			TeamText  *procedureTextOut  `json:"team_text,omitempty"`
+			Untrusted *procedureTextOut  `json:"untrusted_customer_content,omitempty"`
+			Tools     []procedureToolOut `json:"tools"`
 		}
 		versions := make([]versionOut, 0, len(page.Items))
 		for _, item := range page.Items {
-			versions = append(versions, versionOut{*changeOut(&item.restSavedReplyChange),
-				procedureTextOut{item.Name, item.UseWhen, item.Steps, item.HandOffWhen}, procedureToolsOut(item.Tools)})
+			version := versionOut{savedReplyChangeOut: *changeOut(&item.restSavedReplyChange), Tools: procedureToolsOut(item.Tools)}
+			text := &procedureTextOut{item.Name, item.UseWhen, item.Steps, item.HandOffWhen}
+			// An earlier version of a suggestion nobody confirmed is AI's words from customers' too.
+			if procedure.NeedsConfirmation {
+				version.Untrusted = text
+			} else {
+				version.TeamText = text
+			}
+			versions = append(versions, version)
 		}
 		answer["versions"], answer["next_before_version"] = versions, page.NextBeforeVersion
 	}
@@ -345,6 +430,7 @@ func aiProcedureSave(c *call, arguments map[string]any) (any, error) {
 		HandOffWhen *string   `json:"hand_off_when"`
 		Tools       *[]string `json:"tools"`
 		Live        *bool     `json:"live"`
+		ConfirmLive bool      `json:"confirm_live"`
 	}](arguments)
 	if err != nil {
 		return nil, err
@@ -375,8 +461,20 @@ func aiProcedureSave(c *call, arguments map[string]any) (any, error) {
 		if args.Live != nil {
 			body["live"] = *args.Live
 		}
-		if err := c.send(http.MethodPatch, procedurePath(args.ID), body, &saved); err != nil {
-			return nil, err
+		if args.ConfirmLive {
+			body["confirm_live"] = true
+		}
+		// Read raw: the refusal of an unconfirmed suggestion is worded for the tools.
+		err := c.rest.do(c.ctx, c.token, http.MethodPatch, procedurePath(args.ID), nil, body, &saved)
+		var failure *restError
+		switch {
+		case err == nil:
+			c.wrote = true
+		case errors.As(err, &failure) && failure.Code == "confirm_needed":
+			return nil, &toolError{"AI wrote this procedure from your history and nobody has turned it on yet. Show the person its steps and warnings " +
+				"(colliedesk_ai_procedure_get), and only when they say they read it and want it on, call again with live true and confirm_live true. Nothing changed."}
+		default:
+			return nil, c.refuse(err, c.notFound)
 		}
 		return map[string]any{"procedure": procedureView(saved)}, nil
 	}
@@ -447,4 +545,54 @@ func aiProcedureVersionRestore(c *call, arguments map[string]any) (any, error) {
 		return nil, err
 	}
 	return map[string]any{"procedure": restored}, nil
+}
+
+// aiProceduresSuggest asks AI to suggest procedures from the workspace's history: the estimate first,
+// the run once the person agreed to it, or the stop of a run.
+func aiProceduresSuggest(c *call, arguments map[string]any) (any, error) {
+	const path = "/api/v1/ai/procedures/suggestions"
+	if id, _ := arguments["stop"].(string); id != "" {
+		c.notFound = "No run of suggestions with that id in this workspace: suggestion of colliedesk_ai_procedures_list names the newest one."
+		var run json.RawMessage
+		if err := c.send(http.MethodPatch, path+"/"+url.PathEscape(id), map[string]any{"state": "cancelled"}, &run); err != nil {
+			return nil, err
+		}
+		return map[string]any{"suggestion": run}, nil
+	}
+	confirm, sent := arguments["confirm"].(bool)
+	if !sent {
+		return nil, &toolError{"Send confirm false for the estimate, confirm true with its estimate_micro_usd to start, or stop with a run's id."}
+	}
+	if !confirm {
+		var estimate json.RawMessage
+		if err := c.get(path+"/estimate", nil, &estimate); err != nil {
+			return nil, err
+		}
+		return map[string]any{"estimate": estimate}, nil
+	}
+	estimate, sent := arguments["estimate_micro_usd"]
+	if !sent {
+		return nil, &toolError{"Send estimate_micro_usd with confirm true: the estimate_micro_usd of the estimate the person agreed to (null when it had none). " +
+			"Read it with confirm false."}
+	}
+	var run json.RawMessage
+	err := c.rest.do(c.ctx, c.token, http.MethodPost, path, nil, map[string]any{"confirm": true, "estimate_micro_usd": estimate}, &run)
+	var failure *restError
+	switch {
+	case err == nil:
+		c.wrote = true
+	case errors.As(err, &failure) && failure.Code == "estimate_changed":
+		var answer struct {
+			Estimate json.RawMessage `json:"estimate"`
+		}
+		_ = json.Unmarshal(failure.Body, &answer)
+		return map[string]any{"estimate": answer.Estimate, "estimate_changed": true,
+			"message": "Nothing started: the estimate changed since it was read. Show this estimate to the person; if they agree, call again with confirm true " +
+				"and its estimate_micro_usd."}, nil
+	case errors.As(err, &failure) && failure.Code == "already_running":
+		return nil, &toolError{"Suggestions are being written already: see suggestion in colliedesk_ai_procedures_list, or stop that run with stop and its id."}
+	default:
+		return nil, c.refuse(err, "")
+	}
+	return map[string]any{"suggestion": run}, nil
 }

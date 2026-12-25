@@ -307,6 +307,10 @@ func newContractFixture(t *testing.T) contractFixture {
 		t.Fatal(err)
 	}
 	procedures := seedContractProcedures(t, api, adminToken)
+	if err := pool.QueryRow(context.Background(), `INSERT INTO ai_procedure_runs(workspace_id,state,trigger,conversations)
+		VALUES($1,'cancelled','manual',30) RETURNING id::text`, workspaceID(t, api, adminToken)).Scan(&procedures.suggestionRunID); err != nil {
+		t.Fatal(err)
+	}
 	aiChatID := seedChatSession(t, pool, workspaceID(t, api, adminToken), conversationID)
 	backtestID, backtestDeleteID := seedBacktests(t, pool, workspaceID(t, api, adminToken), conversationID)
 	if response := request(t, api, http.MethodPut, "/api/v1/ai/slots/triage", map[string]any{"source": "provider", "provider_id": draftsProvider, "enabled": true}, adminToken, nil); response.Code != http.StatusOK {
@@ -597,6 +601,9 @@ func seedContractRules(t *testing.T, api http.Handler, admin string) contractRul
 // contractProcedures are one procedure per case that changes it; id is the one the reads open.
 type contractProcedures struct {
 	id, updateID, updateSeen, deleteID, deleteSeen, trashID, trashSeen, restoreID, restoreSeen string
+	// suggestionRunID is a stopped run of suggestions: stopping it again answers it, and leaves the
+	// workspace free for the case that starts one.
+	suggestionRunID string
 }
 
 func seedContractProcedures(t *testing.T, api http.Handler, admin string) contractProcedures {

@@ -76,10 +76,12 @@ type Task struct {
 	BacktestRunID string
 	// KBImportDraftID is the offer of drafts after an import a kb_import_draft task drafts a topic of.
 	KBImportDraftID string
-	Automatic       bool
-	Actor           Actor
-	Attempts        int
-	CreatedAt       time.Time
+	// ProcedureRunID is the run of suggestions a procedure_kinds or procedure_write task works for.
+	ProcedureRunID string
+	Automatic      bool
+	Actor          Actor
+	Attempts       int
+	CreatedAt      time.Time
 }
 
 // NewTask is what Enqueue needs.
@@ -91,10 +93,13 @@ type NewTask struct {
 	BacktestRunID  string
 	// KBImportDraftID is the offer of drafts a kb_import_draft task belongs to.
 	KBImportDraftID string
+	// ProcedureRunID is the run of suggestions the task works for.
+	ProcedureRunID string
 }
 
 // taskKinds are the kinds of task the queue runs: one per feature, and the calls of a backtest.
-var taskKinds = append(append([]string{}, Slots...), TaskBacktestDraft, TaskBacktestJudge, TaskBacktestSort, TaskKBImportDraft)
+var taskKinds = append(append([]string{}, Slots...), TaskBacktestDraft, TaskBacktestJudge, TaskBacktestSort, TaskKBImportDraft,
+	TaskProcedureKinds, TaskProcedureWrite)
 
 // Enqueue adds a task in tx, the caller's workspace-scoped transaction, so the task and what it
 // belongs to (a draft) are written together. It never calls a provider.
@@ -104,9 +109,10 @@ func (s *Service) Enqueue(ctx context.Context, tx pgx.Tx, workspaceID string, ta
 	}
 	var id string
 	err := tx.QueryRow(ctx, `INSERT INTO ai_tasks(workspace_id,kind,conversation_id,automatic,requested_by_agent_id,requested_by_token_id,state,next_run_at,created_at,
-			backtest_run_id,kb_import_draft_id)
-		VALUES($1,$2,$3,$4,$5,$6,'queued',$7,$7,$8,$9) RETURNING id::text`, workspaceID, task.Kind, nullable(task.ConversationID), task.Automatic,
-		nullable(task.Actor.AgentID), nullable(task.Actor.TokenID), s.now().UTC(), nullable(task.BacktestRunID), nullable(task.KBImportDraftID)).Scan(&id)
+			backtest_run_id,kb_import_draft_id,procedure_run_id)
+		VALUES($1,$2,$3,$4,$5,$6,'queued',$7,$7,$8,$9,$10) RETURNING id::text`, workspaceID, task.Kind, nullable(task.ConversationID), task.Automatic,
+		nullable(task.Actor.AgentID), nullable(task.Actor.TokenID), s.now().UTC(), nullable(task.BacktestRunID), nullable(task.KBImportDraftID),
+		nullable(task.ProcedureRunID)).Scan(&id)
 	if err == nil {
 		s.wake()
 	}

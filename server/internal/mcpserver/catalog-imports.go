@@ -140,6 +140,7 @@ func importUndoSpec() Spec {
 		Name:  "colliedesk_import_undo",
 		Title: "Undo an import",
 		Description: `Remove what an ended import (finished, failed or cancelled) brought in from its Freshdesk account; what the team changed since stays. ` +
+			`Procedures AI suggested from it that nobody edited or made live move to the trash. ` +
 			`An import still kept in sync stops syncing in the same step. It runs in the background: ` +
 			`follow it with colliedesk_import_get. It cannot be undone: import the account again to bring the data back.`,
 		REST:   []string{"POST /api/v1/imports/{id}/undo"},

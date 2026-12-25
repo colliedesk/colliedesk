@@ -288,9 +288,11 @@ func nullable(value string) any {
 const typicalDraftInput, typicalDraftOutput = 6000, 500
 
 // averageDraftCostSQL is what a draft of workspace $1 cost on average since $2: all the calls of its
-// task, as one that looks something up makes more than one (#104).
+// task, as one that looks something up makes more than one (#104). Suggesting procedures runs on the
+// same model and is billed as drafts, but writes none (#825).
 const averageDraftCostSQL = `(SELECT avg(d.cost)::float8 FROM (SELECT sum(cost_micro_usd) AS cost FROM ai_usage
 	WHERE workspace_id=$1 AND feature='draft' AND billed_to='server' AND cost_micro_usd>0 AND started_at>=$2
+		AND NOT EXISTS (SELECT 1 FROM ai_tasks t WHERE t.workspace_id=$1 AND t.id=ai_usage.task_id AND t.procedure_run_id IS NOT NULL)
 	GROUP BY COALESCE(task_id,id)) d)`
 
 func (s *Service) allowanceView(ctx context.Context, tx pgx.Tx, workspaceID string, left, limit int64, resets time.Time) (*AllowanceView, error) {

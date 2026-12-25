@@ -58,6 +58,22 @@
 .pr-form > footer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); border-top: 1px solid var(--line); padding-top: var(--space-4); }
 .pr-form > footer > .pr-more { margin-left: auto; }
 
+/* Suggestions from the team's history. */
+.pr-suggest { display: grid; justify-items: start; gap: var(--space-2); padding: var(--space-4); }
+.pr-suggest h2 { margin: 0; font-size: var(--fs-ui); font-weight: 600; line-height: 20px; }
+.pr-suggest p { margin: 0; max-width: 44rem; color: var(--text-2); }
+.pr-suggest .ai-bar { width: 100%; }
+.pr-suggest-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); margin: 0; border-top: 1px solid var(--line); padding-top: var(--space-4); }
+.pr-suggest-facts > div { display: grid; gap: 2px; min-width: 0; }
+.pr-suggest-facts dt { color: var(--text-3); font-size: var(--fs-small); }
+.pr-suggest-facts dd { margin: 0; color: var(--text-1); font-size: var(--fs-ui); font-weight: 500; overflow-wrap: anywhere; }
+.pr-suggest-facts dd small { display: block; color: var(--text-3); font-size: var(--fs-small); font-weight: 400; }
+.pr-suggest-failed { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+.pr-check { display: grid; gap: var(--space-2); border-radius: var(--radius); background: var(--warn-soft); padding: var(--space-3) var(--space-4); color: var(--text-1); }
+.pr-check :is(p, ul) { margin: 0; }
+.pr-check small { color: var(--text-2); font-size: var(--fs-small); }
+.pr-check ul { display: grid; gap: 2px; padding-left: var(--space-5); list-style: disc; overflow-wrap: anywhere; }
+
 /* What making it live changes, as sentences with a mark each. */
 .pr-facts { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
 .pr-facts li { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: var(--space-2); color: var(--text-1); font-size: var(--fs-ui); line-height: 20px; }
@@ -82,9 +98,12 @@
 .pr .saved-reply-panel { padding: var(--space-4); }
 
 @media (max-width: 44rem) {
-  .pr-head, .pr-row, .pr-empty, .pr-form, .pr-foot { padding-inline: var(--space-3); }
+  .pr-suggest-facts { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+  .pr-head, .pr-row, .pr-empty, .pr-form, .pr-foot, .pr-suggest { padding-inline: var(--space-3); }
   .pr-head .button-row { width: 100%; }
   .pr-head .button-row > button { flex: 1 1 auto; }
+  /* With Suggest again's menu there are three: the first takes a line, so the menu never takes one alone. */
+  .pr-head .button-row:has(> .row-menu-wrap) > button:first-child { flex-basis: 100%; }
   /* The menu stays at the end of the name's line, so it opens on the screen; Make live takes a line under the row. */
   .pr-row { column-gap: var(--space-2); }
   .pr-acts { display: contents; }
@@ -101,6 +120,6 @@
   .pr-tools .check-row, .pr-pick .check-row { min-height: var(--touch); }
   .pr-pick-head .link-button { display: inline-flex; align-items: center; min-width: var(--touch); min-height: var(--touch); margin-block: 0; padding: 0; }
   .pr-note .link-action { display: inline-flex; align-items: center; min-height: var(--touch); margin-block: calc((18px - var(--touch)) / 2); padding: 0; }
-  .pr-behind a, .pr :is(.pr-note, .pr-foot, .pr-tools, .pr-empty) .link-button { display: inline-flex; align-items: center; min-width: var(--touch); min-height: var(--touch); margin-block: 0; padding: 0; }
+  .pr-behind a, .pr :is(.pr-note, .pr-foot, .pr-tools, .pr-check, .pr-empty) .link-button { display: inline-flex; align-items: center; min-width: var(--touch); min-height: var(--touch); margin-block: 0; padding: 0; }
   .pr-form :is(input:not([type]), textarea) { font-size: 16px; }
 }

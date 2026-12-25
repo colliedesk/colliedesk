@@ -20,7 +20,7 @@ function run(overrides: Record<string, unknown> = {}): Backtest {
     cost_micro_usd: 3_000_000, provider_cost: null, seconds_per_draft: 2, requested_by: { id: id(9), name: 'Alice Agent' }, stopped_by: null,
     created_at: '2026-12-24T10:00:00Z', started_at: '2026-12-24T10:00:00Z', finished_at: '2026-12-24T10:14:00Z',
     totals: { close: 62, partly: 27, off: 25 }, by_tag: [{ tag_id: null, name: '', replayed: 114, close: 62, partly: 27, off: 25 }], by_cause: [{ cause: 'needed_lookup', count: 30 }], by_type: [],
-    sorting: null, group_id: id(1), group_position: 1, sample_of_run_id: null, group: [], before: null,
+    sorting: null, group_id: id(1), group_position: 1, sample_of_run_id: null, procedure_sources_left_out: 0, group: [], before: null,
     procedures: byProcedure.map(({ id: procedureId, name, version }) => ({ id: procedureId, name, version })), by_procedure: byProcedure, ...overrides,
   });
 }
@@ -137,5 +137,22 @@ describe('an ordinary backtest that used live procedures', () => {
   it('shows no card when it used none', () => {
     report({ run: run({ purpose: 'backtest', procedures: [], by_procedure: [] }) });
     expect(screen.queryByRole('region', { name: 'By procedure' })).not.toBeInTheDocument();
+  });
+});
+
+describe('conversations a try leaves out', () => {
+  it('names the procedure that was written from them when one is tried', () => {
+    report({ run: run({ procedure_sources_left_out: 8, procedures: [{ id: id(20), name: 'Refund request', version: 4 }] }) });
+    expect(screen.getByText('The 8 conversations Refund request was written from are left out.')).toBeInTheDocument();
+  });
+
+  it('says it for several procedures without naming one', () => {
+    report({ run: run({ procedure_sources_left_out: 14 }) });
+    expect(screen.getByText('The 14 conversations the procedures tried were written from are left out.')).toBeInTheDocument();
+  });
+
+  it('says nothing when none were left out', () => {
+    report();
+    expect(screen.queryByText(/written from/)).not.toBeInTheDocument();
   });
 });

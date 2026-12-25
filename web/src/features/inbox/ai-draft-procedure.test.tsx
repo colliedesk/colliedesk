@@ -26,7 +26,7 @@ function draft(change: Partial<AIDraft> = {}): AIDraft {
 
 const listed = (name: string, id: string, live: number | null) => ({ id, name, use_when: 'x', steps: 'y', hand_off_when: '', tools: [], version: 3, live_version: live,
   numbers_30d: { drafts: 0, sent: 0, corrected: 0, handed_off: 0, resolved: 0, cost_micro_usd: null }, last_replay: null, last_change: null,
-  created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z', deleted_at: null, purges_at: null });
+  created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z', deleted_at: null, purges_at: null, origin: 'person', needs_confirmation: false, warnings: [], source_conversations: [] });
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
 function serve({ drafts = [] as AIDraft[], procedures = [listed('Refund request', refunds, 3), listed('Change of address', address, null)], create }: {
@@ -35,7 +35,7 @@ function serve({ drafts = [] as AIDraft[], procedures = [listed('Refund request'
   const sent: Record<string, unknown>[] = [];
   let lists = 0;
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
-    if (input.startsWith('/api/v1/ai/procedures')) { lists += 1; return json({ items: procedures, limit: 50, live_limit: 20 }); }
+    if (input.startsWith('/api/v1/ai/procedures')) { lists += 1; return json({ items: procedures, limit: 50, live_limit: 20, suggestion: null }); }
     if (init?.method === 'POST' && input.endsWith('/ai-drafts')) {
       const body = JSON.parse(String(init.body)) as Record<string, unknown>;
       sent.push(body);
