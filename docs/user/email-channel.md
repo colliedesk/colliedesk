@@ -148,12 +148,13 @@ Colliedesk Cloud).
 
 Select **Send yourself a test message** (see [below](#send-yourself-a-test-message)). The test
 conversation opens; answer it. The step is done when your reply is delivered: back in the setup it
-reads **Reply delivered**, and the page says **Email is set up**.
+reads **Reply delivered**. The page says **Email is set up** once every step is done and customer mail has
+arrived through your support mailbox.
 
 ## Send yourself a test message
 
 The quickest way to see the whole loop needs no forwarder and no terminal. Select **Send yourself a
-test message**: on the empty inbox, in step 4 of the setup, or under **Send a test message** on
+test message**: on the empty inbox, in step 2 (until any mail has arrived) or step 4 of the setup, or under **Send a test message** on
 **Settings → Channels → Email**. Colliedesk delivers one email from your own address to the channel, the way a
 customer's email arrives. It opens a conversation, **Test message from Colliedesk**, and opens it, from
 any of those places. The test works before forwarding is set up, so it shows that your inbox and

@@ -313,6 +313,18 @@ test('back after a test message answered before forwarding, the setup opens forw
   expect(screen.queryByRole('status', { name: 'Email is set up' })).not.toBeInTheDocument();
 });
 
+test('back after an answered test message, forwarding opens before the replies still sent from the shared address; Continue then opens the replies', async () => {
+  // Colliedesk Cloud before a mailbox is connected: replies leave from the server's own address, so step 3 is to do too.
+  waitingChannel({ status: working, last_inbound_at: '2026-10-29T00:33:00Z' });
+  channelsApi.email.mockResolvedValue(settings('support@acme.com', { mail_through_mailbox: false }));
+  localStorage.setItem(`colliedesk.email-setup.${MAIN}`, JSON.stringify({ testConversation: CONVERSATION }));
+  api.messages.mockResolvedValue({ items: [{ kind: 'outgoing', delivery: { status: 'sent' } }] });
+  show(`${MAIN}/setup`);
+  await waitFor(() => expect(screen.getByRole('group', { name: /Forward its mail to Colliedesk/ })).toHaveTextContent('Step 2 of 4'));
+  fireEvent.click(within(step(/Forward its mail to Colliedesk/)).getByRole('button', { name: 'Continue' }));
+  expect(step(/Send replies from/)).toHaveTextContent('Step 3 of 4');
+});
+
 test('step 3 recommends the reply choice that matches the provider tab picked in step 2', async () => {
   waitingChannel();
   show(`${MAIN}/setup`);

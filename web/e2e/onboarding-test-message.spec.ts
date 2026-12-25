@@ -94,6 +94,7 @@ test('the first reply is one press after the support address, before any forward
   // Back in the setup, forwarding is what is left: it is open, nothing says customer email arrives, and the next step is free.
   await page.goto(`${baseURL}/setup/email`);
   await expect(page.getByRole('group', { name: 'Try it with a test message' })).toContainText('Reply delivered');
+  await expect(forward).toContainText('Step 2 of 4');
   await expect(page.getByRole('status', { name: 'Email is set up' })).toHaveCount(0);
   await expect(next).toBeEnabled();
 });
