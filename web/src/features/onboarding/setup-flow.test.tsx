@@ -311,7 +311,7 @@ test('with no mailbox the last step leads to the email setup, where a test messa
   serve({ setup: progress({ import: 'done' }) });
   open('/setup/first_reply');
   await title('Answer your first email');
-  expect(await screen.findByText('Save your support address, then send yourself a test message to answer.')).toBeInTheDocument();
+  expect(await screen.findByText('Save your address, then send yourself a test message.')).toBeInTheDocument();
   // The way to a first conversation is the main button; the inbox, empty until then, is a plain one.
   const email = screen.getByRole('link', { name: 'Set up email first' });
   expect(email).toHaveAttribute('href', '/setup/email');
