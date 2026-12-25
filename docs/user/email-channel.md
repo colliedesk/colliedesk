@@ -154,7 +154,7 @@ arrived through your support mailbox.
 ## Send yourself a test message
 
 The quickest way to see the whole loop needs no forwarder and no terminal. Select **Send yourself a
-test message**: on the empty inbox, in step 2 (until any mail has arrived) or step 4 of the setup, or under **Send a test message** on
+test message**: at the top of the [setup plan](setup-guide.md#your-setup-plan), on the empty inbox, in step 2 (until any mail has arrived) or step 4 of the setup, or under **Send a test message** on
 **Settings → Channels → Email**. Colliedesk delivers one email from your own address to the channel, the way a
 customer's email arrives. It opens a conversation, **Test message from Colliedesk**, and opens it, from
 any of those places. The test works before forwarding is set up, so it shows that your inbox and

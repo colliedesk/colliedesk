@@ -56,6 +56,10 @@ type PreviewResult struct {
 	// tickets as imported text and the report is UNVERIFIED at best.
 	TicketFieldsAccess Access               `json:"ticket_fields_access"`
 	TicketFields       []PreviewTicketField `json:"ticket_fields"`
+	// Groups are the account's groups; refused, tickets keep their group on the imported ticket only and
+	// the report is UNVERIFIED at best.
+	GroupsAccess Access         `json:"groups_access"`
+	Groups       []PreviewGroup `json:"groups"`
 	// HelpCenters is the help center each Freshdesk portal would become, the primary one first; empty
 	// when the categories name no portal or the knowledge base cannot be read.
 	HelpCenters []KBPortalHelpCenter `json:"help_centers"`
@@ -126,6 +130,9 @@ func Preview(ctx context.Context, options Options) (*PreviewResult, error) {
 		return nil, err
 	}
 	if result.TicketFieldsAccess, result.TicketFields, err = r.previewTicketFields(ctx); err != nil {
+		return nil, err
+	}
+	if result.GroupsAccess, result.Groups, err = r.previewGroups(ctx); err != nil {
 		return nil, err
 	}
 	if err := ctx.Err(); err != nil {

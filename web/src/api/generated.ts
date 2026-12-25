@@ -1416,6 +1416,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The workspace's groups (Billing, Technical, …): queues a conversation can belong to, at most one each. Groups sort work, they never limit access: whoever can read conversations still sees every group. Those in use come first by name, then the archived ones. Without `archived` both are listed; `archived=false` lists only the groups in use, `archived=true` only the archived ones. `counts=true` adds `conversations` and `open_conversations` of each group (read for the Settings page; null otherwise). Who is in a group and who is waiting to join (`members`, `waiting`) are listed only to a caller with `team:read`; `member_count` is always given. */
+        get: operations["listGroups"];
+        put?: never;
+        /** @description Adds a group, with its members in the same call. Names are unique ignoring case among the groups in use (409 `group_name_taken`). A workspace keeps at most 100 groups in use and 300 including archived ones (409 `group_limit`). Every id in `agent_ids` must be a team member of this workspace (400). */
+        post: operations["createGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/groups/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Removes a group for good, only when nothing uses it: no conversation is in it, and no saved view or rule (those in the trash included) names it. Otherwise 409 `group_in_use`; archive the group instead. */
+        delete: operations["deleteGroup"];
+        options?: never;
+        head?: never;
+        /** @description Changes a group: its name or description, whether it is archived, who is in it (`add_agent_ids`, `remove_agent_ids`), or forgets someone waiting to join (`dismiss_waiting`, by `external_id`). An archived group is gone from pickers, the sidebar and rules, but its conversations keep it (shown as archived) and filters and views of it still open; bring it back with `archived: false` (409 `group_name_taken` when another group has its name by now). Someone removed here is not added again by a later import. Send the group's `updated_at` as you last read it when changing `name`, `description` or `archived`; if someone changed it since, nothing changes (409 `changed_elsewhere`). Adding and removing people needs no `updated_at`. */
+        patch: operations["updateGroup"];
+        trace?: never;
+    };
     "/api/v1/conversations/spam": {
         parameters: {
             query?: never;
@@ -3564,7 +3602,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * @description The reconcile report of the import (`status` OK, FAILED or UNVERIFIED), or while only the recent tickets are in, the interim report (`status` INTERIM, never OK; no Markdown yet). For an undo, what it removed. `format=markdown` answers the report as a Markdown file to download. 404 `report_not_ready` before there is one. `knowledge_base.help_centers` lists each Freshdesk portal and the help center its categories went to (items as in ImportPortalHelpCenter; a dry run lists the help centers earlier runs mapped, `planned` for a portal no run mapped yet). An undo report counts the help centers it removed in `kb_help_centers` and names the ones it kept in `kept_kb_help_centers` (they have a custom domain, or a help chat or web form serves them). When Freshdesk shows a category only on other portals, a run takes its collection off the primary help center where an import put it there: `knowledge_base.taken_off_primary` lists them (a dry run: would take off), each with `collection_id`, `name`, `freshdesk_id` and `help_centers` (`help_center_id`, `name`) it stays on; in a dry run a help center not made yet has no `help_center_id` and its `name` is the portal's. `kept_on_primary` lists those left there, with `reason` placed_by_person (not placed by an import: a person chose where it is shown, or changed the collection before this version, or it was imported from the command line before this version) or help_center_off (`help_centers` names those to turn on, a help center without a custom domain also needs the primary on; then run the import again). `back_on_primary` lists those a run took off and put back as Freshdesk shows them on the primary portal again, `kept_off_primary` those it left off because a person placed them since. An undo report counts the collections it put back on the primary in `kb_collections_back_on_primary` and names those it left off in `kept_kb_collections_off_primary` (a person chose where they are shown). `ticket_fields` (ImportTicketFieldsReport) lists each custom ticket field: what it became, how many tickets had a value at Freshdesk (`source`) and how many are in (`imported`; fewer makes the report FAILED), and `kept_changed_here`, values changed or cleared in Colliedesk, which runs leave alone. `not_mapped` names the fields and the tickets whose values are only on the conversation (`origin.custom_fields`). `portal_home` says what the import carried of the old portal's home page (`/support/home`, read once, after `search_console`'s tokens): `status` OK or UNVERIFIED with the reason in `detail` (it never changes the import's status), `source` the host read, `tabs.home` and `tabs.solutions` each carried, already_set (the help center's label was kept), same_as_default (the label is the help center's own word, so it stays translated), not_copied or not_found, `contact.state` carried, already_set (the help center's contact link was kept), not_found or invalid (found, not carried over: an address the contact link refuses, or Freshdesk's own mailbox) with `contact.kind` mailto or https when one was used, `links` (`header`, `footer` and `social`, how many links were carried over to the help center's header_links, footer_links and social_links, each group only while the help center had none, never the old contact link (a contact page kept out because the help center has a contact link is in `not_copied`); `linkback`, the logo's link when it became the help center's linkback_url; `already_set`, the groups the help center already had), and `not_copied`, the links of the old header and footer it did not copy (a page Colliedesk does not have, such as Forums or the sign-in page, the old ticket links while the request form is off, a label it cannot hold, a link the help center has no place for, or a contact link it did not carry), each with `label`, `url` and `reason`. `article_counts` says whether the help center now shows each topic's number of articles: `state` turned_on (the old home page showed a number beside its folders), already_set (the setting was saved before and is kept), not_shown_on_old_portal, or unverified (the page could not be read), with `detail`, `folders_seen` (the folders the import read that the old home page links; categories and folders it does not know are left out) and `folders_with_count` (those that showed a number). `request_form` says whether the import turned on the primary help center's request form (Submit a request and My requests, the help center's `request_form`), read off the old header's and footer's links to its ticket pages (`/support/tickets/new`, `/support/tickets`): `state` turned_on, already_set (the help center had a request form channel, on or off, and it was kept; `detail` starts with `already on` or `kept off`), not_shown_on_old_portal (no ticket link), needs_email (the server cannot send email, so it was not turned on) or unverified (the page could not be read), with `detail`. While the form is on the ticket links are not listed in `not_copied` (the help center's header links its own pages); while it is off they are, with the reason.
+         * @description The reconcile report of the import (`status` OK, FAILED or UNVERIFIED), or while only the recent tickets are in, the interim report (`status` INTERIM, never OK; no Markdown yet). For an undo, what it removed. `format=markdown` answers the report as a Markdown file to download. 404 `report_not_ready` before there is one. `knowledge_base.help_centers` lists each Freshdesk portal and the help center its categories went to (items as in ImportPortalHelpCenter; a dry run lists the help centers earlier runs mapped, `planned` for a portal no run mapped yet). An undo report counts the help centers it removed in `kb_help_centers` and names the ones it kept in `kept_kb_help_centers` (they have a custom domain, or a help chat or web form serves them). When Freshdesk shows a category only on other portals, a run takes its collection off the primary help center where an import put it there: `knowledge_base.taken_off_primary` lists them (a dry run: would take off), each with `collection_id`, `name`, `freshdesk_id` and `help_centers` (`help_center_id`, `name`) it stays on; in a dry run a help center not made yet has no `help_center_id` and its `name` is the portal's. `kept_on_primary` lists those left there, with `reason` placed_by_person (not placed by an import: a person chose where it is shown, or changed the collection before this version, or it was imported from the command line before this version) or help_center_off (`help_centers` names those to turn on, a help center without a custom domain also needs the primary on; then run the import again). `back_on_primary` lists those a run took off and put back as Freshdesk shows them on the primary portal again, `kept_off_primary` those it left off because a person placed them since. An undo report counts the collections it put back on the primary in `kb_collections_back_on_primary` and names those it left off in `kept_kb_collections_off_primary` (a person chose where they are shown). `ticket_fields` (ImportTicketFieldsReport) lists each custom ticket field: what it became, how many tickets had a value at Freshdesk (`source`) and how many are in (`imported`; fewer makes the report FAILED), and `kept_changed_here`, values changed or cleared in Colliedesk, which runs leave alone. `not_mapped` names the fields and the tickets whose values are only on the conversation (`origin.custom_fields`). `ticket_groups` (ImportTicketGroupsReport) lists each Freshdesk group: the group it became, the tickets that were in it (`tickets_source`) against those in it here (`tickets_imported`), and its agents (`members_source`) against those in it (`members_in`), waiting for an account (`members_waiting`) or removed here (`members_removed_here`). Fewer of either makes the report FAILED, and a refused group list makes it UNVERIFIED. `missing_at_source` names groups tickets point at that Freshdesk no longer lists; those tickets keep it in `origin.group`. `portal_home` says what the import carried of the old portal's home page (`/support/home`, read once, after `search_console`'s tokens): `status` OK or UNVERIFIED with the reason in `detail` (it never changes the import's status), `source` the host read, `tabs.home` and `tabs.solutions` each carried, already_set (the help center's label was kept), same_as_default (the label is the help center's own word, so it stays translated), not_copied or not_found, `contact.state` carried, already_set (the help center's contact link was kept), not_found or invalid (found, not carried over: an address the contact link refuses, or Freshdesk's own mailbox) with `contact.kind` mailto or https when one was used, `links` (`header`, `footer` and `social`, how many links were carried over to the help center's header_links, footer_links and social_links, each group only while the help center had none, never the old contact link (a contact page kept out because the help center has a contact link is in `not_copied`); `linkback`, the logo's link when it became the help center's linkback_url; `already_set`, the groups the help center already had), and `not_copied`, the links of the old header and footer it did not copy (a page Colliedesk does not have, such as Forums or the sign-in page, the old ticket links while the request form is off, a label it cannot hold, a link the help center has no place for, or a contact link it did not carry), each with `label`, `url` and `reason`. `article_counts` says whether the help center now shows each topic's number of articles: `state` turned_on (the old home page showed a number beside its folders), already_set (the setting was saved before and is kept), not_shown_on_old_portal, or unverified (the page could not be read), with `detail`, `folders_seen` (the folders the import read that the old home page links; categories and folders it does not know are left out) and `folders_with_count` (those that showed a number). `request_form` says whether the import turned on the primary help center's request form (Submit a request and My requests, the help center's `request_form`), read off the old header's and footer's links to its ticket pages (`/support/tickets/new`, `/support/tickets`): `state` turned_on, already_set (the help center had a request form channel, on or off, and it was kept; `detail` starts with `already on` or `kept off`), not_shown_on_old_portal (no ticket link), needs_email (the server cannot send email, so it was not turned on) or unverified (the page could not be read), with `detail`. While the form is on the ticket links are not listed in `not_copied` (the help center's header links its own pages); while it is off they are, with the reason.
          *     `portal_home.author` says whether the import turned on `show_author` on the primary help center: it reads one public article page of the old portal (`/support/solutions/articles/<id>`) and looks for the author's name outside the article's text; `state` turned_on, already_set (the help center's setting was kept), not_shown_on_old_portal or unverified (no article to check, or the page could not be read), `detail` the page read or why it was not checked, and `unlinked` how many imported articles have a Freshdesk author who is not on the team (they show no author until that person is invited and the import runs again).
          *     `links` is the section on the old Freshdesk help center addresses and the Freshdesk links in imported articles, translations and saved replies. Each article or collection leads to the help center that shows it (`<primary address>/<handle>/…` for a portal's help center, or that help center's own custom domain once active): for a link inside an article, the help center showing that article when it shows the item too, else the primary, else the other help centers in the order of `GET /api/v1/help-centers`. A help center counts only while it is on and serves its address (the primary, one with an active custom domain once the workspace is past its Cloud trial, or one below the primary while the primary is on); an item shown only on help centers that are off is left with reason `help_center_off`, and `detail` names the help centers to turn on before running the import again. A link an earlier run wrote to a help center that no longer shows the article (`<help center address>/a/<number>`), or, inside an article, to another help center than the article's own while that one is on and shows both, is written again to the one picked as above, while the item is unchanged since the import. `help_center` stays the primary's address; `help_centers` lists every help center an old address or link leads to, each with `help_center_id`, `name`, `address`, `open` (it serves its address now) and `redirected` (how many old addresses lead to it); a help center that shows an item but is off is listed with `open` false and `redirected` 0, and `detail` names it. `old_addresses` (`found`, `redirected`, `languages`, `unmapped` with `path` and `reason`), `rewritten` (`articles`, `translations`, `saved_replies`, `links`) and `left` (`entity`, `freshdesk_id`, `url`, `reason`) count the old addresses and list the links left as written; a reason is not_imported, not_public, changed_in_colliedesk, help_center_off, no_server_address, no_new_page, request_form_off (a link to the old ticket form or ticket list while the primary's request form is off; while it is on such a link points at `<primary address>/requests/new` or `/requests`), unknown_host or write_failed.
          */
@@ -7492,6 +7530,12 @@ export interface components {
             ticket_fields_access?: components["schemas"]["ImportAccess"];
             /** @description The custom ticket fields of the account and what each becomes; missing on a preview made before fields were imported. When `ticket_fields_access` is refused the fields' values are kept on their conversations as imported text and the report is UNVERIFIED at best. */
             ticket_fields?: components["schemas"]["ImportTicketFieldPreview"][];
+            groups_access?: components["schemas"]["ImportAccess"];
+            /** @description The groups of the account and how many agents each holds; missing on a preview made before groups were imported. When `groups_access` is refused the tickets keep their group only as imported text and the report is UNVERIFIED at best. */
+            groups?: {
+                name: string;
+                members: number;
+            }[];
             /** @description The help center each Freshdesk portal would become, the portal with the most categories on the primary help center first; empty when the categories name no portal. Missing on a preview made before portals became help centers. The preview cannot see an earlier import: the import keeps the help centers an earlier run made. */
             help_centers?: components["schemas"]["ImportPortalHelpCenter"][];
             /** @description X-Ratelimit-Total; 0 when Freshdesk sent none */
@@ -11315,6 +11359,8 @@ export interface components {
             search?: string;
             /** @description Conditions on field values, each as the `field` query of GET /api/v1/conversations writes them. */
             field?: string[];
+            /** @description Groups, each a group id, `mine` or `none`, as the `group` query of GET /api/v1/conversations. */
+            group?: string[];
             /** @description overdue (a running response target is past), due_soon (one is within warn_before_minutes of its target). */
             sla?: ("overdue" | "due_soon")[];
             satisfaction?: components["schemas"]["SatisfactionFilter"][];
@@ -11444,6 +11490,11 @@ export interface components {
             priority?: components["schemas"]["Priority"] | null;
             /** @description Set without telling the customer: no notice, no rating request. */
             status?: components["schemas"]["ConversationStatus"] | null;
+            /**
+             * Format: uuid
+             * @description A group of the workspace to put the conversation in; null puts it in none. The group is set before the assignee. A rule that assigns no one removes an assignee who is not in the group, as PATCH /api/v1/conversations/{id} does.
+             */
+            group_id?: string | null;
         };
         ArrivalRuleInput: {
             name: string;
@@ -11494,6 +11545,8 @@ export interface components {
             }[];
             priority: components["schemas"]["Priority"] | null;
             status: components["schemas"]["ConversationStatus"] | null;
+            /** @description The group it puts the conversation in; null when it does not. */
+            group?: null | components["schemas"]["ConversationGroup"];
         };
         ArrivalRule: {
             /** Format: uuid */
@@ -11521,8 +11574,8 @@ export interface components {
             last_error: string | null;
             /** Format: date-time */
             last_error_at: string | null;
-            /** @description agent_inactive: the person it assigns is deactivated, so it skips assigning. no_actions: its tags were deleted and it does nothing left; give it an action or delete it. */
-            warnings: ("agent_inactive" | "no_actions")[];
+            /** @description agent_inactive: the person it assigns is deactivated, so it skips assigning. group_archived: the group it puts conversations in is archived, so it skips that. no_actions: its tags were deleted and it does nothing left; give it an action or delete it. */
+            warnings: ("agent_inactive" | "group_archived" | "no_actions")[];
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -11561,7 +11614,13 @@ export interface components {
             outcome: "applied" | "failed";
             applied: {
                 /** @enum {string} */
-                action: "assign" | "add_tags" | "priority" | "status";
+                action: "assign" | "add_tags" | "priority" | "status" | "group" | "unassign";
+                /** @description With group. */
+                group?: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                };
                 /** @description With assign. */
                 agent?: {
                     /** Format: uuid */
@@ -11579,12 +11638,17 @@ export interface components {
             }[];
             skipped: {
                 /** @enum {string} */
-                action: "assign";
+                action: "assign" | "group";
                 /**
-                 * @description agent_inactive: the person is deactivated.
+                 * @description agent_inactive: the person is deactivated. group_archived: the group is archived.
                  * @enum {string}
                  */
-                reason: "agent_inactive";
+                reason: "agent_inactive" | "group_archived";
+                group?: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                };
                 agent?: {
                     /** Format: uuid */
                     id: string;
@@ -14502,6 +14566,8 @@ export interface components {
             priority: components["schemas"]["Priority"];
             /** Format: uuid */
             assignee_id: string | null;
+            /** @description The group it is in; null when it is in none. */
+            group?: null | components["schemas"]["ConversationGroup"];
             tags: components["schemas"]["Tag"][];
             channel: components["schemas"]["ConversationChannel"];
             /** @description The channel the conversation came through and the one its replies leave through; null for one that came through none (started by a team member, imported, a problem report) and has no channel to reply through. */
@@ -14564,6 +14630,13 @@ export interface components {
             first_response_due_at: string | null;
             cc: string[];
             forwarded_to: string[];
+            /** @description The group the ticket was in at the source; missing when it was in none or the import predates groups. */
+            group?: {
+                /** @description The source's id of the group */
+                id: string;
+                /** @description The source's name of the group; empty when the source no longer has it. */
+                name: string;
+            };
             /** @description The values of the source's ticket fields that no Colliedesk field holds (a type that cannot be mapped, or a value that does not fit it), as the source gave them. Missing when there are none, and from the rows of the conversation list: read the conversation to get them. */
             custom_fields?: {
                 /** @description The source's name of the field */
@@ -14588,6 +14661,114 @@ export interface components {
                 /** Format: date-time */
                 closed_at: string | null;
             };
+        };
+        ConversationGroup: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            archived: boolean;
+        };
+        GroupMember: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            email: string;
+            /** @description false: deactivated. They keep their place in the group and are not offered conversations. */
+            active: boolean;
+        };
+        /** @description Someone an import found in the group who has no account here yet. They join it as soon as they do. */
+        GroupWaiting: {
+            /** @description Their id in the source */
+            external_id: string;
+            name: string;
+            email: string;
+            /** @description An invite to their address is pending. */
+            invited: boolean;
+            /** @description The source had them as inactive at the last import: they may have left, so invite them only on purpose. */
+            inactive_at_source: boolean;
+        };
+        Group: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            description: string;
+            /** @description The caller is in it. */
+            mine: boolean;
+            /** Format: date-time */
+            archived_at: string | null;
+            /** @description The people in it, deactivated ones included. */
+            member_count: number;
+            /** @description null without `team:read`. */
+            members: components["schemas"]["GroupMember"][] | null;
+            /** @description null without `team:read`. */
+            waiting: components["schemas"]["GroupWaiting"][] | null;
+            /** @description With counts=true: open and pending conversations in it. */
+            open_conversations: number | null;
+            /** @description With counts=true: every conversation in it. */
+            conversations: number | null;
+            /**
+             * @description The import that created it
+             * @enum {string|null}
+             */
+            imported_from: "freshdesk" | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        GroupList: {
+            items: components["schemas"]["Group"][];
+            /** @description The most groups a workspace keeps in use */
+            limit: number;
+        };
+        GroupInput: {
+            name: string;
+            description?: string;
+            agent_ids?: string[];
+        };
+        GroupChange: {
+            /**
+             * Format: date-time
+             * @description Required with name, description or archived.
+             */
+            updated_at?: string;
+            name?: string;
+            description?: string;
+            archived?: boolean;
+            add_agent_ids?: string[];
+            remove_agent_ids?: string[];
+            /** @description external_id of people waiting to join */
+            dismiss_waiting?: string[];
+        };
+        ImportTicketGroupsReport: {
+            groups: {
+                /** @description Freshdesk's id of the group */
+                external_id: string;
+                name: string;
+                /**
+                 * Format: uuid
+                 * @description null in a dry run and for a group that could not be made
+                 */
+                group_id: string | null;
+                /** @description This import created the group */
+                created: boolean;
+                /** @description Tickets in the group at Freshdesk */
+                tickets_source: number;
+                tickets_imported: number;
+                /** @description Tickets whose group a person, an agent or a rule changed here; runs leave them. */
+                kept_changed_here: number;
+                /** @description Agents in the group at Freshdesk */
+                members_source: number;
+                members_in: number;
+                /** @description Without an account here yet */
+                members_waiting: number;
+                /** @description Removed or dismissed in Colliedesk; runs do not add them back */
+                members_removed_here: number;
+                /** @description What differs from Freshdesk, or empty */
+                note: string;
+            }[];
+            missing_at_source: {
+                external_id: string;
+                tickets: number;
+            }[];
         };
         /** @enum {string} */
         ConversationFieldType: "text" | "number" | "dropdown" | "date";
@@ -14749,6 +14930,11 @@ export interface components {
                 status?: components["schemas"]["SettableConversationStatus"];
                 /** Format: uuid */
                 assignee_id?: string | null;
+                /**
+                 * Format: uuid
+                 * @description As on PATCH /api/v1/conversations/{id}: puts them all in that group, or null takes them out. An open or pending one whose assignee is not in the group loses the assignee unless `assignee_id` is sent here too; `unassigned` in the answer counts them.
+                 */
+                group_id?: string | null;
                 add_tag_ids?: string[];
                 remove_tag_ids?: string[];
                 /** @description false sets the status without telling the customers (the channels' status notices) and without asking them for a rating; a caller without messages:send is refused when one would be told or asked. true by default. */
@@ -14759,6 +14945,8 @@ export interface components {
             updated: number;
             /** @description How many customers its status change tells in their chats, a few seconds after it commits, or asks for a rating by email an hour later; 0 for a quiet change or no status. */
             told?: number;
+            /** @description How many lost their assignee because the change moved them to a group that person is not in. */
+            unassigned?: number;
         };
         ConversationPage: {
             items: components["schemas"]["Conversation"][];
@@ -20169,6 +20357,8 @@ export interface operations {
                 channel_id?: string;
                 /** @description Conversations by the values of their fields (`GET /api/v1/conversation-fields`): up to 20 conditions, comma-separated. `<field id>.<option id>`: that option of a dropdown. `<field id>.none` / `<field id>.any`: empty / holds a value. `<field id>.is.<text>`: the value is exactly this text, ignoring case and surrounding spaces (percent-encode commas, `%` and dots of the text). `<field id>.min.<value>` / `<field id>.max.<value>`: a number or a date (YYYY-MM-DD) at least / at most this, included; refused on text and dropdown fields. Conditions on one field match any of them (a `min` and a `max` together make a range); conditions on different fields all apply. An unknown field or option is 400, one of another workspace included; an archived field or option still filters. */
                 field?: string;
+                /** @description Conversations by the group they are in (`GET /api/v1/groups`), comma-separated: a group id, `mine` (any group the caller is in) or `none` (no group). Several match any of them. An id this workspace has no group for is 400; an archived group still filters. */
+                group?: string;
                 created_after?: string;
                 created_before?: string;
                 updated_after?: string;
@@ -20361,6 +20551,11 @@ export interface operations {
                     priority?: components["schemas"]["Priority"];
                     /** Format: uuid */
                     assignee_id?: string | null;
+                    /**
+                     * Format: uuid
+                     * @description Puts the conversation in a group, or null takes it out. On an open or pending conversation whose assignee is not in the new group the assignee is removed too, unless this call names `assignee_id` (then that one is kept) or the new group has no one in it. A resolved or closed conversation keeps the person who handled it. An archived group, or one of another workspace, is 400.
+                     */
+                    group_id?: string | null;
                     tag_ids?: string[];
                     /** @description Field values to set, written before the status in the same transaction, so one call can fill the required fields and resolve. A field left out keeps its value. */
                     fields?: components["schemas"]["ConversationFieldSet"][];
@@ -20521,6 +20716,127 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    listGroups: {
+        parameters: {
+            query?: {
+                archived?: boolean;
+                counts?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The groups */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    createGroup: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupInput"];
+            };
+        };
+        responses: {
+            /** @description The group an earlier request with the same Idempotency-Key created; nothing new was stored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Group"];
+                };
+            };
+            /** @description The group */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Group"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    deleteGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    updateGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupChange"];
+            };
+        };
+        responses: {
+            /** @description The group */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Group"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     markConversationsSpam: {
@@ -25114,6 +25430,11 @@ export interface operations {
                 content: {
                     "application/json": {
                         ticket_fields?: components["schemas"]["ImportTicketFieldsReport"];
+                        ticket_groups?: components["schemas"]["ImportTicketGroupsReport"];
+                        /** @description An undo: names of groups the import made that stay, because a conversation, rule or saved view uses them or the team changed them or added people; the first 20. */
+                        kept_groups?: string[];
+                        /** @description An undo: how many groups stay. */
+                        kept_groups_total?: number;
                     } & {
                         [key: string]: unknown;
                     };

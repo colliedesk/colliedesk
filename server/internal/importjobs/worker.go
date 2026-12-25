@@ -88,6 +88,9 @@ type Worker struct {
 	undo      func(context.Context, *pgxpool.Pool, attachments.Storage, freshdesk.UndoOptions) (freshdesk.UndoResult, error)
 }
 
+// maxReportedKeptGroups is how many kept groups an undo's JSON report names.
+const maxReportedKeptGroups = 20
+
 // NewWorker fills the defaults of options.
 func NewWorker(options WorkerOptions) *Worker {
 	if options.Workers <= 0 {
@@ -566,11 +569,15 @@ func (r *jobRun) undo(ctx context.Context) error {
 	if err != nil {
 		return r.fail(ctx, err)
 	}
+	// The Markdown names every kept group; the JSON report, which the app shows, the first ones.
+	markdown := result.Markdown()
+	result.KeptGroupsTotal = len(result.KeptGroups)
+	result.KeptGroups = result.KeptGroups[:min(len(result.KeptGroups), maxReportedKeptGroups)]
 	encoded, err := json.Marshal(result)
 	if err != nil {
 		return err
 	}
-	return r.endAnd(ctx, forget, StateFinished, "", "", "", encoded, ptr(result.Markdown()))
+	return r.endAnd(ctx, forget, StateFinished, "", "", "", encoded, &markdown)
 }
 
 // givenUpUndo finds the undo an undo with nothing left to remove finishes: an earlier one of the account that

@@ -1,0 +1,27 @@
+// Strings of groups (#442). Every part that draws them loads on its own chunk, so none of them is in the first bundle.
+export const groupMessages = {
+  group: 'Group',
+  groups: 'Groups',
+  showAll: (count: number) => `Show all ${count}`,
+  showFewer: 'Show fewer',
+  noGroup: 'No group',
+  archived: (name: string) => `${name} (archived)`,
+  findGroup: 'Find a group',
+  noGroupMatches: 'No group matches.',
+  findPerson: 'Find a person',
+  noOneMatches: 'No one matches.',
+  notIn: (group: string) => `not in ${group}`,
+  outside: (group: string) => `Someone outside ${group}…`,
+  noOneActive: (group: string) => `No one active in ${group}, so everyone is listed.`,
+  moved: (group: string, who: string) => `Moved to ${group}. ${who} is not in it, so it is unassigned.`,
+  movedYours: (group: string) => `Moved to ${group}. You are not in it, so it is unassigned.`,
+  backIn: (group: string, who: string) => `Back in ${group}, assigned to ${who}.`,
+  outAgain: (who: string) => `Out of the group again, assigned to ${who}.`,
+  takenSince: (who: string) => `Not undone: ${who} took it since.`,
+  movedSince: 'Not undone: someone moved it since.',
+  you: 'you',
+  undo: 'Undo',
+  putInGroup: 'Put in group',
+  unassigned: (count: number, group: string) => (count === 1
+    ? `. 1 is now unassigned: its assignee is not in ${group}.` : `. ${count} are now unassigned: their assignee is not in ${group}.`),
+};

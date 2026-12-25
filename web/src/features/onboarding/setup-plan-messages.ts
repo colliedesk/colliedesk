@@ -10,6 +10,7 @@ export const planMessages = {
   progress: (done: number, total: number, dismissed: number) => `${done} of ${total} done${dismissed > 0 ? ` · ${dismissed} dismissed` : ''}`,
   progressLabel: 'Setup plan progress',
   stepsLabel: 'Plan steps',
+  tryReply: 'Send your first reply now',
   tryMore: 'Try more',
   start: 'Start',
   startStep: (title: string) => `Start: ${title}`,

@@ -131,6 +131,8 @@ export const conversationOriginSchema = z.object({
   due_at: nullableDate, first_response_due_at: nullableDate, cc: stringList, forwarded_to: stringList, mailboxes: stringList.optional(),
   // Values of the source's ticket fields that fit no field here (#443).
   custom_fields: z.any(),
+  // The group the ticket was in at the source (#442).
+  group: z.any(),
 }) satisfies z.ZodType<Generated<'ConversationOrigin'>>;
 export const messageOriginSchema = z.object({
   system: z.string(), external_id: z.string(),
@@ -164,7 +166,9 @@ export const conversationSchema = z.object({
   // An older server sends none.
   contact_organization: z.string().nullable().optional(), subject: z.string(),
   status: statusSchema, priority: prioritySchema, assignee_id: z.string().uuid().nullable(),
-  tags: z.array(tagSchema), channel: channelSchema, origin: conversationOriginSchema.nullable(), created_at: z.string().datetime(), updated_at: z.string().datetime(),
+  tags: z.array(tagSchema),
+  // The group it is in (#442), read as the contract types it: the parts that draw it load on their own.
+  group: z.any() as z.ZodType<Generated<'ConversationGroup'> | null | undefined>, channel: channelSchema, origin: conversationOriginSchema.nullable(), created_at: z.string().datetime(), updated_at: z.string().datetime(),
   latest_reply_number: z.number().int().nonnegative(),
   number: z.number().int().positive().optional(), number_series: z.string().optional(), display_ref: z.string().optional(),
   // An older server sends none.
@@ -317,7 +321,7 @@ export const consentLinkSchema = z.object({ url: z.string().url() }) satisfies z
 // How many live channels each type has: the inbox says which mailbox a reply leaves from once there are two.
 // The whole list and its schemas load with Settings, not with the inbox.
 // The sidebar lists the channels from the same answer, by name, so it reads only what it shows of each.
-export const channelCountsSchema = z.object({ types: z.array(z.object({ type: z.string(), count: z.number() })),
+export const channelCountsSchema = z.object({ types: z.array(z.object({ type: z.string(), count: z.number(), default_channel_id: z.string().nullish() })),
   // last_inbound_at and the reason tell a channel that has a problem from one still being set up (features/settings/channel-problem.ts).
   items: z.array(z.object({ id: z.string(), type: z.string(), name: z.string(), status: z.object({ state: z.string(), reason_code: z.string().nullish() }), last_inbound_at: z.string().nullish() })).catch([]) });
 // A row of mail to the knowledge base address dropped over an hourly cap: one sender, reason and hour.
@@ -477,7 +481,7 @@ export const agentListSchema = z.object({ items: z.array(teamMemberSchema) }) sa
 export const savedReplyListSchema = z.object({ items: z.array(savedReplySchema) }) satisfies z.ZodType<JsonResponse<'listSavedReplies', 200>>;
 export const trashedSavedReplyListSchema = z.object({ items: z.array(trashedSavedReplySchema), next_cursor: z.string().nullable() }) satisfies z.ZodType<JsonResponse<'listTrashedSavedReplies', 200>>;
 export const savedReplyVersionListSchema = z.object({ items: z.array(savedReplyVersionSchema), next_before_version: z.number().int().nullable() }) satisfies z.ZodType<JsonResponse<'listSavedReplyVersions', 200>>;
-export const bulkUpdateResultSchema = z.object({ updated: z.number().int(), told: z.number().int().optional() }) satisfies z.ZodType<JsonResponse<'bulkUpdateConversations', 200>>;
+export const bulkUpdateResultSchema = z.object({ updated: z.number().int(), told: z.number().int().optional(), unassigned: z.number().int().optional() }) satisfies z.ZodType<JsonResponse<'bulkUpdateConversations', 200>>;
 export const tagListSchema = z.object({ items: z.array(tagSchema) }) satisfies z.ZodType<JsonResponse<'listTags', 200>>;
 // 204: no body; parsed like a body, so a refusal keeps its reason (requestNoContent drops it).
 export const noContentSchema = z.undefined();

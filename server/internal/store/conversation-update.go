@@ -14,6 +14,8 @@ type ConversationUpdate struct {
 	Priority   *string
 	AssigneeID **string
 	TagIDs     *[]string
+	// Group moves it into a group, or out of its group when it points at nil (conversation-group.go).
+	Group **string
 	// ActorID is the agent making the change; it is recorded when the assignee changes.
 	ActorID string
 	// TokenID is the AI agent's token making the change on ActorID's behalf, if one is.
@@ -86,6 +88,11 @@ func updateConversation(ctx context.Context, tx pgx.Tx, workspaceID, id string, 
 			return domain.Conversation{}, err
 		}
 	}
+	if update.Group != nil && *update.Group != nil {
+		if err := lockTargetGroup(ctx, tx, workspaceID, **update.Group, []string{id}); err != nil {
+			return domain.Conversation{}, err
+		}
+	}
 	closing := update.Status != nil && !update.FieldsMayBeMissing && (*update.Status == "resolved" || *update.Status == "closed")
 	if closing || len(update.Fields) > 0 {
 		// Held until the commit: two changes at once see each other's values and status.
@@ -127,6 +134,13 @@ func updateConversation(ctx context.Context, tx pgx.Tx, workspaceID, id string, 
 	}
 	if result.RowsAffected() != 1 {
 		return domain.Conversation{}, fmt.Errorf("update conversation: not found")
+	}
+	// After the status: a conversation the same call resolves keeps the person who handled it.
+	if update.Group != nil {
+		if _, err := moveToGroup(ctx, tx, workspaceID, []string{id}, groupMove{ID: *update.Group, AssigneeNamed: update.AssigneeID != nil,
+			Source: groupSourceOf(update.TokenID)}); err != nil {
+			return domain.Conversation{}, err
+		}
 	}
 	if update.TagIDs != nil {
 		if _, err := tx.Exec(ctx, `DELETE FROM conversation_tags WHERE workspace_id=$1 AND conversation_id=$2`, workspaceID, id); err != nil {

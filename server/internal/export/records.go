@@ -1681,6 +1681,10 @@ type ConversationHead struct {
 	ReplyChannelID *string `json:"reply_channel_id"`
 	// MergedIntoID is where its customer messages went when a move closed it as no new request.
 	MergedIntoID *string `json:"merged_into_id"`
+	// GroupID is the group it is in (groups.ndjson), null for none. GroupSource says who set or cleared
+	// it last: import, person, token (an AI agent), rule or split; null when nobody did.
+	GroupID     *string `json:"group_id"`
+	GroupSource *string `json:"group_source"`
 	// HelpCenterID is the help center it came in through (a web form or help chat that serves one);
 	// null for email and the other channels.
 	HelpCenterID *string                    `json:"help_center_id"`
@@ -1746,6 +1750,43 @@ type ConversationFieldOption struct {
 	ArchivedAt *time.Time `json:"archived_at"`
 }
 
+// Group is a team group, archived ones included, with everyone in it, those removed, and those an
+// import found in it who have no account yet. A conversation's group_id and a rule's name it.
+type Group struct {
+	ID                string         `json:"id"`
+	Name              string         `json:"name"`
+	Description       string         `json:"description"`
+	CreatedByAgentID  *string        `json:"created_by_agent_id"`
+	CreatedAt         time.Time      `json:"created_at"`
+	UpdatedAt         time.Time      `json:"updated_at"`
+	ArchivedAt        *time.Time     `json:"archived_at"`
+	ArchivedByAgentID *string        `json:"archived_by_agent_id"`
+	Members           []GroupMember  `json:"members"`
+	Waiting           []GroupWaiting `json:"waiting"`
+}
+
+// GroupMember is one person of a group. Source is person, token (an AI agent) or import; RemovedAt is
+// set for someone taken out, whom an import does not add again.
+type GroupMember struct {
+	AgentID   string     `json:"agent_id"`
+	Source    string     `json:"source"`
+	AddedAt   time.Time  `json:"added_at"`
+	RemovedAt *time.Time `json:"removed_at"`
+}
+
+// GroupWaiting is someone the imported account has in the group: AgentID is the team member they
+// became, null while they have no account.
+type GroupWaiting struct {
+	Source     string `json:"source"`
+	ExternalID string `json:"external_id"`
+	Name       string `json:"name"`
+	Email      string `json:"email"`
+	// InactiveAtSource: the source had them as inactive at the last import.
+	InactiveAtSource bool       `json:"inactive_at_source"`
+	AgentID          *string    `json:"agent_id"`
+	DismissedAt      *time.Time `json:"dismissed_at"`
+}
+
 // NumberSeries is a series conversations are numbered in.
 type NumberSeries struct {
 	Series    string `json:"series"`
@@ -1785,7 +1826,7 @@ type Conversation struct {
 }
 
 // Sink receives the records of one workspace in archive order: Workspace, then Agent*, Contact*,
-// ContactMerge*, Tag*, ConversationField*, SavedReply*, SavedReplyVersion*, SavedView*, AgentRequest*, ImportJob*, ImportPerson*, ImportItem*, AIProvider*, AISlot*, AISettingsEvent*, AISourceConsent*, AIUsage*, AILookupServer*, AILookupCall*, AIProcedure*, AIProcedureVersion*, AIProcedureRun*, AIDraft*, AITriage*, AIChatSession*, LiveChat*, ResultsBaseline*, ResultsHistory*, AIAutomaticLimits*, ResponseTargets*, MigrationRequest*, AutofixInstallation*, AutofixRepo*, AutofixConnector*, Fix*, FixEvent*, Channel*, ChannelEvent*, ChannelAILevel*, ChannelInboundEvent*, ChannelThread*, ChannelThreadItem*, ChannelSender*, NumberSeries*, ConversationThreadItem*, ConversationThreadKey*, IntakeGathering*, IntakeDecision*, IntakeEvalRun*, MessageMove*, SavedReplyApplication*, AIBacktest*, then per conversation BeginConversation, Message*, EndConversation. A conversation is
+// ContactMerge*, Tag*, ConversationField*, Group*, SavedReply*, SavedReplyVersion*, SavedView*, AgentRequest*, ImportJob*, ImportPerson*, ImportItem*, AIProvider*, AISlot*, AISettingsEvent*, AISourceConsent*, AIUsage*, AILookupServer*, AILookupCall*, AIProcedure*, AIProcedureVersion*, AIProcedureRun*, AIDraft*, AITriage*, AIChatSession*, LiveChat*, ResultsBaseline*, ResultsHistory*, AIAutomaticLimits*, ResponseTargets*, MigrationRequest*, AutofixInstallation*, AutofixRepo*, AutofixConnector*, Fix*, FixEvent*, Channel*, ChannelEvent*, ChannelAILevel*, ChannelInboundEvent*, ChannelThread*, ChannelThreadItem*, ChannelSender*, NumberSeries*, ConversationThreadItem*, ConversationThreadKey*, IntakeGathering*, IntakeDecision*, IntakeEvalRun*, MessageMove*, SavedReplyApplication*, AIBacktest*, then per conversation BeginConversation, Message*, EndConversation. A conversation is
 // streamed message by message because one thread can be larger than any sensible page. Writer is the Sink that builds the archive.
 type Sink interface {
 	Workspace(Workspace) error
@@ -1796,6 +1837,7 @@ type Sink interface {
 	ContactMerge(ContactMerge) error
 	Tag(Tag) error
 	ConversationField(ConversationField) error
+	Group(Group) error
 	SavedReply(SavedReply) error
 	SavedReplyVersion(SavedReplyVersion) error
 	SavedView(SavedView) error
@@ -1897,6 +1939,7 @@ type ArrivalRule struct {
 	TagIDs           []string   `json:"tag_ids"`
 	Priority         *string    `json:"priority"`
 	Status           *string    `json:"status"`
+	GroupID          *string    `json:"group_id"`
 	CreatedByAgentID *string    `json:"created_by_agent_id"`
 	CreatedAt        time.Time  `json:"created_at"`
 	UpdatedAt        time.Time  `json:"updated_at"`

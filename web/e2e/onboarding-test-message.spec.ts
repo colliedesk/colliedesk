@@ -104,3 +104,19 @@ test('skipping the forwarding opens the next step of the setup flow', async ({ p
   await next.click();
   await expect(page).toHaveURL(`${baseURL}/setup/import`);
 });
+
+// Two first-visitor walkthroughs found the plan sending a new team to the import first, with the first reply last.
+test('the plan starts with the test message once there is a mailbox, and drops it after the first reply', async ({ page }) => {
+  const suffix = uniqueSuffix();
+  await openEmailStep(page, suffix);
+  await expect(page.getByRole('group', { name: 'Forward its mail to Colliedesk' })).toContainText('Step 2 of 4');
+  await page.goto(`${baseURL}/setup`);
+  await page.getByRole('region', { name: 'Send your first reply now' }).getByRole('button', { name: 'Send yourself a test message', exact: true }).click();
+  await expect(page).toHaveURL(/\/conversations\/[0-9a-f-]{36}$/);
+  await page.getByLabel('Message body').last().fill(`First reply (${suffix}).`);
+  await page.getByRole('button', { name: 'Send reply' }).click();
+  await expect(page.getByText('Sent', { exact: true })).toBeVisible({ timeout: 30_000 });
+  await page.goto(`${baseURL}/setup`);
+  await expect(page.getByRole('link', { name: 'Answer your first email' })).toHaveAccessibleDescription('Done');
+  await expect(page.getByRole('region', { name: 'Send your first reply now' })).toHaveCount(0);
+});

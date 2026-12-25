@@ -2,7 +2,10 @@ package importjobs_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/colliedesk/colliedesk/server/internal/freshdesk"
@@ -218,12 +221,25 @@ func TestTheFreshdeskAgentsGoWithAPreviewNobodyStartedAndWithAnUndo(t *testing.T
 		t.Fatal(err)
 	}
 	w := e.worker(t, e.keys)
+	groups := make([]string, 23)
+	for i := range groups {
+		groups[i] = fmt.Sprintf("Kept %02d", i+1)
+	}
 	importjobs.StubImporter(w, nil, nil, func(_ context.Context, o freshdesk.UndoOptions) (freshdesk.UndoResult, error) {
-		return freshdesk.UndoResult{Source: o.Source}, nil
+		return freshdesk.UndoResult{Source: o.Source, KeptGroups: groups}, nil
 	})
 	tick(t, w)
 	if got := e.get(t, undo.ID); got.State != importjobs.StateFinished {
 		t.Fatalf("undo = %+v", got)
+	}
+	// The report names the first 20 kept groups and counts them all; the Markdown names every one.
+	raw, markdown, _, err := e.service.Report(ctx, e.a.id, undo.ID)
+	var report freshdesk.UndoResult
+	if err != nil || markdown == nil || json.Unmarshal(raw, &report) != nil {
+		t.Fatalf("undo report = %s, %v", raw, err)
+	}
+	if len(report.KeptGroups) != 20 || report.KeptGroupsTotal != 23 || !strings.Contains(*markdown, "Kept 23") {
+		t.Fatalf("kept groups = %d of %d\n%s", len(report.KeptGroups), report.KeptGroupsTotal, *markdown)
 	}
 	if n := count(); n != 0 {
 		t.Fatalf("the undo left %d Freshdesk agents", n)
@@ -311,5 +327,103 @@ func TestTheLinksOfAFinishedImportApplyEvenWhenTheRunIsCancelledAsItEnds(t *test
 	tick(t, e.worker(t, e.keys))
 	if linked, _, _ := e.authors(t); linked != 2 {
 		t.Fatalf("%d replies of the linked agent; want 2", linked)
+	}
+}
+
+// seedImportedGroup is what an import leaves for agent 102 in a group: a row waiting for an account, and
+// a person the team added.
+func (e *env) seedImportedGroup(t *testing.T) (group, carol string) {
+	t.Helper()
+	ctx := context.Background()
+	e.exec(t, `INSERT INTO agents(workspace_id,email,role) VALUES($1,'carol@acme.example','agent'),($1,'dave@acme.example','agent')`, e.a.id)
+	if err := e.pool.QueryRow(ctx, `SELECT id::text FROM agents WHERE email='carol@acme.example'`).Scan(&carol); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.pool.QueryRow(ctx, `INSERT INTO agent_groups(workspace_id,name) VALUES($1,'Billing') RETURNING id::text`, e.a.id).Scan(&group); err != nil {
+		t.Fatal(err)
+	}
+	e.exec(t, `INSERT INTO agent_group_members(workspace_id,group_id,agent_id,source)
+		SELECT $1,$2,id,'person' FROM agents WHERE email='dave@acme.example'`, e.a.id, group)
+	e.exec(t, `INSERT INTO agent_group_waiting(workspace_id,group_id,source,external_id,name,email) VALUES($1,$2,$3,'102','Bob','bob@old.example')`,
+		e.a.id, group, peopleSource)
+	return group, carol
+}
+
+// groupMembers are the emails and sources of a group's people, and who it still waits for.
+func (e *env) groupMembers(t *testing.T, group string) string {
+	t.Helper()
+	var members string
+	if err := e.pool.QueryRow(context.Background(), `SELECT COALESCE(string_agg(entry,',' ORDER BY entry),'') FROM (
+			SELECT a.email||':'||m.source AS entry FROM agent_group_members m JOIN agents a ON a.id=m.agent_id WHERE m.group_id=$1 AND m.removed_at IS NULL
+			UNION SELECT 'waiting:'||email FROM agent_group_waiting WHERE group_id=$1 AND agent_id IS NULL AND dismissed_at IS NULL) people`,
+		group).Scan(&members); err != nil {
+		t.Fatal(err)
+	}
+	return members
+}
+
+func TestLinkingAPersonByHandMovesTheirGroups(t *testing.T) {
+	e := newEnv(t, true)
+	ctx := context.Background()
+	job := e.previewWithAgents(t)
+	group, carol := e.seedImportedGroup(t)
+	w := e.worker(t, e.keys)
+	link := func(agent string) {
+		t.Helper()
+		if _, err := e.service.Link(ctx, e.a.id, job.ID, "102", agent); err != nil {
+			t.Fatal(err)
+		}
+		tick(t, w)
+	}
+	want := func(members string) {
+		t.Helper()
+		if got := e.groupMembers(t, group); got != members {
+			t.Fatalf("members = %q, want %q", got, members)
+		}
+	}
+	var admin string
+	if err := e.pool.QueryRow(ctx, `SELECT email FROM agents WHERE id=$1`, e.a.agentID).Scan(&admin); err != nil {
+		t.Fatal(err)
+	}
+
+	link(carol)
+	want("carol@acme.example:import,dave@acme.example:person")
+	link(e.a.agentID)
+	want(admin + ":import,dave@acme.example:person")
+	if _, err := e.service.Unlink(ctx, e.a.id, job.ID, "102"); err != nil {
+		t.Fatal(err)
+	}
+	tick(t, w)
+	want("dave@acme.example:person,waiting:bob@old.example")
+
+	// Someone the team added stays theirs through a link and an unlink.
+	e.exec(t, `INSERT INTO agent_group_members(workspace_id,group_id,agent_id,source) VALUES($1,$2,$3,'person')`, e.a.id, group, carol)
+	link(carol)
+	link(e.a.agentID)
+	want(admin + ":import,carol@acme.example:person,dave@acme.example:person")
+}
+
+// Two imported people linked to one agent: the membership stays while one of them still is.
+func TestUnlinkingOneOfTwoPeopleOfAnAgentKeepsTheGroup(t *testing.T) {
+	e := newEnv(t, true)
+	ctx := context.Background()
+	job := e.previewWithAgents(t)
+	group, carol := e.seedImportedGroup(t)
+	e.exec(t, `INSERT INTO import_people(workspace_id,source,external_id,name,email,active) VALUES($1,$2,'103','Robert','robert@old.example',true)`, e.a.id, peopleSource)
+	e.exec(t, `INSERT INTO agent_group_waiting(workspace_id,group_id,source,external_id,name,email) VALUES($1,$2,$3,'103','Robert','robert@old.example')`,
+		e.a.id, group, peopleSource)
+	w := e.worker(t, e.keys)
+	for _, person := range []string{"102", "103"} {
+		if _, err := e.service.Link(ctx, e.a.id, job.ID, person, carol); err != nil {
+			t.Fatal(err)
+		}
+		tick(t, w)
+	}
+	if _, err := e.service.Unlink(ctx, e.a.id, job.ID, "102"); err != nil {
+		t.Fatal(err)
+	}
+	tick(t, w)
+	if got := e.groupMembers(t, group); got != "carol@acme.example:import,dave@acme.example:person,waiting:bob@old.example" {
+		t.Fatalf("members = %q", got)
 	}
 }

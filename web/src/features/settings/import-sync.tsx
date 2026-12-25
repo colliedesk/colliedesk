@@ -11,6 +11,7 @@ import { Confirm, Heading, KeyForm, ReportLedger, UndoButton } from './import-pa
 import { ImportSteps } from './import-steps';
 import { onlyArchiveRefused } from './import-verdict';
 import { ImportFieldsReport } from './import-fields';
+import { ImportGroupsReport } from './import-groups';
 import { fieldImportMessages } from './import-fields-messages';
 import './import-sync.css';
 
@@ -227,6 +228,7 @@ function Switched({ job, report, onUndo, onSyncAgain, busy, at }: SyncProps & { 
       : <p className="import-status" data-status="OK">{m.switchedOK}</p>}
     <Facts rows={[[m.factSwitched, at(sync.switched_at)], [m.factLast, at(sync.last_synced_at)]]} />
     {report && <ReportLedger report={report} />}
+    {report?.ticket_groups && <ImportGroupsReport report={report.ticket_groups} />}
     {report?.ticket_fields && <ImportFieldsReport report={report.ticket_fields} />}
     <div className="button-row">
       <a className="link-action" href={reportDownloadPath(job.id)} download>{importMessages.downloadReport}</a>

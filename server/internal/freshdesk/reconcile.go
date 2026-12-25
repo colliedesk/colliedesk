@@ -25,7 +25,7 @@ func (r *run) reconcile(ctx context.Context, report *Report) (*Report, error) {
 	report.Tickets.HighestID, report.Tickets.HighestProbedID, report.Tickets.ProbedIDs = r.highestExisting, r.highestProbed, r.probed
 	report.Verification = r.verification
 	report.RateLimit = r.client.rateLimitStats()
-	steps := []func(context.Context, *Report, []string, []string) error{r.countTickets, r.countChildren, r.collectFailures, r.collectGoneImages, r.countSavedReplies, r.countKnowledgeBase, r.countTicketFields}
+	steps := []func(context.Context, *Report, []string, []string) error{r.countTickets, r.countChildren, r.collectFailures, r.collectGoneImages, r.countSavedReplies, r.countKnowledgeBase, r.countTicketFields, r.countTicketGroups}
 	if !r.opts.DryRun {
 		// Verify first: a damaged file turns its ledger rows back to failed.
 		steps = append([]func(context.Context, *Report, []string, []string) error{r.verifyAttachments}, steps...)
@@ -36,7 +36,7 @@ func (r *run) reconcile(ctx context.Context, report *Report) (*Report, error) {
 		}
 	}
 	report.Warnings = r.reportWarnings()
-	report.ticketFieldsRefused = r.fieldsRefused
+	report.ticketFieldsRefused, report.ticketGroupsRefused = r.fieldsRefused, r.groupsRefused
 	report.Links = r.links
 	report.SearchConsole = r.searchConsole
 	report.PortalHome = r.portalHome
@@ -50,7 +50,7 @@ func (r *run) reconcile(ctx context.Context, report *Report) (*Report, error) {
 		// Nothing failed in the slice, but only the full run that follows can prove the account complete.
 		report.Status = StatusInterim
 	case !report.Verification.Tickets.Verified || !report.Verification.Contacts.Verified || !report.Verification.SavedReplies.Verified ||
-		!report.Verification.KnowledgeBase.Verified || r.fieldsRefused:
+		!report.Verification.KnowledgeBase.Verified || r.fieldsRefused || r.groupsRefused:
 		report.Status = StatusUnverified
 	default:
 		report.Status = StatusOK
@@ -213,6 +213,7 @@ func missing(report *Report) []string {
 			out = append(out, fmt.Sprintf("ticket field %s: %d of %d not imported", field.Label, field.Source-field.Imported, field.Source))
 		}
 	}
+	out = append(out, missingGroups(report)...)
 	if !report.DryRun && report.Attachments.ImportedBytes != report.Attachments.SourceBytes {
 		out = append(out, fmt.Sprintf("attachment bytes: %d stored, %d reported by Freshdesk", report.Attachments.ImportedBytes, report.Attachments.SourceBytes))
 	}

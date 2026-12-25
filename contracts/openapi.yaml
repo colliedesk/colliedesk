@@ -2156,6 +2156,13 @@ paths:
             conditions on different fields all apply. An unknown field or option is 400, one of another
             workspace included; an archived field or option still filters.
           schema: {type: string, example: '2f0c1c9e-6a3b-4a0d-9e1b-0d6b2a9c7b11.none'}
+        - name: group
+          in: query
+          description: >-
+            Conversations by the group they are in (`GET /api/v1/groups`), comma-separated: a group id,
+            `mine` (any group the caller is in) or `none` (no group). Several match any of them. An id this
+            workspace has no group for is 400; an archived group still filters.
+          schema: {type: string, example: 'mine,none'}
         - {name: created_after, in: query, schema: {type: string, format: date-time}}
         - {name: created_before, in: query, schema: {type: string, format: date-time}}
         - {name: updated_after, in: query, schema: {type: string, format: date-time}}
@@ -2384,6 +2391,15 @@ paths:
                 status: {$ref: '#/components/schemas/SettableConversationStatus'}
                 priority: {$ref: '#/components/schemas/Priority'}
                 assignee_id: {type: [string, 'null'], format: uuid}
+                group_id:
+                  type: [string, 'null']
+                  format: uuid
+                  description: >-
+                    Puts the conversation in a group, or null takes it out. On an open or pending
+                    conversation whose assignee is not in the new group the assignee is removed too, unless
+                    this call names `assignee_id` (then that one is kept) or the new group has no one in it.
+                    A resolved or closed conversation keeps the person who handled it. An archived group, or
+                    one of another workspace, is 400.
                 tag_ids: {type: array, items: {type: string, format: uuid}}
                 fields:
                   type: array
@@ -2507,6 +2523,95 @@ paths:
               schema: {$ref: '#/components/schemas/ConversationFieldValues'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/groups:
+    get:
+      operationId: listGroups
+      x-permission: conversations:read
+      description: >
+        The workspace's groups (Billing, Technical, …): queues a conversation can belong to, at most one
+        each. Groups sort work, they never limit access: whoever can read conversations still sees every
+        group. Those in use come first by name, then the archived ones. Without `archived` both are listed;
+        `archived=false` lists only the groups in use, `archived=true` only the archived ones. `counts=true`
+        adds `conversations` and `open_conversations` of each group (read for the Settings page; null
+        otherwise). Who is in a group and who is waiting to join (`members`, `waiting`) are listed only to a
+        caller with `team:read`; `member_count` is always given.
+      parameters:
+        - {name: archived, in: query, schema: {type: boolean}}
+        - {name: counts, in: query, schema: {type: boolean}}
+      responses:
+        '200':
+          description: The groups
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GroupList'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    post:
+      operationId: createGroup
+      x-permission: workspace:update
+      description: >
+        Adds a group, with its members in the same call. Names are unique ignoring case among the groups in
+        use (409 `group_name_taken`). A workspace keeps at most 100 groups in use and 300 including archived
+        ones (409 `group_limit`). Every id in `agent_ids` must be a team member of this workspace (400).
+      parameters:
+        - {$ref: '#/components/parameters/CreateIdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/GroupInput'}
+      responses:
+        '201':
+          description: The group
+          content: {application/json: {schema: {$ref: '#/components/schemas/Group'}}}
+        '200':
+          description: The group an earlier request with the same Idempotency-Key created; nothing new was stored
+          content: {application/json: {schema: {$ref: '#/components/schemas/Group'}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/IdempotencyKeyReused'}
+  /api/v1/groups/{id}:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    patch:
+      operationId: updateGroup
+      x-permission: workspace:update
+      description: >
+        Changes a group: its name or description, whether it is archived, who is in it
+        (`add_agent_ids`, `remove_agent_ids`), or forgets someone waiting to join (`dismiss_waiting`, by
+        `external_id`). An archived group is gone from pickers, the sidebar and rules, but its conversations
+        keep it (shown as archived) and filters and views of it still open; bring it back with
+        `archived: false` (409 `group_name_taken` when another group has its name by now). Someone removed
+        here is not added again by a later import. Send the group's `updated_at` as you last read it when
+        changing `name`, `description` or `archived`; if someone changed it since, nothing changes (409
+        `changed_elsewhere`). Adding and removing people needs no `updated_at`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/GroupChange'}
+      responses:
+        '200':
+          description: The group
+          content: {application/json: {schema: {$ref: '#/components/schemas/Group'}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+    delete:
+      operationId: deleteGroup
+      x-permission: workspace:update
+      description: >
+        Removes a group for good, only when nothing uses it: no conversation is in it, and no saved view or
+        rule (those in the trash included) names it. Otherwise 409 `group_in_use`; archive the group instead.
+      responses:
+        '204': {description: Removed}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
   /api/v1/conversations/spam:
     put:
       operationId: markConversationsSpam
@@ -6203,6 +6308,12 @@ paths:
         report FAILED), and `kept_changed_here`, values changed or cleared in Colliedesk, which runs leave
         alone. `not_mapped` names the fields and the tickets whose values are only on the conversation
         (`origin.custom_fields`).
+        `ticket_groups` (ImportTicketGroupsReport) lists each Freshdesk group: the group it became, the
+        tickets that were in it (`tickets_source`) against those in it here (`tickets_imported`), and its
+        agents (`members_source`) against those in it (`members_in`), waiting for an account
+        (`members_waiting`) or removed here (`members_removed_here`). Fewer of either makes the report
+        FAILED, and a refused group list makes it UNVERIFIED. `missing_at_source` names groups tickets
+        point at that Freshdesk no longer lists; those tickets keep it in `origin.group`.
         `portal_home` says what the import carried of the old portal's home page (`/support/home`,
         read once, after `search_console`'s tokens): `status` OK or UNVERIFIED with the reason in
         `detail` (it never changes the import's status), `source` the host read, `tabs.home` and
@@ -6273,6 +6384,9 @@ paths:
                 additionalProperties: true
                 properties:
                   ticket_fields: {$ref: '#/components/schemas/ImportTicketFieldsReport'}
+                  ticket_groups: {$ref: '#/components/schemas/ImportTicketGroupsReport'}
+                  kept_groups: {type: array, maxItems: 20, items: {type: string}, description: 'An undo: names of groups the import made that stay, because a conversation, rule or saved view uses them or the team changed them or added people; the first 20.'}
+                  kept_groups_total: {type: integer, description: 'An undo: how many groups stay.'}
             text/markdown:
               schema: {type: string}
         '401': {$ref: '#/components/responses/Unauthorized'}
@@ -14016,6 +14130,19 @@ components:
             before fields were imported. When `ticket_fields_access` is refused the fields' values are kept
             on their conversations as imported text and the report is UNVERIFIED at best.
           items: {$ref: '#/components/schemas/ImportTicketFieldPreview'}
+        groups_access: {$ref: '#/components/schemas/ImportAccess'}
+        groups:
+          type: array
+          description: >-
+            The groups of the account and how many agents each holds; missing on a preview made before
+            groups were imported. When `groups_access` is refused the tickets keep their group only as
+            imported text and the report is UNVERIFIED at best.
+          items:
+            type: object
+            required: [name, members]
+            properties:
+              name: {type: string}
+              members: {type: integer, minimum: 0}
         help_centers:
           type: array
           description: >-
@@ -17577,6 +17704,7 @@ components:
         sort: {$ref: '#/components/schemas/ConversationSort'}
         search: {type: string, minLength: 1, maxLength: 200}
         field: {type: array, maxItems: 20, uniqueItems: true, items: {type: string}, description: 'Conditions on field values, each as the `field` query of GET /api/v1/conversations writes them.'}
+        group: {type: array, maxItems: 50, uniqueItems: true, items: {type: string}, description: 'Groups, each a group id, `mine` or `none`, as the `group` query of GET /api/v1/conversations.'}
         sla: {type: array, maxItems: 2, uniqueItems: true, items: {type: string, enum: [overdue, due_soon]}, description: 'overdue (a running response target is past), due_soon (one is within warn_before_minutes of its target).'}
         satisfaction: {type: array, maxItems: 5, uniqueItems: true, items: {$ref: '#/components/schemas/SatisfactionFilter'}}
         rated_after: {type: string, format: date-time}
@@ -17691,6 +17819,7 @@ components:
         tag_ids: {type: array, maxItems: 10, uniqueItems: true, items: {type: string, format: uuid}, description: Tags to add.}
         priority: {oneOf: [{$ref: '#/components/schemas/Priority'}, {type: 'null'}]}
         status: {oneOf: [{$ref: '#/components/schemas/ConversationStatus'}, {type: 'null'}], description: 'Set without telling the customer: no notice, no rating request.'}
+        group_id: {type: [string, 'null'], format: uuid, description: 'A group of the workspace to put the conversation in; null puts it in none. The group is set before the assignee. A rule that assigns no one removes an assignee who is not in the group, as PATCH /api/v1/conversations/{id} does.'}
     ArrivalRuleInput:
       type: object
       required: [name, conditions, actions]
@@ -17750,6 +17879,11 @@ components:
               name: {type: string}
         priority: {oneOf: [{$ref: '#/components/schemas/Priority'}, {type: 'null'}]}
         status: {oneOf: [{$ref: '#/components/schemas/ConversationStatus'}, {type: 'null'}]}
+        group:
+          description: The group it puts the conversation in; null when it does not.
+          oneOf:
+            - {type: 'null'}
+            - {$ref: '#/components/schemas/ConversationGroup'}
     ArrivalRule:
       type: object
       required: [id, name, enabled, trigger, wait, active_since, position, match, conditions, actions, matched_count, last_matched_at, last_error, last_error_at, warnings, created_at, updated_at, deleted_at, deleted_by, purges_at]
@@ -17774,8 +17908,8 @@ components:
         last_error_at: {type: [string, 'null'], format: date-time}
         warnings:
           type: array
-          items: {type: string, enum: [agent_inactive, no_actions]}
-          description: 'agent_inactive: the person it assigns is deactivated, so it skips assigning. no_actions: its tags were deleted and it does nothing left; give it an action or delete it.'
+          items: {type: string, enum: [agent_inactive, group_archived, no_actions]}
+          description: 'agent_inactive: the person it assigns is deactivated, so it skips assigning. group_archived: the group it puts conversations in is archived, so it skips that. no_actions: its tags were deleted and it does nothing left; give it an action or delete it.'
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
         deleted_at: {type: [string, 'null'], format: date-time}
@@ -17808,7 +17942,8 @@ components:
             type: object
             required: [action]
             properties:
-              action: {type: string, enum: [assign, add_tags, priority, status]}
+              action: {type: string, enum: [assign, add_tags, priority, status, group, unassign]}
+              group: {type: object, required: [id, name], properties: {id: {type: string, format: uuid}, name: {type: string}}, description: With group.}
               agent: {type: object, required: [id, name], properties: {id: {type: string, format: uuid}, name: {type: string}}, description: With assign.}
               tags: {type: array, items: {type: object, required: [id, name], properties: {id: {type: string, format: uuid}, name: {type: string}}}, description: With add_tags.}
               priority: {$ref: '#/components/schemas/Priority'}
@@ -17819,8 +17954,9 @@ components:
             type: object
             required: [action, reason]
             properties:
-              action: {type: string, enum: [assign]}
-              reason: {type: string, enum: [agent_inactive], description: 'agent_inactive: the person is deactivated.'}
+              action: {type: string, enum: [assign, group]}
+              reason: {type: string, enum: [agent_inactive, group_archived], description: 'agent_inactive: the person is deactivated. group_archived: the group is archived.'}
+              group: {type: object, required: [id, name], properties: {id: {type: string, format: uuid}, name: {type: string}}}
               agent: {type: object, required: [id, name], properties: {id: {type: string, format: uuid}, name: {type: string}}}
     Workspace:
       type: object
@@ -20915,6 +21051,11 @@ components:
         status: {$ref: '#/components/schemas/ConversationStatus'}
         priority: {$ref: '#/components/schemas/Priority'}
         assignee_id: {type: [string, 'null'], format: uuid}
+        group:
+          description: The group it is in; null when it is in none.
+          oneOf:
+            - {type: 'null'}
+            - {$ref: '#/components/schemas/ConversationGroup'}
         tags: {type: array, items: {$ref: '#/components/schemas/Tag'}}
         channel: {$ref: '#/components/schemas/ConversationChannel'}
         channel_ref:
@@ -20996,6 +21137,13 @@ components:
         first_response_due_at: {type: [string, 'null'], format: date-time}
         cc: {type: array, items: {type: string}}
         forwarded_to: {type: array, items: {type: string}}
+        group:
+          type: object
+          description: The group the ticket was in at the source; missing when it was in none or the import predates groups.
+          required: [id, name]
+          properties:
+            id: {type: string, description: The source's id of the group}
+            name: {type: string, description: 'The source''s name of the group; empty when the source no longer has it.'}
         custom_fields:
           type: array
           description: >-
@@ -21031,6 +21179,109 @@ components:
             resolved_at: {type: [string, 'null'], format: date-time}
             first_responded_at: {type: [string, 'null'], format: date-time}
             closed_at: {type: [string, 'null'], format: date-time}
+    ConversationGroup:
+      type: object
+      required: [id, name, archived]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        archived: {type: boolean}
+    GroupMember:
+      type: object
+      required: [id, name, email, active]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        email: {type: string}
+        active: {type: boolean, description: 'false: deactivated. They keep their place in the group and are not offered conversations.'}
+    GroupWaiting:
+      type: object
+      description: Someone an import found in the group who has no account here yet. They join it as soon as they do.
+      required: [external_id, name, email, invited, inactive_at_source]
+      properties:
+        external_id: {type: string, description: Their id in the source}
+        name: {type: string}
+        email: {type: string}
+        invited: {type: boolean, description: An invite to their address is pending.}
+        inactive_at_source: {type: boolean, description: 'The source had them as inactive at the last import: they may have left, so invite them only on purpose.'}
+    Group:
+      type: object
+      required: [id, name, description, mine, archived_at, member_count, members, waiting, open_conversations, conversations, imported_from, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        description: {type: string}
+        mine: {type: boolean, description: The caller is in it.}
+        archived_at: {type: [string, 'null'], format: date-time}
+        member_count: {type: integer, minimum: 0, description: 'The people in it, deactivated ones included.'}
+        members:
+          type: [array, 'null']
+          description: null without `team:read`.
+          items: {$ref: '#/components/schemas/GroupMember'}
+        waiting:
+          type: [array, 'null']
+          description: null without `team:read`.
+          items: {$ref: '#/components/schemas/GroupWaiting'}
+        open_conversations: {type: [integer, 'null'], description: 'With counts=true: open and pending conversations in it.'}
+        conversations: {type: [integer, 'null'], description: 'With counts=true: every conversation in it.'}
+        imported_from: {type: [string, 'null'], enum: [freshdesk, null], description: The import that created it}
+        updated_at: {type: string, format: date-time}
+    GroupList:
+      type: object
+      required: [items, limit]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/Group'}}
+        limit: {type: integer, description: The most groups a workspace keeps in use}
+    GroupInput:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 80}
+        description: {type: string, maxLength: 500}
+        agent_ids: {type: array, maxItems: 200, uniqueItems: true, items: {type: string, format: uuid}}
+    GroupChange:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        updated_at: {type: string, format: date-time, description: 'Required with name, description or archived.'}
+        name: {type: string, minLength: 1, maxLength: 80}
+        description: {type: string, maxLength: 500}
+        archived: {type: boolean}
+        add_agent_ids: {type: array, maxItems: 200, uniqueItems: true, items: {type: string, format: uuid}}
+        remove_agent_ids: {type: array, maxItems: 200, uniqueItems: true, items: {type: string, format: uuid}}
+        dismiss_waiting: {type: array, maxItems: 200, uniqueItems: true, items: {type: string}, description: 'external_id of people waiting to join'}
+    ImportTicketGroupsReport:
+      type: object
+      required: [groups, missing_at_source]
+      properties:
+        groups:
+          type: array
+          items:
+            type: object
+            required: [external_id, name, group_id, created, tickets_source, tickets_imported, kept_changed_here, members_source, members_in, members_waiting, members_removed_here, note]
+            properties:
+              external_id: {type: string, description: Freshdesk's id of the group}
+              name: {type: string}
+              group_id: {type: [string, 'null'], format: uuid, description: null in a dry run and for a group that could not be made}
+              created: {type: boolean, description: This import created the group}
+              tickets_source: {type: integer, description: Tickets in the group at Freshdesk}
+              tickets_imported: {type: integer}
+              kept_changed_here: {type: integer, description: 'Tickets whose group a person, an agent or a rule changed here; runs leave them.'}
+              members_source: {type: integer, description: Agents in the group at Freshdesk}
+              members_in: {type: integer}
+              members_waiting: {type: integer, description: Without an account here yet}
+              members_removed_here: {type: integer, description: Removed or dismissed in Colliedesk; runs do not add them back}
+              note: {type: string, description: 'What differs from Freshdesk, or empty'}
+        missing_at_source:
+          type: array
+          items:
+            type: object
+            required: [external_id, tickets]
+            properties:
+              external_id: {type: string}
+              tickets: {type: integer}
     ConversationFieldType: {type: string, enum: [text, number, dropdown, date]}
     ConversationFieldOption:
       type: object
@@ -21196,6 +21447,13 @@ components:
           properties:
             status: {$ref: '#/components/schemas/SettableConversationStatus'}
             assignee_id: {type: [string, 'null'], format: uuid}
+            group_id:
+              type: [string, 'null']
+              format: uuid
+              description: >-
+                As on PATCH /api/v1/conversations/{id}: puts them all in that group, or null takes them
+                out. An open or pending one whose assignee is not in the group loses the assignee unless
+                `assignee_id` is sent here too; `unassigned` in the answer counts them.
             add_tag_ids: {type: array, items: {type: string, format: uuid}, maxItems: 50}
             remove_tag_ids: {type: array, items: {type: string, format: uuid}, maxItems: 50}
             notify: {type: boolean, description: 'false sets the status without telling the customers (the channels'' status notices) and without asking them for a rating; a caller without messages:send is refused when one would be told or asked. true by default.'}
@@ -21205,6 +21463,7 @@ components:
       properties:
         updated: {type: integer, minimum: 1}
         told: {type: integer, minimum: 0, description: 'How many customers its status change tells in their chats, a few seconds after it commits, or asks for a rating by email an hour later; 0 for a quiet change or no status.'}
+        unassigned: {type: integer, minimum: 0, description: 'How many lost their assignee because the change moved them to a group that person is not in.'}
     ConversationPage:
       type: object
       required: [items, page, page_size]

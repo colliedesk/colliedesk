@@ -1848,6 +1848,7 @@
  "TestGoingLiveTurnsAIChatOnForAChatThatAnswersLive": 0.69,
  "TestGoogleRefusalsAreNamedNotEchoed": 0.64,
  "TestGraphErrorPrefersAKnownInnerCode": 0.0,
+ "TestGroupsListLatencyBudget": 50.8,
  "TestGuardedClientRefusesPrivateAddresses": 0.01,
  "TestGuardsSwitchesAndRefusedRequestsCarryCodes": 0.18,
  "TestHTTPImageOfAnAllowedHostIsUpgradedToHTTPS": 1.6,

@@ -19,6 +19,7 @@ finished items are never copied twice. Your Freshdesk account is not changed.
 | Automatic replies Freshdesk flagged (an out-of-office, a messenger or bot acknowledgement) | Shown as one line, "<sender> sent an automated response", with a chevron that opens the message. Tickets imported before this was added keep those replies as ordinary messages; import them again to fold them |
 | Ticket type, channel, due dates, cc and forwarded-to addresses | Shown in the conversation details |
 | Custom ticket fields and their values | [Conversation fields](conversation-fields.md). See "Ticket fields" below |
+| Groups, who is in them and each ticket's group | [Groups](groups.md). See "Groups" below |
 | The Freshdesk mailbox a ticket was sent to | Kept with the conversation (`origin.mailboxes`). With [several email channels](email-channel.md#several-mailboxes), replies leave from the channel with that support address, otherwise from the default one. If Freshdesk does not list its mailboxes, the report warns `email_configs_unavailable` and the ticket's other addresses are used |
 | Original message HTML | Shown formatted on the message in a locked frame that runs no scripts; **Show plain text** switches to the text. Remote images load through the Colliedesk image proxy |
 | Attachments | Files stored by Colliedesk, each with a SHA-256 checksum |
@@ -67,6 +68,31 @@ Each custom ticket field becomes a [conversation field](conversation-fields.md) 
   **I have switched** fills the rest.
 - If Freshdesk refuses the list of ticket fields to your API key, the report warns
   `ticket_fields_unavailable`, the status is `UNVERIFIED` and the values stay in **Imported ticket**.
+
+### Groups
+
+Each Freshdesk group becomes a [group](groups.md) with the same name and description, its people and the
+tickets Freshdesk has in it.
+
+- A group your team already has with the same name (case does not matter) is used as it is, and gets the
+  people added. A name longer than 80 characters is shortened, and the report says so.
+- People who have no account here yet are listed on the group as **Waiting to join**. They are in it as
+  soon as they join the team with the same email address, or when you link them on the import page. Linking
+  a Freshdesk agent to another person moves the places the import gave them.
+- Importing does not unassign anyone: the group and the assignee both come from Freshdesk.
+- **Running again or syncing** brings a ticket's new group from Freshdesk. A group someone picked or
+  cleared in Colliedesk, a person or an AI agent or a rule, stays, and the report counts it. Group names are
+  yours after the first import, and someone you removed from a group is not added back. Someone Freshdesk
+  took out of a group before they joined your team stops waiting for it. A group you deleted here comes
+  back only for a ticket whose group nobody chose in Colliedesk.
+- **You imported before Colliedesk had groups?** Run the import again: it fills them on the tickets
+  already here, without changing when they were last updated.
+- A ticket whose group no longer exists in Freshdesk keeps the group's number in its details, and the
+  report lists it.
+- Automatic assignment, business hours and escalation settings of a group are not imported.
+- If Freshdesk refuses the list of groups to your API key, the report warns `ticket_groups_unavailable`
+  and the status is `UNVERIFIED`. Past the limit of 100 groups in use, the report warns
+  `ticket_group_limit`.
 
 ### Canned responses
 
@@ -702,7 +728,7 @@ same step.
    ```sh
    read -rs FRESHDESK_API_KEY && export FRESHDESK_API_KEY
    ```
-2. Preview the import. A dry run counts contacts, companies, agents and tickets and writes nothing:
+2. Preview the import. A dry run counts contacts, companies, agents and tickets, lists the groups and writes nothing:
    ```sh
    docker compose exec -e FRESHDESK_API_KEY server /app/collie import freshdesk \
      --workspace <slug> --domain <account>.freshdesk.com --dry-run --report-dir /data/import-reports
@@ -847,8 +873,10 @@ An import into the wrong workspace can be removed:
 Undo removes the conversations the import created, with their messages, attachments, inline
 images and time entries, the saved replies it created that nobody edited since, and the contacts and tags it created
 that nothing else uses. A conversation where your
-team wrote a message after the import, logged time, changed imported time, or set or cleared a conversation field is kept, and so is a saved reply your team edited (the command
-lists its Freshdesk id). A conversation field the import created is removed when nothing uses it and nobody changed it. Contacts and tags that existed before the import
+team wrote a message after the import, logged time, changed imported time, set or cleared a conversation field, or changed its group is kept, and so is a saved reply your team edited (the command
+lists its Freshdesk id). A conversation field the import created is removed when nothing uses it and nobody changed it.
+A group the import created is removed when nothing uses it, nobody changed it and your team added nobody to it; otherwise it is kept and
+the undo names it. A group your team already had only loses the people the import added. Contacts and tags that existed before the import
 are kept. Changes without a new message (status, assignee or tags changed in Colliedesk) are
 removed together with their conversation. Run the import again afterwards if you want the data back.
 
@@ -868,6 +896,8 @@ tools.
   bytes** are checked the same way. Freshdesk reports no size for them, so only the stored total is given.
 - **Custom ticket fields**: each field, what it became, how many values came over, how many were kept
   as your team changed them, and the fields that could not be mapped with their number of tickets.
+- **Groups**: each group, its tickets in Freshdesk and in Colliedesk, the people in it and waiting to join,
+  what your team changed and kept, and the groups Freshdesk no longer has.
 - **Ticket ids that could not be resolved (archive unavailable)**: ticket numbers Freshdesk does
   not return while the archive is refused. Not counted as absent. Check them in Freshdesk.
 - **Deleted in Freshdesk during the import**, **In Freshdesk Trash**, **In Freshdesk Spam**:

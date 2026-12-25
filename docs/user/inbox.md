@@ -250,6 +250,10 @@ pick it. Ticking several values of one filter shows conversations with any of th
 list further. The menu stays inside the screen and scrolls by itself when its filters do not fit.
 - **Priority**: Urgent, High, Normal, Low.
 - **Assignee**: **Me**, each other teammate, or **Unassigned**.
+- **Group**: **My groups**, each [group](groups.md), or **No group**. The sidebar's **Groups** section opens
+  one group's conversations. In a conversation with a group, **Assignee** lists that group's people first,
+  and moving an open or pending conversation away from its assignee's group
+  [unassigns it](groups.md#who-it-is-assigned-to).
 - **Tags**: conversations with any of the ticked tags. Once you tick two or more, **Has every chosen tag**
   appears; tick it to show only conversations with all of them.
 - **Fields**: one row per [conversation field](conversation-fields.md#filter-and-save-views) of your
