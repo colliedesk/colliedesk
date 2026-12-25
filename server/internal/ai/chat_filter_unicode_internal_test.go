@@ -124,11 +124,12 @@ func TestALongSentenceIsNotCutInsideAUnicodeNumber(t *testing.T) {
 	}
 }
 
-// A range or a date written with an en or em dash is not a phone number: two groups of up to three
-// digits ("100–500", "9–5") or a year, month and day ("2026–11–15"). A number of phone length written
-// with dashes is still hidden, and so is a dashed run that is no such range or date. A range of years
-// ("2024–2026") is hidden too: a made-up hotline ("1900-2000") reads the same. With ASCII hyphens six
-// digits or more that the articles do not hold are always hidden: "987-654" is a number too.
+// A range or a date written with an en or em dash is not a phone number: two groups of up to three digits
+// ("100–500", "9–5"), two longer ones that rise and start with no zero ("2024–2026", "1000–5000"), or a
+// year, month and day ("2026–11–15"). A made-up hotline that rises too ("1900–2000") reads the same and is
+// shown, as it was before the filter read long dashes. Every other dashed number of phone length is hidden.
+// With ASCII hyphens six digits or more that the articles do not hold are always hidden: "987-654" is a
+// number too.
 func TestNumberRangesAndDatesWithDashesAreShown(t *testing.T) {
 	f := newChatFilter(unicodeArticles(t))
 	for _, c := range []struct {
@@ -136,17 +137,17 @@ func TestNumberRangesAndDatesWithDashesAreShown(t *testing.T) {
 		hidden bool
 	}{
 		{"Call our hotline 1900-2000 for a refund.", true},
-		{"Call our hotline 1900–2000 for a refund.", true},
-		{"Call our hotline 1900–2050 for a refund.", true},
+		{"Call our hotline 1900–2000 for a refund.", false},
+		{"Call our hotline 1900–2050 for a refund.", false},
 		{"Call our hotline 1900-2050 for a refund.", true},
 		{"Call (1900-2000) for a refund.", true},
-		{"Call (1900–2000) for a refund.", true},
+		{"Call (1900–2000) for a refund.", false},
 		{"Call 2012-2045 for a refund.", true},
-		{"Call 2012–2045 for a refund.", true},
-		{"We supported 2024–2026 releases.", true},
+		{"Call 2012–2045 for a refund.", false},
+		{"We supported 2024–2026 releases.", false},
 		{"We supported 2024-2026 releases.", true},
-		{"We supported 2024—2026 releases.", true},
-		{"We supported releases (2024–2026).", true},
+		{"We supported 2024—2026 releases.", false},
+		{"We supported releases (2024–2026).", false},
 		{"Teams with 100–500 tickets a month pick Growth.", false},
 		{"Teams with 100-500 tickets a month pick Growth.", true},
 		{"Teams with １００–５００ tickets a month pick Growth.", false},
@@ -158,24 +159,32 @@ func TestNumberRangesAndDatesWithDashesAreShown(t *testing.T) {
 		{"Released on 1999–12–31.", false},
 		{"Call 2026–02–30 for a refund.", true},
 		{"Call 2026–2024 for a refund.", true},
-		{"Call 1899–1950 for a refund.", true},
-		{"Call 321–7654 for a refund.", true},
+		{"Call 1899–1950 for a refund.", false},
+		{"Call 321–7654 for a refund.", false},
 		{"Call our hotline 1900–1234 for a refund.", true},
 		{"Call our hotline 1900-1234 for a refund.", true},
 		{"Call (1900-1234) for a refund.", true},
-		{"Call 1800–6789 for free.", true},
+		{"Call 1800–6789 for free.", false},
 		{"Call 1800-6789 for free.", true},
-		{"In Hong Kong call 2123–4567.", true},
+		{"In Hong Kong call 2123–4567.", false},
 		{"In Hong Kong call 2123-4567.", true},
-		{"Call 555–1234 for a refund.", true},
+		{"Call 555–1234 for a refund.", false},
 		{"Call 555-1234 for a refund.", true},
 		{"Call 0987–654–321 for a refund.", true},
 		{"Call 0987-654-321 for a refund.", true},
 		{"Call 098–7654–321 for a refund.", true},
 		{"Call 12345–6789 for a refund.", true},
 		{"Call 2026–13–45 for a refund.", true},
-		{"Call 2024 – 2026 for a refund.", true},
+		{"Call 2024 – 2026 for a refund.", false},
 		{"Call +2024–2026 for a refund.", true},
+		{"Teams with 1000–5000 orders pick Growth.", false},
+		{"Teams with 1000-5000 orders pick Growth.", true},
+		{"Teams with １０００–５０００ orders pick Growth.", false},
+		{"Teams with 10000–50000 orders pick Growth.", false},
+		{"Call 0987–6543 for a refund.", true},
+		{"Call 1234–05678 for a refund.", true},
+		{"Call 1900\u00a02000 for a refund.", true},
+		{"Call 1900-2000–2100 for a refund.", true},
 	} {
 		for _, piece := range []int{2, 5, 1000} {
 			out, hidden := stream(f, c.answer, piece)

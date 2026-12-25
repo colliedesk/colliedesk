@@ -107,10 +107,10 @@ var (
 )
 
 // ordinaryFigure reports whether a number found only by folding, with the text before and after it, is
-// a date, a price or a range and not a phone number. Every other form is read as a phone number, since
-// the common short ones are dashed groups of four or three and four digits: "1900–1234", "555–1234". A
-// range of years ("2024–2026") is one of them too: a made-up hotline ("1900–2000") reads the same, and
-// hiding a sentence costs less than showing one.
+// a date, a price or a range and not a phone number. Every other form is read as a phone number. Two plain
+// groups are a range when they rise and neither starts with a zero ("2024–2026", "1000–5000"). A made-up
+// hotline that rises too ("1900–2000") reads the same: nothing but a guess tells the two apart, so it is
+// shown, as it was before long dashes were read. "1900–1234", which falls, is no range.
 func ordinaryFigure(number, before, after string) bool {
 	number = strings.TrimPrefix(number, "(")
 	for _, layout := range []string{"2006-01-02", "02-01-2006"} {
@@ -130,6 +130,9 @@ func ordinaryFigure(number, before, after string) bool {
 		if len(from) <= 3 && len(to) <= 3 || min(len(from), len(to)) <= 2 || number[at] == '~' {
 			return true
 		}
+		if from[0] != '0' && to[0] != '0' && amountOf(from) < amountOf(to) {
+			return true
+		}
 	case clockOrDay.MatchString(from) && clockOrDay.MatchString(to):
 		return true
 	case groupedAmount.MatchString(from) && groupedAmount.MatchString(to):
@@ -139,12 +142,12 @@ func ordinaryFigure(number, before, after string) bool {
 	return marked && plainAmount.MatchString(from) && plainAmount.MatchString(to) && amountOf(from) < amountOf(to)
 }
 
-// amountOf is the value of a groupedAmount or a plainAmount.
+// amountOf is the value of a groupedAmount, a plainAmount or a shortNumber.
 func amountOf(text string) float64 {
 	if groupedAmount.MatchString(text) {
 		text = onlyDigits(text)
 	}
-	value, _ := strconv.ParseFloat(text, 64) //nolint:errcheck // both patterns are numbers
+	value, _ := strconv.ParseFloat(text, 64) //nolint:errcheck // every pattern is a number
 	return value
 }
 

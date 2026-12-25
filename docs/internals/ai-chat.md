@@ -184,12 +184,13 @@ leaves still gets the answer stored and metered, and reads it back with `GET …
   dots and brackets are a separator; characters that do not show, and the `**` of bold text, which the
   chat page takes out, are dropped. Six digits or more written in ASCII must be in the articles, whatever
   their shape (`987-654`, `2026-11-15`). A number that only folding shows is let through when it is a
-  range of up to three digits a side (`100–500`), a real date (`2026–11–15`), times (`9.00–17.00`), a
+  range of up to three digits a side (`100–500`) or of two plain groups that rise and start with no zero
+  (`2024–2026`, `1000–5000`), a real date (`2026–11–15`), times (`9.00–17.00`), a
   price, percentage or order number with its sign (`$1000–2000`, `#5731–5740`), a range of grouped
   thousands (`1.000–5.000`), or a known number with a few digits next to it (`0912 345 678 – 24/7`).
-  Every other dashed form is a phone number: `1900–1234`, `555–1234`, and a range of years or plain
-  four-digit numbers (`2024–2026`, `1000–5000`), which reads the same as a made-up hotline
-  (`1900–2000`); hiding a sentence costs less than showing one. Not read as separators, in ASCII or
+  Every other dashed form is a phone number: `1900–1234` falls, so it is no range. A made-up hotline that
+  rises (`1900–2000`, `555–1234`) reads the same as a range and is shown: only a guess would tell them
+  apart. Not read as separators, in ASCII or
   fullwidth: the slash, comma and colon (dates, prices, times). Groups on separate lines, or written as
   words, are not found either.
 - **Citations**: `[#number]` of the articles the prompt held, in the order first cited, are the
