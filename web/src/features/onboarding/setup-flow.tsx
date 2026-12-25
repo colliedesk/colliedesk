@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import { can } from '../../lib/can';
@@ -63,6 +63,8 @@ export function SetupFlowRoute({ step, about, edit = false, navigate }: SetupFlo
   const loaded = Boolean(steps);
   useEffect(() => { heading.current?.focus(); }, [step, about, loaded]);
   const missingID = useId();
+  // Skipping the forwarding inside the email setup is the person's part too: the way on opens, as "I'll do this later" does.
+  const [emailSetAside, setEmailSetAside] = useState(false);
 
   // A check that fails after the steps loaded keeps them on screen, with what the person typed or was shown
   // once (an invite link); only a flow that never loaded says so.
@@ -79,7 +81,7 @@ export function SetupFlowRoute({ step, about, edit = false, navigate }: SetupFlo
 
   const current = steps[index];
   const stepKey: SetupStepKey = current.key;
-  const ready = ownPartIsDone(current);
+  const ready = ownPartIsDone(current) || (stepKey === 'email' && emailSetAside);
   const answers = setup.data.answers;
   // The import of a help desk Colliedesk moves for the team (not Freshdesk) is a request, sent on its screen.
   const moved = stepKey === 'import' && (answers.current_tool === 'helpscout' || answers.current_tool === 'zendesk' || answers.current_tool === 'other') ? answers.current_tool : undefined;
@@ -100,7 +102,7 @@ export function SetupFlowRoute({ step, about, edit = false, navigate }: SetupFlo
     {stepKey === 'ai_drafts' ? <AIDraftsStep state={current.state} workspace={me.data.workspace.name} moves={moves} />
       : stepKey === 'reply_targets' && setup.data ? <ReplyTargetsStep state={current.state} setup={setup.data} zone={me.data.workspace.timezone} importState={importState} moves={moves} />
       : <>
-        <div className="setup-flow-body"><StepBody step={stepKey} moved={moved} progress={setup.data} me={me.data} ready={ready} admin={admin} canInvite={mayTake(me.data, 'invite')} canRevoke={can(me.data, 'team:revoke')} timezone={me.data.timezone} navigate={navigate} /></div>
+        <div className="setup-flow-body"><StepBody step={stepKey} moved={moved} progress={setup.data} me={me.data} ready={ready} admin={admin} canInvite={mayTake(me.data, 'invite')} canRevoke={can(me.data, 'team:revoke')} timezone={me.data.timezone} navigate={navigate} onEmailSetAside={setEmailSetAside} /></div>
         {/* The moves between steps. The main button names the step it opens: the email setup inside has a Continue
             of its own, for its own parts. */}
         <FlowActions back={back} later={next} missing={missing ? { id: missingID, text: missing } : undefined}
