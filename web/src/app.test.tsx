@@ -17,7 +17,16 @@ import { kbPart } from './features/kb/kb-part';
 // Only PostHog's own wrapper calls are observed; the rest of the module is the real one.
 // Clerk draws its own sign-in form from the network; the page around it is what is under test here.
 // Clerk is the identity provider, the external boundary: its session state and sign-out are faked here.
-const clerk = vi.hoisted(() => ({ signedIn: false, signOut: vi.fn() }));
+// A signed-in Clerk session has written its __client_uat cookie (0 once signed out): the sign-in page reads it to
+// load Clerk at once, so the stand-in's session state writes it too.
+const clerk = vi.hoisted(() => {
+  let signedIn = false;
+  return {
+    signOut: vi.fn(),
+    get signedIn() { return signedIn; },
+    set signedIn(value: boolean) { signedIn = value; document.cookie = `__client_uat=${value ? 1766600000 : 0}`; },
+  };
+});
 vi.mock('@clerk/clerk-react', () => ({
   ClerkProvider: ({ children }: { children: React.ReactNode }) => children,
   SignIn: () => <div>Clerk widget</div>,

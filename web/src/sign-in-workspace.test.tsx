@@ -14,7 +14,15 @@ import { readPlanIntent } from './features/settings/plan-intent';
 
 // Each workspace's desk runs on its own host; APP_ORIGIN finds workspaces and signs new teams up. Clerk
 // is the identity provider and leaving the page is the browser's: both are external boundaries here.
-const clerk = vi.hoisted(() => ({ signedIn: false }));
+// A signed-in Clerk session has written its __client_uat cookie (0 once signed out): the sign-in page reads it to
+// load Clerk at once, so the stand-in's session state writes it too.
+const clerk = vi.hoisted(() => {
+  let signedIn = false;
+  return {
+    get signedIn() { return signedIn; },
+    set signedIn(value: boolean) { signedIn = value; document.cookie = `__client_uat=${value ? 1766600000 : 0}`; },
+  };
+});
 vi.mock('@clerk/clerk-react', () => ({
   ClerkProvider: ({ children }: { children: React.ReactNode }) => children,
   SignIn: () => <div>Clerk widget</div>,

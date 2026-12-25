@@ -280,6 +280,34 @@ email claim defaults
 to `email`. `CLERK_PUBLISHABLE_KEY` is returned only by the public config endpoint and is safe for the
 browser; no Clerk Secret Key is required because Colliedesk never calls Clerk's Backend API.
 
+### The sign-in page's own form (Colliedesk Cloud, #268)
+
+Clerk (about 370 KB) and its bot check kept a phone busy for seconds before the page settled. So on the hosted
+cloud (cloud sign-in and billing) the sign-in page draws a form of its own (`cloud-sign-in-start.tsx`):
+**Continue with Google**, an email field and **Continue**. Nothing of Clerk is downloaded until a person
+touches it. A press mounts Clerk's `<SignIn>` hidden with the typed email (`initialValues` is read only at
+mount) and presses Clerk's button once (`clerk-session.tsx`), then shows Clerk as soon as it leaves its first
+step, or after 2 seconds, so errors, CAPTCHA and sign-up checks are seen. Clerk still does all of the
+authentication: the page never calls `signIn.create` itself, or the CAPTCHA and sign-up paths would need a
+second implementation.
+
+Clerk loads at once, as before, when `clerkNeededNow` says so (`clerk-session-hint.ts`): a `__client_uat`
+cookie that is not `0` (a live Clerk session), a `#/` fragment (Google, or a later Clerk step), a workspace
+chosen ahead, or **Use another email**. It is decided once when the form mounts: Clerk changes the fragment
+and writes the cookie while a person signs in, and a second look would remount it and lose the sign-in.
+
+Traps:
+
+- **A new sign-in method in Cloud's Clerk** (Microsoft, a password) needs this form changed too. A self-hosted
+  server keeps Clerk's own form for that reason.
+- **The press depends on Clerk's class names** `.cl-signIn-start`, `.cl-formButtonPrimary`,
+  `.cl-socialButtonsBlockButton__google` and `.cl-formFieldInput`. If an upgrade renames them nothing is
+  pressed, and after 5 seconds Clerk's form is shown: check them with real Clerk on an upgrade
+  (`e2e/support/fake-clerk.ts` only copies them).
+- **Trying again** takes `ClerkProvider` off the page for one render first: its library keeps one instance per
+  page, which a remount in the same render would get back, failed. A chunk that fails twice reloads the page.
+- The email is not stored and not put in the address.
+
 ### Switching workspace
 
 Decided 2026-11-13 (owner: "best practice"): inside a workspace, the person can open another of their
