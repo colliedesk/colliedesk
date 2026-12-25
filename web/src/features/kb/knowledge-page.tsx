@@ -84,16 +84,17 @@ export function KnowledgeRoute({ search }: { search: KnowledgeSearch }) {
     window.clearTimeout(typed.current);
     typed.current = window.setTimeout(() => setSearch({ q: value.trim() || undefined }, true), typingDelayMs);
   };
-  // One form at a time: a new collection (inside the chosen one, or at the top), or editing the chosen one.
-  const [form, setForm] = useState<'new' | 'new-inside' | 'edit' | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [problem, setProblem] = useState<string>();
   const [trashOpen, setTrashOpen] = useState(false);
   const closeTrash = () => setTrashOpen(false);
   const noCollections = collections.isSuccess && nodes.length === 0;
-  // Choosing another collection closes the forms, except the new collection form of a knowledge base with no
-  // collection: deleting the last one leaves it open, as in a knowledge base that never had one.
-  useEffect(() => { setForm(noCollections ? 'new' : null); setConfirming(false); setProblem(undefined); }, [search.collection]);
+  // One form at a time: a new collection (inside the chosen one, or at the top), or editing the chosen one.
+  // undefined until the person opens, closes or types in one. Until then the new collection form shows by
+  // itself while there is no collection, and goes away when one appears (an import, a teammate, an AI agent).
+  const [chosenForm, setForm] = useState<'new' | 'new-inside' | 'edit' | null>();
+  const form = chosenForm === undefined ? (noCollections ? 'new' : null) : chosenForm;
+  useEffect(() => { setForm(undefined); setConfirming(false); setProblem(undefined); }, [search.collection]);
   const save = async (values: CollectionValues) => {
     if (form === 'edit' && selected) {
       const original = selected.collection;
@@ -169,10 +170,6 @@ export function KnowledgeRoute({ search }: { search: KnowledgeSearch }) {
     return saved;
   };
   const names = new Map(nodes.map((node) => [node.collection.id, node.collection.name]));
-  // With no collection yet the new collection form opens by itself, as if New collection had been
-  // pressed: Cancel closes it and New collection opens it again. A collection that appears meanwhile (restored
-  // from the trash, made in another tab) leaves the form as the person left it.
-  useEffect(() => { if (noCollections) setForm('new'); }, [noCollections]);
   const total = nodes.reduce((sum, node) => sum + node.collection.article_count, 0);
   // Published is not public while the help center is off: the page says so, and how to turn it on.
   const holds = useHolds();
@@ -184,6 +181,8 @@ export function KnowledgeRoute({ search }: { search: KnowledgeSearch }) {
   const { shown, widest } = useFittingColumns(listBox, columns, { ordered: Boolean(ordered), selects });
   const center = useQuery({ queryKey: ['help-center'], queryFn: kbApi.helpCenter, enabled: holds('help_center:read') });
   const publicNow = center.data?.enabled;
+  // Typing in the form that opened by itself makes it the person's: a collection that appears then leaves it open.
+  const typedInForm = () => { if (form === 'new') setForm('new'); };
   const newCollection = () => { setProblem(undefined); setForm(form === 'new' ? null : 'new'); };
   return (
     <main className="kb-frame kb-articles-page" aria-labelledby="kb-heading">
@@ -199,7 +198,7 @@ export function KnowledgeRoute({ search }: { search: KnowledgeSearch }) {
       {trashOpen && <KBTrash timezone={timezone} onChanged={() => void refresh()} onClose={closeTrash} />}
       <OrderAnnouncement message={moves.message} />
       <div className="kb-art-layout">
-        <nav className="kb-collections" aria-labelledby="kb-collections-heading" data-form={creates && form === 'new' ? 'true' : undefined}
+        <nav className="kb-collections" aria-labelledby="kb-collections-heading" onChange={typedInForm} data-form={creates && form === 'new' ? 'true' : undefined}
           data-empty={creates && noCollections && form !== 'new' ? 'true' : undefined}>
           <div className="kb-collections-head">
             <h2 id="kb-collections-heading">{kbMessages.collections}</h2>

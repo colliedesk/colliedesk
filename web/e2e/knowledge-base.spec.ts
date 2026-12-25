@@ -282,6 +282,28 @@ test('knowledge base: on a phone with no collection yet, Cancel closes the new c
   await expect(page.getByRole('combobox', { name: 'Collection' })).toHaveValue(/.+/);
 });
 
+test('knowledge base: a new collection form that opened by itself is gone once collections arrived while the person was on another page', async ({ page }) => {
+  const suffix = `${Date.now()}-${process.pid}`;
+  const { url } = createWorkspaceWithSlug(`KB Arrives ${suffix}`, `admin-${suffix}@example.com`);
+  await page.goto(url);
+  await page.getByRole('button', { name: 'Continue to Colliedesk' }).click();
+  await expect(page).toHaveURL(`${servers.main}/`);
+  const main = page.getByRole('navigation', { name: 'Main' });
+  await main.getByRole('link', { name: 'Knowledge base' }).click();
+  await expect(page.getByRole('form', { name: 'New collection' })).toBeVisible();
+  await main.getByRole('link', { name: 'Inbox' }).click();
+  await expect(page).toHaveURL(`${servers.main}/`);
+  const status = await page.evaluate(async () => (await fetch('/api/v1/kb/collections', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Imported', parent_id: null }),
+  })).status);
+  expect(status).toBe(201);
+  // The empty list is read again once it is older than 15 seconds; until it is back, the page shows it.
+  await page.clock.setSystemTime(Date.now() + 60_000);
+  await main.getByRole('link', { name: 'Knowledge base' }).click();
+  await expect(page.getByRole('link', { name: 'Imported, 0 articles' })).toBeVisible();
+  await expect(page.getByRole('form', { name: 'New collection' })).toBeHidden();
+});
+
 test('knowledge base: an article excluded from AI says since when and by whom, keeps it after a reload, shows it in the history, and lets AI read it again', async ({ page }) => {
   const suffix = `${Date.now()}-${process.pid}`;
   const { url } = createWorkspaceWithSlug(`KB AI ${suffix}`, `admin-${suffix}@example.com`);

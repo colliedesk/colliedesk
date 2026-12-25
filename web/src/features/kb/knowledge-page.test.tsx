@@ -97,6 +97,34 @@ test('with no collection yet, Cancel closes the new collection form and New coll
   expect(toggle).toHaveAttribute('aria-expanded', 'false');
 });
 
+test.each([['left alone', false], ['cancelled', true]])('the new collection form that opened by itself and was %s is gone once collections exist', async (_name, cancels) => {
+  let present: typeof collections = [];
+  serve({ ...base, 'GET /api/v1/kb/collections': () => json(200, { items: present }) });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const visit = () => render(<QueryClientProvider client={client}><KnowledgeRoute search={{}} /></QueryClientProvider>);
+  const first = visit();
+  const form = await screen.findByRole('form', { name: 'New collection' });
+  if (cancels) fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
+  first.unmount();
+  // An import fills the knowledge base meanwhile; the page opens again on the empty list it still holds.
+  present = collections;
+  visit();
+  expect(await screen.findByRole('link', { name: /^Guides/ })).toBeInTheDocument();
+  expect(screen.queryByRole('form', { name: 'New collection' })).not.toBeInTheDocument();
+});
+
+test('the new collection form nobody touched goes away when a refetch brings collections', async () => {
+  let present: typeof collections = [];
+  serve({ ...base, 'GET /api/v1/kb/collections': () => json(200, { items: present }) });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><KnowledgeRoute search={{}} /></QueryClientProvider>);
+  await screen.findByRole('form', { name: 'New collection' });
+  present = collections;
+  await client.invalidateQueries({ queryKey: ['kb-collections'] });
+  expect(await screen.findByRole('link', { name: /^Guides/ })).toBeInTheDocument();
+  expect(screen.queryByRole('form', { name: 'New collection' })).not.toBeInTheDocument();
+});
+
 test('a person who may only read is not offered the new collection form when there is no collection', async () => {
   serve({ ...base, 'GET /api/v1/kb/collections': () => json(200, { items: [] }) });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
