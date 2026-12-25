@@ -58,7 +58,7 @@ func TestAnUndoWhoseEndWasRefusedOnceEndsOnTheNextRunWithItsReport(t *testing.T)
 	if got := e.get(t, undo.ID); got.State != importjobs.StateRetryWait || code(got) != importjobs.CodeEndFailed {
 		t.Fatalf("undo = %s %s %v after its end was refused, want retry_wait with %q", got.State, code(got), *got.ErrorMessage, importjobs.CodeEndFailed)
 	}
-	e.due(t, undo.ID)
+	e.runnable(t, undo.ID)
 	tick(t, w)
 
 	got := e.get(t, undo.ID)
@@ -99,7 +99,7 @@ func TestAPreviewWhoseEndIsRefusedFailsWithItsOwnReason(t *testing.T) {
 				return nil, freshdesk.ErrUnavailable
 			}, nil)
 			tick(t, w)
-			e.due(t, job.ID)
+			e.runnable(t, job.ID)
 			tick(t, w)
 
 			got := e.get(t, job.ID)
@@ -160,7 +160,7 @@ func TestACancelWhoseEndIsRefusedStaysACancelAndDoesNotRunAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.Wait()
-	e.due(t, job.ID)
+	e.runnable(t, job.ID)
 	tick(t, w)
 
 	got := e.get(t, job.ID)
@@ -193,7 +193,7 @@ func TestAPreviewWhoseLastWriteKeepsBeingRefusedFailsWithoutReadingFreshdeskAgai
 			}, nil)
 			for range 5 {
 				tick(t, w)
-				e.due(t, job.ID)
+				e.runnable(t, job.ID)
 			}
 
 			got := e.get(t, job.ID)

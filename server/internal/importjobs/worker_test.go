@@ -723,3 +723,34 @@ func TestTheFullPassGetsTheHelpCenterAddress(t *testing.T) {
 		t.Fatalf("full pass got origin %q, help center domain %q and old help center domain %q", origin, domain, old)
 	}
 }
+
+func TestAnImportReportReadyHandsTheWorkspaceToTheBacktestOnceItCommitted(t *testing.T) {
+	e := newEnv(t, true)
+	job := e.started(t)
+	type call struct{ workspace, agent string }
+	var calls []call
+	var stateThen string
+	w := importjobs.NewWorker(importjobs.WorkerOptions{DB: e.db, Keys: e.keys, Interval: time.Hour,
+		Heartbeat: 20 * time.Millisecond, Flush: 10 * time.Millisecond, Lease: time.Minute,
+		AfterReport: func(_ context.Context, workspace, agent string) error {
+			calls = append(calls, call{workspace, agent})
+			stateThen = e.get(t, job.ID).State
+			return errors.New("a refused backtest never fails the import")
+		}})
+	importjobs.StubImporter(w, func(_ context.Context, o freshdesk.Options) (*freshdesk.Report, error) {
+		if o.Mode == freshdesk.ModeRecent {
+			return &freshdesk.Report{Status: freshdesk.StatusInterim, Interim: true}, nil
+		}
+		return &freshdesk.Report{Status: freshdesk.StatusUnverified}, nil
+	}, nil, nil)
+	tick(t, w)
+	if len(calls) != 1 || calls[0].workspace != e.a.id || job.CreatedBy == nil || calls[0].agent != *job.CreatedBy {
+		t.Fatalf("calls = %+v, want one for %s by %v", calls, e.a.id, job.CreatedBy)
+	}
+	if stateThen != importjobs.StateFinished {
+		t.Fatalf("the job read %s when the backtest was asked, want it finished", stateThen)
+	}
+	if got := e.get(t, job.ID); got.State != importjobs.StateFinished || got.Status == nil || *got.Status != "UNVERIFIED" {
+		t.Fatalf("job = %+v", got)
+	}
+}

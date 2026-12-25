@@ -21,6 +21,39 @@ The server applies database migrations when it starts, so a failed migration or 
 `DATABASE_URL` shows here first. Startup warnings, for example about `trusted_proxies`, are here
 too.
 
+A request to the API or to the MCP endpoints that does not succeed writes one `api request` line
+with `request_id` (see [request ids](../user/problem-reports.md#request-ids)), `method`, `path`
+(never the query string, which can carry a customer's search words), `status` and `duration_ms`. A
+`4xx` status is `WARN` and a `5xx` is `ERROR`. A request the browser or client left before the
+answer (a page closed or left) is `status=499 client_closed=true` at `INFO`: nothing failed.
+
+## Let a coding agent investigate
+
+[The triage playbook](../../.github/triage/PLAYBOOK.md) has a coding agent look into the install and
+write the issue; [the guide](../user/triage.md) says what you approve and what is in the file it reads.
+You can also run it yourself:
+
+<!-- triage-block -->
+```sh
+in=$({ echo '## image'
+  docker image inspect --format '{{json .RepoDigests}}' "$(docker compose images -q server | head -n 1)"
+  echo '## containers'
+  docker compose ps -a --format '{{.Service}} {{.State}} {{.Health}} {{.ExitCode}}'
+  echo '## logs'
+  for service in $(docker compose config --services | grep -x -e migrate -e server); do
+    docker compose logs --no-color --no-log-prefix --tail 5000 "$service" 2>&1
+  done
+} 2>/dev/null)
+printf '%s\n' "$in" | docker compose run --rm --no-deps -T --entrypoint /app/collie server triage --stdin > colliedesk-triage.md
+```
+
+It works while the server or the database is down, and writes `colliedesk-triage.md`. The file is made
+to be published: it holds no log line as it was written, only the words Colliedesk itself logs, numbers,
+route patterns and kinds of failure, and no host, address or name. A value it does not know is left out.
+
+The host collects the image, containers and log because the command runs in a container that cannot
+see Docker. Do not give it the Docker socket: that is root on the host.
+
 ## See which MCP tools an AI app called
 
 Every call of an MCP tool (`/mcp` and `/mcp/operator`) writes one line to the server log:

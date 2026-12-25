@@ -24,27 +24,34 @@ interface AttachmentPickerProps {
   onChange: (files: File[]) => void;
   limits?: AttachmentLimits;
   disabled?: boolean;
-  // A form with room (the new conversation window) names the button; the reply box keeps the bare icon.
+  // A form with room (the new conversation window) names the button "Add attachment".
   labelled?: boolean;
+  // The reply box draws the picker in two places (#269): its Attach button among the writing tools (part 'button',
+  // named "Attach"), and the chosen files with their notes on a line above the send buttons (part 'files').
+  part?: 'button' | 'files';
 }
 
-export function AttachmentPicker({ files, onChange, limits, disabled, labelled = false }: AttachmentPickerProps) {
+export function AttachmentPicker({ files, onChange, limits, disabled, labelled = false, part }: AttachmentPickerProps) {
   const input = useRef<HTMLInputElement>(null);
   const problem = attachmentProblem(files, limits);
   const total = files.reduce((sum, file) => sum + file.size, 0);
   const warning = !problem && limits?.warn && total > limits.warn.bytes ? limits.warn.text : undefined;
   return (
     <div className="composer-attachments">
+      {part !== 'files' && <>
       <input ref={input} type="file" multiple hidden tabIndex={-1} aria-label={messages.attachFiles} disabled={disabled} onChange={(event) => {
         onChange([...files, ...Array.from(event.target.files ?? [])]);
         // The same file can be chosen again after it was removed.
         event.target.value = '';
       }} />
-      <button type="button" className={labelled ? 'attach-button attach-button-labelled' : 'attach-button'} disabled={disabled} data-tip={messages.addAttachment}
+      {part === 'button' ? <button type="button" className="attach-button" disabled={disabled} aria-label={messages.attach} data-tip={messages.attachTip} onClick={() => input.current?.click()}>
+        <PaperclipIcon /><span className="tool-label">{messages.attach}</span></button>
+      : <button type="button" className={labelled ? 'attach-button attach-button-labelled' : 'attach-button'} disabled={disabled} data-tip={messages.addAttachment}
         aria-label={messages.addAttachment} onClick={() => input.current?.click()}>
         <PaperclipIcon />{labelled && <span>{messages.addAttachment}</span>}
-      </button>
-      {files.length > 0 && (
+      </button>}
+      </>}
+      {part !== 'button' && files.length > 0 && (
         <ul className="composer-files" aria-label={messages.filesToSend}>
           {files.map((file, position) => (
             <li key={`${file.name}-${position}`}>
@@ -54,8 +61,8 @@ export function AttachmentPicker({ files, onChange, limits, disabled, labelled =
           ))}
         </ul>
       )}
-      {problem && <p role="alert" className="composer-attachments-problem">{problem}</p>}
-      {warning && <p role="status" className="composer-attachments-warning">{warning}</p>}
+      {part !== 'button' && problem && <p role="alert" className="composer-attachments-problem">{problem}</p>}
+      {part !== 'button' && warning && <p role="status" className="composer-attachments-warning">{warning}</p>}
     </div>
   );
 }

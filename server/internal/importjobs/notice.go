@@ -4,19 +4,19 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/colliedesk/colliedesk/server/internal/store"
 	"strings"
 	"time"
 
+	"github.com/colliedesk/colliedesk/server/internal/domain"
 	"github.com/colliedesk/colliedesk/server/internal/email"
+	"github.com/colliedesk/colliedesk/server/internal/mailgate"
+	"github.com/colliedesk/colliedesk/server/internal/store"
 	"github.com/colliedesk/colliedesk/server/internal/workspacehost"
 	"github.com/jackc/pgx/v5"
 )
 
-// Mailer hands one composed message to the mail relay (the shape of email.SMTPSender).
-type Mailer interface {
-	Send(ctx context.Context, from string, to []string, message []byte) error
-}
+// Mailer hands one composed message of a workspace to the mail relay; a sandbox sends none.
+type Mailer = mailgate.Mailer
 
 // noticeMessages say what an ended import means and what to do, by error code; the page says more.
 var noticeMessages = map[string]string{
@@ -36,9 +36,28 @@ var noticeMessages = map[string]string{
 // person did it) and an undo send nothing. Without a mailer the page alone says it. It is sent once,
 // after the end is committed; a failure to send is logged, never retried.
 func (r *jobRun) notifyAdmins(ctx context.Context, state, status, code string, report []byte) {
+	if r.job.Phase == PhasePreview || (state != StateFinished && state != StateFailed) {
+		return
+	}
+	r.mailAdmins(ctx, func(workspace, address string) ([]byte, error) {
+		return r.composeNotice(workspace, address, state, status, code, report)
+	})
+}
+
+// notifySync tells the admins that the sync with Freshdesk needs them (or that the switch did not end).
+func (r *jobRun) notifySync(ctx context.Context, subject, message string) {
+	page := workspacehost.Origin(r.worker.options.Origin, r.worker.options.HelpCenterDomain, r.job.slug) + "/settings/import-freshdesk"
+	r.mailAdmins(ctx, func(workspace, address string) ([]byte, error) {
+		body := fmt.Sprintf("The sync of %s with the Colliedesk workspace \"%s\" needs a look.\n\n%s\n\nThe sync: %s\n\nYou get this message because you are an admin of the workspace or started the import.\n",
+			r.job.Domain, workspace, message, page)
+		return r.compose(address, subject+": "+r.job.Domain, body)
+	})
+}
+
+// mailAdmins sends compose's message to the person who started the import and every admin, one each.
+func (r *jobRun) mailAdmins(ctx context.Context, compose func(workspace, address string) ([]byte, error)) {
 	w := r.worker
-	if w.options.Mailer == nil || w.options.MailFrom == "" || r.job.Kind != KindImport || r.job.Phase == PhasePreview ||
-		(state != StateFinished && state != StateFailed) {
+	if w.options.Mailer == nil || w.options.MailFrom == "" || r.job.Kind != KindImport {
 		return
 	}
 	ctx = context.WithoutCancel(ctx)
@@ -63,9 +82,9 @@ func (r *jobRun) notifyAdmins(ctx context.Context, state, status, code string, r
 		return
 	}
 	for _, address := range to {
-		message, err := r.composeNotice(name, address, state, status, code, report)
+		message, err := compose(name, address)
 		if err == nil {
-			err = w.options.Mailer.Send(ctx, w.options.MailFrom, []string{address}, message)
+			err = w.options.Mailer.Send(ctx, r.item.workspaceID, w.options.MailFrom, []string{address}, message)
 		}
 		if err != nil {
 			w.options.Logger.Error("import notice", "job", r.item.id, "error", err)
@@ -74,11 +93,6 @@ func (r *jobRun) notifyAdmins(ctx context.Context, state, status, code string, r
 }
 
 func (r *jobRun) composeNotice(workspace, to string, state, status, code string, report []byte) ([]byte, error) {
-	from := r.worker.options.MailFrom
-	id, err := email.NewMessageID(from[strings.LastIndex(from, "@")+1:])
-	if err != nil {
-		return nil, err
-	}
 	page := workspacehost.Origin(r.worker.options.Origin, r.worker.options.HelpCenterDomain, r.job.slug) + "/settings/import-freshdesk"
 	var subject, body string
 	if state == StateFinished {
@@ -99,6 +113,9 @@ func (r *jobRun) composeNotice(workspace, to string, state, status, code string,
 		}[status]
 		body = fmt.Sprintf("The import of %s into the Colliedesk workspace \"%s\" has ended: %s.\n\n%d of %d tickets are in Colliedesk. %s\n\nThe report, to read or download, and the undo: %s\n",
 			r.job.Domain, workspace, status, counts.Tickets.Imported, counts.Tickets.Source, explain, page)
+		if status == "OK" || status == "UNVERIFIED" {
+			body += "\n" + domain.KBImportDraftsNextStep + ": " + workspacehost.Origin(r.worker.options.Origin, r.worker.options.HelpCenterDomain, r.job.slug) + "/knowledge/gaps\n"
+		}
 	} else {
 		subject = fmt.Sprintf("Freshdesk import stopped: %s", r.job.Domain)
 		next := noticeMessages[code]
@@ -108,7 +125,19 @@ func (r *jobRun) composeNotice(workspace, to string, state, status, code string,
 		body = fmt.Sprintf("The import of %s into the Colliedesk workspace \"%s\" stopped before it finished. What it imported stays.\n\n%s\n\nDetails, a new import or the undo: %s\n",
 			r.job.Domain, workspace, next, page)
 	}
+	if r.job.Options.KeepInSync && state == StateFinished && r.job.Phase != PhaseSwitch {
+		body += "\nColliedesk now keeps in sync with Freshdesk every five minutes. Answer customers in Freshdesk until your support email reaches Colliedesk, then choose I have switched on the import page.\n"
+	}
 	body += "\nYou get this message because you are an admin of the workspace or started the import.\n"
+	return r.compose(to, subject, body)
+}
+
+func (r *jobRun) compose(to, subject, body string) ([]byte, error) {
+	from := r.worker.options.MailFrom
+	id, err := email.NewMessageID(from[strings.LastIndex(from, "@")+1:])
+	if err != nil {
+		return nil, err
+	}
 	return email.Compose(email.Outgoing{FromName: "Colliedesk", FromAddress: from, ToAddress: to, Subject: subject, Body: body,
 		MessageID: id, Date: r.now().Truncate(time.Second), Standalone: true})
 }

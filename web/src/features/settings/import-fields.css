@@ -1,0 +1,6 @@
+/* Ticket fields in the import: the page's ledger, with what each field becomes under its name. */
+.settings-v2 .import-ledger.import-fields :is(th, td) { height: auto; padding-block: var(--space-2); vertical-align: top; }
+.import-fields th small { display: block; color: var(--text-3); font-size: var(--fs-small); font-weight: 400; line-height: 16px; }
+.import-fields-kept { margin: 0; padding: 0; list-style: none; }
+.import-fields-kept li { padding-block: 2px; color: var(--text-2); overflow-wrap: anywhere; }
+@media (max-width: 30rem) { .settings-v2 .import-ledger.import-fields :is(th, td) { padding-inline: var(--space-2); } }

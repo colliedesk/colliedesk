@@ -85,7 +85,7 @@ func TestARefusedMilestoneDoesNotFailTheImportAndTheNextRunEndsIt(t *testing.T) 
 	}
 
 	drop()
-	e.due(t, job.ID)
+	e.runnable(t, job.ID)
 	tick(t, w)
 	got = e.get(t, job.ID)
 	if got.State != importjobs.StateFinished || got.Status == nil || *got.Status != "OK" || !got.HasReport || got.FinishedAt == nil {

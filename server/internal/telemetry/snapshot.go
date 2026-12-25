@@ -36,7 +36,8 @@ func readSnapshots(ctx context.Context, tx pgx.Tx, now time.Time, emailState ema
 		created, trialTo time.Time
 	}
 	var workspaces []workspace
-	rows, err := tx.Query(ctx, `SELECT id::text,name,slug,created_at,trial_ends_at FROM workspaces`)
+	// A sandbox is no customer: it has no snapshot.
+	rows, err := tx.Query(ctx, `SELECT id::text,name,slug,created_at,trial_ends_at FROM workspaces WHERE sandbox_of IS NULL`)
 	if err != nil {
 		return nil, fmt.Errorf("read workspaces: %w", err)
 	}
@@ -108,15 +109,49 @@ func readSnapshots(ctx context.Context, tx pgx.Tx, now time.Time, emailState ema
 	if err != nil {
 		return nil, fmt.Errorf("read imports: %w", err)
 	}
-	// Time to first result: from sign-up to the first in-app import whose reconcile report is ready
+	// Time to first result: from sign-up to the first in-app import whose reconcile report is ready (an import kept in sync: its full pass)
 	// (OK, FAILED or UNVERIFIED). A report still being retried is not final; an undo keeps the time.
 	firstResults, err := countsByWorkspace(ctx, tx, 1, `SELECT j.workspace_id::text,
-		floor(extract(epoch FROM min(j.finished_at) - w.created_at))::bigint
+		floor(extract(epoch FROM min(`+domain.ImportDoneAtSQL("j")+`) - w.created_at))::bigint
 		FROM import_jobs j JOIN workspaces w ON w.id = j.workspace_id
-		WHERE j.kind = 'import' AND j.state = 'finished' AND j.status IS NOT NULL
+		WHERE `+domain.ImportDoneSQL("j")+` AND j.status IS NOT NULL
 		GROUP BY j.workspace_id, w.created_at`)
 	if err != nil {
 		return nil, fmt.Errorf("read first results: %w", err)
+	}
+	// Time to backtest: from sign-up to the first AI backtest that ended with a report, finished or
+	// ended at once for too few replies; a failed or stopped run is no report.
+	firstBacktests, err := countsByWorkspace(ctx, tx, 1, `SELECT r.workspace_id::text,
+		floor(extract(epoch FROM min(r.finished_at) - w.created_at))::bigint
+		FROM ai_backtest_runs r JOIN workspaces w ON w.id = r.workspace_id
+		WHERE r.state IN ('finished','not_enough_replies')
+		GROUP BY r.workspace_id, w.created_at`)
+	if err != nil {
+		return nil, fmt.Errorf("read first backtests: %w", err)
+	}
+	// Auto-answer after an import (#281, the team's internal target of 3 days, Q13): of the questions in the
+	// first 3 and 7 days after the newest import that finished and was not undone (automatic drafts for an
+	// email that needed a reply), how many AI resolved, confirmed (helped, or quiet 7 days), never one the
+	// customer said did not help. Only once the window has passed.
+	autoAnswer, err := countsByWorkspace(ctx, tx, 6, `WITH i AS (
+			SELECT j.workspace_id,max(`+domain.ImportDoneAtSQL("j")+`) AS at FROM import_jobs j
+			WHERE `+domain.ImportDoneSQL("j")+`
+				AND NOT EXISTS (SELECT 1 FROM import_jobs u WHERE u.workspace_id=j.workspace_id AND u.undo_of=j.id AND u.state='finished')
+			GROUP BY j.workspace_id),
+		q AS (
+			SELECT i.workspace_id,d.ready_at,
+				d.outcome='auto_sent' AND EXISTS (SELECT 1 FROM ai_auto_answer_resolutions r WHERE r.workspace_id=d.workspace_id AND r.draft_id=d.id)
+					AND NOT EXISTS (SELECT 1 FROM ai_auto_answer_feedback f WHERE f.workspace_id=d.workspace_id AND f.draft_id=d.id AND f.verdict='didnt') AS resolved
+			FROM i JOIN ai_drafts d ON d.workspace_id=i.workspace_id AND d.ready_at>=i.at AND d.ready_at<i.at+interval '7 days'
+			WHERE d.automatic AND d.source='ai' AND d.status='ready' AND d.would_auto_send IS NOT NULL AND d.reply_needed
+				AND d.auto_send_excluded IS DISTINCT FROM 'not_email')
+		SELECT i.workspace_id::text,
+			(i.at+interval '3 days'<=$1)::int, count(q.ready_at) FILTER (WHERE q.ready_at<i.at+interval '3 days'),
+			count(q.ready_at) FILTER (WHERE q.ready_at<i.at+interval '3 days' AND q.resolved),
+			(i.at+interval '7 days'<=$1)::int, count(q.ready_at), count(q.ready_at) FILTER (WHERE q.resolved)
+		FROM i LEFT JOIN q ON q.workspace_id=i.workspace_id GROUP BY i.workspace_id,i.at`, now)
+	if err != nil {
+		return nil, fmt.Errorf("read auto-answer after the import: %w", err)
 	}
 	// The help chat: AI answers this month (UTC, the month its limits count) and chats handed to the team.
 	chats, err := countsByWorkspace(ctx, tx, 2, `SELECT workspace_id::text,
@@ -147,11 +182,23 @@ func readSnapshots(ctx context.Context, tx pgx.Tx, now time.Time, emailState ema
 		if row, ok := firstResults[w.id]; ok {
 			firstResult = max(row[0], 0)
 		}
+		var firstBacktest any // null until the first backtest report is ready
+		if row, ok := firstBacktests[w.id]; ok {
+			firstBacktest = max(row[0], 0)
+		}
 		email, _, err := emailState(ctx, w.id)
 		if err != nil {
 			return nil, fmt.Errorf("read email state: %w", err)
 		}
 		messageCounts, signIns, convCounts, chatCounts := messages.at(w.id, 4), signedIn.at(w.id, 2), conversations.at(w.id, 2), chats.at(w.id, 2)
+		// A share with 3 decimals once the window has passed and it had a question; null otherwise.
+		answered := autoAnswer[w.id]
+		coverage := func(done, questions, resolved int) any {
+			if answered == nil || answered[done] == 0 || answered[questions] == 0 {
+				return nil
+			}
+			return math.Round(float64(answered[resolved])/float64(answered[questions])*1000) / 1000
+		}
 		snapshots = append(snapshots, snapshot{workspaceID: w.id, properties: map[string]any{
 			"plan":                         access.Plan,
 			"trial_days_left":              trialDaysLeft,
@@ -175,6 +222,9 @@ func readSnapshots(ctx context.Context, tx pgx.Tx, now time.Time, emailState ema
 			"chat_handoffs_month":          chatCounts[1],
 			"freshdesk_import":             imports[w.id],
 			"time_to_first_result_seconds": firstResult,
+			"time_to_backtest_seconds":     firstBacktest,
+			"auto_answer_coverage_day3":    coverage(0, 1, 2),
+			"auto_answer_coverage_day7":    coverage(3, 4, 5),
 			"workspace_name":               w.name,
 			"workspace_slug":               w.slug,
 		}})

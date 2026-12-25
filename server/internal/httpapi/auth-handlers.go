@@ -37,7 +37,18 @@ func (a *API) redeem(response http.ResponseWriter, request *http.Request) {
 	if a.tooManyRefusedLinks(response, request) {
 		return
 	}
-	result, err := a.auth.Redeem(request.Context(), input.Token, input.RequestedRole, input.Label, input.SessionType == "cookie")
+	var result auth.Redeemed
+	var err error
+	if input.SessionType == "cookie" {
+		// A link into a sandbox remembers the session this browser already holds, for the way back.
+		current := ""
+		if held, err := request.Cookie(sessionCookie); err == nil {
+			current = held.Value
+		}
+		result, err = a.auth.RedeemFromBrowser(request.Context(), input.Token, input.RequestedRole, input.Label, current)
+	} else {
+		result, err = a.auth.Redeem(request.Context(), input.Token, input.RequestedRole, input.Label, false)
+	}
 	if writePlanLimit(response, err) {
 		return
 	}
@@ -77,11 +88,12 @@ func clearSessionCookie(response http.ResponseWriter) {
 	http.SetCookie(response, &http.Cookie{Name: sessionCookie, Path: "/", MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
 }
 
-// mePlan is the plan of GET /auth/me: the workspace's access, and for a non-admin person without a paid
-// plan the admins to ask.
+// mePlan is the plan of GET /auth/me: the workspace's access, whether the person is on the team running
+// this cloud, and for a non-admin person without a paid plan the admins to ask.
 type mePlan struct {
 	domain.Access
-	Admins []string `json:"admins,omitempty"`
+	Internal bool     `json:"internal"`
+	Admins   []string `json:"admins,omitempty"`
 }
 
 // maxPlanNames bounds the people listed to someone who must ask one of them for a plan.
@@ -97,7 +109,8 @@ func (a *API) me(response http.ResponseWriter, request *http.Request) {
 	// plan is null without billing (self-hosted) so the client shows no trial or lock.
 	var plan *mePlan
 	if a.limits {
-		plan = &mePlan{Access: identity.Access}
+		// Only the address counts: a customer signing in from a network on the team list is still a customer.
+		plan = &mePlan{Access: identity.Access, Internal: a.hot().InternalSignups.Match(identity.Agent.Email, "")}
 		// A person who cannot change the plan and cannot use the workspace for lack of one learns whom to ask.
 		if !identity.IsToken() && !identity.Can(auth.PermBillingManage) && (identity.Access.Plan == domain.PlanTrial || identity.Access.Plan == domain.PlanNone) {
 			if plan.Admins, err = a.store.NamesHolding(request.Context(), identity.Workspace.ID, auth.PermBillingManage); err != nil {
@@ -117,11 +130,18 @@ func (a *API) me(response http.ResponseWriter, request *http.Request) {
 		writeStoreError(response, err)
 		return
 	}
+	ratings, err := a.store.SatisfactionSettingsOf(request.Context(), identity.Workspace.ID)
+	if err != nil {
+		writeStoreError(response, err)
+		return
+	}
 	// permissions is what this call may do: the person's roles, and for a token what it was given
 	// limited to that. token is what a token was given; null for a person's session.
 	writeJSON(response, http.StatusOK, map[string]any{
 		"agent": identity.Agent, "workspace": identity.Workspace, "timezone": effectiveTimezone, "token": identity.Token, "permissions": identity.Effective(), "plan": plan,
-		"onboarding_goal": goal, "ai_features": features, "setup_guide_hidden": identity.Agent.SetupGuideHidden,
+		"onboarding_goal": goal, "ai_features": features, "setup_guide_hidden": identity.Agent.SetupGuideHidden, "trial_emails": !identity.Agent.TrialEmailsOff,
+		"kb_list_columns": domain.EffectiveKBListColumns(identity.Agent.KBListColumns),
+		"kb_editor":       identity.Agent.KBEditor, "satisfaction": ratings,
 	})
 }
 

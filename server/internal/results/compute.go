@@ -92,7 +92,7 @@ func ComputeBaseline(ctx context.Context, tx pgx.Tx, workspaceID string, now tim
 	return nil
 }
 
-func writeSnapshot(ctx context.Context, tx pgx.Tx, workspaceID, kind string, measured time.Time, data Data, members map[string][]string) (string, error) {
+func writeSnapshot(ctx context.Context, tx pgx.Tx, workspaceID, kind string, measured time.Time, data any, members map[string][]string) (string, error) {
 	encoded, err := json.Marshal(data)
 	if err != nil {
 		return "", fmt.Errorf("encode results: %w", err)

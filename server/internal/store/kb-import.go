@@ -19,11 +19,15 @@ import (
 // KBImportCollection is a collection an import creates. Slug is made from Name; a slug taken by a
 // sibling gets "-" and SlugSuffix appended.
 type KBImportCollection struct {
-	ParentID             *string
-	Name, Description    string
+	ParentID          *string
+	Name, Description string
+	// Visibility is who can see it; empty is everyone.
+	Visibility           string
 	SlugSuffix           string
 	SourceMeta           []byte
 	CreatedAt, UpdatedAt time.Time
+	// HelpCenterIDs are the help centers a top-level collection is shown on; empty is the primary.
+	HelpCenterIDs []string
 }
 
 // ImportKBCollection adds a collection with the source's timestamps, after its siblings once they were
@@ -33,15 +37,22 @@ func ImportKBCollection(ctx context.Context, tx pgx.Tx, workspaceID string, inpu
 	if err := cleanKBCollection(&clean); err != nil {
 		return "", err
 	}
+	visibility := input.Visibility
+	if visibility == "" {
+		visibility = domain.KBVisibleEveryone
+	}
+	if err := domain.CheckKBVisibility(visibility); err != nil {
+		return "", err
+	}
 	if err := admitKBCollection(ctx, tx, workspaceID, input.ParentID); err != nil {
 		return "", err
 	}
 	insert := func(slug string) (string, error) {
 		return kbSavepoint(ctx, tx, func(sub pgx.Tx) (string, error) {
 			var id string
-			err := sub.QueryRow(ctx, `INSERT INTO kb_collections(workspace_id,parent_id,name,slug,description,source_meta,created_at,updated_at,position)
-				VALUES($1,$2,$3,$4,$5,$6,$7,$8,`+kbCollectionEnd(`$2::uuid`, `NULL::uuid`)+`) RETURNING id::text`,
-				workspaceID, input.ParentID, clean.Name, slug, clean.Description, input.SourceMeta, input.CreatedAt, input.UpdatedAt).Scan(&id)
+			err := sub.QueryRow(ctx, `INSERT INTO kb_collections(workspace_id,parent_id,name,slug,description,source_meta,created_at,updated_at,visibility,position)
+				VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,`+kbCollectionEnd(`$2::uuid`, `NULL::uuid`)+`) RETURNING id::text`,
+				workspaceID, input.ParentID, clean.Name, slug, clean.Description, input.SourceMeta, input.CreatedAt, input.UpdatedAt, visibility).Scan(&id)
 			return id, err
 		})
 	}
@@ -51,6 +62,16 @@ func ImportKBCollection(ctx context.Context, tx pgx.Tx, workspaceID string, inpu
 	}
 	if err != nil {
 		return "", kbCollectionError("import", err)
+	}
+	if input.ParentID == nil && len(input.HelpCenterIDs) > 0 {
+		if err := placeKBCollection(ctx, tx, workspaceID, id, input.HelpCenterIDs); err != nil {
+			return "", err
+		}
+	}
+	// Every placement of the new collection is the import's, the primary one the trigger made too, so
+	// a later run may take it off a help center Freshdesk no longer shows its category on.
+	if _, err := tx.Exec(ctx, `UPDATE kb_collection_help_centers SET placed_by_import=true WHERE workspace_id=$1 AND collection_id=$2`, workspaceID, id); err != nil {
+		return "", err
 	}
 	return id, bumpKB(ctx, tx, workspaceID)
 }
@@ -119,14 +140,23 @@ const (
 	KBGone = "gone"
 )
 
-// KBArticleImportedLast tells whether an article exists and whether its newest version is an import.
+// KBImportedLastSQL is the SQL condition that the import wrote the article aliased a last: its newest
+// version that is not a draft save is an import, and it has no unpublished changes. Draft saves are
+// skipped so that discarded changes leave the article as the import wrote it.
+func KBImportedLastSQL(a string) string {
+	return `(COALESCE((SELECT v.kind FROM kb_article_versions v WHERE v.workspace_id=` + a + `.workspace_id AND v.article_id=` + a + `.id
+		AND ` + kbTextVersion("v.") + ` ORDER BY v.version DESC LIMIT 1), '')='` + domain.KBArticleImported + `'
+		AND NOT EXISTS (SELECT 1 FROM kb_article_drafts d WHERE d.workspace_id=` + a + `.workspace_id AND d.article_id=` + a + `.id AND d.locale IS NULL))`
+}
+
+// KBArticleImportedLast tells whether an article exists and whether the import wrote it last
+// (KBImportedLastSQL).
 func KBArticleImportedLast(ctx context.Context, tx pgx.Tx, workspaceID, id string) (exists, imported bool, err error) {
-	var kind string
-	err = tx.QueryRow(ctx, `SELECT kind FROM kb_article_versions WHERE workspace_id=$1 AND article_id=$2 ORDER BY version DESC LIMIT 1`, workspaceID, id).Scan(&kind)
+	err = tx.QueryRow(ctx, `SELECT `+KBImportedLastSQL("a")+` FROM kb_articles a WHERE a.workspace_id=$1 AND a.id=$2`, workspaceID, id).Scan(&imported)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, false, nil
 	}
-	return err == nil, kind == domain.KBArticleImported, err
+	return err == nil, imported, err
 }
 
 // ReimportKBArticle writes the source's newer article over an imported one, as a new version of
@@ -214,21 +244,25 @@ type KBImportTranslation struct {
 	CreatedAt, UpdatedAt          time.Time
 }
 
-// KBTranslationImportedLast tells whether a translation exists and whether its newest version is an import.
+// KBTranslationImportedLastSQL is the SQL condition that the import wrote the translation aliased t
+// last, as KBImportedLastSQL for an article: its newest version that is not a draft save or a review
+// is an import (a translation with no version at all was written before versions existed: the
+// import's), and it has no unpublished changes, not even an autosave that recorded no version.
+func KBTranslationImportedLastSQL(t string) string {
+	return `(COALESCE((SELECT v.kind FROM kb_article_translation_versions v WHERE v.workspace_id=` + t + `.workspace_id AND v.article_id=` + t + `.article_id
+		AND v.locale=` + t + `.locale AND ` + kbTextVersion("v.") + ` ORDER BY v.version DESC LIMIT 1), '` + domain.KBArticleImported + `')='` + domain.KBArticleImported + `'
+		AND NOT EXISTS (SELECT 1 FROM kb_article_drafts d WHERE d.workspace_id=` + t + `.workspace_id AND d.article_id=` + t + `.article_id AND d.locale=` + t + `.locale))`
+}
+
+// KBTranslationImportedLast tells whether a translation exists and whether the import wrote it last
+// (KBTranslationImportedLastSQL).
 func KBTranslationImportedLast(ctx context.Context, tx pgx.Tx, workspaceID, articleID, locale string) (exists, imported bool, err error) {
-	var kind string
-	err = tx.QueryRow(ctx, `SELECT kind FROM kb_article_translation_versions WHERE workspace_id=$1 AND article_id=$2 AND locale=$3 ORDER BY version DESC LIMIT 1`,
-		workspaceID, articleID, locale).Scan(&kind)
+	err = tx.QueryRow(ctx, `SELECT `+KBTranslationImportedLastSQL("t")+` FROM kb_article_translations t WHERE t.workspace_id=$1 AND t.article_id=$2 AND t.locale=$3`,
+		workspaceID, articleID, locale).Scan(&imported)
 	if errors.Is(err, pgx.ErrNoRows) {
-		var found bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM kb_article_translations WHERE workspace_id=$1 AND article_id=$2 AND locale=$3)`,
-			workspaceID, articleID, locale).Scan(&found); err != nil {
-			return false, false, err
-		}
-		// A translation with no version at all was written before versions existed: the import's.
-		return found, found, nil
+		return false, false, nil
 	}
-	return err == nil, kind == domain.KBArticleImported, err
+	return err == nil, imported, err
 }
 
 // PutKBArticleTranslation adds a translation of an article, or writes the source's newer one over it
@@ -324,7 +358,7 @@ func ImportKBCollectionTranslation(ctx context.Context, tx pgx.Tx, workspaceID, 
 // an admin set. It returns the locales it added. The primary language is never added.
 func ImportHelpCenterLanguages(ctx context.Context, tx pgx.Tx, workspaceID string, locales []string, visible map[string]bool) ([]string, error) {
 	var primary string
-	if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT locale FROM help_centers WHERE workspace_id=$1), 'en')`, workspaceID).Scan(&primary); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT locale FROM help_centers WHERE workspace_id=$1 AND primary_help_center), 'en')`, workspaceID).Scan(&primary); err != nil {
 		return nil, err
 	}
 	shown := make([]bool, 0, len(locales))
@@ -336,9 +370,9 @@ func ImportHelpCenterLanguages(ctx context.Context, tx pgx.Tx, workspaceID strin
 		keep, shown = append(keep, locale), append(shown, visible[locale])
 	}
 	rows, err := tx.Query(ctx, `INSERT INTO help_center_languages(workspace_id,locale,visible,position)
-		SELECT $1, x.locale, x.visible, (SELECT COALESCE(max(position),0) FROM help_center_languages WHERE workspace_id=$1) + x.n
+		SELECT $1, x.locale, x.visible, (SELECT COALESCE(max(position),0) FROM help_center_languages WHERE workspace_id=$1 AND help_center_id=primary_help_center_id($1)) + x.n
 		FROM unnest($2::text[], $3::boolean[]) WITH ORDINALITY AS x(locale, visible, n)
-		ON CONFLICT (workspace_id, locale) DO NOTHING RETURNING locale`, workspaceID, keep, shown)
+		ON CONFLICT (workspace_id, help_center_id, locale) DO NOTHING RETURNING locale`, workspaceID, keep, shown)
 	if err != nil {
 		return nil, fmt.Errorf("import help center languages: %w", err)
 	}
@@ -356,7 +390,8 @@ func ImportHelpCenterLanguages(ctx context.Context, tx pgx.Tx, workspaceID strin
 
 // AdoptImportedPrimaryLanguage makes locale the help center's primary language when it is safe: the
 // help center lists no other language and the knowledge base holds no article an import did not
-// bring (articles are written in the source's primary language). It reports whether the primary
+// bring (articles are written in the source's primary language; one drafted from a knowledge gap or
+// made from a sent reply or from mail to the knowledge base address was written here, though its source_meta is set). It reports whether the primary
 // language is locale afterwards and, when this call changed it, the language it replaced (previous ""
 // when it changed nothing), which undo gives back.
 func AdoptImportedPrimaryLanguage(ctx context.Context, tx pgx.Tx, workspaceID, locale string) (adopted bool, previous string, err error) {
@@ -364,15 +399,15 @@ func AdoptImportedPrimaryLanguage(ctx context.Context, tx pgx.Tx, workspaceID, l
 		return false, "", nil
 	}
 	var current string
-	if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT locale FROM help_centers WHERE workspace_id=$1), 'en')`, workspaceID).Scan(&current); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT locale FROM help_centers WHERE workspace_id=$1 AND primary_help_center), 'en')`, workspaceID).Scan(&current); err != nil {
 		return false, "", err
 	}
 	if strings.EqualFold(current, locale) {
 		return true, "", nil
 	}
 	var blocked bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM help_center_languages WHERE workspace_id=$1)
-		OR EXISTS(SELECT 1 FROM kb_articles a WHERE a.workspace_id=$1 AND a.source_meta IS NULL)
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM help_center_languages WHERE workspace_id=$1 AND help_center_id=primary_help_center_id($1))
+		OR EXISTS(SELECT 1 FROM kb_articles a WHERE a.workspace_id=$1 AND (a.source_meta IS NULL OR a.source_meta ?| array['gap','reply','email']))
 		OR EXISTS(SELECT 1 FROM kb_article_translations t WHERE t.workspace_id=$1 AND t.locale=$2)`, workspaceID, locale).Scan(&blocked); err != nil {
 		return false, "", err
 	}
@@ -380,7 +415,7 @@ func AdoptImportedPrimaryLanguage(ctx context.Context, tx pgx.Tx, workspaceID, l
 		return false, "", nil
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO help_centers(workspace_id,locale,content_version,updated_at) VALUES($1,$2,1,clock_timestamp())
-		ON CONFLICT (workspace_id) DO UPDATE SET locale=EXCLUDED.locale, content_version=help_centers.content_version+1, updated_at=clock_timestamp()`, workspaceID, locale); err != nil {
+		ON CONFLICT (workspace_id) WHERE primary_help_center DO UPDATE SET locale=EXCLUDED.locale, content_version=help_centers.content_version+1, updated_at=clock_timestamp()`, workspaceID, locale); err != nil {
 		return false, "", fmt.Errorf("set the help center's primary language: %w", err)
 	}
 	return true, current, nil

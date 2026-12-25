@@ -244,6 +244,7 @@ func (c *Client) doLimited(ctx context.Context, method, path string, body, targe
 		return err
 	}
 	request.Header.Set("Authorization", "Bearer "+c.token)
+	request.Header.Set("Polar-Version", APIVersion)
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json")
 	response, err := c.http.Do(request)

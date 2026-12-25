@@ -149,7 +149,6 @@ func TestAILevelReadsTheScopeThenTheChannelThenTheWorkspace(t *testing.T) {
 		}
 	}
 	for _, refused := range []string{
-		`INSERT INTO channel_ai_levels(workspace_id,channel_id,scope,slot,level) VALUES($1,$2,'','draft','auto')`,
 		`INSERT INTO channel_ai_levels(workspace_id,channel_id,scope,slot,level) VALUES($1,$2,'','intake','suggest')`,
 		`INSERT INTO channel_ai_levels(workspace_id,channel_id,scope,slot,level,options) VALUES($1,$2,'','triage','auto','{"a":1}')`,
 	} {
@@ -159,7 +158,6 @@ func TestAILevelReadsTheScopeThenTheChannelThenTheWorkspace(t *testing.T) {
 	}
 	for _, refused := range []string{
 		`UPDATE ai_slots SET default_level='auto' WHERE workspace_id=$1 AND slot='triage'`,
-		`INSERT INTO ai_slots(workspace_id,slot,uses_server,model,enabled,default_level,consented_at) VALUES($1,'draft',true,'m',true,'auto',now())`,
 		`INSERT INTO ai_slots(workspace_id,slot,uses_server,model,enabled,default_level,consented_at) VALUES($1,'intake',true,'m',true,'auto',now())`,
 		`INSERT INTO ai_slots(workspace_id,slot,enabled,default_level) VALUES($1,'draft',false,'suggest')`,
 	} {

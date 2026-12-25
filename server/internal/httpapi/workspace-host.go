@@ -84,7 +84,7 @@ func (a *API) finishBrowserSignIn(response http.ResponseWriter, request *http.Re
 	if result.OtherWorkspaces {
 		clearWorkspaceHint(response)
 	} else {
-		setWorkspaceHint(response, result.Workspace.Slug)
+		setWorkspaceHint(response, result.Workspace)
 	}
 	return true
 }
@@ -141,7 +141,7 @@ func (a *API) handOffAppSession(response http.ResponseWriter, request *http.Requ
 		return ""
 	}
 	clearSessionCookie(response)
-	setWorkspaceHint(response, who.Workspace.Slug)
+	setWorkspaceHint(response, who.Workspace)
 	return address
 }
 

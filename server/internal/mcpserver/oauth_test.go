@@ -16,6 +16,13 @@ import (
 // connectWithOAuth runs an AI app's OAuth sign-in for the person of session: register, Allow, trade the code.
 func (e *env) connectWithOAuth(session string) string {
 	e.t.Helper()
+	return e.connectWithOAuthTo(session, testOrigin+"/mcp")
+}
+
+// connectWithOAuthTo signs in for resource, the URL the app connects to, which it sends on the
+// authorize and on the token request.
+func (e *env) connectWithOAuthTo(session, resource string) string {
+	e.t.Helper()
 	status, registered := e.rest(http.MethodPost, "/oauth/register", map[string]any{"client_name": "Claude Code", "redirect_uris": []string{"http://localhost/callback"}}, "")
 	if status != http.StatusCreated {
 		e.t.Fatalf("register status=%d body=%v", status, registered)
@@ -24,7 +31,7 @@ func (e *env) connectWithOAuth(session string) string {
 	verifier := strings.Repeat("v", 50)
 	sum := sha256.Sum256([]byte(verifier))
 	body, _ := json.Marshal(map[string]any{"client_id": clientID, "redirect_uri": "http://localhost:7777/callback", "response_type": "code",
-		"code_challenge": base64.RawURLEncoding.EncodeToString(sum[:]), "code_challenge_method": "S256", "resource": testOrigin + "/mcp"})
+		"code_challenge": base64.RawURLEncoding.EncodeToString(sum[:]), "code_challenge_method": "S256", "resource": resource})
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/oauth/authorize", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+session)
@@ -39,7 +46,7 @@ func (e *env) connectWithOAuth(session string) string {
 	}
 	back, _ := url.Parse(allowed.RedirectTo)
 	form := url.Values{"grant_type": {"authorization_code"}, "code": {back.Query().Get("code")}, "code_verifier": {verifier},
-		"client_id": {clientID}, "redirect_uri": {"http://localhost:7777/callback"}}
+		"client_id": {clientID}, "redirect_uri": {"http://localhost:7777/callback"}, "resource": {resource}}
 	tokenRequest := httptest.NewRequest(http.MethodPost, "/oauth/token", strings.NewReader(form.Encode()))
 	tokenRequest.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	recorder = httptest.NewRecorder()

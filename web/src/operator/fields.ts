@@ -44,6 +44,7 @@ export const fields: Record<string, FieldInfo> = {
   'resend.api_key': { label: 'Resend API key', kind: 'secret' },
   'google.client_id': { label: 'Google client ID', kind: 'text', help: 'Off while empty.' },
   'google.client_secret': { label: 'Google client secret', kind: 'secret' },
+  'google.read_mailbox': { label: 'Read the Gmail inbox', kind: 'switch', help: 'Asks Google for gmail.readonly, so new inbox mail arrives without forwarding. Needs a Google client verified for it.' },
   'microsoft.client_id': { label: 'Microsoft client ID', kind: 'text', help: 'Off while empty.' },
   'microsoft.client_secret': { label: 'Microsoft client secret', kind: 'secret' },
   'microsoft.tenant': { label: 'Who may connect', kind: 'select', options: [['common', 'Work, school and personal accounts'], ['organizations', 'Work and school accounts'], ['consumers', 'Personal accounts (Outlook.com)']], other: 'One tenant (its ID or domain)' },
@@ -71,6 +72,9 @@ export const fields: Record<string, FieldInfo> = {
   'ai.allow_private_base_urls': { label: 'Let workspaces use private AI addresses', kind: 'switch' },
   'mail_image_cache.max_bytes': { label: 'Email image cache', kind: 'bytes' },
   'kb_video.max_bytes': { label: 'Largest knowledge base video', kind: 'bytes', help: 'Your reverse proxy must accept parts of 8 MiB.' },
+  'kb_searches.retention_days': { label: 'Keep help center searches (days)', kind: 'number', help: 'Searches older than this are deleted every day.' },
+  'kb_email.max_per_sender_per_hour': { label: 'Knowledge base mail an hour, per sender', kind: 'number', help: 'Mail over it is dropped.' },
+  'kb_email.max_per_workspace_per_hour': { label: 'Knowledge base mail an hour, per workspace', kind: 'number', help: 'Mail over it is dropped.' },
   'problem_report.workspace': { label: 'Problem reports go to workspace', kind: 'text', help: "A workspace's address (slug); empty sends nothing." },
   'telemetry.enabled': { label: 'Usage report', kind: 'switch' },
   'operator.require_totp': { label: 'Require an authenticator', kind: 'switch', help: 'Can be turned off only on the server, never on the hosted cloud.' },
@@ -82,12 +86,17 @@ export const fields: Record<string, FieldInfo> = {
   'features.cloud_sign_in': { label: 'Cloud sign-in', kind: 'feature', help: 'The console still opens with a one-time link.' },
   'features.billing': { label: 'Billing', kind: 'feature', help: 'Off bills and locks nobody; subscriptions stay.' },
   'features.signup': { label: 'Cloud sign-up', kind: 'feature', help: 'Needs cloud sign-in and billing on.' },
+  'features.trial_emails': { label: 'Trial emails', kind: 'feature', help: 'Needs billing, outbound mail and a sender.' },
+  'lifecycle.from': { label: 'Trial emails sender', kind: 'text', placeholder: 'Chinh <chinh@colliedesk.com>', help: 'A person\'s address with a name.' },
+  'lifecycle.reply_to': { label: 'Answers go to', kind: 'text', help: 'Empty: the sender.' },
+  'lifecycle.since': { label: 'Trial emails start from', kind: 'text', placeholder: '2026-12-01T00:00:00Z', help: 'Sign-ups from this time get the emails. Empty: since the upgrade.' },
+  'lifecycle.reply_workspace': { label: 'Workspace that receives answers', kind: 'text', help: 'Its slug. A reply there pauses that trial\'s emails for 48 hours.' },
 };
 
 export const sections: Record<string, Section[]> = {
   features: [
     { title: 'Features', lead: 'Off hides a feature from every workspace; nothing it holds is removed.',
-      keys: ['features.gmail', 'features.microsoft', 'features.autofix', 'features.ai_server', 'features.hosted_mail', 'features.cloud_sign_in', 'features.billing', 'features.signup'] },
+      keys: ['features.gmail', 'features.microsoft', 'features.autofix', 'features.ai_server', 'features.hosted_mail', 'features.cloud_sign_in', 'features.billing', 'features.signup', 'features.trial_emails'] },
   ],
   ai: [
     { title: 'Server provider', lead: "Workspaces that bring no key of their own use this one.", keys: ['ai.server.provider', 'ai.server.label', 'ai.server.base_url', 'ai.server.api_key', 'ai.server.models'], test: 'ai' },
@@ -99,7 +108,7 @@ export const sections: Record<string, Section[]> = {
     { title: 'Resend', lead: 'Delivery events and domain checks.', keys: ['resend.webhook_secret', 'resend.api_key'] },
   ],
   mailboxes: [
-    { title: 'Google', lead: 'Lets workspaces connect Gmail.', keys: ['google.client_id', 'google.client_secret'] },
+    { title: 'Google', lead: 'Lets workspaces connect Gmail.', keys: ['google.client_id', 'google.client_secret', 'google.read_mailbox'] },
     { title: 'Microsoft 365', lead: 'Lets workspaces connect Microsoft 365 and Outlook.com.', keys: ['microsoft.client_id', 'microsoft.client_secret', 'microsoft.tenant'] },
     { title: 'GitHub App', lead: 'On when all six are set. Autofix works through it.', keys: ['github.app_id', 'github.slug', 'github.client_id', 'github.private_key', 'github.client_secret', 'github.webhook_secret'] },
   ],
@@ -109,6 +118,7 @@ export const sections: Record<string, Section[]> = {
   ],
   signups: [
     { title: 'Your own team', lead: 'Their sign-ups are left out of trial counts.', keys: ['internal_signup.emails', 'internal_signup.networks'] },
+    { title: 'Trial emails', lead: 'Who the emails of a cloud sign-up\'s trial come from.', keys: ['lifecycle.from', 'lifecycle.reply_to', 'lifecycle.reply_workspace', 'lifecycle.since'] },
   ],
   security: [
     { title: 'Network', lead: 'Changing these is tried for 10 minutes before it stays.', keys: ['trusted_proxies', 'help_center.domain', 'ai.allow_private_base_urls'] },
@@ -116,7 +126,7 @@ export const sections: Record<string, Section[]> = {
     { title: 'Operator sign-in', lead: 'Turning it off is done on the server only.', keys: ['operator.require_totp'] },
   ],
   limits: [
-    { title: 'Limits', lead: 'Sizes the server takes.', keys: ['mail_image_cache.max_bytes', 'kb_video.max_bytes'] },
+    { title: 'Limits', lead: 'Sizes the server takes.', keys: ['mail_image_cache.max_bytes', 'kb_video.max_bytes', 'kb_searches.retention_days', 'kb_email.max_per_sender_per_hour', 'kb_email.max_per_workspace_per_hour'] },
     { title: 'Reports', lead: 'Problem reports and the daily usage report.', keys: ['problem_report.workspace', 'telemetry.enabled'] },
   ],
 };

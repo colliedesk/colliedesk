@@ -35,16 +35,46 @@ test('uses a cloud-specific failure message', () => {
 	expect(screen.getByRole('alert')).toHaveTextContent(/cloud sign-in failed/i);
 });
 
-test('lets a cloud identity choose one of its workspaces', () => {
+test('lets a cloud identity choose one of its workspaces', async () => {
 	const onSelectWorkspace = vi.fn();
 	render(<RedeemPage token="" cloudEnabled failed workspaces={[
-		{ slug: 'alpha', name: 'Alpha Support' },
-		{ slug: 'beta', name: 'Beta Support' },
+		{ slug: 'alpha', name: 'Alpha Support', host: null, roles: ['Admin'], sandbox: false },
+		{ slug: 'beta', name: 'Beta Support', host: null, roles: ['Agent'], sandbox: false },
 	]} onSelectWorkspace={onSelectWorkspace} />);
 
-	fireEvent.click(screen.getByRole('button', { name: /beta support/i }));
+	fireEvent.click(await screen.findByRole('button', { name: /beta support/i }));
 	expect(onSelectWorkspace).toHaveBeenCalledWith('beta');
 	expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+const lotus = { slug: 'lotus-spa', name: 'Lotus Spa Care', host: 'lotus-spa.colliedesk.com', roles: ['Admin'], sandbox: false };
+const kumo = { slug: 'kumo-travel', name: 'Kumo Travel Support', host: 'kumo-travel.colliedesk.com', roles: ['Agent'], sandbox: false };
+
+test('the workspace chooser says who is signed in, tells each workspace apart, and asks for no email', async () => {
+	const onUseAnotherEmail = vi.fn();
+	render(<RedeemPage token="" cloudEnabled signedInEmail="linh@northwind.help" workspaces={[lotus, kumo]} onUseAnotherEmail={onUseAnotherEmail}
+		cloudSignIn={<input aria-label="Email address" />} />);
+	expect(screen.getByRole('heading', { level: 1, name: 'Choose a workspace' })).toBeInTheDocument();
+	expect(screen.getByText(/Signed in as linh@northwind\.help\./)).toBeInTheDocument();
+	// Sorted by name, each with its address and the person's role there.
+	await screen.findByRole('button', { name: 'Lotus Spa Care' });
+	const rows = screen.getAllByRole('button').filter((button) => button.classList.contains('workspace-row'));
+	expect(rows.map((row) => document.getElementById(row.getAttribute('aria-labelledby') ?? '')?.textContent)).toEqual(['Kumo Travel Support', 'Lotus Spa Care']);
+	expect(screen.getByRole('button', { name: 'Kumo Travel Support' })).toHaveAccessibleDescription('kumo-travel.colliedesk.com, Agent');
+	// The person is already identified: no email field, no code wording, no Continue.
+	expect(screen.queryByRole('textbox', { name: 'Email address' })).not.toBeInTheDocument();
+	expect(screen.queryByText(/Enter your work email/)).not.toBeInTheDocument();
+	expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument();
+	fireEvent.click(screen.getByRole('button', { name: 'Use another email' }));
+	expect(onUseAnotherEmail).toHaveBeenCalled();
+});
+
+test('the workspace being opened says so and holds the others', async () => {
+	render(<RedeemPage token="" cloudEnabled signedInEmail="linh@northwind.help" workspaces={[lotus, kumo]} openingWorkspace="kumo-travel" />);
+	const opening = await screen.findByRole('button', { name: 'Kumo Travel Support' });
+	expect(opening).toHaveAttribute('aria-busy', 'true');
+	expect(opening).toHaveTextContent('Opening…');
+	expect(screen.getByRole('button', { name: 'Lotus Spa Care' })).toBeDisabled();
 });
 
 test('a refused link says what happened and what to do next', () => {
@@ -84,10 +114,10 @@ test('a buy link for another plan names no Founding price but still tells an exi
 	expect(screen.getByText('Already have a workspace? The same form signs you in.')).toBeInTheDocument();
 });
 
-test('a buyer who already has a workspace and must pick one is not shown the sign-in hint', () => {
-	render(<RedeemPage token="" cloudEnabled signupEnabled buying="founding" workspaces={[{ slug: 'alpha', name: 'Alpha Support' }]} />);
+test('a buyer who already has a workspace and must pick one is not shown the sign-in hint', async () => {
+	render(<RedeemPage token="" cloudEnabled signupEnabled buying="founding" workspaces={[{ slug: 'alpha', name: 'Alpha Support', host: null, roles: ['Admin'], sandbox: false }]} />);
 	expect(screen.queryByText('Already have a workspace? The same form signs you in.')).not.toBeInTheDocument();
-	expect(screen.getByRole('button', { name: 'Alpha Support' })).toBeInTheDocument();
+	expect(await screen.findByRole('button', { name: 'Alpha Support' })).toBeInTheDocument();
 });
 
 test('the sign-in brand side shows the Colliedesk wordmark as one named image', () => {
@@ -158,4 +188,42 @@ test('the trial page says in one line what a workspace is', () => {
 test('a new team is told in one line what a workspace is and what to name it', () => {
 	render(<RedeemPage token="" cloudEnabled signupEnabled trial cloudSignIn={<div>form</div>} />);
 	expect(screen.getByText('Your workspace is your team\'s inbox. Use your company name.')).toBeInTheDocument();
+});
+
+// Once the code is entered and the email has no workspace, the page names the step the person is on and drops the
+// email step's words (#267): one title, no "one-time code", no "same form signs you in", no "one-time link".
+test.each([
+	['the trial link', { trial: true }],
+	['a plain sign-in', {}],
+	['a Founding buy link', { buying: 'founding' }],
+] as const)('after the code, %s shows one title, Create your workspace, and no words of the email step', (_way, props) => {
+	render(<RedeemPage token="" cloudEnabled signupEnabled signingUp {...props} cloudSignIn={<form aria-label="Sign-up form" />} />);
+	const titles = screen.getAllByRole('heading');
+	expect(titles).toHaveLength(1);
+	expect(titles[0]).toHaveAccessibleName('Create your workspace');
+	expect(titles[0]).toHaveFocus();
+	const page = document.body.textContent ?? '';
+	expect(page).not.toMatch(/one-time code|same form signs you in|one-time link|start your free trial|join founding/i);
+	expect(screen.getByText("Your workspace is your team's inbox. Use your company name.")).toBeInTheDocument();
+	expect(screen.getByRole('form', { name: 'Sign-up form' })).toBeInTheDocument();
+	// The consent line stays: naming the workspace is what starts it.
+	expect(screen.getByRole('link', { name: 'Terms' })).toBeInTheDocument();
+});
+
+test('a Founding buyer naming the workspace still reads the offer under the title', () => {
+	render(<RedeemPage token="" cloudEnabled signupEnabled signingUp buying="founding" cloudSignIn={<div />} />);
+	expect(screen.getByText(/\$99 every 3 months/)).toBeInTheDocument();
+});
+
+test('back on the email step (another account), the page has its own title and the code line again', () => {
+	const { rerender } = render(<RedeemPage token="" cloudEnabled signupEnabled trial signingUp cloudSignIn={<div />} />);
+	rerender(<RedeemPage token="" cloudEnabled signupEnabled trial cloudSignIn={<div />} />);
+	expect(screen.getByRole('heading', { level: 1, name: 'Start your free trial' })).toBeInTheDocument();
+	expect(screen.getByText(/we will send you a one-time code/)).toBeInTheDocument();
+	expect(screen.getByText('Already have a workspace? The same form signs you in.')).toBeInTheDocument();
+});
+
+test('a workspace chooser is not a naming step, whatever the sign-up form said before', () => {
+	render(<RedeemPage token="" cloudEnabled signupEnabled signingUp workspaces={[lotus, kumo]} cloudSignIn={<div />} />);
+	expect(screen.queryByRole('heading', { name: 'Create your workspace' })).not.toBeInTheDocument();
 });

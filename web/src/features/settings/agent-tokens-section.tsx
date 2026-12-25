@@ -32,13 +32,14 @@ type AgentTokensSectionProps = Pick<CreateTokenDialogProps, 'roles' | 'rolePermi
   tokens?: Session[];
   timezone?: string;
   onRevoke?: (id: string) => void;
+  sandbox?: boolean;
 };
 
 // AgentTokensSection is Settings → External AI agents: the agent tokens, each with what it may do, when it was
 // last used and a way to revoke it; Create token opens the form in a dialog that shows the new token once;
 // Connect your agent stays below the list.
 export function AgentTokensSection({ roles, rolePermissions, held, onCreate, origin = window.location.origin, mcpAddress = `${origin}/mcp`,
-  tokens = [], timezone = 'UTC', onRevoke = () => {} }: AgentTokensSectionProps) {
+  tokens = [], timezone = 'UTC', onRevoke = () => {}, sandbox }: AgentTokensSectionProps) {
   const [creating, setCreating] = useState(false);
   // A token was shown and hidden since: Add to Cursor says so instead of asking for a first token.
   const [hidden, setHidden] = useState(false);
@@ -56,11 +57,11 @@ export function AgentTokensSection({ roles, rolePermissions, held, onCreate, ori
           <AgentTokenList tokens={tokens} timezone={timezone} onRevoke={onRevoke} labelledBy="agent-tokens-heading" />
         </div>
         {onCreate && <div className="agent-step">
-          <ConnectAgent host={host} onHost={setHost} origin={origin} mcpAddress={mcpAddress} hidden={hidden} />
+          <ConnectAgent host={host} onHost={setHost} origin={origin} mcpAddress={mcpAddress} hidden={hidden} sandbox={sandbox} />
         </div>}
       </div>
       {creating && onCreate && <CreateTokenDialog roles={roles} rolePermissions={rolePermissions} held={held} onCreate={onCreate} host={host} onHost={setHost}
-        origin={origin} mcpAddress={mcpAddress} onClose={(shown) => { setCreating(false); if (shown) setHidden(true); }} />}
+        origin={origin} mcpAddress={mcpAddress} sandbox={sandbox} onClose={(shown) => { setCreating(false); if (shown) setHidden(true); }} />}
     </section>
   );
 }

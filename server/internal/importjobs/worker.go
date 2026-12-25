@@ -55,12 +55,19 @@ type WorkerOptions struct {
 	BaseURL func(host string) string
 	// Configure changes the importer options of every run; tests and end-to-end builds point the network at a fake.
 	Configure func(*freshdesk.Options)
+	// AfterReport runs once an import's reconcile report is ready (OK, FAILED or UNVERIFIED), outside its
+	// transaction, with who started the import: the first AI backtest may start then. Nil does nothing.
+	AfterReport func(ctx context.Context, workspaceID, agentID string) error
 	// Mailer and MailFrom send the admins a notice when an import ends; nil sends nothing.
 	Mailer   Mailer
 	MailFrom string
 	// Origin is the address of the app, for the link in the notice; with HelpCenterDomain it also gives
 	// the importer the help center's address, which old Freshdesk help center links are pointed at.
 	Origin, HelpCenterDomain string
+	// SyncInterval is the time between two passes of a sync with Freshdesk; default DefaultSyncInterval.
+	// SyncMaxTickets bounds a pass (freshdesk.Options.SyncMaxTickets); 0 is the importer's default.
+	SyncInterval   time.Duration
+	SyncMaxTickets int
 	// Workers is how many jobs run at once in this process; default 2.
 	Workers                           int
 	Interval, Lease, Heartbeat, Flush time.Duration
@@ -89,7 +96,8 @@ func NewWorker(options WorkerOptions) *Worker {
 	for _, d := range []struct {
 		value *time.Duration
 		def   time.Duration
-	}{{&options.Interval, defaultInterval}, {&options.Lease, defaultLease}, {&options.Heartbeat, defaultHeartbeat}, {&options.Flush, defaultFlush}} {
+	}{{&options.Interval, defaultInterval}, {&options.Lease, defaultLease}, {&options.Heartbeat, defaultHeartbeat}, {&options.Flush, defaultFlush},
+		{&options.SyncInterval, DefaultSyncInterval}} {
 		if *d.value <= 0 {
 			*d.value = d.def
 		}
@@ -205,13 +213,17 @@ func (w *Worker) process(parent context.Context, item claimed) error {
 	key, err := w.options.Keys.open(item.workspaceID, item.id, job.sealedKey, job.sealedKeyID)
 	if err != nil {
 		message := "The server cannot read the Freshdesk API key any more (it restarted, or its key ring changed). Enter the key again to go on."
-		return run.update(ctx, `state='waiting_key', error_code=$4, error_message=$5, sealed_key=NULL, sealed_key_id=NULL, claim_token=NULL, lease_until=NULL, updated_at=$6`,
+		return run.update(ctx, `state='waiting_key', error_code=$4, error_message=$5, sealed_key=NULL, sealed_key_id=NULL, claim_token=NULL, lease_until=NULL, updated_at=$6,
+			sync_error_code=CASE WHEN phase IN ('sync','switch') THEN $4 END, sync_error_message=CASE WHEN phase IN ('sync','switch') THEN $5 END,
+			sync_error_at=CASE WHEN phase IN ('sync','switch') THEN $6::timestamptz END`,
 			CodeKeyUnavailable, message, now)
 	}
 	options := w.importOptions(job, key, run.onProgress)
 	switch job.Phase {
 	case PhasePreview:
 		return run.preview(ctx, options)
+	case PhaseSync:
+		return run.syncPass(ctx, options)
 	case PhaseRecent:
 		if err := run.recent(ctx, options); err != nil || run.ended || ctx.Err() != nil {
 			return err
@@ -225,9 +237,11 @@ func (w *Worker) process(parent context.Context, item claimed) error {
 func (w *Worker) importOptions(job runRow, key string, onProgress func(freshdesk.ProgressEvent)) freshdesk.Options {
 	options := freshdesk.Options{WorkspaceSlug: job.slug, BaseURL: w.options.BaseURL(job.Domain), APIKey: key, Storage: w.options.Storage,
 		Cloud: w.options.Cloud, PlansOnSale: w.options.PlansOnSale, PaidStorageBytes: w.options.PaidStorageBytes, ReserveRateLimit: true,
-		IncludePersonalCannedResponses: job.Options.IncludePersonalCannedResponses, HelpCenterPortal: job.Options.HelpCenterPortal, OnProgress: onProgress,
+		IncludePersonalCannedResponses: job.Options.IncludePersonalCannedResponses, OnProgress: onProgress,
 		Origin: w.options.Origin, HelpCenterDomain: w.options.HelpCenterDomain, OldHelpCenterDomain: job.Options.OldHelpCenterDomain,
-		MilestoneByCaller: true}
+		MilestoneByCaller: true,
+		// The request form needs the confirmation emails the platform address sends.
+		SystemMail: w.options.Mailer != nil && w.options.MailFrom != ""}
 	if w.options.Configure != nil {
 		w.options.Configure(&options)
 	}
@@ -439,11 +453,17 @@ func (r *jobRun) recent(ctx context.Context, options freshdesk.Options) error {
 	}
 	r.flush(ctx)
 	r.job.HasInterimReport = true
-	return r.update(ctx, `phase='full', interim_report=$4, updated_at=$5`, encoded, r.now())
+	if err := r.update(ctx, `phase='full', interim_report=$4, updated_at=$5`, encoded, r.now()); err != nil {
+		return r.endFailed(ctx, err, nil, nil)
+	}
+	return nil
 }
 
 func (r *jobRun) full(ctx context.Context, options freshdesk.Options) error {
 	report, err := r.worker.runImport(ctx, r.worker.options.Pool, options)
+	if err != nil && r.job.Phase == PhaseSwitch {
+		return r.syncFail(ctx, err)
+	}
 	if err != nil {
 		var capErr *freshdesk.StorageCapError
 		if errors.As(err, &capErr) && r.job.HasInterimReport {
@@ -460,16 +480,25 @@ func (r *jobRun) full(ctx context.Context, options freshdesk.Options) error {
 	}
 	if report.Status == freshdesk.StatusFailed && r.job.fullRetries < maxFullRetries && fewerFailures(report, r.job.report) {
 		r.ended = true
-		return r.update(ctx, `state='retry_wait', report=$4, report_markdown=$5, error_code=$6, error_message=$7, next_run_at=$8, full_retries=full_retries+1,
+		if err := r.update(ctx, `state='retry_wait', report=$4, report_markdown=$5, error_code=$6, error_message=$7, next_run_at=$8, full_retries=full_retries+1,
 			claim_token=NULL, lease_until=NULL, updated_at=$9`, encoded, report.Markdown(), CodeRetryingFailures,
-			fmt.Sprintf("%d item(s) failed; the import tries them again.", len(report.Failures)), r.now().Add(time.Minute), r.now())
+			fmt.Sprintf("%d item(s) failed; the import tries them again.", len(report.Failures)), r.now().Add(time.Minute), r.now()); err != nil {
+			return r.endFailed(ctx, err, encoded, ptr(report.Markdown()))
+		}
+		return nil
+	}
+	if r.job.Phase == PhaseSwitch && report.Status != freshdesk.StatusOK {
+		return r.switchIncomplete(ctx, report, encoded)
+	}
+	if r.job.Phase != PhaseSwitch && r.job.Options.KeepInSync {
+		return r.startSync(ctx, report, encoded)
 	}
 	// Replies and tickets of people no agent matched while importing get their link, with the end, and an OK run
 	// is the workspace's import_finished milestone in the same transaction: both commit with the end of the job
 	// or neither does. A refused write rolls the end back, so the job is never failed by it, its report is not
 	// discarded, and the next run ends it again (the ledger skips what is done; the trial extension and the
 	// links are written by every run).
-	return r.endAnd(ctx, func(ctx context.Context, tx pgx.Tx) error {
+	if err := r.endAnd(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		if err := relinkAll(ctx, tx, r.item.workspaceID, *r.job.AccountSource); err != nil {
 			return err
 		}
@@ -478,7 +507,21 @@ func (r *jobRun) full(ctx context.Context, options freshdesk.Options) error {
 		}
 		return nil
 	},
-		StateFinished, report.Status, "", "", encoded, ptr(report.Markdown()))
+		StateFinished, report.Status, "", "", encoded, ptr(report.Markdown())); err != nil {
+		return err
+	}
+	// With the reconcile report ready and committed, the first AI backtest may start by itself
+	// (AfterReport decides); a refusal there never fails the import.
+	if after := r.worker.options.AfterReport; after != nil {
+		agent := ""
+		if r.job.CreatedBy != nil {
+			agent = *r.job.CreatedBy
+		}
+		if err := after(context.WithoutCancel(ctx), r.item.workspaceID, agent); err != nil {
+			r.worker.options.Logger.Error("start the AI backtest after an import", "workspace_id", r.item.workspaceID, "error", err)
+		}
+	}
+	return nil
 }
 
 // fewerFailures reports whether a FAILED report is worth another run: the first one is, a later one
@@ -622,11 +665,17 @@ func (r *jobRun) endAnd(ctx context.Context, also func(context.Context, pgx.Tx) 
 	return r.endFailed(ctx, err, report, markdown)
 }
 
-// endFailed counts an end whose other writes rolled it back, apart from the crash count: a rerun walks the
-// account again and its progress clears that one. The job waits and runs again (the ledger skips what is
-// done) until the end failed maxEndFailures times; then it fails without those writes, keeping the run's
-// report. An undo keeps its report while it waits: its rerun only ends it.
+// endFailed counts a refused write that closes a run over Freshdesk (the end of an import or an undo, the
+// start of a sync, the check of a switch), apart from the crash count: a rerun walks the account again and
+// its progress clears that one. The job waits and runs again (the ledger skips what is done) until the end
+// failed maxEndFailures times in a row; then it stops without that write, keeping the run's report: a switch
+// pauses with its key, so the team can switch again, and any other job fails. An undo keeps its report while
+// it waits: its rerun only ends it.
 func (r *jobRun) endFailed(ctx context.Context, cause error, report []byte, markdown *string) error {
+	if errors.Is(cause, errLeaseLost) {
+		return cause
+	}
+	r.ended = true
 	failures := r.job.endFailures + 1
 	now := r.now()
 	if failures < maxEndFailures {
@@ -635,9 +684,14 @@ func (r *jobRun) endFailed(ctx context.Context, cause error, report []byte, mark
 			kept, keptMarkdown = report, markdown
 		}
 		message := fmt.Sprintf("The server could not record the end of the %s (%d of %d tries); it tries again: %v", r.job.Kind, failures, maxEndFailures, cause)
-		return errors.Join(cause, r.update(ctx, `state='retry_wait', end_failures=$4, error_code=$5, error_message=$6, next_run_at=$7,
-			claim_token=NULL, lease_until=NULL, updated_at=$8, report=COALESCE($9, report), report_markdown=COALESCE($10, report_markdown)`,
-			failures, CodeEndFailed, message, now.Add(time.Duration(failures)*time.Minute), now, kept, keptMarkdown))
+		return errors.Join(cause, withReport(kept, keptMarkdown, func(report []byte, markdown *string) error {
+			return r.update(ctx, `state='retry_wait', end_failures=$4, error_code=$5, error_message=$6, next_run_at=$7,
+				claim_token=NULL, lease_until=NULL, updated_at=$8, report=COALESCE($9, report), report_markdown=COALESCE($10, report_markdown)`,
+				failures, CodeEndFailed, message, now.Add(time.Duration(failures)*time.Minute), now, report, markdown)
+		}))
+	}
+	if r.job.Phase == PhaseSwitch {
+		return errors.Join(cause, r.pauseSwitch(ctx, cause, report, markdown, failures))
 	}
 	message := fmt.Sprintf("The server could not record the end of the %s %d times, so it was given up: %v", r.job.Kind, failures, cause)
 	err := r.updateAnd(ctx, nil, endSQL+`, report=COALESCE($9, report), report_markdown=COALESCE($10, report_markdown), end_failures=$11`,
@@ -651,15 +705,46 @@ func (r *jobRun) endFailed(ctx context.Context, cause error, report []byte, mark
 	return errors.Join(cause, err)
 }
 
+// pauseSwitch stops a switch whose end keeps being refused as syncFail stops one its plan holds back
+// (sync.state switch_paused): the key and the report stay, and only switching again goes on.
+func (r *jobRun) pauseSwitch(ctx context.Context, cause error, report []byte, markdown *string, failures int) error {
+	message := fmt.Sprintf("The server could not record the end of the switch %d times: %v. Choose I have switched again, or report the problem.", failures, cause)
+	if err := withReport(report, markdown, func(report []byte, markdown *string) error {
+		return r.update(ctx, `state='sync_paused', claim_token=NULL, lease_until=NULL, error_code=$4, error_message=$5, sync_error_code=$4, sync_error_message=$5,
+			sync_error_at=$6, sync_error_since=COALESCE(sync_error_since,$6), updated_at=$6, end_failures=$7,
+			report=COALESCE($8, report), report_markdown=COALESCE($9, report_markdown)`,
+			CodeEndFailed, message, r.now(), failures, report, markdown)
+	}); err != nil {
+		return err
+	}
+	r.notifySync(ctx, "Freshdesk switch needs a look", message)
+	return nil
+}
+
 // settle writes a refused end again with only the columns that end a job (no imported-conversation count,
 // no other write), so a fault in the rest cannot keep the job running.
 func (r *jobRun) settle(ctx context.Context, state, status, code, message string, report []byte, markdown *string, failures int) error {
-	err := r.update(ctx, endColumns+`, end_failures=$9, report=COALESCE($10, report), report_markdown=COALESCE($11, report_markdown)`,
-		state, nullable(status), nullable(code), nullable(message), r.now(), failures, report, markdown)
+	err := withReport(report, markdown, func(report []byte, markdown *string) error {
+		return r.update(ctx, endColumns+`, end_failures=$9, report=COALESCE($10, report), report_markdown=COALESCE($11, report_markdown)`,
+			state, nullable(status), nullable(code), nullable(message), r.now(), failures, report, markdown)
+	})
 	if err == nil {
 		r.ends(ctx, state, status, code, report)
 	}
 	return err
+}
+
+// withReport makes a write that saves a report, and makes it once more without the report when it is
+// refused: a report the database cannot hold must not keep the job running.
+func withReport(report []byte, markdown *string, write func([]byte, *string) error) error {
+	err := write(report, markdown)
+	if err == nil || report == nil || errors.Is(err, errLeaseLost) {
+		return err
+	}
+	if again := write(nil, nil); again != nil {
+		return errors.Join(err, again)
+	}
+	return nil
 }
 
 // ends follows an end that committed: the key is erased and the admins hear of it.

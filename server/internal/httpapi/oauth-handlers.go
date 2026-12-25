@@ -62,6 +62,13 @@ func (a *API) mcpResources(workspaceSlug string) []string {
 	return resources
 }
 
+// mcpResource is the address of /mcp a client names as its resource, without the query that picks the
+// toolsets it lists (/mcp?toolsets=kb): one sign-in serves /mcp whatever toolsets the URL names.
+func mcpResource(raw string) string {
+	address, _, _ := strings.Cut(raw, "?")
+	return strings.TrimRight(address, "/")
+}
+
 // allowCrossOrigin lets a browser-based client (a web IDE) read the protocol's answers; they carry no
 // cookie and no session.
 func allowCrossOrigin(response http.ResponseWriter) {
@@ -185,7 +192,7 @@ func (a *API) oauthToken(response http.ResponseWriter, request *http.Request) {
 		return
 	}
 	form := request.PostForm
-	resource := strings.TrimRight(form.Get("resource"), "/")
+	resource := mcpResource(form.Get("resource"))
 	var tokens auth.OAuthTokens
 	var err error
 	switch form.Get("grant_type") {
@@ -336,7 +343,7 @@ func (a *API) allowOAuth(response http.ResponseWriter, request *http.Request) {
 		refuse("invalid_request", "Colliedesk requires PKCE with code_challenge_method=S256.")
 		return
 	}
-	resource := strings.TrimRight(input.Resource, "/")
+	resource := mcpResource(input.Resource)
 	resources := a.mcpResources(who.Workspace.Slug)
 	if resource == "" {
 		resource = resources[0]

@@ -91,6 +91,9 @@ func (a *API) receivePolarWebhook(response http.ResponseWriter, request *http.Re
 		}
 		a.queueSubscribe(request.Context(), workspaceID, event.Subscription)
 	}
+	if result == store.SubscriptionApplied && incoming.Status == polarStatusActive {
+		a.tellOperatorOfSubscription(request.Context(), workspaceID, event.Subscription, incoming.Plan)
+	}
 	status := string(result)
 	if result == store.SubscriptionUnknownWorkspace {
 		status = webhookIgnored
@@ -155,9 +158,10 @@ func (a *API) queueSubscribe(ctx context.Context, workspaceID string, sub *polar
 	}
 }
 
-// recordReply counts a reply sent to a customer, by a person or an AI agent's token; a note is not a reply.
+// recordReply counts a reply sent to a customer, by a person or an AI agent's token; a note is not a
+// reply, and a sandbox's reply reaches nobody.
 func (a *API) recordReply(identity auth.Principal, kind string) {
-	if kind != "outgoing" {
+	if kind != "outgoing" || identity.Workspace.Sandbox {
 		return
 	}
 	by := "person"

@@ -1,5 +1,5 @@
 import { beforeEach, expect, test, vi } from 'vitest';
-import { checkoutSuccessPath, openCheckout } from './open-checkout';
+import { checkoutSuccessPath, openCheckout, resultsCheckoutSuccessPath } from './open-checkout';
 
 // The Polar embed SDK is the only mocked boundary.
 const sdk = vi.hoisted(() => ({ create: vi.fn() }));
@@ -105,4 +105,11 @@ test('an overlay that loads after the fallback started is closed, so it never co
     vi.useRealTimers();
     document.querySelectorAll('[role="status"]').forEach((node) => node.remove());
   }
+});
+
+test('a purchase started from the results comes back to the results', async () => {
+  const listeners = fakeCheckout();
+  await openCheckout('https://polar.example/checkout/1', resultsCheckoutSuccessPath);
+  listeners.get('success')?.({ preventDefault: vi.fn() });
+  expect(assign).toHaveBeenCalledWith('/results?view=history&checkout=success');
 });

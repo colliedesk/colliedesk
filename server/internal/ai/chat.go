@@ -91,7 +91,9 @@ func (g *ChatGate) leave(workspaceID string) {
 
 // ChatSurface is what a chat needs of its help chat channel and help center.
 type ChatSurface struct {
-	ChannelID     string
+	ChannelID string
+	// HelpCenterID is the help center the chat answers on: it reads only that help center's articles.
+	HelpCenterID  string
 	WorkspaceName string
 	Instructions  string
 }
@@ -107,6 +109,8 @@ type ChatSourceView struct {
 	Number int64  `json:"number"`
 	Title  string `json:"title"`
 	Folder string `json:"folder"`
+	// Public says the help center shows the article now: one kept for help chat has no address.
+	Public bool `json:"-"`
 }
 
 // ChatTurnView is a turn as the end user's browser reads it back.
@@ -162,15 +166,40 @@ func (s *Service) findChat(ctx context.Context, tx pgx.Tx, workspaceID string, b
 	if len(browser.TokenHash) != 32 || !isUUID(browser.ChannelID) {
 		return "", "", time.Time{}, false, nil
 	}
-	query := `SELECT id::text,status,last_turn_at FROM ai_chat_sessions WHERE workspace_id=$1 AND channel_id=$2 AND token_hash=$3 AND status<>'ended' AND last_turn_at>$4`
+	// A chat with a live chat going is kept however long ago the AI last answered (docs/internals/live-chat.md).
+	query := `SELECT id::text,status,last_turn_at FROM ai_chat_sessions s WHERE workspace_id=$1 AND channel_id=$2 AND token_hash=$3 AND status<>'ended'
+		AND (last_turn_at>$4 OR EXISTS (SELECT 1 FROM live_chats l WHERE l.workspace_id=s.workspace_id AND l.session_id=s.id AND l.ended_at IS NULL))`
 	if lock {
-		query += ` FOR UPDATE`
+		query += ` FOR UPDATE OF s`
 	}
 	err = tx.QueryRow(ctx, query, workspaceID, browser.ChannelID, browser.TokenHash, s.now().UTC().Add(-ChatKeptFor)).Scan(&id, &status, &last)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", "", time.Time{}, false, nil
 	}
 	return id, status, last, err == nil, err
+}
+
+// ChatArticleOf is the article help center helpCenterID ("" the primary) shows under number, in
+// language locale, when its chat may read it; found is false for a draft, a number of no article, one
+// that help center does not show and one kept away from AI. It reads as that help center's reader.
+func (s *Service) ChatArticleOf(ctx context.Context, workspaceID, helpCenterID string, number int64, locale string) (ChatArticleRef, bool, error) {
+	var ref ChatArticleRef
+	var found bool
+	if number <= 0 {
+		return ref, false, nil
+	}
+	err := s.inHelpChat(ctx, workspaceID, helpCenterID, func(tx pgx.Tx) error {
+		id, err := store.ChatKBArticleIDOf(ctx, tx, workspaceID, number)
+		if err != nil || id == "" {
+			return err
+		}
+		article, ok, err := store.ChatKBArticleByIDIn(ctx, tx, workspaceID, id, locale)
+		if ok && article.Public {
+			ref, found = refOf(article), true
+		}
+		return err
+	})
+	return ref, found, err
 }
 
 // ChatSessionOf reads a browser's chat; found is false without one.
@@ -203,7 +232,7 @@ func turnView(turn ChatTurn) ChatTurnView {
 		view.Redacted = strings.Contains(*turn.Answer, ChatHidden)
 	}
 	for _, source := range turn.Sources {
-		item := ChatSourceView{Number: source.Number}
+		item := ChatSourceView{Number: source.Number, Public: source.Public}
 		if source.Title != nil {
 			item.Title = *source.Title
 		}
@@ -341,6 +370,17 @@ func (s *Service) ChatTurn(ctx context.Context, workspaceID string, in ChatTurnI
 func (s *Service) startChatTurn(ctx context.Context, workspaceID string, in ChatTurnInput, question string) (chatTurnStart, error) {
 	var start chatTurnStart
 	now := s.now().UTC()
+	// The article the end user reads, by its number on the chat's help center: read as that help
+	// center's reader, before the write below.
+	if in.ViewingArticle > 0 {
+		if err := s.inHelpChat(ctx, workspaceID, in.Surface.HelpCenterID, func(tx pgx.Tx) error {
+			var err error
+			start.viewing, err = store.ChatKBArticleIDOf(ctx, tx, workspaceID, in.ViewingArticle)
+			return err
+		}); err != nil {
+			return start, err
+		}
+	}
 	err := s.db.InWorkspace(ctx, workspaceID, func(tx pgx.Tx) error {
 		id, _, _, found, err := s.findChat(ctx, tx, workspaceID, in.Browser, true)
 		if err != nil {
@@ -385,11 +425,6 @@ func (s *Service) startChatTurn(ctx context.Context, workspaceID string, in Chat
 		if turns >= ChatTurnsPerSession {
 			return ErrChatFull
 		}
-		if in.ViewingArticle > 0 {
-			if start.viewing, err = store.ChatKBArticleIDOf(ctx, tx, workspaceID, in.ViewingArticle); err != nil {
-				return err
-			}
-		}
 		return tx.QueryRow(ctx, `INSERT INTO ai_chat_turns(workspace_id,session_id,seq,question,viewing_kb_article_id,status,created_at)
 			VALUES($1,$2,$3,$4,$5,'streaming',$6) RETURNING id::text`, workspaceID, id, turns+1, question, nullable(start.viewing), now).Scan(&start.turnID)
 	})
@@ -408,7 +443,7 @@ type chatOutcome struct {
 func (s *Service) answerChatTurn(ctx context.Context, workspaceID string, binding Binding, in ChatTurnInput, question string, start chatTurnStart, events ChatEvents) error {
 	outcome := chatOutcome{model: binding.Model}
 	prompt, err := s.ChatPrompt(ctx, binding, workspaceID, ChatPromptInput{WorkspaceName: in.Surface.WorkspaceName, Instructions: in.Surface.Instructions,
-		History: start.history, Question: question, ViewingArticleID: start.viewing, Locale: in.Locale})
+		History: start.history, Question: question, ViewingArticleID: start.viewing, Locale: in.Locale, HelpCenterID: in.Surface.HelpCenterID})
 	switch {
 	case err != nil:
 		outcome.status, outcome.errorCode = ChatFailed, "model_failed"
@@ -426,7 +461,7 @@ func (s *Service) answerChatTurn(ctx context.Context, workspaceID string, bindin
 	store, cancel := context.WithTimeout(context.WithoutCancel(ctx), chatStoreTimeout)
 	defer cancel()
 	if outcome.status == ChatOverLimit {
-		related, err := s.chatRelated(store, workspaceID, question)
+		related, err := s.chatRelated(store, workspaceID, in.Surface.HelpCenterID, question)
 		if err != nil {
 			slog.Error("ai chat: related articles", "workspace_id", workspaceID, "error", err)
 		}
@@ -500,10 +535,10 @@ func (s *Service) streamChat(ctx context.Context, workspaceID string, binding Bi
 }
 
 // chatRelated are the articles that best match a question the chat could not answer (paused).
-func (s *Service) chatRelated(ctx context.Context, workspaceID, question string) ([]ChatArticleRef, error) {
+func (s *Service) chatRelated(ctx context.Context, workspaceID, helpCenterID, question string) ([]ChatArticleRef, error) {
 	var related []ChatArticleRef
-	err := s.db.InWorkspace(ctx, workspaceID, func(tx pgx.Tx) error {
-		docs, err := store.AIRetrieve(ctx, tx, workspaceID, store.AIRetrievalQuery{Text: question, KBLimit: chatRelated})
+	err := s.inHelpChat(ctx, workspaceID, helpCenterID, func(tx pgx.Tx) error {
+		docs, err := store.AIRetrieve(ctx, tx, workspaceID, store.AIRetrievalQuery{Text: question, KBLimit: chatRelated, HelpChat: true})
 		if err != nil {
 			return err
 		}
@@ -513,7 +548,8 @@ func (s *Service) chatRelated(ctx context.Context, workspaceID, question string)
 			known[a.ID] = a
 		}
 		for _, doc := range docs {
-			if a, ok := known[doc.KBArticleID]; ok && doc.Kind == store.AIRetrievedKBArticle && len(related) < chatRelated {
+			// The paused chat offers articles to read instead: only those the help center shows.
+			if a, ok := known[doc.KBArticleID]; ok && a.Public && doc.Kind == store.AIRetrievedKBArticle && len(related) < chatRelated {
 				related = append(related, refOf(a))
 			}
 		}
@@ -560,7 +596,7 @@ func (s *Service) ChatPrewarm(ctx context.Context, workspaceID string, surface C
 	if err != nil || !aiprovider.Caches(binding.Provider) {
 		return err
 	}
-	prompt, err := s.ChatPrompt(ctx, binding, workspaceID, ChatPromptInput{WorkspaceName: surface.WorkspaceName, Instructions: surface.Instructions, Question: "?"})
+	prompt, err := s.ChatPrompt(ctx, binding, workspaceID, ChatPromptInput{WorkspaceName: surface.WorkspaceName, Instructions: surface.Instructions, Question: "?", HelpCenterID: surface.HelpCenterID})
 	if err != nil || !prompt.Whole {
 		return err
 	}
@@ -593,17 +629,25 @@ func (s *Service) ChatPrewarm(ctx context.Context, workspaceID string, surface C
 	return s.noteChatCache(ctx, workspaceID, prompt.Fingerprint, binding.Model, s.now().UTC())
 }
 
-// ChatPreviewResult is an admin's trial answer.
+// ChatPreviewResult is a trial answer of the test chat.
 type ChatPreviewResult struct {
-	Answer   string           `json:"answer"`
-	Status   string           `json:"status"`
-	Sources  []ChatSourceView `json:"sources"`
-	Redacted bool             `json:"redacted"`
+	// AnsweredBy is the AI that wrote it.
+	AnsweredBy ChatAnsweredBy   `json:"answered_by"`
+	Answer     string           `json:"answer"`
+	Status     string           `json:"status"`
+	Sources    []ChatSourceView `json:"sources"`
+	Redacted   bool             `json:"redacted"`
 	// Whole says the AI read every article (else the best excerpts); Articles is how many it read.
 	Whole    bool `json:"whole"`
 	Articles int  `json:"articles"`
 	// TookMS is from the question to the end of the answer.
 	TookMS int `json:"took_ms"`
+}
+
+// ChatAnsweredBy names the provider and model of an answer.
+type ChatAnsweredBy struct {
+	Label string `json:"label"`
+	Model string `json:"model"`
 }
 
 // chatCollector gathers an answer's events into a ChatPreviewResult.
@@ -618,7 +662,7 @@ func (c *chatCollector) Delta(text string) { c.answer.WriteString(text) }
 func (c *chatCollector) Error(code string) { c.failed = code }
 func (c *chatCollector) Sources(sources []ChatArticleRef) {
 	for _, source := range sources {
-		c.result.Sources = append(c.result.Sources, ChatSourceView{Number: source.Number, Title: source.Title, Folder: source.Folder})
+		c.result.Sources = append(c.result.Sources, ChatSourceView{Number: source.Number, Title: source.Title, Folder: source.Folder, Public: source.Public})
 	}
 }
 func (c *chatCollector) Done(status string, _ []string, redacted bool) {
@@ -630,14 +674,16 @@ type ChatPreviewError struct{ Code string }
 
 func (e *ChatPreviewError) Error() string { return "the AI chat preview failed: " + e.Code }
 
-// ChatPreview answers a question as the chat would, for an admin trying it: nothing is stored but the
-// call's usage, which counts toward the chat's limits.
-func (s *Service) ChatPreview(ctx context.Context, workspaceID string, actor Actor, surface ChatSurface, question string) (ChatPreviewResult, error) {
+// ChatPreview answers a question as the chat would, in the help center language locale ("" its
+// primary), for a member of the team testing it: nothing is stored but the call's usage, which counts
+// toward the chat's limits. While AI chat is off it answers with the AI turning the chat on would use
+// (resolvePreview); ErrNoChatModel without one.
+func (s *Service) ChatPreview(ctx context.Context, workspaceID string, actor Actor, surface ChatSurface, question, locale string) (ChatPreviewResult, error) {
 	question = strings.TrimSpace(question)
 	if question == "" || len([]rune(question)) > ChatQuestionRunes {
 		return ChatPreviewResult{}, &InvalidError{Message: fmt.Sprintf("Write a question of at most %d characters.", ChatQuestionRunes)}
 	}
-	binding, err := s.Resolve(ctx, workspaceID, SlotChat)
+	binding, err := s.resolvePreview(ctx, workspaceID)
 	if err != nil {
 		return ChatPreviewResult{}, err
 	}
@@ -647,17 +693,19 @@ func (s *Service) ChatPreview(ctx context.Context, workspaceID string, actor Act
 	defer s.chats.leave(workspaceID)
 	started := time.Now()
 	binding.call.Actor = actor
-	prompt, err := s.ChatPrompt(ctx, binding, workspaceID, ChatPromptInput{WorkspaceName: surface.WorkspaceName, Instructions: surface.Instructions, Question: question})
+	prompt, err := s.ChatPrompt(ctx, binding, workspaceID, ChatPromptInput{WorkspaceName: surface.WorkspaceName, Instructions: surface.Instructions, Question: question,
+		HelpCenterID: surface.HelpCenterID, Locale: locale})
 	if err != nil {
 		return ChatPreviewResult{}, err
 	}
-	collector := &chatCollector{result: ChatPreviewResult{Sources: []ChatSourceView{}, Whole: prompt.Whole, Articles: len(prompt.Articles)}}
+	collector := &chatCollector{result: ChatPreviewResult{Sources: []ChatSourceView{}, Whole: prompt.Whole, Articles: len(prompt.Articles),
+		AnsweredBy: ChatAnsweredBy{Label: binding.call.Label, Model: binding.Model}}}
 	if len(prompt.Articles) == 0 {
 		collector.result.Status = ChatNoSource
 	} else {
 		outcome := s.streamChat(ctx, workspaceID, binding, prompt, collector)
 		if outcome.status == ChatOverLimit {
-			related, err := s.chatRelated(ctx, workspaceID, question)
+			related, err := s.chatRelated(ctx, workspaceID, surface.HelpCenterID, question)
 			if err != nil {
 				return ChatPreviewResult{}, err
 			}
@@ -728,4 +776,30 @@ func (s *Service) ChatHandedOff(ctx context.Context, workspaceID, sessionID, con
 			workspaceID, sessionID, conversationID, s.now().UTC())
 		return err
 	})
+}
+
+// StartChatAtHandoff starts the browser's chat at a "Talk to a person" that came before any question
+// (the AI is off, or nothing was asked): the only other way a chat starts than its first question. A
+// chat the browser has is returned as it is. It holds no turn, so no AI chat list or count sees it.
+func (s *Service) StartChatAtHandoff(ctx context.Context, workspaceID string, browser ChatBrowser, started string) (string, error) {
+	var id string
+	err := s.db.InWorkspace(ctx, workspaceID, func(tx pgx.Tx) error {
+		found := false
+		var err error
+		if id, _, _, found, err = s.findChat(ctx, tx, workspaceID, browser, true); err != nil || found {
+			return err
+		}
+		if started != SurfaceArticle && started != SurfaceWidget {
+			started = SurfaceHelpCenter
+		}
+		// A chat that ended or expired under the same token gives its token up first.
+		if _, err := tx.Exec(ctx, `UPDATE ai_chat_sessions SET token_hash=sha256(token_hash||id::text::bytea) WHERE workspace_id=$1 AND channel_id=$2 AND token_hash=$3`,
+			workspaceID, browser.ChannelID, browser.TokenHash); err != nil {
+			return err
+		}
+		now := s.now().UTC()
+		return tx.QueryRow(ctx, `INSERT INTO ai_chat_sessions(workspace_id,channel_id,token_hash,surface,created_at,last_turn_at) VALUES($1,$2,$3,$4,$5,$5) RETURNING id::text`,
+			workspaceID, browser.ChannelID, browser.TokenHash, started, now).Scan(&id)
+	})
+	return id, err
 }
