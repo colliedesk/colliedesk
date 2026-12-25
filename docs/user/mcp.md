@@ -115,6 +115,7 @@ Then ask the agent, for example: "Triage the open conversations nobody owns: tag
 with `billing` and leave a note with a summary."
 
 Coming from a Freshdesk MCP server? [Which tool does each Freshdesk action](freshdesk-mcp-map.md).
+Still choosing a helpdesk? See [helpdesk MCP servers compared](https://colliedesk.com/helpdesk-mcp-server).
 
 ## Toolsets
 
