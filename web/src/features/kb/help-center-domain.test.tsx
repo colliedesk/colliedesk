@@ -18,9 +18,9 @@ const records = [
 const pending = { ...none, hostname: 'help.acme.example', status: 'pending', records, created_at: '2026-10-22T08:00:00Z', address_url: 'https://help.acme.example' };
 const active = { ...pending, status: 'active', verified_at: '2026-10-22T08:05:00Z', checked_at: '2026-10-22T08:05:00Z' };
 
-function open(canManage: boolean) {
+function open(canManage: boolean, on = true) {
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-    <HelpCenterDomainSection canManage={canManage} timezone="Asia/Tokyo" /></QueryClientProvider>);
+    <HelpCenterDomainSection canManage={canManage} on={on} timezone="Asia/Tokyo" /></QueryClientProvider>);
 }
 
 test('an admin sets a domain, sees the records to copy, checks it and it becomes active', async () => {
@@ -165,6 +165,16 @@ test('the card says to verify by TXT first and then change the CNAME, before the
   open(true);
   await screen.findByText('The help center is served on help.acme.example.');
   expect(screen.queryByText(/Verify by TXT first/)).not.toBeInTheDocument();
+});
+
+test.each([['opened', null], ['failed', 'https://help.acme.example has no valid certificate yet.']])('while the help center is off, a verified domain whose last check %s is neither linked nor said to serve', async (_name, found) => {
+  serve({ 'GET /api/v1/help-center/domain': () => json(200, { ...active, address_checked_at: '2026-10-22T08:05:01Z', address_error: found }) });
+  open(true, false);
+  const state = await screen.findByText('help.acme.example is verified. The help center serves there once you turn it on.');
+  expect(state).toHaveAttribute('role', 'status');
+  expect(state).toHaveAttribute('data-on', 'false');
+  expect(screen.queryByRole('link', { name: 'https://help.acme.example' })).not.toBeInTheDocument();
+  expect(screen.queryByText(/served on|opens this help center|certificate/)).not.toBeInTheDocument();
 });
 
 test('under the status, one line says whether the address really opens with the help center, and what to do when not', async () => {
@@ -317,7 +327,7 @@ test('Check now brings what it found into view once and keeps the focus on the b
     'DELETE /api/v1/help-center/domain': () => json(200, none),
   });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<QueryClientProvider client={client}><HelpCenterDomainSection canManage timezone="Asia/Tokyo" /></QueryClientProvider>);
+  render(<QueryClientProvider client={client}><HelpCenterDomainSection canManage on timezone="Asia/Tokyo" /></QueryClientProvider>);
   await screen.findByText(/is waiting for its DNS records/);
   await client.refetchQueries();
   fireEvent.click(screen.getByRole('button', { name: 'Set domain' }));

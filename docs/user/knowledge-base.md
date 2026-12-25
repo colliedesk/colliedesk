@@ -1654,6 +1654,7 @@ the result. When the address does not open with the help center, the state no lo
 it says what a visitor sees there, for example *https://help.example.com answers, but not with this help
 center.*, and the line under it repeats that and says what to do:
 
+- *… is verified. The help center serves there once you turn it on.* The help center is off.
 - *HTTPS works: https://help.example.com opens this help center.* Everything is in place.
 - *… has no valid certificate yet …*: the certificate is not issued yet. Press **Check now** again in a
   minute. If it still fails on a server you run yourself, its reverse proxy cannot get a certificate
@@ -1933,8 +1934,8 @@ was removed), the status and the test say so: enter the secret again and save.
   page asks to wait a minute.
 - During a Colliedesk Cloud **trial**, pages ask search engines not to index them. A paid plan lifts
   this.
-- A **locked** workspace (trial over, nothing paid) has no help center: its addresses say "This page
-  does not exist", like a help center that is off. Paying brings it back at once.
+- A **locked** workspace (trial over, nothing paid) has no help center: its addresses answer
+  like those of a help center that is off (next point). Paying brings it back at once.
 - An address that is no open help center (unknown, off, locked or mistyped) gets one `404` page, the
   same for every cause, so it tells a stranger nothing the address does not: "This help center is not
   published, or the page does not exist", and that an admin can check it in **Knowledge base →

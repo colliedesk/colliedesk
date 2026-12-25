@@ -49,7 +49,7 @@ export function HelpCenterSettingsByIdRoute({ helpCenterId }: { helpCenterId: st
         <HelpCenterHomeOrderSection />
         <section className="settings-card" aria-label={text.settingsOf(heading)}>
           <div className="settings-body">
-            <HelpCenterDomainSection canManage={canManage} timezone={timezone} />
+            <HelpCenterDomainSection canManage={canManage} on={center.enabled} timezone={timezone} />
             <HelpCenterSearchConsoleSection canManage={canManage} />
             <HelpCenterAnalyticsSection canManage={canManage} timezone={timezone} />
             <LanguagesSection />

@@ -87,7 +87,7 @@ export function HelpCenterSettings({ canManage, workspaceName, timezone = 'UTC' 
     <HelpCenterShowTags field="show_author" settings={settings.data} canManage={canManage} />
     <HelpCenterFeedbackConversations settings={settings.data} canManage={canManage} />
     <PrimaryRequests canManage={canManage} timezone={timezone} />
-    <HelpCenterDomainSection canManage={canManage} timezone={timezone} />
+    <HelpCenterDomainSection canManage={canManage} on={on} timezone={timezone} />
     <HelpCenterSearchConsoleSection canManage={canManage} />
     <HelpCenterAnalyticsSection canManage={canManage} timezone={timezone} />
     <HelpCenterFreshdeskRedirectSection />
