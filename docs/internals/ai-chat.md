@@ -172,22 +172,26 @@ leaves still gets the answer stored and metered, and reads it back with `GET …
 - **Sentences and the contact filter** (`chat-filter.go`): text is sent at a sentence's end, or early
   at 200 characters or 1.5 s, at the last space that does not split a run of number groups (`+84 912
   345` waits for `678`). An email address, a run of 6 or more digits (compared digits only, so
-  `10.000.000` and `10,000,000` are the same; any script's decimal digits and the symbols that show
-  one digit (superscript, subscript, circled, parenthesized, `0️⃣` keycaps) count as their ASCII digit,
-  combining marks on a digit are ignored, and any Unicode space, dash, dot, Arabic separator (`٫`
-  `٬`) or invisible format character between groups is a separator, in the answer and the articles
-  alike, so `０９１２–３４５–６７８`, `٠٩١٢٬٣٤٥٬٦٧٨` and `⁰⁹¹² ³⁴⁵ ⁶⁷⁸` are `0912345678`,
-  `chat-phone-fold.go`; only two forms written with dashes and no spaces are not a number
-  (`isDashedRangeOrDate`): a range whose sides have three digits or fewer, `100-500` or `9–5`; and a
-  real year, month and day, `2026-11-15`. Every other dashed form still is a number, because the
-  common short phone numbers are dashed groups of four or three and four digits: `1900-1234`,
-  `1800–6789`, `2123-4567`, `555-1234`, `0987–654–321`, `12345-6789`. A range of years, `2024–2026`,
-  is hidden too: a made-up hotline such as `1900-2000` or `1900–2050` reads the same, and hiding a
-  sentence costs less than showing an invented number) or a link (scheme, `www.`, a domain with a path, or a
+  `10.000.000` and `10,000,000` are the same; numbers written with Unicode are the next point) or a
+  link (scheme, `www.`, a domain with a path, or a
   bare lower-case domain under any top-level domain of letters, not a file name such as `invoice.pdf`; compared without scheme and `www.`, a translated `<placeholder>` keeps the
   part before it) that the articles the AI read do not hold replaces its whole sentence with
   `[contact details hidden — not in the articles]`. The 20 answers of the eval keep every word
   (`TestRealAnswersFromTheArticlesAreNeverHidden`).
+- **Numbers written with Unicode** (`chat-phone-fold.go`): the answer and the articles are folded the
+  same way, so `０９１２–３４５–６７８`, `٠٩١٢٬٣٤٥٬٦٧٨` and `⁰⁹¹² ³⁴⁵ ⁶⁷⁸` are all `0912345678`. Digits of any
+  script, symbols that show one digit and Chinese numerals are their ASCII digit; Unicode spaces, dashes,
+  dots and brackets are a separator; characters that do not show, and the `**` of bold text, which the
+  chat page takes out, are dropped. Six digits or more written in ASCII must be in the articles, whatever
+  their shape (`987-654`, `2026-11-15`). A number that only folding shows is let through when it is a
+  range of up to three digits a side (`100–500`), a real date (`2026–11–15`), times (`9.00–17.00`), a
+  price, percentage or order number with its sign (`$1000–2000`, `#5731–5740`), a range of grouped
+  thousands (`1.000–5.000`), or a known number with a few digits next to it (`0912 345 678 – 24/7`).
+  Every other dashed form is a phone number: `1900–1234`, `555–1234`, and a range of years or plain
+  four-digit numbers (`2024–2026`, `1000–5000`), which reads the same as a made-up hotline
+  (`1900–2000`); hiding a sentence costs less than showing one. Not read as separators, in ASCII or
+  fullwidth: the slash, comma and colon (dates, prices, times). Groups on separate lines, or written as
+  words, are not found either.
 - **Citations**: `[#number]` of the articles the prompt held, in the order first cited, are the
   sources; none makes the turn `no_source`. A knowledge base with no article answers `no_source`
   without a call.
