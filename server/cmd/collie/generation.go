@@ -55,6 +55,7 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/telemetry"
 	"github.com/colliedesk/colliedesk/server/internal/timerules"
 	"github.com/colliedesk/colliedesk/server/internal/trialreminder"
+	"github.com/colliedesk/colliedesk/server/internal/webhooks"
 	"github.com/colliedesk/colliedesk/server/internal/webui"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -258,6 +259,14 @@ func newGeneration(p *process, loaded serverconfig.Loaded, config builtConfig, l
 		quiet.Mailer, quiet.From = gate, "noreply@"+emailConfig.MailFromDomain
 	}
 	g.Go(func(ctx context.Context) { quiet.Run(ctx, 15*time.Minute) })
+	// Outbound webhooks tell other systems about conversations (docs/user/webhooks.md). They reach a
+	// private address only where the operator allows private base URLs; the people who can change the
+	// workspace's settings are emailed about one that turned itself off.
+	hooks := webhooks.Worker{Store: channelStore, Sender: webhooks.NewSender(config.AllowPrivateBaseURLs, nil, nil), Origin: origin, HelpCenterDomain: helpCenterDomain}
+	if emailConfig.SMTP.Configured() && emailConfig.MailFromDomain != "" {
+		hooks.Mailer, hooks.From = gate, "noreply@"+emailConfig.MailFromDomain
+	}
+	g.Go(func(ctx context.Context) { hooks.Run(ctx, 2*time.Second) })
 	// Their reminder and overdue emails go from the platform address, on a server that sends mail.
 	if emailConfig.SMTP.Configured() && emailConfig.MailFromDomain != "" {
 		alerts := sla.Alerts{Store: channelStore, Mailer: gate, From: "noreply@" + emailConfig.MailFromDomain,

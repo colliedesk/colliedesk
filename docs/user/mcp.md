@@ -143,8 +143,8 @@ https://<your-colliedesk>/mcp?toolsets=kb,help_center
 | `imports` | 12 | Moving data in from another helpdesk: preview, run, report and undo an import |
 | `autofix` | 19 | Autofix: fixes a coding agent writes from conversations, the GitHub repositories and coding agents they use |
 | `team` | 13 | The team: invites, roles and members, sign-in sessions and tokens |
-| `workspace` | 19 | The workspace and your account: settings, name and address, reply targets, numbering, results, history and team reports, billing, export and your own preferences |
-| `all` | 307 | Every tool |
+| `workspace` | 23 | The workspace and your account: settings, name and address, reply targets, numbering, results, history and team reports, webhooks, billing, export and your own preferences |
+| `all` | 311 | Every tool |
 <!-- /generated -->
 
 - **Claude and ChatGPT (custom connector):** put the URL with `?toolsets=…` in the connector's URL
@@ -222,6 +222,10 @@ which toolset a task needs.
 | `colliedesk_rules_list` | channels | Lists the [rules](rules.md), on arrival and after a wait, in order, with what they did, failures and warnings, or the ones in the trash | `channels:read` |
 | `colliedesk_rule_save` | channels | Adds a rule on arrival or after a wait, or changes one: conditions, actions, wait, on or off, its place in the order | `channels:update`, `conversations:read` |
 | `colliedesk_rule_trash` | channels | Moves a rule to the trash for 30 days, or puts it back in its place; changes no conversation | `channels:update` |
+| `colliedesk_webhooks_get` | workspace | Lists the [webhooks](webhooks.md), or one's delivery log of 30 days with each try and, when asked, what was sent | `conversations:read`, `messages:read`, `workspace:update` |
+| `colliedesk_webhook_save` | workspace | Adds a webhook, changes it, turns it on or off, or rotates its signing secret; a secret is shown once | `conversations:read`, `messages:read`, `workspace:update` |
+| `colliedesk_webhook_send` | workspace | Sends a webhook a test event, or sends events of its log again. Cannot be undone | `conversations:read`, `messages:read`, `workspace:update` |
+| `colliedesk_webhook_delete` | workspace | Deletes a webhook and its delivery log for good. Cannot be undone | `workspace:update` |
 | `colliedesk_kb_collections_list` | inbox | Lists the knowledge base collections (at most six levels deep) with how many articles each holds, or those in the trash | `kb_articles:read` |
 | `colliedesk_kb_collection_create` | kb | Adds a collection, at the top or inside another | `kb_articles:create` |
 | `colliedesk_kb_collection_update` | kb | Renames, reorders or moves a collection | `kb_articles:update` |

@@ -9,7 +9,7 @@ import type { ReactNode } from 'react';
 export type SettingsPath = '/settings' | '/settings/account' | '/settings/general' | '/settings/members' | '/settings/saved-replies' | '/settings/tags' | '/settings/rules' | '/settings/data'
   | '/settings/billing' | '/settings/ai' | '/settings/autofix' | '/settings/channels' | '/settings/help-chat' | '/settings/fields'
   | '/settings/channels/type/email' | '/settings/channels/type/web_form' | '/settings/channels/type/help_chat'
-  | '/settings/channels/type/zalo' | '/settings/targets' | '/settings/roles';
+  | '/settings/channels/type/zalo' | '/settings/targets' | '/settings/roles' | '/settings/webhooks';
 // tag: a word after the label (Coming, on a page that is reserved). dot: the name of a warning dot after it.
 export interface NavItem { label: string; to: SettingsPath; hash?: string; current?: boolean; tag?: string; dot?: string }
 

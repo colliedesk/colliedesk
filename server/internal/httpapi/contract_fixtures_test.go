@@ -83,6 +83,7 @@ type contractFixture struct {
 	kbTemplates                                        contractKBTemplates
 	kbReviews                                          contractKBReviews
 	rules                                              contractRules
+	webhooks                                           contractWebhooks
 	imports                                            importJobs
 	// aiProviderID is changed, checked and finally deleted by the AI cases.
 	aiProviderID string
@@ -354,7 +355,7 @@ func newContractFixture(t *testing.T) contractFixture {
 	oauthClientID := registerContractOAuthClient(t, api)
 	return contractFixture{procedures: procedures, lookupURL: lookups.URL(), lookupServerID: lookupServerID, trialOfferToken: trialOfferToken, trialAcceptToken: trialAcceptToken, oauthClientID: oauthClientID, intakeCardID: intakeCardID, operatorRequestID: operatorRequestID, operatorCancelID: operatorCancelID, operatorLink: operatorLink, operatorToken: operatorToken, operatorLogoutToken: operatorLogoutToken, operatorCookie: operatorCookie, github: github, fixID: fixID, webFormChannelID: channelIDs["web_form"], emailChannelID: channelIDs["email"], secondEmailChannelID: billing.ID, aiTriageAutoID: aiTriageAutoID, aiTriageAutoConversation: autoTriageConversation, aiDraftID: aiDraftID, aiChatID: aiChatID, backtestID: backtestID, backtestDeleteID: backtestDeleteID, aiTriageID: aiTriageID, aiTriageOtherID: aiTriageOtherID, aiTriageOtherConversation: otherTriageConversation, aiTriageNewConversation: newTriageConversation, aiDraftsProviderID: draftsProvider, aiProviderID: aiProviderID, imports: imports, requestToken: requestToken, approveRequestID: approveRequestID, rejectRequestID: rejectRequestID, cancelRequestID: cancelRequestID, roleID: roleID, spareRoleID: spareRoleID, deletedRoleID: deletedRoleID, agentID: agentID, api: api, portalToken: portalToken, webhookBody: string(subscription.event("subscription.updated")), inboundSecret: inboundSecret, failedReplyID: failedReplyID, noteID: noteID, deleteChannelToken: deleteChannelToken, adminToken: adminToken, agentToken: agentSession.Token,
 		contactID: contactID, conversationID: conversationID, mergeDuplicateID: mergeDuplicateID, undoMergeID: undoMergeID, timeEntryID: timeEntryID, inviteID: inviteID, waitingInviteID: waitingInviteID, revocableInviteID: revocableInviteID, sessionID: sessionID,
-		updateTagID: updateTagID, deleteTagID: deleteTagID, updateReplyID: updateReplyID, updateReplySeen: updateReplySeen, deleteReplyID: deleteReplyID, trashReplyID: trashReplyID, restoreReplyID: restoreReplyID, restoreReplySeen: restoreReplySeen, deleteReplySeen: deleteReplySeen, trashReplySeen: trashReplySeen, updateViewID: updateViewID, updateViewSeen: updateViewSeen, deleteViewID: deleteViewID, trashViewID: trashViewID, fieldID: fieldID, fieldSeen: fieldSeen, deleteFieldID: deleteFieldID, deleteGroupID: deleteGroupID, groupSeen: groupSeen, groupID: groupID, attachmentID: attachmentID, mailImagePath: mailImagePath, remoteImageURL: imageHost.URL + "/pasted.png", redeemToken: linkToken(t, redeemURL), usedInviteToken: linkToken(t, agentURL), logoutToken: logout.Token, kb: kb, kbTemplates: kbTemplates, kbReviews: kbReviews, rules: rules}
+		updateTagID: updateTagID, deleteTagID: deleteTagID, updateReplyID: updateReplyID, updateReplySeen: updateReplySeen, deleteReplyID: deleteReplyID, trashReplyID: trashReplyID, restoreReplyID: restoreReplyID, restoreReplySeen: restoreReplySeen, deleteReplySeen: deleteReplySeen, trashReplySeen: trashReplySeen, updateViewID: updateViewID, updateViewSeen: updateViewSeen, deleteViewID: deleteViewID, trashViewID: trashViewID, fieldID: fieldID, fieldSeen: fieldSeen, deleteFieldID: deleteFieldID, deleteGroupID: deleteGroupID, groupSeen: groupSeen, groupID: groupID, attachmentID: attachmentID, mailImagePath: mailImagePath, remoteImageURL: imageHost.URL + "/pasted.png", redeemToken: linkToken(t, redeemURL), usedInviteToken: linkToken(t, agentURL), logoutToken: logout.Token, kb: kb, kbTemplates: kbTemplates, kbReviews: kbReviews, rules: rules, webhooks: seedContractWebhooks(t, api, adminToken)}
 }
 
 // seedContractFields adds a required field that stays empty on the conversation, a dropdown with a
@@ -662,4 +663,18 @@ func seedContractProcedures(t *testing.T, api http.Handler, admin string) contra
 	decode(t, response, &trashed)
 	out.trashID, out.trashSeen = trashID, trashed.UpdatedAt
 	return out
+}
+
+// contractWebhooks are webhooks for their routes' cases: one with a failed test in its log to read,
+// change, test and send again, and one to delete. Their address answers nothing.
+type contractWebhooks struct{ id, seen, deleteID string }
+
+func seedContractWebhooks(t *testing.T, api http.Handler, admin string) contractWebhooks {
+	t.Helper()
+	const address = "http://127.0.0.1:1/contract"
+	kept, gone := makeWebhook(t, api, admin, address), makeWebhook(t, api, admin, address)
+	if response := request(t, api, http.MethodPost, "/api/v1/webhooks/"+kept.Webhook.ID+"/test", nil, admin, nil); response.Code != http.StatusCreated {
+		t.Fatalf("contract webhook test: %d %s", response.Code, response.Body.String())
+	}
+	return contractWebhooks{id: kept.Webhook.ID, seen: kept.Webhook.UpdatedAt.Format(time.RFC3339Nano), deleteID: gone.Webhook.ID}
 }

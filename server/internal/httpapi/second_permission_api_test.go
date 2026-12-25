@@ -10,11 +10,18 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/httpapi"
 )
 
-// secondPermissionRoutes are the routes that need a second permission besides the one of their row: each
+// readsConversations is what reading a conversation and its messages takes.
+const readsConversations = auth.PermConversationsRead + " " + auth.PermMessagesRead
+
+// secondPermissionRoutes are the routes that need more permissions than the one of their row: each
 // says so in routeAccess (Also), so the check, the contract and the MCP docs read one place (#790).
 var secondPermissionRoutes = []struct {
 	method, pattern, primary, also string
 }{
+	{http.MethodPost, "/api/v1/webhooks", auth.PermWorkspaceUpdate, readsConversations},
+	{http.MethodPatch, "/api/v1/webhooks/{id}", auth.PermWorkspaceUpdate, readsConversations},
+	{http.MethodGet, "/api/v1/webhooks/{id}/deliveries", auth.PermWorkspaceUpdate, readsConversations},
+	{http.MethodPost, "/api/v1/webhooks/{id}/deliveries/resend", auth.PermWorkspaceUpdate, readsConversations},
 	{http.MethodGet, "/api/v1/ai/procedures/{id}/drafts", auth.PermAIAssistRead, auth.PermConversationsRead},
 	{http.MethodGet, "/api/v1/time-entries/report", auth.PermResultsRead, auth.PermConversationsRead},
 	{http.MethodGet, "/api/v1/time-entries/export.csv", auth.PermResultsRead, auth.PermConversationsRead},
@@ -52,29 +59,35 @@ func TestASecondPermissionIsCheckedFromTheRouteTable(t *testing.T) {
 	for _, route := range secondPermissionRoutes {
 		key := route.method + " " + route.pattern
 		access := table[key]
-		if access.Permission != route.primary || !slices.Equal(access.Also, []string{route.also}) {
-			t.Errorf("%s: routeAccess has %s also %v, want %s also [%s]", key, access.Permission, access.Also, route.primary, route.also)
+		also := strings.Fields(route.also)
+		them, holds := "it", " holds it: create a token that includes it "
+		if len(also) > 1 {
+			them, holds = "them", " holds them: create a token that includes them "
+		}
+		if access.Permission != route.primary || !slices.Equal(access.Also, also) {
+			t.Errorf("%s: routeAccess has %s also %v, want %s also %v", key, access.Permission, access.Also, route.primary, also)
 			continue
 		}
 		path := filledPath(route.pattern)
 		body := map[string]any{}
 		onlyPrimary := issueCustomToken(t, desk.api, desk.admin, "Only "+route.primary, route.primary).Token
 		response := request(t, desk.api, route.method, path, body, onlyPrimary, nil)
-		if missing, names, _ := permissionMissing(t, response); !missing || !slices.Equal(names, []string{route.also}) {
-			t.Errorf("%s with only %s: status=%d body=%s, want 403 permission_missing naming %s", key, route.primary, response.Code, response.Body.String(), route.also)
+		if missing, names, _ := permissionMissing(t, response); !missing || !slices.Equal(names, also) {
+			t.Errorf("%s with only %s: status=%d body=%s, want 403 permission_missing naming %v", key, route.primary, response.Code, response.Body.String(), also)
 		}
-		if !strings.Contains(response.Body.String(), " holds it: create a token that includes it ") {
-			t.Errorf("%s with only %s: body=%s, want the one permission named as it", key, route.primary, response.Body.String())
+		if !strings.Contains(response.Body.String(), holds) {
+			t.Errorf("%s with only %s: body=%s, want what is missing named as %s", key, route.primary, response.Body.String(), them)
 		}
 		// Lacking both: one 403 naming the route's permission first, then the second, as them.
 		response = request(t, desk.api, route.method, path, body, unrelated, nil)
-		if missing, names, _ := permissionMissing(t, response); !missing || !slices.Equal(names, []string{route.primary, route.also}) {
-			t.Errorf("%s with neither: status=%d body=%s, want one 403 naming %s then %s", key, response.Code, response.Body.String(), route.primary, route.also)
+		all := append([]string{route.primary}, also...)
+		if missing, names, _ := permissionMissing(t, response); !missing || !slices.Equal(names, all) {
+			t.Errorf("%s with neither: status=%d body=%s, want one 403 naming %v", key, response.Code, response.Body.String(), all)
 		}
-		if text := response.Body.String(); !strings.Contains(text, "not given "+route.primary+", "+route.also+". ") || !strings.Contains(text, " holds them: create a token that includes them ") {
+		if text := response.Body.String(); !strings.Contains(text, "not given "+strings.Join(all, ", ")+". ") || !strings.Contains(text, " holds them: create a token that includes them ") {
 			t.Errorf("%s with neither: body=%s, want both named in order, as them", key, text)
 		}
-		both := issueCustomToken(t, desk.api, desk.admin, "Both for "+key, route.primary, route.also).Token
+		both := issueCustomToken(t, desk.api, desk.admin, "All for "+key, all...).Token
 		for who, token := range map[string]string{"a token holding both": both, "an admin": desk.admin} {
 			if response := request(t, desk.api, route.method, path, body, token, nil); response.Code == http.StatusForbidden {
 				t.Errorf("%s by %s: status=403 body=%s, want the handler's answer", key, who, response.Body.String())

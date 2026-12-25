@@ -290,6 +290,11 @@ func sweepDaily(ctx context.Context, data *store.Store, kbSearchRetention func()
 		} else if purged > 0 {
 			slog.Info("purged saved replies deleted more than 30 days ago", "count", purged)
 		}
+		if pruned, err := data.PruneWebhookDeliveries(ctx); err != nil && ctx.Err() == nil {
+			slog.Error("prune old webhook deliveries", "error", err)
+		} else if pruned > 0 {
+			slog.Info("pruned webhook deliveries older than 30 days", "count", pruned)
+		}
 		if purged, err := data.PurgeKBTrash(ctx); err != nil && ctx.Err() == nil {
 			slog.Error("purge knowledge base trash", "error", err)
 		} else if purged != (store.KBPurge{}) {
