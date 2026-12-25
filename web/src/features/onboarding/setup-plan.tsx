@@ -57,6 +57,10 @@ function PlanRow({ step, progress, timezone, next, main, dismiss, canChange }: P
   </li>;
 }
 
+// takesTestMessage: the mailbox can take the message and send the reply. One that is off or cannot send fails at one of
+// the two; one whose inbound secret is not made yet does both.
+const takesTestMessage = (step: SetupStep) => step.key === 'email' && (step.state === 'waiting' || step.state === 'working' || step.detail === 'no_inbound_secret');
+
 // TryReply sends the person a test message to answer: the first thing on the plan until a reply went out.
 function TryReply({ navigate }: { navigate: (href: string) => void }) {
   const { send, pending, failed } = useTestMessage(navigate);
@@ -84,8 +88,8 @@ export function SetupPlan({ progress, me, heading, navigate }: { progress: Setup
   // an import running or done takes it away.
   const moving = importStep && config.data?.billing.enabled === true && importStep.status !== 'done' && importStep.state !== 'running'
     && (progress.migration_request !== null || importStep.status === 'not_started' || importStep.status === 'needs_attention');
-  // The test message needs a mailbox (the email step has begun), and is for the first reply still to come.
-  const tryReply = plan.some((step) => step.key === 'first_reply' && !stepIsSettled(step)) && progress.steps.some((step) => step.key === 'email' && step.state !== 'none');
+  // The test message is for the first reply still to come.
+  const tryReply = plan.some((step) => step.key === 'first_reply' && !stepIsSettled(step)) && progress.steps.some(takesTestMessage);
   const timezone = me.timezone;
   // Dismissing a step and the About your team answers are the workspace's (workspace:update): a person without it
   // gets neither, instead of a press that can only fail.

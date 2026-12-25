@@ -104,6 +104,23 @@ test('the plan offers no test message without a mailbox, after the first reply, 
   }
 });
 
+test('a mailbox that is off or cannot send gets no test message: Start on the email step stays the main button; one without its inbound secret gets it', () => {
+  serve();
+  const withDetail = (detail: string) => {
+    const progress = setupProgress({ email: 'needs_attention' });
+    return { ...progress, steps: progress.steps.map((step) => (step.key === 'email' ? { ...step, detail } : step)) };
+  };
+  for (const detail of ['off', 'cannot_send', 'sending_paused', 'gmail_broken']) {
+    const { unmount } = plan(withDetail(detail));
+    expect(screen.queryByRole('button', { name: 'Send yourself a test message' }), detail).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Start: Receive customer email' })).toHaveClass('primary-action');
+    unmount();
+  }
+  // The test message needs no inbound secret.
+  plan(withDetail('no_inbound_secret'));
+  expect(screen.getByRole('button', { name: 'Send yourself a test message' })).toBeInTheDocument();
+});
+
 test('a test message that could not be sent says why on the plan', async () => {
   serve({ 'POST /api/v1/channels/email/test-message': () => json(500, {}) });
   plan(setupProgress({ email: 'waiting' }));
