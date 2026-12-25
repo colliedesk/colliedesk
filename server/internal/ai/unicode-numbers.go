@@ -24,8 +24,9 @@ var (
 	groupedAmount = regexp.MustCompile(`^[1-9]\d{0,2}(?:[\x{a0}\x{202f}\x{2009}]\d{3})+$`)
 	// dashedGroups: three groups or more joined by long dashes ("0987–654–321"). Two are a range
 	// ("2024–2026"), and a dash with spaces around it separates two things ("0912 345 678 – 24/7").
-	dashedGroups = regexp.MustCompile(`\d+(?:[` + longDashes + `]\d+){2,}`)
-	dashedDate   = regexp.MustCompile(`^(?:\d{4}\D\d{1,2}\D\d{1,2}|\d{1,2}\D\d{1,2}\D\d{4})$`)
+	dashedGroups = regexp.MustCompile(`\(?\d+\)?(?:[` + longDashes + `]\(?\d+\)?){2,}`)
+	realDate     = regexp.MustCompile(`^(?:(?:19|20)\d\d\D(?:0?[1-9]|1[0-2])\D(?:0?[1-9]|[12]\d|3[01])|(?:0?[1-9]|[12]\d|3[01])\D(?:0?[1-9]|[12]\d|3[01])\D(?:19|20)\d\d)$`)
+	digitGroup   = regexp.MustCompile(`\d+`)
 )
 
 // foldNumberRune is r in ASCII when a number may be written with it, unicode.ReplacementChar when not,
@@ -41,9 +42,9 @@ func foldNumberRune(r rune) rune {
 		return digitValue(r)
 	case unicode.Is(unicode.Zs, r), strings.ContainsRune(longDashes, r):
 		return r
-	case unicode.Is(unicode.Cf, r):
+	case unicode.Is(unicode.Cf, r), unicode.Is(unicode.Variation_Selector, r), r == '\u034f':
 		return -1
-	case strings.ContainsRune("\u2010\u2011\u2212\ufe63\uff0d", r):
+	case unicode.Is(unicode.Pd, r), r == '\u2212':
 		return '-'
 	case strings.ContainsRune("（）＋．", r):
 		return r - '！' + '!'
@@ -70,7 +71,7 @@ func digitValue(r rune) rune {
 // foldNumber writes a run of foldNumberRune characters in ASCII, as far as its groups are one number.
 func foldNumber(run string) string {
 	run = dashedGroups.ReplaceAllStringFunc(run, func(groups string) string {
-		if dashedDate.MatchString(groups) {
+		if realDate.MatchString(groups) {
 			return groups
 		}
 		return strings.Map(func(r rune) rune {
@@ -129,4 +130,32 @@ func unicodeNumbers(text string) []unicodeNumber {
 		flush(len(text))
 	}
 	return found
+}
+
+// figuresFrom says whether number is a real date, or every group of its digits is a figure of its own in the
+// articles: plan sizes or a known hotline with its hours, which an answer joined ("10–50–200 seats"). Short
+// groups alone ("09 87 65") are too common to say so.
+func (f *chatFilter) figuresFrom(number string) bool {
+	if realDate.MatchString(number) {
+		return true
+	}
+	if f.groups == nil {
+		f.groups = map[string]bool{}
+		for _, group := range digitGroup.FindAllString(f.text, -1) {
+			f.groups[group] = true
+		}
+		for _, run := range unicodeNumbers(f.text) {
+			for _, group := range digitGroup.FindAllString(run.folded, -1) {
+				f.groups[group] = true
+			}
+		}
+	}
+	long := false
+	for _, group := range digitGroup.FindAllString(number, -1) {
+		if !f.groups[group] {
+			return false
+		}
+		long = long || len(group) >= 3
+	}
+	return long
 }
