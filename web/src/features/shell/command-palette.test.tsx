@@ -15,7 +15,7 @@ vi.mock('../contacts/contact-api', async (original) => ({ ...(await original<typ
 
 const workspaceId = '22222222-2222-4222-8222-222222222222';
 const meOf = (permissions: string[]): Me => ({
-  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: 'Sam', roles: rolesOf('admin'), timezone_override: null },
+  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: 'Sam', roles: rolesOf('admin'), timezone_override: null, public_name: null },
   workspace: { id: workspaceId, slug: 'beta-desk', name: 'Beta Desk', timezone: 'UTC' }, timezone: 'UTC', token: null,
   permissions: permissions as Me['permissions'], plan: null, ai_features: { triage: false, draft: false }, onboarding_goal: null, setup_guide_hidden: false,
 } as Me);
@@ -104,6 +104,14 @@ test('typing groups conversations and customers, the match in bold, the first ro
   expect(last).toHaveTextContent('See all results for “hana” in the inbox');
   // Spam is not searched by the inbox, so it is not counted.
   expect(last).toHaveTextContent('2 conversations');
+});
+
+test('each typed word is in bold wherever it is in the name, as the search finds every word in any order', async () => {
+  const { input } = open();
+  fireEvent.change(input, { target: { value: 'sato  HANA' } });
+  await screen.findByRole('group', { name: 'Customers' });
+  const bold = [...optionsOf('Customers')[0].querySelectorAll('.palette-name b')].map((b) => b.textContent);
+  expect(bold).toEqual(['Hana', 'Sato']);
 });
 
 test('See all results opens the inbox list searched in every status', async () => {

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/colliedesk/colliedesk/server/internal/configerr"
+	"github.com/colliedesk/colliedesk/server/internal/domain"
 	"github.com/colliedesk/colliedesk/server/internal/email"
 	"github.com/colliedesk/colliedesk/server/internal/workspacehost"
 )
@@ -36,6 +37,17 @@ func SiteURL(origin, domain, slug, custom string) string {
 		}
 	}
 	return scheme + "://" + host + port + base
+}
+
+// HelpCenterAddress is the public address of help center site, without a trailing slash: its custom
+// domain once one is active (CustomHost); else, for a help center other than the primary, /<handle>
+// below the primary's address (on the primary's custom domain, PrimaryHost, when it has one); else the
+// primary's own address (SiteURL). The site pages and the Freshdesk import's links both use it.
+func HelpCenterAddress(origin, hostDomain string, site domain.HelpCenterSite) string {
+	if site.Handle == "" || site.CustomHost != "" {
+		return SiteURL(origin, hostDomain, site.Slug, site.CustomHost)
+	}
+	return SiteURL(origin, hostDomain, site.Slug, site.PrimaryHost) + "/" + site.Handle
 }
 
 // URL is SiteURL for a workspace without a custom domain.

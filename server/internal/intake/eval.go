@@ -68,7 +68,35 @@ type EvalLabel struct {
 type EvalOptions struct {
 	Options    prompt.Snapshot
 	Thresholds map[string]float64
+	// Runs asks every case this many times in a row (1 when 0), so the runs after the first read the
+	// cache the first wrote.
+	Runs int
+	// Cost prices an answer's hops in micro-dollars; false, or a nil Cost, means the cost is unknown.
+	Cost func([]aiprovider.Hop) (int64, bool)
+	// CacheMayBeUnreported says the provider may leave cache figures out (aiprovider.UsageReport), so the
+	// ones it did not send are null.
+	CacheMayBeUnreported bool
 }
+
+// EvalUsage is what the run's calls used. A figure the provider or the server does not know is null,
+// never 0: a call without usage leaves the tokens unknown, one without a price the cost.
+type EvalUsage struct {
+	Calls            int      `json:"calls"`
+	InputTokens      *int64   `json:"input_tokens"`
+	CacheWriteTokens *int64   `json:"cache_write_tokens"`
+	CacheReadTokens  *int64   `json:"cache_read_tokens"`
+	OutputTokens     *int64   `json:"output_tokens"`
+	CacheHitRate     *float64 `json:"cache_hit_rate"`
+	// CostUSD is the calls priced at the prices the operator declared.
+	CostUSD *float64 `json:"cost_usd"`
+	// ProviderCost sums what the provider said the calls cost, in its own unit (OpenRouter: credits).
+	ProviderCost *float64 `json:"provider_cost"`
+
+	report aiprovider.UsageReport
+}
+
+// String is the run's one-line report.
+func (u EvalUsage) String() string { return u.report.String() }
 
 // EvalResult is what a run counts: per action the labelled cases and how they were decided, the
 // confusion of labels with answers, how many it would have applied at the thresholds and how many of
@@ -86,6 +114,10 @@ type EvalResult struct {
 	AppliedWrong  map[string]int                `json:"applied_wrong"`
 	LatencyP50MS  int                           `json:"latency_p50_ms"`
 	LatencyP95MS  int                           `json:"latency_p95_ms"`
+	// Runs is how many times each case was asked; Counts, Confusion, Failed, Applied and AppliedWrong
+	// count every answer.
+	Runs  int       `json:"runs"`
+	Usage EvalUsage `json:"usage"`
 }
 
 // Asker sends one request to the model and returns its answer.
@@ -121,9 +153,12 @@ func ReadEvalDataset(r io.Reader) ([]EvalCase, string, error) {
 // counted wrong. Severe errors: an attach labelled create (a new request merged into an old
 // conversation) and an ignore of a request.
 func Evaluate(ctx context.Context, cases []EvalCase, sha string, model string, options EvalOptions, ask Asker) (EvalResult, error) {
-	result := EvalResult{DatasetSHA256: sha, PromptVersion: prompt.Version, Model: model, Counts: map[string]store.IntakeCounts{},
+	runs := max(options.Runs, 1)
+	result := EvalResult{DatasetSHA256: sha, PromptVersion: prompt.Version, Model: model, Runs: runs, Counts: map[string]store.IntakeCounts{},
 		Confusion: map[string]map[string]int{}, Applied: map[string]int{}, AppliedWrong: map[string]int{}}
 	var latencies []int
+	usage := &usageCounter{cost: options.Cost, report: aiprovider.UsageReport{CacheMayBeUnreported: options.CacheMayBeUnreported}}
+	counted := usage.count(ask)
 	for _, c := range cases {
 		snapshot, refs := c.snapshot(options.Options)
 		if c.Label.Action == ActionAttachName && !slices.Contains(refs, c.Label.TargetRef) {
@@ -132,43 +167,48 @@ func Evaluate(ctx context.Context, cases []EvalCase, sha string, model string, o
 		}
 		result.Cases++
 		built := prompt.Build(snapshot)
-		request := aiprovider.Request{System: built.System, Messages: []aiprovider.Message{{Role: aiprovider.RoleUser, Text: built.User}},
-			MaxOutput: prompt.MaxOutput, Schema: prompt.Schema}
-		started := time.Now()
-		answer, err := askOnce(ctx, built, request, ask)
-		latencies = append(latencies, int(time.Since(started).Milliseconds()))
-		if err != nil && ctx.Err() != nil {
-			return result, ctx.Err()
-		}
-		decided := "error"
-		target := ""
-		if err == nil {
-			decided = answer.Action
-			target = refOf(answer.ConversationID)
-		} else {
-			result.Failed++
-		}
-		if result.Confusion[c.Label.Action] == nil {
-			result.Confusion[c.Label.Action] = map[string]int{}
-		}
-		result.Confusion[c.Label.Action][decided]++
-		right := decided == c.Label.Action && (decided != ActionAttachName || target == c.Label.TargetRef)
-		counts := result.Counts[decided]
-		if err == nil {
-			counts.Labels++
-			switch {
-			case right:
-				counts.Correct++
-			case decided == ActionAttachName && c.Label.Action == "create", decided == "ignore" && c.Label.Action != "ignore":
-				counts.Severe++
-			default:
-				counts.Light++
+		// The system prompt is the same for every case, so it is a cached prefix; with more than one
+		// run the messages are cached too, and the next ask of the case reads them.
+		request := aiprovider.Request{SystemParts: []aiprovider.SystemPart{{Text: built.System, Cache: true}},
+			Messages: []aiprovider.Message{{Role: aiprovider.RoleUser, Text: built.User}}, MaxOutput: prompt.MaxOutput, Schema: prompt.Schema,
+			CacheHistory: runs > 1}
+		for range runs {
+			started := time.Now()
+			answer, err := askOnce(ctx, built, request, counted)
+			latencies = append(latencies, int(time.Since(started).Milliseconds()))
+			if err != nil && ctx.Err() != nil {
+				return result, ctx.Err()
 			}
-			result.Counts[decided] = counts
-			if threshold, ok := options.Thresholds[decided]; ok && answer.Confidence >= threshold && !built.Credential {
-				result.Applied[decided]++
-				if !right {
-					result.AppliedWrong[decided]++
+			decided := "error"
+			target := ""
+			if err == nil {
+				decided = answer.Action
+				target = refOf(answer.ConversationID)
+			} else {
+				result.Failed++
+			}
+			if result.Confusion[c.Label.Action] == nil {
+				result.Confusion[c.Label.Action] = map[string]int{}
+			}
+			result.Confusion[c.Label.Action][decided]++
+			right := decided == c.Label.Action && (decided != ActionAttachName || target == c.Label.TargetRef)
+			counts := result.Counts[decided]
+			if err == nil {
+				counts.Labels++
+				switch {
+				case right:
+					counts.Correct++
+				case decided == ActionAttachName && c.Label.Action == "create", decided == "ignore" && c.Label.Action != "ignore":
+					counts.Severe++
+				default:
+					counts.Light++
+				}
+				result.Counts[decided] = counts
+				if threshold, ok := options.Thresholds[decided]; ok && answer.Confidence >= threshold && !built.Credential {
+					result.Applied[decided]++
+					if !right {
+						result.AppliedWrong[decided]++
+					}
 				}
 			}
 		}
@@ -177,7 +217,55 @@ func Evaluate(ctx context.Context, cases []EvalCase, sha string, model string, o
 	if n := len(latencies); n > 0 {
 		result.LatencyP50MS, result.LatencyP95MS = latencies[n/2], latencies[min(n-1, n*95/100)]
 	}
+	result.Usage = usage.result()
 	return result, nil
+}
+
+// usageCounter adds up every call Evaluate makes, the second ask of askOnce included.
+type usageCounter struct {
+	cost         func([]aiprovider.Hop) (int64, bool)
+	report       aiprovider.UsageReport
+	providerCost float64
+	// noProviderCost says a call came without the provider's own cost, so their sum is not the run's.
+	noProviderCost bool
+}
+
+func (u *usageCounter) count(ask Asker) Asker {
+	return func(ctx context.Context, request aiprovider.Request) (aiprovider.Response, error) {
+		response, err := ask(ctx, request)
+		var micro int64
+		known := false
+		if u.cost != nil && response.Usage.Reported {
+			micro, known = u.cost(response.Hops)
+		}
+		u.report.Add(response.Usage, float64(micro)/1e6, known)
+		if response.ProviderCost == nil {
+			u.noProviderCost = true
+		} else {
+			u.providerCost += *response.ProviderCost
+		}
+		return response, err
+	}
+}
+
+func (u *usageCounter) result() EvalUsage {
+	out := EvalUsage{Calls: u.report.Calls, CostUSD: u.report.CostUSD, report: u.report}
+	if total := u.report.Usage; total.Reported {
+		out.InputTokens, out.OutputTokens = &total.InputTokens, &total.OutputTokens
+	}
+	if write, ok := u.report.CacheWrite(); ok {
+		out.CacheWriteTokens = &write
+	}
+	if read, ok := u.report.CacheRead(); ok {
+		out.CacheReadTokens = &read
+	}
+	if rate, ok := u.report.HitRate(); ok {
+		out.CacheHitRate = &rate
+	}
+	if u.report.Calls > 0 && !u.noProviderCost {
+		out.ProviderCost = &u.providerCost
+	}
+	return out
 }
 
 // ActionAttachName is the answer that joins a conversation.

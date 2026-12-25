@@ -35,8 +35,9 @@ func TestAnAgentTranslatesAnArticleMarksItUpToDateAndUndoesEveryStep(t *testing.
 		at(t, created, "translation", "original", "collection") != "Billing" || at(t, created, "translation", "last_change", "via_token") != "test admin" {
 		t.Fatalf("created = %v", created)
 	}
-	// The article changes; its translation is outdated, and one read shows both texts.
-	e.ok(session, "colliedesk_kb_article_update", map[string]any{"article_id": articleID, "updated_at": at(t, article, "article", "updated_at"), "body": "Open **Billing**, then Pay."})
+	// The article changes and the change is published; its translation is outdated, and one read shows both texts.
+	saved := e.ok(session, "colliedesk_kb_article_update", map[string]any{"article_id": articleID, "updated_at": at(t, article, "article", "updated_at"), "body": "Open **Billing**, then Pay."})
+	e.ok(session, "colliedesk_kb_article_draft_publish", map[string]any{"article_id": articleID, "updated_at": at(t, saved, "article", "updated_at")})
 	read := e.ok(session, "colliedesk_kb_translation_get", map[string]any{"article_id": articleID, "locale": "fr"})
 	if at(t, read, "translation", "outdated") != true || at(t, read, "translation", "original", "team_text", "body") != "Open **Billing**, then Pay." {
 		t.Fatalf("read = %v", read)
@@ -55,19 +56,34 @@ func TestAnAgentTranslatesAnArticleMarksItUpToDateAndUndoesEveryStep(t *testing.
 		t.Fatalf("history = %v", history)
 	}
 	restored := e.ok(session, "colliedesk_kb_translation_version_restore", map[string]any{"article_id": articleID, "locale": "fr", "version": 1, "updated_at": at(t, updated, "translation", "updated_at")})
-	if at(t, restored, "translation", "team_text", "body") != "Ouvrez **Facturation**." {
+	// The translation is published, so the restored text waits in its draft until it is published.
+	if at(t, restored, "translation", "team_text", "body") != "Ouvrez **Facturation**, puis Payer." ||
+		at(t, restored, "translation", "draft", "team_text", "body") != "Ouvrez **Facturation**." {
 		t.Fatalf("restored = %v", restored)
 	}
-	deleted := e.ok(session, "colliedesk_kb_translation_delete", map[string]any{"article_id": articleID, "locale": "fr", "updated_at": at(t, restored, "translation", "updated_at")})
-	if !strings.Contains(at(t, deleted, "next").(string), "colliedesk_kb_translation_undelete") {
+	restored = e.ok(session, "colliedesk_kb_article_draft_publish", map[string]any{"article_id": articleID, "locale": "fr", "updated_at": at(t, restored, "translation", "updated_at")})
+	if at(t, restored, "translation", "has_draft") != false {
+		t.Fatalf("published restored draft = %v", restored)
+	}
+	if live := e.ok(session, "colliedesk_kb_translation_get", map[string]any{"article_id": articleID, "locale": "fr"}); at(t, live, "translation", "team_text", "body") != "Ouvrez **Facturation**." {
+		t.Fatalf("translation after publishing the restored draft = %v", live)
+	}
+	deleted := e.ok(session, "colliedesk_kb_translation_trash", map[string]any{"action": "delete", "article_id": articleID, "locale": "fr", "updated_at": at(t, restored, "translation", "updated_at")})
+	if !strings.Contains(at(t, deleted, "next").(string), "colliedesk_kb_translation_trash") {
 		t.Fatalf("deleted = %v", deleted)
 	}
-	trash := e.ok(session, "colliedesk_kb_translations_trash", nil)
+	if message := e.fails(session, "colliedesk_kb_translations_list", map[string]any{"state": "missing"}); !strings.Contains(message, "locale") || !strings.Contains(message, "trash true") {
+		t.Errorf("a list without its language: %q", message)
+	}
+	if message := e.fails(session, "colliedesk_kb_translations_list", map[string]any{"trash": true, "locale": "fr", "state": "missing"}); !strings.Contains(message, "trash true") {
+		t.Errorf("trash with a language and state: %q", message)
+	}
+	trash := e.ok(session, "colliedesk_kb_translations_list", map[string]any{"trash": true})
 	if at(t, trash, "translations", 0, "article_title") != "Pay an invoice" {
 		t.Fatalf("trash = %v", trash)
 	}
-	back := e.ok(session, "colliedesk_kb_translation_undelete", map[string]any{"article_id": articleID, "locale": "fr", "updated_at": at(t, trash, "translations", 0, "updated_at")})
-	if at(t, back, "translation", "in_trash") != false {
+	back := e.ok(session, "colliedesk_kb_translation_trash", map[string]any{"action": "restore", "article_id": articleID, "locale": "fr", "updated_at": at(t, trash, "translations", 0, "updated_at")})
+	if at(t, back, "translation", "in_trash") != false || at(t, back, "in_trash") != false || at(t, back, "locale") != "fr" {
 		t.Fatalf("undeleted = %v", back)
 	}
 	if message := e.fails(session, "colliedesk_kb_translation_get", map[string]any{"article_id": articleID, "locale": "de"}); !strings.Contains(message, "colliedesk_kb_translation_create") {

@@ -52,7 +52,7 @@ func TestOperatorConsoleServesItsScreensWithItsPolicy(t *testing.T) {
 func TestOperatorConsoleOpensItsPolicyToCloudSignInOnTheSignInPageOnly(t *testing.T) {
 	// "clerk.colliedesk.com$" in base64: the Frontend API's host.
 	signIn := ConsoleSignIn{PublishableKey: "pk_live_Y2xlcmsuY29sbGllZGVzay5jb20k"}
-	for base, rest := range map[string][]string{"/operator": {"/operator", "/operator/config/email"}, "": {"/", "/history", "/operators"}} {
+	for base, rest := range map[string][]string{"/operator": {"/operator", "/operator/config/email", "/operator/trials"}, "": {"/", "/history", "/operators", "/trials"}} {
 		handler := OperatorHandler(base, signIn)
 		page := httptest.NewRecorder()
 		handler.ServeHTTP(page, httptest.NewRequest(http.MethodGet, base+"/sign-in", nil))

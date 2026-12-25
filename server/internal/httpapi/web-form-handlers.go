@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"mime"
 	"net/http"
 	"net/mail"
@@ -17,6 +18,7 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/channels"
 	"github.com/colliedesk/colliedesk/server/internal/channels/webform"
 	"github.com/colliedesk/colliedesk/server/internal/domain"
+	"github.com/colliedesk/colliedesk/server/internal/helpcenter"
 	"github.com/colliedesk/colliedesk/server/internal/store"
 )
 
@@ -53,6 +55,8 @@ func (a *API) putWebForm(response http.ResponseWriter, request *http.Request) {
 	var input struct {
 		Enabled        *bool    `json:"enabled"`
 		AllowedOrigins []string `json:"allowed_origins"`
+		// RequestSuggestions turns the articles suggested while a visitor writes on or off; left out, kept.
+		RequestSuggestions *bool `json:"request_suggestions"`
 	}
 	if err := decodeJSON(request, &input); err != nil || input.Enabled == nil || input.AllowedOrigins == nil {
 		writeError(response, http.StatusBadRequest, "invalid_request", "Both enabled and allowed_origins are required.")
@@ -64,7 +68,7 @@ func (a *API) putWebForm(response http.ResponseWriter, request *http.Request) {
 		return
 	}
 	who := principal(request)
-	form, err := a.store.SetWebForm(request.Context(), who.Workspace.ID, *input.Enabled, origins)
+	form, err := a.store.SetWebFormAs(request.Context(), who.Workspace.ID, *input.Enabled, origins, input.RequestSuggestions, store.ChannelActor{})
 	if err != nil {
 		writeInternalError(response, err)
 		return
@@ -195,6 +199,8 @@ func (a *API) submitWebForm(response http.ResponseWriter, request *http.Request)
 		Message string `json:"message"`
 		Source  string `json:"source"`
 		Website string `json:"website"`
+		// SuggestionToken names the articles shown before sending: a request avoided they counted is taken back.
+		SuggestionToken string `json:"suggestion_token"`
 	}
 	// Unknown fields are ignored: a site's form often has inputs this channel does not read.
 	if err := json.NewDecoder(io.LimitReader(request.Body, maxWebFormBody)).Decode(&input); err != nil {
@@ -228,6 +234,11 @@ func (a *API) submitWebForm(response http.ResponseWriter, request *http.Request)
 	case err != nil:
 		writeInternalError(response, err)
 	default:
+		if input.SuggestionToken != "" && len(input.SuggestionToken) <= 400 {
+			if err := a.helpCenter.WebFormTakeBack(request.Context(), form.WorkspaceID, form.ChannelID, input.SuggestionToken); err != nil {
+				slog.Error("web form: take back a request avoided", "workspace_id", form.WorkspaceID, "error", err)
+			}
+		}
 		writeJSON(response, http.StatusAccepted, map[string]bool{"ok": true})
 	}
 }
@@ -287,4 +298,109 @@ func (a *API) submitToWebForm(request *http.Request, form store.OpenForm, submis
 	}
 	_, err = a.pipeline.Receive(request.Context(), channel, []channels.Raw{{JSON: body, ReceivedAt: a.now()}})
 	return err
+}
+
+// webFormSuggestPattern and webFormAvoidedPattern are a form's articles while a visitor writes and its
+// "This answered my question" (#344).
+const (
+	webFormSuggestPattern  = webFormChannelPattern + "/suggestions"
+	webFormAvoidedPattern  = webFormChannelPattern + "/avoided"
+	minWebFormSuggestChars = 12
+	maxWebFormSubject      = 300
+)
+
+// openFormForPage opens the form a public call of its page names, after the name's shape and the
+// client's limit passed, sets the CORS header for an allowed origin and checks the body is JSON. ok is
+// false when it answered.
+func (a *API) openFormForPage(response http.ResponseWriter, request *http.Request, limiter *webFormLimiter) (store.OpenForm, bool) {
+	if !wellFormedFormName(request) {
+		writeFormNotFound(response)
+		return store.OpenForm{}, false
+	}
+	if allowed, wait := limiter.allow(clientAddress(request, a.config.TrustedProxies), a.now()); !allowed {
+		response.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+		writeError(response, http.StatusTooManyRequests, "rate_limited", "Too many requests. Try again later.")
+		return store.OpenForm{}, false
+	}
+	form, open, err := a.openRequestedForm(request)
+	if err != nil {
+		writeInternalError(response, err)
+		return store.OpenForm{}, false
+	}
+	if !open {
+		writeFormNotFound(response)
+		return store.OpenForm{}, false
+	}
+	header := response.Header()
+	header.Add("Vary", "Origin")
+	header.Set("Cache-Control", "no-store")
+	if origin, listed := allowedOrigin(request, form.Origins); listed {
+		header.Set("Access-Control-Allow-Origin", origin)
+	}
+	if media, _, err := mime.ParseMediaType(request.Header.Get("Content-Type")); err != nil || media != "application/json" {
+		writeError(response, http.StatusUnsupportedMediaType, "unsupported_media_type", "Send the body as application/json.")
+		return store.OpenForm{}, false
+	}
+	return form, true
+}
+
+// suggestWebFormArticles answers what a visitor of a web form wrote so far with up to three articles of
+// the primary help center that may answer it. It reads and keeps nothing of the words.
+func (a *API) suggestWebFormArticles(response http.ResponseWriter, request *http.Request) {
+	form, ok := a.openFormForPage(response, request, a.requestSuggestions)
+	if !ok {
+		return
+	}
+	var input struct {
+		Subject string `json:"subject"`
+		Message string `json:"message"`
+		Locale  string `json:"locale"`
+	}
+	if err := json.NewDecoder(io.LimitReader(request.Body, maxWebFormBody)).Decode(&input); err != nil {
+		writeError(response, http.StatusBadRequest, "invalid_request", "The body must be a JSON object with subject and message.")
+		return
+	}
+	subject := strings.Join(strings.Fields(strings.ToValidUTF8(input.Subject, "")), " ")
+	message := strings.TrimSpace(strings.ToValidUTF8(strings.ReplaceAll(input.Message, "\x00", ""), ""))
+	if utf8.RuneCountInString(subject) > maxWebFormSubject || utf8.RuneCountInString(message) > maxWebFormMessage || len(input.Locale) > 35 {
+		writeError(response, http.StatusBadRequest, "invalid_request", "At most 300 characters of subject, 5,000 of message and 35 of locale.")
+		return
+	}
+	answer := helpcenter.WebSuggestions{Articles: []helpcenter.Suggestion{}}
+	if form.Suggestions && utf8.RuneCountInString(subject+message) >= minWebFormSuggestChars {
+		var err error
+		if answer, err = a.helpCenter.WebFormSuggestions(request.Context(), form.WorkspaceID, form.ChannelID, input.Locale, subject, message); err != nil {
+			writeInternalError(response, err)
+			return
+		}
+	}
+	writeJSON(response, http.StatusOK, answer)
+}
+
+// avoidWebFormRequest is "This answered my question" on a web form's page: one request avoided for the
+// article, once per list of suggestions, never for a bot or the team trying the form from the app.
+func (a *API) avoidWebFormRequest(response http.ResponseWriter, request *http.Request) {
+	form, ok := a.openFormForPage(response, request, a.requestsAvoided)
+	if !ok {
+		return
+	}
+	var input struct {
+		Token   string `json:"token"`
+		Article int64  `json:"article"`
+	}
+	if err := json.NewDecoder(io.LimitReader(request.Body, maxWebFormBody)).Decode(&input); err != nil || input.Token == "" || input.Article < 1 {
+		writeError(response, http.StatusBadRequest, "invalid_request", "The body must be a JSON object with token and article (the suggested article's number).")
+		return
+	}
+	team := a.config.Origin != "" && strings.EqualFold(request.Header.Get("Origin"), a.config.Origin)
+	valid, err := a.helpCenter.WebFormAvoided(request.Context(), request, form.WorkspaceID, form.ChannelID, input.Token, input.Article, team)
+	switch {
+	case err != nil:
+		writeInternalError(response, err)
+	case !valid:
+		writeError(response, http.StatusUnprocessableEntity, "invalid_suggestion_token",
+			"This token is not one this form gave in the last 2 hours for that article. Ask for suggestions again and send the token of that answer.")
+	default:
+		response.WriteHeader(http.StatusNoContent)
+	}
 }

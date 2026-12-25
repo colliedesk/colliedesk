@@ -27,6 +27,7 @@ export const fields: Record<string, FieldWords> = {
   'resend.api_key': { label: 'Resend API key' },
   'google.client_id': { label: 'Google client ID', help: 'Tắt khi để trống.' },
   'google.client_secret': { label: 'Google client secret' },
+  'google.read_mailbox': { label: 'Đọc hộp thư đến Gmail', help: 'Xin Google quyền gmail.readonly để mail mới trong hộp thư đến tự vào, không cần chuyển tiếp. Cần Google client đã được duyệt quyền này.' },
   'microsoft.client_id': { label: 'Microsoft client ID', help: 'Tắt khi để trống.' },
   'microsoft.client_secret': { label: 'Microsoft client secret' },
   'microsoft.tenant': { label: 'Ai được kết nối', options: [['common', 'Tài khoản công việc, trường học và cá nhân'], ['organizations', 'Tài khoản công việc và trường học'], ['consumers', 'Tài khoản cá nhân (Outlook.com)']], other: 'Một tenant (ID hoặc tên miền của nó)' },
@@ -54,6 +55,9 @@ export const fields: Record<string, FieldWords> = {
   'ai.allow_private_base_urls': { label: 'Cho workspace dùng địa chỉ AI nội bộ' },
   'mail_image_cache.max_bytes': { label: 'Bộ nhớ đệm ảnh trong email' },
   'kb_video.max_bytes': { label: 'Video cơ sở tri thức lớn nhất', help: 'Reverse proxy của bạn phải nhận được từng phần 8 MiB.' },
+  'kb_searches.retention_days': { label: 'Giữ lượt tìm kiếm trên trung tâm trợ giúp (ngày)', help: 'Lượt tìm cũ hơn bị xoá mỗi ngày.' },
+  'kb_email.max_per_sender_per_hour': { label: 'Mail tới cơ sở tri thức mỗi giờ, mỗi người gửi', help: 'Mail vượt mức bị bỏ.' },
+  'kb_email.max_per_workspace_per_hour': { label: 'Mail tới cơ sở tri thức mỗi giờ, mỗi workspace', help: 'Mail vượt mức bị bỏ.' },
   'problem_report.workspace': { label: 'Báo lỗi gửi tới workspace', help: 'Địa chỉ (slug) của một workspace; để trống thì không gửi gì.' },
   'telemetry.enabled': { label: 'Báo cáo sử dụng' },
   'operator.require_totp': { label: 'Bắt buộc ứng dụng xác thực', help: 'Chỉ tắt được trên máy chủ, không bao giờ trên cloud hosted.' },
@@ -65,6 +69,11 @@ export const fields: Record<string, FieldWords> = {
   'features.cloud_sign_in': { label: 'Đăng nhập cloud', help: 'Bảng điều khiển vẫn mở bằng liên kết dùng một lần.' },
   'features.billing': { label: 'Thanh toán', help: 'Tắt thì không tính tiền hay khoá ai; gói đăng ký vẫn giữ.' },
   'features.signup': { label: 'Đăng ký cloud', help: 'Cần bật đăng nhập cloud và thanh toán.' },
+  'features.trial_emails': { label: 'Email dùng thử', help: 'Cần thanh toán, thư đi và người gửi.' },
+  'lifecycle.from': { label: 'Người gửi email dùng thử', placeholder: 'Chinh <chinh@colliedesk.com>', help: 'Địa chỉ của một người, kèm tên.' },
+  'lifecycle.reply_to': { label: 'Thư trả lời gửi tới', help: 'Để trống: người gửi.' },
+  'lifecycle.since': { label: 'Email dùng thử bắt đầu từ', placeholder: '2026-12-01T00:00:00Z', help: 'Đăng ký từ thời điểm này nhận email. Để trống: từ lúc nâng cấp.' },
+  'lifecycle.reply_workspace': { label: 'Workspace nhận thư trả lời', help: 'Slug của nó. Một thư trả lời ở đó tạm dừng email của lượt dùng thử đó 48 giờ.' },
 };
 
 export const sections: Record<string, SectionWords[]> = {
@@ -87,7 +96,10 @@ export const sections: Record<string, SectionWords[]> = {
     { title: 'Polar', lead: 'Thanh toán biến máy chủ thành cloud hosted: dùng thử, khoá và gói.' },
     { title: 'Lưu giữ dữ liệu', lead: 'Điều gì xảy ra với workspace đã ngừng trả tiền từ một năm trước.' },
   ],
-  signups: [{ title: 'Nhóm của bạn', lead: 'Đăng ký của họ không được tính vào số lượt dùng thử.' }],
+  signups: [
+    { title: 'Nhóm của bạn', lead: 'Đăng ký của họ không được tính vào số lượt dùng thử.' },
+    { title: 'Email dùng thử', lead: 'Email trong lượt dùng thử của một đăng ký cloud được gửi từ ai.' },
+  ],
   security: [
     { title: 'Mạng', lead: 'Thay đổi ở đây được chạy thử 10 phút rồi mới giữ.' },
     { title: 'Đăng nhập cloud', lead: 'Ai được đăng nhập vào cloud hosted.' },

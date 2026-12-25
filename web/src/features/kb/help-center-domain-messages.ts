@@ -1,4 +1,13 @@
 // Strings of the custom domain part of the help center card; they live in the card's chunk.
+// addressCause is what a visitor sees on the address, the first sentence of the server's address_error
+// (contracts/openapi.yaml): what comes before its first ": " or ". ", ending with one full stop. The rest says
+// what to do, and stays in the warning under the state.
+export function addressCause(error: string) {
+  const ends = [error.indexOf(': '), error.indexOf('. ')].filter((at) => at >= 0);
+  const cause = (ends.length > 0 ? error.slice(0, Math.min(...ends)) : error).trim().replace(/\.+$/, '');
+  return `${cause}.`;
+}
+
 type Status = 'none' | 'pending' | 'active';
 type Purpose = 'route_and_verify' | 'route' | 'verify';
 

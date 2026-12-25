@@ -121,7 +121,7 @@ func TestTheHelpCenterOnTheWorkspaceHostLivesUnderHelp(t *testing.T) {
 	wantPage(t, onWorkspaceHost(site, http.MethodGet, host, "/help"+articlePath), http.StatusOK,
 		[]string{"Start here", `<link rel="canonical" href="https://` + host + `/help` + articlePath + `">`}, nil)
 	wantPage(t, onWorkspaceHost(site, http.MethodGet, host, "/help/c/guides"), http.StatusOK, []string{"Guides"}, nil)
-	wantPage(t, onWorkspaceHost(site, http.MethodGet, host, "/help/search?q=start"), http.StatusOK, []string{"Start here"}, nil)
+	wantPage(t, onWorkspaceHost(site, http.MethodGet, host, "/help/search?q=start"), http.StatusOK, []string{"<mark>Start</mark> here"}, nil)
 	wantRedirect(t, onWorkspaceHost(site, http.MethodGet, host, "/help/"), http.StatusMovedPermanently, "/help")
 
 	for old, want := range map[string]string{

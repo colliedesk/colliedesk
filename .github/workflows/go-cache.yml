@@ -44,19 +44,26 @@ jobs:
           path: |
             /home/runner/go/pkg/mod
             /home/runner/.cache/go-build
-          key: go-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('server/go.sum') }}-${{ github.sha }}
+          key: go-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
           restore-keys: |
-            go-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('server/go.sum') }}-
+            go-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-
             go-${{ runner.os }}-${{ steps.go.outputs.go-version }}-
             go-${{ runner.os }}-
       # What a Go shard compiles before its tests: every test binary and the packages they import.
       - name: Compile every test binary
         working-directory: server
         run: go test -c -o "$RUNNER_TEMP/go-test-binaries/" ./...
+      # The e2e servers build cmd/collie with and without -tags e2e. internal/freshdesk has an e2e file, so
+      # its importers (httpapi, mcpserver, importjobs) compile again under the tag. The e2e jobs build
+      # with CGO_ENABLED=0, which selects other files in net and os/user: their importers need entries
+      # of their own. Cached here, an e2e shard compiles only what its commit changed before it links.
+      - name: Compile the e2e test servers' packages
+        working-directory: server
+        run: CGO_ENABLED=0 go build -tags e2e -o /dev/null ./cmd/collie && CGO_ENABLED=0 go build -o /dev/null ./cmd/collie
       - name: Save the Go build cache for later runs
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             /home/runner/go/pkg/mod
             /home/runner/.cache/go-build
-          key: go-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('server/go.sum') }}-${{ github.sha }}
+          key: go-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ github.sha }}

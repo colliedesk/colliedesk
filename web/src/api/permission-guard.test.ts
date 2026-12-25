@@ -7,7 +7,7 @@ vi.stubGlobal('fetch', fetchMock);
 afterEach(() => { fetchMock.mockReset(); forgetPermissions(); });
 
 const me = (permissions: string[]) => ({
-  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'kb@example.com', display_name: '', roles: rolesOf('agent'), timezone_override: null },
+  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'kb@example.com', display_name: '', roles: rolesOf('agent'), timezone_override: null, public_name: null },
   workspace: { id: '22222222-2222-4222-8222-222222222222', slug: 'acme', name: 'Acme', timezone: 'UTC' }, timezone: 'UTC', token: null, permissions, plan: null,
 });
 const answer = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });

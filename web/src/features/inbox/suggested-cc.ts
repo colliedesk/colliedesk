@@ -1,5 +1,4 @@
 import type { Message } from '../../api/schemas';
-import { maxCc } from './cc-field';
 
 // suggestedCc lists who to copy on a reply by default: the people on the Cc line of the customer's
 // latest message, and that message's sender when it is not the person who opened the conversation (a
@@ -9,6 +8,9 @@ import { maxCc } from './cc-field';
 // On the hosted cloud the server trusts a Cc line only on mail from the platform forwarder; mail posted
 // to the workspace's own inbound address is written by its admin, so it offers nothing there. Mail moved
 // in from another customer's conversation is not this customer's thread and offers nothing either.
+// The most addresses a reply copies in.
+export const maxCc = 10;
+
 export function suggestedCc(timeline: Message[], { hosted = false }: { hosted?: boolean } = {}): string[] {
   const received = timeline.filter((item) => item.kind === 'incoming' && item.email && !item.other_contact_id);
   const latest = received.at(-1)?.email;

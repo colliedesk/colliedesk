@@ -73,7 +73,7 @@ const CauseArchiveRefused = "archive_refused"
 // archive API: every other total Freshdesk reports was confirmed. Empty otherwise.
 func (r *Report) UnverifiedCause() string {
 	v := r.Verification
-	if r.Status == StatusUnverified && v.Tickets.Cause == CauseArchiveRefused && v.Contacts.Verified && v.SavedReplies.Verified && v.KnowledgeBase.Verified {
+	if r.Status == StatusUnverified && !r.ticketFieldsRefused && v.Tickets.Cause == CauseArchiveRefused && v.Contacts.Verified && v.SavedReplies.Verified && v.KnowledgeBase.Verified {
 		return CauseArchiveRefused
 	}
 	return ""
@@ -117,6 +117,8 @@ type KnowledgeBaseCount struct {
 	// CollectionNames are the categories' and folders' names in other languages.
 	CollectionNames EntityCount  `json:"collection_names"`
 	Images          KBImageCount `json:"images"`
+	// Files are the files attached to articles and translations, one per file of each list.
+	Files EntityCount `json:"files"`
 	// Published lists the articles imported as published; Drafts the others, by reason.
 	Published []string            `json:"published"`
 	Drafts    map[string][]string `json:"drafts"`
@@ -124,6 +126,19 @@ type KnowledgeBaseCount struct {
 	Languages []string `json:"languages"`
 	// Portals are the portal ids the categories name; empty when the account has one portal.
 	Portals []int64 `json:"portals"`
+	// HelpCenters says which help center each portal became, the primary one first.
+	HelpCenters []KBPortalHelpCenter `json:"help_centers"`
+	// TakenOffPrimary are the collections this run took off the primary help center (a dry run: would
+	// take off) because Freshdesk shows their category only on other portals, whose help centers they
+	// stay on. KeptOnPrimary are those it left there, with the reason: placed_by_person (a person chose
+	// where it is shown) or help_center_off (turn on the help centers listed, then run the import again).
+	// BackOnPrimary are those an earlier run took off and this one put back, as Freshdesk shows their
+	// category on the primary portal again; KeptOffPrimary those it left off because a person chose where
+	// they are shown since.
+	TakenOffPrimary []KBPrimaryPlacement `json:"taken_off_primary"`
+	KeptOnPrimary   []KBPrimaryPlacement `json:"kept_on_primary"`
+	BackOnPrimary   []KBPrimaryPlacement `json:"back_on_primary"`
+	KeptOffPrimary  []KBPrimaryPlacement `json:"kept_off_primary"`
 	// Products is the number of Freshdesk products, nil when they could not be read.
 	Products *int     `json:"products"`
 	Notes    []string `json:"notes"`
@@ -230,8 +245,16 @@ type Report struct {
 	Domain    string `json:"domain"`
 	Workspace string `json:"workspace"`
 	DryRun    bool   `json:"dry_run"`
-	// Interim is true for a ModeRecent run (status INTERIM, or FAILED when an item failed).
-	Interim      bool             `json:"interim"`
+	// Interim is true for a ModeRecent or ModeSync run (status INTERIM, or FAILED when an item failed).
+	Interim bool `json:"interim"`
+	// ListedUpTo is the newest Freshdesk updated_at of the listed tickets the run went through (a
+	// ModeSync pass that stopped early: up to where it stopped); nil when it listed none. It is
+	// Freshdesk's clock, where the next sync pass lists from.
+	ListedUpTo *time.Time `json:"listed_up_to,omitempty"`
+	// Changed counts the tickets the run wrote (new or changed in Freshdesk since the last run).
+	Changed int `json:"changed"`
+	// More is set when a ModeSync pass stopped at its limits with tickets still to do.
+	More         bool             `json:"more,omitempty"`
 	Since        *time.Time       `json:"since"`
 	StartedAt    time.Time        `json:"started_at"`
 	FinishedAt   time.Time        `json:"finished_at"`
@@ -252,6 +275,10 @@ type Report struct {
 	Failures      []Failure          `json:"failures"`
 	Warnings      []Warning          `json:"warnings"`
 	NotImported   []string           `json:"not_imported"`
+	// TicketFields are the custom ticket fields and what became of them (ticket-fields.go).
+	TicketFields TicketFieldsReport `json:"ticket_fields"`
+	// ticketFieldsRefused: Freshdesk would not list the fields.
+	ticketFieldsRefused bool
 	// TrialExtendedTo is the new trial end when this run extended the workspace's trial.
 	TrialExtendedTo *time.Time `json:"trial_extended_to,omitempty"`
 	// TrialExtensionError is set when the import finished but the trial could not be extended;
@@ -263,6 +290,9 @@ type Report struct {
 	// SearchConsole reports the verification tokens of the old portal (search-console.go); absent from a
 	// dry run and a recent-tickets run.
 	SearchConsole *SearchConsoleReport `json:"search_console,omitempty"`
+	// PortalHome reports what the import carried of the old portal's home page besides its tokens: its
+	// tabs and the links of its header and footer (portal-home.go); absent like SearchConsole.
+	PortalHome *PortalHomeReport `json:"portal_home,omitempty"`
 	// StorageCap is set by a dry run on a workspace whose cap counts imports: whether the import would be refused.
 	StorageCap *StorageCapCheck `json:"storage_cap,omitempty"`
 }
@@ -283,15 +313,15 @@ type StorageCapCheck struct {
 // notImported lists Freshdesk data this importer does not carry over, so the
 // report never implies more than it delivers.
 var notImported = []string{
-	"Custom ticket fields and custom contact fields",
+	"Custom contact fields, and which choice of a dependent ticket field goes with which (each level is imported as its own dropdown)",
 	"Ticket group, product, company link, escalation flags, watchers, parent/child and merge links (the ticket's mailbox, from email_config_id, is kept to choose the email channel of its replies)",
 	"Contact phone numbers, other emails, addresses, job titles and social handles",
 	"Companies other than their name (domains, notes, custom fields)",
 	"Message structured_body, notified_to and edit history (last_edited_*)",
-	"Satisfaction ratings, SLA policies, automations",
+	"Satisfaction ratings, SLA policies",
+	"Automations (dispatch'r, observer and supervisor rules): recreate the ones that route new tickets in Settings → Rules",
 	"Files attached to canned responses (saved replies hold text only; the report lists the canned responses that had files)",
 	"Knowledge base: tags, views and votes of articles and translations are kept only in source_meta",
-	"Files attached to knowledge base articles (the Freshdesk docs list none; if the API sends them, the report lists the articles)",
 	"Knowledge base markup Markdown cannot hold (iframes and video other than YouTube and Vimeo players, forms, scripts): left out of the article and listed; the original HTML is kept with the article and in the export",
 	"Images in message HTML that are not hosted by Freshdesk (other sites, tracking pixels) stay links; the original HTML is kept",
 	"Tickets in Freshdesk Trash or Spam (listed by id in this report)",

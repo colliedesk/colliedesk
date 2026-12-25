@@ -11,13 +11,13 @@ console. With the installer, add a variable to `.env` next to `compose.yaml`, th
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `APP_ORIGIN` | `http://localhost:8080` | Public address of the server, with scheme. Sign-in links and email use it. |
+| `APP_ORIGIN` | `http://localhost:8080` | Public address of the server, with scheme. Sign-in links and email use it, and so do the links of [customer ratings](../user/satisfaction.md): with an address customers cannot open (`localhost`, a private one without `ai.allow_private_base_urls`) no rating request is sent, and Settings says why. |
 | `DATABASE_URL` | set by the installer | PostgreSQL connection that owns the data and runs migrations. See [backups and database](database.md). |
 | `DATABASE_REQUEST_URL` | set by the installer | PostgreSQL connection that serves requests. See [backups and database](database.md#database-requirements-and-hardening). |
 | `OPERATOR_ORIGIN` | empty | The operator console's own address, such as `https://ops.example.com` (https; http only for localhost). Empty serves the console at `APP_ORIGIN/operator/`. See [operator console](operator-console.md#its-own-address). |
 | `LISTEN_ADDR` | `:8080` | Address the HTTP server listens on inside the container. The compose files set `:8080` and map the port; `collie serve --listen` overrides it. |
 | `ATTACHMENTS_DIR` | `data/attachments`, relative to the working directory; the compose files set `/data/attachments` | Where attachment files are stored. Keep it on a volume, and give `collie serve` and `collie import` the same one. |
-| `MAILBOX_TOKEN_KEYS` | set by the installer on new installs; empty on older ones | Key ring that encrypts what the server stores for later: the secrets among the settings (SMTP password, API keys, client secrets), the Gmail and Microsoft 365 access, the Freshdesk API key of an import running in the app, the API keys of the AI providers a workspace adds, and the secrets and tokens of a Zalo OA channel. `k1:` followed by 32 random bytes in base64 (`k1:$(openssl rand -base64 32)`). Keep a copy; to change it, put the new key first (`k2:<new>,k1:<old>`), run `collie config reseal`, and never drop a key something is still sealed with. Without it, secret settings stay in the environment (see [no key ring](#no-key-ring)), an import keeps its key in memory only, and no workspace can add an AI provider or store a Zalo OA's secrets. |
+| `MAILBOX_TOKEN_KEYS` | set by the installer on new installs; empty on older ones | Key ring that encrypts what the server stores for later: the secrets among the settings (SMTP password, API keys, client secrets), the Gmail and Microsoft 365 access, the Freshdesk API key of an import running in the app (kept until the team switches when the import keeps in sync with Freshdesk), the API keys of the AI providers a workspace adds, the secrets and tokens of a Zalo OA channel, and the GA4 API secret of a help center's analytics. `k1:` followed by 32 random bytes in base64 (`k1:$(openssl rand -base64 32)`). Keep a copy; to change it, put the new key first (`k2:<new>,k1:<old>`), run `collie config reseal`, and never drop a key something is still sealed with. Without it, secret settings stay in the environment (see [no key ring](#no-key-ring)), an import keeps its key in memory only, and no workspace can add an AI provider or store a Zalo OA's secrets. |
 | `DISABLE_TELEMETRY`, `DO_NOT_TRACK` | empty | Turn off the usage report and product analytics. See [usage report](#usage-report). |
 | `COLLIE_DESK_IMAGE` | set by the installer | Image the installer's `compose.yaml` runs. See [upgrading](README.md#upgrading). |
 
@@ -98,6 +98,8 @@ again, except `collie config export --include-secrets`. More: [operator console 
 | `KB_VIDEO_MAX_BYTES` | `kb_video.max_bytes` | Limits & telemetry |
 | `PROBLEM_REPORT_WORKSPACE` | `problem_report.workspace` | Limits & telemetry |
 | (new) | `telemetry.enabled` | Limits & telemetry |
+| (new) | `kb_searches.retention_days` (default 180; help center searches older are deleted daily) | Limits & telemetry |
+| (new) | `kb_email.max_per_sender_per_hour` (default 20), `kb_email.max_per_workspace_per_hour` (default 100): drafts mail to the [knowledge base address](email.md#knowledge-base-address) makes in an hour | Limits & telemetry |
 | (new) | `operator.require_totp` | Operators |
 | (new) | `features.gmail`, `features.microsoft`, `features.autofix`, `features.ai_server`, `features.hosted_mail`, `features.cloud_sign_in`, `features.billing`, `features.signup` (unset: on once the feature's settings are complete; [Features](operator-console.md#features)) | Features |
 | `POLAR_PRODUCT_TEAM_MONTHLY`, `…_TEAM_YEARLY`, `…_FOUNDING`, `…_{SOLO,SMALL,TEAM25}_{MONTHLY,YEARLY}` | the Polar products list (add-only; a product is taken off sale, never deleted) | Billing & retention |
@@ -114,6 +116,10 @@ An install made before the installer generated `MAILBOX_TOKEN_KEYS` has none. Se
 be sealed then: they stay in the environment and are read from it, `collie config set-secret` refuses,
 and the operator console locks their fields. Add a key ring to `.env` (above) and restart: the first
 start with it imports the secrets from the environment, and you can remove them from `.env`.
+
+An import that keeps in sync with Freshdesk holds its API key in memory without a key ring: after a
+restart it waits for the key (`waiting_key`), and an admin enters it again on the import page to go on
+syncing. With a key ring the sync goes on by itself.
 
 ## Usage report
 
@@ -169,13 +175,14 @@ allowance in US dollars:
 
 ```sh
 docker compose exec server /app/collie config set \
-  ai.server.prices=claude-haiku-5-5=0.1:0.5,claude-sonnet-5-5=2:10:0.2,claude-opus-5-5=4:20:0.4 \
+  ai.server.prices=claude-haiku-5-5=0.1:0.5,claude-sonnet-5-5=2:10:0.1,claude-opus-5-5=4:20:0.2 \
   ai.server.monthly_allowance=10       # per workspace, or agent=3,trial=2 (per active agent, and for a trial)
 ```
 
 A price is `input:output[:cache_read[:cache_write]]` dollars per million tokens, as your provider bills
-them. A cache price left out is a share of the input price, as Anthropic bills it: a read a tenth, a
-write (five minutes) 1.25 times; write `0` to make one free. Each call's cost is computed with the prices of the day it ran and stored, so changing a price
+them. A cache price left out is a share of the input price: a read a tenth, a write (five minutes)
+1.25 times. Anthropic reads Claude Opus and Sonnet 5.5 and later at a twentieth, so for those the
+default counts a read twice over: declare the read price too. Write `0` to make a price free. Each call's cost is computed with the prices of the day it ran and stored, so changing a price
 never rewrites a past month. An allowance needs a price for every model in `ai.server.models` (the server
 says which are missing); a model that answers without a price (a provider's fallback) is charged at
 the highest price you declared. Allowances reset on the first day of each UTC month. Without
@@ -183,10 +190,14 @@ the highest price you declared. Allowances reset on the first day of each UTC mo
 tokens: an OpenAI-compatible server that reports none (the server logs a warning at start) and a call
 cut off by a crash cost nothing against the allowance.
 
-A provider a workspace adds can only reach public `https` addresses, so a workspace cannot make your
-server call into your network. To let workspaces use a model server on your network (an Ollama next to
-Colliedesk), set `ai.allow_private_base_urls=true`; a provider without a key is then accepted too. Never
-set it on a server whose workspaces you do not trust.
+A provider or a [lookup server](../user/ai.md#look-up-customer-data-in-your-other-systems) a workspace
+adds can only reach public `https` addresses, so a workspace cannot make your server call into your
+network. To let workspaces use a model server or an MCP server on your network (an Ollama next to
+Colliedesk, your billing system), set `ai.allow_private_base_urls=true`; a provider without a key is
+then accepted too. It also lets AI send
+replies by itself when `APP_ORIGIN` is a private address on that network (the customers' "It didn't" link
+leads there) and send rating requests whose links lead there, never `localhost` or `127.0.0.1`; otherwise that needs an `APP_ORIGIN` customers can open. Never set it on a server whose workspaces you do
+not trust.
 
 ## Problem reports
 

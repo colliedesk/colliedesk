@@ -365,6 +365,61 @@ test('a display name save shows Saving…, Saved or why it was refused', () => {
 });
 
 
+// ---- the public name: what customers see on the help center articles you wrote
+
+test('your public name sits under your display name, shows the name in use as its placeholder and is saved with the page Save; an empty one clears it', async () => {
+  const onSetPublicName = vi.fn();
+  render(<SettingsPage page="account" sessions={[]} invites={[]} timezone="UTC" email="ada@example.com" displayName="Ada" publicName="Ada from Acme" onSetPublicName={onSetPublicName} />);
+  const profile = screen.getByRole('region', { name: 'Profile' });
+  const input = within(profile).getByRole('textbox', { name: 'Public name' });
+  expect(within(profile).getAllByRole('textbox')).toEqual([within(profile).getByRole('textbox', { name: 'Display name' }), input]);
+  expect(input).toHaveValue('Ada from Acme');
+  expect(input).toHaveAttribute('placeholder', 'Ada');
+  expect(input).toHaveAttribute('maxLength', '80');
+  expect(input).toHaveAccessibleDescription('Customers see this on articles you wrote. Never your email.');
+  expect(within(profile).getByRole('button', { name: 'About Public name' })).toHaveAccessibleDescription('Shown on help center articles you wrote, once an admin turns on Show the author on articles. Empty uses your display name.');
+  fireEvent.change(input, { target: { value: '  Ada Lovelace ' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  expect(onSetPublicName).toHaveBeenLastCalledWith('Ada Lovelace');
+  fireEvent.change(input, { target: { value: ' ' } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
+  expect(onSetPublicName).toHaveBeenLastCalledWith(null);
+});
+
+test('the public name never offers an email: with no display name, or one that is an address, the field says no name shows yet', () => {
+  const { rerender } = render(<SettingsPage page="account" sessions={[]} invites={[]} timezone="UTC" email="ada@example.com" displayName="" publicName={null} />);
+  const input = screen.getByRole('textbox', { name: 'Public name' });
+  expect(input).toHaveAttribute('placeholder', '');
+  expect(input).toHaveAccessibleDescription('No name shows on your articles until you set one.');
+  rerender(<SettingsPage page="account" sessions={[]} invites={[]} timezone="UTC" email="ada@example.com" displayName="ada@example.com" publicName={null} />);
+  expect(screen.getByRole('textbox', { name: 'Public name' })).toHaveAttribute('placeholder', '');
+  expect(screen.getByRole('textbox', { name: 'Public name' })).toHaveAccessibleDescription('No name shows on your articles until you set one.');
+  fireEvent.change(screen.getByRole('textbox', { name: 'Public name' }), { target: { value: 'Ada' } });
+  expect(screen.getByRole('textbox', { name: 'Public name' })).toHaveAccessibleDescription('Customers see this on articles you wrote. Never your email.');
+});
+
+test('typing an address in the public name says at once what the server will say, and Save still sends it', () => {
+  const onSetPublicName = vi.fn();
+  render(<SettingsPage page="account" sessions={[]} invites={[]} timezone="UTC" email="ada@example.com" displayName="Ada" publicName={null} onSetPublicName={onSetPublicName} />);
+  const input = screen.getByRole('textbox', { name: 'Public name' });
+  fireEvent.change(input, { target: { value: 'ada@example.com' } });
+  expect(input).toHaveAttribute('aria-invalid', 'true');
+  expect(input).toHaveAccessibleDescription('A public name is shown to customers; write a name, not an email address.');
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  expect(onSetPublicName).toHaveBeenLastCalledWith('ada@example.com');
+});
+
+test('a public name the server refuses shows its words under the field, as an alert', () => {
+  const { rerender } = render(<SettingsPage page="account" sessions={[]} invites={[]} timezone="UTC" displayName="Ada" publicName="Ada" publicNameSave={{ pending: true }} />);
+  expect(screen.getByText('Saving…')).toBeInTheDocument();
+  rerender(<SettingsPage page="account" sessions={[]} invites={[]} timezone="UTC" displayName="Ada" publicName="Ada" publicNameSave={{ error: 'Remove line breaks and control characters.' }} />);
+  const input = screen.getByRole('textbox', { name: 'Public name' });
+  expect(screen.getByRole('alert')).toHaveTextContent('Remove line breaks and control characters.');
+  expect(input).toHaveAttribute('aria-invalid', 'true');
+  expect(input).toHaveAccessibleDescription('Remove line breaks and control characters.');
+});
+
 // ---- the invite being typed belongs to the page, not to the Invites tab
 
 const inviteProps = { sessions: [] as never[], timezone: 'UTC', canCreateInvites: true, inviteRoles: builtInRoles, invites: [] as never[] };

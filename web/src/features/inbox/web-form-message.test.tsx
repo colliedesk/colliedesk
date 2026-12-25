@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { beforeAll, expect, test } from 'vitest';
-import type { Message } from '../../api/schemas';
+import { messageSchema, type Message } from '../../api/schemas';
 import { TimelinePanel } from './timeline-panel';
 import { presenceViewPart } from './presence-part';
 
@@ -26,6 +26,14 @@ test('labels a web form message as an unverified sender', () => {
   expect(screen.queryByText('Sender not verified')).not.toBeInTheDocument();
 });
 
+test('a message a reader left on a help center article loads and is labelled as an unverified sender', () => {
+  const left = messageSchema.parse({ ...typed, email: { ...typed.email, via: 'help_center' } });
+  render(<TimelinePanel items={[left]} timezone="UTC" />);
+  expect(screen.getByText('reader@example.com')).toBeInTheDocument();
+  expect(screen.getByText('Unverified sender (help center)')).toBeInTheDocument();
+  expect(screen.queryByText('Sender not verified')).not.toBeInTheDocument();
+});
+
 test('a sender that could not be verified explains what it means and what to do', () => {
   const mail: Message = { ...typed, email: { from: 'reader@example.com', authentication: 'none', via: 'platform', attachments: [], original_attachment_id: null } };
   render(<TimelinePanel items={[mail]} timezone="UTC" />);
@@ -33,4 +41,19 @@ test('a sender that could not be verified explains what it means and what to do'
   const help = 'The email carried no proof of who sent it, so the address may be forged. Check the request before you share account details or follow a link in it.';
   expect(badge).toHaveAttribute('title', help);
   expect(badge).toHaveTextContent(help);
+});
+
+test('a help center request the visitor confirmed from its email is marked as a proven address, with when the form was sent in the agent\'s timezone', async () => {
+  const confirmed = messageSchema.parse({ ...typed, created_at: '2026-12-17T09:00:00Z',
+    email: { ...typed.email, via: 'help_center', authentication: 'pass', submitted_at: '2026-12-16T22:30:00Z' } });
+  render(<TimelinePanel items={[confirmed]} timezone="Asia/Ho_Chi_Minh" />);
+  const help = 'The sender opened a link sent to this address, so the address is theirs.';
+  const badge = await screen.findByText('Email confirmed (help center)');
+  expect(badge).toHaveAttribute('title', help);
+  expect(badge).toHaveClass('badge', 'badge-confirmed');
+  expect(badge).toHaveTextContent(help);
+  expect(screen.getByText(/^Sent/)).toHaveTextContent(/Sent Dec 17, 5:30\s?AM/);
+  expect(screen.getByText(/^Sent/).querySelector('time')).toHaveAttribute('dateTime', '2026-12-16T22:30:00Z');
+  expect(screen.queryByText('Unverified sender (help center)')).not.toBeInTheDocument();
+  expect(screen.queryByText('Sender not verified')).not.toBeInTheDocument();
 });

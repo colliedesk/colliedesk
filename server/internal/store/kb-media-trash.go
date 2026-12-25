@@ -172,7 +172,7 @@ func (s *Store) TrashUnusedKBMedia(ctx context.Context, workspaceID string, acto
 	}
 	out, err := scoped(ctx, s, workspaceID, func(tx pgx.Tx) (answer, error) {
 		rows, err := tx.Query(ctx, `SELECT m.id::text FROM kb_media m WHERE m.workspace_id=$1 AND m.deleted_at IS NULL AND m.created_at<$2
-				AND ($3 OR NOT m.kept) AND NOT `+kbMediaInUse+` AND NOT `+kbMediaNamedByHelpCenter+` ORDER BY m.id LIMIT `+strconv.Itoa(domain.MaxKBMediaUnusedBatch)+` FOR UPDATE OF m SKIP LOCKED`,
+				AND ($3 OR NOT m.kept) AND NOT `+kbMediaInUse+` AND NOT `+kbMediaNamedByHelpCenter+` AND NOT `+kbMediaNamedByTemplate+` ORDER BY m.id LIMIT `+strconv.Itoa(domain.MaxKBMediaUnusedBatch)+` FOR UPDATE OF m SKIP LOCKED`,
 			workspaceID, before, includeKept)
 		if err != nil {
 			return answer{}, err
@@ -213,7 +213,7 @@ func (s *Store) TrashUnusedKBMedia(ctx context.Context, workspaceID string, acto
 func (s *Store) UnusedKBMediaIDs(ctx context.Context, workspaceID string, includeKept bool, before time.Time, limit int) ([]string, error) {
 	ids, err := scoped(ctx, s, workspaceID, func(tx pgx.Tx) ([]string, error) {
 		rows, err := tx.Query(ctx, `SELECT m.id::text FROM kb_media m WHERE m.workspace_id=$1 AND m.deleted_at IS NULL AND m.created_at<$2
-			AND ($3 OR NOT m.kept) AND NOT `+kbMediaInUse+` AND NOT `+kbMediaNamedByHelpCenter+` ORDER BY m.size DESC, m.id LIMIT $4`, workspaceID, before, includeKept, limit)
+			AND ($3 OR NOT m.kept) AND NOT `+kbMediaInUse+` AND NOT `+kbMediaNamedByHelpCenter+` AND NOT `+kbMediaNamedByTemplate+` ORDER BY m.size DESC, m.id LIMIT $4`, workspaceID, before, includeKept, limit)
 		if err != nil {
 			return nil, err
 		}
@@ -281,9 +281,11 @@ func (s *Store) RestoreKBMedia(ctx context.Context, workspaceID string, ids []st
 }
 
 // PurgeKBMediaNow deletes for good the items of ids that are in the library's trash, with their files,
-// and answers each: purged, not_in_trash, not_found, or in_use for the help center's logo or favicon,
-// which stays in the trash until the theme names another image. Articles in the trash and older
-// versions that named one then show "Media no longer exists".
+// and answers each: purged, not_in_trash, not_found, or in_use for the help center's logo or favicon
+// or an image a live template names, which stays in the trash until nothing names it. Articles in the
+// trash and older versions that named one then show "Media no longer exists". When one it would delete
+// is the earlier version of a replacement not undone, it deletes nothing and returns a
+// *domain.KBMediaKeptError.
 func (s *Store) PurgeKBMediaNow(ctx context.Context, workspaceID string, ids []string) ([]domain.KBMediaResult, error) {
 	ids, err := validKBMediaIDs(ids)
 	if err != nil {
@@ -302,7 +304,7 @@ func (s *Store) PurgeKBMediaNow(ctx context.Context, workspaceID string, ids []s
 		if err != nil {
 			return answer{}, err
 		}
-		named, err := kbMediaIDsWhere(ctx, tx, workspaceID, ids, kbMediaNamedByHelpCenter)
+		named, err := kbMediaIDsWhere(ctx, tx, workspaceID, ids, "("+kbMediaNamedByHelpCenter+" OR "+kbMediaNamedByTemplate+")")
 		if err != nil {
 			return answer{}, err
 		}
@@ -317,12 +319,21 @@ func (s *Store) PurgeKBMediaNow(ctx context.Context, workspaceID string, ids []s
 			case !inTrash || inUse[id]:
 				status = domain.KBMediaNotInTrash
 			case named[id]:
-				// The help center's logo or favicon waits in the trash until the theme lets go of it.
+				// The help center's logo or favicon, or an image a live template names, waits in the trash
+				// until the theme or the template lets go of it.
 				status = domain.KBMediaInUse
 			default:
 				gone = append(gone, id)
 			}
 			results[i] = domain.KBMediaResult{ID: id, Status: status}
+		}
+		// The earlier version of a replacement not undone refuses the whole call: undo needs it.
+		kept, err := kbMediaKeptBy(ctx, tx, workspaceID, gone)
+		if err != nil {
+			return answer{}, err
+		}
+		if len(kept) > 0 {
+			return answer{}, &domain.KBMediaKeptError{Kept: kept}
 		}
 		rows, err := tx.Query(ctx, `DELETE FROM kb_media WHERE workspace_id=$1 AND id=ANY($2::uuid[])
 			RETURNING storage_key, COALESCE(thumb_storage_key,''), COALESCE(poster_storage_key,'')`, workspaceID, gone)
@@ -375,6 +386,7 @@ func (s *Store) ListTrashedKBMedia(ctx context.Context, workspaceID, cursor stri
 	if cursor != "" {
 		condition, key, id = `AND (m.deleted_at, m.id) < ($2::timestamptz, $3::uuid)`, after.Key, after.ID
 	}
+	var kept map[string]bool
 	items, err := scoped(ctx, s, workspaceID, func(tx pgx.Tx) ([]StoredKBMedia, error) {
 		rows, err := tx.Query(ctx, `SELECT `+kbMediaColumns+` FROM kb_media m WHERE m.workspace_id=$1 AND m.deleted_at IS NOT NULL `+condition+`
 			ORDER BY m.deleted_at DESC, m.id DESC LIMIT `+strconv.Itoa(limit+1), workspaceID, key, id)
@@ -383,6 +395,13 @@ func (s *Store) ListTrashedKBMedia(ctx context.Context, workspaceID, cursor stri
 		}
 		items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (StoredKBMedia, error) { return scanKBMedia(row) })
 		if err != nil {
+			return nil, err
+		}
+		ids := make([]string, len(items))
+		for i, item := range items {
+			ids[i] = item.ID
+		}
+		if kept, err = kbMediaIDsWhere(ctx, tx, workspaceID, ids, kbMediaKeptByReplacement); err != nil {
 			return nil, err
 		}
 		return items, addKBMediaUsage(ctx, tx, workspaceID, items)
@@ -400,8 +419,9 @@ func (s *Store) ListTrashedKBMedia(ctx context.Context, workspaceID, cursor stri
 	out := make([]domain.KBMedia, len(items))
 	for i, item := range items {
 		out[i] = item.KBMedia
-		// The purge keeps an item a live article or the help center still names (kbMediaPurgeable).
-		if usage := item.Usage; usage == nil || (usage.Articles == 0 && len(usage.HelpCenter) == 0) {
+		// The purge keeps an item a live article or the help center still names, or a replacement not
+		// undone keeps as its earlier version (kbMediaPurgeable).
+		if usage := item.Usage; !kept[item.ID] && (usage == nil || (usage.Articles == 0 && len(usage.HelpCenter) == 0)) {
 			purgeAt := item.DeletedAt.Add(domain.KBTrashRetention)
 			out[i].PurgeAt = &purgeAt
 		}
@@ -409,12 +429,12 @@ func (s *Store) ListTrashedKBMedia(ctx context.Context, workspaceID, cursor stri
 	return out, next, nil
 }
 
-// KBMediaInUseArticles lists the live articles whose current text names the item, for a refusal to
-// trash it.
+// KBMediaInUseArticles lists the live articles whose current text names the item or that list it as a
+// file, for a refusal to trash it.
 func (s *Store) KBMediaInUseArticles(ctx context.Context, workspaceID, id string) ([]domain.KBMediaArticle, error) {
 	return scoped(ctx, s, workspaceID, func(tx pgx.Tx) ([]domain.KBMediaArticle, error) {
-		rows, err := tx.Query(ctx, `SELECT a.id::text,a.number,a.title,a.status,false,true
-			FROM kb_article_media l JOIN kb_articles a ON a.workspace_id=l.workspace_id AND a.id=l.article_id
+		rows, err := tx.Query(ctx, `SELECT DISTINCT a.id::text,a.number,a.title,a.status,false,true
+			FROM `+kbMediaUses+` l JOIN kb_articles a ON a.workspace_id=l.workspace_id AND a.id=l.article_id
 			WHERE l.workspace_id=$1 AND l.media_id=$2 AND l.current AND a.deleted_at IS NULL ORDER BY a.number`, workspaceID, id)
 		if err != nil {
 			return nil, err

@@ -25,7 +25,7 @@ func (r *run) reconcile(ctx context.Context, report *Report) (*Report, error) {
 	report.Tickets.HighestID, report.Tickets.HighestProbedID, report.Tickets.ProbedIDs = r.highestExisting, r.highestProbed, r.probed
 	report.Verification = r.verification
 	report.RateLimit = r.client.rateLimitStats()
-	steps := []func(context.Context, *Report, []string, []string) error{r.countTickets, r.countChildren, r.collectFailures, r.collectGoneImages, r.countSavedReplies, r.countKnowledgeBase}
+	steps := []func(context.Context, *Report, []string, []string) error{r.countTickets, r.countChildren, r.collectFailures, r.collectGoneImages, r.countSavedReplies, r.countKnowledgeBase, r.countTicketFields}
 	if !r.opts.DryRun {
 		// Verify first: a damaged file turns its ledger rows back to failed.
 		steps = append([]func(context.Context, *Report, []string, []string) error{r.verifyAttachments}, steps...)
@@ -36,19 +36,21 @@ func (r *run) reconcile(ctx context.Context, report *Report) (*Report, error) {
 		}
 	}
 	report.Warnings = r.reportWarnings()
+	report.ticketFieldsRefused = r.fieldsRefused
 	report.Links = r.links
 	report.SearchConsole = r.searchConsole
+	report.PortalHome = r.portalHome
 	report.Missing = missing(report)
 	switch {
 	case r.opts.DryRun:
 		report.Status = StatusDryRun
 	case len(report.Missing) > 0 || len(report.Failures) > 0:
 		report.Status = StatusFailed
-	case r.opts.Mode == ModeRecent:
+	case r.opts.Mode != ModeFull:
 		// Nothing failed in the slice, but only the full run that follows can prove the account complete.
 		report.Status = StatusInterim
 	case !report.Verification.Tickets.Verified || !report.Verification.Contacts.Verified || !report.Verification.SavedReplies.Verified ||
-		!report.Verification.KnowledgeBase.Verified:
+		!report.Verification.KnowledgeBase.Verified || r.fieldsRefused:
 		report.Status = StatusUnverified
 	default:
 		report.Status = StatusOK
@@ -200,9 +202,15 @@ func missing(report *Report) []string {
 	}{{"contacts", report.Contacts}, {"tickets", report.Tickets.EntityCount}, {"messages", report.Messages},
 		{"attachments", report.Attachments.EntityCount}, {"inline images", report.InlineImages.Recoverable()}, {"time entries", report.TimeEntries}, {"saved replies", report.SavedReplies.EntityCount},
 		{"knowledge base collections", report.KnowledgeBase.Collections}, {"knowledge base articles", report.KnowledgeBase.Articles},
-		{"knowledge base translations", report.KnowledgeBase.Translations}, {"knowledge base collection names", report.KnowledgeBase.CollectionNames}, {"knowledge base images", report.KnowledgeBase.Images.recoverable()}} {
+		{"knowledge base translations", report.KnowledgeBase.Translations}, {"knowledge base collection names", report.KnowledgeBase.CollectionNames}, {"knowledge base images", report.KnowledgeBase.Images.recoverable()},
+		{"knowledge base files", report.KnowledgeBase.Files}} {
 		if !report.DryRun && row.count.Imported < row.count.Source {
 			out = append(out, fmt.Sprintf("%s: %d of %d not imported", row.name, row.count.Source-row.count.Imported, row.count.Source))
+		}
+	}
+	for _, field := range report.TicketFields.Fields {
+		if !report.DryRun && field.Imported < field.Source {
+			out = append(out, fmt.Sprintf("ticket field %s: %d of %d not imported", field.Label, field.Source-field.Imported, field.Source))
 		}
 	}
 	if !report.DryRun && report.Attachments.ImportedBytes != report.Attachments.SourceBytes {
