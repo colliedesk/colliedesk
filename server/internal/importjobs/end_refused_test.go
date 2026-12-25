@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/colliedesk/colliedesk/server/internal/freshdesk"
 	"github.com/colliedesk/colliedesk/server/internal/importjobs"
@@ -105,17 +106,7 @@ func TestTryUndoAgainFinishesAnUndoWhoseEndWasGivenUp(t *testing.T) {
 			e.refuse(t, "DELETE", "import_people", "", 3)
 			w := e.worker(t, e.keys)
 			removes := 5
-			importjobs.StubImporter(w, nil, nil, func(ctx context.Context, o freshdesk.UndoOptions) (freshdesk.UndoResult, error) {
-				// As freshdesk.Undo: the ledger goes with what it lists, and without one there is no import.
-				tag, err := e.pool.Exec(ctx, `DELETE FROM import_items WHERE workspace_id=$1 AND source=$2`, e.a.id, o.Source)
-				if err != nil {
-					return freshdesk.UndoResult{}, err
-				}
-				if tag.RowsAffected() == 0 {
-					return freshdesk.UndoResult{}, freshdesk.ErrNoImport
-				}
-				return freshdesk.UndoResult{Source: o.Source, Conversations: removes}, nil
-			})
+			e.undoesTheLedger(w, &removes)
 			e.keepRunning(t, w, undo.ID)
 			if got := e.get(t, undo.ID); got.State != importjobs.StateFailed || code(got) != importjobs.CodeEndFailed {
 				t.Fatalf("undo = %s %s after its end was refused three times, want failed with %q", got.State, code(got), importjobs.CodeEndFailed)
@@ -148,40 +139,128 @@ func TestTryUndoAgainFinishesAnUndoWhoseEndWasGivenUp(t *testing.T) {
 	}
 }
 
-// Only an undo of the same workspace that was given up is finished: another workspace's undo of the same
-// Freshdesk account, or one that already finished, leaves an undo with nothing to remove failing as before.
-func TestAnUndoWithNothingToRemoveFinishesOnlyItsOwnGivenUpUndo(t *testing.T) {
-	for name, c := range map[string]struct {
-		own         bool
-		state, code string
-	}{
-		"another workspace's given-up undo": {false, "failed", importjobs.CodeEndFailed},
-		"an undo that finished":             {true, "finished", ""},
-	} {
-		t.Run(name, func(t *testing.T) {
-			e := newEnv(t, true)
-			job, owner := e.previewWithAgents(t), e.b
-			e.exec(t, `UPDATE import_jobs SET state='finished', status='OK', started_at=now(), sealed_key=NULL, sealed_key_id=NULL WHERE id=$1`, job.ID)
-			if c.own {
-				owner = e.a
-			}
-			e.exec(t, `WITH i AS (INSERT INTO import_jobs(workspace_id,kind,source,domain,account_source,state,phase)
-					VALUES($1,'import','freshdesk','acme.freshdesk.com',$2,'finished','full') RETURNING id)
-				INSERT INTO import_jobs(workspace_id,kind,source,domain,account_source,undo_of,state,phase,error_code,report)
-				SELECT $1,'undo','freshdesk','acme.freshdesk.com',$2,id,$3,'undo',NULLIF($4,''),'{"conversations":7}' FROM i`, owner.id, peopleSource, c.state, c.code)
-			undo, err := e.service.Undo(context.Background(), e.a.id, e.a.agentID, job.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			w := e.worker(t, e.keys)
-			importjobs.StubImporter(w, nil, nil, func(context.Context, freshdesk.UndoOptions) (freshdesk.UndoResult, error) {
-				return freshdesk.UndoResult{}, freshdesk.ErrNoImport
-			})
-			tick(t, w)
-			if got := e.get(t, undo.ID); got.State != importjobs.StateFailed || code(got) != importjobs.CodeImportError || got.HasReport {
-				t.Fatalf("undo = %+v (code %s), want failed with %q and no report", got, code(got), importjobs.CodeImportError)
-			}
-		})
+// undoesTheLedger makes w undo as freshdesk.Undo does: the ledger goes with what it lists, and without one there is
+// no import. It reports *removes conversations.
+func (e *env) undoesTheLedger(w *importjobs.Worker, removes *int) {
+	importjobs.StubImporter(w, nil, nil, func(ctx context.Context, o freshdesk.UndoOptions) (freshdesk.UndoResult, error) {
+		tag, err := e.pool.Exec(ctx, `DELETE FROM import_items i USING workspaces w WHERE w.slug=$1 AND i.workspace_id=w.id AND i.source=$2`, o.WorkspaceSlug, o.Source)
+		if err != nil {
+			return freshdesk.UndoResult{}, err
+		}
+		if tag.RowsAffected() == 0 {
+			return freshdesk.UndoResult{}, freshdesk.ErrNoImport
+		}
+		return freshdesk.UndoResult{Source: o.Source, Conversations: *removes}, nil
+	})
+}
+
+// undoing is an import of workspace a that ended with one ticket, and its undo, queued.
+func (e *env) undoing(t *testing.T) (job, undo importjobs.Job) {
+	t.Helper()
+	job = e.previewWithAgents(t)
+	e.exec(t, `UPDATE import_jobs SET state='finished', status='OK', started_at=now(), sealed_key=NULL, sealed_key_id=NULL WHERE id=$1`, job.ID)
+	e.exec(t, `INSERT INTO import_items (workspace_id, source, entity, source_id, status) VALUES ($1, $2, 'ticket', '1001', 'done')`, e.a.id, peopleSource)
+	undo, err := e.service.Undo(context.Background(), e.a.id, e.a.agentID, job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return job, undo
+}
+
+func (e *env) count(t *testing.T, from, workspaceID string) (n int) {
+	t.Helper()
+	if err := e.pool.QueryRow(context.Background(), `SELECT count(*) FROM `+from+` AND workspace_id=$1`, workspaceID).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// A database fault can refuse every write of the job after the undo committed what it removed, so nothing marks
+// that undo. The run after it finds no import left, and that is the end of the undo, not an error.
+func TestAnUndoWhoseEveryJobWriteWasRefusedEndsOnTheNextRun(t *testing.T) {
+	e := newEnv(t, true)
+	_, undo := e.undoing(t)
+	e.refuse(t, "UPDATE", "import_jobs", `OLD.state='running' AND NEW.state<>'running'`, always)
+	w := e.worker(t, e.keys)
+	removes := 5
+	e.undoesTheLedger(w, &removes)
+	tick(t, w)
+	if got := e.get(t, undo.ID); got.State != importjobs.StateRunning || got.ErrorCode != nil || e.column(t, undo.ID, "end_failures").(int32) != 0 {
+		t.Fatalf("undo = %s %s, want it still running with nothing recorded", got.State, code(got))
+	}
+	e.exec(t, `DROP TRIGGER refuse_write ON import_jobs`)
+	e.runnable(t, undo.ID)
+	tick(t, w)
+	if got := e.get(t, undo.ID); got.State != importjobs.StateFinished || got.ErrorCode != nil || got.HasReport {
+		t.Fatalf("undo = %s (code %s, %s), want finished, without a report: none was saved", got.State, code(got), value(got.ErrorMessage))
+	}
+	if n := e.count(t, "import_people WHERE true", e.a.id); n != 0 {
+		t.Fatalf("the undo left %d Freshdesk agents", n)
+	}
+}
+
+// Stopping an undo that waits to record its end leaves what it removed removed. Undo again ends it, with the
+// report the stopped one saved.
+func TestUndoAgainAfterAStoppedUndoEndsWithItsReport(t *testing.T) {
+	e := newEnv(t, true)
+	job, undo := e.undoing(t)
+	e.refuse(t, "DELETE", "import_people", "", 1)
+	w := e.worker(t, e.keys)
+	removes := 5
+	e.undoesTheLedger(w, &removes)
+	tick(t, w)
+	if got, err := e.service.Cancel(context.Background(), e.a.id, undo.ID); err != nil || got.State != importjobs.StateCancelled {
+		t.Fatalf("cancel = %+v (%v)", got, err)
+	}
+	again, err := e.service.Undo(context.Background(), e.a.id, e.a.agentID, job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tick(t, w)
+	if got := e.get(t, again.ID); got.State != importjobs.StateFinished || got.ErrorCode != nil {
+		t.Fatalf("the second undo = %s (code %s, %s), want finished", got.State, code(got), value(got.ErrorMessage))
+	}
+	raw, markdown, _, err := e.service.Report(context.Background(), e.a.id, again.ID)
+	var report freshdesk.UndoResult
+	if err != nil || json.Unmarshal(raw, &report) != nil || report.Conversations != 5 || !strings.Contains(value(markdown), "Conversations removed: 5") {
+		t.Fatalf("report = %s markdown=%s err=%v, want the stopped undo's", raw, value(markdown), err)
+	}
+	if n := e.count(t, "import_people WHERE true", e.a.id); n != 0 {
+		t.Fatalf("the undo left %d Freshdesk agents", n)
+	}
+}
+
+// Two workspaces imported the same Freshdesk account. The undo of one, with nothing left to remove, ends with the
+// importer's own undo: it takes no report from the other and changes nothing there.
+func TestAnUndoWithNothingLeftEndsOnlyInItsOwnWorkspace(t *testing.T) {
+	e := newEnv(t, true)
+	job, undo := e.undoing(t)
+	e.exec(t, `DELETE FROM import_items WHERE workspace_id=$1`, e.a.id)
+	for _, w := range []workspace{e.a, e.b} {
+		e.exec(t, `INSERT INTO results_state(workspace_id,baseline_source,baseline_anchor_at) VALUES($1,$2,now())
+			ON CONFLICT (workspace_id) DO UPDATE SET baseline_source=EXCLUDED.baseline_source, baseline_anchor_at=EXCLUDED.baseline_anchor_at`, w.id, peopleSource)
+	}
+	e.exec(t, `INSERT INTO import_people SELECT (jsonb_populate_record(p, jsonb_build_object('workspace_id',$2::text,'linked_agent_id',NULL,'linked_by_email',false))).* FROM import_people p WHERE workspace_id=$1`, e.a.id, e.b.id)
+	e.exec(t, `INSERT INTO import_items (workspace_id, source, entity, source_id, status) VALUES ($1, $2, 'ticket', '1001', 'done')`, e.b.id, peopleSource)
+	e.exec(t, `WITH i AS (INSERT INTO import_jobs(workspace_id,kind,source,domain,account_source,state,phase,started_at)
+			VALUES($1,'import','freshdesk','acme.freshdesk.com',$2,'finished','full',now()) RETURNING id)
+		INSERT INTO import_jobs(workspace_id,kind,source,domain,account_source,undo_of,state,phase,error_code,report)
+		SELECT $1,'undo','freshdesk','acme.freshdesk.com',$2,id,'failed','undo','end_failed','{"conversations":7}' FROM i`, e.b.id, peopleSource)
+
+	w := importjobs.NewWorker(importjobs.WorkerOptions{Pool: e.pool, DB: e.db, Keys: e.keys, Interval: time.Hour, Lease: time.Minute})
+	tick(t, w)
+	if got := e.get(t, undo.ID); got.State != importjobs.StateFinished || got.ErrorCode != nil || got.HasReport {
+		t.Fatalf("undo of %s = %s (code %s, %s), want finished without the other workspace's report", job.ID, got.State, code(got), value(got.ErrorMessage))
+	}
+	baseline := "results_state WHERE baseline_source='" + peopleSource + "'"
+	if people, marked := e.count(t, "import_people WHERE true", e.a.id), e.count(t, baseline, e.a.id); people != 0 || marked != 0 {
+		t.Fatalf("the undo left %d Freshdesk agents and %d results baselines of the import", people, marked)
+	}
+	for from, want := range map[string]int{"import_people WHERE true": 2, "import_items WHERE true": 1, baseline: 1,
+		"import_jobs WHERE kind='undo' AND state='failed' AND error_code='end_failed'": 1} {
+		if n := e.count(t, from, e.b.id); n != want {
+			t.Errorf("the other workspace has %d of %s, want %d untouched", n, from, want)
+		}
 	}
 }
 

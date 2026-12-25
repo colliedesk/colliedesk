@@ -216,8 +216,12 @@ func (r *jobRun) syncFail(ctx context.Context, err error) error {
 		return err
 	}
 	if tell {
+		reason := err
+		if code == CodeEndFailed {
+			reason = errPassEnd // The page has the database's own error; the mail does not repeat it.
+		}
 		r.notifySync(ctx, "Freshdesk sync has not worked for a day",
-			"The sync with Freshdesk has failed for a day and keeps trying: "+err.Error()+". The import page shows the last error.")
+			"The sync with Freshdesk has failed for a day and keeps trying: "+reason.Error()+". The import page shows the last error.")
 	}
 	return nil
 }

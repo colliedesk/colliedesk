@@ -6242,8 +6242,9 @@ paths:
         When it finds something missing the key is kept and `sync.state` is switch_incomplete
         (`error_code` switch_incomplete, the report lists what): call this again to try again, or with
         `accept_incomplete` true to end with that report (the key is erased). When the catch-up stops before
-        its reconcile (Freshdesk has no API calls, the plan's storage or the knowledge base limit) `sync.state`
-        is switch_paused and `error_code` says why: fix it, then call this again. 409 `import_state` when the
+        its reconcile (Freshdesk has no API calls, the plan's storage or the knowledge base limit), or the server
+        could not record its end (end_failed), `sync.state` is switch_paused and `error_code` says why: fix it
+        (end_failed needs no fix), then call this again. 409 `import_state` when the
         import is not kept in sync, is already switching, or `accept_incomplete` is sent without a switch
         that found something missing.
       requestBody:
@@ -14260,7 +14261,7 @@ components:
             and the last catch-up and reconcile run. switch_incomplete: that reconcile found something missing
             (the report lists it); switch again to try again, or with `accept_incomplete`. switch_paused: the last
             catch-up stopped before its reconcile (`error_code` plan_no_api, storage_cap or knowledge_base_limit)
-            or the server could not record its end (end_failed); `error_message` says what to do. Then switch again, `accept_incomplete` is refused. switched: done, the
+            or the server could not record its end (end_failed); `error_message` says what to do. Then switch again; `accept_incomplete` is refused. switched: done, the
             key is erased. stopped: the sync was cancelled; the key is erased.
         last_synced_at: {type: [string, 'null'], format: date-time, description: When the last pass ended without an error}
         next_sync_at: {type: [string, 'null'], format: date-time, description: When the next pass runs; null when none is planned}

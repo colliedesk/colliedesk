@@ -78,7 +78,8 @@ const (
 	SyncSwitching        = "switching"
 	SyncSwitchIncomplete = "switch_incomplete"
 	// SyncSwitchPaused: the last catch-up of a switch stopped before its reconcile (Freshdesk has no API
-	// calls, the plan's storage or the knowledge base limit); error_code says which.
+	// calls, the plan's storage or the knowledge base limit), or its end could not be recorded after it
+	// (end_failed); error_code says which.
 	SyncSwitchPaused = "switch_paused"
 	SyncSwitched     = "switched"
 	SyncStopped      = "stopped"
