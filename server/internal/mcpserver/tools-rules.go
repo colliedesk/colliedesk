@@ -78,7 +78,11 @@ func ruleSave(c *call, arguments map[string]any) (any, error) {
 		body["wait"] = args.Wait
 	}
 	if args.Actions != nil {
-		body["actions"] = args.Actions
+		actions, err := c.ruleActions(args.Actions)
+		if err != nil {
+			return nil, err
+		}
+		body["actions"] = actions
 	}
 	if args.Position != nil {
 		body["position"] = *args.Position
@@ -110,6 +114,37 @@ func ruleSave(c *call, arguments map[string]any) (any, error) {
 	}
 	body["updated_at"] = args.UpdatedAt
 	return c.ruleAnswer(http.MethodPatch, rulePath(args.ID, ""), body)
+}
+
+// ruleActions turns the group a rule names into the group_id the API takes.
+func (c *call) ruleActions(raw json.RawMessage) (any, error) {
+	var actions map[string]json.RawMessage
+	if json.Unmarshal(raw, &actions) != nil {
+		return raw, nil
+	}
+	named, ok := actions["group"]
+	if !ok {
+		return raw, nil
+	}
+	delete(actions, "group")
+	var name *string
+	if err := json.Unmarshal(named, &name); err != nil {
+		return nil, &toolError{"actions.group is a group's name or id, or none."}
+	}
+	var group *restGroup
+	if name != nil {
+		found, err := c.resolveGroup(*name)
+		if err != nil {
+			return nil, err
+		}
+		group = found
+	}
+	id, err := json.Marshal(groupID(group))
+	if err != nil {
+		return nil, err
+	}
+	actions["group_id"] = id
+	return actions, nil
 }
 
 func ruleTrash(c *call, arguments map[string]any) (any, error) {

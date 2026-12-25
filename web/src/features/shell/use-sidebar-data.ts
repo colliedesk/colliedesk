@@ -8,6 +8,7 @@ import { can } from '../../lib/can';
 import { apiQuery } from '../../lib/inbox-query';
 import type { InboxQuery } from '../../lib/inbox-query';
 import { channelItems, viewItems } from './sidebar-items';
+import { onView } from '../../lib/inbox-scope';
 
 // The inbox's first page, as the inbox itself asks for it: the sidebar's count of open conversations comes from its
 // status counts, so on the inbox the count costs no request of its own.
@@ -46,5 +47,9 @@ export function useSidebarData(me: Me | undefined, enabled: boolean, current: In
     mentionsUnread: mentions.data?.unread,
     views: viewItems(views.data?.items ?? [], hrefOf, current),
     channels: channelItems(channels.data?.items ?? [], hrefOf, current),
+    // What the groups (a lazy part) need, once they may be asked for (#442).
+    groups: asks('conversations:read') ? { current, hrefOf } : undefined,
+    // One group's view is on screen (an id, not mine, none or a list): it is the place, not the Inbox around it.
+    inGroup: Boolean(current?.group?.length === 36 && onView(current, { group: [current.group] })),
   };
 }

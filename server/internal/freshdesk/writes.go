@@ -46,6 +46,14 @@ func (r *run) writeConversation(ctx context.Context, ticket fdTicket, mailboxes 
 			return "", nil, err
 		}
 	}
+	current := ""
+	if existing != nil {
+		current = *existing
+	}
+	group, err := r.resolveGroup(ctx, ticket.GroupID, current)
+	if err != nil {
+		return "", nil, err
+	}
 	origin := ticketOrigin(ticket, mailboxes)
 	origin.CustomFields = placed.kept
 	tx, err := r.begin(ctx)
@@ -76,6 +84,9 @@ func (r *run) writeConversation(ctx context.Context, ticket fdTicket, mailboxes 
 	}
 	if err != nil {
 		return "", nil, fmt.Errorf("write conversation: %w", err)
+	}
+	if err := r.writeGroup(ctx, tx, id, group); err != nil {
+		return "", nil, err
 	}
 	if err := r.writeFieldValues(ctx, tx, id, placed.values); err != nil {
 		return "", nil, err

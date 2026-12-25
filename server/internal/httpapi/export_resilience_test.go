@@ -208,6 +208,7 @@ func (s idleSink) Agent(export.Agent) error                                     
 func (s idleSink) Contact(export.Contact) error                                         { return nil }
 func (s idleSink) ContactMerge(export.ContactMerge) error                               { return nil }
 func (s idleSink) ConversationField(export.ConversationField) error                     { return nil }
+func (s idleSink) Group(export.Group) error                                             { return nil }
 func (s idleSink) Tag(export.Tag) error                                                 { return nil }
 func (s idleSink) SavedReply(export.SavedReply) error                                   { return nil }
 func (s idleSink) SavedReplyVersion(export.SavedReplyVersion) error                     { return nil }

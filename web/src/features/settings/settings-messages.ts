@@ -26,8 +26,6 @@ export const settingsMessages = {
   confirmDelete: 'Delete',
   conversationFields: conversationFieldsTitle,
   fieldsLead: 'Extra details on every conversation, like order number.',
-  groupsComingTitle: 'Coming — groups imported from Freshdesk',
-  groupsComingBody: 'When this ships, you can put people in groups such as Billing or Technical, and the Freshdesk import brings your groups across. Until then, tags carry that detail.',
   followProgress: 'Follow progress',
   tabBuiltIn: 'Built-in AI',
   tabExternal: 'External AI agents',
@@ -38,7 +36,6 @@ export const settingsMessages = {
   tabAdvanced: 'Advanced',
   defaultRolesNote: 'Everyone is an Admin or an Agent. Custom roles: Advanced.',
   customRolesNote: 'Custom roles are under Advanced.',
-  coming: 'Coming',
   navChannelProblem: 'A channel needs attention',
   navPaymentFailed: 'The last payment failed',
   // One line under each page's title: what the page holds.

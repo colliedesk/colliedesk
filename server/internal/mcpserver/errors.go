@@ -2,9 +2,12 @@ package mcpserver
 
 import (
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/colliedesk/colliedesk/server/internal/domain"
 )
 
 // toolError is a failure the model should read and act on. It becomes an isError result, never a
@@ -53,6 +56,15 @@ func (c *call) refuse(err error, notFound string) error {
 	case failure.Status == 409 && failure.Code == "field_in_use":
 		return c.refusal("conflict", "Nothing was deleted: a conversation holds a value of this field, or a saved view filters by it. "+
 			"Archive it instead with colliedesk_conversation_field_save (action archive): it comes off conversations and its values are kept.")
+	case failure.Status == 409 && failure.Code == "group_in_use":
+		return c.refusal("conflict", "Nothing was deleted: a conversation is in this group, or a saved view or a rule names it (the trash included). "+
+			"Archive it instead with colliedesk_group_save (action archive): its conversations keep it.")
+	case (failure.Status == 400 || failure.Status == 422) && c.archivedGroup != "" &&
+		(failure.Message == domain.UnknownGroup().Error() || failure.Fields["actions.group_id"] != ""):
+		return c.refusal("rejected", fmt.Sprintf("Nothing was changed: the group %q is archived, so nothing new can go into it. "+
+			"Bring it back with colliedesk_group_save (action restore), or pick another from colliedesk_groups_list.", c.archivedGroup))
+	case failure.Status == 400 && failure.Message == domain.UnknownGroup().Error():
+		return c.refusal("rejected", "Nothing was changed: no group in use with that id in this workspace. List them with colliedesk_groups_list.")
 	case failure.Status == 409 && failure.Code == "conversation_spam":
 		return c.refusal("conflict", "A conversation in Spam keeps its status, so nothing was changed. Take it out with colliedesk_conversations_spam (spam: false), "+
 			"which puts it back in the status it had; then change it.")

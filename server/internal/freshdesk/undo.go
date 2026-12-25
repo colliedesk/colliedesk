@@ -32,6 +32,11 @@ type UndoResult struct {
 	// KeptFields are the conversation fields the import made that stay: they hold a value, a saved view
 	// filters by them, or the team changed them.
 	KeptFields []string `json:"kept_fields"`
+	// KeptGroups are the groups the import made that stay: they hold a conversation, a rule or saved view
+	// uses them, the team changed them or added people to them.
+	KeptGroups []string `json:"kept_groups"`
+	// KeptGroupsTotal counts them in an in-app undo's report, which names only the first of them.
+	KeptGroupsTotal int `json:"kept_groups_total"`
 	// KeptSavedReplies are the Freshdesk ids of imported saved replies an agent edited since; they stay.
 	KeptSavedReplies        []string `json:"kept_saved_replies"`
 	Files                   int      `json:"files"`
@@ -92,6 +97,7 @@ const targetExists = `CASE i.entity
 	WHEN 'contact' THEN EXISTS(SELECT 1 FROM contacts x WHERE x.workspace_id=i.workspace_id AND x.id=i.target_id)
 	WHEN 'identity' THEN EXISTS(SELECT 1 FROM contact_identities x WHERE x.workspace_id=i.workspace_id AND x.id=i.target_id)
 	WHEN 'ticket_field' THEN EXISTS(SELECT 1 FROM conversation_fields x WHERE x.workspace_id=i.workspace_id AND x.id=i.target_id)
+	WHEN 'ticket_group' THEN EXISTS(SELECT 1 FROM agent_groups x WHERE x.workspace_id=i.workspace_id AND x.id=i.target_id)
 	WHEN 'tag' THEN EXISTS(SELECT 1 FROM tags x WHERE x.workspace_id=i.workspace_id AND x.id=i.target_id)
 	WHEN 'saved_reply' THEN EXISTS(SELECT 1 FROM saved_replies x WHERE x.workspace_id=i.workspace_id AND x.id=i.target_id)
 	WHEN 'kb_category' THEN EXISTS(SELECT 1 FROM kb_collections x WHERE x.workspace_id=i.workspace_id AND x.id=i.target_id)
@@ -132,6 +138,7 @@ func (u UndoResult) Markdown() string {
 	}{
 		{"Conversations kept because they have messages written or time logged or changed after the import (Freshdesk ticket ids)", u.KeptConversationTickets},
 		{"Conversation fields kept because they hold values, a saved view uses them or the team changed them", u.KeptFields},
+		{"Groups kept because conversations, rules or saved views use them, the team changed them or added people", u.KeptGroups},
 		{"Saved replies kept because an agent edited them (Freshdesk canned response ids)", u.KeptSavedReplies},
 		{"Articles kept because they or one of their translations were changed in Colliedesk (Freshdesk article ids)", u.KeptKBArticles},
 		{"Translations kept because they were changed in Colliedesk (Freshdesk article id:language)", u.KeptKBTranslations},
@@ -142,7 +149,7 @@ func (u UndoResult) Markdown() string {
 		}
 	}
 	if len(u.KeptConversationTickets) > 0 {
-		b.WriteString("- A conversation field set or cleared in Colliedesk keeps its conversation too\n")
+		b.WriteString("- A group or a conversation field set or cleared in Colliedesk keeps its conversation too\n")
 	}
 	if u.SuggestedProcedures > 0 {
 		fmt.Fprintf(&b, "- Suggested procedures moved to the trash: %d (written from the imported history, never edited or turned on)\n", u.SuggestedProcedures)
@@ -199,7 +206,7 @@ func Undo(ctx context.Context, pool *pgxpool.Pool, storage attachments.Storage, 
 	// wrote; with stale statistics the keep query below took 37 s for a 300-ticket import.
 	if err := db.RefreshStatistics(ctx, "import_items", "conversations", "messages", "attachments", "contacts", "tags", "conversation_tags", "time_entries", "saved_replies",
 		"kb_articles", "kb_article_versions", "kb_collections", "kb_media", "kb_article_media", "kb_article_translations",
-		"kb_article_translation_versions", "kb_collection_translations", "help_center_languages"); err != nil {
+		"kb_article_translation_versions", "kb_collection_translations", "help_center_languages", "agent_groups", "agent_group_members", "agent_group_waiting"); err != nil {
 		return UndoResult{}, err
 	}
 	tx, err := db.BeginWorkspace(ctx, workspaceID)
@@ -263,7 +270,11 @@ func undoSource(ctx context.Context, tx pgx.Tx, workspaceID, requested string) (
 
 func undoRows(ctx context.Context, tx pgx.Tx, workspaceID, source string) (UndoResult, []string, error) {
 	result := UndoResult{Source: source, KeptConversationTickets: []string{}, KeptSavedReplies: []string{}, KeptKBArticles: []string{}, KeptKBTranslations: []string{},
-		KeptKBHelpCenters: []string{}, KeptKBCollectionsOffPrimary: []string{}, KeptFields: []string{}}
+		KeptKBHelpCenters: []string{}, KeptKBCollectionsOffPrimary: []string{}, KeptFields: []string{}, KeptGroups: []string{}}
+	// Groups are locked before any conversation, the order a move takes them in.
+	if err := lockImportedGroups(ctx, tx, workspaceID, source); err != nil {
+		return result, nil, err
+	}
 	rows, err := tx.Query(ctx, `SELECT i.source_id FROM import_items i JOIN conversations c ON c.workspace_id=i.workspace_id AND c.id=i.target_id
 		WHERE i.workspace_id=$1 AND i.source=$2 AND i.entity='ticket' AND (EXISTS (
 			SELECT 1 FROM messages m WHERE m.workspace_id=c.workspace_id AND m.conversation_id=c.id AND NOT EXISTS (
@@ -272,6 +283,8 @@ func undoRows(ctx context.Context, tx pgx.Tx, workspaceID, source string) (UndoR
 			OR EXISTS (SELECT 1 FROM time_entries t WHERE t.workspace_id=c.workspace_id AND t.conversation_id=c.id AND t.deleted_at IS NULL
 				AND (t.updated_at IS NOT NULL OR NOT EXISTS (
 					SELECT 1 FROM import_items k WHERE k.workspace_id=$1 AND k.source=$2 AND k.entity='time_entry' AND k.target_id=t.id)))
+			-- So is a group a person or an agent set or cleared.
+			OR c.group_source IN ('person','token')
 			-- So is a conversation field a person or an agent set or cleared.
 			OR EXISTS (SELECT 1 FROM conversation_field_values v WHERE v.workspace_id=c.workspace_id AND v.conversation_id=c.id AND v.source<>'import'))
 		ORDER BY length(i.source_id),i.source_id`, workspaceID, source)
@@ -358,6 +371,9 @@ func undoRows(ctx context.Context, tx pgx.Tx, workspaceID, source string) (UndoR
 		*step.count = int(tag.RowsAffected())
 	}
 	if result.KeptFields, err = undoTicketFields(ctx, tx, workspaceID, source); err != nil {
+		return result, nil, err
+	}
+	if result.KeptGroups, err = undoTicketGroups(ctx, tx, workspaceID, source); err != nil {
 		return result, nil, err
 	}
 	kbKeys, err := undoKnowledgeBase(ctx, tx, workspaceID, source, &result)
@@ -562,6 +578,72 @@ func undoTicketFields(ctx context.Context, tx pgx.Tx, workspaceID, source string
 		if _, err := tx.Exec(ctx, `DELETE FROM conversation_fields WHERE workspace_id=$1 AND id=$2`, workspaceID, field.id); err != nil {
 			return nil, fmt.Errorf("remove imported field: %w", err)
 		}
+	}
+	return kept, nil
+}
+
+// lockImportedGroups keeps people from moving conversations into the groups of the import while it is
+// undone.
+func lockImportedGroups(ctx context.Context, tx pgx.Tx, workspaceID, source string) error {
+	if err := store.LockGroups(ctx, tx, workspaceID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM agent_groups g WHERE g.workspace_id=$1 AND EXISTS(SELECT 1 FROM import_items i
+			WHERE i.workspace_id=g.workspace_id AND i.source=$2 AND i.entity=$3 AND i.target_id=g.id)
+		ORDER BY g.id FOR UPDATE`, workspaceID, source, entityTicketGroup); err != nil {
+		return fmt.Errorf("lock imported groups: %w", err)
+	}
+	return nil
+}
+
+// undoTicketGroups removes the groups the import made that nothing uses and nobody changed, and the
+// people it added to the groups the team had. It names the groups that stay.
+func undoTicketGroups(ctx context.Context, tx pgx.Tx, workspaceID, source string) ([]string, error) {
+	kept := []string{}
+	rows, err := tx.Query(ctx, `SELECT g.id::text,g.name,g.updated_at>g.created_at,(i.meta->>'created') IS NOT DISTINCT FROM 'true',
+			EXISTS(SELECT 1 FROM agent_group_members m WHERE m.workspace_id=g.workspace_id AND m.group_id=g.id AND m.removed_at IS NULL AND m.source<>'import')
+		FROM import_items i JOIN agent_groups g ON g.workspace_id=i.workspace_id AND g.id=i.target_id
+		WHERE i.workspace_id=$1 AND i.source=$2 AND i.entity=$3 ORDER BY g.name FOR UPDATE OF g`, workspaceID, source, entityTicketGroup)
+	if err != nil {
+		return nil, fmt.Errorf("find imported groups: %w", err)
+	}
+	type imported struct {
+		id, name                 string
+		changed, created, joined bool
+	}
+	groups, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (imported, error) {
+		var group imported
+		return group, row.Scan(&group.id, &group.name, &group.changed, &group.created, &group.joined)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("find imported groups: %w", err)
+	}
+	for _, group := range groups {
+		if !group.created {
+			// The team's own group loses only the people the import added.
+			if _, err := tx.Exec(ctx, `DELETE FROM agent_group_members m WHERE m.workspace_id=$1 AND m.group_id=$2 AND m.source='import' AND m.removed_at IS NULL
+				AND EXISTS(SELECT 1 FROM agent_group_waiting w WHERE w.workspace_id=m.workspace_id AND w.group_id=m.group_id AND w.agent_id=m.agent_id AND w.source=$3)`,
+				workspaceID, group.id, source); err != nil {
+				return nil, fmt.Errorf("remove imported group members: %w", err)
+			}
+			continue
+		}
+		used := group.changed || group.joined
+		if !used {
+			if used, err = store.GroupUsed(ctx, tx, workspaceID, group.id); err != nil {
+				return nil, err
+			}
+		}
+		if used {
+			kept = append(kept, group.name)
+			continue
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM agent_groups WHERE workspace_id=$1 AND id=$2`, workspaceID, group.id); err != nil {
+			return nil, fmt.Errorf("remove imported group: %w", err)
+		}
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM agent_group_waiting WHERE workspace_id=$1 AND source=$2`, workspaceID, source); err != nil {
+		return nil, fmt.Errorf("remove waiting group members: %w", err)
 	}
 	return kept, nil
 }

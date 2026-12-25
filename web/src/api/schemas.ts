@@ -131,6 +131,8 @@ export const conversationOriginSchema = z.object({
   due_at: nullableDate, first_response_due_at: nullableDate, cc: stringList, forwarded_to: stringList, mailboxes: stringList.optional(),
   // Values of the source's ticket fields that fit no field here (#443).
   custom_fields: z.any().optional(),
+  // The group the ticket was in at the source (#442).
+  group: z.any().optional(),
 }) satisfies z.ZodType<Generated<'ConversationOrigin'>>;
 export const messageOriginSchema = z.object({
   system: z.string(), external_id: z.string(),
@@ -164,7 +166,9 @@ export const conversationSchema = z.object({
   // An older server sends none.
   contact_organization: z.string().nullable().optional(), subject: z.string(),
   status: statusSchema, priority: prioritySchema, assignee_id: z.string().uuid().nullable(),
-  tags: z.array(tagSchema), channel: channelSchema, origin: conversationOriginSchema.nullable(), created_at: z.string().datetime(), updated_at: z.string().datetime(),
+  tags: z.array(tagSchema),
+  // The group it is in (#442), read as the contract types it: the parts that draw it load on their own.
+  group: z.any().optional() as z.ZodType<Generated<'ConversationGroup'> | null | undefined>, channel: channelSchema, origin: conversationOriginSchema.nullable(), created_at: z.string().datetime(), updated_at: z.string().datetime(),
   latest_reply_number: z.number().int().nonnegative(),
   number: z.number().int().positive().optional(), number_series: z.string().optional(), display_ref: z.string().optional(),
   // An older server sends none.
@@ -477,7 +481,7 @@ export const agentListSchema = z.object({ items: z.array(teamMemberSchema) }) sa
 export const savedReplyListSchema = z.object({ items: z.array(savedReplySchema) }) satisfies z.ZodType<JsonResponse<'listSavedReplies', 200>>;
 export const trashedSavedReplyListSchema = z.object({ items: z.array(trashedSavedReplySchema), next_cursor: z.string().nullable() }) satisfies z.ZodType<JsonResponse<'listTrashedSavedReplies', 200>>;
 export const savedReplyVersionListSchema = z.object({ items: z.array(savedReplyVersionSchema), next_before_version: z.number().int().nullable() }) satisfies z.ZodType<JsonResponse<'listSavedReplyVersions', 200>>;
-export const bulkUpdateResultSchema = z.object({ updated: z.number().int(), told: z.number().int().optional() }) satisfies z.ZodType<JsonResponse<'bulkUpdateConversations', 200>>;
+export const bulkUpdateResultSchema = z.object({ updated: z.number().int(), told: z.number().int().optional(), unassigned: z.number().int().optional() }) satisfies z.ZodType<JsonResponse<'bulkUpdateConversations', 200>>;
 export const tagListSchema = z.object({ items: z.array(tagSchema) }) satisfies z.ZodType<JsonResponse<'listTags', 200>>;
 // 204: no body; parsed like a body, so a refusal keeps its reason (requestNoContent drops it).
 export const noContentSchema = z.undefined();

@@ -36,6 +36,7 @@ interface AppShellProps {
   quickStart?: ReactNode;
   onNewConversation?: () => void;
   views?: SidebarView[];
+  groups?: ReactNode;
   channels?: SidebarChannel[];
   canInvite?: boolean;
   // notice sits above the sheet on every view, for example the trial banner.
@@ -121,7 +122,7 @@ function usePalette(enabled: boolean) {
   return { field, anchor, open, close };
 }
 
-export function AppShell({ me, appVersion, signedOut = false, brand, links, footLinks, page, palette, quickStart, onNewConversation, views, channels, canInvite = false,
+export function AppShell({ me, appVersion, signedOut = false, brand, links, footLinks, page, palette, quickStart, onNewConversation, views, groups, channels, canInvite = false,
   notice, lockedScreen, onSignOut, signOutFailed, signingOut, workspaceSwitch, settingsExit, children }: AppShellProps) {
   useDismissibleTooltips();
   const sidebar = useSidebarLayout();
@@ -174,7 +175,7 @@ export function AppShell({ me, appVersion, signedOut = false, brand, links, foot
           {/* The places and the lists scroll between the head and the foot, so the person at the foot stays on screen. */}
           <div className="sidebar-scroll">
             {!signedOut && <div className="rail-links">{links}</div>}
-            {session && <SidebarLists views={views} channels={channels} />}
+            {session && <SidebarLists views={views} groups={groups} channels={channels} />}
           </div>
           {session && <div className="sidebar-foot">
             {canInvite && <InviteLink />}

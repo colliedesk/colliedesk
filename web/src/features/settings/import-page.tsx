@@ -8,6 +8,8 @@ import { formatWait } from '../../lib/format-wait';
 import { HelpTip } from '../../ui/help-tip';
 import { estimateRange } from './import-estimate';
 import { ImportFieldsPreview, ImportFieldsReport } from './import-fields';
+import { ImportGroupsPreview, ImportGroupsReport } from './import-groups';
+import { groupImportMessages } from './import-groups-messages';
 import { fieldImportMessages } from './import-fields-messages';
 import { ImportHelpCenters } from './import-help-centers';
 import { ImportLinksSummary } from './import-links';
@@ -194,6 +196,7 @@ function Found({ job, preview, onStart, onCancel, busy }: ImportPageProps & { jo
     {preview.archive === 'refused' && <p className="info-note">{m.archiveRefused}</p>}
     {preview.canned_responses === 'refused' && <p className="warning-note">{m.cannedRefused}</p>}
     {preview.knowledge_base === 'refused' && <p className="warning-note">{m.knowledgeBaseRefused}</p>}
+    <ImportGroupsPreview groups={preview.groups} refused={preview.groups_access === 'refused'} />
     <ImportFieldsPreview fields={preview.ticket_fields} refused={preview.ticket_fields_access === 'refused'} />
     <ImportHelpCenters portals={preview.help_centers} />
     {recentDays(job) > 0 && <p>{m.recentFirst(recentDays(job))}</p>}
@@ -250,9 +253,11 @@ function Finished({ job, report, onUndo, onNewImport, busy, backtest, syncing }:
     {note ? <p className="import-status info-note" data-status="OK">{note.before}<a href={reportDownloadPath(job.id)} download>{note.link}</a>{note.after}</p>
       : <p className="import-status" data-status={status}>{syncing && status === 'FAILED' ? m.explainFAILEDSyncing : m[`explain${status}`]}</p>}
     {report && <ReportLedger report={report} />}
+    {report?.ticket_groups && <ImportGroupsReport report={report.ticket_groups} />}
     {report?.ticket_fields && <ImportFieldsReport report={report.ticket_fields} />}
-    {/* A report without the section comes from an import that ran before ticket fields did. */}
-    {!syncing && report && !report.interim && !report.ticket_fields && <p>{fieldImportMessages.oldImport}</p>}
+    {/* A report without a section comes from an import that ran before that part did. */}
+    {!syncing && report && !report.interim && (!report.ticket_fields || !report.ticket_groups) && <p>{report.ticket_fields ? groupImportMessages.oldImport
+      : report.ticket_groups ? fieldImportMessages.oldImport : groupImportMessages.oldImportBoth}</p>}
     {backtest}
     <ImportHelpCenters portals={report?.knowledge_base?.help_centers} />
     {report?.links && <ImportLinksSummary links={report.links} />}
@@ -297,7 +302,8 @@ function Stopped({ job, report, onUndo, onNewImport, showBilling, busy }: Import
 
 function UndoState({ job, report, onUndo, onNewImport, busy }: { job: ImportJob; report?: UndoReport } & Pick<ImportPageProps, 'onUndo' | 'onNewImport' | 'busy'>) {
   if (job.state === 'finished' && report) return <Heading title={m.undoImport} help={job.domain}>
-    <p role="status">{[m.undone(report.conversations, report.contacts), m.undoneSuggestions(report.suggested_procedures ?? 0, report.kept_suggested_procedures ?? [])].filter(Boolean).join(' ')}</p>
+    <p role="status">{[m.undone(report.conversations, report.contacts), m.undoneSuggestions(report.suggested_procedures ?? 0, report.kept_suggested_procedures ?? []),
+      groupImportMessages.keptGroups(report.kept_groups ?? [], report.kept_groups_total ?? 0)].filter(Boolean).join(' ')}</p>
     <div className="button-row import-actions"><button type="button" className="primary-action" onClick={() => onNewImport()}>{m.newImport}</button></div>
   </Heading>;
   if (job.state === 'failed') return <Heading title={m.undoImport} help={job.domain}>

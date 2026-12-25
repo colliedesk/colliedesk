@@ -1046,6 +1046,25 @@ test('on every page the sidebar counts the open conversations and lists the save
   expect(within(rail).getByRole('link', { name: 'Inbox, 23 open' })).toHaveAttribute('aria-current', 'page');
 });
 
+test('one group on screen is the place; My groups or No group leaves Inbox marked', async () => {
+  const group = '66666666-6666-4666-8666-666666666666';
+  serve({
+    '/api/v1/auth/me': () => json(200, meBody('admin', null)),
+    '/api/v1/config': () => json(200, config),
+    '/api/v1/conversations': () => json(200, { items: [], page: 1, page_size: 50, status_counts: { open: 23, pending: 4, resolved: 9, closed: 0, spam: 0 } }),
+    '/api/v1/saved-views': () => json(200, { items: [] }),
+    '/api/v1/channels': () => json(200, { items: [], types: [] }),
+  });
+  const router = open('/?status=all&group=mine');
+  const rail = await screen.findByRole('navigation', { name: 'Main' });
+  const inbox = await within(rail).findByRole('link', { name: 'Inbox, 23 open' });
+  expect(inbox).toHaveAttribute('aria-current', 'page');
+  await act(async () => { await router.navigate({ to: '/', search: { status: 'all', group } }); });
+  expect(inbox).not.toHaveAttribute('aria-current');
+  await act(async () => { await router.navigate({ to: '/', search: { status: 'all', group: 'none' } }); });
+  expect(inbox).toHaveAttribute('aria-current', 'page');
+});
+
 test('on the bare inbox address Inbox is the place, even with a saved view that holds only the Open status', async () => {
   serve({
     '/api/v1/auth/me': () => json(200, meBody('admin', null)),

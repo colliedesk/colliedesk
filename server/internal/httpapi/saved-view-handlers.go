@@ -45,13 +45,14 @@ type conversationFilters struct {
 	RatedAfter      string   `json:"rated_after,omitempty"`
 	RatedBefore     string   `json:"rated_before,omitempty"`
 	Field           []string `json:"field,omitempty"`
+	Group           []string `json:"group,omitempty"`
 }
 
 // query is the same filters as GET /conversations takes them.
 func (f conversationFilters) query() url.Values {
 	query := url.Values{}
 	lists := map[string][]string{"status": f.Status, "priority": f.Priority, "assignee": f.Assignee, "tag": f.Tag, "channel": f.Channel, "channel_id": f.ChannelID, "sla": f.SLA,
-		"satisfaction": f.Satisfaction, "field": f.Field}
+		"satisfaction": f.Satisfaction, "field": f.Field, "group": f.Group}
 	for key, values := range lists {
 		if len(values) > 0 {
 			query.Set(key, strings.Join(values, ","))
@@ -95,14 +96,23 @@ func checkedFilters(raw json.RawMessage, channels []string) (json.RawMessage, er
 	return canonical, nil
 }
 
-// checkViewFields refuses a view filtering by a field or option the workspace does not have. It
+// checkViewFields refuses a view filtering by a field, option or group the workspace does not have. It
 // runs before the view is written, outside its transaction.
 func (a *API) checkViewFields(ctx context.Context, workspaceID string, raw json.RawMessage) error {
 	var filters struct {
 		Field []string `json:"field"`
+		Group []string `json:"group"`
 	}
-	if json.Unmarshal(raw, &filters) != nil || len(filters.Field) == 0 {
-		return nil // no field filter, or filters the area's own check refuses
+	if json.Unmarshal(raw, &filters) != nil {
+		return nil // filters the area's own check refuses
+	}
+	if len(filters.Group) > 0 {
+		if err := a.store.CheckGroupFilter(ctx, workspaceID, filters.Group); err != nil {
+			return err
+		}
+	}
+	if len(filters.Field) == 0 {
+		return nil
 	}
 	conditions, err := fieldFilterFromQuery(strings.Join(filters.Field, ","))
 	if err != nil {

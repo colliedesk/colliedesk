@@ -29,7 +29,7 @@ const (
 
 // Record files in archive order. A record of an earlier file after a later one is a programming
 // error, because a ZIP entry is written in one piece.
-var recordFiles = []string{"agents.ndjson", "roles.ndjson", "agent-roles.ndjson", "contacts.ndjson", "contact-merges.ndjson", "tags.ndjson", "conversation-fields.ndjson", "saved-replies.ndjson", "saved-reply-versions.ndjson", "saved-views.ndjson", "arrival-rules.ndjson", "conversation-rule-runs.ndjson",
+var recordFiles = []string{"agents.ndjson", "roles.ndjson", "agent-roles.ndjson", "contacts.ndjson", "contact-merges.ndjson", "tags.ndjson", "conversation-fields.ndjson", "groups.ndjson", "saved-replies.ndjson", "saved-reply-versions.ndjson", "saved-views.ndjson", "arrival-rules.ndjson", "conversation-rule-runs.ndjson",
 	"kb-templates.ndjson", "kb-template-versions.ndjson", "kb-collections.ndjson", "kb-articles.ndjson", "kb-article-versions.ndjson", "kb-article-translations.ndjson", "kb-article-translation-versions.ndjson", "kb-article-drafts.ndjson", "kb-images.ndjson", "kb-videos.ndjson", "kb-files.ndjson", "kb-article-attachments.ndjson", "kb-media-replacements.ndjson", "kb-article-vote-resets.ndjson", "kb-article-votes.ndjson", "kb-article-views.ndjson", "kb-article-uses.ndjson", "kb-article-requests-opened.ndjson", "kb-requests-avoided.ndjson", "kb-searches.ndjson", "kb-reviews.ndjson", "kb-review-reviewers.ndjson", "kb-article-conflicts.ndjson", "help-center.ndjson",
 	"agent-requests.ndjson", "import-jobs.ndjson", "import-people.ndjson", "import-items.ndjson",
 	"ai-providers.ndjson", "ai-slots.ndjson", "ai-settings-events.ndjson", "ai-source-consents.ndjson", "ai-usage.ndjson", "ai-lookup-servers.ndjson", "ai-lookup-calls.ndjson", "ai-procedures.ndjson", "ai-procedure-versions.ndjson", "ai-procedure-runs.ndjson", "ai-drafts.ndjson", "ai-auto-answer-feedback.ndjson", "ai-auto-answer-resolutions.ndjson", "ai-triage.ndjson", "ai-chat-sessions.ndjson", "live-chats.ndjson", "results-baselines.ndjson", "results-history.ndjson", "ai-automatic-limits.ndjson", "response-targets.ndjson", "migration-requests.ndjson", "satisfaction-surveys.ndjson",
@@ -37,7 +37,7 @@ var recordFiles = []string{"agents.ndjson", "roles.ndjson", "agent-roles.ndjson"
 	"channels.ndjson", "channel-events.ndjson", "channel-ai-levels.ndjson", "channel-inbound-events.ndjson", "channel-threads.ndjson", "channel-thread-items.ndjson", "channel-senders.ndjson", "number-series.ndjson", "conversation-thread-items.ndjson", "conversation-thread-keys.ndjson", "intake-gatherings.ndjson", "intake-decisions.ndjson", "intake-eval-runs.ndjson", "message-moves.ndjson", "saved-reply-applications.ndjson", "ai-backtests.ndjson", "conversations.ndjson"}
 
 var countKeys = map[string]string{
-	"agents.ndjson": "agents", "roles.ndjson": "roles", "agent-roles.ndjson": "agent_roles", "contacts.ndjson": "contacts", "contact-merges.ndjson": "contact_merges", "tags.ndjson": "tags", "conversation-fields.ndjson": "conversation_fields", "saved-replies.ndjson": "saved_replies", "saved-reply-versions.ndjson": "saved_reply_versions", "saved-views.ndjson": "saved_views", "arrival-rules.ndjson": "arrival_rules", "conversation-rule-runs.ndjson": "conversation_rule_runs",
+	"agents.ndjson": "agents", "roles.ndjson": "roles", "agent-roles.ndjson": "agent_roles", "contacts.ndjson": "contacts", "contact-merges.ndjson": "contact_merges", "tags.ndjson": "tags", "conversation-fields.ndjson": "conversation_fields", "groups.ndjson": "groups", "saved-replies.ndjson": "saved_replies", "saved-reply-versions.ndjson": "saved_reply_versions", "saved-views.ndjson": "saved_views", "arrival-rules.ndjson": "arrival_rules", "conversation-rule-runs.ndjson": "conversation_rule_runs",
 	"kb-templates.ndjson": "kb_templates", "kb-template-versions.ndjson": "kb_template_versions", "kb-collections.ndjson": "kb_collections", "kb-articles.ndjson": "kb_articles", "kb-article-versions.ndjson": "kb_article_versions",
 	"kb-article-translations.ndjson": "kb_article_translations", "kb-article-translation-versions.ndjson": "kb_article_translation_versions", "kb-article-drafts.ndjson": "kb_article_drafts", "kb-images.ndjson": "kb_images", "kb-videos.ndjson": "kb_videos", "kb-files.ndjson": "kb_files", "kb-article-attachments.ndjson": "kb_article_attachments", "kb-media-replacements.ndjson": "kb_media_replacements", "kb-article-vote-resets.ndjson": "kb_article_vote_resets", "kb-article-votes.ndjson": "kb_article_votes", "kb-article-views.ndjson": "kb_article_views", "kb-article-uses.ndjson": "kb_article_uses", "kb-article-requests-opened.ndjson": "kb_article_requests_opened", "kb-requests-avoided.ndjson": "kb_requests_avoided", "kb-searches.ndjson": "kb_searches", "kb-reviews.ndjson": "kb_reviews", "kb-review-reviewers.ndjson": "kb_review_reviewers", "kb-article-conflicts.ndjson": "kb_article_conflicts", "help-center.ndjson": "help_center", "agent-requests.ndjson": "agent_requests", "import-jobs.ndjson": "import_jobs", "import-people.ndjson": "import_people", "import-items.ndjson": "import_items",
 	"ai-providers.ndjson": "ai_providers", "ai-slots.ndjson": "ai_slots", "ai-settings-events.ndjson": "ai_settings_events", "ai-source-consents.ndjson": "ai_source_consents", "ai-usage.ndjson": "ai_usage", "ai-lookup-servers.ndjson": "ai_lookup_servers", "ai-lookup-calls.ndjson": "ai_lookup_calls", "ai-procedures.ndjson": "ai_procedures", "ai-procedure-versions.ndjson": "ai_procedure_versions", "ai-procedure-runs.ndjson": "ai_procedure_runs", "ai-drafts.ndjson": "ai_drafts", "ai-auto-answer-feedback.ndjson": "ai_auto_answer_feedback", "ai-auto-answer-resolutions.ndjson": "ai_auto_answer_resolutions", "ai-triage.ndjson": "ai_triage_suggestions", "ai-chat-sessions.ndjson": "ai_chat_sessions", "live-chats.ndjson": "live_chats", "results-baselines.ndjson": "results_baselines", "results-history.ndjson": "results_history", "ai-automatic-limits.ndjson": "ai_automatic_limits", "response-targets.ndjson": "response_targets", "migration-requests.ndjson": "migration_requests", "satisfaction-surveys.ndjson": "satisfaction_surveys",
@@ -109,6 +109,15 @@ func (w *Writer) ConversationField(record ConversationField) error {
 		record.Options = []ConversationFieldOption{}
 	}
 	return w.record("conversation-fields.ndjson", record)
+}
+func (w *Writer) Group(record Group) error {
+	if record.Members == nil {
+		record.Members = []GroupMember{}
+	}
+	if record.Waiting == nil {
+		record.Waiting = []GroupWaiting{}
+	}
+	return w.record("groups.ndjson", record)
 }
 func (w *Writer) ContactMerge(record ContactMerge) error {
 	return w.record("contact-merges.ndjson", record)

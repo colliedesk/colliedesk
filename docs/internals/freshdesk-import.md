@@ -421,6 +421,23 @@ number is imported as that, and anything else is not mapped.
 - A dependent field (`nested_field`) is one dropdown per level; which choice belongs under which is not
   kept. A level is not made needed when a choice above it leads to nothing to pick.
 
+## Groups
+
+`freshdesk/ticket-groups.go`; the model is in [groups](groups.md). `GET /api/v2/groups` is documented without
+`agent_ids`, which `GET /api/v2/groups/{id}` has, so a listed group lacking the key is read alone. Tickets
+carry `group_id` on lists, single reads and the archive. `/admin/groups` is not used: only newer accounts
+have it.
+
+- **The ledger is the mapping** (entity `ticket_group`, `meta.created`). A team group with the same name is
+  shared; later runs rename, unarchive and remove nothing.
+- **A sync pass** reads the ledger only, and reads Freshdesk for a group id it has not seen.
+- **Teams that imported before groups existed.** A ledger entry without `meta.group` was never read: the
+  rerun fills it from the list page, an archived ticket is read once (the read it shares with fields), and
+  `updated_at` does not move.
+- **The source group is kept** on `conversations.origin.group` whatever happens here, also when Freshdesk
+  refuses the list (`ticket_groups_unavailable`, status `UNVERIFIED`).
+- **An import does not unassign**: group and assignee both come from Freshdesk.
+
 ## Knowledge base (solutions)
 
 Code: `solutions*.go`; the writes are `store/kb-import.go`, which take the same lock, limits,

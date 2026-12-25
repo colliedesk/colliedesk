@@ -20,11 +20,12 @@ func inboxSearchSpec() Spec {
 			`A row is only a summary; call colliedesk_conversation_get with its id to read the messages. ` +
 			`Results come in pages: when next_cursor is not null, call again with the same arguments plus that cursor.` +
 			"\n\n" + untrustedNotice,
-		REST: []string{"GET /api/v1/conversations", "GET /api/v1/agents", "GET /api/v1/contacts", "GET /api/v1/tags", "GET /api/v1/auth/me", "GET /api/v1/saved-views", "GET /api/v1/conversation-fields"},
+		REST: []string{"GET /api/v1/conversations", "GET /api/v1/agents", "GET /api/v1/contacts", "GET /api/v1/tags", "GET /api/v1/auth/me", "GET /api/v1/saved-views", "GET /api/v1/conversation-fields", "GET /api/v1/groups"},
 		Input: `{"type":"object","additionalProperties":false,"properties":{` +
 			savedViewIDPropertyForSearch + fieldConditionsProperty +
 			`"status":` + oneOrMany(`{"type":"string","enum":["open","pending","resolved","closed","spam"]}`, 5, `"Only conversations in this status, or in any of these. Leave out for every status but spam; spam lists the conversations marked as spam."`) + `,` +
 			`"priority":` + oneOrMany(`{"type":"string","enum":["low","normal","high","urgent"]}`, 4, `"Only this priority, or any of these."`) + `,` +
+			`"group":` + oneOrMany(`{"type":"string","maxLength":80}`, 50, `"A group by name or id (colliedesk_groups_list), mine (groups the person is in) or none. A list matches any."`) + `,` +
 			`"assignee":` + oneOrMany(`{"type":"string","pattern":"^(me|unassigned|anyone|[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})$","description":"me, unassigned, anyone or a team member id (colliedesk_agents_list)"}`, 50,
 			`"me: assigned to the person this token acts as. unassigned: nobody. anyone: assigned to somebody. An id: that team member. A list matches any."`) + `,` +
 			`"tag":` + oneOrMany(`{"type":"string","maxLength":100}`, 50, `"Name of an existing tag (see colliedesk_tags_list): its exact spelling, or any case when no other tag has the same letters. A list matches any of them unless tag_match is all."`) + `,` +

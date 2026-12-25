@@ -90,7 +90,7 @@ interface SettingsPageProps {
   // Members: the tab open, the way to change it, and what the tabs count.
   membersTab?: MembersTab;
   onMembersTab?: (tab: MembersTab, how: TabChange) => void;
-  memberCounts?: { people?: number; invites?: number };
+  memberCounts?: { people?: number; invites?: number; groups?: number };
   // The invite being typed, kept by the page so a change of tab does not drop it.
 }
 

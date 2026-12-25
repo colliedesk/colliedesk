@@ -1,0 +1,33 @@
+/* Settings → Members → Groups. The list and the dialog are the conversation fields' (fields-settings.css); this file holds only
+   what groups add: who is waiting to join, and the people of a group. */
+.grp-members { color: var(--text-2); font-size: var(--fs-small); font-weight: 400; line-height: 18px; overflow-wrap: anywhere; }
+.fields-row > .grp-more { grid-column: 1 / -1; display: grid; gap: var(--space-2); min-width: 0; padding-bottom: var(--space-1); }
+.grp-more > .import-confirm { margin-top: var(--space-2); }
+.grp-waiting { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); min-width: 0; color: var(--text-2); font-size: var(--fs-small); line-height: 18px; }
+.grp-waiting > p { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
+.grp-waiting [aria-disabled="true"] { cursor: not-allowed; opacity: 0.5; }
+.grp-invite { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); min-width: 0; }
+.grp-invite > p:not([class]) { color: var(--text-2); font-size: var(--fs-small); line-height: 18px; }
+.grp-links { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.grp-links li { display: grid; gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; }
+.fields-row > .grp-open { justify-self: end; color: var(--text-2); font-size: var(--fs-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* The dialog: people as check rows, in a box that scrolls once there are many. */
+.grp-people { display: grid; gap: var(--space-2); min-width: 0; margin: 0; border: 0; padding: 0; }
+.grp-people-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
+.grp-people-head > span:last-child { color: var(--text-3); font-size: var(--fs-label); font-variant-numeric: tabular-nums; }
+.grp-people ul { display: grid; max-height: 17rem; overflow-y: auto; margin: 0; border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-1); list-style: none; }
+.grp-people label { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0 var(--space-3); min-height: 36px; border-radius: var(--radius); padding: var(--space-1) var(--space-2); cursor: pointer; }
+.grp-people label:hover { background: var(--surface-2); }
+.grp-people label > span { min-width: 0; overflow-wrap: anywhere; }
+.grp-people small { display: block; color: var(--text-3); font-size: var(--fs-label); line-height: 16px; }
+.grp-waits { display: grid; gap: var(--space-1); }
+.grp-waits ul { margin: 0; padding: 0; list-style: none; }
+.grp-waits li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); min-height: var(--control); overflow-wrap: anywhere; }
+.form-dialog .grp-desc { border-color: var(--line-strong); }   /* the dialogs' own hairline is under 3:1 */
+@media (max-width: 44rem) { .fields-row > .grp-open { grid-column: 1; justify-self: start; } }
+@media (pointer: coarse), (max-width: 30rem) {
+  .grp-people label { min-height: var(--touch); }
+  .grp-waits .link-button { display: inline-flex; align-items: center; min-width: var(--touch); min-height: var(--touch); margin-block: 0; padding: 0; }
+  .form-dialog :is(.grp-people input[type="search"], .grp-desc) { font-size: 16px; }
+}

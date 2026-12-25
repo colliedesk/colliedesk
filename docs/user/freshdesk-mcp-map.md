@@ -25,6 +25,7 @@ needs no `?toolsets=`.
 | Read a knowledge base article | `GET /solutions/articles/{id}` | `colliedesk_kb_article_get` | The whole text in Markdown and its public address. |
 | Find agents and tags | `GET /agents`, tags on tickets | `colliedesk_agents_list`, `colliedesk_tags_list` | Team members with name and email; each tag with its number of conversations. |
 | Read or set custom fields | `custom_fields`, `GET /ticket_fields` | `colliedesk_conversation_fields_list`, `colliedesk_conversation_get`, `colliedesk_conversation_update` | Set values by field name. `colliedesk_inbox_search` filters by them. |
+| Find groups and give a ticket to one | `GET /groups`, `PUT /tickets/{id}` with `group_id` | `colliedesk_groups_list`, `colliedesk_conversation_update`, `colliedesk_inbox_search` | `group` takes a name. `colliedesk_inbox_search` finds a group's work, `mine` and `none` too. |
 | Log time | `POST /tickets/{id}/time_entries` | `colliedesk_time_entry_save` | Minutes, a note and billable. `colliedesk_time_entries_export` totals it per company and gives a CSV. |
 
 ## Differences to expect
