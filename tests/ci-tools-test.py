@@ -39,12 +39,19 @@ class Shards(unittest.TestCase):
     def test_large_latency_fixtures_have_a_separate_runner(self):
         listing = self.listing + ('TestInboxListLatencyBudget\nTestPendingAgentRequestsLatencyBudget\n'
                                   'TestStorageUsageStaysFastWithAHugeAttachmentTable\n'
-                                  'TestTimelineReadWithHeavyHTMLMailStaysInBudget\n')
+                                  'TestTimelineReadWithHeavyHTMLMailStaysInBudget\n'
+                                  'TestAPageNeverWaitsOnAHangingAnalyticsServiceAndTheFailureIsShown\n'
+                                  'TestAnArticlePageNeverWaitsOnTheViewWrite\n')
         patterns = [run('go-test-shard.py', str(i), '3', stdin=listing).stdout.strip()
                     for i in range(1, 4)]
+        # The job runs a line starting 'gates ' with go test -p 1: one package's gates at a time.
+        self.assertTrue(patterns[-1].startswith('gates '), patterns[-1])
+        patterns = [pattern.removeprefix('gates ').split(' ')[0] for pattern in patterns]
         for name in ['TestInboxListLatencyBudget', 'TestPendingAgentRequestsLatencyBudget',
                      'TestStorageUsageStaysFastWithAHugeAttachmentTable',
-                     'TestTimelineReadWithHeavyHTMLMailStaysInBudget']:
+                     'TestTimelineReadWithHeavyHTMLMailStaysInBudget',
+                     'TestAPageNeverWaitsOnAHangingAnalyticsServiceAndTheFailureIsShown',
+                     'TestAnArticlePageNeverWaitsOnTheViewWrite']:
             self.assertFalse(any(re.search(p, name) for p in patterns[:-1]))
             self.assertRegex(name, patterns[-1])
         self.assertNotRegex('TestAlpha', patterns[-1])
@@ -61,7 +68,7 @@ class Shards(unittest.TestCase):
                      'FuzzBytes', 'ExampleClient']:
             self.assertRegex(name, whole[0][0])
         # The gates run in one process however many parts a regular shard has.
-        self.assertEqual(parted[1], ['^(TestInboxListLatencyBudget|TestTrialCapStaysFast)$'])
+        self.assertEqual(parted[1], ['gates ^(TestInboxListLatencyBudget|TestTrialCapStaysFast)$ ./...'])
         self.assertEqual(whole[1], parted[1])
         self.assertNotEqual(run('go-test-shard.py', '1', '2', '--parts', '0', stdin=listing).returncode, 0)
 
@@ -74,18 +81,19 @@ class Shards(unittest.TestCase):
         for shard in range(1, 5):
             result = run('go-test-shard.py', str(shard), '4', '--latency-shards', '2', '--parts', '3', stdin=listing)
             self.assertEqual(result.returncode, 0, result.stderr)
-            shards.append(result.stdout.split())
+            shards.append(result.stdout.splitlines())
         for name in ['TestAlpha', 'TestBeta', 'TestGamma', 'TestDelta', 'FuzzBytes', 'ExampleClient'] + latency:
-            hits = [i for i, patterns in enumerate(shards) if any(re.search(p, name) for p in patterns)]
+            hits = [i for i, patterns in enumerate(shards)
+                    if any(re.search(p.removeprefix('gates ').split(' ')[0], name) for p in patterns)]
             self.assertEqual(len(hits), 1, name)
             self.assertEqual(hits[0] >= 2, name in latency, name)
         # One process on each latency runner, so a gate never measures beside another test binary
         # of its own shard; the tests that build the shared knowledge-base seed stay together.
         self.assertEqual([len(patterns) for patterns in shards[2:]], [1, 1])
         for name in latency[:3]:
-            self.assertRegex(name, shards[2][0])
+            self.assertRegex(name, shards[2][0].removeprefix('gates ').split(' ')[0])
         for name in latency[3:]:
-            self.assertRegex(name, shards[3][0])
+            self.assertRegex(name, shards[3][0].removeprefix('gates ').split(' ')[0])
 
     def shards(self, listing, total, *args, timings=None):
         """Each shard's pattern lines, after checking every name runs exactly once."""
@@ -101,7 +109,8 @@ class Shards(unittest.TestCase):
             result.append(run_.stdout.split('\n')[:-1])
         for name in {line.strip() for line in listing.splitlines()} - {''}:
             if re.fullmatch(r'(Test|Example|Fuzz)\w*', name):
-                hits = [i for i, lines in enumerate(result) for p in lines if p != '--' and re.search(p, name)]
+                hits = [i for i, lines in enumerate(result) for p in lines
+                        if p != '--' and re.search(p.removeprefix('gates ').split(' ')[0], name)]
                 self.assertEqual(len(hits), 1, name)
         return result
 
@@ -118,7 +127,7 @@ class Shards(unittest.TestCase):
         shards = self.shards(listing, 3, '--latency-shards', '1', timings=timings)
         self.assertEqual(shards[0], ['^(TestHeavy)$'])
         self.assertEqual(shards[1], ['^(' + '|'.join(short) + ')$'])
-        self.assertEqual(shards[2], ['^(TestInboxListLatencyBudget|TestTrialCapStaysFast)$'])
+        self.assertEqual(shards[2], ['gates ^(TestInboxListLatencyBudget|TestTrialCapStaysFast)$ ./...'])
 
     def test_measured_times_balance_the_parts_of_a_shard(self):
         listing = 'TestA\nTestB\nTestC\nTestD\nTestInboxListLatencyBudget\n'
@@ -133,12 +142,12 @@ class Shards(unittest.TestCase):
                    **{name: 1 for name in regular}}
         shards = self.shards(listing, 4, '--latency-shards', '2', '--parts', '2', timings=timings)
         # The short gates leave room: the regular tests start once they finished (the '--' line).
-        self.assertEqual(shards[2][0], '^(TestHelpCenterPagesLatencyBudget)$')
+        self.assertEqual(shards[2][0], 'gates ^(TestHelpCenterPagesLatencyBudget)$ ./...')
         self.assertEqual(shards[2][1], '--')
         self.assertEqual(len(shards[2][2:]), 2)
-        self.assertFalse(any(re.search(shards[2][0], name) for name in regular))
+        self.assertFalse(any(re.search(shards[2][0].removeprefix('gates ').split(' ')[0], name) for name in regular))
         # The long gates take as long as a regular shard: gates only, in one process.
-        self.assertEqual(shards[3], ['^(TestInboxListLatencyBudget)$'])
+        self.assertEqual(shards[3], ['gates ^(TestInboxListLatencyBudget)$ ./...'])
         self.assertTrue(all('--' not in lines for lines in shards[:2]))
 
     def test_a_part_counts_its_overlapping_tests_and_its_process_start(self):
@@ -149,7 +158,7 @@ class Shards(unittest.TestCase):
         # a part pays 3 seconds to start its process. The gates run one after another.
         shards = self.shards(listing, 2, '--parallel', '2', '--process-seconds', '3', timings=timings)
         self.assertEqual(shards[0], ['^(TestA|TestB|TestC|TestD|TestE)$'])
-        self.assertEqual(shards[1], ['^(TestInboxListLatencyBudget)$', '--', '^(TestF)$'])
+        self.assertEqual(shards[1], ['gates ^(TestInboxListLatencyBudget)$ ./...', '--', '^(TestF)$'])
         for bad in (('--parallel', '0'), ('--process-seconds', '-1')):
             self.assertNotEqual(run('go-test-shard.py', '1', '2', *bad, stdin=listing).returncode, 0, bad)
 
@@ -160,8 +169,8 @@ class Shards(unittest.TestCase):
         timings = {kb[0]: 5, kb[1]: 5, others[0]: 8, others[1]: 4, others[2]: 4, 'TestAlpha': 1}
         shards = self.shards(listing, 3, '--latency-shards', '2', timings=timings)
         # 10 seconds of seed gates; 8, 4 and 4 longest first onto the runner that ends earlier.
-        self.assertEqual(shards[1], ['^(TestHelpCenterPagesLatencyBudget|TestKnowledgeBaseSearchLatencyBudget|TestTrialCapStaysFast)$'])
-        self.assertEqual(shards[2], ['^(TestInboxListLatencyBudget|TestStorageUsageStaysFast)$'])
+        self.assertEqual(shards[1], ['gates ^(TestHelpCenterPagesLatencyBudget|TestKnowledgeBaseSearchLatencyBudget|TestTrialCapStaysFast)$ ./...'])
+        self.assertEqual(shards[2], ['gates ^(TestInboxListLatencyBudget|TestStorageUsageStaysFast)$ ./...'])
 
     def test_tests_without_a_measurement_weigh_the_median(self):
         listing = 'TestOld1\nTestOld2\nTestOld3\nTestOld4\nTestNew1\nTestNew2\nTestInboxListLatencyBudget\n'
@@ -187,7 +196,25 @@ class Shards(unittest.TestCase):
         timings = json.loads((ROOT / '.github/go-test-timings.json').read_text())
         self.assertGreater(len(timings), 100)
         # -v prints each test's time, which go-test-timings.py reads back from the job logs.
-        self.assertRegex(go, r'go test -count=1 -run "\$pattern" -v \./\.\.\. &')
+        self.assertRegex(go, r'go test -count=1 -run "\$pattern" -v "\$\{packages\[@\]\}" &')
+
+    def test_the_checked_in_go_timings_still_describe_the_suite(self):
+        # A name the file lacks weighs the median, a fraction of a second. With 1,227 of 2,749 names
+        # missing and two 17 to 19 s gates among them, the last latency shard was estimated at 49 s
+        # and ran its tests in 157 to 161 s (runs 44698122766, 44698890999). Refresh the file as
+        # go-test-timings.py says when this fails.
+        timings = json.loads((ROOT / '.github/go-test-timings.json').read_text())
+        source = (ROOT / '.github/scripts/go-test-shard.py').read_text()
+        markers = re.findall(r"'(\w+)'", re.search(r'^TIMED = \((.*)\)$', source, re.M).group(1))
+        tests = set()
+        for path in (ROOT / 'server').rglob('*_test.go'):
+            tests.update(re.findall(r'(?m)^func (Test\w+)\(t \*testing\.T\)', path.read_text()))
+        gates = sorted(name for name in tests if any(marker in name for marker in markers))
+        self.assertGreater(len(gates), 10)
+        self.assertEqual([name for name in gates if name not in timings], [],
+                         'latency gates without a measured time')
+        timed = sum(name in timings for name in tests)
+        self.assertGreaterEqual(timed / len(tests), 0.85, f'{len(tests) - timed} of {len(tests)} tests have no time')
 
     def test_the_go_job_starts_a_latency_shards_regular_tests_only_after_its_gates_exit(self):
         go = '\n'.join(dict(workflow_jobs(ROOT / '.github/workflows/ci.yml'))['go'])
@@ -196,20 +223,33 @@ class Shards(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = pathlib.Path(tmp)
             # A stand-in go: the gate sleeps, a regular pattern fails, each logs start and end.
-            (tmp / 'go').write_text('#!/bin/bash\necho "start $4" >> "$LOG"\n'
+            # It logs its flags too: the gates run one package at a time (-p 1), regular patterns at once.
+            (tmp / 'go').write_text('#!/bin/bash\necho "start $4 ${*:5}" >> "$LOG"\n'
                                     '[ "$4" = GATE ] && sleep 0.5\necho "end $4" >> "$LOG"\n'
                                     '[ "$4" = B ] && exit 3\nexit 0\n')
             (tmp / 'go').chmod(0o755)
             runner = tmp / 'temp'
             runner.mkdir()
-            (runner / 'go-test-patterns.txt').write_text('GATE\n--\nA\nB\n')
+            (runner / 'go-test-patterns.txt').write_text('gates GATE example.com/m/httpapi\n--\nA\nB\n')
             env = dict(os.environ, PATH=f'{tmp}:{os.environ["PATH"]}', RUNNER_TEMP=str(runner), LOG=str(tmp / 'log'))
             result = subprocess.run(['bash', '-e', '-c', script], env=env, capture_output=True, text=True)
             log = (tmp / 'log').read_text().split('\n')
         self.assertNotEqual(result.returncode, 0, 'a failing pattern after the gates fails the step')
-        self.assertLess(log.index('end GATE'), log.index('start A'), log)
-        self.assertLess(log.index('end GATE'), log.index('start B'), log)
-        self.assertNotIn('start --', log)
+        self.assertIn('start GATE -v -p 1 example.com/m/httpapi', log)
+        self.assertLess(log.index('end GATE'), log.index('start A -v ./...'), log)
+        self.assertLess(log.index('end GATE'), log.index('start B -v ./...'), log)
+        self.assertFalse(any(line.startswith('start --') for line in log), log)
+
+    def test_the_gates_line_names_only_the_packages_that_hold_gates(self):
+        # go test -list prints a package's names, then 'ok <package> <time>'. With -p 1 every package
+        # named starts its test binary in turn, so the gates line names only the packages with gates.
+        listing = ('TestAlpha\nTestInboxListLatencyBudget\nok  \texample.com/m/httpapi\t0.10s\n'
+                   'TestBeta\nok  \texample.com/m/store\t0.01s\n'
+                   '? \texample.com/m/empty\t[no test files]\n'
+                   'TestImportStatusLatencyBudget\nok  \texample.com/m/importjobs\t0.02s\n')
+        shards = self.shards(listing, 2)
+        self.assertEqual(shards[1][0], 'gates ^(TestImportStatusLatencyBudget|TestInboxListLatencyBudget)$ '
+                                       'example.com/m/httpapi example.com/m/importjobs')
 
     def test_latency_shards_leave_at_least_one_regular_shard(self):
         for args in (('1', '2', '--latency-shards', '2'), ('1', '3', '--latency-shards', '0')):
@@ -320,62 +360,224 @@ class Onboarding(unittest.TestCase):
 
 
 FAKE_PLAYWRIGHT = '''import json, os, re, sys
-lists = json.loads(os.environ['FAKE_E2E_LISTS'])
+tests = json.loads(os.environ['FAKE_E2E_TESTS'])
+broken = os.environ.get('FAKE_E2E_BREAK', '')
 if '--list' not in sys.argv or '--reporter=json' not in sys.argv:
     sys.exit('fake playwright: expected --list --reporter=json')
-shard = next((re.fullmatch(r'--shard=(\\d+)/(\\d+)', a) for a in sys.argv if a.startswith('--shard=')), None)
-key = f'{shard.group(1)}/{shard.group(2)}' if shard else 'all'
-if key not in lists:
-    sys.exit(f'fake playwright: no listing for {key}')
+files = [a for a in sys.argv[1:] if len(a) > 1 and a.startswith('/') and a.endswith('/')]
+if broken == 'listing' or (files and broken == 'filtered-listing'):
+    sys.exit('fake playwright: listing failed')
+listed, shift = tests, 0
+if files:
+    # Playwright matches a file filter against the test file's absolute path.
+    pattern = re.compile(files[-1][1:-1])
+    listed = [t for t in tests if pattern.search('/repo/web/e2e/' + t[0])]
+    if broken == 'ignore-filter':
+        listed = tests
+    if broken.startswith('drop:'):
+        listed = [t for t in listed if t[1] != broken[5:]]
+    if broken.startswith('add:') and listed:
+        listed = listed + [['d.spec.ts', broken[4:]]]
+    shift = int(os.environ.get('FAKE_E2E_SHIFT', '0'))
 suites = {}
-for file, title, *line in lists[key]:
-    suites.setdefault(file, []).append({'title': title, 'file': file, 'line': (line or [1])[0], 'column': 1,
-                                        'tests': [{'projectName': ''}]})
+for file, title, *line in listed:
+    suites.setdefault(file, []).append({'title': title, 'file': file, 'line': (line or [1])[0] + shift,
+                                        'column': 1, 'tests': [{'projectName': ''}]})
 print('npm noise before the report')
 print(json.dumps({'suites': [{'title': f, 'file': f, 'specs': specs, 'suites': []} for f, specs in suites.items()],
                   'errors': []}))
 '''
 
 
+def e2e_listing(files):
+    """A Playwright --list --reporter=json report with one test per (file, title)."""
+    suites = {}
+    for file, title in files:
+        suites.setdefault(file, []).append({'title': title, 'file': file, 'line': 1, 'column': 1,
+                                            'tests': [{'projectName': 'chromium'}]})
+    return json.dumps({'suites': [{'title': f, 'file': f, 'specs': s, 'suites': []} for f, s in suites.items()],
+                       'errors': []})
+
+
+class E2ESplit(unittest.TestCase):
+    """e2e-shard.py gives each shard whole test files by measured time, longest first, as one file
+    filter for the Playwright command line."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def split(self, files, shard, shards, timings, *args, listing=None):
+        path = pathlib.Path(self.tmp.name) / 'timings.json'
+        path.write_text(timings if isinstance(timings, str) else json.dumps(timings))
+        stdin = listing if listing is not None else e2e_listing([(f, 'a test') for f in files])
+        return run('e2e-shard.py', str(shard), str(shards), '--timings', str(path), *args, stdin=stdin)
+
+    def filters(self, files, shards, timings, *args):
+        result = []
+        for shard in range(1, shards + 1):
+            out = self.split(files, shard, shards, timings, *args)
+            self.assertEqual(out.returncode, 0, out.stderr)
+            result.append(out.stdout.strip())
+        return result
+
+    def test_measured_times_balance_the_shards_longest_first(self):
+        # 10 to the first shard, 6 and then 5 to the second (6 < 10), 4 to the first (10 < 11).
+        timings = {'a.spec.ts': 10, 'b.spec.ts': 6, 'c.spec.ts': 5, 'd.spec.ts': 4}
+        self.assertEqual(self.filters(['d.spec.ts', 'c.spec.ts', 'b.spec.ts', 'a.spec.ts'], 2, timings),
+                         [r'/(^|\/)(a\.spec\.ts|d\.spec\.ts)$/', r'/(^|\/)(b\.spec\.ts|c\.spec\.ts)$/'])
+
+    def test_the_last_shard_starts_later_so_it_takes_less(self):
+        # Two tests at once, and the last shard starts its tests 3 seconds after the others: a ends
+        # at 5 on the first; b at 3+3=6 on the last; c at 5+2.5=7.5 on the first; d at 6+2=8 on the last.
+        timings = {'a.spec.ts': 10, 'b.spec.ts': 6, 'c.spec.ts': 5, 'd.spec.ts': 4}
+        self.assertEqual(self.filters(list(timings), 2, timings, '--parallel', '2', '--last-shard-delay', '3'),
+                         [r'/(^|\/)(a\.spec\.ts|c\.spec\.ts)$/', r'/(^|\/)(b\.spec\.ts|d\.spec\.ts)$/'])
+
+    def test_a_file_without_a_measurement_weighs_the_median_of_the_measured_ones(self):
+        # The median of 10, 9 and 1 is 9: new.spec.ts joins b (9 < 10) and c then fits on the first.
+        timings = {'a.spec.ts': 10, 'b.spec.ts': 9, 'c.spec.ts': 1, 'gone.spec.ts': 50}
+        self.assertEqual(self.filters(['a.spec.ts', 'b.spec.ts', 'c.spec.ts', 'new.spec.ts'], 2, timings),
+                         [r'/(^|\/)(a\.spec\.ts|c\.spec\.ts)$/', r'/(^|\/)(b\.spec\.ts|new\.spec\.ts)$/'])
+
+    def test_every_listed_file_matches_exactly_one_shard_and_nothing_else_matches(self):
+        files = [f'feature-{i:02d}.spec.ts' for i in range(20)] + ['x.y.spec.ts']
+        timings = {name: (i * 7) % 11 + 1 for i, name in enumerate(files)}
+        patterns = [re.compile(f[1:-1]) for f in self.filters(files, 3, timings)]
+        for name in files:
+            self.assertEqual(sum(bool(p.search('/home/runner/work/web/e2e/' + name)) for p in patterns), 1, name)
+        for other in ['prefix-feature-01.spec.ts', 'feature-01.spec.ts.bak', 'xzy.spec.ts', 'onboarding-signup.spec.ts']:
+            self.assertFalse(any(p.search('/home/runner/work/web/e2e/' + other) for p in patterns), other)
+
+    def test_it_reports_the_predicted_time_of_every_shard(self):
+        timings = {'a.spec.ts': 10, 'b.spec.ts': 6, 'c.spec.ts': 5}
+        result = self.split(['a.spec.ts', 'b.spec.ts', 'c.spec.ts', 'new.spec.ts'], 1, 2, timings)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('3 of 4 files measured', result.stderr)
+        # new.spec.ts weighs the median, 6: a 10 and c 5 on the first; b 6 and new 6 on the second.
+        self.assertIn('shard 1/2: 2 files, 15s', result.stderr)
+        self.assertIn('shard 2/2: 2 files, 12s', result.stderr)
+
+    def test_an_empty_shard_or_an_unusable_input_fails_closed(self):
+        timings = {'a.spec.ts': 1, 'b.spec.ts': 1}
+        # An empty filter would run every test, so a shard without files is an error.
+        cases = [
+            ('a shard has no files', dict(files=['a.spec.ts'], shard=2, shards=2, timings=timings)),
+            ('the listing has no tests', dict(files=[], shard=1, shards=1, timings=timings)),
+            ('the timings name none', dict(files=['e2e/a.spec.ts', 'e2e/b.spec.ts'], shard=1, shards=2, timings=timings)),
+            ('timings: ', dict(files=['a.spec.ts'], shard=1, shards=1, timings='{')),
+            ('non-negative seconds', dict(files=['a.spec.ts'], shard=1, shards=1, timings={'a.spec.ts': -1})),
+            ('shard must be between', dict(files=['a.spec.ts', 'b.spec.ts'], shard=3, shards=2, timings=timings)),
+            ('shard must be between', dict(files=['a.spec.ts'], shard=0, shards=0, timings=timings)),
+            # Playwright reads a colon in a file filter as a line number.
+            ('a file name has a colon', dict(files=['a:1.spec.ts'], shard=1, shards=1, timings={'a:1.spec.ts': 1})),
+            ('not a JSON report', dict(files=None, shard=1, shards=1, timings=timings, listing='no json here')),
+            ('reported errors', dict(files=None, shard=1, shards=1, timings=timings,
+                                     listing=json.dumps({'suites': [], 'errors': [{'message': 'syntax'}]}))),
+        ]
+        for reason, case in cases:
+            result = self.split(case['files'] or [], case['shard'], case['shards'], case['timings'],
+                                listing=case.get('listing'))
+            self.assertNotEqual(result.returncode, 0, reason)
+            self.assertIn(reason, result.stderr)
+            self.assertEqual(result.stdout, '', reason)
+        for bad in (('--parallel', '0'), ('--last-shard-delay', '-1')):
+            result = self.split(['a.spec.ts', 'b.spec.ts'], 1, 2, timings, *bad)
+            self.assertEqual(result.returncode, 2, bad)
+            self.assertIn('parallel must be positive and the delay non-negative', result.stderr)
+
+
+class E2ETimings(unittest.TestCase):
+    """e2e-test-timings.py reads the e2e jobs' logs back into the file e2e-shard.py balances by."""
+    log = (
+        '2026-11-19T08:57:18.7663864Z   ✓    1 [chromium] › e2e/ai-chat.spec.ts:79:1 › asks a question (5.1s)\n'
+        '2026-11-19T08:57:19.1000000Z   ✓    2 [chromium] › e2e/ai-chat.spec.ts:90:1 › keeps the thread (853ms)\n'
+        '2026-11-19T08:57:20.0000000Z   ✘    3 [chromium] › e2e/channels.spec.ts:12:3 › Mail › replies (30.0s)\n'
+        '2026-11-19T08:57:51.0000000Z   ✓    4 [chromium] › e2e/channels.spec.ts:12:3 › Mail › replies (retry #1) (1.2m)\n'
+        '2026-11-19T08:57:52.0000000Z   -    5 [chromium] › e2e/skipped.spec.ts:3:1 › later\n'
+        '2026-11-19T08:57:53.0000000Z   ✓    6 [chromium] › e2e/nested/deep.spec.ts:3:1 › a › b › c (2.0s)\n'
+        # gh run view --log puts the job and the step before each line.
+        'e2e (2)\tRun end-to-end workflows\t2026-11-19T16:09:06.2750436Z   ✓    1 [chromium] › e2e/nested/deep.spec.ts:9:3 › d (0.5s)\n'
+        '2026-11-19T08:57:54.0000000Z noise ✓ 7 [chromium] e2e/noise.spec.ts (9.0s)\n'
+        '2026-11-19T08:57:55.0000000Z   101 passed (3.9m)\n'
+    )
+
+    def timings(self, *logs):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = []
+            for i, log in enumerate(logs):
+                path = pathlib.Path(tmp) / f'{i}.log'
+                path.write_text(log, encoding='utf-8')
+                paths.append(str(path))
+            return run('e2e-test-timings.py', *paths)
+
+    def test_seconds_per_file_summed_over_its_tests_and_retries_relative_to_the_test_dir(self):
+        result = self.timings(self.log)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout),
+                         {'ai-chat.spec.ts': 5.95, 'channels.spec.ts': 102.0, 'nested/deep.spec.ts': 2.5})
+        self.assertEqual(result.stdout, json.dumps(json.loads(result.stdout), indent=1, sort_keys=True) + '\n')
+
+    def test_several_runs_take_the_median(self):
+        runs = [f'2026-11-19T09:00:00.0Z   ✓    1 [chromium] › e2e/ai-chat.spec.ts:79:1 › x ({s}s)\n' for s in (4, 40)]
+        timings = json.loads(self.timings(self.log, *runs).stdout)
+        self.assertEqual(timings['ai-chat.spec.ts'], 5.95)
+        self.assertEqual(timings['channels.spec.ts'], 102.0)
+
+    def test_a_log_without_test_times_fails_closed(self):
+        for log in ['', '2026-11-19T08:57:55.0000000Z   101 passed (3.9m)\n']:
+            result = self.timings(log)
+            self.assertNotEqual(result.returncode, 0, log)
+            self.assertIn('no test times in the logs', result.stderr)
+            self.assertEqual(result.stdout, '')
+
+
 class E2EShards(unittest.TestCase):
     """The browser tests run in shards: every test outside the onboarding jobs runs in exactly one
-    shard, so splitting the job never drops or doubles a test."""
+    shard, so splitting the job never drops or doubles a test. The check lists every shard through
+    the file filter e2e-shard.py gives it, as the job's run does."""
     tests = [['a.spec.ts', 'one'], ['a.spec.ts', 'two'], ['b.spec.ts', 'three'], ['c.spec.ts', 'four']]
+    measured = {'a.spec.ts': 6, 'b.spec.ts': 3, 'c.spec.ts': 3}
 
-    def check(self, lists, shards='2'):
+    def check(self, tests=None, shards='2', timings=None, **env):
         with tempfile.TemporaryDirectory() as tmp:
             fake = pathlib.Path(tmp) / 'playwright.py'
             fake.write_text(FAKE_PLAYWRIGHT)
-            env = {**os.environ, 'FAKE_E2E_LISTS': json.dumps(lists)}
+            path = pathlib.Path(tmp) / 'timings.json'
+            path.write_text(json.dumps(self.measured if timings is None else timings))
+            env = {**os.environ, 'FAKE_E2E_TESTS': json.dumps(self.tests if tests is None else tests), **env}
             return subprocess.run([sys.executable, str(ROOT / '.github/scripts/e2e-shard-check.py'), shards,
+                                   '--timings', str(path), '--parallel', '2',
                                    '--', sys.executable, str(fake), '--grep-invert', '@onboarding'],
                                   text=True, capture_output=True, env=env)
 
     def test_shards_that_cover_every_test_once_pass(self):
-        result = self.check({'all': self.tests, '1/2': self.tests[:2], '2/2': self.tests[2:]})
+        result = self.check()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn('4 tests', result.stdout)
+        self.assertIn('2 shards run all 4 tests exactly once', result.stdout)
 
     def test_a_test_reported_at_another_line_is_still_the_same_test(self):
         # Run 39904337642 listed bulk-actions.spec.ts at line 7 unsharded and line 5 in its shard.
-        moved = [['a.spec.ts', 'one', 5]] + self.tests[1:2]
-        result = self.check({'all': self.tests, '1/2': moved, '2/2': self.tests[2:]})
+        result = self.check(FAKE_E2E_SHIFT='-2')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_a_missing_or_doubled_test_fails_and_names_it(self):
-        for name, lists, culprit in [
-            ('missing', {'all': self.tests, '1/2': self.tests[:2], '2/2': self.tests[3:]}, 'three'),
-            ('doubled', {'all': self.tests, '1/2': self.tests[:3], '2/2': self.tests[2:]}, 'three'),
-            ('unknown', {'all': self.tests, '1/2': self.tests[:2], '2/2': self.tests[2:] + [['d.spec.ts', 'five']]}, 'five'),
-        ]:
-            result = self.check(lists)
-            self.assertNotEqual(result.returncode, 0, name)
-            self.assertIn(culprit, result.stderr, name)
+        for broken, culprit in [('drop:three', 'three'), ('ignore-filter', 'runs 2 times'), ('add:five', 'five')]:
+            result = self.check(FAKE_E2E_BREAK=broken)
+            self.assertNotEqual(result.returncode, 0, broken)
+            self.assertIn(culprit, result.stderr, broken)
 
-    def test_no_tests_a_failed_listing_or_a_bad_shard_count_fail_closed(self):
-        for shards, lists in [('2', {'all': [], '1/2': [], '2/2': []}), ('2', {'all': self.tests, '1/2': self.tests}),
-                              ('0', {'all': self.tests}), ('x', {'all': self.tests})]:
-            self.assertNotEqual(self.check(lists, shards).returncode, 0, (shards, lists))
+    def test_no_tests_a_failed_listing_a_failed_split_or_a_bad_shard_count_fail_closed(self):
+        for reason, kwargs in [('lists no tests', dict(tests=[])),
+                               ('listing all tests failed', dict(FAKE_E2E_BREAK='listing')),
+                               ('listing shard 1/2 failed', dict(FAKE_E2E_BREAK='filtered-listing')),
+                               ('the timings name none', dict(timings={'other.spec.ts': 1})),
+                               ('a shard has no files', dict(shards='4')),
+                               ('shards must be at least 1', dict(shards='0')),
+                               ('shards must be at least 1', dict(shards='x'))]:
+            result = self.check(**kwargs)
+            self.assertNotEqual(result.returncode, 0, reason)
+            self.assertIn(reason, result.stderr)
 
     def test_the_e2e_job_runs_its_shard_with_the_arguments_the_check_lists(self):
         e2e = '\n'.join(dict(workflow_jobs(ROOT / '.github/workflows/ci.yml'))['e2e'])
@@ -383,11 +585,24 @@ class E2EShards(unittest.TestCase):
         self.assertRegex(e2e, r'(?m)^    timeout-minutes: 10$')
         # Pull requests run Chromium only; WebKit and Firefox run once a day (cross-browser.yml).
         self.assertRegex(e2e, r"(?m)^      E2E_ARGS: --project=chromium --grep-invert @onboarding --fully-parallel --workers=3$")
-        self.assertIn('corepack pnpm e2e $E2E_ARGS --shard="$SHARD/$SHARDS"', e2e)
-        self.assertIn('python3 ../.github/scripts/e2e-shard-check.py "$SHARDS" -- corepack pnpm exec playwright test $E2E_ARGS', e2e)
-        self.assertEqual(e2e.count('SHARDS: ${{ strategy.job-total }}'), 2, 'the run and the check use the matrix size')
+        self.assertRegex(e2e, r"(?m)^      E2E_SPLIT: --timings \.\./\.github/e2e-test-timings\.json --parallel [0-9.]+ --last-shard-delay [0-9.]+$")
+        listing = 'corepack pnpm exec playwright test $E2E_ARGS'
+        self.assertIn(f'{listing} --list --reporter=json | python3 ../.github/scripts/e2e-shard.py "$SHARD" "$SHARDS" $E2E_SPLIT', e2e)
+        self.assertIn(f'python3 ../.github/scripts/e2e-shard-check.py "$SHARDS" $E2E_SPLIT -- {listing}', e2e)
+        self.assertIn('corepack pnpm e2e $E2E_ARGS "$FILES"', e2e)
+        self.assertNotIn('--shard=', e2e)
+        self.assertEqual(e2e.count('SHARDS: ${{ strategy.job-total }}'), 3, 'the split, the run and the check use the matrix size')
         self.assertIn('ci-background.sh wait shards', e2e, 'the job waits for the check it started')
         self.assertEqual(e2e.count('corepack pnpm e2e '), 1, 'one Playwright run per shard')
+
+    def test_the_checked_in_timings_name_spec_files_relative_to_the_test_dir(self):
+        # A key that never matches a listed file weighs nothing; e2e-shard.py then falls back to the
+        # median for every file, and the shards would split by file count without failing.
+        timings = json.loads((ROOT / '.github/e2e-test-timings.json').read_text())
+        specs = {p.name for p in (ROOT / 'web/e2e').glob('*.spec.ts')}
+        self.assertGreater(len(timings), 30)
+        self.assertLessEqual(set(timings), specs)
+        self.assertTrue(all(isinstance(s, (int, float)) and s >= 0 for s in timings.values()))
 
 
 class Budget(unittest.TestCase):
@@ -531,9 +746,19 @@ class RunnerConcurrency(unittest.TestCase):
         self.assertEqual(runners(ROOT / '.github/workflows/codeql.yml'), 3)
 
     def test_jobs_behind_pr_verified_count_and_push_only_jobs_do_not(self):
-        # 8 Go shards, web, 2 e2e shards, 2 onboarding, image, roadmap, 3 CodeQL; not pr-verified,
-        # and not osv-scan, which starts when roadmap ends.
+        # 7 Go shards, 2 web shards, 2 e2e shards, 2 onboarding, image, roadmap, 3 CodeQL; not
+        # pr-verified, and not osv-scan, which starts when roadmap ends.
         self.assertEqual(runners(ROOT / '.github/workflows/ci.yml'), 18)
+
+
+class PostgresFloor(unittest.TestCase):
+    def test_ci_runs_no_postgres_older_than_colliedesk_needs(self):
+        floor = int(re.search(r'const MinPostgresMajor = (\d+)',
+                              (ROOT / 'server/internal/database/postgres-version.go').read_text()).group(1))
+        sources = sorted((ROOT / '.github/workflows').glob('*.yml')) + sorted((ROOT / '.github/scripts').glob('*.sh'))
+        for path in sources:
+            for major in re.findall(r'\bpostgres:(\d+)', path.read_text()):
+                self.assertGreaterEqual(int(major), floor, f'{path.name} runs PostgreSQL {major}; Colliedesk needs {floor}')
 
 
 class PublishEdge(unittest.TestCase):
@@ -596,15 +821,15 @@ class GoBuildCache(unittest.TestCase):
         condition = ' '.join(line.strip() for line in
                              re.search(r'if: >-\n((?:          .*\n)+)', step).group(1).splitlines())
         self.assertIn("github.event_name == 'pull_request'", condition)
-        # One shard uploads, a latency shard (6, 7 and 8 of 8).
+        # One shard uploads, a latency shard (5, 6 and 7 of 7).
         self.assertIn('matrix.shard == 7', condition)
         self.assertIn("!startsWith(steps.go-cache.outputs.cache-matched-key, format('go-{0}-{1}-{2}-', "
-                      "runner.os, steps.go.outputs.go-version, hashFiles('server/go.sum')))", condition)
+                      "runner.os, steps.go.outputs.go-version, hashFiles('go.sum')))", condition)
         go = '\n'.join(dict(workflow_jobs(ROOT / '.github/workflows/ci.yml'))['go'])
         self.assertIn('id: go-cache', go)
         self.assertRegex(go, r"latency-shards 3\b")
         self.assertIn("SHARDS: ${{ strategy.job-total }}", go)
-        self.assertRegex(go, r'shard: \[1, 2, 3, 4, 5, 6, 7, 8\]')
+        self.assertRegex(go, r'shard: \[1, 2, 3, 4, 5, 6, 7\]')
 
     def test_setup_go_saves_no_cache_of_its_own_outside_codeql(self):
         # setup-go saves its own cache unless told not to: only CodeQL, whose setup-go- entries the Go
@@ -615,6 +840,113 @@ class GoBuildCache(unittest.TestCase):
                 for step in re.findall(r'uses: actions/setup-go@\S+.*?(?=\n      - |\Z)', text, re.S):
                     if path.name != 'codeql.yml':
                         self.assertIn('cache: false', step, f'{path.name} {name}')
+
+
+class WebShards(unittest.TestCase):
+    """Vitest filled the web job: 152 to 243 seconds on three workers. Two jobs each run half the
+    files (Vitest's --shard splits them by a hash of the path), and neither cancels the other."""
+
+    def test_the_web_job_runs_one_vitest_shard_per_matrix_entry(self):
+        web = '\n'.join(dict(workflow_jobs(ROOT / '.github/workflows/ci.yml'))['web'])
+        self.assertRegex(web, r'strategy:\n\s+fail-fast: false\n\s+matrix:\n\s+shard: \[1, 2\]')
+        self.assertIn('run: corepack pnpm test --shard=${{ matrix.shard }}/${{ strategy.job-total }}', web)
+
+
+class StaticChecks(unittest.TestCase):
+    """The type and API checks, go vet and migration validation run once each, after the tests of a
+    job that ends well before the gate. On the last e2e shard they started its tests later and made
+    it the gate. They run in the foreground there: beside three Vitest workers a page test missed a
+    wait, and the last Go shards time their latency gates alone."""
+
+    def setUp(self):
+        self.ci = (ROOT / '.github/workflows/ci.yml').read_text()
+        self.jobs = {name: '\n'.join(body) for name, body in workflow_jobs(ROOT / '.github/workflows/ci.yml')}
+
+    def step(self, job, command):
+        steps = re.split(r'\n      - ', self.jobs[job])
+        found = [s for s in steps if command in s]
+        self.assertEqual(len(found), 1, f'{command} must be one step of the {job} job')
+        return found[0], steps.index(found[0]), steps
+
+    def test_each_check_runs_once_in_the_whole_workflow(self):
+        for command in ('corepack pnpm typecheck', 'go vet ./... ../docs/...', 'go run ./cmd/migration-check --repo=..'):
+            self.assertEqual(self.ci.count(command), 1, command)
+        self.assertNotIn('typecheck', self.jobs['e2e'])
+        self.assertNotIn('go vet', self.jobs['e2e'])
+
+    def test_the_type_check_follows_vitest_on_one_web_shard(self):
+        step, index, steps = self.step('web', 'corepack pnpm typecheck')
+        vitest = next(i for i, s in enumerate(steps) if 'corepack pnpm test --shard=' in s)
+        self.assertGreater(index, vitest)
+        self.assertIn('if: ${{ !cancelled() && matrix.shard == strategy.job-total }}', step)
+        self.assertNotIn('ci-background', step)
+
+    def test_vet_and_migrations_follow_the_tests_of_a_regular_go_shard(self):
+        step, index, steps = self.step('go', 'go vet ./... ../docs/...')
+        self.assertIn('go run ./cmd/migration-check --repo=..', step)
+        tests = next(i for i, s in enumerate(steps) if s.startswith('name: Test\n'))
+        self.assertGreater(index, tests)
+        self.assertIn('if: ${{ !cancelled() && matrix.shard == 1 }}', step)
+        self.assertNotIn('ci-background', step)
+        latency = int(re.search(r'--latency-shards (\d+)', self.jobs['go']).group(1))
+        shards = len(re.search(r'shard: \[([\d, ]+)\]', self.jobs['go']).group(1).split(','))
+        self.assertLessEqual(1, shards - latency, 'shard 1 must be a regular shard, not a latency shard')
+
+    def test_ci_ok_waits_for_the_jobs_that_run_them(self):
+        needs = re.search(r'^    needs:\s*\[([^\]]*)\]', self.jobs['ci-ok'], re.M)
+        self.assertIsNotNone(needs, self.jobs['ci-ok'][:400])
+        self.assertTrue({'go', 'web'} <= {n.strip() for n in needs.group(1).split(',')})
+
+
+class PrebuiltTestServers(unittest.TestCase):
+    """The e2e job links both test servers in the background, to the paths the e2e support code runs
+    them from; Playwright's servers and the CLI helper then find each binary current and start it at
+    once. Linked to /dev/null, the first `go run` of each kind linked it again before its server
+    started (3.3 and 3.7 seconds against 1.4 for the next, run 44712766738)."""
+
+    def setUp(self):
+        jobs = {name: '\n'.join(body) for name, body in workflow_jobs(ROOT / '.github/workflows/ci.yml')}
+        steps = re.split(r'\n      - ', jobs['e2e'])
+        found = [s for s in steps if 'ci-background.sh start app' in s]
+        self.assertEqual(len(found), 1)
+        self.step = found[0]
+        self.cli = (ROOT / 'web/e2e/support/cli.ts').read_text()
+        self.config = (ROOT / 'web/playwright.config.ts').read_text()
+
+    def test_the_background_build_links_to_the_paths_the_tests_run(self):
+        self.assertNotIn('/dev/null', self.step)
+        self.assertIn("const binDir = join(repoRoot, '.cache', 'e2e');", self.cli)
+        self.assertIn("`${binDir}/colliedesk${tags ? `-${tags}` : ''}`", self.cli)
+        built = {(tags, (ROOT / 'server' / out).resolve())
+                 for tags, out in re.findall(r'go build (?:-tags (\w+) )?-o (\S+) \./cmd/collie', self.step)}
+        self.assertEqual(built, {('e2e', ROOT / '.cache/e2e/colliedesk-e2e'), ('', ROOT / '.cache/e2e/colliedesk')})
+
+    def test_the_playwright_servers_run_the_built_binary(self):
+        self.assertNotIn('go run', self.config)
+        self.assertIn('binaryPath(tags)', self.config)
+        self.assertIn('export function binaryPath(', self.cli)
+
+    def test_the_test_servers_build_without_cgo(self):
+        # These jobs run on Ubuntu 24.04 and main's cache is built on ubuntu-latest. gcc's version is
+        # part of runtime/cgo's cache key, so with cgo on, 107 of 484 packages compiled again in each
+        # e2e shard (run 44719216506). The release image builds with CGO_ENABLED=0 as well.
+        jobs = {name: '\n'.join(body) for name, body in workflow_jobs(ROOT / '.github/workflows/ci.yml')}
+        for job in ('e2e', 'onboarding'):
+            env = re.search(r'\n    env:\n((?:      .*\n|\s*\n)*?)    steps:', jobs[job] + '\n')
+            self.assertIsNotNone(env, job)
+            self.assertRegex(env.group(1), r"(?m)^      CGO_ENABLED: '0'$", job)
+
+    def test_main_caches_both_test_servers_built_without_cgo(self):
+        # internal/freshdesk has an e2e file, so httpapi, mcpserver and importjobs compile again under
+        # the tag; `go test -c` alone left them to every e2e shard (2.1 of 3.7 seconds of its build).
+        # CGO_ENABLED=0 selects other files in net and os/user, so their importers need entries too.
+        cache = (ROOT / '.github/workflows/go-cache.yml').read_text()
+        save = cache.find('Save the Go build cache')
+        for build in ('CGO_ENABLED=0 go build -tags e2e -o /dev/null ./cmd/collie',
+                      'CGO_ENABLED=0 go build -o /dev/null ./cmd/collie'):
+            at = cache.find(build)
+            self.assertGreaterEqual(at, 0, build)
+            self.assertLess(at, save, build)
 
 
 class BundleBudget(unittest.TestCase):
@@ -663,6 +995,15 @@ class ImageLayerCache(unittest.TestCase):
         self.assertIn('BUILDX_BUILDER: ${{ steps.buildx.outputs.name }}', image)
         self.assertIn('wait compose-smoke', image)
         self.assertNotIn('compose-smoke', '\n'.join(jobs['roadmap']))
+
+    def test_every_pull_request_moves_both_database_layouts_to_postgres_19_and_back(self):
+        # upgrade-postgres.sh rewrites a self-hosted install's database; a change that breaks it
+        # must fail CI for the owner layout and for the superuser layout alike.
+        image = '\n'.join(dict(workflow_jobs(ROOT / '.github/workflows/ci.yml'))['image'])
+        for layout in ['owner', 'superuser']:
+            self.assertIn(f'start upgrade-postgres-{layout} sh tests/upgrade-postgres-test.sh {layout} colliedesk:ci',
+                          image)
+            self.assertIn(f'wait upgrade-postgres-{layout}', image)
 
 
 class PackageManager(unittest.TestCase):

@@ -75,46 +75,6 @@ func inboxActivity(c *call, arguments map[string]any) (any, error) {
 		"updated": updated, "timezone": me.Workspace.Timezone}, nil
 }
 
-type timeEntryOut struct {
-	ID                       string     `json:"id"`
-	Agent                    *personOut `json:"agent,omitempty"`
-	Minutes                  int        `json:"minutes"`
-	Billable                 bool       `json:"billable"`
-	ExecutedAt               string     `json:"executed_at"`
-	UntrustedCustomerContent struct {
-		AgentName string `json:"agent_name,omitempty"`
-		Note      string `json:"note,omitempty"`
-	} `json:"untrusted_customer_content"`
-}
-
-func timeEntriesList(c *call, arguments map[string]any) (any, error) {
-	args, err := decodeArguments[struct {
-		ConversationID string `json:"conversation_id"`
-	}](arguments)
-	if err != nil {
-		return nil, err
-	}
-	c.notFound = notFoundConversation(args.ConversationID)
-	var listed struct {
-		Items []restTimeEntry `json:"items"`
-	}
-	if err := c.get("/api/v1/conversations/"+url.PathEscape(args.ConversationID)+"/time-entries", nil, &listed); err != nil {
-		return nil, err
-	}
-	agents, err := c.agentsByID()
-	if err != nil {
-		return nil, err
-	}
-	entries, total := make([]timeEntryOut, 0, len(listed.Items)), 0
-	for _, entry := range listed.Items {
-		row := timeEntryOut{ID: entry.ID, Agent: person(agents, entry.AgentID), Minutes: entry.Minutes, Billable: entry.Billable, ExecutedAt: utc(entry.ExecutedAt)}
-		row.UntrustedCustomerContent.AgentName, row.UntrustedCustomerContent.Note = entry.AgentName, entry.Note
-		entries = append(entries, row)
-		total += entry.Minutes
-	}
-	return map[string]any{"conversation_id": args.ConversationID, "entries": entries, "total_minutes": total}, nil
-}
-
 const (
 	// attachmentReadBytes is the most of a file the text path keeps: enough for attachmentTextLimit characters.
 	attachmentReadBytes = 128 << 10

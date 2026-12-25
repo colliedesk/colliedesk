@@ -163,7 +163,7 @@ test('an ordinary incoming message with the same body is not folded', () => {
 
 test('a failed delivery says why in text, not only on hover', () => {
   const reason = 'Google no longer accepts the Gmail connection. Reconnect Gmail in Settings, then retry the reply.';
-  render(<MessageItem item={{ ...base, kind: 'outgoing', email: null, delivery: { status: 'failed', attempts: 1, last_error: reason, sent_at: null } }} timezone="UTC" />);
+  render(<MessageItem item={{ ...base, kind: 'outgoing', email: null, delivery: { status: 'failed', simulated: false, attempts: 1, last_error: reason, sent_at: null } }} timezone="UTC" />);
   expect(screen.getByText(reason)).toBeVisible();
   expect(screen.getByRole('button', { name: 'Retry delivery' })).toBeInTheDocument();
 });
@@ -211,7 +211,7 @@ test('a reply or note written as a Markdown list keeps its numbers and bullets o
 });
 
 test('a reply saved while its channel was off reads as not sent yet, not as a failure, and can be retried', () => {
-  render(<MessageItem item={{ ...base, kind: 'outgoing', email: null, delivery: { status: 'failed', attempts: 0, last_error: 'Email is off.', sent_at: null, reason_code: 'channel_off' } }} timezone="UTC" />);
+  render(<MessageItem item={{ ...base, kind: 'outgoing', email: null, delivery: { status: 'failed', simulated: false, attempts: 0, last_error: 'Email is off.', sent_at: null, reason_code: 'channel_off' } }} timezone="UTC" />);
   expect(screen.getByText('Saved, not sent')).toHaveClass('badge-delivery-queued');
   expect(screen.queryByText('Delivery failed')).toBeNull();
   expect(screen.getByRole('button', { name: 'Retry delivery' })).toBeInTheDocument();
@@ -219,7 +219,7 @@ test('a reply saved while its channel was off reads as not sent yet, not as a fa
 
 test('a reply whose channel was removed, or whose customer has no address on it, offers no retry', () => {
   for (const code of ['channel_removed', 'no_recipient']) {
-    const { unmount } = render(<MessageItem item={{ ...base, kind: 'outgoing', email: null, delivery: { status: 'failed', attempts: 0, last_error: 'Cannot be sent.', sent_at: null, reason_code: code } }} timezone="UTC" />);
+    const { unmount } = render(<MessageItem item={{ ...base, kind: 'outgoing', email: null, delivery: { status: 'failed', simulated: false, attempts: 0, last_error: 'Cannot be sent.', sent_at: null, reason_code: code } }} timezone="UTC" />);
     expect(screen.getByText('Not sent')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Retry delivery' })).toBeNull();
     unmount();
@@ -227,13 +227,13 @@ test('a reply whose channel was removed, or whose customer has no address on it,
 });
 
 test('a reply that would fail the same way again shows why and offers no retry', () => {
-  render(<MessageItem item={{ ...base, kind: 'outgoing', email: null, delivery: { status: 'failed', attempts: 1, last_error: "moving.gif: GIF isn't supported yet. Send a JPEG or PNG picture instead.", sent_at: null, reason_code: 'zalo_no_files', retryable: false } }} timezone="UTC" />);
+  render(<MessageItem item={{ ...base, kind: 'outgoing', email: null, delivery: { status: 'failed', simulated: false, attempts: 1, last_error: "moving.gif: GIF isn't supported yet. Send a JPEG or PNG picture instead.", sent_at: null, reason_code: 'zalo_no_files', retryable: false } }} timezone="UTC" />);
   expect(screen.getByText('Delivery failed')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Retry delivery' })).toBeNull();
 });
 
 test('a reply saved before any channel could carry it reads as not sent yet, with Retry for once it is connected', () => {
-  render(<MessageItem item={{ ...base, kind: 'outgoing', email: null, delivery: { status: 'failed', attempts: 0, last_error: 'Email is not connected: this reply is saved but not sent. Connect it, then retry.', sent_at: null, reason_code: 'channel_not_connected' } }} timezone="UTC" />);
+  render(<MessageItem item={{ ...base, kind: 'outgoing', email: null, delivery: { status: 'failed', simulated: false, attempts: 0, last_error: 'Email is not connected: this reply is saved but not sent. Connect it, then retry.', sent_at: null, reason_code: 'channel_not_connected' } }} timezone="UTC" />);
   expect(screen.getByText('Saved, not sent')).toHaveClass('badge-delivery-queued');
   expect(screen.getByText(/Connect it, then retry/)).toBeVisible();
   expect(screen.getByRole('button', { name: 'Retry delivery' })).toBeInTheDocument();
@@ -241,19 +241,19 @@ test('a reply saved before any channel could carry it reads as not sent yet, wit
 
 test('a reply waiting because the server\'s Microsoft credentials were refused says why on the timeline, not only in a tooltip', () => {
   const waiting = 'Waiting: Microsoft refused this server\'s app credentials, so whoever runs this server must replace its Microsoft app secret; the reply is sent once it works. Reconnecting does not help.';
-  render(<MessageItem item={{ ...base, kind: 'outgoing', email: null, delivery: { status: 'queued', attempts: 0, last_error: waiting, sent_at: null, reason_code: 'mailbox_server_config' } }} timezone="UTC" />);
+  render(<MessageItem item={{ ...base, kind: 'outgoing', email: null, delivery: { status: 'queued', simulated: false, attempts: 0, last_error: waiting, sent_at: null, reason_code: 'mailbox_server_config' } }} timezone="UTC" />);
   expect(screen.getByText(waiting)).toBeVisible();
 });
 
 test('a reply waiting because Gmail is switched off on the server says why on the timeline', () => {
   const waiting = 'Gmail sending is turned off on this server: this reply waits and is sent once it is on again.';
-  render(<MessageItem item={{ ...base, kind: 'outgoing', email: null, delivery: { status: 'queued', attempts: 0, last_error: waiting, sent_at: null, reason_code: 'mailbox_switched_off' } }} timezone="UTC" />);
+  render(<MessageItem item={{ ...base, kind: 'outgoing', email: null, delivery: { status: 'queued', simulated: false, attempts: 0, last_error: waiting, sent_at: null, reason_code: 'mailbox_switched_off' } }} timezone="UTC" />);
   expect(screen.getByText(waiting)).toBeVisible();
 });
 
 test('a reply waiting because the server lost a Gmail setting says why on the timeline', () => {
   const waiting = 'Gmail sending is not set up on this server: this reply waits and is sent once whoever runs it sets it up again.';
-  render(<MessageItem item={{ ...base, kind: 'outgoing', email: null, delivery: { status: 'queued', attempts: 0, last_error: waiting, sent_at: null, reason_code: 'mailbox_not_configured' } }} timezone="UTC" />);
+  render(<MessageItem item={{ ...base, kind: 'outgoing', email: null, delivery: { status: 'queued', simulated: false, attempts: 0, last_error: waiting, sent_at: null, reason_code: 'mailbox_not_configured' } }} timezone="UTC" />);
   expect(screen.getByText(waiting)).toBeVisible();
 });
 

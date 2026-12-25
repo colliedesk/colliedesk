@@ -12,7 +12,7 @@ import (
 
 // attachStatusChanges gives each conversation its last status change and who made it, in one query: a
 // team member by name (their email when they set none), a token by its label (and the person who approved its request, when another than
-// its owner did), the customer, the channel and an import by none.
+// its owner did), a rule by its name as it ran (the run that set this status, nearest the change), the customer, the channel and an import by none.
 func attachStatusChanges(ctx context.Context, tx pgx.Tx, workspaceID string, items []domain.Conversation) error {
 	if len(items) == 0 {
 		return nil
@@ -26,7 +26,11 @@ func attachStatusChanges(ctx context.Context, tx pgx.Tx, workspaceID string, ite
 			CASE h.cause WHEN 'agent' THEN COALESCE(NULLIF(a.display_name,''),a.email)
 				WHEN 'token' THEN CASE WHEN s.id IS NULL THEN COALESCE(NULLIF(a.display_name,''),a.email)
 					WHEN h.actor_agent_id IS DISTINCT FROM s.agent_id AND a.id IS NOT NULL THEN s.label||' · approved by '||COALESCE(NULLIF(a.display_name,''),a.email)
-					ELSE s.label END END
+					ELSE s.label END
+				WHEN 'rule' THEN (SELECT r.rule_name FROM conversation_rule_runs r WHERE r.workspace_id=h.workspace_id
+					AND r.conversation_id=h.conversation_id AND r.outcome='applied'
+					AND r.applied @> jsonb_build_array(jsonb_build_object('action','status','status',h.to_status))
+					ORDER BY abs(extract(epoch FROM r.ran_at-h.changed_at)),r.id DESC LIMIT 1) END
 		FROM conversation_status_changes h
 		LEFT JOIN agents a ON a.workspace_id=h.workspace_id AND a.id=h.actor_agent_id
 		LEFT JOIN sessions s ON s.workspace_id=h.workspace_id AND s.id=h.actor_token_id
@@ -56,13 +60,29 @@ var conversationStatuses = []string{"open", "pending", "resolved", "closed"}
 // its live chat channel has words for, other than its status (as StatusNoticeWouldSend says per status).
 func (s *Store) attachStatusNotices(ctx context.Context, tx pgx.Tx, workspaceID string, item *domain.Conversation) error {
 	channel, ok, err := s.chatChannel(ctx, tx, workspaceID, item.ID)
-	if err != nil || !ok {
+	if err != nil {
+		return err
+	}
+	// A resolve that would ask the customer for a rating by email tells them too (#120).
+	asked, err := s.surveysAsked(ctx, tx, workspaceID, []string{item.ID}, "resolved")
+	if err != nil {
 		return err
 	}
 	for _, status := range conversationStatuses {
-		if _, text := statusNotice(channel.Settings, status); text != "" && status != item.Status {
+		chat := ok && status != item.Status
+		if chat {
+			_, text := statusNotice(channel.Settings, status)
+			chat = text != ""
+		}
+		if chat {
+			item.ChatNotices = append(item.ChatNotices, status)
+		}
+		if chat || (len(asked) > 0 && (status == "resolved" || status == "closed")) {
 			item.StatusNotices = append(item.StatusNotices, status)
 		}
+	}
+	if len(asked) > 0 {
+		item.MayTellCustomer, item.RatingOn = true, []string{"resolved", "closed"}
 	}
 	return nil
 }

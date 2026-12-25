@@ -30,7 +30,15 @@ const messageSelect = `SELECT m.id::text,m.conversation_id::text,m.author_agent_
 	m.kind,m.body,m.body_html,m.origin,m.created_at,m.email_meta,m.cc,
 	o.status,o.attempts,o.last_error,o.sent_at,t.id::text,t.label,t.scope,COALESCE(NULLIF(ta.display_name,''),ta.email),m.agent_request_id::text,m.reply_number,
 	m.ai_draft_id::text,ad.outcome,ad.source,dt.id::text,dt.label,COALESCE(NULLIF(da.display_name,''),da.email),m.channel_id::text,m.external_id,m.channel_meta,o.last_error_code,m.other_contact_id::text,m.intake_reply_kind,m.notice_kind,
-	COALESCE(o.final,false)
+	COALESCE(o.final,false),
+	CASE WHEN ad.outcome='auto_sent' THEN jsonb_build_object('draft_id',ad.id,'check',CASE WHEN ad.auto_check_wanted THEN 'needed' ELSE 'not_needed' END,
+		'verdict',ck.verdict,'checked_at',ck.checked_at,
+		'feedback',fb.verdict,'feedback_at',fb.voted_at,'feedback_changed_from',fb.changed_from,'feedback_unassigned',COALESCE(fb.unassigned,false),
+		'resolution',rs.kind,'resolved_at',rs.confirmed_at,
+		'checked_by_name',(SELECT COALESCE(NULLIF(btrim(ca.display_name),''),ca.email) FROM agents ca WHERE ca.workspace_id=ck.workspace_id AND ca.id=ck.checked_by_agent_id),
+		'articles',COALESCE((SELECT jsonb_agg(jsonb_build_object('id',ka.id,'number',ka.number,'title',ka.title) ORDER BY ka.number) FROM ai_draft_sources ds
+			JOIN kb_articles ka ON ka.workspace_id=ds.workspace_id AND ka.id=ds.kb_article_id WHERE ds.workspace_id=ad.workspace_id AND ds.draft_id=ad.id),'[]'::jsonb)) END,
+	o.channel_type,o.fallback_from,o.fallback_reason,COALESCE(ct.email,'')<>'',COALESCE(o.simulated,false)
 	FROM messages m JOIN conversations c ON c.id=m.conversation_id AND c.workspace_id=m.workspace_id
 	LEFT JOIN agents aa ON aa.workspace_id=m.workspace_id AND aa.id=m.author_agent_id
 	LEFT JOIN contacts ct ON ct.workspace_id=c.workspace_id AND ct.id=c.contact_id
@@ -38,6 +46,9 @@ const messageSelect = `SELECT m.id::text,m.conversation_id::text,m.author_agent_
 	LEFT JOIN sessions t ON t.workspace_id=m.workspace_id AND t.id=m.agent_token_id
 	LEFT JOIN agents ta ON ta.workspace_id=t.workspace_id AND ta.id=t.agent_id
 	LEFT JOIN ai_drafts ad ON ad.workspace_id=m.workspace_id AND ad.id=m.ai_draft_id
+	LEFT JOIN ai_auto_answer_checks ck ON ck.workspace_id=ad.workspace_id AND ck.draft_id=ad.id
+	LEFT JOIN ai_auto_answer_feedback fb ON fb.workspace_id=ad.workspace_id AND fb.draft_id=ad.id
+	LEFT JOIN ai_auto_answer_resolutions rs ON rs.workspace_id=ad.workspace_id AND rs.draft_id=ad.id
 	LEFT JOIN sessions dt ON dt.workspace_id=ad.workspace_id AND dt.id=ad.requested_by_token_id AND ad.source='written'
 	LEFT JOIN agents da ON da.workspace_id=dt.workspace_id AND da.id=dt.agent_id`
 
@@ -54,11 +65,24 @@ func scanMessage(row rowScanner) (domain.Message, error) {
 	var attempts *int32
 	var sentAt *time.Time
 	var final bool
+	var autoAnswer []byte
+	var outboxType, fallbackFrom, fallbackReason *string
+	var hasEmail, simulated bool
 	if err := row.Scan(&message.ID, &message.ConversationID, &message.AuthorAgentID, &message.AuthorName, &message.Kind, &message.Body,
 		&message.BodyHTML, &message.Origin, &message.CreatedAt, &meta, &message.CC, &status, &attempts, &lastError, &sentAt,
 		&tokenID, &tokenLabel, &tokenScope, &tokenAgent, &message.AgentRequestID, &message.ReplyNumber, &message.AIDraftID, &message.AIDraftOutcome, &message.AIDraftSource, &drafterID, &drafterLabel, &drafterAgent,
-		&message.ChannelID, &message.ExternalID, &channelMeta, &reasonCode, &message.OtherContactID, &message.IntakeReplyKind, &message.NoticeKind, &final); err != nil {
+		&message.ChannelID, &message.ExternalID, &channelMeta, &reasonCode, &message.OtherContactID, &message.IntakeReplyKind, &message.NoticeKind, &final, &autoAnswer,
+		&outboxType, &fallbackFrom, &fallbackReason, &hasEmail, &simulated); err != nil {
 		return domain.Message{}, err
+	}
+	if autoAnswer != nil {
+		message.AutoAnswer = &domain.MessageAutoAnswer{}
+		if err := json.Unmarshal(autoAnswer, message.AutoAnswer); err != nil {
+			return domain.Message{}, fmt.Errorf("decode the check of a reply AI sent: %w", err)
+		}
+		message.AutoAnswer.CheckedAt = domain.UTCOptional(message.AutoAnswer.CheckedAt)
+		message.AutoAnswer.FeedbackAt = domain.UTCOptional(message.AutoAnswer.FeedbackAt)
+		message.AutoAnswer.ResolvedAt = domain.UTCOptional(message.AutoAnswer.ResolvedAt)
 	}
 	message.CreatedAt = domain.UTC(message.CreatedAt)
 	if drafterID != nil && drafterLabel != nil && drafterAgent != nil {
@@ -76,13 +100,24 @@ func scanMessage(row rowScanner) (domain.Message, error) {
 		message.CC = []string{}
 	}
 	if status != nil && attempts != nil {
-		message.Delivery = &domain.MessageDelivery{Status: *status, Attempts: int(*attempts), LastError: lastError, ReasonCode: reasonCode, SentAt: domain.UTCOptional(sentAt)}
+		message.Delivery = &domain.MessageDelivery{Status: *status, Attempts: int(*attempts), LastError: lastError, ReasonCode: reasonCode, SentAt: domain.UTCOptional(sentAt), Simulated: simulated}
 		// A reply with no channel or no address to go to, or one that fails the same way each time, is no retry.
 		code := ""
 		if reasonCode != nil {
 			code = *reasonCode
 		}
-		message.Delivery.Retryable = *status == "failed" && !final && code != "channel_removed" && code != "no_recipient"
+		// A help chat visitor who left without an email gave one since: the reply can go by email now.
+		noRecipient := code == "no_recipient" && (fallbackFrom == nil || !hasEmail)
+		message.Delivery.Retryable = *status == "failed" && !final && code != "channel_removed" && !noRecipient
+		// A help chat reply says whether it went into the open chat or by email, and why.
+		switch {
+		case fallbackFrom != nil && *fallbackFrom == domain.ChannelHelpChat:
+			via := domain.DeliveryViaEmail
+			message.Delivery.Via, message.Delivery.ViaReason = &via, fallbackReason
+		case outboxType != nil && *outboxType == domain.ChannelHelpChat:
+			via := domain.DeliveryViaChat
+			message.Delivery.Via = &via
+		}
 	}
 	if meta != nil {
 		var envelope domain.IncomingEmail
@@ -100,6 +135,35 @@ func scanMessage(row rowScanner) (domain.Message, error) {
 func (s *Store) ListMessages(ctx context.Context, workspaceID, conversationID string) ([]domain.Message, error) {
 	return scoped(ctx, s, workspaceID, func(tx pgx.Tx) ([]domain.Message, error) {
 		return listMessages(ctx, tx, workspaceID, conversationID)
+	})
+}
+
+// Timeline is a conversation's timeline as a person opens it: its messages and the rules that ran on it.
+type Timeline struct {
+	Messages     []domain.Message
+	ArrivalRules []domain.ArrivalRuleRun
+	TimeRules    []domain.ArrivalRuleRun
+}
+
+// ListTimeline reads the messages and the rule runs of a conversation in one transaction, so a
+// conversation opened from a list shows what its rules did without another request.
+func (s *Store) ListTimeline(ctx context.Context, workspaceID, conversationID string) (Timeline, error) {
+	return scoped(ctx, s, workspaceID, func(tx pgx.Tx) (Timeline, error) {
+		messages, err := listMessages(ctx, tx, workspaceID, conversationID)
+		if err != nil {
+			return Timeline{}, err
+		}
+		arrival, waited, err := arrivalRuleRuns(ctx, tx, workspaceID, conversationID)
+		if err != nil {
+			return Timeline{}, err
+		}
+		if arrival == nil {
+			arrival = []domain.ArrivalRuleRun{}
+		}
+		if waited == nil {
+			waited = []domain.ArrivalRuleRun{}
+		}
+		return Timeline{Messages: messages, ArrivalRules: arrival, TimeRules: waited}, nil
 	})
 }
 
@@ -125,6 +189,9 @@ func listMessages(ctx context.Context, tx pgx.Tx, workspaceID, conversationID st
 	if err := attachMentions(ctx, tx, workspaceID, messages); err != nil {
 		return nil, err
 	}
+	if err := attachMessageSatisfaction(ctx, tx, workspaceID, messages); err != nil {
+		return nil, err
+	}
 	return messages, attachConversationFiles(ctx, tx, workspaceID, conversationID, messages)
 }
 
@@ -145,6 +212,9 @@ func getMessage(ctx context.Context, query messageQuerier, workspaceID, messageI
 	if err := attachMentions(ctx, query, workspaceID, one); err != nil {
 		return domain.Message{}, err
 	}
+	if err := attachMessageSatisfaction(ctx, query, workspaceID, one); err != nil {
+		return domain.Message{}, err
+	}
 	return one[0], nil
 }
 
@@ -161,6 +231,9 @@ type Actor struct {
 	AIDraftFileIDs *[]string
 	// NoticeKind marks a reply the channel sends by itself (its received notice): no reply of the team.
 	NoticeKind string
+	// AutoSent marks the reply AI sends by itself from AIDraftID (SendAutoAnswer): its draft is recorded
+	// as auto_sent there, never as sent by a person.
+	AutoSent bool
 	// Mentions are the teammates a note asks, each an agent id or email address; they are resolved to
 	// active members of the workspace in the note's transaction (MentionRefusedError otherwise).
 	Mentions []string
@@ -168,6 +241,8 @@ type Actor struct {
 	// in, whatever channel carries the conversation's replies (a chat message moved into a conversation
 	// that came by email is told in its chat, never by email).
 	Via *channels.Channel
+	// ChannelID names a channel acting by itself (a help chat visitor's email merging contacts).
+	ChannelID string
 }
 
 // CreateMessage stores a reply or note with files already written to attachment storage (only
@@ -398,6 +473,13 @@ func messageInputFingerprint(cc []string, files []fileIdentity) string {
 
 // createMessage writes a message, its files and its outbox row inside tx; see CreateMessageWithCC.
 func (s *Store) createMessage(ctx context.Context, tx pgx.Tx, workspaceID, conversationID string, actor Actor, kind, body string, cc []string, files []NewAttachment) (domain.Message, error) {
+	if kind == "outgoing" {
+		if importID, err := SyncedFromFreshdesk(ctx, tx, workspaceID, conversationID); err != nil {
+			return domain.Message{}, err
+		} else if importID != "" {
+			return domain.Message{}, &domain.SyncedFromFreshdeskError{ImportID: importID}
+		}
+	}
 	cc, err := withoutContact(ctx, tx, workspaceID, conversationID, cc)
 	if err != nil {
 		return domain.Message{}, err
@@ -422,6 +504,14 @@ func (s *Store) createMessage(ctx context.Context, tx pgx.Tx, workspaceID, conve
 		if err := recordAIDraftSend(ctx, tx, workspaceID, conversationID, actor, messageID, draft, body); err != nil {
 			return domain.Message{}, err
 		}
+		if err := queueMissingInfoGaps(ctx, tx, workspaceID, conversationID, actor); err != nil {
+			return domain.Message{}, err
+		}
+		if actor.NoticeKind == "" && actor.Via == nil {
+			if err := s.recordKBArticleUses(ctx, tx, workspaceID, conversationID, messageID, body, actor.AIDraftID); err != nil {
+				return domain.Message{}, err
+			}
+		}
 	}
 	if _, err := tx.Exec(ctx, `UPDATE conversations SET updated_at=now() WHERE workspace_id=$1 AND id=$2`, workspaceID, conversationID); err != nil {
 		return domain.Message{}, fmt.Errorf("touch conversation: %w", err)
@@ -442,7 +532,7 @@ func (s *Store) createMessage(ctx context.Context, tx pgx.Tx, workspaceID, conve
 			return domain.Message{}, err
 		}
 	} else if kind == "outgoing" {
-		if err := s.enqueueReply(ctx, tx, workspaceID, conversationID, messageID, cc); err != nil {
+		if err := s.enqueueReplyOn(ctx, tx, workspaceID, conversationID, messageID, cc, actor.NoticeKind != SatisfactionNotice); err != nil {
 			return domain.Message{}, err
 		}
 	}

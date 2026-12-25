@@ -1,7 +1,7 @@
 package mcpserver
 
 const (
-	fixIDProperty = `"fix_id":{"type":"string",` + uuid + `,"description":"From colliedesk_fixes_list or colliedesk_conversation_fixes_list."}`
+	fixIDProperty = `"fix_id":{"type":"string",` + uuid + `,"description":"From colliedesk_fixes_list."}`
 
 	// fixSchema is one fix as the tools return it: what was sent (built from the customer's words), the
 	// conversation's subject and the customer's name sit in untrusted_customer_content.
@@ -42,12 +42,12 @@ func fixesListSpec() Spec {
 		Title: "List Autofix fixes",
 		Description: `List the workspace's fixes (conversations sent to a coding agent: Claude or Copilot through a GitHub issue, Cursor through its API), newest first, in pages, ` +
 			`optionally one group (needs_person, running or done), one repository (repo_id, from colliedesk_fix_get or the settings) and one agent (connector). ` + fixesDescriptionStates +
-			`Read one with colliedesk_fix_get for what was sent and its timeline. ` + untrustedNotice,
-		REST: []string{"GET /api/v1/autofix/fixes"},
-		Input: `{"type":"object","additionalProperties":false,"properties":{"group":{"type":"string","enum":["needs_person","running","done"]},` +
+			`Read one with colliedesk_fix_get for what was sent and its timeline. conversation_id lists instead every fix of one conversation, the latest attempt first, in one page and with no other filter. ` + untrustedNotice,
+		REST: []string{"GET /api/v1/autofix/fixes", "GET /api/v1/conversations/{id}/fixes"},
+		Input: `{"type":"object","additionalProperties":false,"properties":{"conversation_id":{"type":"string",` + uuid + `},"group":{"type":"string","enum":["needs_person","running","done"]},` +
 			`"repo_id":{"type":"string",` + uuid + `},"connector":{"type":"string","enum":["claude_issue","copilot_issue","cursor_api"]},` +
 			`"limit":{"type":"integer","minimum":1,"maximum":100,"default":50},"cursor":{"type":"string","maxLength":200,"description":"next_cursor of the page before."}}}`,
-		Output: `{"type":"object","required":["fixes","next_cursor"],"properties":{"fixes":{"type":"array","items":` + fixSchema + `},"next_cursor":{"type":["string","null"]}}}`,
+		Output: `{"type":"object","required":["fixes"],"properties":{"fixes":{"type":"array","items":` + fixSchema + `},"next_cursor":{"type":["string","null"],"description":"Left out with conversation_id."}}}`,
 		run:    fixesList,
 	}
 }
@@ -65,18 +65,6 @@ func fixGetSpec() Spec {
 	}
 }
 
-func conversationFixesListSpec() Spec {
-	return Spec{
-		Name:        "colliedesk_conversation_fixes_list",
-		Title:       "List a conversation's Autofix fixes",
-		Description: `List every fix of a conversation, the latest attempt first. ` + fixesDescriptionStates + untrustedNotice,
-		REST:        []string{"GET /api/v1/conversations/{id}/fixes"},
-		Input:       `{"type":"object","additionalProperties":false,"required":["conversation_id"],"properties":{"conversation_id":{"type":"string",` + uuid + `}}}`,
-		Output:      `{"type":"object","required":["fixes"],"properties":{"fixes":{"type":"array","items":` + fixSchema + `}}}`,
-		run:         conversationFixesList,
-	}
-}
-
 // The coding agents' settings. The names say coding_agent, not fix: they carry no customer text.
 const (
 	codingAgentKindProperty = `"kind":{"type":"string","enum":["claude_issue","copilot_issue","cursor_api"],` +
@@ -91,33 +79,19 @@ const (
 		`It passes through this conversation, so use a key you can revoke at Cursor; a service account key is advised, as a user key acts with all of its owner's rights.`
 )
 
-func codingAgentEnableSpec() Spec {
+func codingAgentSetSpec() Spec {
 	return Spec{
-		Name:  "colliedesk_coding_agent_enable",
-		Title: "Turn on a coding agent for Autofix",
-		Description: `Turn on one coding agent fixes can be sent to (Claude or Copilot through a GitHub issue, Cursor through its API), with consent to the data it receives, ` +
-			`recorded in the name of the person this token acts as. consent_version is the version of the consent text (consent_version in the Autofix settings). ` +
-			`Turning an agent on lets ticket text leave for that vendor: say so to the person you work for first. Turn it off with colliedesk_coding_agent_disable.`,
-		Idempotent: true,
-		REST:       []string{"PUT /api/v1/autofix/connectors/{kind}"},
-		Input: `{"type":"object","additionalProperties":false,"required":["kind","consent_version"],"properties":{` + codingAgentKindProperty + `,` +
-			`"consent_version":{"type":"string","minLength":1,"maxLength":40}}}`,
+		Name:  "colliedesk_coding_agent_set",
+		Title: "Turn a coding agent for Autofix on or off",
+		Description: `enabled true turns on one coding agent fixes can be sent to (Claude or Copilot through a GitHub issue, Cursor through its API), with consent to the data it receives, ` +
+			`recorded in the name of the person this token acts as; consent_version is the version of the consent text (consent_version in the Autofix settings). ` +
+			`Turning an agent on lets ticket text leave for that vendor: say so to the person you work for first. ` +
+			`enabled false turns it off: no new fix goes to it and fixes not sent yet are cancelled (connector_disabled); fixes already sent go on, the consent on record and Cursor's key stay.`,
+		REST: []string{"PUT /api/v1/autofix/connectors/{kind}", "DELETE /api/v1/autofix/connectors/{kind}"},
+		Input: `{"type":"object","additionalProperties":false,"required":["kind","enabled"],"properties":{` + codingAgentKindProperty + `,"enabled":{"type":"boolean"},` +
+			`"consent_version":{"type":"string","minLength":1,"maxLength":40,"description":"With enabled true."}}}`,
 		Output: codingAgentOutput,
-		run:    codingAgentEnable,
-	}
-}
-
-func codingAgentDisableSpec() Spec {
-	return Spec{
-		Name:  "colliedesk_coding_agent_disable",
-		Title: "Turn off a coding agent for Autofix",
-		Description: `Turn off one coding agent: no new fix goes to it and fixes not sent yet are cancelled (connector_disabled); fixes already sent go on, the consent on record and Cursor's key stay. ` +
-			`Turn it on again with colliedesk_coding_agent_enable.`,
-
-		REST:   []string{"DELETE /api/v1/autofix/connectors/{kind}"},
-		Input:  `{"type":"object","additionalProperties":false,"required":["kind"],"properties":{` + codingAgentKindProperty + `}}`,
-		Output: codingAgentOutput,
-		run:    codingAgentDisable,
+		run:    codingAgentSet,
 	}
 }
 

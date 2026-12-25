@@ -62,6 +62,10 @@ func lockAIDraft(ctx context.Context, tx pgx.Tx, workspaceID, conversationID, id
 // transaction that stores the reply. A reply sent without a draft discards the sender's ready drafts
 // on the conversation (an agent token's, its own): they wrote something else.
 func recordAIDraftSend(ctx context.Context, tx pgx.Tx, workspaceID, conversationID string, actor Actor, messageID, draft, body string) error {
+	if actor.AutoSent {
+		// SendAutoAnswer records it: a reply AI sent is no person's decision.
+		return nil
+	}
 	if actor.AIDraftID == "" {
 		if actor.AgentID == "" {
 			return nil
@@ -77,7 +81,11 @@ func recordAIDraftSend(ctx context.Context, tx pgx.Tx, workspaceID, conversation
 	if similarity >= SentUnchangedSimilarity {
 		outcome = "sent_unchanged"
 	}
-	_, err := tx.Exec(ctx, `UPDATE ai_drafts SET outcome=$3,similarity=round($4::numeric,3),sent_message_id=$5,decided_at=now(),decided_by_agent_id=$6
+	// A person sending a draft AI was about to send stops that (used_or_discarded): their reply is the one.
+	_, err := tx.Exec(ctx, `UPDATE ai_drafts SET outcome=$3,similarity=round($4::numeric,3),sent_message_id=$5,decided_at=now(),decided_by_agent_id=$6,
+			auto_send_stopped_at=CASE WHEN auto_send_at IS NOT NULL AND auto_send_stopped_at IS NULL THEN now() ELSE auto_send_stopped_at END,
+			auto_send_stopped_by_agent_id=CASE WHEN auto_send_at IS NOT NULL AND auto_send_stopped_at IS NULL THEN $6::uuid ELSE auto_send_stopped_by_agent_id END,
+			auto_send_stopped_reason=CASE WHEN auto_send_at IS NOT NULL AND auto_send_stopped_at IS NULL THEN 'used_or_discarded' ELSE auto_send_stopped_reason END
 		WHERE workspace_id=$1 AND id=$2`, workspaceID, actor.AIDraftID, outcome, similarity, messageID, nullableID(actor.AgentID))
 	return err
 }

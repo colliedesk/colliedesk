@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"github.com/colliedesk/colliedesk/server/internal/livechat"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -15,6 +16,10 @@ import (
 // never resets a rate limit, breaks an export link, loses a video upload's place or forgets an alert, and
 // shutdown waits for every GitHub send of every configuration. One Carry serves every API of a process.
 type Carry struct {
+	// liveHub wakes the long-polls of live chat; one per process, listening once (Server.RunLive).
+	liveHub *livechat.Hub
+	// live bounds the visitors' live chat requests per address and chat.
+	live                                *liveChatLimiters
 	exports                             *exportLimiter
 	exportLinks                         *exportLinks
 	webForms, webFormClients            *webFormLimiter
@@ -22,6 +27,10 @@ type Carry struct {
 	cursorCalls, problemReports         *webFormLimiter
 	testMessages, migrationRequests     *webFormLimiter
 	helpCenterPages, helpCenterSearches *webFormLimiter
+	helpCenterVotes                     *webFormLimiter
+	helpCenterRequests                  *webFormLimiter
+	helpCenterSuggestions               *webFormLimiter
+	requestSuggestions, requestsAvoided *webFormLimiter
 	helpCenterHostLookups               *webFormLimiter
 	channelFileLookups                  *webFormLimiter
 	certificateNotes                    *webFormLimiter
@@ -70,6 +79,11 @@ func NewCarry(config Config) *Carry {
 		testMessages:      newWindowLimiter(testMessagesPerHour, webFormMaxKeys, time.Hour),
 		migrationRequests: newWindowLimiter(migrationRequestsPerHour, webFormMaxKeys, time.Hour),
 		helpCenterPages:   newWebFormLimiter(helpCenterPagesPerAddress, webFormMaxKeys), helpCenterSearches: newWebFormLimiter(helpCenterSearchesPerAddress, webFormMaxKeys),
+		helpCenterVotes:       newWebFormLimiter(helpCenterVotesPerAddress, webFormMaxKeys),
+		helpCenterRequests:    newWebFormLimiter(webFormMaxPerWorkspace, webFormMaxKeys),
+		helpCenterSuggestions: newWebFormLimiter(helpCenterSuggestionsPerAddress, webFormMaxKeys),
+		requestSuggestions:    newWindowLimiter(requestSuggestionsPerMinute, webFormMaxKeys, time.Minute),
+		requestsAvoided:       newWindowLimiter(requestsAvoidedPerHour, webFormMaxKeys, time.Hour),
 		helpCenterHostLookups: newWebFormLimiter(helpCenterHostLookupsPerAddress, webFormMaxKeys), certificateNotes: newWindowLimiter(1, webFormMaxKeys, time.Hour),
 		channelFileLookups: newWebFormLimiter(channelFileLookupsPerAddress, webFormMaxKeys),
 		operatorSignIns:    newWindowLimiter(operatorSignInsPerMinute, webFormMaxKeys, time.Minute),
@@ -79,7 +93,7 @@ func NewCarry(config Config) *Carry {
 		liveChecks:         helpcenter.NewLiveChecks(helpCenterLiveChecks, helpCenterLiveCheckBackoff, helpCenterLiveCheckHosts, clock),
 		alerted:            &alertedSubscriptions{}, kbUploads: &kbUploadGate{}, kbUploadStart: &sync.Mutex{}, dispatches: &sync.WaitGroup{},
 		founding: &foundingState{}, trial: &trialEvidence{}, helpChat: &helpChatLimiters{}, chatGate: ai.NewChatGate(),
-		oauth: newOAuthState(),
+		oauth: newOAuthState(), live: newLiveChatLimiters(),
 	}
 }
 
@@ -93,6 +107,11 @@ type HotSettings struct {
 	ProblemReportWorkspace string
 	KBVideoMaxBytes        int64
 	MailImageCacheBytes    int64
+	// KBSearchRetention is kb_searches.retention_days: the daily job deletes help center searches older.
+	KBSearchRetention time.Duration
+	// KBEmailPerSender and KBEmailPerWorkspace are kb_email.max_per_sender_per_hour and
+	// kb_email.max_per_workspace_per_hour; 0 is the default (domain.KBEmailCaps).
+	KBEmailPerSender, KBEmailPerWorkspace int
 	// RequireTOTP is operator.require_totp: an operator must set up an authenticator to sign in.
 	RequireTOTP bool
 }

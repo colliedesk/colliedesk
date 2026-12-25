@@ -27,8 +27,8 @@ func (e *env) refuseMilestone(t *testing.T) func() {
 	return lift
 }
 
-// due makes a job that is not over runnable now: its lease and its wait are both past.
-func (e *env) due(t *testing.T, id string) {
+// runnable makes a job that is not over run again now: its lease and its wait are both past.
+func (e *env) runnable(t *testing.T, id string) {
 	t.Helper()
 	e.exec(t, `UPDATE import_jobs SET lease_until=now()-interval '1 second', next_run_at=now()-interval '1 second'
 		WHERE id=$1 AND state NOT IN ('finished','failed','cancelled')`, id)
@@ -60,7 +60,7 @@ func TestAnEndThatKeepsFailingFailsTheJobAndKeepsWhatWasImported(t *testing.T) {
 		if s := e.get(t, job.ID).State; s == importjobs.StateFailed || s == importjobs.StateFinished {
 			break
 		}
-		e.due(t, job.ID)
+		e.runnable(t, job.ID)
 	}
 
 	got := e.get(t, job.ID)
@@ -108,7 +108,7 @@ func TestWithoutAKeyRingARefusedEndKeepsTheKey(t *testing.T) {
 	e.stubOK(t, w)
 	tick(t, w)
 	lift()
-	e.due(t, job.ID)
+	e.runnable(t, job.ID)
 	tick(t, w)
 	if got := e.get(t, job.ID); got.State != importjobs.StateFinished || got.Status == nil || *got.Status != "OK" {
 		t.Fatalf("job = %+v after the refusal was lifted, want finished OK (not waiting for its key)", got)

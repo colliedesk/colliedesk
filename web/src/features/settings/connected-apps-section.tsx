@@ -30,17 +30,20 @@ interface ConnectedAppsSectionProps {
   // mcpAddress is this server's MCP address, shown as what to add in the app.
   mcpAddress: string;
   onDisconnect?: (id: string) => void;
+  // A sandbox offers no sign-in from an app: it connects with a token (Settings → AI & agents).
+  sandbox?: boolean;
 }
 
 // ConnectedAppsSection lists the AI apps connected with OAuth, one row per sign-in (device), and
 // disconnects one at once. A row that no longer works says how to reconnect in each app.
-export function ConnectedAppsSection({ sessions, timezone, mcpAddress, onDisconnect }: ConnectedAppsSectionProps) {
+export function ConnectedAppsSection({ sessions, timezone, mcpAddress, onDisconnect, sandbox }: ConnectedAppsSectionProps) {
   const apps = sessions.filter((session) => session.app);
+  if (sandbox && apps.length === 0) return null;
   return (
     <section className="settings-card" aria-labelledby="connected-apps-heading">
-      <div className="section-heading"><div className="heading-with-tip"><h2 id="connected-apps-heading">{text.heading}</h2><HelpTip label={text.heading} text={text.descriptionWhy(mcpAddress)} /></div><p>{text.description}</p></div>
+      <div className="section-heading"><div className="heading-with-tip"><h2 id="connected-apps-heading">{text.heading}</h2>{!sandbox && <HelpTip label={text.heading} text={text.descriptionWhy(mcpAddress)} />}</div><p>{text.description}</p></div>
       <div className="settings-body settings-rows">
-        <p className="muted-copy">{text.connectOne} <code data-quiet="value">{mcpAddress}</code> <CopyButton value={mcpAddress} label={text.copyAddress}>{text.copy}</CopyButton></p>
+        {!sandbox && <p className="muted-copy">{text.connectOne} <code data-quiet="value">{mcpAddress}</code> <CopyButton value={mcpAddress} label={text.copyAddress}>{text.copy}</CopyButton></p>}
         {apps.length === 0 ? <p className="muted-copy">{text.none}</p> : <div className="data-list">{apps.map((session) => {
           const app = session.app!;
           const stale = app.needs_reconnecting || session.revoked_at !== null || Date.parse(session.expires_at) <= Date.now();
@@ -51,7 +54,7 @@ export function ConnectedAppsSection({ sessions, timezone, mcpAddress, onDisconn
               <span className={stale ? 'badge badge-warn' : 'badge'}>{stale ? text.needsReconnecting : text.active}</span>
               <span>{text.lastUsed} <time dateTime={session.last_seen_at}>{formatDate(session.last_seen_at, timezone)}</time></span>
               <p className="app-detail">{device && <>{device} · </>}{text.connected} <time dateTime={app.connected_at}>{formatDate(app.connected_at, timezone)}</time></p>
-              {stale && <p className="reconnect-steps">{text.reconnectSteps}</p>}</div>
+              {stale && !sandbox && <p className="reconnect-steps">{text.reconnectSteps}</p>}</div>
             {!stale && <button type="button" className="danger-action" onClick={() => onDisconnect?.(session.id)}
               aria-label={`${text.disconnect} ${session.label}`}>{text.disconnect}</button>}
           </article>;

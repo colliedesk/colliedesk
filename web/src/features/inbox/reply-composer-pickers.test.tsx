@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, expect, test, vi } from 'vitest';
+import { noActions } from '../../lib/on-send';
 import type { SavedReply } from '../../api/schemas';
 import { presenceViewPart } from './presence-part';
 
@@ -12,7 +13,7 @@ afterEach(() => {
 
 const refund: SavedReply = {
   id: '22222222-2222-4222-8222-222222222222', title: 'Refund steps', body: 'We refunded you.',
-  created_by_agent_id: null, created_at: '2026-10-15T00:00:00Z', updated_at: '2026-10-15T00:00:00Z', last_change: null,
+  actions: noActions, created_by_agent_id: null, created_at: '2026-10-15T00:00:00Z', updated_at: '2026-10-15T00:00:00Z', last_change: null,
 };
 
 
@@ -33,7 +34,7 @@ test('a list opened before its chunk arrived says it is loading where the list w
   });
   const { ReplyComposer } = await import('./reply-composer');
   render(<ReplyComposer savedReplies={[refund]} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Insert saved reply' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Saved replies' }));
   expect(screen.getByRole('status')).toHaveTextContent('Loading…');
   expect(screen.getByRole('status').closest('.saved-reply-picker')).not.toBeNull();
   release();

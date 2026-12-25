@@ -1,0 +1,13 @@
+{{define "content"}}
+{{- $f := .Request}}{{$b := $f.Before}}{{$t := .BeforeText}}
+<section class="notice">
+<span class="notice-icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">{{requestIcon "check"}}</svg></span>
+<h1>{{$t.GladTitle}}</h1>
+<p>{{$t.GladText}}</p>
+{{- with $b.Glad}}{{if .Title}}<div class="request-quote"><strong>{{.Title}}</strong>{{with .Collection}}<span>{{.}}</span>{{end}}</div>{{end}}{{end}}
+<div class="request-actions">{{with $b.ArticleURL}}<a class="request-primary" href="{{.}}">{{$t.BackArticle}}</a>{{end}}<a class="request-secondary" href="{{.Home}}">{{$t.BackHelpCenter}}</a></div>
+{{- if and $f.Email $f.Subject $f.Description}}
+<div class="request-fine">{{$t.NeedUs}} <form class="request-inline-form" method="post" enctype="multipart/form-data" action="{{$b.SendURL}}"><input type="hidden" name="email" value="{{$f.Email}}"><input type="hidden" name="subject" value="{{$f.Subject}}"><input type="hidden" name="description" value="{{$f.Description}}"><input type="hidden" name="suggested" value="{{if $f.Suggested}}{{$f.Suggested}}{{else}}-{{end}}"><button type="submit" class="request-linkish">{{$t.Send}}</button></form></div>
+{{- end}}
+</section>
+{{end}}

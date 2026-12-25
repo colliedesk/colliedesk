@@ -182,13 +182,15 @@ func (a *API) setAISlot(response http.ResponseWriter, request *http.Request) {
 		Automatic    *bool           `json:"automatic"`
 		AutoParts    *[]string       `json:"auto_parts"`
 		MonthlyCap   json.RawMessage `json:"monthly_cap_micro_usd"`
+		// ConfirmAutoSend is the yes to drafts at auto, where AI emails customers by itself (#281).
+		ConfirmAutoSend bool `json:"confirm_auto_send"`
 	}
 	if err := decodeJSON(request, &input); err != nil || input.Enabled == nil {
 		writeError(response, http.StatusBadRequest, "invalid_request", "Send source (server, provider or none), enabled, and optional provider_id, model and effort.")
 		return
 	}
 	slotInput := ai.SlotInput{Source: input.Source, ProviderID: input.ProviderID, Model: input.Model, FallbackModel: input.FallbackModel, Effort: input.Effort, Enabled: *input.Enabled,
-		DefaultLevel: input.DefaultLevel, Automatic: input.Automatic, AutoParts: autoParts(input.AutoParts)}
+		DefaultLevel: input.DefaultLevel, Automatic: input.Automatic, AutoParts: autoParts(input.AutoParts), ConfirmAutoSend: input.ConfirmAutoSend}
 	// Absent: kept; null: removed.
 	if len(input.MonthlyCap) > 0 {
 		slotInput.MonthlyCapSet = true
@@ -234,9 +236,31 @@ func writeAIError(response http.ResponseWriter, err error) {
 		writeError(response, http.StatusConflict, "ai_model_in_use", inUse.Error()+".")
 	case errors.Is(err, ai.ErrNotFound):
 		writeError(response, http.StatusNotFound, "not_found", "No AI provider or feature with that name in this workspace.")
-	case errors.Is(err, ai.ErrLevelNotAllowed):
-		writeError(response, http.StatusUnprocessableEntity, "ai_level_not_allowed",
-			"Drafts are never sent by AI, so they go up to suggest; intake runs by itself only on a channel's scope, never as the workspace's default.")
+	case errors.Is(err, ai.ErrLevelNotAllowed), errors.Is(err, ai.ErrAutoSendEmailOnly):
+		writeError(response, http.StatusUnprocessableEntity, "ai_level_not_allowed", "Intake runs by itself only on a channel's scope, never as the workspace's default; drafts reach auto only on an email channel or as the workspace's default.")
+	case errors.Is(err, ai.ErrConfirmAutoSend):
+		writeError(response, http.StatusBadRequest, "confirm_needed",
+			"At auto, AI emails customers by itself the replies every cited article earned, after a 5-minute hold. Send confirm_auto_send: true to say yes; nothing changed.")
+	case errors.Is(err, ai.ErrNoSenderCheck):
+		writeError(response, http.StatusConflict, "sender_check_missing",
+			"AI sends only to senders this server can verify, and it can verify none: the server operator sets email.trusted_authserv_id, or connect a Gmail inbox. Nothing changed.")
+	case errors.Is(err, ai.ErrNoFeedbackLink):
+		writeError(response, http.StatusConflict, "feedback_link",
+			"Every reply AI sends links to a page where the customer says it did not help, and this server has no public address for it: "+
+				"the operator sets the app's URL (APP_ORIGIN) to an address customers can open, not localhost or a private one. Nothing changed.")
+	case errors.Is(err, ai.ErrWorkspaceNotReady):
+		writeError(response, http.StatusConflict, "workspace_not_ready",
+			"This workspace has imported history, so AI sends by itself only once a replay of 300 past conversations drafts them with none wrong. "+
+				"Run that check from the AI backtest, then try again. Nothing changed.")
+	case errors.Is(err, ai.ErrNoArticleReady):
+		writeError(response, http.StatusConflict, "gate_closed",
+			"No article is ready yet: each needs 10 drafts from it sent as written, so AI would send nothing. See GET /api/v1/ai/draft/readiness for what each still needs. Nothing changed.")
+	case errors.Is(err, ai.ErrAlreadySent):
+		writeError(response, http.StatusConflict, "already_sent", "AI already sent this reply, so it cannot be stopped. Reply again to correct it.")
+	case errors.Is(err, ai.ErrNotHeld):
+		writeError(response, http.StatusConflict, "not_held", "AI is not about to send this draft, so there is nothing to stop.")
+	case errors.Is(err, ai.ErrNotAutoSent):
+		writeError(response, http.StatusConflict, "not_auto_sent", "Only a reply AI sent by itself is checked; this draft was not.")
 	case errors.Is(err, ai.ErrKeysMissing):
 		logMissingSettings("ai_provider_keys", "MAILBOX_TOKEN_KEYS")
 		writeError(response, http.StatusConflict, "secret_keys_missing", "This server cannot store API keys yet: its key that encrypts them is not set up, so ask whoever runs it. Nothing was saved.")
@@ -246,6 +270,8 @@ func writeAIError(response http.ResponseWriter, err error) {
 		writeError(response, http.StatusConflict, "ai_provider_name_taken", "Another provider of this workspace has that name.")
 	case errors.Is(err, ai.ErrServerProviderOff):
 		writeFeatureOff(response)
+	case errors.Is(err, ai.ErrSandboxServerAI):
+		writeError(response, http.StatusConflict, "sandbox_refused", "The included AI is off in a sandbox. Add your own AI key to use this here.")
 	case errors.Is(err, ai.ErrNoServerProvider):
 		writeError(response, http.StatusConflict, "no_server_provider", "This server has no AI provider for that feature. Add your own provider, or ask the server operator.")
 	case errors.Is(err, ai.ErrFeatureOff):
@@ -323,12 +349,13 @@ func (a *API) setAIAutomaticLimits(response http.ResponseWriter, request *http.R
 		PerMinute    *int `json:"per_minute"`
 		DraftPerDay  *int `json:"draft_per_day"`
 		IntakePerDay *int `json:"intake_per_day"`
+		LookupPerDay *int `json:"lookup_per_day"`
 	}
 	if err := decodeJSON(request, &input); err != nil || input.PerDay == nil || input.PerMinute == nil {
-		writeError(response, http.StatusBadRequest, "invalid_request", "Send per_day (0 to 10000) and per_minute (0 to 1000), and draft_per_day or intake_per_day (0 to 10000) to change them.")
+		writeError(response, http.StatusBadRequest, "invalid_request", "Send per_day (0 to 10000) and per_minute (0 to 1000), and draft_per_day, intake_per_day or lookup_per_day (0 to 10000) to change them.")
 		return
 	}
-	limits, err := a.ai.SetAutomaticLimits(request.Context(), principal(request).Workspace.ID, aiActor(request), *input.PerDay, *input.PerMinute, input.DraftPerDay, input.IntakePerDay)
+	limits, err := a.ai.SetAutomaticLimits(request.Context(), principal(request).Workspace.ID, aiActor(request), *input.PerDay, *input.PerMinute, input.DraftPerDay, input.IntakePerDay, input.LookupPerDay)
 	if err != nil {
 		writeAIError(response, err)
 		return
@@ -338,17 +365,18 @@ func (a *API) setAIAutomaticLimits(response http.ResponseWriter, request *http.R
 
 func (a *API) createAIDraft(response http.ResponseWriter, request *http.Request) {
 	var input struct {
-		Prompt string `json:"prompt"`
+		Prompt      string `json:"prompt"`
+		ProcedureID string `json:"procedure_id"`
 	}
 	if request.ContentLength != 0 {
 		if err := decodeJSON(request, &input); err != nil {
-			writeError(response, http.StatusBadRequest, "invalid_request", "Send prompt, what the reply should say (optional, at most 2000 characters).")
+			writeError(response, http.StatusBadRequest, "invalid_request", "Send prompt, what the reply should say (optional, at most 2000 characters), and optionally procedure_id: the id of a live procedure, or none.")
 			return
 		}
 	}
-	draft, err := a.ai.CreateDraft(request.Context(), principal(request).Workspace.ID, aiActor(request), request.PathValue("id"), input.Prompt)
+	draft, err := a.ai.CreateDraft(request.Context(), principal(request).Workspace.ID, aiActor(request), request.PathValue("id"), input.Prompt, input.ProcedureID)
 	if err != nil {
-		writeAIError(response, err)
+		writeProcedureError(response, err)
 		return
 	}
 	writeJSON(response, http.StatusAccepted, draft)
@@ -391,7 +419,18 @@ func (a *API) getAIDraft(response http.ResponseWriter, request *http.Request) {
 		}
 		wait = parsed
 	}
-	draft, err := a.ai.WaitDraft(request.Context(), principal(request).Workspace.ID, request.PathValue("id"), request.PathValue("draftId"), time.Duration(wait)*time.Second)
+	workspaceID, draftID := principal(request).Workspace.ID, request.PathValue("draftId")
+	// A held request is woken as the draft ends. Subscribing before the read misses nothing; past the
+	// hub's cap the wait reads again on a timer instead.
+	var woken <-chan struct{}
+	if wait > 0 && isUUID(draftID) {
+		key := "draft:" + strings.ToLower(draftID)
+		if ch, err := a.liveHub.Subscribe(workspaceID, key); err == nil {
+			defer a.liveHub.Unsubscribe(workspaceID, key, ch)
+			woken = ch
+		}
+	}
+	draft, err := a.ai.WaitDraft(request.Context(), workspaceID, request.PathValue("id"), draftID, time.Duration(wait)*time.Second, woken)
 	if err != nil {
 		writeAIError(response, err)
 		return
@@ -437,9 +476,6 @@ var (
 
 func (a *API) acceptAITriage(response http.ResponseWriter, request *http.Request) {
 	identity := principal(request)
-	if a.refuseUnlessHeld(response, request, identity, auth.PermConversationsUpdate, nil) {
-		return
-	}
 	var want ai.TriageSet
 	// A call from MCP without arguments has no body at all.
 	if request.Body == nil {
@@ -460,9 +496,6 @@ func (a *API) acceptAITriage(response http.ResponseWriter, request *http.Request
 // undoAITriage takes back what AI applied of a suggestion by itself: the parts named (tags, priority,
 // assignee), or all of it without a body.
 func (a *API) undoAITriage(response http.ResponseWriter, request *http.Request) {
-	if a.refuseUnlessHeld(response, request, principal(request), auth.PermConversationsUpdate, nil) {
-		return
-	}
 	var input struct {
 		Parts []string `json:"parts"`
 	}

@@ -12,14 +12,19 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-const savedReplyColumns = `id::text,title,body,created_by_agent_id::text,created_at,updated_at`
+const savedReplyColumns = `id::text,title,body,actions,created_by_agent_id::text,created_at,updated_at`
 
 var savedReplyID = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
 func scanSavedReply(row pgx.Row) (domain.SavedReply, error) {
 	var reply domain.SavedReply
-	err := row.Scan(&reply.ID, &reply.Title, &reply.Body, &reply.CreatedByAgentID, &reply.CreatedAt, &reply.UpdatedAt)
+	var actions []byte
+	err := row.Scan(&reply.ID, &reply.Title, &reply.Body, &actions, &reply.CreatedByAgentID, &reply.CreatedAt, &reply.UpdatedAt)
+	if err != nil {
+		return reply, err
+	}
 	reply.CreatedAt, reply.UpdatedAt = domain.UTC(reply.CreatedAt), domain.UTC(reply.UpdatedAt)
+	reply.RawActions, err = readSavedReplyActions(actions)
 	return reply, err
 }
 
@@ -36,10 +41,18 @@ func (s *Store) ListSavedReplies(ctx context.Context, workspaceID string) ([]dom
 		if err != nil {
 			return nil, err
 		}
-		return pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.SavedReply, error) {
+		replies, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.SavedReply, error) {
 			reply, err := scanListedSavedReply(row, nil)
 			return reply.SavedReply, err
 		})
+		if err != nil {
+			return nil, err
+		}
+		named := make([]*domain.SavedReply, len(replies))
+		for index := range replies {
+			named[index] = &replies[index]
+		}
+		return replies, nameSavedReplies(ctx, tx, workspaceID, named)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list saved replies: %w", err)
@@ -47,16 +60,19 @@ func (s *Store) ListSavedReplies(ctx context.Context, workspaceID string) ([]dom
 	return replies, nil
 }
 
-// InsertSavedReply adds a saved reply and its first version inside tx. It answers
-// domain.ErrSavedReplyLimit when the workspace is full and domain.ErrDuplicateTitle when the title is
-// taken by a reply outside the trash. An advisory lock keeps two concurrent inserts from
-// passing the count together.
-func InsertSavedReply(ctx context.Context, tx pgx.Tx, workspaceID string, actor Actor, title, body string) (domain.SavedReply, error) {
+// InsertSavedReply adds a saved reply, with its actions (none: a plain saved reply), and its first
+// version inside tx. It answers domain.ErrSavedReplyLimit when the workspace is full and
+// domain.ErrDuplicateTitle when the title is taken by a reply outside the trash. An advisory lock keeps
+// two concurrent inserts from passing the count together.
+func InsertSavedReply(ctx context.Context, tx pgx.Tx, workspaceID string, actor Actor, title, body string, actions domain.SavedReplyActions) (domain.SavedReply, error) {
 	title, err := domain.CleanSavedReplyTitle(title)
 	if err != nil {
 		return domain.SavedReply{}, err
 	}
 	if err := domain.CheckSavedReplyBody(body); err != nil {
+		return domain.SavedReply{}, err
+	}
+	if err := checkSavedReplyActions(ctx, tx, workspaceID, &actions); err != nil {
 		return domain.SavedReply{}, err
 	}
 	if err := checkSavedReplyRoom(ctx, tx, workspaceID); err != nil {
@@ -67,8 +83,8 @@ func InsertSavedReply(ctx context.Context, tx pgx.Tx, workspaceID string, actor 
 	if err != nil {
 		return domain.SavedReply{}, fmt.Errorf("insert saved reply: %w", err)
 	}
-	reply, err := scanSavedReply(sub.QueryRow(ctx, `INSERT INTO saved_replies(workspace_id,title,body,created_by_agent_id) VALUES($1,$2,$3,$4)
-		RETURNING `+savedReplyColumns, workspaceID, title, body, optionalID(actor.AgentID)))
+	reply, err := scanSavedReply(sub.QueryRow(ctx, `INSERT INTO saved_replies(workspace_id,title,body,created_by_agent_id,actions) VALUES($1,$2,$3,$4,$5)
+		RETURNING `+savedReplyColumns, workspaceID, title, body, optionalID(actor.AgentID), actions))
 	if err != nil {
 		_ = sub.Rollback(ctx)
 		if isDuplicateTitle(err) {
@@ -82,7 +98,7 @@ func InsertSavedReply(ctx context.Context, tx pgx.Tx, workspaceID string, actor 
 	if reply.LastChange, err = addSavedReplyVersion(ctx, tx, workspaceID, reply.ID, actor, domain.SavedReplyCreated, nil); err != nil {
 		return domain.SavedReply{}, err
 	}
-	return reply, nil
+	return reply, nameSavedReplies(ctx, tx, workspaceID, []*domain.SavedReply{&reply})
 }
 
 // checkSavedReplyRoom locks the workspace's saved replies and answers domain.ErrSavedReplyLimit when
@@ -103,16 +119,16 @@ func checkSavedReplyRoom(ctx context.Context, tx pgx.Tx, workspaceID string) err
 }
 
 // CreateSavedReply adds a saved reply written by actor.
-func (s *Store) CreateSavedReply(ctx context.Context, workspaceID string, actor Actor, title, body string) (domain.SavedReply, error) {
+func (s *Store) CreateSavedReply(ctx context.Context, workspaceID string, actor Actor, title, body string, actions domain.SavedReplyActions) (domain.SavedReply, error) {
 	return scoped(ctx, s, workspaceID, func(tx pgx.Tx) (domain.SavedReply, error) {
-		return InsertSavedReply(ctx, tx, workspaceID, actor, title, body)
+		return InsertSavedReply(ctx, tx, workspaceID, actor, title, body, actions)
 	})
 }
 
-// UpdateSavedReply changes the title, the body or both and records the version; a nil field stays as
-// it is. seen is the updated_at the client read: when the reply was saved since, it answers
+// UpdateSavedReply changes the title, the body, the actions or any of them and records the version; a
+// nil field stays as it is, and actions replace the reply's actions as a whole. seen is the updated_at the client read: when the reply was saved since, it answers
 // domain.ErrSavedReplyChanged. A reply in the trash is not found.
-func (s *Store) UpdateSavedReply(ctx context.Context, workspaceID string, actor Actor, id string, seen time.Time, title, body *string) (domain.SavedReply, error) {
+func (s *Store) UpdateSavedReply(ctx context.Context, workspaceID string, actor Actor, id string, seen time.Time, title, body *string, actions *domain.SavedReplyActions) (domain.SavedReply, error) {
 	if !savedReplyID.MatchString(id) {
 		return domain.SavedReply{}, domain.ErrSavedReplyNotFound
 	}
@@ -129,8 +145,13 @@ func (s *Store) UpdateSavedReply(ctx context.Context, workspaceID string, actor 
 		}
 	}
 	return s.changeSavedReply(ctx, workspaceID, actor, id, domain.SavedReplyEdited, nil, func(tx pgx.Tx) pgx.Row {
-		return tx.QueryRow(ctx, `UPDATE saved_replies SET title=COALESCE($3,title), body=COALESCE($4,body), updated_at=clock_timestamp()
-			WHERE workspace_id=$1 AND id=$2 AND deleted_at IS NULL AND updated_at=$5 RETURNING `+savedReplyColumns, workspaceID, id, title, body, seen)
+		if actions != nil {
+			if err := checkSavedReplyActions(ctx, tx, workspaceID, actions); err != nil {
+				return errorRow{err}
+			}
+		}
+		return tx.QueryRow(ctx, `UPDATE saved_replies SET title=COALESCE($3,title), body=COALESCE($4,body), actions=COALESCE($6,actions), updated_at=clock_timestamp()
+			WHERE workspace_id=$1 AND id=$2 AND deleted_at IS NULL AND updated_at=$5 RETURNING `+savedReplyColumns, workspaceID, id, title, body, seen, actions)
 	})
 }
 
@@ -146,10 +167,10 @@ func (s *Store) RestoreSavedReplyVersion(ctx context.Context, workspaceID string
 			workspaceID, id, version).Scan(&exists); err == nil && !exists {
 			return errorRow{domain.ErrSavedReplyVersionNotFound}
 		}
-		return tx.QueryRow(ctx, `UPDATE saved_replies r SET title=v.title, body=v.body, updated_at=clock_timestamp() FROM saved_reply_versions v
+		return tx.QueryRow(ctx, `UPDATE saved_replies r SET title=v.title, body=v.body, actions=v.actions, updated_at=clock_timestamp() FROM saved_reply_versions v
 			WHERE r.workspace_id=$1 AND r.id=$2 AND r.deleted_at IS NULL AND r.updated_at=$4
 			AND v.workspace_id=r.workspace_id AND v.saved_reply_id=r.id AND v.version=$3
-			RETURNING r.id::text,r.title,r.body,r.created_by_agent_id::text,r.created_at,r.updated_at`, workspaceID, id, version, seen)
+			RETURNING r.id::text,r.title,r.body,r.actions,r.created_by_agent_id::text,r.created_at,r.updated_at`, workspaceID, id, version, seen)
 	})
 }
 
@@ -167,15 +188,17 @@ func (s *Store) changeSavedReply(ctx context.Context, workspaceID string, actor 
 		if err != nil {
 			return domain.SavedReply{}, err
 		}
-		reply.LastChange, err = addSavedReplyVersion(ctx, tx, workspaceID, id, actor, kind, restoredFrom)
-		return reply, err
+		if reply.LastChange, err = addSavedReplyVersion(ctx, tx, workspaceID, id, actor, kind, restoredFrom); err != nil {
+			return domain.SavedReply{}, err
+		}
+		return reply, nameSavedReplies(ctx, tx, workspaceID, []*domain.SavedReply{&reply})
 	})
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return domain.SavedReply{}, domain.ErrSavedReplyNotFound
 	case isDuplicateTitle(err):
 		return domain.SavedReply{}, domain.ErrDuplicateTitle
-	case errors.Is(err, domain.ErrSavedReplyChanged), errors.Is(err, domain.ErrSavedReplyVersionNotFound):
+	case errors.Is(err, domain.ErrSavedReplyChanged), errors.Is(err, domain.ErrSavedReplyVersionNotFound), isInvalidSavedReply(err):
 		return domain.SavedReply{}, err
 	case err != nil:
 		return domain.SavedReply{}, fmt.Errorf("change saved reply: %w", err)
@@ -218,8 +241,10 @@ func (s *Store) UndeleteSavedReply(ctx context.Context, workspaceID string, acto
 		if err != nil {
 			return domain.SavedReply{}, err
 		}
-		reply.LastChange, err = addSavedReplyVersion(ctx, tx, workspaceID, id, actor, domain.SavedReplyUndeleted, nil)
-		return reply, err
+		if reply.LastChange, err = addSavedReplyVersion(ctx, tx, workspaceID, id, actor, domain.SavedReplyUndeleted, nil); err != nil {
+			return domain.SavedReply{}, err
+		}
+		return reply, nameSavedReplies(ctx, tx, workspaceID, []*domain.SavedReply{&reply})
 	})
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
@@ -238,6 +263,11 @@ func (s *Store) UndeleteSavedReply(ctx context.Context, workspaceID string, acto
 type errorRow struct{ err error }
 
 func (r errorRow) Scan(...any) error { return r.err }
+
+func isInvalidSavedReply(err error) bool {
+	var invalid *domain.InvalidSavedReplyError
+	return errors.As(err, &invalid)
+}
 
 func optionalID(id string) *string {
 	if id == "" {

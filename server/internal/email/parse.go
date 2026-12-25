@@ -46,13 +46,19 @@ type Inbound struct {
 	Body           string
 	Attachments    []domain.EmailAttachment
 	Authentication string
+	// SenderAligned is true when the trusted server's stamp vouches for the From domain itself: DMARC
+	// passed for it, or a DKIM signature of exactly that domain passed. From alone proves nothing.
+	SenderAligned bool
 	// Platform is true when the message arrived through the platform forwarder (the hosted MX), not
 	// through a workspace inbound secret whose holder writes the raw message.
 	Platform bool
 	// Direct is true when the message reached Colliedesk without passing the support mailbox: an answer
 	// to a platform reply address, or a test message the product wrote. It does not show that the
 	// support mailbox forwards here.
-	Direct     bool
+	Direct bool
+	// Gmail is true when the message was read from the channel's connected Gmail inbox (its Authentication-
+	// Results are Gmail's, GmailAuthServID). It is not mail that passed a forwarder.
+	Gmail      bool
 	DropReason string
 	// BouncedMessageIDs are the Message-IDs named in a delivery status report's returned headers.
 	BouncedMessageIDs []string
@@ -113,6 +119,7 @@ func Parse(raw []byte, trustedAuthServID string) (Inbound, error) {
 		parsed.BodyHTML = strings.ToValidUTF8(strings.ReplaceAll(inlineImages(content.html, content.files), "\x00", ""), "")
 	}
 	parsed.Authentication = authentication(header["Authentication-Results"], trustedAuthServID)
+	parsed.SenderAligned = senderAligned(trustedStamp(header["Authentication-Results"], trustedAuthServID), Domain(parsed.FromAddress))
 	parsed.DropReason = dropReason(header, parsed.FromAddress)
 	return parsed, nil
 }
@@ -133,6 +140,10 @@ func ids(value string) []string {
 	return result
 }
 
+// syntheticDomain ends the ids the server makes for mail without a usable Message-ID (boundID,
+// syntheticID). They are stored, so that a redelivery and a later reference still match, and never sent.
+const syntheticDomain = "@colliedesk.invalid"
+
 // boundID keeps Message-IDs indexable: an over-long ID maps to a stable digest, so a duplicate
 // delivery and a later reference to the same long ID still match.
 func boundID(id string) string {
@@ -140,7 +151,7 @@ func boundID(id string) string {
 		return id
 	}
 	digest := sha256.Sum256([]byte(id))
-	return "long-" + hex.EncodeToString(digest[:16]) + "@colliedesk.invalid"
+	return "long-" + hex.EncodeToString(digest[:16]) + syntheticDomain
 }
 
 // syntheticID identifies a message without Message-ID by its content, ignoring trace headers that
@@ -155,7 +166,7 @@ func syntheticID(header mail.Header, raw []byte) string {
 	} else if index := bytes.Index(raw, []byte("\n\n")); index >= 0 {
 		hash.Write(raw[index+2:])
 	}
-	return "sha256-" + hex.EncodeToString(hash.Sum(nil)[:16]) + "@colliedesk.invalid"
+	return "sha256-" + hex.EncodeToString(hash.Sum(nil)[:16]) + syntheticDomain
 }
 
 func firstN(values []string, n int) []string {

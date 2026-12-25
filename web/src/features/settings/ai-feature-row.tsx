@@ -41,7 +41,8 @@ export function FeatureRow({ slot, settings, isAdmin, busySlot, onSetSlot, onOpe
     void instant((value: boolean) => onSetSlot(slot.slot, slotChange(latest.current.slot, latest.current.chosen, { enabled: value })), enabled, slot.enabled);
   };
   return (
-    <li className="ai-row">
+    // AI chat's row is where Settings → Help chat sends a person to choose its provider (#ai-chat-provider).
+    <li className="ai-row" id={slot.slot === 'chat' ? 'ai-chat-provider' : undefined}>
       <button type="button" className="ai-row-open" aria-label={m.openFeature(name)} aria-haspopup="dialog" aria-describedby={line} onClick={() => onOpen(slot.slot)} />
       <div className="ai-row-text">
         <strong>{name}</strong>

@@ -34,7 +34,16 @@ func TestParseLegacyPathReadsOldFreshdeskAddresses(t *testing.T) {
 		{"/support/solutions/articles/", LegacyAddress{Kind: LegacyOther}, true},
 		{"/support/solutions/articles/0123", LegacyAddress{Kind: LegacyOther}, true},
 		{"/support/solutions/articles/7201/extra", LegacyAddress{Kind: LegacyOther}, true},
-		{"/support/tickets/new", LegacyAddress{Kind: LegacyOther}, true},
+		// The old portal's ticket form and ticket list: the request pages when the form is on.
+		{"/support/tickets/new", LegacyAddress{Kind: LegacyNewRequest}, true},
+		{"/support/tickets/new/", LegacyAddress{Kind: LegacyNewRequest}, true},
+		{"/fr/Support/Tickets/New", LegacyAddress{Kind: LegacyNewRequest}, true},
+		{"/support/tickets", LegacyAddress{Kind: LegacyRequests}, true},
+		{"/support/tickets/4211", LegacyAddress{Kind: LegacyRequests}, true},
+		{"/de/support/tickets/", LegacyAddress{Kind: LegacyRequests}, true},
+		{"/support/tickets/new/extra", LegacyAddress{Kind: LegacyOther}, true},
+		{"/support/tickets/4211/edit", LegacyAddress{Kind: LegacyOther}, true},
+		{"/support/tickets/x", LegacyAddress{Kind: LegacyOther}, true},
 		{"/support/login", LegacyAddress{Kind: LegacyOther}, true},
 		// Not the old portal at all.
 		{"/", LegacyAddress{}, false},

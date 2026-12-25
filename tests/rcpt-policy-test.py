@@ -36,14 +36,14 @@ class Answers(unittest.TestCase):
 
     def test_unknown_recipient_is_refused_permanently(self):
         out, _ = self.run_policy(request("support@nobody.colliedesk.com"), status=404)
-        self.assertEqual(out, "action=550 5.1.1 No Colliedesk workspace receives mail at this address\n\n")
+        self.assertEqual(out, "action=550 5.1.1 No mailbox receives mail at this address\n\n")
 
     def test_server_trouble_defers_instead_of_refusing(self):
         for status in (401, 429, 500, 503):
             out, _ = self.run_policy(request("support@acme.colliedesk.com"), status=status)
-            self.assertEqual(out, "action=451 4.3.0 Colliedesk cannot check this recipient now, try again later\n\n", status)
+            self.assertEqual(out, "action=451 4.3.0 This recipient cannot be checked now, try again later\n\n", status)
         out, _ = self.run_policy(request("support@acme.colliedesk.com"), error=OSError("refused"))
-        self.assertEqual(out, "action=451 4.3.0 Colliedesk cannot check this recipient now, try again later\n\n")
+        self.assertEqual(out, "action=451 4.3.0 This recipient cannot be checked now, try again later\n\n")
 
     def test_only_rcpt_state_is_checked(self):
         out, calls = self.run_policy(request("", state="DATA"))
