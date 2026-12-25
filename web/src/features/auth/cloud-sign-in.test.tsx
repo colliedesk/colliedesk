@@ -160,8 +160,10 @@ test('the Clerk form drops its own first-step header and fits the panel width', 
   expect(appearance.elements.cardBox).toMatchObject({ width: '100%', maxWidth: '100%' });
 });
 
-test('on a window 480 px wide or less, the sign-in form\'s buttons and fields are 44 px tall', () => {
+test('on a touch screen or a window 480 px wide or less, the sign-in form\'s buttons and fields are 44 px tall, and its field text 16 px', () => {
 	const elements = clerkAppearance().elements as Record<string, Record<string, unknown>>;
+	expect(narrowViewport).toBe('@media (pointer: coarse), (max-width: 30rem)');
+	expect(elements.formFieldInput?.[narrowViewport]).toEqual(expect.objectContaining({ fontSize: '16px' }));
 	for (const element of ['formButtonPrimary', 'socialButtonsBlockButton', 'formFieldInput', 'otpCodeFieldInput']) {
 		expect(elements[element]?.[narrowViewport], element).toEqual(expect.objectContaining({ minHeight: '44px' }));
 	}

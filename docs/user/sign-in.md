@@ -24,6 +24,14 @@ Enter your email address, then the six-digit code Clerk sends to that address. Y
 create a Clerk account first: the same form works for everyone, and an agent who has been invited can
 sign in this way even before they have one.
 
+On Colliedesk Cloud the page offers **Continue with Google** and an **Email address** field with
+**Continue**. The sign-in service (Clerk) loads when you first use the form, so the page is ready to type
+in at once, also on a phone. After **Continue** you see Clerk's page for the code; **Continue with Google**
+goes to Google. If Clerk asks for anything else, such as a check that you are a person, it shows in the
+same place. If the sign-in service cannot be loaded, the page says so: check your connection or ad blocker,
+then select **Try again** (or **Try Google again**). Your email stays in the field. While your Clerk
+session in this browser is still valid, the page signs you in by itself, without a new code.
+
 Signing in does not by itself add you to a workspace. Your verified primary email must belong to an
 agent in at least one workspace. If it belongs to several workspaces, choose the workspace after
 authentication. Colliedesk then creates its own ordinary browser session; the identity provider does

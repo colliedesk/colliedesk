@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { markSignInFormReady } from '../../lib/sign-in-ready';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
@@ -12,11 +12,9 @@ import { readCheckoutIntent } from '../settings/checkout-intent';
 import { readPlanIntent } from '../settings/plan-intent';
 import { preconnectClerk } from './clerk-appearance';
 import { InvitePage, LinkPageLoading } from './invite-page';
-import { SignInLoading } from './sign-in-loading';
-import { chooserPart, RedeemPage } from './redeem-page';
-
-const loadCloudSignIn = () => import('./cloud-sign-in');
-const CloudSignIn = lazy(() => loadCloudSignIn().then((module) => ({ default: module.CloudSignIn })));
+import { clerkNeededNow } from './clerk-session-hint';
+import { CloudSignInStart, loadCloudSignIn } from './cloud-sign-in-start';
+import { RedeemPage } from './redeem-page';
 
 // buy is the plan named in the sign-in address when a visitor came from the website to buy it.
 // signedOut marks the arrival right after the browser's session ended. trial marks the website's
@@ -58,9 +56,6 @@ export function RedeemRoute({ token, buy, trial = false, signedOut = false, next
   const next = nextFor('/');
   // A new team opens About your team, then its setup plan (#242); the plan it came for rides along to that page.
   const signUpNext = nextFor('/setup/about/agents') ?? '/setup/about/agents';
-  // The website's trial and buy links only lead to cloud sign-in: its chunk downloads beside the config
-  // instead of after it. A page without a sign-in form lets what waited for one go.
-  useEffect(() => { if (!token && (trial || buy)) void loadCloudSignIn().catch(() => undefined); }, [token, trial, buy]);
   const [workspaceSlug, setWorkspaceSlug] = useState<string | undefined>(workspace);
   const [workspaces, setWorkspaces] = useState<WorkspaceChoice[]>([]);
   // The chooser's email, the workspace being opened from it, and a sign-in begun again for another email
@@ -73,6 +68,11 @@ export function RedeemRoute({ token, buy, trial = false, signedOut = false, next
   const [cloudFailed, setCloudFailed] = useState(false);
   // True while the cloud sign-in shows the form that names a new workspace (its code is already entered).
   const [signingUp, setSigningUp] = useState(false);
+  // The website's trial and buy links only lead to cloud sign-in. Where Clerk is needed at once, its chunk
+  // downloads beside the config instead of after it; otherwise it waits for a touch of the page's own form.
+  useEffect(() => {
+    if (!token && (trial || buy) && clerkNeededNow({ hash: window.location.hash, cookie: document.cookie, workspace: workspaceSlug, anotherEmail })) void loadCloudSignIn().catch(() => undefined);
+  }, [anotherEmail, token, trial, buy, workspaceSlug]);
   const redeem = useMutation({ mutationFn: () => api.redeem(token, navigator.userAgent, next), onSuccess: (result) => goAfterSignIn(result) });
   // An invite link shows its workspace, inviter and roles before it is used; any other token (pairing,
   // unknown) answers 401 and keeps the link page. The preview never uses the link up.
@@ -107,7 +107,7 @@ export function RedeemRoute({ token, buy, trial = false, signedOut = false, next
   const cloudConfig = config.data?.cloud_sign_in;
   const cloudEnabled = !token && cloudConfig?.enabled === true && cloudConfig.publishable_key !== null;
   useEffect(() => { if (config.data && !cloudEnabled) markSignInFormReady(); }, [config.data, cloudEnabled]);
-  useEffect(() => { if (cloudEnabled && cloudConfig?.publishable_key) { preconnectClerk(cloudConfig.publishable_key); chooserPart.preload(); } }, [cloudEnabled, cloudConfig?.publishable_key]);
+  useEffect(() => { if (cloudEnabled && cloudConfig?.publishable_key) preconnectClerk(cloudConfig.publishable_key); }, [cloudEnabled, cloudConfig?.publishable_key]);
   const buying = buy ?? readCheckoutIntent();
   const appOrigin = config.data?.app_origin ?? '';
   // On a workspace's own host a new team cannot start here: sign-up and finding a workspace are on APP_ORIGIN.
@@ -124,8 +124,7 @@ export function RedeemRoute({ token, buy, trial = false, signedOut = false, next
     onRedeem={() => redeem.mutate()} onSelectWorkspace={(slug) => { setOpening(slug); setWorkspaceSlug(slug); }}
     signedInEmail={chooserEmail} openingWorkspace={opening}
     onUseAnotherEmail={() => { setWorkspaces([]); setChooserEmail(undefined); setWorkspaceSlug(undefined); setAnotherEmail(true); setRound((count) => count + 1); }}
-    cloudSignIn={cloudEnabled && <Suspense fallback={<SignInLoading />}>
-      <CloudSignIn key={`${workspaceSlug ?? 'default'}-${round}`} publishableKey={cloudConfig.publishable_key ?? ''} onSessionToken={exchange}
-        onSignUp={config.data?.signup.enabled && !findWorkspaceAt ? signUp : undefined} findWorkspaceAt={findWorkspaceAt} buying={buying !== undefined} optionalQuestions={buying !== undefined || planIntent !== undefined} endSession={signedOut || anotherEmail} onSignupShown={setSigningUp} />
-    </Suspense>} />;
+    cloudSignIn={cloudEnabled && <CloudSignInStart key={`${workspaceSlug ?? 'default'}-${round}`} quick={hostedCloud} workspace={workspaceSlug} anotherEmail={anotherEmail}
+      publishableKey={cloudConfig.publishable_key ?? ''} onSessionToken={exchange}
+      onSignUp={config.data?.signup.enabled && !findWorkspaceAt ? signUp : undefined} findWorkspaceAt={findWorkspaceAt} buying={buying !== undefined} optionalQuestions={buying !== undefined || planIntent !== undefined} endSession={signedOut || anotherEmail} onSignupShown={setSigningUp} />} />;
 }
