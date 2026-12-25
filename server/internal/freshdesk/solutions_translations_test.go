@@ -311,7 +311,7 @@ func TestNotImportedListMatchesImportedTranslationsAndCollectionNames(t *testing
 		t.Fatalf("fixture imported no translations, names or file: %+v %+v %+v", kb.Translations, kb.CollectionNames, kb.Files)
 	}
 	want := []string{
-		"Knowledge base: tags, views and votes of articles and translations, and an article's search title and description (seo_data), are kept only in source_meta",
+		"Knowledge base: tags and views of articles and translations, and an article's search title and description (seo_data), are kept only in source_meta",
 		"Knowledge base markup Markdown cannot hold (iframes and video other than YouTube and Vimeo players, forms, scripts): left out of the article and listed; the original HTML is kept with the article and in the export",
 	}
 	var kb []string
