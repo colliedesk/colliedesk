@@ -59,7 +59,7 @@ func inboxSearchSpec() Spec {
 			`"conversations":{"type":"array","items":` + conversationRowSchema + `},"count":{"type":"integer"},"sort":{"type":"string","description":"The order of the rows."},` +
 			`"next_cursor":{"type":["string","null"],"description":"Pass it back to get the next page; null when there is no more."},` +
 			`"timezone":{"type":"string","description":"The workspace timezone (IANA). Timestamps are UTC."},"detail":{"type":"string"},` +
-			`"getting_started":{"type":"string","description":"Only when the workspace has no conversation at all: the step that brings in the first one."}}}`,
+			`"getting_started":{"type":"string","description":"Only when a list without filters is empty: the step that brings in the first conversation, or that Spam holds some."}}}`,
 		run: inboxSearch,
 	}
 }
