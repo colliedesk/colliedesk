@@ -85,10 +85,15 @@ export function EmailChannelSection({ settings, timezone, canManage, workspaceSl
     returnFocus.current = false;
     disconnectButton.current?.focus();
   }, [confirmingDisconnect]);
-  // A new secret is shown once: it takes the focus, so the next key press or Copy is about it.
+  // A new secret is shown once: it takes the focus, so the next key press or Copy is about it. One made before
+  // this section opened (its tab in email setup was left and opened again) does not.
   const secretField = useRef<HTMLInputElement>(null);
   const secretNotice = useId();
-  useEffect(() => { if (createdSecret) secretField.current?.focus(); }, [createdSecret]);
+  const focusedSecret = useRef(createdSecret);
+  useEffect(() => {
+    if (createdSecret && createdSecret !== focusedSecret.current) secretField.current?.focus();
+    focusedSecret.current = createdSecret;
+  }, [createdSecret]);
   const smtp = settings?.smtp;
   const hostedAddress = settings?.hosted_address ?? null;
   const mailboxSending = mailboxConnection?.status === 'connected' &&

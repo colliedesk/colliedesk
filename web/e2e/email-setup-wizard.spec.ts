@@ -43,6 +43,13 @@ test('email setup: a new workspace saves its address, the first forwarded mail f
   await expect(secretField).toBeFocused();
   await expect(forward.getByRole('button', { name: 'Copy inbound secret' })).toBeVisible();
   const secret = await secretField.inputValue();
+  // Coming back to this tab with the arrow keys keeps the focus on the tab, so the keys go on working.
+  const ownServer = forward.getByRole('tab', { name: 'Other / own server' });
+  await ownServer.focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(ownServer).toHaveAttribute('aria-selected', 'false');
+  await page.keyboard.press('ArrowRight');
+  await expect(ownServer).toBeFocused();
   const inboundURL = await forward.getByRole('textbox', { name: 'Inbound URL' }).inputValue();
   await expect(forward.getByText('Waiting for first email')).toBeVisible();
   await expect(forward.getByRole('button', { name: 'Continue' })).toBeDisabled();

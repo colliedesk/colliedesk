@@ -377,6 +377,24 @@ test('Create inbound secret says it is working, then focuses the secret with its
   expect(within(forward).getByRole('button', { name: 'Copy inbound secret' })).toBeInTheDocument();
 });
 
+test('coming back to Other / own server with the arrow keys leaves the focus on the tab, not on the secret made before', async () => {
+  waitingChannel();
+  channelsApi.email.mockResolvedValue(settings('support@acme.com', { hosted_address: null }));
+  channelsApi.emailSecret.mockResolvedValue({ inbound_secret: 'abc.def', inbound_url: 'https://app.example.com/api/v1/channels/email/inbound' });
+  show(`${MAIN}/setup`);
+  const forward = await screen.findByRole('group', { name: /Forward its mail to Colliedesk/ });
+  fireEvent.click(within(forward).getByRole('button', { name: 'Create inbound secret' }));
+  await waitFor(() => expect(within(forward).getByRole('textbox', { name: /Inbound secret/ })).toHaveFocus());
+  const own = within(forward).getByRole('tab', { name: 'Other / own server' });
+  own.focus();
+  fireEvent.keyDown(own, { key: 'ArrowLeft' });
+  const before = within(forward).getByRole('tab', { selected: true });
+  expect(before).not.toBe(own);
+  fireEvent.keyDown(before, { key: 'ArrowRight' });
+  expect(await within(forward).findByRole('textbox', { name: /Inbound secret/ })).toHaveValue('abc.def');
+  expect(within(forward).getByRole('tab', { name: 'Other / own server' })).toHaveFocus();
+});
+
 test('Create inbound secret keeps saying Creating while the page reads the saved channel again', async () => {
   waitingChannel();
   const without = settings('support@acme.com', { hosted_address: null });
