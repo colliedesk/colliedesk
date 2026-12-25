@@ -44,8 +44,8 @@ func (s *Service) SyncNow(ctx context.Context, workspaceID, id string) (Job, err
 // now loses its claim and stops at its next heartbeat; the switch then waits for the workspace's import
 // lock it still holds. A sync waiting for its key keeps waiting, as a switch. A switch whose reconcile
 // found something missing (sync_paused, phase switch, error_code switch_incomplete) runs again, or with
-// acceptIncomplete ends with that report: finished, key erased. One that stopped before its reconcile
-// (switch_paused) only runs again: there is no report of it to accept.
+// acceptIncomplete ends with that report: finished, key erased. One that stopped before its reconcile, or
+// whose end could not be recorded (switch_paused), only runs again: no recorded check is there to accept.
 func (s *Service) Switch(ctx context.Context, workspaceID, id string, acceptIncomplete bool) (Job, error) {
 	now := s.now().UTC()
 	if acceptIncomplete {

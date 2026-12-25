@@ -108,7 +108,7 @@ function Current(props: ImportPageProps) {
   const again = props.connectDomain ?? (job && job.phase === 'preview' && (job.state === 'discarded' || connecting) ? job.domain : '');
   if (!job || connecting || job.state === 'discarded') return <ConnectForm {...props} initialDomain={again} />;
   if (syncShown(job)) return <Sync {...props} job={job} onSyncAgain={props.onNewImport} />;
-  if (job.kind === 'undo') return <UndoState job={job} report={props.undoReport} onUndo={props.onUndo} onNewImport={props.onNewImport} busy={props.busy} />;
+  if (job.kind === 'undo') return <UndoState job={job} report={props.undoReport} onUndo={props.onUndo} onNewImport={props.onNewImport} busy={props.busy} timezone={props.timezone} />;
   switch (job.state) {
     case 'previewing':
       return <Heading title={m.connectHeading}><p role="status">{m.reading(job.domain)}</p>
@@ -216,7 +216,7 @@ function Running({ job, onCancel, busy, timezone, report }: ImportPageProps & { 
   const when = job.next_run_at ? formatDate(job.next_run_at, timezone) : '';
   const retry = job.state === 'retry_wait'
     ? job.error_code === 'retrying_failed_items' ? m.retryingFailures(when) : job.error_code === 'import_running_elsewhere' ? m.waitingOtherImport(when)
-      : job.error_code === 'end_failed' ? m.retryingEnd(when) : m.retrying(when)
+      : job.error_code === 'end_failed' ? m.retryingEnd(job.kind, when) : m.retrying(when)
     : undefined;
   // Conversations are in the inbox from the first minute of the first pass; a pass that found nothing leaves the inbox as it was.
   const recentIn = (report?.interim && (report.tickets?.imported ?? 0) > 0) || (job.imported_conversations ?? 0) > 0;
@@ -301,18 +301,24 @@ function Stopped({ job, report, onUndo, onNewImport, showBilling, busy }: Import
   </Heading>;
 }
 
-function UndoState({ job, report, onUndo, onNewImport, busy }: { job: ImportJob; report?: UndoReport } & Pick<ImportPageProps, 'onUndo' | 'onNewImport' | 'busy'>) {
-  if (job.state === 'finished' && report) return <Heading title={m.undoImport} help={job.domain}>
-    <p role="status">{[m.undone(report.conversations, report.contacts), m.undoneSuggestions(report.suggested_procedures ?? 0, report.kept_suggested_procedures ?? []),
+function UndoState({ job, report, onUndo, onNewImport, busy, timezone }: { job: ImportJob; report?: UndoReport } & Pick<ImportPageProps, 'onUndo' | 'onNewImport' | 'busy' | 'timezone'>) {
+  const failed = job.state === 'failed';
+  // The report is not saved when the server could not record the end of the undo that removed the data.
+  if (job.state === 'finished') return <Heading title={m.undoImport} help={job.domain}>
+    <p role="status">{!report ? m.undoneNoReport : [m.undone(report.conversations, report.contacts), m.undoneSuggestions(report.suggested_procedures ?? 0, report.kept_suggested_procedures ?? []),
       groupImportMessages.keptGroups(report.kept_groups ?? [], report.kept_groups_total ?? 0)].filter(Boolean).join(' ')}</p>
     <div className="button-row import-actions"><button type="button" className="primary-action" onClick={() => onNewImport()}>{m.newImport}</button></div>
   </Heading>;
-  if (job.state === 'failed') return <Heading title={m.undoImport} help={job.domain}>
-    <p role="alert" className="error-copy">{m.undoFailed}</p>
+  if (failed || job.state === 'cancelled') return <Heading title={m.undoImport} help={job.domain}>
+    <p role={failed ? 'alert' : undefined} className={failed ? 'error-copy' : undefined}>{m.undoFailed}</p>
     <div className="button-row import-actions">
       {job.undo_of && <button type="button" className="primary-action" onClick={() => onUndo(job.undo_of ?? '')} disabled={busy}>{m.tryUndoAgain}</button>}
       <button type="button" onClick={() => onNewImport()}>{m.newImport}</button>
     </div>
+  </Heading>;
+  const when = job.next_run_at ? formatDate(job.next_run_at, timezone) : '';
+  if (job.state === 'retry_wait') return <Heading title={m.undoImport} help={job.domain}>
+    <p role="status" className="warning-note">{job.error_code === 'end_failed' ? m.retryingEnd(job.kind, when) : m.waitingOtherImport(when)}</p>
   </Heading>;
   return <Heading title={m.undoImport} help={job.domain}><p role="status">{m.undoing}</p></Heading>;
 }

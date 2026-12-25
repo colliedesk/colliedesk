@@ -127,6 +127,28 @@ func TestASyncPassWhoseEndIsRefusedBacksOffAndKeepsItsPlace(t *testing.T) {
 	}
 }
 
+// A sync whose ends were refused for a day is mailed once, without the database's own words.
+func TestASyncWhoseEndsWereRefusedForADayIsMailedInPlainWords(t *testing.T) {
+	e := newEnv(t, true)
+	mailer := &fakeMailer{}
+	w := e.syncWorker(t, &syncStub{}, mailer)
+	job := e.syncing(t, w)
+	mails := len(mailer.sent)
+	e.refuse(t, "UPDATE", "import_jobs", `OLD.state='running' AND NEW.state='syncing' AND NEW.sync_error_code IS NULL`, 1)
+	e.exec(t, `UPDATE import_jobs SET next_run_at=now(), sync_error_since=now()-interval '25 hours' WHERE id=$1`, job.ID)
+	tick(t, w)
+	if n := len(mailer.sent) - mails; n != 1 {
+		t.Fatalf("%d mails, want one", n)
+	}
+	mail := mailer.sent[mails].message
+	if !strings.Contains(mail, "the server could not record the end of the sync pass") || strings.Contains(mail, "write refused") || strings.Contains(mail, "SQLSTATE") {
+		t.Fatalf("mail = %s\nwant what happened without the database error", mail)
+	}
+	if got := e.get(t, job.ID); !strings.Contains(value(got.Sync.LastErrorMessage), "write refused for the test") {
+		t.Fatalf("last error = %s, want the database error kept for the page", value(got.Sync.LastErrorMessage))
+	}
+}
+
 // The last catch-up of a switch reads the whole account. When its end keeps failing, whatever its check
 // found, it is read three times, then the switch pauses with its key and the report; switching again goes on.
 func TestASwitchWhoseEndKeepsFailingPausesWithItsKey(t *testing.T) {
@@ -160,6 +182,12 @@ func TestASwitchWhoseEndKeepsFailingPausesWithItsKey(t *testing.T) {
 			}
 			if n := len(mailer.sent) - mails; n != 1 {
 				t.Fatalf("%d mails, want one", n)
+			}
+			// The page's details say what the database refused; the mail says what happened and what to do.
+			mail := mailer.sent[len(mailer.sent)-1].message
+			if !strings.Contains(value(got.ErrorMessage), "write refused for the test") || strings.Contains(mail, "write refused") || strings.Contains(mail, "SQLSTATE") ||
+				!strings.Contains(mail, "The server could not record the end of the switch 3 times.") || !strings.Contains(mail, "Choose I have switched again") {
+				t.Fatalf("mail = %s\nerror message = %s\nwant the database error in the message only", mail, value(got.ErrorMessage))
 			}
 			if _, err := e.service.Switch(context.Background(), e.a.id, job.ID, true); !errors.Is(err, importjobs.ErrState) {
 				t.Fatalf("accepting a switch whose end was not recorded = %v, want refused", err)
