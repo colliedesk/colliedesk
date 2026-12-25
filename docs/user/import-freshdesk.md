@@ -566,6 +566,12 @@ under the import's report says where it is. With drafts off, that line offers **
 drafts on your own AI key, it waits for an admin to **Review and confirm** its estimate, because your
 provider bills those calls.
 
+If the server cannot record the end of an import (a database fault, not a Freshdesk problem), the page
+says so and when the import tries again. After three tries the import stops with what it brought in kept
+and its reconcile report shown; start a new import to finish it (nothing is copied twice), or report the
+problem. An undo whose end cannot be recorded tries again the same way and removes nothing twice. A sync
+pass or a switch that cannot be recorded: see [Keep in sync until you switch](#keep-in-sync-until-you-switch).
+
 **Stop import** stops it within a minute; what was imported stays. Start a new import to finish it, or
 undo it. Only one import or undo runs in a workspace at a time.
 
@@ -647,6 +653,8 @@ On **Settings > Data**, **Sync with Freshdesk** shows where it stands:
   meanwhile comes over.
 - **Can't reach Freshdesk, retrying**: Freshdesk did not answer. Colliedesk tries again by itself
   (**Try now** to try at once); nothing is lost meanwhile. The admins get one email when it lasts a day.
+- **Could not record the last sync, retrying**: Freshdesk answered, but the server could not save where the
+  sync stands (a database fault). It tries again by itself in the same way and lists the same changes again.
 - **Stop sync** (a quiet link, it asks first) ends the sync without a last check: what came over stays,
   the key is erased and the team can reply here. **Sync again** starts a new import of the same account
   with the sync on; what is already here is not copied twice.
@@ -677,6 +685,8 @@ with its steps; you can close it.
 - When the last catch-up stops on an error before the check (your Freshdesk plan has no API calls left, or what
   changed does not fit your attachment storage): **Switch not finished** says why, keeps the key and offers only
   **Try again**, once it is fixed. **Switch anyway** is not offered, since nothing was checked.
+- When the server cannot record the end of the switch (a database fault) three times: **Switch not finished** says
+  so, keeps the key and the report, and offers **Try again**.
 
 **Undo import** stays available after the switch. During the sync, undo stops the sync first, in the
 same step.

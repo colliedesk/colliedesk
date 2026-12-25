@@ -7506,7 +7506,7 @@ export interface components {
              * @enum {string|null}
              */
             status: "OK" | "FAILED" | "UNVERIFIED" | null;
-            /** @description Why a job failed or waits: freshdesk_key_rejected, freshdesk_needs_admin_key, freshdesk_plan_no_api (the Freshdesk Free plan, or an ended trial of a higher plan, has no API calls), freshdesk_unavailable, import_running_elsewhere, retrying_failed_items, storage_cap, knowledge_base_limit, key_unavailable, no_progress, import_error, or switch_incomplete (the last reconcile of `POST /api/v1/imports/{id}/switch` found something missing; the report lists it). */
+            /** @description Why a job failed or waits: freshdesk_key_rejected, freshdesk_needs_admin_key, freshdesk_plan_no_api (the Freshdesk Free plan, or an ended trial of a higher plan, has no API calls), freshdesk_unavailable, import_running_elsewhere, retrying_failed_items, storage_cap, knowledge_base_limit, key_unavailable, no_progress, import_error, end_failed (the server could not record the end of the import; it waits and tries again, then fails with what was imported kept, or pauses a switch with its key kept), or switch_incomplete (the last reconcile of `POST /api/v1/imports/{id}/switch` found something missing; the report lists it). */
             error_code: string | null;
             error_message: string | null;
             /** @description How many conversations of the Freshdesk account were in the workspace when the import ended (what an undo removes, less what the team changed since); null while it runs and for an undo. */
@@ -7537,7 +7537,7 @@ export interface components {
         /** @description Where the sync with Freshdesk stands. Times are UTC. Replies to customers on the synced conversations are refused while `state` is importing, on, running, paused or waiting_key. */
         ImportSync: {
             /**
-             * @description importing: the first import still runs; the sync starts when it ends. on: in sync, waiting for the next pass. running: a pass runs now. paused: no pass runs (`last_error_code` says when it paused by itself; `POST /api/v1/imports/{id}/sync` goes on). waiting_key: Freshdesk refused the key, or the server lost it; `PUT /api/v1/imports/{id}/key` goes on. switching: the team chose I have switched and the last catch-up and reconcile run. switch_incomplete: that reconcile found something missing (the report lists it); switch again to try again, or with `accept_incomplete`. switch_paused: the last catch-up stopped before its reconcile (`error_code` plan_no_api, storage_cap or knowledge_base_limit, `error_message` says what to do); fix that and switch again, `accept_incomplete` is refused. switched: done, the key is erased. stopped: the sync was cancelled; the key is erased.
+             * @description importing: the first import still runs; the sync starts when it ends. on: in sync, waiting for the next pass. running: a pass runs now. paused: no pass runs (`last_error_code` says when it paused by itself; `POST /api/v1/imports/{id}/sync` goes on). waiting_key: Freshdesk refused the key, or the server lost it; `PUT /api/v1/imports/{id}/key` goes on. switching: the team chose I have switched and the last catch-up and reconcile run. switch_incomplete: that reconcile found something missing (the report lists it); switch again to try again, or with `accept_incomplete`. switch_paused: the last catch-up stopped before its reconcile (`error_code` plan_no_api, storage_cap or knowledge_base_limit) or the server could not record its end (end_failed); `error_message` says what to do. Then switch again, `accept_incomplete` is refused. switched: done, the key is erased. stopped: the sync was cancelled; the key is erased.
              * @enum {string}
              */
             state: "importing" | "on" | "running" | "paused" | "waiting_key" | "switching" | "switch_incomplete" | "switch_paused" | "switched" | "stopped";
@@ -7555,7 +7555,7 @@ export interface components {
             changed_last_pass: number | null;
             /** @description Freshdesk tickets not in sync yet: those a running pass has still to do, and those that failed and are tried again on every pass. */
             behind: number | null;
-            /** @description Why the last pass did not end, or why the sync paused: freshdesk_key_rejected, freshdesk_needs_admin_key, freshdesk_plan_no_api, storage_cap, freshdesk_unavailable, import_running_elsewhere, key_unavailable or import_error. Cleared by a pass that ends. */
+            /** @description Why the last pass did not end, or why the sync paused: freshdesk_key_rejected, freshdesk_needs_admin_key, freshdesk_plan_no_api, storage_cap, freshdesk_unavailable, import_running_elsewhere, key_unavailable, end_failed (the server could not record the pass; the next one lists the same changes again) or import_error. Cleared by a pass that ends. */
             last_error_code: string | null;
             last_error_message: string | null;
             /** Format: date-time */

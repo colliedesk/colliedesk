@@ -64,7 +64,7 @@ func (s *Service) Switch(ctx context.Context, workspaceID, id string, acceptInco
 	return s.waking(s.transition(ctx, workspaceID, id, func(tx pgx.Tx) (pgx.Row, error) {
 		return tx.QueryRow(ctx, `UPDATE import_jobs SET phase='switch', state=CASE WHEN state='waiting_key' THEN 'waiting_key' ELSE 'queued' END,
 				switched_at=COALESCE(switched_at, $3), claim_token=NULL, lease_until=NULL, cancel_requested_at=NULL, next_run_at=$3,
-				full_retries=0, attempts_without_progress=0, retrying_since=NULL, error_code=NULL, error_message=NULL, updated_at=$3
+				full_retries=0, attempts_without_progress=0, end_failures=0, retrying_since=NULL, error_code=NULL, error_message=NULL, updated_at=$3
 			WHERE workspace_id=$1 AND id=$2 AND kind='import' AND (options->>'keep_in_sync')::boolean
 				AND ((phase='sync' AND state IN `+syncActiveStates+`) OR (phase='switch' AND state='sync_paused'))
 			RETURNING `+jobColumns, workspaceID, id, now), nil
