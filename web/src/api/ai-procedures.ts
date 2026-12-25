@@ -21,6 +21,9 @@ const changeShape = {
   changed_by: z.object({ agent_id: id.nullable(), name: z.string() }).nullable(),
   token: z.object({ id: id.nullable(), label: z.string() }).nullable(), created_at: date,
 };
+// A kind a newer server adds reads as a number to check, so the list still loads.
+const warningKind = z.enum(['email', 'number', 'name', 'link', 'placeholder', 'script']).catch('number');
+const sourceSchema = z.object({ conversation_id: id, number: count, subject: z.string().nullable(), resolved_at: date }) satisfies z.ZodType<Generated<'AIProcedureSource'>>;
 const textShape = { name: z.string(), use_when: z.string(), steps: z.string(), hand_off_when: z.string(), tools: z.array(toolSchema) };
 export const procedureSchema = z.object({
   id, ...textShape, version: count, live_version: count.nullable(),
@@ -28,8 +31,19 @@ export const procedureSchema = z.object({
   last_replay: z.object({ run_id: id, version: count, at: date, used_for: count, scored: count }).nullable(),
   last_change: z.object(changeShape).nullable(),
   created_at: date, updated_at: date, deleted_at: date.nullable(), purges_at: date.nullable(),
+  // A suggestion AI wrote from past conversations: what it repeats from them and which they were.
+  origin: z.enum(['person', 'history']), needs_confirmation: z.boolean(), warnings: z.array(z.object({ kind: warningKind, value: z.string() })), source_conversations: z.array(sourceSchema),
 }) satisfies z.ZodType<Generated<'AIProcedure'>>;
-const listSchema = z.object({ items: z.array(procedureSchema), limit: count, live_limit: count }) satisfies z.ZodType<Generated<'AIProcedureList'>>;
+const estimateSchema = z.object({
+  conversations: count, available: count, min_conversations: count, enough: z.boolean(), max_suggestions: count, calls: count, estimate_micro_usd: count.nullable(),
+  billed_to: z.enum(['server', 'workspace']), provider_label: z.string(), model: z.string(), allowance_left_micro_usd: count.nullable(), allowance_short: z.boolean(), minutes: count,
+}) satisfies z.ZodType<Generated<'AIProcedureSuggestionEstimate'>>;
+const runSchema = z.object({
+  id, state: z.enum(['queued', 'running', 'finished', 'failed', 'cancelled', 'too_few']), trigger: z.enum(['import', 'manual']), conversations: count, conversations_read: count,
+  kinds: count, written: count, error_code: z.string().nullable(), estimate_micro_usd: count.nullable(), cost_micro_usd: count.nullable(), minutes_left: count.nullable(),
+  requested_by: z.object({ agent_id: id.nullable(), name: z.string() }).nullable(), created_at: date, finished_at: date.nullable(),
+}) satisfies z.ZodType<Generated<'AIProcedureSuggestionRun'>>;
+const listSchema = z.object({ items: z.array(procedureSchema), limit: count, live_limit: count, suggestion: runSchema.nullable() }) satisfies z.ZodType<Generated<'AIProcedureList'>>;
 const versionSchema = z.object({ ...changeShape, ...textShape }) satisfies z.ZodType<Generated<'AIProcedureVersion'>>;
 const versionPageSchema = z.object({ items: z.array(versionSchema), next_before_version: count.nullable() }) satisfies z.ZodType<JsonResponse<'listAIProcedureVersions', 200>>;
 const behindSchema = z.object({
@@ -46,6 +60,9 @@ export type AIProcedureDraft = z.infer<typeof behindSchema>;
 export type AIProcedureDraftPage = z.infer<typeof behindPageSchema>;
 export type AIProcedureInput = RequestBody<'createAIProcedure'>;
 export type AIProcedureChange = RequestBody<'updateAIProcedure'>;
+export type AIProcedureSuggestionEstimate = z.infer<typeof estimateSchema>;
+export type AIProcedureSuggestionRun = z.infer<typeof runSchema>;
+export type AIProcedureSuggestionInput = RequestBody<'startAIProcedureSuggestions'>;
 export type AIProcedureOutcome = 'all' | 'sent' | 'corrected' | 'handed_off' | 'resolved';
 
 const base = '/api/v1/ai/procedures';
@@ -64,6 +81,11 @@ export const aiProcedureApi = {
   versions: (procedureId: string, before?: number) => request(`${one(procedureId)}/versions${before ? `?before_version=${before}` : ''}`, versionPageSchema),
   restoreVersion: (procedureId: string, version: number, updatedAt: string, key: string) => request(`/api/v1/ai/procedures/${encodeURIComponent(procedureId)}/versions/${version}/restore`, procedureSchema,
     { method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify({ updated_at: updatedAt }) }),
+  suggestionEstimate: () => request(`${base}/suggestions/estimate`, estimateSchema),
+  // key names the press (api/use-create.ts).
+  suggest: (input: AIProcedureSuggestionInput, key: string) =>
+    request('/api/v1/ai/procedures/suggestions', runSchema, { method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify(input) }),
+  stopSuggestions: (runId: string) => request(`${base}/suggestions/${encodeURIComponent(runId)}`, runSchema, { method: 'PATCH', body: JSON.stringify({ state: 'cancelled' }) }),
   drafts: (procedureId: string, outcome: AIProcedureOutcome, before?: string) =>
     request(`${one(procedureId)}/drafts?${new URLSearchParams({ outcome, ...(before ? { before } : {}) })}`, behindPageSchema),
 };

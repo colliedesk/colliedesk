@@ -40,6 +40,10 @@ function eventText(event: AIEvent): string {
       return m.eventProcedureLive(name, version);
     }
     case 'procedure_off': return m.eventProcedureOff(String((event.detail as { name?: unknown }).name ?? ''));
+    case 'procedure_suggestions_confirmed': {
+      const n = Number((event.detail as { conversations?: number }).conversations ?? 0);
+      return byImport(event) ? m.eventProcedureSuggestImport(n) : m.eventProcedureSuggest(n);
+    }
     case 'chat_deleted': return m.eventChatDeleted(Number((event.detail as { turns?: number }).turns ?? 0));
     case 'backtest_confirmed': {
       // Who receives the conversations is what an admin agreed to: every provider is named.
@@ -105,12 +109,16 @@ function eventText(event: AIEvent): string {
   return m.eventSlotChanged(slot);
 }
 
+// Suggestions an import started on its own: nobody asked, so nobody is named (the event keeps who ran
+// the import).
+const byImport = (event: AIEvent) => event.kind === 'procedure_suggestions_confirmed' && (event.detail as { trigger?: unknown }).trigger === 'import';
+
 export function History({ events, timezone }: { events: AIEvent[]; timezone: string }) {
   return <>
     <section className="panel" aria-label={m.tabHistory}>
       {events.length === 0 ? <p className="ai-prov-empty muted-copy">{m.historyEmpty}</p>
         : <ul className="ai-history">{events.map((event) => <li key={event.id}><time dateTime={event.created_at}>{formatDate(event.created_at, timezone)}</time>
-          <span>{!droppedWhy(event) && <><b>{event.actor_name ?? m.someone}</b>{event.via_token && m.viaToken} </>}{eventText(event)}</span></li>)}</ul>}
+          <span>{!droppedWhy(event) && !byImport(event) && <><b>{event.actor_name ?? m.someone}</b>{event.via_token && m.viaToken} </>}{eventText(event)}</span></li>)}</ul>}
     </section>
     <p className="help ai-help">{m.historyHelp} <HelpTip label={m.tabHistory} text={m.historyWhy} /></p>
   </>;

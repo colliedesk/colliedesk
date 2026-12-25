@@ -297,7 +297,7 @@ function Stopped({ job, report, onUndo, onNewImport, showBilling, busy }: Import
 
 function UndoState({ job, report, onUndo, onNewImport, busy }: { job: ImportJob; report?: UndoReport } & Pick<ImportPageProps, 'onUndo' | 'onNewImport' | 'busy'>) {
   if (job.state === 'finished' && report) return <Heading title={m.undoImport} help={job.domain}>
-    <p role="status">{m.undone(report.conversations, report.contacts)}</p>
+    <p role="status">{[m.undone(report.conversations, report.contacts), m.undoneSuggestions(report.suggested_procedures ?? 0, report.kept_suggested_procedures ?? [])].filter(Boolean).join(' ')}</p>
     <div className="button-row import-actions"><button type="button" className="primary-action" onClick={() => onNewImport()}>{m.newImport}</button></div>
   </Heading>;
   if (job.state === 'failed') return <Heading title={m.undoImport} help={job.domain}>

@@ -105,7 +105,11 @@ export const importReportSchema = z.object({
   ticket_fields: ticketFieldsReportSchema.optional(),
 }).passthrough();
 // An undo's report says what it removed, with counts, not the import's report.
-export const undoReportSchema = z.object({ conversations: z.number(), contacts: z.number() }).passthrough();
+export const undoReportSchema = z.object({
+  conversations: z.number(), contacts: z.number(),
+  // Procedures AI suggested after this import: the ones moved to the trash, and the ones kept because they were edited or made live.
+  suggested_procedures: z.number().optional(), kept_suggested_procedures: z.array(z.object({ name: z.string(), live: z.boolean() })).nullable().optional(),
+}).passthrough();
 // The report route answers either; the page reads it as the kind of its job.
 const anyReportSchema = z.record(z.string(), z.unknown());
 

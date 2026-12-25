@@ -15,6 +15,8 @@ export interface MakeLiveProps {
   // Unknown until Lookups is read: what changes is then said anyway.
   allowedTools?: number;
   auto: boolean;
+  // A suggestion nobody has made live: the person ticks that they read it.
+  needsConfirm?: boolean;
   onCancel: () => void;
   onTry?: () => void;
   // Resolves once it is live; a refusal is said in the dialog.
@@ -32,8 +34,9 @@ export function tryOf(replay: AIProcedure['last_replay'], version: number): 'unt
 }
 
 // What making a procedure live changes, said before it happens.
-export function MakeLiveDialog({ name, version, liveVersion, replay, liveCount, allowedTools, auto, onCancel, onTry, onConfirm }: MakeLiveProps) {
+export function MakeLiveDialog({ name, version, liveVersion, replay, liveCount, allowedTools, auto, needsConfirm, onCancel, onTry, onConfirm }: MakeLiveProps) {
   const listId = useId();
+  const [read, setRead] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
   const first = liveCount === 0;
@@ -53,7 +56,7 @@ export function MakeLiveDialog({ name, version, liveVersion, replay, liveCount, 
       footer={<>
         <button type="button" autoFocus onClick={onCancel}>{m.cancel}</button>
         {tried !== 'tried' && onTry && <button type="button" onClick={onTry}>{m.tryFirst}</button>}
-        <button type="button" className="primary-action" disabled={busy} onClick={() => void confirm()}>{busy ? m.makingLive : m.makeLive}</button>
+        <button type="button" className="primary-action" disabled={busy || (needsConfirm && !read)} onClick={() => void confirm()}>{busy ? m.makingLive : m.makeLive}</button>
       </>}>
       {/* The dialog is described by what making it live changes. */}
       <ul className="pr-facts" id={listId} ref={(node) => node?.closest('[role="alertdialog"]')?.setAttribute('aria-describedby', listId)}>
@@ -63,6 +66,7 @@ export function MakeLiveDialog({ name, version, liveVersion, replay, liveCount, 
         {first && auto && <li><InfoIcon /><span>{m.factAuto}</span></li>}
         {tried !== 'tried' && <li><TriangleAlertIcon /><span>{(tried === 'few' ? m.factFew : tried === 'unused' ? m.factUnused : m.factUntried)(version)}</span></li>}
       </ul>
+      {needsConfirm && <label className="check-row"><input type="checkbox" checked={read} onChange={(event) => setRead(event.target.checked)} /><span>{m.confirmRead}</span></label>}
       {problem && <p role="alert" className="error-copy">{problem}</p>}
     </Dialog>
   );

@@ -269,6 +269,7 @@ func (s idleSink) AILookupServer(export.AILookupServer) error                   
 func (s idleSink) AILookupCall(export.AILookupCall) error                               { return nil }
 func (s idleSink) AIProcedure(export.AIProcedure) error                                 { return nil }
 func (s idleSink) AIProcedureVersion(export.AIProcedureVersion) error                   { return nil }
+func (s idleSink) AIProcedureRun(export.AIProcedureRun) error                           { return nil }
 func (s idleSink) AIDraft(export.AIDraft) error                                         { return nil }
 func (s idleSink) AITriage(export.AITriage) error                                       { return nil }
 func (s idleSink) LiveChat(export.LiveChat) error                                       { return nil }

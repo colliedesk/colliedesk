@@ -102,7 +102,10 @@ emails removed. Private notes are never sent. With [lookups](#look-up-customer-d
 set up, Reply drafts also sends the names and descriptions of the tools you allowed, what was asked of
 them and what they answered, the customer's email among it where a tool takes it. A [knowledge base draft from a gap](knowledge-base.md#draft-an-article-from-a-gap)
 sends the Reply drafts model what readers asked and up to 8 resolved conversations that match it, with
-emails and numbers of 6 digits or more removed. Colliedesk does not keep what it sent the provider, nor the
+emails and numbers of 6 digits or more removed. [Suggested procedures](ai-procedures.md#let-ai-suggest-some-from-your-history)
+send the Reply drafts model the subject and first 300 characters of what the customer asked in up to
+200 resolved conversations, then up to 8 conversations of each kind with your team's replies, with
+names, emails and long numbers hidden. Colliedesk does not keep what it sent the provider, nor the
 provider's answers, apart from the draft or suggestion itself. A draft keeps its text and the request
 that asked for it until 90 days after it ended, and both are in the export (`ai-drafts.ndjson`). Each provider keeps data under its own
 policy; read it before you add one, for example [Anthropic's](https://www.anthropic.com/legal/privacy).

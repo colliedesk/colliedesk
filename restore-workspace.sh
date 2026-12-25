@@ -119,6 +119,11 @@ BEGIN
         UPDATE kb_import_drafts SET status = 'stopped', stop_reason = 'stopped', finished_at = now()
             WHERE workspace_id = '$wid' AND status = 'running';
     END IF;
+    -- Suggestions of procedures that were being written come back stopped: what was written stays.
+    IF to_regclass('ai_procedure_runs') IS NOT NULL THEN
+        UPDATE ai_procedure_runs SET state = 'cancelled', finished_at = now()
+            WHERE workspace_id = '$wid' AND state IN ('queued', 'running');
+    END IF;
     -- Nor does an automatic mode: AI applying suggestions or writing drafts by itself is turned on
     -- again by an admin, not by a restore.
     IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'ai_slots' AND column_name = 'automatic') THEN

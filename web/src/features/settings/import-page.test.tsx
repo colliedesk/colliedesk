@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
+import { undoReportSchema } from '../../api/imports';
 import type { ImportJob, ImportPreview, ImportReport, PortalHelpCenter } from '../../api/imports';
 import { ImportPage } from './import-page';
 import type { ImportPageProps } from './import-page';
@@ -152,6 +153,7 @@ test('a finished import compares Freshdesk with Colliedesk, downloads its report
   expect(screen.getByRole('link', { name: 'Download report' })).toHaveAttribute('href', `/api/v1/imports/${job().id}/report?format=markdown`);
   fireEvent.click(screen.getByRole('button', { name: 'Undo import' }));
   expect(onUndo).not.toHaveBeenCalled();
+  expect(screen.getByText(/Suggested procedures from it that nobody edited or made live move to the trash/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Remove imported data' }));
   expect(onUndo).toHaveBeenCalledWith(job().id);
 });
@@ -419,6 +421,19 @@ test('after an undo the page offers a new import, and a failed undo can be tried
   fireEvent.click(screen.getByRole('button', { name: 'New import' }));
   expect(onNewImport).toHaveBeenCalled();
   expect(within(screen.getByRole('region', { name: 'Earlier imports' })).getByRole('list')).toHaveTextContent('Removed');
+});
+
+test('an undo says which suggested procedures went and which were kept', () => {
+  const undone = job({ id: '33333333-3333-4333-8333-333333333333', kind: 'undo', undo_of: job().id, state: 'finished', phase: 'undo', has_report: true });
+  const report = undoReportSchema.parse({ conversations: 3, contacts: 1, suggested_procedures: 2, kept_suggested_procedures: [{ name: 'Refund request', live: true }, { name: 'Late delivery', live: false }] });
+  page({ job: undone, undoReport: report });
+  expect(screen.getByRole('status')).toHaveTextContent('2 suggested procedures moved to the trash. Kept: Refund request (live), Late delivery.');
+});
+
+test('an undo with only kept suggestions says they were kept', () => {
+  const undone = job({ id: '33333333-3333-4333-8333-333333333333', kind: 'undo', undo_of: job().id, state: 'finished', phase: 'undo', has_report: true });
+  page({ job: undone, undoReport: undoReportSchema.parse({ conversations: 3, contacts: 1, suggested_procedures: 0, kept_suggested_procedures: [{ name: 'Refund request', live: true }] }) });
+  expect(screen.getByRole('status')).toHaveTextContent('Kept the suggested procedures your team changed or made live: Refund request (live).');
 });
 
 test('a failed undo can be tried again', () => {

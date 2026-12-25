@@ -50,6 +50,9 @@ var (
 	ErrProcedureNameTaken = errors.New("another procedure of this workspace has that name")
 	// ErrProcedureLimit means the workspace already has MaxProcedures procedures.
 	ErrProcedureLimit = errors.New("the workspace has as many procedures as it may")
+	// ErrConfirmLiveNeeded means a suggestion that was never live was asked to go live without a person's
+	// confirmation that they read it.
+	ErrConfirmLiveNeeded = errors.New("a procedure suggested from history goes live only once a person confirmed reading it")
 	// ErrProcedureLiveLimit means MaxLiveProcedures procedures are already live.
 	ErrProcedureLiveLimit = errors.New("the workspace has as many live procedures as it may")
 )
@@ -110,6 +113,14 @@ type ProcedureReplay struct {
 	Scored  int `json:"scored"`
 }
 
+// ProcedureSource is a conversation a suggested procedure was written from.
+type ProcedureSource struct {
+	ConversationID string    `json:"conversation_id"`
+	Number         int64     `json:"number"`
+	Subject        *string   `json:"subject"`
+	ResolvedAt     time.Time `json:"resolved_at"`
+}
+
 // Procedure is one procedure as the API shows it.
 type Procedure struct {
 	ID          string           `json:"id"`
@@ -127,6 +138,12 @@ type Procedure struct {
 	UpdatedAt   time.Time        `json:"updated_at"`
 	DeletedAt   *time.Time       `json:"deleted_at"`
 	PurgesAt    *time.Time       `json:"purges_at"`
+	// Origin is person, or history for a suggestion; NeedsConfirmation says a suggestion was never
+	// made live, so turning it on the first time takes a person's confirmation.
+	Origin              string            `json:"origin"`
+	NeedsConfirmation   bool              `json:"needs_confirmation"`
+	Warnings            []DraftWarning    `json:"warnings"`
+	SourceConversations []ProcedureSource `json:"source_conversations"`
 
 	refs []ProcedureToolRef
 }
@@ -136,6 +153,8 @@ type ProcedureList struct {
 	Items     []Procedure `json:"items"`
 	Limit     int         `json:"limit"`
 	LiveLimit int         `json:"live_limit"`
+	// Suggestion is the newest run of suggestions from history, nil before one.
+	Suggestion *SuggestionRun `json:"suggestion"`
 }
 
 // ProcedureInput writes a new procedure.
@@ -151,6 +170,8 @@ type ProcedureEdit struct {
 	Name, UseWhen, Steps, HandOffWhen *string
 	Tools                             *[]ProcedureToolRef
 	Live                              *bool
+	// ConfirmLive says a person read a suggestion that was never live.
+	ConfirmLive bool
 }
 
 // procedureText is the versioned part of a procedure.
@@ -319,17 +340,17 @@ func (r *procedureChangeRow) value() ProcedureChange {
 }
 
 const procedureSelect = `SELECT p.id::text,p.name,p.use_when,p.steps,p.hand_off_when,p.tools,p.version,p.live_version,
-	p.created_at,p.updated_at,p.deleted_at,` + procedureChangeColumns + `
+	p.created_at,p.updated_at,p.deleted_at,p.origin,p.origin='history' AND p.confirmed_at IS NULL,p.warnings,` + procedureChangeColumns + `
 	FROM ai_procedures p
 	JOIN ai_procedure_versions v ON v.workspace_id=p.workspace_id AND v.procedure_id=p.id AND v.version=p.version
 	LEFT JOIN agents a ON a.workspace_id=v.workspace_id AND a.id=v.changed_by_agent_id`
 
 func scanProcedure(row pgx.CollectableRow) (Procedure, error) {
 	var p Procedure
-	var tools []byte
+	var tools, warnings []byte
 	var change procedureChangeRow
 	targets := append([]any{&p.ID, &p.Name, &p.UseWhen, &p.Steps, &p.HandOffWhen, &tools, &p.Version, &p.LiveVersion,
-		&p.CreatedAt, &p.UpdatedAt, &p.DeletedAt}, change.targets()...)
+		&p.CreatedAt, &p.UpdatedAt, &p.DeletedAt, &p.Origin, &p.NeedsConfirmation, &warnings}, change.targets()...)
 	if err := row.Scan(targets...); err != nil {
 		return p, err
 	}
@@ -341,6 +362,18 @@ func scanProcedure(row pgx.CollectableRow) (Procedure, error) {
 	}
 	last := change.value()
 	p.LastChange = &last
+	p.Warnings, p.SourceConversations = []DraftWarning{}, []ProcedureSource{}
+	var stored []DraftWarning
+	if err := json.Unmarshal(warnings, &stored); err != nil {
+		return p, err
+	}
+	// A warning goes once a person edited the text it was about out.
+	text := strings.Join([]string{p.Name, p.UseWhen, p.Steps, p.HandOffWhen}, "\n")
+	for _, warning := range stored {
+		if strings.Contains(text, warning.Value) {
+			p.Warnings = append(p.Warnings, warning)
+		}
+	}
 	return p, json.Unmarshal(tools, &p.refs)
 }
 
@@ -362,10 +395,44 @@ func readProcedures(ctx context.Context, tx pgx.Tx, workspaceID string, now time
 	for i := range procedures {
 		procedures[i].Tools = states.views(procedures[i].refs)
 	}
+	if err := fillProcedureSources(ctx, tx, workspaceID, procedures); err != nil {
+		return nil, err
+	}
 	if err := fillProcedureReplays(ctx, tx, workspaceID, procedures); err != nil {
 		return nil, err
 	}
 	return procedures, fillProcedureNumbers(ctx, tx, workspaceID, procedures, now)
+}
+
+// fillProcedureSources adds the conversations each suggestion was written from, newest first.
+func fillProcedureSources(ctx context.Context, tx pgx.Tx, workspaceID string, procedures []Procedure) error {
+	index := map[string]int{}
+	ids := []string{}
+	for i, p := range procedures {
+		if p.Origin == "history" {
+			index[p.ID], ids = i, append(ids, p.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `SELECT x.procedure_id::text,c.id::text,c.number,c.subject,`+domain.ConversationAskedAtSQL+`
+		FROM ai_procedure_sources x JOIN conversations c ON c.workspace_id=x.workspace_id AND c.id=x.conversation_id
+		WHERE x.workspace_id=$1 AND x.procedure_id=ANY($2::uuid[]) ORDER BY 5 DESC,c.id`, workspaceID, ids)
+	if err != nil {
+		return err
+	}
+	var procedure string
+	var source ProcedureSource
+	var subject string
+	_, err = pgx.ForEachRow(rows, []any{&procedure, &source.ConversationID, &source.Number, &subject, &source.ResolvedAt}, func() error {
+		one, title := source, subject
+		one.Subject, one.ResolvedAt = &title, one.ResolvedAt.UTC()
+		p := &procedures[index[procedure]]
+		p.SourceConversations = append(p.SourceConversations, one)
+		return nil
+	})
+	return err
 }
 
 // readProcedure is one procedure of the workspace, also one in the trash.
@@ -392,7 +459,10 @@ func (s *Service) Procedures(ctx context.Context, workspaceID string, trash bool
 	}
 	err := s.db.InWorkspace(ctx, workspaceID, func(tx pgx.Tx) error {
 		var err error
-		list.Items, err = readProcedures(ctx, tx, workspaceID, s.now(), end)
+		if list.Items, err = readProcedures(ctx, tx, workspaceID, s.now(), end); err != nil {
+			return err
+		}
+		list.Suggestion, err = newestSuggestionRun(ctx, tx, workspaceID)
 		return err
 	})
 	return list, err
@@ -630,6 +700,14 @@ func (s *Service) UpdateProcedure(ctx context.Context, workspaceID string, actor
 			version++
 		}
 		if edit.Live != nil {
+			if *edit.Live && current.NeedsConfirmation {
+				if !edit.ConfirmLive {
+					return "", ErrConfirmLiveNeeded
+				}
+				if _, err := tx.Exec(ctx, `UPDATE ai_procedures SET confirmed_at=$3 WHERE workspace_id=$1 AND id=$2`, workspaceID, id, s.now().UTC()); err != nil {
+					return "", err
+				}
+			}
 			if err := s.setProcedureLive(ctx, tx, workspaceID, actor, current, text.name, version, *edit.Live); err != nil {
 				return "", err
 			}

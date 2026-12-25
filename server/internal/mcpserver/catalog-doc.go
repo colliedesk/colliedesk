@@ -242,6 +242,7 @@ var toolDocs = map[string]string{
 	"colliedesk_ai_procedure_save":                   "Writes or changes a procedure, and makes it live or stops it",
 	"colliedesk_ai_procedure_trash":                  "Deletes a procedure to a 30-day trash, or restores it",
 	"colliedesk_ai_procedure_version_restore":        "Brings back an earlier version of a procedure",
+	"colliedesk_ai_procedures_suggest":               "Suggests procedures from past conversations, with its cost first",
 	"colliedesk_ai_lookup_servers_get":               "Shows the lookup servers, their tools and the newest calls",
 	"colliedesk_ai_lookup_server_add":                "Adds an MCP server drafts may read customer data from, and reads its tools. The credential passes through the conversation",
 	"colliedesk_ai_lookup_server_update":             "Renames, turns on or off, or sets which read-only tools a lookup server is called with",

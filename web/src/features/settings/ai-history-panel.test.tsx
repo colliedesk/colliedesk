@@ -49,3 +49,14 @@ test('turning a procedure on or off reads as a sentence', () => {
 test('the settings are read with a procedure in their history', () => {
   expect(aiSettingsSchema.shape.events.safeParse([event('procedure_live', { name: 'Refund request', version: 4 }, 1), event('procedure_off', { name: 'Refund request' }, 2)]).success).toBe(true);
 });
+
+test('asking AI to suggest procedures reads as a sentence, and an import that started it names nobody', () => {
+  render(<History timezone="UTC" events={[
+    event('procedure_suggestions_confirmed', { trigger: 'manual', conversations: 200, estimate_micro_usd: 600000 }, 1),
+    { ...event('procedure_suggestions_confirmed', { trigger: 'import', conversations: 1, estimate_micro_usd: 40000 }, 2) },
+  ]} />);
+  expect(screen.getAllByRole('listitem').map((item) => item.querySelector('span')?.textContent)).toEqual([
+    'Ada asked AI to suggest procedures from 200 conversations',
+    'AI started suggesting procedures from 1 conversation after an import',
+  ]);
+});

@@ -63,6 +63,7 @@ export function ProcedureTrialDialog({ procedures, only, onClose, onAddProvider 
   const onServer = (shown?.recipients ?? []).some((item) => item.source === 'server');
   const cost = shown?.estimate_micro_usd ?? null;
   const count = shown?.sample_size ?? 0;
+  const left = shown?.procedure_sources_left_out ?? 0;
   const blocked = !estimate.data || picked.length === 0 || count === 0 || !estimate.data.enough_replies || estimate.data.allowance_short !== null
     || start.isPending || refusal?.code === 'backtest_running';
   const submit = () => {
@@ -94,14 +95,14 @@ export function ProcedureTrialDialog({ procedures, only, onClose, onAddProvider 
         </label>)}
         {!all && order.length > shownAtFirst && <button type="button" className="link-button" onClick={() => setAll(true)}>{p.showAll(order.length)}</button>}
       </fieldset>
-      <Field label={m.sizeLabel} id={`${id}-size`} help={shown ? m.sizeHelp(shown.available) : undefined}>
+      <Field label={m.sizeLabel} id={`${id}-size`} help={shown ? [m.sizeHelp(shown.available), left > 0 && p.leaves(left)].filter(Boolean).join(' ') : undefined}>
         {(attrs) => <input {...attrs} autoFocus type="number" inputMode="numeric" min={1} max={1000} placeholder={String(shown ? Math.min(200, shown.available) : 200)} value={typed}
           onChange={(event) => setTyped(event.target.value)} />}
       </Field>
       {shown?.allowance_short && <p className="warning-note" role="alert">{m.allowanceShort(m.usd(shown.allowance_short.left_micro_usd), shown.allowance_short.replays,
         m.usd(shown.allowance_short.needed_micro_usd))} <button type="button" className="link-button" onClick={onAddProvider}>{m.addOwnProvider}</button></p>}
       {shown?.capped_to !== null && shown?.capped_to !== undefined && <p className="warning-note">{m.allowanceCut(shown.capped_to)}</p>}
-      {shown && !shown.enough_replies && <p className="warning-note">{p.notEnough(shown.available, shown.min_replies)}</p>}
+      {shown && !shown.enough_replies && <p className="warning-note">{(left > 0 ? p.leftToTry : p.notEnough)(shown.available, shown.min_replies)}</p>}
       {shown && <dl className="bt-facts" aria-busy={picked.length > 0 && estimate.isFetching}>
         <div><dt>{m.calls}</dt><dd>{p.atMost(shown.calls)}<small>{p.perConversation}</small></dd></div>
         <div><dt>{m.cost}</dt><dd>{cost !== null ? p.atMost(m.usd(cost)) : onServer ? m.costUnpriced : m.costOnKey}

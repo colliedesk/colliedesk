@@ -34,10 +34,14 @@ export interface ToolModelRequest {
   response_format?: { json_schema?: { schema?: { properties?: Record<string, unknown> } } };
 }
 
-// What a call that is no draft asks for, told by its answer's schema: which procedure fits (the first one), or how
-// close a draft of a backtest came (close).
+// What a call that is no draft asks for, told by its answer's schema: which procedure fits (the first one), how
+// close a draft of a backtest came (close), the kinds of request in the history (one, of the first five) or how the
+// team handles a kind (a procedure with an address to check).
 const otherAnswer = (asked: Record<string, unknown>) => ('procedure' in asked ? { procedure: 'p1' }
-  : 'score' in asked ? { score: 'close', cause: 'other', reason: 'Same answer.' } : undefined);
+  : 'score' in asked ? { score: 'close', cause: 'other', reason: 'Same answer.' }
+    : 'kinds' in asked ? { kinds: [{ name: 'Money back', conversations: ['c1', 'c2', 'c3', 'c4', 'c5'] }] }
+      : 'use_when' in asked ? { name: 'Money back', use_when: 'The customer asks about money back.', steps: '1. Say it is refunded.\n2. Write to refunds@pay-desk.example if it is not.', hand_off_when: '' }
+        : undefined);
 
 // startToolModel stands in for a model that reads data while it drafts. Asked with tools and nothing read yet,
 // it calls the tools that calls names (by the end of their name: the server's label comes first), once. Its

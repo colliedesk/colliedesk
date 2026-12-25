@@ -118,7 +118,7 @@ describe('the run dialog as a check of the workspace', () => {
     knowledge: 'as_of_reply', purpose: 'auto_answer_gate', skipped_checked: 37, requested_size: 400, sample_size: 400, available: 900, resolved: 950, capped_to: null,
     enough_replies: true, min_replies: 20, allowance_short: null, calls: 800, estimate_micro_usd: 900_000,
     recipients: [{ role: 'draft_and_judge', source: 'server', provider_label: 'Colliedesk AI', model: 'claude-sonnet-5-5', calls: 800, micro_usd: 900_000 }],
-    allowance: { left_micro_usd: 4_000_000, limit_micro_usd: 5_000_000 }, minutes: 30, draft: server, judge: server, sorting: null, per_model: [], sample_of: null,
+    allowance: { left_micro_usd: 4_000_000, limit_micro_usd: 5_000_000 }, minutes: 30, draft: server, judge: server, sorting: null, per_model: [], sample_of: null, procedure_sources_left_out: 0,
   });
 
   it('asks the estimate for a check, shows what it replays as text, and starts it with the purpose only', async () => {

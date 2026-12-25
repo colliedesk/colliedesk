@@ -519,6 +519,9 @@ var routeAccess = map[string]TokenAccess{
 	"GET /api/v1/ai/procedures/{id}/versions":                    need(auth.PermAIAssistRead),
 	"POST /api/v1/ai/procedures/{id}/versions/{version}/restore": need(auth.PermAISettingsUpdate),
 	"GET /api/v1/ai/procedures/{id}/drafts":                      need(auth.PermAIAssistRead).and(auth.PermConversationsRead),
+	"GET /api/v1/ai/procedures/suggestions/estimate":             need(auth.PermAISettingsUpdate),
+	"POST /api/v1/ai/procedures/suggestions":                     need(auth.PermAISettingsUpdate),
+	"PATCH /api/v1/ai/procedures/suggestions/{id}":               need(auth.PermAISettingsUpdate),
 	// Shadow auto-answer readiness reads the AI settings' numbers (#281).
 	"GET /api/v1/ai/draft/readiness": need(auth.PermAISettingsRead),
 	// Stopping a reply AI is about to send, and checking one it sent, are part of answering customers.

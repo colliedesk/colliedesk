@@ -6596,6 +6596,105 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '409': {$ref: '#/components/responses/Conflict'}
         '422': {$ref: '#/components/responses/IdempotencyKeyReused'}
+  /api/v1/ai/procedures/suggestions/estimate:
+    get:
+      operationId: estimateAIProcedureSuggestions
+      x-permission: ai_settings:update
+      description: >
+        What asking AI to suggest procedures from the workspace's history would do, before it starts: how many
+        conversations it would read (the newest resolved or closed ones with a reply from your team, at most
+        200), the calls it makes, what it costs on the server's provider (null on a workspace's own key, which
+        bills it) and about how long it takes. Nothing is stored or sent. 409 `ai_feature_off` while reply
+        drafts have no model.
+      responses:
+        '200':
+          description: The estimate
+          content: {application/json: {schema: {$ref: '#/components/schemas/AIProcedureSuggestionEstimate'}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /api/v1/ai/procedures/suggestions:
+    post:
+      operationId: startAIProcedureSuggestions
+      x-permission: ai_settings:update
+      description: >
+        AI reads the workspace's newest resolved conversations (customers' names and contact details hidden first), groups
+        them into at most 8 kinds of request and writes a procedure for each from how your team answered.
+        What it writes is NOT live and names no tool: a person reads it, then turns it on. Send `confirm` true
+        and `estimate_micro_usd` as `GET /api/v1/ai/procedures/suggestions/estimate` said (null when it had
+        none): confirming is the consent to send that history to the reply-draft provider, kept in the AI
+        settings history. 409 `estimate_changed` carries the new estimate when the history or the prices changed
+        since; 409 `already_running` while a run is live; 409 `procedure_limit` when the workspace has 50
+        procedures already; 409 `ai_feature_off` while reply drafts have no model;
+        402 `ai_allowance_reached` when this month's included AI cannot pay for it. With fewer than 20 solved
+        conversations nothing is sent and the run ends `too_few`. Progress is `suggestion` of
+        `GET /api/v1/ai/procedures`; stop it with `PATCH /api/v1/ai/procedures/suggestions/{id}`.
+      parameters:
+        - {$ref: '#/components/parameters/CreateIdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [confirm, estimate_micro_usd]
+              properties:
+                confirm: {type: boolean, description: 'Required true: the person confirmed the estimate.'}
+                estimate_micro_usd: {type: [integer, 'null'], minimum: 0, description: 'The estimate as read; null when it had no price.'}
+      responses:
+        '201':
+          description: The run, started (or ended at once as too_few)
+          content: {application/json: {schema: {$ref: '#/components/schemas/AIProcedureSuggestionRun'}}}
+        '200':
+          description: The run an earlier request with the same Idempotency-Key started; nothing new was started
+          content: {application/json: {schema: {$ref: '#/components/schemas/AIProcedureSuggestionRun'}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '402':
+          description: This month's included AI cannot pay for it (`ai_allowance_reached`)
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409':
+          description: 'A run is live (`already_running`), there is no room for a procedure (`procedure_limit`), reply drafts have no model (`ai_feature_off`), or the estimate changed (`estimate_changed`, with `estimate`)'
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Error'}
+                  - type: object
+                    properties:
+                      estimate: {$ref: '#/components/schemas/AIProcedureSuggestionEstimate'}
+        '422': {$ref: '#/components/responses/IdempotencyKeyReused'}
+  /api/v1/ai/procedures/suggestions/{id}:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    patch:
+      operationId: stopAIProcedureSuggestions
+      x-permission: ai_settings:update
+      description: >
+        Stops a live run of suggestions (`state` cancelled): no further call is made, so it costs nothing more
+        (a call already running ends unrecorded, its usage stays); the procedures already written stay. Stopping
+        a stopped run answers it unchanged; a run that ended otherwise is 409 `suggestion_ended`. A run of
+        another workspace answers the same 404 as none.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [state]
+              properties:
+                state: {type: string, enum: [cancelled]}
+      responses:
+        '200':
+          description: The run, stopped
+          content: {application/json: {schema: {$ref: '#/components/schemas/AIProcedureSuggestionRun'}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
   /api/v1/ai/procedures/{id}:
     parameters: [{$ref: '#/components/parameters/ID'}]
     get:
@@ -6621,8 +6720,10 @@ paths:
         (`live_version`) stays until `live` true, which makes the newest version (after this change) the one
         that runs; `live` false stops it. At most 20 are live (409 `procedure_live_limit`). `tools` follows the
         rules of `POST`, except that a tool the procedure already has may stay while it cannot be used (it
-        shows `available` false). Turning a procedure on or off is kept in the AI settings history. 404 for
-        one in the trash.
+        shows `available` false). Turning a procedure on or off is kept in the AI settings history. A procedure
+        AI suggested from your history (`needs_confirmation`) goes live the first time only with
+        `confirm_live` true, after a person read it; without it the answer is 400 `confirm_needed` and nothing
+        changes. 404 for one in the trash.
       requestBody:
         required: true
         content:
@@ -6639,6 +6740,7 @@ paths:
                 hand_off_when: {type: string, maxLength: 1000}
                 tools: {type: array, maxItems: 10, items: {$ref: '#/components/schemas/AIProcedureToolRef'}}
                 live: {type: boolean}
+                confirm_live: {type: boolean, description: 'With live true on a procedure that needs_confirmation: a person read it and it is how the team works. Ignored otherwise.'}
       responses:
         '200':
           description: The procedure
@@ -14624,7 +14726,7 @@ components:
       required: [id, kind, actor_agent_id, actor_name, via_token, provider_id, provider_label, slot, detail, created_at]
       properties:
         id: {type: string, format: uuid}
-        kind: {type: string, enum: [provider_added, provider_changed, provider_key_changed, provider_removed, slot_changed, automatic_limits_changed, chat_deleted, channel_level_changed, source_consent_changed, backtest_confirmed, lookup_server_added, lookup_server_changed, lookup_credential_changed, lookup_server_removed, lookup_tools_changed, procedure_live, procedure_off]}
+        kind: {type: string, enum: [provider_added, provider_changed, provider_key_changed, provider_removed, slot_changed, automatic_limits_changed, chat_deleted, channel_level_changed, source_consent_changed, backtest_confirmed, lookup_server_added, lookup_server_changed, lookup_credential_changed, lookup_server_removed, lookup_tools_changed, procedure_live, procedure_off, procedure_suggestions_confirmed]}
         actor_agent_id: {type: [string, 'null'], format: uuid}
         actor_name: {type: [string, 'null']}
         via_token: {type: boolean, description: True when an agent token made the change.}
@@ -15765,7 +15867,7 @@ components:
             micro_usd: {type: [integer, 'null'], description: 'Null when not priced (a workspace''s own provider).'}
     AIBacktestEstimate:
       type: object
-      required: [knowledge, purpose, skipped_checked, requested_size, sample_size, available, resolved, capped_to, enough_replies, min_replies, sorting, per_model, allowance_short, sample_of, calls, estimate_micro_usd, recipients, allowance, minutes, draft, judge]
+      required: [knowledge, purpose, skipped_checked, requested_size, sample_size, available, resolved, capped_to, enough_replies, min_replies, sorting, per_model, allowance_short, sample_of, calls, estimate_micro_usd, recipients, allowance, minutes, draft, judge, procedure_sources_left_out]
       properties:
         knowledge: {type: string, enum: [as_of_reply, current]}
         purpose: {type: string, enum: [backtest, auto_answer_gate, procedures]}
@@ -15842,6 +15944,7 @@ components:
         minutes: {type: integer, description: 'About how long the run takes (the models of a comparison run one after another).'}
         draft: {$ref: '#/components/schemas/AIBacktestEstimateModel'}
         judge: {$ref: '#/components/schemas/AIBacktestEstimateModel'}
+        procedure_sources_left_out: {type: integer, description: 'A trial of procedures: conversations it leaves out because one of the procedures it tries was written from them; available counts the rest. 0 otherwise.'}
     AIBacktestTally:
       type: object
       required: [close, partly, off]
@@ -15884,7 +15987,7 @@ components:
         name: {type: string}
     AIBacktest:
       type: object
-      required: [id, state, error_code, trigger, knowledge, requested_size, counts, replies, kb_left_out, draft, judge, grader_version, estimate_micro_usd, cost_micro_usd, provider_cost, seconds_per_draft, requested_by, stopped_by, created_at, started_at, finished_at, totals, by_tag, by_type, by_cause, sorting, group_id, group_position, sample_of_run_id, purpose, procedures, by_procedure, group, before]
+      required: [id, state, error_code, trigger, knowledge, requested_size, counts, replies, kb_left_out, draft, judge, grader_version, estimate_micro_usd, cost_micro_usd, provider_cost, seconds_per_draft, requested_by, stopped_by, created_at, started_at, finished_at, totals, by_tag, by_type, by_cause, sorting, group_id, group_position, sample_of_run_id, purpose, procedures, procedure_sources_left_out, by_procedure, group, before]
       properties:
         id: {type: string, format: uuid}
         state: {type: string, enum: [queued, running, waiting, finished, failed, cancelled, not_enough_replies], description: 'waiting: a model of a comparison that runs once the one before it ended.'}
@@ -15965,6 +16068,7 @@ components:
               id: {type: string, format: uuid}
               version: {type: integer}
               name: {type: string}
+        procedure_sources_left_out: {type: integer, description: 'A trial: conversations left out of its sample because a procedure it tries was written from them (docs/user/ai-procedures.md), so its score is not measured on what it was taken from. 0 otherwise.'}
         by_procedure:
           type: array
           description: 'Only in the report of one run; empty in the list and when the run uses no procedure. Per procedure: conversations it was chosen for (chosen of counts.sampled is its coverage), how they scored, how many needed a lookup (the trial looks nothing up) and how many it hands to a person. Each number lists its conversations with GET /api/v1/ai/backtests/{id}/rows?procedure=.'
@@ -16456,11 +16560,70 @@ components:
         handed_off: {type: integer, description: Drafts that said the procedure hands the conversation to a person.}
         resolved: {type: integer, description: Drafts that were sent and whose conversation is now resolved or closed.}
         cost_micro_usd: {type: [integer, 'null'], description: 'What those drafts cost on the server''s provider; null on a workspace''s own key.'}
-    AIProcedure:
+    AIProcedureSource:
       type: object
-      required: [id, name, use_when, steps, hand_off_when, tools, version, live_version, numbers_30d, last_replay, last_change, created_at, updated_at, deleted_at, purges_at]
+      description: A conversation a suggested procedure was written from.
+      required: [conversation_id, number, subject, resolved_at]
+      properties:
+        conversation_id: {type: string, format: uuid}
+        number: {type: integer}
+        subject: {type: [string, 'null'], description: 'The customer''s words; null for a caller without conversations:read.'}
+        resolved_at: {type: string, format: date-time, description: When it was last asked or answered.}
+    AIProcedureSuggestionEstimate:
+      type: object
+      required: [conversations, available, min_conversations, enough, max_suggestions, calls, estimate_micro_usd, billed_to, provider_label, model, allowance_left_micro_usd, allowance_short, minutes]
+      properties:
+        conversations: {type: integer, description: 'What would be read: the newest solved conversations, at most 200.'}
+        available: {type: integer, description: 'Resolved or closed conversations with a reply from your team.'}
+        min_conversations: {type: integer}
+        enough: {type: boolean, description: 'false below min_conversations: nothing would be sent.'}
+        max_suggestions: {type: integer, description: The most procedures one run writes.}
+        calls: {type: integer, description: 'One that groups the conversations and at most one per suggestion.'}
+        estimate_micro_usd: {type: [integer, 'null'], description: 'About what it would cost for this history on the server''s provider, in millionths of a US dollar: long conversations can cost more (each call is still held to the included AI left). null when a workspace''s own provider bills it.'}
+        billed_to: {type: string, enum: [server, workspace]}
+        provider_label: {type: string, description: Where the history would be sent.}
+        model: {type: string}
+        allowance_left_micro_usd: {type: [integer, 'null'], description: 'What is left of this month''s included AI; null when billed to the workspace or the plan has no limit.'}
+        allowance_short: {type: boolean, description: 'The included AI left cannot pay for it: a start is refused (402).'}
+        minutes: {type: integer, description: About how long it takes.}
+    AIProcedureSuggestionRun:
+      type: object
+      required: [id, state, trigger, conversations, conversations_read, kinds, written, error_code, estimate_micro_usd, cost_micro_usd, minutes_left, requested_by, created_at, finished_at]
       properties:
         id: {type: string, format: uuid}
+        state: {type: string, enum: [queued, running, finished, failed, cancelled, too_few], description: 'too_few: fewer than 20 solved conversations; nothing was sent.'}
+        trigger: {type: string, enum: [import, manual], description: 'import: it started by itself after an import, on the server''s provider only.'}
+        conversations: {type: integer, description: 'What it reads (at most 200); in a too_few run, what there is.'}
+        conversations_read: {type: integer, description: '0 while they are being grouped, then conversations.'}
+        kinds: {type: integer, description: 'Kinds of request found (at most 8); 0 until they are read.'}
+        written: {type: integer, description: 'Procedures it added, so far.'}
+        error_code: {type: [string, 'null'], description: 'Why it failed: ai_allowance_reached, ai_failed, ai_feature_off, procedure_limit, internal or a provider''s code.'}
+        estimate_micro_usd: {type: [integer, 'null']}
+        cost_micro_usd: {type: [integer, 'null'], description: 'What it cost on the server''s provider so far; null on a workspace''s own key.'}
+        minutes_left: {type: [integer, 'null'], description: 'About how long is left; null once ended.'}
+        requested_by:
+          oneOf:
+            - {type: 'null'}
+            - {$ref: '#/components/schemas/SavedReplyPerson'}
+        created_at: {type: string, format: date-time}
+        finished_at: {type: [string, 'null'], format: date-time}
+    AIProcedure:
+      type: object
+      required: [id, name, use_when, steps, hand_off_when, tools, version, live_version, numbers_30d, last_replay, last_change, created_at, updated_at, deleted_at, purges_at, origin, needs_confirmation, warnings, source_conversations]
+      properties:
+        id: {type: string, format: uuid}
+        origin: {type: string, enum: [person, history], description: 'history: AI suggested it from past conversations.'}
+        needs_confirmation: {type: boolean, description: 'A suggestion never made live yet: live true needs confirm_live true.'}
+        warnings:
+          type: array
+          description: 'Addresses, links and numbers a suggestion repeats from past conversations, while its text still holds them: check each before it goes live.'
+          items:
+            type: object
+            required: [kind, value]
+            properties:
+              kind: {type: string, enum: [email, number, name, link, placeholder, script]}
+              value: {type: string}
+        source_conversations: {type: array, items: {$ref: '#/components/schemas/AIProcedureSource'}, description: 'The conversations a suggestion was written from, newest first; empty for one a person wrote.'}
         name: {type: string}
         use_when: {type: string}
         steps: {type: string}
@@ -16491,11 +16654,16 @@ components:
         purges_at: {type: [string, 'null'], format: date-time, description: When a procedure in the trash is deleted for good.}
     AIProcedureList:
       type: object
-      required: [items, limit, live_limit]
+      required: [items, limit, live_limit, suggestion]
       properties:
         items: {type: array, items: {$ref: '#/components/schemas/AIProcedure'}}
         limit: {type: integer}
         live_limit: {type: integer}
+        suggestion:
+          description: 'The newest run of suggestions from history; null before one.'
+          oneOf:
+            - {type: 'null'}
+            - {$ref: '#/components/schemas/AIProcedureSuggestionRun'}
     AIProcedureDraft:
       type: object
       required: [draft_id, conversation_id, number, subject, version, result, handed_off, resolved, ready_at]

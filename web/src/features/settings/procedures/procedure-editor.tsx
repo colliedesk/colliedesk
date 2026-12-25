@@ -11,6 +11,7 @@ import { Glyph } from '../ai-icons';
 import { SavedReplyHistory } from '../saved-reply-panels';
 import { useConfirmDrop, useUnsavedText } from '../settings-edits';
 import { MakeLiveDialog } from './make-live-dialog';
+import { SuggestedNotice } from './suggested-notice';
 import { procedureMessages as m } from './procedure-messages';
 import { problemCode, problemText } from './procedure-problem';
 
@@ -197,7 +198,7 @@ export function ProcedureEditor({ procedure, example: fromExample, showHistory, 
     // An existing procedure is saved and made live in one call; a new one is created first.
     if (procedure) {
       try {
-        const next = await aiProcedureApi.update(procedure.id, { updated_at: base.seen, ...changes(), live: true });
+        const next = await aiProcedureApi.update(procedure.id, { updated_at: base.seen, ...changes(), live: true, ...(procedure.needs_confirmation && { confirm_live: true }) });
         adopt(next, form);
         onLive(next);
       } catch (error) {
@@ -243,6 +244,7 @@ export function ProcedureEditor({ procedure, example: fromExample, showHistory, 
   const header = <header><h2 id={`${ids}-title`} ref={title} tabIndex={-1}>{procedure?.name ?? m.newTitle}</h2>{status}
     {procedure && <button type="button" ref={historyButton} aria-expanded={history} onClick={() => setHistory((open) => !open)}>{m.history}</button>}</header>;
   const newerNotice = newer && <div className="notice notice-plain" role="note"><span>{m.editingNewer(procedure.version, live)}</span></div>;
+  const suggested = procedure?.needs_confirmation && !readOnly && <SuggestedNotice procedure={procedure} timezone={timezone} />;
 
   const historyPanel = history && procedure && <div ref={historyBox}>
     <SavedReplyHistory key={historyRead} className="panel" title={procedure.name} timezone={timezone}
@@ -281,7 +283,7 @@ export function ProcedureEditor({ procedure, example: fromExample, showHistory, 
           <p className="pr-text">{procedure?.tools.length ? procedure.tools.map((t) => t.title ?? t.tool).join(', ') : m.noToolsPicked}</p></div>
         {saidLine}
       </div> : <form className="pr-form" aria-labelledby={`${ids}-title`} noValidate onSubmit={(event) => { event.preventDefault(); askLive(); }}>
-        {header}{newerNotice}
+        {header}{newerNotice}{suggested}
         <TextInput id={`${ids}-name`} field="name" label={m.name} value={form.name} placeholder={m.namePlaceholder} error={errors.name} onChange={set} />
         <TextInput id={`${ids}-use_when`} field="use_when" label={m.useWhen} value={form.use_when} placeholder={m.useWhenPlaceholder} help={m.useWhenHelp} error={errors.use_when} onChange={set} area="pr-short" />
         <TextInput id={`${ids}-steps`} field="steps" label={m.steps} value={form.steps} placeholder={m.stepsPlaceholder} help={m.stepsHelp} error={errors.steps} onChange={set} area="pr-steps" />
@@ -299,7 +301,7 @@ export function ProcedureEditor({ procedure, example: fromExample, showHistory, 
     </section>
     {historyPanel}
     {dialog && <MakeLiveDialog name={form.name.trim() || m.newTitle} version={procedure ? (dirty ? procedure.version + 1 : procedure.version) : 1} liveVersion={live}
-      replay={procedure?.last_replay ?? null} liveCount={liveCount} allowedTools={allowedTools} auto={auto}
+      replay={procedure?.last_replay ?? null} needsConfirm={procedure?.needs_confirmation} liveCount={liveCount} allowedTools={allowedTools} auto={auto}
       onCancel={() => setDialog(false)} onTry={onTry ? () => void tryIt() : undefined} onConfirm={makeLive} />}
   </>;
 }

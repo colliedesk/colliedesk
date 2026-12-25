@@ -67,6 +67,7 @@ var sandboxRoutes = map[string]sandboxRule{
 	"POST /api/v1/ai/chat/preview":                  ownAIKey,
 	"POST /api/v1/conversations/{id}/ai-drafts":     ownAIKey,
 	"POST /api/v1/ai/backtests":                     ownAIKey,
+	"POST /api/v1/ai/procedures/suggestions":        ownAIKey,
 	"POST /api/v1/conversations/{id}/ai-triage":     ownAIKey,
 	"POST /api/v1/kb/gaps/{id}/draft":               ownAIKey,
 	"POST /api/v1/kb/gaps/import-drafts/{id}/start": ownAIKey,
