@@ -2,6 +2,7 @@ package freshdesk_test
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -299,25 +300,32 @@ func TestUndoGivesBackThePrimaryLanguageAlsoAmongTheSupportedOnes(t *testing.T) 
 	}
 }
 
-// The report's "not imported by design" list must not deny what the import just wrote: the
-// translations and the translated category and folder names are imported and shown on the help center.
+// The report's "not imported by design" list must not deny what the import just wrote: translations,
+// translated category and folder names and article files are imported and shown on the help center.
 func TestNotImportedListMatchesImportedTranslationsAndCollectionNames(t *testing.T) {
 	env := newImportEnv(t).withSolutions()
+	env.fake.fileBody["kb-8301"] = "part,count\nscrew,4\n"
+	env.withArticleFiles(map[string]any{"id": 1.0, "name": "Parts.csv", "size": 19.0, "attachment_url": env.fake.files.URL + "/kb-8301"})
 	report := env.mustRun(t)
-	if report.KnowledgeBase.Translations.Imported == 0 || report.KnowledgeBase.CollectionNames.Imported == 0 {
-		t.Fatalf("fixture imported no translations or names: %+v %+v", report.KnowledgeBase.Translations, report.KnowledgeBase.CollectionNames)
+	if kb := report.KnowledgeBase; kb.Translations.Imported == 0 || kb.CollectionNames.Imported == 0 || kb.Files.Imported != 1 {
+		t.Fatalf("fixture imported no translations, names or file: %+v %+v %+v", kb.Translations, kb.CollectionNames, kb.Files)
 	}
-	const want = "Knowledge base: tags, views and votes of articles and translations, and an article's search title and description (seo_data), are kept only in source_meta"
+	want := []string{
+		"Knowledge base: tags, views and votes of articles and translations, and an article's search title and description (seo_data), are kept only in source_meta",
+		"Knowledge base markup Markdown cannot hold (iframes and video other than YouTube and Vimeo players, forms, scripts): left out of the article and listed; the original HTML is kept with the article and in the export",
+	}
 	var kb []string
 	for _, line := range report.NotImported {
-		if strings.HasPrefix(line, "Knowledge base:") {
+		if strings.Contains(strings.ToLower(line), "knowledge base") {
 			kb = append(kb, line)
 		}
 	}
-	if len(kb) != 1 || kb[0] != want {
-		t.Fatalf("knowledge base line of the not-imported list = %q, want %q", kb, want)
+	if !slices.Equal(kb, want) {
+		t.Fatalf("knowledge base lines of the not-imported list = %q, want %q", kb, want)
 	}
-	if !strings.Contains(report.Markdown(), want) {
-		t.Fatalf("report markdown lacks %q", want)
+	for _, line := range want {
+		if !strings.Contains(report.Markdown(), line) {
+			t.Fatalf("report markdown lacks %q", line)
+		}
 	}
 }
