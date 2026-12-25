@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { draftFileHref, type AIDraft } from './ai-draft-api';
 import { messages } from '../../messages';
+import { replyDraftMessages } from './reply-draft-messages';
 import { formatBytes } from '../../lib/format-bytes';
 import { formatDate } from '../../lib/format-date';
 
@@ -19,18 +20,18 @@ interface ReplyDraftCardProps {
 }
 
 const draftLabel = (draft: AIDraft) => (draft.written_by?.token_label
-  ? messages.replyDraftBy(draft.written_by.agent_name || messages.someone, draft.written_by.token_label)
-  : messages.replyDraftOf(draft.written_by?.agent_name || messages.someone));
+  ? replyDraftMessages.replyDraftBy(draft.written_by.agent_name || messages.someone, draft.written_by.token_label)
+  : replyDraftMessages.replyDraftOf(draft.written_by?.agent_name || messages.someone));
 
 // DraftFiles lists a draft's files as downloads; with onToggle, each has a box that keeps it on the reply.
 function DraftFiles({ draft, kept, onToggle }: { draft: AIDraft; kept?: string[]; onToggle?: (id: string, keep: boolean) => void }) {
   if (draft.files.length === 0) return null;
   return (
     <fieldset className="reply-draft-files">
-      <legend>{onToggle ? messages.draftFilesKeep : messages.draftFiles}</legend>
+      <legend>{onToggle ? replyDraftMessages.draftFilesKeep : replyDraftMessages.draftFiles}</legend>
       <ul>
         {draft.files.map((file) => <li key={file.id}>
-          {onToggle && <input type="checkbox" aria-label={messages.draftFileSend(file.filename)} checked={kept?.includes(file.id) ?? true}
+          {onToggle && <input type="checkbox" aria-label={replyDraftMessages.draftFileSend(file.filename)} checked={kept?.includes(file.id) ?? true}
             onChange={(event) => onToggle(file.id, event.target.checked)} />}
           <a href={draftFileHref(draft, file.id)} download={file.filename} title={messages.downloadAttachment(file.filename)}>{file.filename}</a>
           <span className="attachment-size">{formatBytes(file.size)}</span>
@@ -76,33 +77,33 @@ export function ReplyDraftCard({ draft, customer, onSend, onDiscard }: ReplyDraf
   return (
     <section className="reply-draft" aria-label={label}>
       <p className="reply-draft-by">{label}</p>
-      <div className="reply-draft-recipients"><span>{messages.draftTo(customer ?? messages.theCustomer)}</span>
-        {copies.length > 0 && !editing && <span>{messages.draftCc(copies)}</span>}</div>
-      {editing && copies.length > 0 && <fieldset className="reply-draft-copies"><legend>{messages.draftCopies}</legend>
+      <div className="reply-draft-recipients"><span>{replyDraftMessages.draftTo(customer ?? replyDraftMessages.theCustomer)}</span>
+        {copies.length > 0 && !editing && <span>{replyDraftMessages.draftCc(copies)}</span>}</div>
+      {editing && copies.length > 0 && <fieldset className="reply-draft-copies"><legend>{replyDraftMessages.draftCopies}</legend>
         {copies.map((address) => <label key={address} className="field-inline">
-          <input type="checkbox" aria-label={messages.draftCopy(address)} checked={kept.includes(address)}
+          <input type="checkbox" aria-label={replyDraftMessages.draftCopy(address)} checked={kept.includes(address)}
             onChange={(event) => setKept(event.target.checked ? copies.filter((item) => item === address || kept.includes(item)) : kept.filter((item) => item !== address))} />
           <span>{address}</span></label>)}
       </fieldset>}
       {editing
-        ? <textarea ref={field} className="reply-draft-edit" aria-label={messages.draftText} rows={4} value={text} maxLength={20000} onChange={(event) => setText(event.target.value)} />
+        ? <textarea ref={field} className="reply-draft-edit" aria-label={replyDraftMessages.draftText} rows={4} value={text} maxLength={20000} onChange={(event) => setText(event.target.value)} />
         : <p className="reply-draft-text">{original}</p>}
       <DraftFiles draft={draft} kept={keptFiles} onToggle={toggleFile} />
-      {failed && <p role="alert" className="error-copy">{messages.draftSendFailed}</p>}
+      {failed && <p role="alert" className="error-copy">{replyDraftMessages.draftSendFailed}</p>}
       <div className="button-row">
         <button type="button" className="primary-action" disabled={busy || (editing && !text.trim())}
-          onClick={() => void run(() => onSend(changed ? edit : undefined))}>{messages.sendDraft}</button>
+          onClick={() => void run(() => onSend(changed ? edit : undefined))}>{replyDraftMessages.sendDraft}</button>
         {!editing && <button type="button" disabled={busy} onClick={() => setEditing(true)}>{messages.edit}</button>}
-        <button type="button" className="danger-action" disabled={busy} onClick={() => void run(onDiscard)}>{messages.discardDraft}</button>
+        <button type="button" className="danger-action" disabled={busy} onClick={() => void run(onDiscard)}>{replyDraftMessages.discardDraft}</button>
       </div>
     </section>
   );
 }
 
 const ending = (draft: AIDraft) => {
-  if (draft.outcome === 'discarded') return draft.decided_by_name ? messages.draftDiscardedBy(draft.decided_by_name) : messages.draftDiscardedOnClose;
-  if (draft.outcome === 'expired') return messages.draftExpired;
-  return messages.draftReplaced;
+  if (draft.outcome === 'discarded') return draft.decided_by_name ? replyDraftMessages.draftDiscardedBy(draft.decided_by_name) : replyDraftMessages.draftDiscardedOnClose;
+  if (draft.outcome === 'expired') return replyDraftMessages.draftExpired;
+  return replyDraftMessages.draftReplaced;
 };
 
 interface EarlierDraftsProps {
@@ -160,21 +161,21 @@ export function EarlierDrafts({ drafts, timezone, onRestore, nextBefore, onLoadO
   };
   return (
     <details className="earlier-drafts">
-      <summary>{messages.earlierDrafts(shown.length)}</summary>
+      <summary>{replyDraftMessages.earlierDrafts(shown.length)}</summary>
       <ul>
         {shown.map((draft) => <li key={draft.id} className="earlier-draft">
           <p className="reply-draft-by">{draftLabel(draft)}</p>
           <p className="earlier-draft-ending">{ending(draft)}{draft.decided_at && <> · <time dateTime={draft.decided_at}>{formatDate(draft.decided_at, timezone)}</time></>}</p>
           <p className="reply-draft-text">{draft.text}</p>
           <DraftFiles draft={draft} />
-          {failed === draft.id && <p role="alert" className="error-copy">{messages.draftRestoreFailed}</p>}
+          {failed === draft.id && <p role="alert" className="error-copy">{replyDraftMessages.draftRestoreFailed}</p>}
           {onRestore && <div className="button-row">
-            <button type="button" disabled={busy !== undefined} onClick={() => void restore(draft)}>{messages.bringDraftBack}</button>
+            <button type="button" disabled={busy !== undefined} onClick={() => void restore(draft)}>{replyDraftMessages.bringDraftBack}</button>
           </div>}
         </li>)}
       </ul>
-      {loadFailed && <p role="alert" className="error-copy">{messages.olderDraftsFailed}</p>}
-      {next && onLoadOlder && <button type="button" className="link-action" disabled={loading} onClick={() => void loadOlder()}>{messages.showOlderDrafts}</button>}
+      {loadFailed && <p role="alert" className="error-copy">{replyDraftMessages.olderDraftsFailed}</p>}
+      {next && onLoadOlder && <button type="button" className="link-action" disabled={loading} onClick={() => void loadOlder()}>{replyDraftMessages.showOlderDrafts}</button>}
     </details>
   );
 }

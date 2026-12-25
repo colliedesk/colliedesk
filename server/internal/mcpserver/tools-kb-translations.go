@@ -31,6 +31,9 @@ type restKBTranslation struct {
 	DeletedBy     *restPerson           `json:"deleted_by"`
 	PurgesAt      string                `json:"purges_at"`
 	Original      *restKBOriginal       `json:"original"`
+	Attachments   []restKBAttachment    `json:"attachments"`
+	HasDraft      bool                  `json:"has_draft"`
+	Draft         *restKBDraft          `json:"draft"`
 }
 
 type restKBOriginal struct {
@@ -54,6 +57,7 @@ type kbTranslationRowOut struct {
 	Outdated    bool                 `json:"outdated"`
 	OutdatedAt  *string              `json:"outdated_at"`
 	InTrash     bool                 `json:"in_trash"`
+	HasDraft    bool                 `json:"has_draft"`
 	Slug        string               `json:"slug"`
 	PublishedAt *string              `json:"published_at"`
 	UpdatedAt   string               `json:"updated_at"`
@@ -63,7 +67,7 @@ type kbTranslationRowOut struct {
 }
 
 func kbTranslationRow(item restKBTranslation) kbTranslationRowOut {
-	return kbTranslationRowOut{ArticleID: item.ArticleID, Locale: item.Locale, Status: item.Status, Outdated: item.Outdated, OutdatedAt: item.OutdatedAt, InTrash: item.InTrash,
+	return kbTranslationRowOut{ArticleID: item.ArticleID, Locale: item.Locale, Status: item.Status, Outdated: item.Outdated, OutdatedAt: item.OutdatedAt, InTrash: item.InTrash, HasDraft: item.HasDraft,
 		Slug: item.Slug, PublishedAt: item.PublishedAt, UpdatedAt: item.UpdatedAt, LastChange: changeOut(item.LastChange), URL: item.URL, TeamText: kbTitle{item.Title}}
 }
 
@@ -80,13 +84,30 @@ type kbOriginalOut struct {
 
 type kbTranslationOut struct {
 	kbTranslationRowOut
-	TeamText        kbTeamText    `json:"team_text"`
-	LanguageVisible bool          `json:"language_visible"`
-	Original        kbOriginalOut `json:"original"`
+	TeamText        kbTeamText             `json:"team_text"`
+	LanguageVisible bool                   `json:"language_visible"`
+	Original        kbOriginalOut          `json:"original"`
+	Attachments     []kbAttachmentOut      `json:"attachments"`
+	Draft           *kbTranslationDraftOut `json:"draft"`
+}
+
+// kbTranslationDraftOut is what publishing a published translation's draft would put live.
+type kbTranslationDraftOut struct {
+	TeamText    kbTeamText        `json:"team_text"`
+	Slug        string            `json:"slug"`
+	UpdatedBy   *string           `json:"updated_by"`
+	Attachments []kbAttachmentOut `json:"attachments"`
 }
 
 func kbTranslationView(item restKBTranslation) map[string]any {
-	out := kbTranslationOut{kbTranslationRowOut: kbTranslationRow(item), TeamText: kbTeamText{item.Title, item.BodyMD, item.SEOTitle, item.SEODesc}, LanguageVisible: item.LanguageOn}
+	out := kbTranslationOut{kbTranslationRowOut: kbTranslationRow(item), TeamText: kbTeamText{item.Title, item.BodyMD, item.SEOTitle, item.SEODesc}, LanguageVisible: item.LanguageOn, Attachments: kbAttachmentsView(item.Attachments)}
+	if draft := item.Draft; draft != nil {
+		out.Draft = &kbTranslationDraftOut{TeamText: kbTeamText{draft.Title, draft.BodyMD, draft.SEOTitle, draft.SEODescription}, Slug: draft.Slug,
+			Attachments: kbAttachmentsView(draft.Attachments)}
+		if draft.UpdatedBy != nil {
+			out.Draft.UpdatedBy = &draft.UpdatedBy.Name
+		}
+	}
 	if original := item.Original; original != nil {
 		out.Original = kbOriginalOut{ArticleID: original.ID, Number: original.Number, Locale: original.Locale, Status: original.Status, Collection: original.CollectionName,
 			Version: original.Version, UpdatedAt: original.UpdatedAt, TeamText: kbTeamText{original.Title, original.BodyMD, original.SEOTitle, original.SEODesc}}
@@ -100,12 +121,13 @@ func kbTranslationPath(articleID, locale string, rest ...string) string {
 
 func (c *call) forTranslation(articleID, locale string) {
 	c.notFound = "Article " + articleID + " has no " + locale + " translation outside the trash in this workspace. colliedesk_kb_article_get lists its translations; " +
-		"colliedesk_kb_translations_trash those in the trash; colliedesk_kb_translation_create adds one."
+		"colliedesk_kb_translations_list with trash true those in the trash; colliedesk_kb_translation_create adds one."
 }
 
-func helpCenterLanguagesGet(c *call, _ map[string]any) (any, error) {
+func helpCenterLanguagesGet(c *call, arguments map[string]any) (any, error) {
+	path, _ := c.atHelpCenter("/api/v1/help-center/languages", arguments)
 	var languages map[string]any
-	if err := c.get("/api/v1/help-center/languages", nil, &languages); err != nil {
+	if err := c.get(path, nil, &languages); err != nil {
 		return nil, err
 	}
 	return map[string]any{"languages": languages}, nil
@@ -113,7 +135,8 @@ func helpCenterLanguagesGet(c *call, _ map[string]any) (any, error) {
 
 func helpCenterLanguagesSet(c *call, arguments map[string]any) (any, error) {
 	var languages map[string]any
-	if err := c.send(http.MethodPut, "/api/v1/help-center/languages", arguments, &languages); err != nil {
+	path, body := c.atHelpCenter("/api/v1/help-center/languages", arguments)
+	if err := c.send(http.MethodPut, path, body, &languages); err != nil {
 		return nil, err
 	}
 	return map[string]any{"languages": languages}, nil
@@ -123,11 +146,21 @@ func kbTranslationsList(c *call, arguments map[string]any) (any, error) {
 	args, err := decodeArguments[struct {
 		Locale string `json:"locale"`
 		State  string `json:"state"`
+		Trash  bool   `json:"trash"`
 		Limit  int    `json:"limit"`
 		Cursor string `json:"cursor"`
 	}](arguments)
 	if err != nil {
 		return nil, err
+	}
+	if args.Trash {
+		if args.Locale != "" || args.State != "" {
+			return nil, &toolError{"trash true lists every deleted translation, in any language: leave locale and state out."}
+		}
+		return kbTranslationsTrash(c, arguments)
+	}
+	if args.Locale == "" || args.State == "" {
+		return nil, &toolError{"Give locale and state (missing, outdated or translated) to list the articles one language sees, or trash true for the deleted translations."}
 	}
 	query := url.Values{"locale": {args.Locale}, "state": {args.State}}
 	if args.Limit > 0 {
@@ -274,7 +307,7 @@ func kbTranslationDelete(c *call, arguments map[string]any) (any, error) {
 		return nil, err
 	}
 	return map[string]any{"article_id": args.ArticleID, "locale": args.Locale, "in_trash": true,
-		"next": "The translation is in the trash for 30 days and off the help center; the article stays. Bring it back with colliedesk_kb_translation_undelete (article_id " +
+		"next": "The translation is in the trash for 30 days and off the help center; the article stays. Bring it back with colliedesk_kb_translation_trash (action restore, article_id " +
 			args.ArticleID + ", locale " + args.Locale + ")."}, nil
 }
 
@@ -286,12 +319,16 @@ func kbTranslationUndelete(c *call, arguments map[string]any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	c.notFound = "Article " + args.ArticleID + " has no " + args.Locale + " translation in the trash of this workspace. List the trash with colliedesk_kb_translations_trash."
+	c.notFound = "Article " + args.ArticleID + " has no " + args.Locale + " translation in the trash of this workspace. List the trash with colliedesk_kb_translations_list (trash true)."
 	var restored restKBTranslation
 	if err := c.send(http.MethodPost, kbTranslationPath(args.ArticleID, args.Locale, "/restore"), map[string]any{"updated_at": args.UpdatedAt}, &restored); err != nil {
 		return nil, err
 	}
-	return kbTranslationView(restored), nil
+	answer := kbTranslationView(restored)
+	answer["article_id"] = args.ArticleID
+	answer["locale"] = args.Locale
+	answer["in_trash"] = false
+	return answer, nil
 }
 
 func kbTranslationHistory(c *call, arguments map[string]any) (any, error) {

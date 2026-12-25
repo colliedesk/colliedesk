@@ -26,8 +26,8 @@ you can use:
 - **AI & agents** (`/settings/ai`): two tabs, **Built-in AI** and **External AI agents**
   (`?tab=built-in`, `external`). Agent tokens are on **External AI agents**, a tab offered to people who
   make, revoke or hold agent tokens.
-- **Conversation fields** (`/settings/fields`): reserved, marked **Coming**. The page says what is
-  coming.
+- **Conversation fields** (`/settings/fields`): the [fields your team keeps](conversation-fields.md) on
+  every conversation.
 - **Data** (`/settings/data`): import from Freshdesk and export all data.
 - **Plan and billing**, on Colliedesk Cloud. A dot after its name means the last payment failed.
 
@@ -120,10 +120,33 @@ A server you run yourself works the same way when it sets
 [`HELP_CENTER_DOMAIN`](../self-host/running-behind-proxy.md#workspace-host-names); without it everything
 stays on the server's one address.
 
-## API and AI agents
+## What your customers see
+
+No email, page or script your customers get carries Colliedesk's name as a brand: not the sender's
+name, the subject or the text of an email, not the help center, the help chat, the rating page or their
+browser tab. There is nothing to turn on. A help center with no [favicon](knowledge-base.md#brand) of
+yours shows a blank tab icon and home screen icon. What your team sees (the app, sign-in, the emails
+Colliedesk sends your team) keeps the name.
+
+On Colliedesk Cloud some addresses your customers can see are still Colliedesk's:
+
+| What shows it | When | What replaces it with your own domain |
+| --- | --- | --- |
+| The `From` address of replies, notices and rating requests (`reply+…@` on the shared sending domain) | Until you verify your domain or connect your mailbox | [Verify your domain](email-channel.md#send-from-your-own-domain), or connect [Gmail](email-channel.md#send-replies-from-gmail) or [Microsoft 365](email-channel.md#send-replies-from-microsoft-365) |
+| Their `Reply-To` address (`reply+…@` on the same domain) | Until mail from your support mailbox has arrived in Colliedesk | [Forward your mailbox](email-channel.md#2-forward-its-mail-to-colliedesk) |
+| The `From` address of the two My requests emails (`noreply@` on the same domain) | Always | Not possible yet ([#943](https://github.com/colliedesk/colliedesk/issues/943)) |
+| `<address>.colliedesk.com` in the help center, the help chat and its script on your site | Until you set a custom domain | A [custom domain](knowledge-base.md#custom-domain) |
+| `support@<address>.colliedesk.com`, and the same domain in the `Message-ID` header | While it is your support address | Your own support address |
+| The app's address in the [rating links](satisfaction.md) and in the feedback links of a reply AI sent | Always, also with a custom domain | Not possible yet ([#943](https://github.com/colliedesk/colliedesk/issues/943)) |
+| The app's address in the Submit URL of a [web form](web-form.md), in your site's code | Always | Not possible yet ([#943](https://github.com/colliedesk/colliedesk/issues/943)) |
+| Colliedesk's mail server (`mx.colliedesk.com`) or the shared sending domain, in a bounce message and in the technical headers most mail programs hide | Mail that passes through Colliedesk's servers | With your own support address, your mail provider bounces mail to a wrong address itself. Headers: not possible yet |
+
+On a server you run yourself, every one of these is your own domain.
+
+## For developers and AI agents
 
 - `PATCH /api/v1/workspace/name` with `{"name": "Acme Support Team"}` renames the workspace. It needs
   `workspace:update` (the Admin role has it), from a person or an agent token; without it the answer is
   403 `permission_missing`.
-- An AI agent uses `colliedesk_workspace_rename` (`workspace:update`), and changes the address with
+- An AI agent uses `colliedesk_workspace_settings_update` with `name` (`workspace:update`), and changes the address with
   `colliedesk_workspace_slug_change`. A token created before roles cannot; it needs a new token.

@@ -14,10 +14,14 @@ const defaultChecks = [
   check('header_text_on_header', 'colors.header_text', '#16201c', '#ffffff', 16.7), check('ink_on_primary', 'colors.primary', '#ffffff', '#17675a', 6.72),
   check('footer_ink_on_footer', 'colors.footer', '#16201c', '#ffffff', 16.7), check('primary_on_background', 'colors.primary', '#17675a', '#f5f7f5', 6.24, 3),
 ];
+const noSocial = { x: null, linkedin: null, facebook: null, youtube: null, github: null, instagram: null };
 const noColors = { primary: null, header: null, header_text: null, background: null, text: null, link: null, footer: null };
 const saved = {
   logo_media_id: ids.image, favicon_media_id: null, logo_alt: 'Acme', linkback_url: 'https://acme.example/', contact_url: null, contact_phone: '+1 555 0100',
-  colors: { ...noColors, primary: '#0b5cad' }, body_font: 'humanist-sans', heading_font: null, custom_css: '', content_version: 4, updated_at: '2026-10-22T00:00:00Z', checks: defaultChecks,
+  colors: { ...noColors, primary: '#0b5cad' }, body_font: 'humanist-sans', heading_font: null, custom_css: '',
+  home_label: null, solutions_label: null, tab_defaults: { home: 'Home', solutions: 'Solutions' }, content_version: 4, updated_at: '2026-10-22T00:00:00Z', checks: defaultChecks,
+  contact_off: false, contact_default: null,
+  header_links: [], footer_links: [], social_links: noSocial, show_article_counts: false,
 };
 const preview = {
   html: `<!doctype html><meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="${previewPolicy(window.location.origin)}">\n<h1>Acme help</h1>`,
@@ -59,8 +63,10 @@ test('an admin saves the brand and is told it is live on the next page load', as
   fireEvent.click(screen.getByRole('button', { name: 'Save brand' }));
   expect(await screen.findByText('Saved. Live on the next page load.')).toHaveAttribute('role', 'status');
   expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({
-    logo_media_id: ids.image, favicon_media_id: null, logo_alt: 'Acme', linkback_url: 'https://acme.example/help', contact_url: null, contact_phone: '+1 555 0100',
-    colors: { ...noColors, primary: '#0b5cad' }, body_font: 'humanist-sans', heading_font: 'system-sans', custom_css: '',
+    logo_media_id: ids.image, favicon_media_id: null, logo_alt: 'Acme', home_label: null, solutions_label: null,
+    linkback_url: 'https://acme.example/help', contact_url: null, contact_phone: '+1 555 0100',
+    colors: { ...noColors, primary: '#0b5cad' }, body_font: 'humanist-sans', heading_font: 'system-sans', custom_css: '', contact_off: false,
+    header_links: [], footer_links: [], social_links: noSocial, show_article_counts: false,
   });
 });
 
@@ -108,8 +114,9 @@ test('each color resets to its default, and the whole brand resets to the defaul
   fireEvent.click(screen.getByRole('button', { name: 'Save brand' }));
   await screen.findByText('Saved. Live on the next page load.');
   expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({
-    logo_media_id: null, favicon_media_id: null, logo_alt: '', linkback_url: null, contact_url: null, contact_phone: null,
-    colors: noColors, body_font: null, heading_font: null, custom_css: '',
+    logo_media_id: null, favicon_media_id: null, logo_alt: '', home_label: null, solutions_label: null, linkback_url: null, contact_url: null, contact_phone: null,
+    colors: noColors, body_font: null, heading_font: null, custom_css: '', contact_off: false,
+    header_links: [], footer_links: [], social_links: noSocial, show_article_counts: false,
   });
 });
 
@@ -135,6 +142,73 @@ test('the preview sends the theme being edited and each color shows its contrast
   expect(sent.theme.colors.text).toBe('#999999');
 });
 
+test('an admin renames the Home and Solutions tabs for the primary language; an empty label goes back to the translated word', async () => {
+  const french = { ...saved, solutions_label: 'Base de connaissances', tab_defaults: { home: 'Accueil', solutions: 'Solutions' } };
+  const calls = serve({
+    'GET /api/v1/help-center/theme': () => json(200, french),
+    'GET /api/v1/help-centers': () => json(200, { help_centers: [{ id: '00000000-0000-4000-8000-000000000001', name: 'Acme', handle: null, primary: true, enabled: true, title: 'Acme',
+      locale: 'fr', require_approval: false, show_tags: false, show_author: false, request_form: false, request_suggestions: true, content_version: 4, updated_at: null, url: 'https://acme.example' }], limit: 25 }),
+    'POST /api/v1/help-center/theme/preview': () => json(200, preview),
+    'PUT /api/v1/help-center/theme': (call) => json(200, { ...french, ...(call.body as object) }),
+  });
+  open(true);
+  const home = await screen.findByRole('textbox', { name: 'Home label' });
+  const solutions = screen.getByRole('textbox', { name: 'Solutions label' });
+  expect(home).toHaveAttribute('placeholder', 'Accueil');
+  // 40 characters, counted by the server: an emoji is two UTF-16 units, so the field takes 80 and the server says when it is too long.
+  expect(home).toHaveAttribute('maxLength', '80');
+  expect(solutions).toHaveValue('Base de connaissances');
+  await waitFor(() => expect(home).toHaveAccessibleDescription('Used on French pages; other languages keep theirs.'));
+  fireEvent.change(home, { target: { value: ' Démarrer ' } });
+  // The preview shows the label as it is typed.
+  await waitFor(() => expect((calls.filter((call) => call.method === 'POST').at(-1)?.body as { theme: { home_label: string | null } }).theme.home_label).toBe('Démarrer'));
+  fireEvent.change(solutions, { target: { value: '   ' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save brand' }));
+  expect(await screen.findByText('Saved. Live on the next page load.')).toBeInTheDocument();
+  expect(calls.find((call) => call.method === 'PUT')?.body).toMatchObject({ home_label: 'Démarrer', solutions_label: null });
+  // Reset to default look empties both, so the translated words come back on save.
+  fireEvent.click(screen.getByRole('button', { name: 'Reset to default look' }));
+  expect(home).toHaveValue('');
+  expect(solutions).toHaveValue('');
+});
+
+test('a tab label longer than 40 characters stays out of the preview and its field says so, before any save', async () => {
+  const calls = serve({
+    'GET /api/v1/help-center/theme': () => json(200, saved),
+    'POST /api/v1/help-center/theme/preview': () => json(200, preview),
+  });
+  open(true);
+  const home = await screen.findByRole('textbox', { name: 'Home label' });
+  // 40 emoji are 40 characters: the field takes them, and the preview shows them.
+  fireEvent.change(home, { target: { value: '😀'.repeat(40) } });
+  await waitFor(() => expect((calls.filter((call) => call.method === 'POST').at(-1)?.body as { theme: { home_label: string | null } }).theme.home_label).toBe('😀'.repeat(40)));
+  expect(home).toHaveAccessibleDescription('Other languages keep their own word.');
+  fireEvent.change(home, { target: { value: 'a'.repeat(41) } });
+  await waitFor(() => expect(home).toHaveAccessibleDescription(expect.stringContaining('Not in the preview yet: use at most 40 characters.')));
+  await waitFor(() => expect((calls.filter((call) => call.method === 'POST').at(-1)?.body as { theme: { home_label: string | null } }).theme.home_label).toBeNull());
+  expect(home).not.toHaveAttribute('aria-invalid');
+  expect(screen.queryByText('The preview could not be shown.')).not.toBeInTheDocument();
+});
+
+test('a tab label the server refuses takes the focus and says why; before the language is known the note still says the rule', async () => {
+  serve({
+    'GET /api/v1/help-center/theme': () => json(200, saved),
+    'POST /api/v1/help-center/theme/preview': () => json(200, preview),
+    'PUT /api/v1/help-center/theme': () => json(422, { error: { code: 'validation_failed', message: 'Check the highlighted fields. Nothing was saved.', fields: { solutions_label: 'Use at most 40 characters.' } } }),
+  });
+  open(true);
+  const solutions = await screen.findByRole('textbox', { name: 'Solutions label' });
+  expect(solutions).toHaveAccessibleDescription('Other languages keep their own word.');
+  fireEvent.change(solutions, { target: { value: 'Help' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save brand' }));
+  await waitFor(() => expect(solutions).toHaveFocus());
+  expect(solutions).toHaveAttribute('aria-invalid', 'true');
+  expect(solutions).toHaveAccessibleDescription(expect.stringContaining('Use at most 40 characters.'));
+  // Typing again clears the refusal.
+  fireEvent.change(solutions, { target: { value: 'Help center' } });
+  expect(solutions).not.toHaveAttribute('aria-invalid');
+});
+
 test('an agent sees the brand but has no control to change it', async () => {
   serve({ 'GET /api/v1/help-center/theme': () => json(200, saved), 'POST /api/v1/help-center/theme/preview': () => json(200, preview) });
   open(false);
@@ -143,6 +217,7 @@ test('an agent sees the brand but has no control to change it', async () => {
   expect(within(values).getByText('#0b5cad')).toBeInTheDocument();
   expect(within(values).getByText('Humanist sans')).toBeInTheDocument();
   expect(within(values).getByText('Custom CSS').nextElementSibling).toHaveTextContent('None');
+  expect(within(values).getByText('Home label').nextElementSibling).toHaveTextContent('Default (Home)');
   expect(screen.getByText('Only admins can change the brand.')).toBeInTheDocument();
   expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
@@ -338,4 +413,308 @@ test('the custom CSS field, while a refusal shows in place of the help, describe
   await waitFor(() => expect(css).toHaveAttribute('aria-invalid', 'true'));
   const missing = (css.getAttribute('aria-describedby') ?? '').split(/\s+/).filter((part) => part && !document.getElementById(part));
   expect(missing).toEqual([]);
+});
+
+test('the contact link says it falls back to the support address, and unticking Show a contact link hides it on every page once saved', async () => {
+  const calls = serve({
+    'GET /api/v1/help-center/theme': () => json(200, { ...saved, contact_default: 'mailto:help@acme.example' }),
+    'POST /api/v1/help-center/theme/preview': () => json(200, preview),
+    'PUT /api/v1/help-center/theme': (call) => json(200, { ...saved, ...(call.body as object), contact_default: 'mailto:help@acme.example' }),
+  });
+  open(true);
+  const show = await screen.findByRole('checkbox', { name: 'Show a contact link' });
+  const contact = screen.getByRole('textbox', { name: 'Contact link' });
+  expect(show).toBeChecked();
+  expect(contact).toHaveAccessibleDescription('Empty uses help@acme.example.');
+  expect(contact).toHaveAttribute('placeholder', 'mailto:help@acme.example');
+  // The checkbox sits between the website and the contact link, in the order of the page.
+  const order = [screen.getByRole('textbox', { name: 'Your website' }), show, contact];
+  order.slice(1).forEach((control, i) => expect(order[i]!.compareDocumentPosition(control) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy());
+
+  fireEvent.click(show);
+  expect(show).not.toBeChecked();
+  // The link stays editable: only the hint says the state.
+  expect(contact).toBeEnabled();
+  expect(contact).toHaveAccessibleDescription('Hidden on every page. The phone number still shows.');
+  await waitFor(() => {
+    const sent = calls.filter((call) => call.method === 'POST').at(-1)?.body as { theme: Record<string, unknown> };
+    expect(sent.theme).toMatchObject({ contact_off: true });
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Save brand' }));
+  await screen.findByText('Saved. Live on the next page load.');
+  expect(calls.find((call) => call.method === 'PUT')?.body).toMatchObject({ contact_off: true, contact_url: null });
+
+  // A written link says where it shows, and Reset to default look ticks the box again.
+  fireEvent.click(show);
+  fireEvent.change(contact, { target: { value: 'https://acme.example/contact' } });
+  expect(contact).toHaveAccessibleDescription('Shown in the footer: an https:// address, or mailto: and one email address.');
+  fireEvent.click(show);
+  fireEvent.click(screen.getByRole('button', { name: 'Reset to default look' }));
+  expect(show).toBeChecked();
+  expect(contact).toHaveValue('');
+});
+
+test('with no email channel, the empty contact link says there is no link and where to connect one', async () => {
+  serve({ 'GET /api/v1/help-center/theme': () => json(200, saved), 'POST /api/v1/help-center/theme/preview': () => json(200, preview) });
+  open(true);
+  const contact = await screen.findByRole('textbox', { name: 'Contact link' });
+  expect(contact).toHaveAccessibleDescription('Empty: no link. Connect email to use its address.');
+  expect(contact).not.toHaveAttribute('placeholder');
+  fireEvent.click(screen.getByRole('button', { name: 'About Contact link' }));
+  expect(screen.getByRole('link', { name: 'Open email channels' })).toHaveAttribute('href', '/settings/channels');
+});
+
+test('a refusal of the contact switch moves the focus to it', async () => {
+  serve({
+    'GET /api/v1/help-center/theme': () => json(200, saved),
+    'POST /api/v1/help-center/theme/preview': () => json(200, preview),
+    'PUT /api/v1/help-center/theme': () => json(422, { error: { code: 'validation_failed', message: 'Check the highlighted fields. Nothing was saved.', fields: { contact_off: 'Send true or false.', contact_phone: 'Use digits.' } } }),
+  });
+  open(true);
+  const show = await screen.findByRole('checkbox', { name: 'Show a contact link' });
+  fireEvent.click(screen.getByRole('button', { name: 'Save brand' }));
+  await waitFor(() => expect(show).toHaveFocus());
+  expect(show).toHaveAttribute('aria-invalid', 'true');
+  expect(show).toHaveAccessibleDescription('Send true or false.');
+});
+
+test('someone who cannot change the brand reads whether the pages show a contact link and which', async () => {
+  const values = async (theme: object) => {
+    serve({ 'GET /api/v1/help-center/theme': () => json(200, { ...saved, ...theme }), 'POST /api/v1/help-center/theme/preview': () => json(200, preview) });
+    const { unmount } = render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><HelpCenterThemeForm canManage={false} /></QueryClientProvider>);
+    const shown = within(await screen.findByRole('list', { name: 'Brand' })).getByText('Contact link').nextElementSibling?.textContent;
+    unmount();
+    return shown;
+  };
+  expect(await values({ contact_default: 'mailto:help@acme.example' })).toBe('help@acme.example (default)');
+  expect(await values({ contact_default: 'mailto:help@acme.example', contact_url: 'https://acme.example/contact' })).toBe('https://acme.example/contact');
+  expect(await values({ contact_default: 'mailto:help@acme.example', contact_off: true })).toBe('Off');
+  expect(await values({})).toBe('None');
+});
+
+test('an admin adds, orders and removes header links; Save sends them in order and leaves out a row with nothing written', async () => {
+  const calls = serve({
+    'GET /api/v1/help-center/theme': () => json(200, { ...saved, header_links: [{ label: 'Pricing', url: 'https://acme.example/pricing' }] }),
+    'POST /api/v1/help-center/theme/preview': () => json(200, preview),
+    'PUT /api/v1/help-center/theme': (call) => json(200, { ...saved, ...(call.body as object) }),
+  });
+  open(true);
+  const list = await screen.findByRole('group', { name: 'Header links' });
+  expect(within(list).getByText('1 of 5')).toBeInTheDocument();
+  fireEvent.click(within(list).getByRole('button', { name: 'Add header link' }));
+  // The new row's label takes the focus, and the list says what happened.
+  const second = within(list).getByRole('group', { name: 'Link 2' });
+  await waitFor(() => expect(within(second).getByRole('textbox', { name: 'Label' })).toHaveFocus());
+  expect(within(list).getByRole('status')).toHaveTextContent('Link 2 added.');
+  fireEvent.change(within(second).getByRole('textbox', { name: 'Label' }), { target: { value: ' Status ' } });
+  fireEvent.change(within(second).getByRole('textbox', { name: 'Address' }), { target: { value: 'https://status.acme.example' } });
+  // Moving the second row up keeps the focus on it and reads out its new place.
+  fireEvent.click(within(second).getByRole('button', { name: 'Move link 2 up' }));
+  await waitFor(() => expect(within(list).getByRole('status')).toHaveTextContent('Moved link 2 to place 1 of 2.'));
+  expect(within(within(list).getByRole('group', { name: 'Link 1' })).getByRole('textbox', { name: 'Label' })).toHaveValue(' Status ');
+  // A third row left empty is not sent.
+  fireEvent.click(within(list).getByRole('button', { name: 'Add header link' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save brand' }));
+  await screen.findByText('Saved. Live on the next page load.');
+  expect(calls.find((call) => call.method === 'PUT')?.body).toMatchObject({
+    header_links: [{ label: 'Status', url: 'https://status.acme.example' }, { label: 'Pricing', url: 'https://acme.example/pricing' }],
+  });
+  // Removing a row moves the focus to the remove button of the row that takes its place.
+  const after = screen.getByRole('group', { name: 'Header links' });
+  fireEvent.click(within(after).getByRole('button', { name: 'Remove link 1' }));
+  expect(within(after).getByRole('button', { name: 'Remove link 1' })).toHaveFocus();
+  expect(within(after).getByRole('status')).toHaveTextContent('Status removed.');
+  fireEvent.click(within(after).getByRole('button', { name: 'Remove link 1' }));
+  expect(within(after).getByRole('button', { name: 'Add header link' })).toHaveFocus();
+  expect(within(after).getByText('None')).toBeInTheDocument();
+});
+
+test('at five header links Add says the limit and adds nothing; a row still being typed stays out of the preview', async () => {
+  const five = Array.from({ length: 5 }, (_, index) => ({ label: `Link ${index}`, url: `https://acme.example/${index}` }));
+  const calls = serve({
+    'GET /api/v1/help-center/theme': () => json(200, { ...saved, header_links: five.slice(0, 4) }),
+    'POST /api/v1/help-center/theme/preview': () => json(200, preview),
+  });
+  open(true);
+  const list = await screen.findByRole('group', { name: 'Header links' });
+  fireEvent.click(within(list).getByRole('button', { name: 'Add header link' }));
+  const fifth = within(list).getByRole('group', { name: 'Link 5' });
+  fireEvent.change(within(fifth).getByRole('textbox', { name: 'Address' }), { target: { value: 'http://acme.example/blog' } });
+  expect(within(fifth).getByText('Not in the preview: needs a label and an https:// address.')).toBeInTheDocument();
+  await waitFor(() => {
+    const last = calls.filter((call) => call.path.endsWith('/theme/preview')).at(-1)?.body as { theme: { header_links: unknown[] } } | undefined;
+    expect(last?.theme.header_links).toEqual(five.slice(0, 4));
+  });
+  const add = within(list).getByRole('button', { name: 'Add header link' });
+  expect(add).toHaveAttribute('aria-disabled', 'true');
+  expect(add).toHaveAccessibleDescription('Up to 5 header links.');
+  expect(within(list).getByText('5 of 5')).toBeInTheDocument();
+  fireEvent.click(add);
+  expect(within(list).queryByRole('group', { name: 'Link 6' })).not.toBeInTheDocument();
+});
+
+test('a refused link names its field; the focus goes to the first, and an edit of the row clears only that message', async () => {
+  serve({
+    'GET /api/v1/help-center/theme': () => json(200, saved),
+    'POST /api/v1/help-center/theme/preview': () => json(200, preview),
+    'PUT /api/v1/help-center/theme': () => json(422, { error: { code: 'validation_failed', message: 'Nothing was saved.', fields: {
+      'footer_links.0.url': 'Send an absolute https address.', 'social_links.x': 'An X address is on x.com or twitter.com.',
+    } } }),
+  });
+  open(true);
+  const footer = await screen.findByRole('group', { name: 'Footer links' });
+  fireEvent.click(within(footer).getByRole('button', { name: 'Add footer link' }));
+  const row = within(footer).getByRole('group', { name: 'Link 1' });
+  fireEvent.change(within(row).getByRole('textbox', { name: 'Label' }), { target: { value: 'Blog' } });
+  fireEvent.change(within(row).getByRole('textbox', { name: 'Address' }), { target: { value: 'http://acme.example/blog' } });
+  const x = screen.getByRole('textbox', { name: 'X' });
+  fireEvent.change(x, { target: { value: 'https://mastodon.example/@acme' } });
+  // Before saving, the social field already says where an X address is.
+  expect(x).toHaveAccessibleDescription('An X address is on x.com or twitter.com.');
+  fireEvent.click(screen.getByRole('button', { name: 'Save brand' }));
+  const address = within(row).getByRole('textbox', { name: 'Address' });
+  await waitFor(() => expect(address).toHaveFocus());
+  expect(address).toHaveAttribute('aria-invalid', 'true');
+  expect(address).toHaveAccessibleDescription('Send an absolute https address.');
+  expect(x).toHaveAttribute('aria-invalid', 'true');
+  fireEvent.change(address, { target: { value: 'https://acme.example/blog' } });
+  expect(address).not.toHaveAttribute('aria-invalid');
+  expect(x).toHaveAttribute('aria-invalid', 'true');
+});
+
+test('social accounts send one address per network, empty as null, and an agent reads the links and accounts set', async () => {
+  const calls = serve({
+    'GET /api/v1/help-center/theme': () => json(200, saved),
+    'POST /api/v1/help-center/theme/preview': () => json(200, preview),
+    'PUT /api/v1/help-center/theme': (call) => json(200, { ...saved, ...(call.body as object) }),
+  });
+  open(true);
+  const github = await screen.findByRole('textbox', { name: 'GitHub' });
+  expect(screen.getAllByRole('textbox').filter((box) => box.id.startsWith('theme-social-links-')).map((box) => box.id))
+    .toEqual(['x', 'linkedin', 'facebook', 'youtube', 'github', 'instagram'].map((key) => `theme-social-links-${key}`));
+  fireEvent.change(github, { target: { value: ' https://github.com/acme ' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save brand' }));
+  await screen.findByText('Saved. Live on the next page load.');
+  expect(calls.find((call) => call.method === 'PUT')?.body).toMatchObject({ social_links: { ...noSocial, github: 'https://github.com/acme' } });
+});
+
+test('someone who cannot change the brand reads its links and social accounts by name', async () => {
+  serve({
+    'GET /api/v1/help-center/theme': () => json(200, {
+      ...saved, header_links: [{ label: 'Pricing', url: 'https://acme.example/pricing' }, { label: 'Status', url: 'https://status.acme.example' }],
+      social_links: { ...noSocial, x: 'https://x.com/acme', linkedin: 'https://linkedin.com/company/acme' },
+    }),
+    'POST /api/v1/help-center/theme/preview': () => json(200, preview),
+  });
+  open(false);
+  const values = await screen.findByRole('list', { name: 'Brand' });
+  expect(within(values).getByText('Header links').nextElementSibling).toHaveTextContent('Pricing, Status');
+  expect(within(values).getByText('Footer links').nextElementSibling).toHaveTextContent('None');
+  expect(within(values).getByText('Social accounts').nextElementSibling).toHaveTextContent('X, LinkedIn');
+});
+
+test('a refusal of a link after an empty row marks the row that was refused, not the empty one', async () => {
+  const calls = serve({
+    'GET /api/v1/help-center/theme': () => json(200, saved),
+    'POST /api/v1/help-center/theme/preview': () => json(200, preview),
+    // The server counts only the links sent: the empty first row is left out, so "Blog" is footer_links.0.
+    'PUT /api/v1/help-center/theme': () => json(422, { error: { code: 'validation_failed', message: 'Nothing was saved.', fields: { 'footer_links.0.url': 'Send an absolute https address.' } } }),
+  });
+  open(true);
+  const footer = await screen.findByRole('group', { name: 'Footer links' });
+  fireEvent.click(within(footer).getByRole('button', { name: 'Add footer link' }));
+  fireEvent.click(within(footer).getByRole('button', { name: 'Add footer link' }));
+  const [empty, blog] = [within(footer).getByRole('group', { name: 'Link 1' }), within(footer).getByRole('group', { name: 'Link 2' })];
+  fireEvent.change(within(blog).getByRole('textbox', { name: 'Label' }), { target: { value: 'Blog' } });
+  fireEvent.change(within(blog).getByRole('textbox', { name: 'Address' }), { target: { value: 'http://acme.example/blog' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save brand' }));
+  const address = within(blog).getByRole('textbox', { name: 'Address' });
+  await waitFor(() => expect(address).toHaveFocus());
+  expect((calls.find((call) => call.method === 'PUT')?.body as { footer_links: unknown[] }).footer_links).toEqual([{ label: 'Blog', url: 'http://acme.example/blog' }]);
+  expect(address).toHaveAttribute('aria-invalid', 'true');
+  expect(address).toHaveAccessibleDescription('Send an absolute https address.');
+  expect(within(empty).getByRole('textbox', { name: 'Address' })).not.toHaveAttribute('aria-invalid');
+});
+
+test('a link label of 40 emoji fits the field and the preview; at 41 the preview leaves it out and says to shorten it', async () => {
+  const calls = serve({
+    'GET /api/v1/help-center/theme': () => json(200, saved),
+    'POST /api/v1/help-center/theme/preview': () => json(200, preview),
+  });
+  open(true);
+  const header = await screen.findByRole('group', { name: 'Header links' });
+  fireEvent.click(within(header).getByRole('button', { name: 'Add header link' }));
+  const row = within(header).getByRole('group', { name: 'Link 1' });
+  const label = within(row).getByRole('textbox', { name: 'Label' });
+  // The field counts UTF-16 units: 40 emoji are 80 of them.
+  expect(label).toHaveAttribute('maxLength', '80');
+  fireEvent.change(label, { target: { value: '🙂'.repeat(40) } });
+  fireEvent.change(within(row).getByRole('textbox', { name: 'Address' }), { target: { value: 'https://acme.example/' } });
+  await waitFor(() => {
+    const last = calls.filter((call) => call.path.endsWith('/theme/preview')).at(-1)?.body as { theme: { header_links: unknown[] } } | undefined;
+    expect(last?.theme.header_links).toEqual([{ label: '🙂'.repeat(40), url: 'https://acme.example/' }]);
+  });
+  expect(within(row).queryByText('Not in the preview: needs a label and an https:// address.')).not.toBeInTheDocument();
+  fireEvent.change(label, { target: { value: '🙂'.repeat(41) } });
+  expect(within(row).getByText('Not in the preview: use at most 40 characters.')).toBeInTheDocument();
+  expect(within(row).queryByText('Not in the preview: needs a label and an https:// address.')).not.toBeInTheDocument();
+});
+
+test('Topics, after the footer and before the colors, turns on the number of articles beside each topic; the preview and Save send it and Reset turns it off', async () => {
+  const calls = serve({
+    'GET /api/v1/help-center/theme': () => json(200, saved),
+    'POST /api/v1/help-center/theme/preview': () => json(200, preview),
+    'PUT /api/v1/help-center/theme': (call) => json(200, { ...saved, ...(call.body as object) }),
+  });
+  open(true);
+  const counts = await screen.findByRole('checkbox', { name: 'Show the number of articles beside each topic' });
+  expect(counts).not.toBeChecked();
+  expect(counts).toHaveAccessibleDescription('Also beside sections; home cards end with “View all 12”.');
+  expect(within(screen.getByRole('group', { name: 'Topics' })).getByRole('checkbox')).toBe(counts);
+  // In the order of the page: the footer's social accounts, then Topics, then the colors.
+  const order = [screen.getByRole('textbox', { name: 'Instagram' }), counts, screen.getByRole('textbox', { name: 'Primary color' })];
+  order.slice(1).forEach((control, i) => expect(order[i]!.compareDocumentPosition(control) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy());
+
+  fireEvent.click(counts);
+  expect(counts).toBeChecked();
+  await waitFor(() => {
+    const sent = calls.filter((call) => call.method === 'POST').at(-1)?.body as { theme: Record<string, unknown> };
+    expect(sent.theme).toMatchObject({ show_article_counts: true });
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Save brand' }));
+  await screen.findByText('Saved. Live on the next page load.');
+  expect(calls.find((call) => call.method === 'PUT')?.body).toMatchObject({ show_article_counts: true });
+  expect(counts).toBeChecked();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Reset to default look' }));
+  expect(counts).not.toBeChecked();
+});
+
+test('a refusal of the article counts moves the focus to its checkbox and says why under it', async () => {
+  serve({
+    'GET /api/v1/help-center/theme': () => json(200, saved),
+    'POST /api/v1/help-center/theme/preview': () => json(200, preview),
+    'PUT /api/v1/help-center/theme': () => json(422, { error: { code: 'validation_failed', message: 'Check the highlighted fields. Nothing was saved.', fields: { show_article_counts: 'Send true or false.', 'colors.text': 'Use #rrggbb.' } } }),
+  });
+  open(true);
+  const counts = await screen.findByRole('checkbox', { name: 'Show the number of articles beside each topic' });
+  fireEvent.click(screen.getByRole('button', { name: 'Save brand' }));
+  await waitFor(() => expect(counts).toHaveFocus());
+  expect(counts).toHaveAttribute('aria-invalid', 'true');
+  expect(counts).toHaveAccessibleDescription('Send true or false.');
+});
+
+test('someone who cannot change the brand reads whether the pages show article counts', async () => {
+  const value = async (on: boolean) => {
+    serve({ 'GET /api/v1/help-center/theme': () => json(200, { ...saved, show_article_counts: on }), 'POST /api/v1/help-center/theme/preview': () => json(200, preview) });
+    const { unmount } = render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><HelpCenterThemeForm canManage={false} /></QueryClientProvider>);
+    const item = within(await screen.findByRole('list', { name: 'Brand' })).getByText('Article counts');
+    const shown = item.nextElementSibling?.textContent;
+    // Right after the social accounts, as on the form.
+    expect(item.closest('li')?.previousElementSibling?.textContent).toMatch(/^Social accounts/);
+    unmount();
+    return shown;
+  };
+  expect(await value(true)).toBe('On');
+  expect(await value(false)).toBe('Off');
 });

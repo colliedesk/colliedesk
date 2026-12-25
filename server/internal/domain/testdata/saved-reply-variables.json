@@ -1,0 +1,24 @@
+{
+  "about": "Cases both fillers of saved reply variables must agree on: web/src/lib/saved-reply-variables.ts (the reply box) and domain.RenderSavedReply (the apply route).",
+  "render": [
+    {"body": "Hi {{customer.name}},\nThanks, {{customer.name}}.\n{{agent.name}}", "customer_name": "Mai Linh", "agent_name": "Chinh", "want": "Hi Mai Linh,\nThanks, Mai Linh.\nChinh"},
+    {"body": "Hi {{ customer.name }} from {{agent.name  }}", "customer_name": "Mai Linh", "agent_name": "Chinh", "want": "Hi Mai Linh from Chinh"},
+    {"body": "See {{ticket.url}} {{customer.name}} {{customer.name}", "customer_name": "An", "agent_name": "", "want": "See {{ticket.url}} An {{customer.name}"},
+    {"body": "Hi {{customer.name}}, thanks.", "customer_name": "", "agent_name": "Chinh", "want": "Hi, thanks."},
+    {"body": "Hello {{customer.name}} and welcome", "customer_name": "   ", "agent_name": "", "want": "Hello and welcome"},
+    {"body": "{{customer.name}}", "customer_name": "", "agent_name": "", "want": ""},
+    {"body": "Regards,\n{{agent.name}}", "customer_name": "An", "agent_name": "", "want": "Regards,\n"},
+    {"body": "Sent by {{agent.name}}.", "customer_name": "", "agent_name": "", "want": "Sent by."},
+    {"body": "Hi {{customer.name}}", "customer_name": "A$&B$1", "agent_name": "x", "want": "Hi A$&B$1"},
+    {"body": "Hi {{customer.name}} / {{agent.name}}", "customer_name": "{{agent.name}}", "agent_name": "Chinh", "want": "Hi {{agent.name}} / Chinh"},
+    {"body": "Chào {{customer.name}}", "customer_name": "  Nguyễn Thị Ánh ", "agent_name": "", "want": "Chào Nguyễn Thị Ánh"},
+    {"body": "Hi\t{{customer.name}}!", "customer_name": "", "agent_name": "", "want": "Hi!"},
+    {"body": "Hi  {{customer.name}}!", "customer_name": "", "agent_name": "", "want": "Hi !"}
+  ],
+  "signature": [
+    {"display_name": "", "email": "qa-b@hclabs.colliedesk.com", "want": "qa-b"},
+    {"display_name": "   ", "email": "Sam.Lee@example.com", "want": "Sam.Lee"},
+    {"display_name": " Chinh ", "email": "chinh@example.com", "want": "Chinh"},
+    {"display_name": "", "email": "chinh.hoang+admin@example.com", "want": "chinh.hoang"}
+  ]
+}

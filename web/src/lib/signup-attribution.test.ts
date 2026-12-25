@@ -90,3 +90,28 @@ test('a referrer that is not a web address with a host name is not kept', () => 
   window.sessionStorage.setItem('colliedesk.signup-referrer', '{"host":"https://evil.example/x","at":' + Date.now() + '}');
   expect(readSignupAttribution()).toBeUndefined();
 });
+
+test.each([
+  ['the comparison page', '?landing_path=%2Fvs%2Fzendesk', { landing_path: '/vs/zendesk' }],
+  ['the home page', '?landing_path=%2F', { landing_path: '/' }],
+  ['beside the ad keys', '?utm_source=x&landing_path=/docs/x.y_z-1', { utm_source: 'x', landing_path: '/docs/x.y_z-1' }],
+  ['an uppercase path is dropped', '?landing_path=%2FVS%2FZendesk', {}],
+  ['a path without its slash is dropped', '?landing_path=vs%2Fzendesk', {}],
+  ['a query is dropped', '?landing_path=%2Fvs%2Fzendesk%3Fq%3D1', {}],
+  ['a space is dropped', '?landing_path=%2Fa%20b', {}],
+  ['an address is dropped', '?landing_path=https%3A%2F%2Fx.com%2Fvs', {}],
+  ['202 characters are dropped', `?landing_path=/${'a'.repeat(201)}`, {}],
+])('landing_path: %s', (_name, search, want) => {
+  expect(attributionFromSearch(search)).toEqual(want);
+});
+
+test('the landing page is remembered across the identity provider round trip and sent with the sign-up', () => {
+  rememberSignupAttribution('?intent=trial&landing_path=%2Fvs%2Fzendesk', 'https://colliedesk.com/');
+  rememberSignupAttribution('?intent=trial', 'https://accounts.google.com/');
+  expect(readSignupAttribution()).toEqual({ landing_path: '/vs/zendesk', referrer: 'colliedesk.com' });
+});
+
+test('a landing page that storage holds but this code would not write is dropped', () => {
+  window.sessionStorage.setItem('colliedesk.signup-attribution', JSON.stringify({ values: { utm_source: 'x', landing_path: '/a b' }, at: Date.now() }));
+  expect(readSignupAttribution()).toEqual({ utm_source: 'x' });
+});

@@ -40,7 +40,7 @@ func seedFilterDesk(t *testing.T, api http.Handler, token string, pool *pgxpool.
 	}
 	desk.ada = create(t, api, token, "/api/v1/contacts", map[string]any{"name": "Ada Lovelace", "email": prefix + "-ada@analytical.example"})
 	desk.bob = create(t, api, token, "/api/v1/contacts", map[string]any{"name": "Bob Builder", "email": prefix + "-bob@builders.example"})
-	if _, err := pool.Exec(ctx, `UPDATE contacts SET organization='Analytical Engines Ltd' WHERE id=$1`, desk.ada); err != nil {
+	if _, err := pool.Exec(ctx, `UPDATE contacts SET organization=' Analytical Engines Ltd ' WHERE id=$1`, desk.ada); err != nil {
 		t.Fatal(err)
 	}
 	desk.billing = create(t, api, token, "/api/v1/tags", map[string]any{"name": "billing"})
@@ -202,8 +202,9 @@ func TestConversationFiltersNarrowTheInbox(t *testing.T) {
 	inOrder("sort=created_asc", "mail", "form", "imported", "started", "report")
 	// Urgent first; the two normal ones by last update.
 	inOrder("sort=priority", "mail", "form", "started", "report", "imported")
-	// The customer who waits longest first, then everything else by last update.
-	inOrder("sort=waiting_longest", "form", "mail", "imported", "started", "report")
+	// The open conversation whose customer waits longest first, then everything else by last update: form
+	// waits since day 1, longer than mail, but it is pending, waiting on the customer.
+	inOrder("sort=waiting_longest", "mail", "form", "imported", "started", "report")
 }
 
 func TestAConversationATeamMemberStartsHasTheAgentChannel(t *testing.T) {

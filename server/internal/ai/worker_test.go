@@ -167,7 +167,7 @@ func TestAutomaticTasksStopAtTheDailyLimitAndPeopleDoNot(t *testing.T) {
 	q := newQueueEnv(t, nil)
 	q.turnOn(t, q.a, ai.SlotTriage)
 	q.turnOn(t, q.a, ai.SlotDraft)
-	if _, err := q.service.SetAutomaticLimits(context.Background(), q.a.id, q.actor(q.a), 2, 30, nil, nil); err != nil {
+	if _, err := q.service.SetAutomaticLimits(context.Background(), q.a.id, q.actor(q.a), 2, 30, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	var automatic []string
@@ -334,7 +334,7 @@ func TestAStoppingProcessPutsItsTaskBackWithoutCountingIt(t *testing.T) {
 func TestABurstPastTheMinuteLimitWaitsForTheNextMinute(t *testing.T) {
 	q := newQueueEnv(t, nil)
 	q.turnOn(t, q.a, ai.SlotTriage)
-	if _, err := q.service.SetAutomaticLimits(context.Background(), q.a.id, q.actor(q.a), 300, 1, nil, nil); err != nil {
+	if _, err := q.service.SetAutomaticLimits(context.Background(), q.a.id, q.actor(q.a), 300, 1, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	first := q.enqueue(t, q.a, ai.NewTask{Kind: ai.SlotTriage, Automatic: true})
@@ -410,7 +410,7 @@ func TestTheMinuteLimitLooksAcrossMidnight(t *testing.T) {
 	q := newQueueEnv(t, nil)
 	q.clock.now = time.Date(2026, 10, 22, 23, 59, 40, 0, time.UTC)
 	q.turnOn(t, q.a, ai.SlotTriage)
-	if _, err := q.service.SetAutomaticLimits(context.Background(), q.a.id, q.actor(q.a), 300, 1, nil, nil); err != nil {
+	if _, err := q.service.SetAutomaticLimits(context.Background(), q.a.id, q.actor(q.a), 300, 1, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	before := q.enqueue(t, q.a, ai.NewTask{Kind: ai.SlotTriage, Automatic: true})
@@ -646,6 +646,86 @@ func TestTheAllowanceSaysAboutHowManyDraftsAreLeft(t *testing.T) {
 	}
 }
 
+// With a live procedure a call chooses one before each draft, so fewer drafts are left.
+func TestDraftsLeftCountThePickOnceAProcedureIsLive(t *testing.T) {
+	server := *testServer
+	server.Allowance = &ai.Allowance{PerWorkspace: 1}
+	q := newQueueEnv(t, func(config *ai.Config) { config.Server = &server })
+	yes := true
+	procedure, err := q.service.CreateProcedure(context.Background(), q.a.id, q.actor(q.a), ai.ProcedureInput{Name: "Refunds", UseWhen: "Money back.", Steps: "Check the order."})
+	if err == nil {
+		_, err = q.service.UpdateProcedure(context.Background(), q.a.id, q.actor(q.a), procedure.ID, ai.ProcedureEdit{Seen: procedure.UpdatedAt, Live: &yes})
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings, err := q.service.Settings(context.Background(), q.a.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A typical draft (6,000×2 + 500×10) and the pick before it (2,500×2 + 100×10): 23,000.
+	if settings.Allowance == nil || settings.Allowance.DraftsLeft == nil || *settings.Allowance.DraftsLeft != 1_000_000/23_000 {
+		t.Fatalf("allowance with a live procedure = %+v", settings.Allowance)
+	}
+}
+
+// A draft that would fit what is left of the allowance, but not with the call that chooses its
+// procedure, is refused before anything is queued.
+func TestADraftAndItsPickMustBothFitWhatIsLeft(t *testing.T) {
+	server := *testServer
+	// A typical draft holds 6,000×2 + 4,000×10 = 52,000; with the pick before it, 58,000.
+	server.Allowance = &ai.Allowance{PerWorkspace: 0.055}
+	q := newQueueEnv(t, func(config *ai.Config) { config.Server = &server })
+	ctx := context.Background()
+	q.turnOn(t, q.a, ai.SlotDraft)
+	var conversation string
+	if err := q.pool.QueryRow(ctx, `WITH c AS (INSERT INTO contacts(workspace_id,name,email) VALUES($1,'Ada','ada@example.com') RETURNING id)
+		INSERT INTO conversations(workspace_id,contact_id,subject) SELECT $1,id,'Hello' FROM c RETURNING id::text`, q.a.id).Scan(&conversation); err != nil {
+		t.Fatal(err)
+	}
+	yes := true
+	procedure, err := q.service.CreateProcedure(ctx, q.a.id, q.actor(q.a), ai.ProcedureInput{Name: "Refunds", UseWhen: "Money back.", Steps: "Check the order."})
+	if err == nil {
+		_, err = q.service.UpdateProcedure(ctx, q.a.id, q.actor(q.a), procedure.ID, ai.ProcedureEdit{Seen: procedure.UpdatedAt, Live: &yes})
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.service.CreateDraft(ctx, q.a.id, q.actor(q.a), conversation, "", ""); !errors.Is(err, ai.ErrAllowanceReached) {
+		t.Fatalf("CreateDraft with a live procedure = %v", err)
+	}
+	// Asked to follow none, nothing is chosen: the draft alone fits.
+	if _, err := q.service.CreateDraft(ctx, q.a.id, q.actor(q.a), conversation, "", "none"); err != nil {
+		t.Fatalf("CreateDraft without a procedure = %v", err)
+	}
+}
+
+// A draft that looks something up is more than one call: what a draft costs is all of them.
+func TestDraftsLeftCountsEveryCallOfADraft(t *testing.T) {
+	server := *testServer
+	server.Allowance = &ai.Allowance{PerWorkspace: 1}
+	q := newQueueEnv(t, func(config *ai.Config) { config.Server = &server })
+	q.worker.Handle(ai.SlotDraft, ai.HandlerFunc(func(ctx context.Context, run *ai.Run) error {
+		for range 3 {
+			if _, err := run.Metered(ctx, aiprovider.Request{System: "test", Messages: []aiprovider.Message{{Role: aiprovider.RoleUser, Text: "hello"}}, MaxOutput: 100}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+	q.turnOn(t, q.a, ai.SlotDraft)
+	q.enqueue(t, q.a, ai.NewTask{Kind: ai.SlotDraft})
+	q.tick(t)
+	settings, err := q.service.Settings(context.Background(), q.a.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Three calls of 70 micro-dollars each made one draft.
+	if *settings.Allowance.DraftsLeft != (1_000_000-210)/210 || settings.AutoDraftEstimate.DraftCostMicroUSD == nil || *settings.AutoDraftEstimate.DraftCostMicroUSD != 210 {
+		t.Fatalf("allowance = %+v, estimate = %+v", settings.Allowance, settings.AutoDraftEstimate)
+	}
+}
+
 func TestADraftThatCouldNeverFitWhatIsLeftIsRefusedAtOnce(t *testing.T) {
 	server := *testServer
 	// 30,000 micro-dollars: a typical draft on Sonnet holds 6,000×2 + 4,000×10 = 52,000.
@@ -657,7 +737,7 @@ func TestADraftThatCouldNeverFitWhatIsLeftIsRefusedAtOnce(t *testing.T) {
 		INSERT INTO conversations(workspace_id,contact_id,subject) SELECT $1,id,'Hello' FROM c RETURNING id::text`, q.a.id).Scan(&conversation); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := q.service.CreateDraft(context.Background(), q.a.id, q.actor(q.a), conversation, ""); !errors.Is(err, ai.ErrAllowanceReached) {
+	if _, err := q.service.CreateDraft(context.Background(), q.a.id, q.actor(q.a), conversation, "", ""); !errors.Is(err, ai.ErrAllowanceReached) {
 		t.Fatalf("CreateDraft = %v, want the allowance refusal before anything is queued", err)
 	}
 	if n := q.count(t, `SELECT count(*) FROM ai_tasks WHERE workspace_id=$1`, q.a.id); n != 0 {

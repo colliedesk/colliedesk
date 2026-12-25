@@ -56,15 +56,18 @@ func TestSendTokenUploadsVideosAndManagesTheMediaLibrary(t *testing.T) {
 	}
 	image := e.ok(session, "colliedesk_kb_image_upload", map[string]any{"data_base64": base64.StdEncoding.EncodeToString(kbPNG), "name": "Logo"})
 	imageID := at(t, image, "image", "id").(string)
-	trashed := e.ok(session, "colliedesk_kb_media_trash", map[string]any{"media_ids": []string{imageID}})
+	trashed := e.ok(session, "colliedesk_kb_media_trash", map[string]any{"action": "delete", "media_ids": []string{imageID}})
 	if at(t, trashed, "results", 0, "status") != "trashed" {
 		t.Fatalf("trash = %v", trashed)
 	}
-	inTrash := e.ok(session, "colliedesk_kb_media_trash_list", map[string]any{})
+	if message := e.fails(session, "colliedesk_kb_media_list", map[string]any{"trash": true, "usage": "unused"}); !strings.Contains(message, "trash true") {
+		t.Errorf("trash with a filter: %q", message)
+	}
+	inTrash := e.ok(session, "colliedesk_kb_media_list", map[string]any{"trash": true})
 	if media := at(t, inTrash, "media").([]any); len(media) != 1 {
 		t.Fatalf("trash list = %v", inTrash)
 	}
-	e.ok(session, "colliedesk_kb_media_undelete", map[string]any{"batch_id": at(t, trashed, "batch_id")})
+	e.ok(session, "colliedesk_kb_media_trash", map[string]any{"action": "restore", "batch_id": at(t, trashed, "batch_id")})
 	other := e.ok(session, "colliedesk_kb_image_upload", map[string]any{"data_base64": base64.StdEncoding.EncodeToString(otherPNG()), "name": "New logo"})
 	replaced := e.ok(session, "colliedesk_kb_media_replace", map[string]any{"media_id": imageID, "with_media_id": at(t, other, "image", "id")})
 	e.ok(session, "colliedesk_kb_media_replace_undo", map[string]any{"replacement_id": at(t, replaced, "replacement_id")})

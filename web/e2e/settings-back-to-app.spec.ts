@@ -110,9 +110,9 @@ test.describe('Esc that closes a panel only closes it', () => {
   test('the invite role picker closes, the typed email stays, and Settings stays', async ({ page }) => {
     await newDeskWithConversation(page, 'E2E esc picker');
     await page.goto(`${baseURL}/settings/members?tab=invites`);
-    const email = page.getByLabel('Invite email');
+    const email = page.getByRole('textbox', { name: 'Email addresses' });
     await email.fill('half-typed@example.com');
-    await page.getByRole('button', { name: /^Roles: / }).click();
+    await page.getByRole('button', { name: /^Roles / }).click();
     const picker = page.locator('#invite-roles');
     await expect(picker).toBeVisible();
     await picker.getByRole('checkbox').first().check();
@@ -184,7 +184,7 @@ test.describe('Esc that closes a panel only closes it', () => {
   test('with focus on a button of the page, Esc stays', async ({ page }) => {
     await newDeskWithConversation(page, 'E2E esc button');
     await page.goto(`${baseURL}/settings/members?tab=invites`);
-    await page.getByRole('button', { name: /^Roles: / }).focus();
+    await page.getByRole('button', { name: /^Roles / }).focus();
     await page.keyboard.press('Escape');
     await expect(page).toHaveURL(`${baseURL}/settings/members?tab=invites`);
   });

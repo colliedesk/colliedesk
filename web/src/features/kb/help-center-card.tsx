@@ -5,6 +5,13 @@ import { useScrollToHashWhenReady } from '../../lib/scroll-to-hash';
 import { messages } from '../../messages';
 import { useSaveFeedback } from '../settings/save-feedback';
 import { kbApi } from './kb-api';
+import { HelpCenterAddress } from './help-center-address';
+import { HelpCenterAnalyticsSection } from './help-center-analytics';
+import { HelpCenterApproval } from './help-center-approval';
+import { HelpCenterShowTags } from './help-center-show-tags';
+import { HelpCenterFeedbackConversations } from './help-center-feedback-conversations';
+import { HelpCenterRequests } from './help-center-requests';
+import { helpCentersApi, helpCentersKey } from './help-centers-api';
 import { HelpCenterDomainSection } from './help-center-domain';
 import { HelpCenterFreshdeskRedirectSection } from './help-center-freshdesk-redirect';
 import { HelpCenterSearchConsoleSection } from './help-center-search-console';
@@ -21,7 +28,7 @@ const loadThemeSection = () => (themeSection ??= import('./help-center-theme-for
   throw error;
 }));
 
-function Brand({ canManage }: { canManage: boolean }) {
+export function Brand({ canManage }: { canManage: boolean }) {
   const [Section, setSection] = useState<ThemeSection>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -44,7 +51,11 @@ export function HelpCenterSettings({ canManage, workspaceName, timezone = 'UTC' 
   const save = useMutation({
     // The language is not edited here yet, so the one stored is sent back as it is.
     mutationFn: ({ enabled, title }: { enabled: boolean; title: string }) => kbApi.saveHelpCenter({ enabled, title, locale: settings.data?.locale || 'en' }),
-    onSuccess: (saved) => client.setQueryData(['help-center'], saved),
+    onSuccess: (saved) => {
+      client.setQueryData(['help-center'], saved);
+      // The list of help centers and Customer requests read whether it is on from there.
+      void client.invalidateQueries({ queryKey: helpCentersKey });
+    },
   });
   const [enabled, setEnabled] = useState(false);
   const [title, setTitle] = useState('');
@@ -60,10 +71,7 @@ export function HelpCenterSettings({ canManage, workspaceName, timezone = 'UTC' 
   const on = settings.data.enabled;
   return <>
     <p role="status" className="saved-state" data-on={on ? 'true' : 'false'}>{on ? kbMessages.helpCenterOn : kbMessages.helpCenterOff}</p>
-    {/* Off, the address answers like one that does not exist, so it is not a link until the help center is on. */}
-    <p className="muted-copy">{kbMessages.helpCenterAddress} {on
-      ? <a href={settings.data.url} target="_blank" rel="noopener noreferrer">{settings.data.url}</a>
-      : <>{settings.data.url} {kbMessages.turnOnToOpen}.</>}</p>
+    <HelpCenterAddress url={settings.data.url} on={on} />
     {canManage
       ? <form className="stacked-form" onSubmit={(event) => { event.preventDefault(); if (!feedback.pending) save.mutate({ enabled, title: title.trim() }); }}>
           <label className="field-inline"><input type="checkbox" checked={enabled} onChange={(event) => { feedback.touch(); setEnabled(event.target.checked); }} /><span>{kbMessages.helpCenterEnable}</span></label>
@@ -74,9 +82,22 @@ export function HelpCenterSettings({ canManage, workspaceName, timezone = 'UTC' 
             {feedback.status}</span>
         </form>
       : <p className="muted-copy">{kbMessages.helpCenterAdminsOnly}</p>}
+    <HelpCenterApproval settings={settings.data} canManage={canManage} />
+    <HelpCenterShowTags settings={settings.data} canManage={canManage} />
+    <HelpCenterShowTags field="show_author" settings={settings.data} canManage={canManage} />
+    <HelpCenterFeedbackConversations settings={settings.data} canManage={canManage} />
+    <PrimaryRequests canManage={canManage} timezone={timezone} />
     <HelpCenterDomainSection canManage={canManage} timezone={timezone} />
     <HelpCenterSearchConsoleSection canManage={canManage} />
+    <HelpCenterAnalyticsSection canManage={canManage} timezone={timezone} />
     <HelpCenterFreshdeskRedirectSection />
     <Brand canManage={canManage} />
   </>;
+}
+
+// PrimaryRequests is the primary's Customer requests, changed on it by id like any help center's.
+function PrimaryRequests({ canManage, timezone }: { canManage: boolean; timezone: string }) {
+  const list = useQuery({ queryKey: helpCentersKey, queryFn: helpCentersApi.list });
+  const primary = list.data?.help_centers.find((each) => each.primary);
+  return primary ? <HelpCenterRequests center={primary} canManage={canManage} timezone={timezone} /> : null;
 }

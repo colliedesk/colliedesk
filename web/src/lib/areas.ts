@@ -22,6 +22,7 @@ const screens: Array<{ prefix: string; exact?: boolean; permission: TokenPermiss
   { prefix: '/settings/members', permission: 'team:read', label: messages.members },
   { prefix: '/settings/saved-replies', permission: 'saved_replies:read', label: messages.savedReplies },
   { prefix: '/settings/channels', permission: 'channels:read', label: messages.channels },
+  { prefix: '/settings/rules', permission: 'channels:read', label: messages.rules },
   // AI & agents itself also holds the agent tokens; a chat's transcript under it is the built-in AI's.
   { prefix: '/settings/ai/', permission: 'ai_settings:read', label: messages.aiSettings },
   { prefix: '/settings/targets', permission: 'conversations:read', label: messages.responseTargets },

@@ -142,7 +142,8 @@ func TestASignInNextWithAControlCharacterIsDropped(t *testing.T) {
 }
 
 // The help center shares its host with the workspace's desk and its session, so no page under /help may
-// run a script: every answer there carries script-src 'none'.
+// run a script but the help center's own search script, named by its full address (never 'self'); every
+// other answer carries script-src 'none'.
 func TestTheHelpCenterOnTheWorkspaceHostRunsNoScript(t *testing.T) {
 	api, service, _, _ := testAPIWithConfig(t, func(config *httpapi.Config) { config.HelpCenterDomain = "example.net" })
 	site := helpCenterSite(api)
@@ -153,8 +154,17 @@ func TestTheHelpCenterOnTheWorkspaceHostRunsNoScript(t *testing.T) {
 	article := kbArticle(t, api, admin, map[string]any{"collection_id": guides.ID, "title": "Start here", "status": "published", "body_md": "Hello"})
 	for _, path := range []string{"/help", fmt.Sprintf("/help/a/%d-%s", article.Number, article.Slug), "/help/c/guides", "/help/search?q=start", "/help/a/999999-missing"} {
 		response := onWorkspaceHost(site, http.MethodGet, host, path)
-		if policy := response.Header().Get("Content-Security-Policy"); !strings.Contains(policy, "script-src 'none'") || !strings.Contains(policy, "default-src 'none'") {
+		policy := response.Header().Get("Content-Security-Policy")
+		if script := searchScriptTag.FindStringSubmatch(response.Body.String()); script != nil {
+			want := "script-src https://" + host + script[1] + ";"
+			if !strings.Contains(policy, want) || strings.Contains(policy, "'self'; connect-src") && !strings.Contains(policy, "connect-src 'self'") || !strings.HasPrefix(script[1], "/help/_/suggest.") {
+				t.Errorf("GET %s status=%d Content-Security-Policy=%q, want %q", path, response.Code, policy, want)
+			}
+		} else if !strings.Contains(policy, "script-src 'none'") || !strings.Contains(policy, "default-src 'none'") {
 			t.Errorf("GET %s status=%d Content-Security-Policy=%q", path, response.Code, policy)
+		}
+		if strings.Contains(policy, "script-src 'self'") || strings.Contains(policy, "unsafe-inline") {
+			t.Errorf("GET %s allows more than one script by address: %q", path, policy)
 		}
 	}
 }

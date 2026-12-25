@@ -1,0 +1,7 @@
+/* The report of a try of procedures (backtest-procedures.tsx): By procedure is the By tag table with these additions. */
+.bt-found { margin: 0; color: var(--text-1); font-size: var(--fs-ui); line-height: 20px; }
+.bt-found b { font-weight: 600; }
+.bt-procedures .few { text-align: right; }
+.bt-procedures .bt-tag-meta { display: block; }
+@media (max-width: 44rem) { .bt-procedures .bar { display: none; } }
+@media (pointer: coarse), (max-width: 30rem) { .bt-procedures a { display: inline-flex; align-items: center; justify-content: flex-end; min-width: var(--touch); min-height: var(--touch); } .bt-procedures :is(th, td) { padding-block: 0; } .bt-procedures th { padding-block: var(--space-2); } }

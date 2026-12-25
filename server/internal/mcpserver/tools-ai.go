@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
+	"strings"
 )
 
 const aiProviderNotFound = "No AI provider with that id in this workspace. List them with colliedesk_ai_settings_get."
@@ -136,6 +138,7 @@ type aiDraftArguments struct {
 	ConversationID string `json:"conversation_id"`
 	DraftID        string `json:"draft_id"`
 	Prompt         string `json:"prompt"`
+	Procedure      string `json:"procedure"`
 	Wait           int    `json:"wait"`
 	Before         string `json:"before"`
 	Limit          int    `json:"limit"`
@@ -150,11 +153,20 @@ func aiDraftCreate(c *call, arguments map[string]any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	body := map[string]any{"prompt": args.Prompt}
+	switch {
+	case strings.EqualFold(args.Procedure, "none"):
+		body["procedure_id"] = "none"
+	case args.Procedure != "":
+		if body["procedure_id"], err = c.procedureFollowedAs(args.Procedure); err != nil {
+			return nil, err
+		}
+	}
 	var draft json.RawMessage
-	if err := c.send(http.MethodPost, aiDraftsPath(args.ConversationID, ""), map[string]any{"prompt": args.Prompt}, &draft); err != nil {
+	if err := c.send(http.MethodPost, aiDraftsPath(args.ConversationID, ""), body, &draft); err != nil {
 		return nil, err
 	}
-	return map[string]any{"draft": draft}, nil
+	return draftAnswer(draft)
 }
 
 func aiDraftGet(c *call, arguments map[string]any) (any, error) {
@@ -171,7 +183,7 @@ func aiDraftGet(c *call, arguments map[string]any) (any, error) {
 	if err := c.get(aiDraftsPath(args.ConversationID, "/"+url.PathEscape(args.DraftID)), query, &draft); err != nil {
 		return nil, err
 	}
-	return map[string]any{"draft": draft}, nil
+	return draftAnswer(draft)
 }
 
 func aiDraftsList(c *call, arguments map[string]any) (any, error) {
@@ -193,10 +205,15 @@ func aiDraftsList(c *call, arguments map[string]any) (any, error) {
 	if err := c.get(aiDraftsPath(args.ConversationID, ""), query, &list); err != nil {
 		return nil, err
 	}
-	if list.Items == nil {
-		list.Items = []json.RawMessage{}
+	drafts := []any{}
+	for _, item := range list.Items {
+		fenced, err := fenceDraft(item)
+		if err != nil {
+			return nil, err
+		}
+		drafts = append(drafts, fenced)
 	}
-	return map[string]any{"drafts": list.Items, "next_before": list.NextBefore}, nil
+	return map[string]any{"drafts": drafts, "next_before": list.NextBefore}, nil
 }
 
 func aiDraftDiscard(c *call, arguments map[string]any) (any, error) {
@@ -209,7 +226,7 @@ func aiDraftDiscard(c *call, arguments map[string]any) (any, error) {
 	if err := c.send(http.MethodPost, aiDraftsPath(args.ConversationID, "/"+url.PathEscape(args.DraftID)+"/discard"), nil, &draft); err != nil {
 		return nil, err
 	}
-	return map[string]any{"draft": draft}, nil
+	return draftAnswer(draft)
 }
 
 const aiTriageNotFound = "No AI triage suggestion with that id on this conversation. Read it with colliedesk_ai_triage_get."
@@ -254,7 +271,24 @@ func aiTriageCreate(c *call, arguments map[string]any) (any, error) {
 	return map[string]any{"suggestion": suggestion}, nil
 }
 
+// triageOnly refuses the arguments of another triage action, so a model that meant that action learns it chose this one.
+func triageOnly(arguments map[string]any, action string, keys ...string) error {
+	for _, key := range []string{"tag_ids", "priority", "assignee_agent_id", "parts"} {
+		if _, given := arguments[key]; given && !slices.Contains(keys, key) {
+			owner := "accept"
+			if key == "parts" {
+				owner = "undo"
+			}
+			return &toolError{key + " goes with action " + owner + ", not " + action + "."}
+		}
+	}
+	return nil
+}
+
 func aiTriageAccept(c *call, arguments map[string]any) (any, error) {
+	if err := triageOnly(arguments, "accept", "tag_ids", "priority", "assignee_agent_id"); err != nil {
+		return nil, err
+	}
 	args, err := decodeArguments[aiTriageArguments](arguments)
 	if err != nil {
 		return nil, err
@@ -276,6 +310,9 @@ func aiTriageAccept(c *call, arguments map[string]any) (any, error) {
 }
 
 func aiTriageUndo(c *call, arguments map[string]any) (any, error) {
+	if err := triageOnly(arguments, "undo", "parts"); err != nil {
+		return nil, err
+	}
 	args, err := decodeArguments[aiTriageArguments](arguments)
 	if err != nil {
 		return nil, err
@@ -293,6 +330,9 @@ func aiTriageUndo(c *call, arguments map[string]any) (any, error) {
 }
 
 func aiTriageDismiss(c *call, arguments map[string]any) (any, error) {
+	if err := triageOnly(arguments, "dismiss"); err != nil {
+		return nil, err
+	}
 	args, err := decodeArguments[aiTriageArguments](arguments)
 	if err != nil {
 		return nil, err
@@ -456,6 +496,9 @@ func channelAISet(c *call, arguments map[string]any) (any, error) {
 }
 
 func aiSourceConsentSet(c *call, arguments map[string]any) (any, error) {
+	if consent, _ := arguments["consent"].(bool); !consent {
+		return aiSourceConsentRemove(c, arguments)
+	}
 	class, _ := arguments["source_class"].(string)
 	return passOn(c, http.MethodPut, "/api/v1/ai/source-consents/"+url.PathEscape(class), nil)
 }

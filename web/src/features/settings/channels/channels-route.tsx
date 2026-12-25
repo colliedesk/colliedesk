@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, InvalidRequestError } from '../../../api/client';
 import { channelsApi } from '../../../api/channels';
 import type { Channel, ChannelDetail, ChannelList, ChannelType, ChannelTypeInfo } from '../../../api/channels';
@@ -16,14 +16,18 @@ import { NameForm } from '../name-form';
 import { SettingsEditsProvider, useReleaseUnsaved } from '../settings-edits';
 import { saveState } from '../save-feedback';
 import { SettingsNav } from '../settings-nav';
-import type { SettingsPath, Shown } from '../settings-nav';
+import type { SettingsPath } from '../settings-nav-link';
+import type { Shown } from '../settings-nav';
 import { ChannelAITab } from './channel-ai-tab';
+import { History, LoadFailed } from './channel-history';
+import { ChannelHelpCenterField } from './channel-help-center-field';
 import { channelsMessages as m } from './channels-messages';
 import './channels.css';
 import { useCreateAction } from '../../../api/use-create';
 import { takeSetupReturn } from '../../../channels/setup-return';
 import { can } from '../../../lib/can';
 import { useBillingShown } from '../../billing/billing-shown';
+import { SandboxNote } from '../../sandbox/sandbox';
 
 // The pages under /settings/channels. Everything a type adds comes from the web registry
 // (src/channels/registry.ts); nothing here names a type.
@@ -64,15 +68,21 @@ export function ChannelsRoute({ path, search, navigate }: ChannelsRouteProps) {
     billing: billingShown, importData: isAdmin, ai: true };
   const [first, second] = path.split('/');
   const page = { navigate, isAdmin, timezone };
+  // A sandbox has its one sample channel and connects none.
+  const sandbox = me.data?.workspace?.sandbox === true;
   // The type a page belongs to names it and marks its place in the nav; a channel's type is read from the
   // list the pages load anyway.
   const onChannel = Boolean(first) && first !== 'new' && first !== 'type';
   const listed = useQuery({ queryKey: ['channels'], queryFn: channelsApi.list, enabled: onChannel });
   const type = first === 'new' || first === 'type' ? second : listed.data?.items.find((item) => item.id === first)?.type;
   const typeHome = first === 'new' || first === 'type' || second === 'setup' ? channelUI(type ?? '') : undefined;
+  // A type with a page of its own (registry page) is set up there: its addresses here open it, a channel's on that channel.
+  const moved = path === '' ? undefined : channelUI(type ?? '')?.page?.(onChannel ? first : undefined);
+  useEffect(() => { if (moved) navigate(moved, true); }, [moved, navigate]);
   let content: ReactNode;
-  if (!me.data) content = <div className="ch-loading" aria-busy="true" />;
-  else if (path === '') content = <ChannelsList {...page} tab={search.tab === 'history' ? 'history' : 'channels'} />;
+  if (moved) content = <div className="ch-loading" aria-busy="true"><span className="sr-only">{m.loading}</span></div>;
+  else if (!me.data) content = <div className="ch-loading" aria-busy="true" />;
+  else if (path === '') content = <ChannelsList {...page} sandbox={sandbox} tab={search.tab === 'history' ? 'history' : 'channels'} />;
   else if (first === 'new') content = <NewChannel {...page} type={second ?? ''} />;
   else if (first === 'type') content = carriesChannelState(search) ? <TypeShortcut {...page} type={second ?? ''} search={search} /> : <TypeHome {...page} type={second ?? ''} search={search} />;
   else if (second === 'setup') content = <ChannelSetup {...page} id={first} step={search.step} />;
@@ -82,7 +92,7 @@ export function ChannelsRoute({ path, search, navigate }: ChannelsRouteProps) {
       <header><h1>{typeHome?.label ?? m.heading}</h1><p>{typeHome?.description ?? m.description}</p></header>
       <div className="settings-layout">
         <SettingsNav page={navPage(path === '' ? undefined : type)} shown={shown} />
-        <div className="settings-sections ch-page"><SettingsEditsProvider>{content}</SettingsEditsProvider></div>
+        <div className="settings-sections ch-page">{sandbox && <SandboxNote page="channels" />}<SettingsEditsProvider>{content}</SettingsEditsProvider></div>
       </div>
     </main>
   );
@@ -103,10 +113,6 @@ const pausedRefresh = 20_000;
 function useChannels() {
   return useQuery({ queryKey: ['channels'], queryFn: channelsApi.list,
     refetchInterval: (query) => (query.state.data?.items.some((item) => item.processing_paused_at) ? pausedRefresh : false) });
-}
-
-function LoadFailed({ onRetry }: { onRetry: () => void }) {
-  return <p role="alert" className="error-copy">{m.loadFailed} <button type="button" className="link-action" onClick={onRetry}>{m.tryAgain}</button></p>;
 }
 
 const stateLabel: Record<Channel['status']['state'], string> = {
@@ -148,7 +154,8 @@ const typeCount = (list: ChannelList | undefined, type: string) => list?.types.f
 function TypePicker({ list, choose }: { list: ChannelList | undefined; choose?: (href: string) => void }) {
   return <ul className="ch-types">
     {addable(list).map(({ ui }) => {
-      const href = `${base}/new/${ui.type}`;
+      // A type with a page of its own adds its channel there.
+      const href = ui.page?.() ?? `${base}/new/${ui.type}`;
       return <li key={ui.type}>
         {choose
           ? <button type="button" className="ch-type" onClick={() => choose(href)}><ui.Icon /><span><strong>{ui.connectLabel}</strong><small>{ui.description}</small></span></button>
@@ -167,7 +174,7 @@ function TypePicker({ list, choose }: { list: ChannelList | undefined; choose?: 
 let justRemoved: string | undefined;
 const takeRemoved = () => { const name = justRemoved; justRemoved = undefined; return name; };
 
-function ChannelsList({ navigate, isAdmin, timezone, tab }: PageProps & { tab: 'channels' | 'history' }) {
+function ChannelsList({ navigate, isAdmin, timezone, tab, sandbox }: PageProps & { tab: 'channels' | 'history'; sandbox: boolean }) {
   const channels = useChannels();
   const [removedName] = useState(takeRemoved);
   const removedNote = useRef<HTMLParagraphElement>(null);
@@ -181,7 +188,7 @@ function ChannelsList({ navigate, isAdmin, timezone, tab }: PageProps & { tab: '
   return <>
     <div className="ch-tabs-row">
       <Tabs label={m.tabs} prefix={prefix} value={tab} onChange={show} tabs={[{ id: 'channels', label: m.tabChannels, count: list?.items.length }, { id: 'history', label: m.tabHistory }]} />
-      {isAdmin && list && list.items.length > 0 && <button type="button" className="ch-add primary-action" onClick={() => setAdding(true)}><PlusIcon /><span>{m.addChannel}</span></button>}
+      {isAdmin && !sandbox && list && list.items.length > 0 && <button type="button" className="ch-add primary-action" onClick={() => setAdding(true)}><PlusIcon /><span>{m.addChannel}</span></button>}
     </div>
     <div role="tabpanel" id={panelID(prefix, tab)} aria-labelledby={tabID(prefix, tab)} className="ch-stack">
       {tab === 'history' ? <History timezone={timezone} />
@@ -191,13 +198,13 @@ function ChannelsList({ navigate, isAdmin, timezone, tab }: PageProps & { tab: '
               ? <>{removedName && <p className="notice notice-plain" role="status" tabIndex={-1} ref={removedNote}><span>{m.removed(removedName)}</span></p>}
                   <section className="settings-card ch-empty" aria-labelledby="ch-empty-heading">
                   <div className="section-heading"><h2 id="ch-empty-heading">{m.emptyTitle}</h2><p>{isAdmin ? m.emptyBody : m.adminsOnly}</p></div>
-                  {isAdmin && <TypePicker list={list} />}
+                  {isAdmin && !sandbox && <TypePicker list={list} />}
                 </section></>
               : <>
                   {removedName && <p className="notice notice-plain" role="status" tabIndex={-1} ref={removedNote}><span>{m.removed(removedName)}</span></p>}
                   {attention.length > 0 && <div className="notice" role="status"><span><strong>{m.needsAttention}: </strong>
                     {attention.map((channel) => <span key={channel.id} className="ch-reason">{channel.name}: {m.reason(channel.status.reason_code, channel.status.message)}{' '}
-                      <a href={`${base}/${channel.id}`}>{m.fix}</a></span>)}</span></div>}
+                      <a href={channelUI(channel.type)?.page?.(channel.id) ?? `${base}/${channel.id}`}>{m.fixFor(channel.status.reason_code)}</a></span>)}</span></div>}
                   {list.items.filter((channel) => channel.enabled && channel.unsent_count > 0).map((channel) => <Unsent key={channel.id} channel={channel} />)}
                   <section className="panel ch-list" aria-label={m.tabChannels}>
                     {list.items.map((channel) => <ChannelRow key={channel.id} channel={channel} isAdmin={isAdmin}
@@ -216,7 +223,7 @@ function Unsent({ channel }: { channel: Channel }) {
 
 function ChannelRow({ channel, isAdmin, markDefault }: { channel: Channel; isAdmin: boolean; markDefault: boolean }) {
   const ui = channelUI(channel.type);
-  const href = `${base}/${channel.id}`;
+  const href = ui?.page?.(channel.id) ?? `${base}/${channel.id}`;
   return <div className={`ch-row${channel.enabled ? '' : ' ch-row-off'}`}>
     <div className="ch-row-name">{ui && <ui.Icon />}<span><span className="ch-row-title"><strong>{channel.name}</strong>{markDefault && <span className="ch-default">{m.defaultLabel}</span>}</span>
       {channel.summary && <small>{channel.summary}</small>}</span></div>
@@ -317,7 +324,7 @@ function NewChannel({ type, navigate, isAdmin, timezone }: PageProps & { type: s
     <a href={base} className="ch-back">{m.backToChannels}</a>
     <Part part={ui.panels} failed={<PartUnavailable />} render={({ Connect, Setup }) => (Setup
       ? <Setup canManage={isAdmin} timezone={timezone} navigate={navigate} create={create(true)} list={channels.data ?? noChannels} named />
-      : <section className="settings-card ch-new" aria-labelledby="ch-new-heading">
+      : Connect && <section className="settings-card ch-new" aria-labelledby="ch-new-heading">
           <div className="section-heading"><h2 id="ch-new-heading">{ui.connectLabel}</h2>{!isAdmin && <p>{m.adminsOnly}</p>}</div>
           <Connect canManage={isAdmin} timezone={timezone} create={create(false)} />
         </section>)} />
@@ -425,9 +432,12 @@ function ChannelPage({ id, tab, search, navigate, isAdmin, timezone }: PageProps
         : m.pausedOffLead(formatDate(channel.processing_paused_at, timezone), channel.paused_count, isAdmin)}</span></p>}
       {resumed && !channel.processing_paused_at && <p className="notice notice-plain" role="status" tabIndex={-1} ref={resumedNote}><span>{m.resumed}</span></p>}
       {processing.isError && <p role="alert" className="error-copy">{processing.error instanceof InvalidRequestError ? processing.error.message : m.pauseFailed}</p>}
-      {channel.status.state === 'needs_attention' && <p className="notice" role="status"><span>{m.reason(channel.status.reason_code, channel.status.message)}</span></p>}
+      {channel.status.state === 'needs_attention' && <p className="notice" role="status"><span>{m.reason(channel.status.reason_code, channel.status.message)}</span>
+        {/* Live chat goes on by email once the visitor leaves: without an email channel that can send, the way out is to add one. */}
+        {channel.status.reason_code === 'live_no_email' && isAdmin && <span className="notice-actions"><a href={`${base}/new/email`}>{m.setUpEmail}</a></span>}</p>}
       {channel.status.state === 'waiting' && <p className="notice notice-plain" role="status"><span>{ui?.waitingHelp ?? m.waitingHelp}</span></p>}
       {ui && <ChannelIdentity channel={channel} label={ui.label} defaultHelp={ui.defaultHelp} defaultBadge={ui.defaultBadge} isAdmin={isAdmin} />}
+      {isAdmin && <ChannelHelpCenterField channel={channel} />}
       {capabilities.length > 0 && <p className="muted-copy ch-carries">{m.capabilities}: {capabilities.join(' · ')}</p>}
       {channel.held_count > 0 && <Held channel={channel} isAdmin={isAdmin} onDone={setHeldDone} />}
       {heldDone && <p className="notice notice-plain" role="status" tabIndex={-1} ref={heldNote}><span>{heldDone.kind === 'opened' ? m.heldOpened(heldDone.count, heldDone.skipped ?? 0) : m.heldDiscarded(heldDone.count)}</span>
@@ -501,28 +511,6 @@ function Held({ channel, isAdmin, onDone }: { channel: ChannelDetail; isAdmin: b
       <p>{m.discardBody}</p>
     </Dialog>}
   </div>;
-}
-
-function History({ timezone, channelID }: { timezone: string; channelID?: string }) {
-  const events = useInfiniteQuery({
-    queryKey: ['channel-events', channelID ?? ''],
-    queryFn: ({ pageParam }) => channelsApi.events(channelID, pageParam || undefined),
-    initialPageParam: '',
-    getNextPageParam: (page) => page.next_cursor ?? undefined,
-  });
-  const items = events.data?.pages.flatMap((page) => page.items) ?? [];
-  return <>
-    <section className="panel" aria-label={m.historyHeading}>
-      {events.isError ? <LoadFailed onRetry={() => void events.refetch()} />
-        : !events.data ? <div className="ch-loading" aria-busy="true" />
-          : items.length === 0 ? <p className="ch-empty-copy muted-copy">{m.historyEmpty}</p>
-            : <ul className="ch-history">{items.map((event) => <li key={event.id}><time dateTime={event.at}>{formatDate(event.at, timezone)}</time>
-                <span><b>{event.actor.name ?? event.actor.token_label ?? m.someone}</b>{event.actor.name && event.actor.token_label ? m.viaToken(event.actor.token_label) : ''} {m.event(event)}</span></li>)}</ul>}
-    </section>
-    {events.hasNextPage && <span className="button-row"><button type="button" disabled={events.isFetchingNextPage} onClick={() => void events.fetchNextPage()}>
-      {events.isFetchingNextPage ? messages.loading : m.showMore}</button></span>}
-    <p className="help">{m.historyHelp}</p>
-  </>;
 }
 
 // ChannelIdentity is the channel's name, which an admin changes here, and whether it is its type's

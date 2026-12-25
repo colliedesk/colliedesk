@@ -37,8 +37,8 @@ var intakeAI = func(db *database.DB) (*ai.Service, error) {
 }
 
 // intakeEval runs the AI decider of a chat channel's scope over a labelled dataset with the workspace's
-// intake provider (each call metered, asked by a person), prints the counts, and with --record keeps them
-// for the scope's readiness.
+// intake provider (each call metered, asked by a person), prints the counts and what the calls used, and
+// with --record keeps the counts for the scope's readiness.
 func intakeEval(ctx context.Context, db *database.DB, args []string, output io.Writer) error {
 	flags := flag.NewFlagSet("intake-eval", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
@@ -49,8 +49,15 @@ func intakeEval(ctx context.Context, db *database.DB, args []string, output io.W
 	model := flags.String("model", "", "another model of intake's provider (default: intake's model)")
 	thresholds := flags.String("thresholds", "", "create,attach,ignore confidence to count as applied (default: the scope's)")
 	record := flags.Bool("record", false, "keep the counts for the scope's readiness")
+	runs := flags.Int("runs", 1, "ask every case this many times in a row, to measure the prompt cache (1 to 10)")
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 || *workspaceID == "" || *channelID == "" || *dataset == "" {
-		return fmt.Errorf("usage: collie intake-eval --workspace <id> --channel <id> [--scope group] --dataset cases.jsonl [--model m] [--thresholds 0.85,0.90,0.95] [--record]")
+		return fmt.Errorf("usage: collie intake-eval --workspace <id> --channel <id> [--scope group] --dataset cases.jsonl [--model m] [--thresholds 0.85,0.90,0.95] [--record] [--runs 1]")
+	}
+	if *runs < 1 || *runs > 10 {
+		return fmt.Errorf("--runs is 1 to 10")
+	}
+	if *runs > 1 && *record {
+		return fmt.Errorf("--runs above 1 cannot be recorded: the readiness would count one case %d times; record a run without --runs", *runs)
 	}
 	file, err := os.Open(*dataset)
 	if err != nil {
@@ -94,15 +101,21 @@ func intakeEval(ctx context.Context, db *database.DB, args []string, output io.W
 		}
 	}
 	// Before any call: how many, on what. Each one is metered as intake's, asked by a person.
-	fmt.Fprintf(stderr, "Evaluating %d cases on %s (up to %d calls, one more for an answer naming a conversation it was not offered), dataset %s\n",
-		len(cases), binding.Model, 2*len(cases), sha[:12])
+	times := ""
+	if *runs > 1 {
+		times = fmt.Sprintf(", %d times each,", *runs)
+	}
+	fmt.Fprintf(stderr, "Evaluating %d cases%s on %s (up to %d calls, one more for an answer naming a conversation it was not offered), dataset %s\n",
+		len(cases), times, binding.Model, 2*len(cases)**runs, sha[:12])
 	ask := func(ctx context.Context, request aiprovider.Request) (aiprovider.Response, error) {
 		return service.Ask(ctx, binding, ai.SlotIntake, request)
 	}
-	result, err := intake.Evaluate(ctx, cases, sha, binding.Model, intake.EvalOptions{Options: intake.OptionsSnapshot(options), Thresholds: limits}, ask)
+	result, err := intake.Evaluate(ctx, cases, sha, binding.Model, intake.EvalOptions{Options: intake.OptionsSnapshot(options), Thresholds: limits,
+		Runs: *runs, Cost: service.DeclaredCost, CacheMayBeUnreported: binding.Provider.Kind() == aiprovider.KindOpenAICompatible}, ask)
 	if err != nil {
 		return err
 	}
+	fmt.Fprintf(stderr, "Usage: %s\n", result.Usage)
 	if *record {
 		if _, err := store.NewWithDB(db).RecordIntakeEvaluation(ctx, *workspaceID, *channelID, store.IntakeEvaluationInput{Scope: *scope, Model: binding.Model,
 			PromptVersion: result.PromptVersion, DatasetSHA256: sha, Counts: result.Counts}, store.ChannelActor{}, clock()); err != nil {

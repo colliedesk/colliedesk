@@ -167,6 +167,8 @@ type Subscription struct {
 	CancelAtPeriodEnd bool
 	EndedAt           *time.Time
 	ModifiedAt        time.Time // the subscription's own modified_at, for ordering events
+	// Sandbox marks the complimentary plan of a sandbox: it has the plan's seats and a trial's storage.
+	Sandbox bool
 }
 
 // CompSubscriptionPrefix starts the subscription id of a complimentary plan, so it is never
@@ -216,10 +218,15 @@ type StorageLimitError struct {
 	Used, Adding, Limit int64
 	// Upgrade is the plan with more storage this server sells (see StorageUpgradeFor), "" when none.
 	Upgrade string
+	// Sandbox: the workspace is a sandbox, whose room comes back with a reset and nothing else.
+	Sandbox bool
 }
 
 func (e *StorageLimitError) Error() string {
 	limit := FormatBytes(e.Limit)
+	if e.Sandbox {
+		return fmt.Sprintf("This sandbox has reached its %s attachment storage limit. Reset the sandbox to free space.", limit)
+	}
 	if StorageCountsImports(e.Plan) {
 		remedy := "Contact us for more storage"
 		if e.Upgrade != "" {
@@ -350,6 +357,9 @@ type TrialOutboundError struct {
 	// Unverified is set when the customer did write, but the trial cannot count the mail: one of
 	// ReasonMailNotViaHostedAddress or ReasonSenderAuthenticationFailed.
 	Unverified string
+	// FromMailbox, with ReasonMailNotViaHostedAddress, says the mail was read from the workspace's connected
+	// Gmail inbox rather than posted to its inbound URL: the account's owner can put any message there.
+	FromMailbox bool
 }
 
 // Reasons of a first-contact refusal whose customer did write.
@@ -357,7 +367,8 @@ const (
 	// ReasonContactAddressDiffers: the customer wrote from another address, merged into this contact.
 	ReasonContactAddressDiffers = "contact_address_differs"
 	// ReasonMailNotViaHostedAddress: the mail was posted to the workspace's own inbound URL, whose
-	// admin writes the whole message, so it proves nothing about the sender.
+	// admin writes the whole message, or read from its connected Gmail inbox, where the account's owner
+	// can insert any message; either way it proves nothing about the sender.
 	ReasonMailNotViaHostedAddress = "mail_not_via_hosted_address"
 	// ReasonSenderAuthenticationFailed: the mail came through the platform forwarder but failed SPF,
 	// DKIM or DMARC.
@@ -393,6 +404,11 @@ func (e *TrialOutboundError) Error() string {
 	}
 	switch e.Unverified {
 	case ReasonMailNotViaHostedAddress:
+		if e.FromMailbox {
+			return "This customer's email was read from your connected Gmail inbox, where your account can add any message, so Colliedesk cannot confirm who sent it. " +
+				"During the trial, replies go only to mail that arrives at your forwarding address (Settings → Channels → Email). " +
+				"To reply to this customer now, verify your sending domain in Settings or choose a plan."
+		}
 		return "This customer's email came in through your inbound URL, so Colliedesk cannot confirm who sent it. " +
 			"During the trial, replies go only to mail that arrives at your forwarding address (Settings → Channels → Email). " +
 			"To reply to this customer now, verify your sending domain in Settings or choose a plan."

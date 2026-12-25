@@ -19,11 +19,13 @@ export function routePermissions(contract = resolve(import.meta.dirname, '../../
   return rows.sort(([a], [b]) => a.localeCompare(b));
 }
 
+// The rows are packed for the first load: a line per permission, then its routes without /api/v1/, an id as `*`
+// (api/client.ts reads them back). Each new GET route costs its path alone.
 export function routePermissionsModule(rows = routePermissions()) {
+  const routes = new Map();
+  for (const [path, permission] of rows) routes.set(permission, [...(routes.get(permission) ?? []), path.slice('/api/v1/'.length).replace(/\{[^}]+\}/g, '*')]);
   return `// Generated from contracts/openapi.yaml by scripts/route-permissions.mjs (corepack pnpm generate:api). Do not edit.
 // The permission each GET route needs: a read the session may not make is skipped, never sent for a 403.
-export const routePermissions: ReadonlyArray<readonly [string, string]> = [
-${rows.map(([path, permission]) => `  ['${path}', '${permission}'],`).join('\n')}
-];
+export const routePermissions = \`${[...routes].sort(([a], [b]) => a.localeCompare(b)).map(([permission, list]) => [permission, ...list].join(' ')).join('\n')}\`;
 `;
 }

@@ -2,6 +2,7 @@ package netguard
 
 import (
 	"net"
+	"strings"
 	"testing"
 )
 
@@ -34,5 +35,40 @@ func TestControlRefusesNameThatResolvedToPrivateAddress(t *testing.T) {
 	}
 	if err := Control(map[string]bool{"127.0.0.1:9": true})("tcp", "127.0.0.1:9", nil); err != nil {
 		t.Fatalf("an explicitly allowed address was refused: %v", err)
+	}
+}
+
+// A customer can open only an address on the public internet: the default http://localhost:8080, a
+// .localhost name, a private, loopback or reserved address, or no address at all is none.
+func TestPublicOriginIsAnAddressACustomerCanOpen(t *testing.T) {
+	for origin, want := range map[string]bool{
+		"https://help.acme.example": true, "http://support.acme.example:8080": true, "https://93.184.216.34": true,
+		"": false, "http://localhost:8080": false, "https://app.localhost": false, "http://127.0.0.1:8080": false, "http://192.168.1.20": false,
+		"http://10.0.0.5:8080": false, "http://[::1]:8080": false, "http://0.0.0.0": false, "not a url": false, "ftp://help.acme.example": false,
+	} {
+		if got := PublicOrigin(origin); got != want {
+			t.Errorf("PublicOrigin(%q) = %v, want %v", origin, got, want)
+		}
+	}
+}
+
+// A server the operator runs on a network of its own (or a test) may link to its private address.
+func TestLinkableOriginTakesAPrivateAddressOnAPrivateNetworkOnly(t *testing.T) {
+	for origin, want := range map[string][2]bool{
+		"http://10.0.0.5:8080": {false, true}, "http://192.168.1.20": {false, true}, "https://help.acme.example": {true, true},
+		// This machine is no address a customer opens, on any network.
+		"http://localhost:8080": {false, false}, "http://127.0.0.1:8080": {false, false}, "http://[::1]:8080": {false, false},
+		"http://0.0.0.0:8080": {false, false}, "https://app.localhost": {false, false}, "": {false, false}, "ftp://10.0.0.5": {false, false},
+	} {
+		for i, private := range []bool{false, true} {
+			expect := want[i]
+			if e2eLoopbackOrigin && private && strings.Contains(origin, "://") && !strings.HasPrefix(origin, "ftp") && !want[1] {
+				// An end-to-end build links to its own 127.0.0.1 servers (e2e_origin.go).
+				expect = true
+			}
+			if got := LinkableOrigin(origin, private); got != expect {
+				t.Errorf("LinkableOrigin(%q, %v) = %v, want %v", origin, private, got, expect)
+			}
+		}
 	}
 }

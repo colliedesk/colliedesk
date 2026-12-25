@@ -9,11 +9,12 @@ export type AISource = z.infer<typeof aiSourceSchema>;
 
 const text = { sources: 'Sources', article: 'Article', ticket: 'Solved ticket' };
 
-// AISources lists the sources on one line that scrolls sideways; empty says what was used instead.
-export function AISources({ sources, empty }: { sources: AISource[]; empty?: string }) {
+// AISources lists the sources on one line that scrolls sideways, or with layout list one per line that wraps (a
+// narrow aside, styled by its page); empty says what was used instead.
+export function AISources({ sources, empty, layout = 'line' }: { sources: AISource[]; empty?: string; layout?: 'line' | 'list' }) {
   if (sources.length === 0 && !empty) return null;
   return (
-    <div className="ai-sources">
+    <div className="ai-sources" data-layout={layout === 'list' ? 'list' : undefined}>
       <span>{text.sources}</span>
       {sources.length === 0 ? <span className="ai-sources-none">{empty}</span> : (
         <ul>{sources.map((source) => (

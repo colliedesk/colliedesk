@@ -59,38 +59,25 @@ func rolesListSpec() Spec {
 	}
 }
 
-func roleCreateSpec() Spec {
+func roleSaveSpec() Spec {
 	return Spec{
-		Name:  "colliedesk_role_create",
-		Title: "Make a role",
-		Description: `Make a role: a name unique in the workspace, an optional description, and its permissions (resource:action, each one you hold yourself). ` +
-			`Start from another role with start_from (its permissions are copied, then permissions are added). Give it to people with colliedesk_member_roles_set; ` +
-			`delete it with colliedesk_role_delete while nobody holds it.`,
-		REST: []string{"POST /api/v1/roles", "GET /api/v1/roles/{id}"},
-		Input: `{"type":"object","additionalProperties":false,"required":["name"],"properties":{"name":{"type":"string","minLength":1,"maxLength":60},` +
-			`"description":{"type":"string","maxLength":300},"start_from":{"type":"string","minLength":1,"maxLength":60,"description":"Name or id of a role whose permissions to copy."},` +
-			`"permissions":` + permissionList("Permissions of the role, on top of those of start_from.") + `}}`,
-		Output: roleOutput,
-		run:    roleCreate,
-	}
-}
-
-func roleUpdateSpec() Spec {
-	return Spec{
-		Name:  "colliedesk_role_update",
-		Title: "Change a role",
-		Description: `Rename a role, change its description, or change its permissions: give the whole list in permissions, or add_permissions and remove_permissions to change ` +
-			`only those. Everyone who holds it, and every agent token that follows it, gets the change at once: the answer names them, so tell the person you work for. ` +
-			`You can only change a role whose every permission you hold, and only give permissions you hold. Admin cannot change; Agent goes back to its first list with colliedesk_role_reset.`,
-		Idempotent: true,
-		REST:       []string{"PATCH /api/v1/roles/{id}", "GET /api/v1/roles/{id}"},
-		Input: `{"type":"object","additionalProperties":false,"required":["role"],"minProperties":2,"properties":{` + roleKeyProperty + `,` +
+		Name:  "colliedesk_role_save",
+		Title: "Make or change a role",
+		Description: `Without role, make a role: a name unique in the workspace, an optional description, and its permissions (resource:action, each one you hold yourself); ` +
+			`start_from copies another role's permissions first, then permissions are added. ` +
+			`With role (its name or id), rename it, change its description, or change its permissions: the whole list in permissions, or add_permissions and remove_permissions to change only those. ` +
+			`Everyone who holds it, and every agent token that follows it, gets a change at once: the answer names them, so tell the person you work for. ` +
+			`You can only change a role whose every permission you hold, and only give permissions you hold. Admin cannot change; Agent goes back to its first list with colliedesk_role_reset. ` +
+			`Give a role to people with colliedesk_team_member_update; delete it with colliedesk_role_delete while nobody holds it.`,
+		REST: []string{"POST /api/v1/roles", "PATCH /api/v1/roles/{id}", "GET /api/v1/roles/{id}"},
+		Input: `{"type":"object","additionalProperties":false,"properties":{` + roleKeyProperty + `,` +
 			`"name":{"type":"string","minLength":1,"maxLength":60},"description":{"type":"string","maxLength":300},` +
-			`"permissions":` + permissionList("The whole new list; leave out to keep it.") + `,` +
-			`"add_permissions":` + permissionList("Permissions to add to the list it has.") + `,` +
-			`"remove_permissions":` + permissionList("Permissions to take off the list it has.") + `}}`,
+			`"start_from":{"type":"string","minLength":1,"maxLength":60,"description":"New role only: name or id of a role whose permissions to copy."},` +
+			`"permissions":` + permissionList("The whole list; on a new role, on top of those of start_from. Leave out to keep it.") + `,` +
+			`"add_permissions":` + permissionList("Change only: permissions to add to the list it has.") + `,` +
+			`"remove_permissions":` + permissionList("Change only: permissions to take off the list it has.") + `}}`,
 		Output: roleOutput,
-		run:    roleUpdate,
+		run:    roleSave,
 	}
 }
 
@@ -130,23 +117,5 @@ func roleRestoreSpec() Spec {
 		Input:       `{"type":"object","additionalProperties":false,"required":["role"],"properties":{` + roleKeyProperty + `}}`,
 		Output:      roleOutput,
 		run:         roleRestore,
-	}
-}
-
-func memberRolesSetSpec() Spec {
-	return Spec{
-		Name:  "colliedesk_member_roles_set",
-		Title: "Set a team member's roles",
-		Description: `Set which roles a team member holds, by role name: the whole list in roles, or add_roles and remove_roles to change only those. Everyone keeps at least one role. ` +
-			`You may give or take only roles whose every permission you hold, and only change someone who holds no permission you lack; the last active member with Admin keeps it. ` +
-			`Agent tokens of the member that follow a role taken away stop at once, and start again when it is given back.`,
-		Idempotent: true,
-		REST:       []string{"PUT /api/v1/agents/{id}/roles", "GET /api/v1/agents"},
-		Input: `{"type":"object","additionalProperties":false,"required":["member"],"minProperties":2,"properties":{` + memberProperty + `,` +
-			`"roles":{"type":"array","minItems":1,"maxItems":50,"items":{"type":"string","minLength":1,"maxLength":60},"description":"The whole list of role names they should hold."},` +
-			`"add_roles":{"type":"array","minItems":1,"maxItems":50,"items":{"type":"string","minLength":1,"maxLength":60},"description":"Role names to give, keeping the others."},` +
-			`"remove_roles":{"type":"array","minItems":1,"maxItems":50,"items":{"type":"string","minLength":1,"maxLength":60},"description":"Role names to take away, keeping the others."}}}`,
-		Output: `{"type":"object","required":["member"],"properties":{"member":` + memberSchema + `}}`,
-		run:    memberRolesSet,
 	}
 }

@@ -1,6 +1,7 @@
 import type { InvitePreview } from '../../api/schemas';
 import { browserTimeZone, formatDate, formatMonthDay } from '../../lib/format-date';
 import { messages } from '../../messages';
+import { signInMessages } from './sign-in-messages';
 import { LogoMark } from '../../ui/logo';
 import { inviteMessages as copy } from './invite-messages';
 import './auth.css';
@@ -24,8 +25,10 @@ interface InvitePageProps {
 // the link no longer works. A pairing link, a hand-off and an unknown token keep RedeemPage.
 export function InvitePage({ preview, cloud, pending = false, planLimited = false, failed = false, onJoin, timeZone = browserTimeZone(), now = new Date() }: InvitePageProps) {
   const workspace = preview.workspace_name;
-  const inviter = preview.invited_by;
-  const short = inviter.includes('@') ? inviter : inviter.split(/\s+/)[0];
+  // null where the inviter was deactivated: nobody is named then.
+  const named = preview.invited_by;
+  const inviter = named || copy.anAdmin;
+  const short = !named || inviter.includes('@') ? inviter : inviter.split(/\s+/)[0];
   const until = formatDate(preview.expires_at, timeZone, now).replace(/\s/g, ' ');
   return (
     <main className="redeem-page invite-page">
@@ -33,22 +36,22 @@ export function InvitePage({ preview, cloud, pending = false, planLimited = fals
         <div className="brand-lockup"><LogoMark size={20} /><span>{messages.brand}</span></div>
         {preview.state === 'pending' ? <>
           <h1>{copy.joinTitle(workspace)}</h1>
-          <p>{copy.invitedBy(inviter)}</p>
+          {named && <p>{copy.invitedBy(named)}</p>}
           {planLimited ? <p role="status" className="warn-copy">{copy.noSeat(workspace, inviter, until)}</p> : <ul className="invite-facts" aria-label={copy.factsLabel}>
             <li><span>{copy.yourEmail}</span><span>{preview.email}</span></li>
             <li><span>{copy.role(preview.roles.length)}</span><span>{preview.roles.join(', ')}</span></li>
             <li><span>{copy.expires}</span><span>{until}</span></li>
           </ul>}
-          {failed && !planLimited && <p role="alert" className="error-copy">{messages.invalidLink}</p>}
+          {failed && !planLimited && <p role="alert" className="error-copy">{signInMessages.invalidLink}</p>}
           <button className="primary-action" type="button" onClick={onJoin} disabled={pending}>
             {pending ? copy.joining : planLimited ? copy.tryAgain : copy.join(workspace)}
           </button>
           {!planLimited && <p className="invite-footnote">{cloud ? copy.footnoteCloud(preview.email, short) : copy.footnoteLinks(short)}</p>}
         </> : <>
           <h1>{copy.noLongerWorks}</h1>
-          <p>{preview.state === 'expired' ? copy.expired(workspace, formatMonthDay(preview.expires_at, timeZone, now), inviter)
-            : preview.state === 'revoked' ? copy.revoked(workspace, inviter)
-              : cloud ? copy.usedCloud(workspace) : copy.usedLinks(workspace, inviter)}</p>
+          <p>{preview.state === 'expired' ? (named ? copy.expired(workspace, formatMonthDay(preview.expires_at, timeZone, now), named) : copy.expiredAskAdmin(workspace, formatMonthDay(preview.expires_at, timeZone, now)))
+            : preview.state === 'revoked' ? (named ? copy.revoked(workspace, named) : copy.revokedAskAdmin(workspace))
+              : cloud ? copy.usedCloud(workspace) : named ? copy.usedLinks(workspace, named) : copy.usedAskAdmin(workspace)}</p>
           {/* The app's root signs a browser in where it can: the inbox with a session, else the sign-in page. */}
           {preview.state === 'used'
             ? <a className="primary-action" href="/">{copy.signIn}</a>
@@ -60,11 +63,12 @@ export function InvitePage({ preview, cloud, pending = false, planLimited = fals
 }
 
 // LinkPageLoading holds the card while the page asks what a link is, so a person never reads one page's
-// words before the other's.
-export function LinkPageLoading() {
+// words before the other's. label names the wait for screen readers.
+export function LinkPageLoading({ label }: { label?: string }) {
   return (
     <main className="redeem-page invite-page" aria-busy="true">
-      <section className="redeem-panel"><div className="brand-lockup"><LogoMark size={20} /><span>{messages.brand}</span></div></section>
+      <section className="redeem-panel"><div className="brand-lockup"><LogoMark size={20} /><span>{messages.brand}</span></div>
+        {label && <p role="status" className="sr-only">{label}</p>}</section>
     </main>
   );
 }

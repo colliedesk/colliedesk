@@ -60,6 +60,9 @@ type SignUp struct {
 	// of INTERNAL_SIGNUP_NETWORKS). The workspace's signed_up milestone keeps it, so a report can leave
 	// the workspace out after the workspace and its trial record are deleted.
 	Internal bool
+	// App is the AI app whose connector started the sign-up, one word of a fixed list, or "" for a sign-up
+	// on the web. The signed_up milestone keeps it, so a report can count trials by app.
+	App string
 }
 
 // SignUpCloud creates a trial workspace with Email as its admin. In one privileged transaction it
@@ -103,7 +106,7 @@ func (s *Service) SignUpCloud(ctx context.Context, in SignUp) (domain.Workspace,
 		if err := checkSignupAllowed(ctx, tx, emailHash, ipHash, now); err != nil {
 			return err
 		}
-		if workspace, err = s.createUniqueWorkspaceTx(ctx, tx, name, in.Email, in.Internal); err != nil {
+		if workspace, err = s.createUniqueWorkspaceTx(ctx, tx, name, in.Email, in.signedUpDetail()); err != nil {
 			return err
 		}
 		if err := connectHostedEmailTx(ctx, tx, workspace, in.HostedMailDomain); err != nil {
@@ -115,10 +118,10 @@ func (s *Service) SignUpCloud(ctx context.Context, in SignUp) (domain.Workspace,
 		}
 		a := in.Attribution
 		if _, err := tx.Exec(ctx, `INSERT INTO workspace_onboarding(workspace_id,goal,role,source,created_at,
-			utm_source,utm_medium,utm_campaign,utm_content,utm_term,ttclid,fbclid,click_id_seen_at,referrer_host)
-			VALUES($1,$2,$3,$4,$5,NULLIF($6,''),NULLIF($7,''),NULLIF($8,''),NULLIF($9,''),NULLIF($10,''),NULLIF($11,''),NULLIF($12,''),$13,NULLIF($14,''))`,
+			utm_source,utm_medium,utm_campaign,utm_content,utm_term,ttclid,fbclid,click_id_seen_at,referrer_host,landing_path,cloud_signup)
+			VALUES($1,$2,$3,$4,$5,NULLIF($6,''),NULLIF($7,''),NULLIF($8,''),NULLIF($9,''),NULLIF($10,''),NULLIF($11,''),NULLIF($12,''),$13,NULLIF($14,''),NULLIF($15,''),true)`,
 			workspace.ID, in.Onboarding.Goal, in.Onboarding.Role, in.Onboarding.Source, now,
-			a.UTMSource, a.UTMMedium, a.UTMCampaign, a.UTMContent, a.UTMTerm, a.TTCLID, a.FBCLID, nullTime(a.ClickIDSeenAt), a.ReferrerHost); err != nil {
+			a.UTMSource, a.UTMMedium, a.UTMCampaign, a.UTMContent, a.UTMTerm, a.TTCLID, a.FBCLID, nullTime(a.ClickIDSeenAt), a.ReferrerHost, a.LandingPath); err != nil {
 			return fmt.Errorf("record onboarding answers: %w", err)
 		}
 		return nil
@@ -190,10 +193,19 @@ func (s *Service) ClearSignupAddresses(ctx context.Context) (int64, error) {
 	return cleared, err
 }
 
+// signedUpDetail is the detail of the workspace's signed_up milestone: internal always, app when known.
+func (in SignUp) signedUpDetail() map[string]any {
+	detail := map[string]any{"internal": in.Internal}
+	if in.App != "" {
+		detail["app"] = in.App
+	}
+	return detail
+}
+
 // createUniqueWorkspaceTx tries the plain slug of the name, then twice with a random suffix, and
 // gives up with ErrSlugUnavailable. A slug that cannot be a mail subdomain (reserved, too long
 // after cleaning) goes straight to the suffixed form.
-func (s *Service) createUniqueWorkspaceTx(ctx context.Context, tx pgx.Tx, name, adminEmail string, internal bool) (domain.Workspace, error) {
+func (s *Service) createUniqueWorkspaceTx(ctx context.Context, tx pgx.Tx, name, adminEmail string, signedUp map[string]any) (domain.Workspace, error) {
 	base := slugify(name)
 	if len(base) > maxSlugBase {
 		base = strings.Trim(base[:maxSlugBase], "-")
@@ -219,7 +231,7 @@ func (s *Service) createUniqueWorkspaceTx(ctx context.Context, tx pgx.Tx, name, 
 		candidates = append(candidates, candidate)
 	}
 	for _, slug := range candidates {
-		workspace, _, created, err := s.insertWorkspaceTx(ctx, tx, slug, name, adminEmail, map[string]any{"internal": internal})
+		workspace, _, created, err := s.insertWorkspaceTx(ctx, tx, slug, name, adminEmail, signedUp)
 		if err != nil {
 			return domain.Workspace{}, err
 		}

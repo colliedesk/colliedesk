@@ -29,7 +29,8 @@ interface DraftEntry { value: unknown; label: string; save: (value: never) => Pr
 
 interface SettingsEdits {
   register: (id: string, edit: SettingsEdit | undefined) => void;
-  announce: (undo?: () => unknown) => void;
+  // said replaces the plain Saved with what the change did ("Saved · AI no longer sends by itself").
+  announce: (undo?: () => unknown, said?: string) => void;
   save: () => Promise<void>;
   // drafts is the page's store of typed text that outlives its panel; undefined where no page holds one.
   drafts?: Map<string, DraftEntry>;
@@ -111,7 +112,7 @@ export function useConfirmDrop(): (...ids: string[]) => boolean {
 }
 
 // useSettingsSaved tells the person a choice was saved. undo runs the one request that puts the previous value back.
-export function useSettingsSaved(): (undo?: () => unknown) => void {
+export function useSettingsSaved(): (undo?: () => unknown, said?: string) => void {
   return useContext(Edits).announce;
 }
 
@@ -120,9 +121,9 @@ export function useSettingsSaved(): (undo?: () => unknown) => void {
 // cannot be put back exactly). A refused save says nothing here; the control shows the reason it was given.
 export function useInstantSave() {
   const saved = useSettingsSaved();
-  return useCallback(async <T,>(save: (value: T) => Promise<unknown> | void, next: T, previous: T, undo: ((value: T) => Promise<unknown> | void) | null = save) => {
+  return useCallback(async <T,>(save: (value: T) => Promise<unknown> | void, next: T, previous: T, undo: ((value: T) => Promise<unknown> | void) | null = save, said?: string) => {
     try { await save(next); } catch { return; }
-    saved(undo ? () => undo(previous) : undefined);
+    saved(undo ? () => undo(previous) : undefined, said);
   }, [saved]);
 }
 
@@ -152,7 +153,7 @@ export function SettingsEditsProvider({ children }: { children: ReactNode }) {
   const [version, setVersion] = useState(0);
   const touch = useCallback(() => setVersion((n) => n + 1), []);
   const [saving, setSaving] = useState(false);
-  const [toast, setToast] = useState<{ undo?: () => unknown; error?: string }>();
+  const [toast, setToast] = useState<{ undo?: () => unknown; error?: string; said?: string }>();
   // Why the last Save stopped, with the name of the field: the field may be on a tab that is not shown.
   const [failure, setFailure] = useState<{ label: string; message: string }>();
   const running = useRef(false);
@@ -202,7 +203,7 @@ export function SettingsEditsProvider({ children }: { children: ReactNode }) {
     touch();
     focusHeading();
   }, [touch]);
-  const announce = useCallback((undo?: () => unknown) => setToast({ undo }), []);
+  const announce = useCallback((undo?: () => unknown, said?: string) => setToast({ undo, said }), []);
   const undoToast = async () => {
     const undo = toast?.undo;
     try {
@@ -266,8 +267,8 @@ export function SettingsEditsProvider({ children }: { children: ReactNode }) {
     <p className="sr-only" aria-live="polite">{changed ? `${settingsMessages.unsavedChanges}: ${labels.join(', ')}.${failure ? ` ${failure.label}: ${failure.message}` : ''}` : ''}</p>
     {changed && <SaveBar labels={labels} saving={saving} failure={changed ? failure : undefined} onDiscard={discard} onSave={() => void save()} />}
     {toast && (sheetSlot
-      ? createPortal(<SavedToast inSheet error={toast.error} onUndo={toast.undo && (() => void undoToast())} onDismiss={() => setToast(undefined)} />, sheetSlot)
-      : <SavedToast raised={changed} error={toast.error} onUndo={toast.undo && (() => void undoToast())} onDismiss={() => setToast(undefined)} />)}
+      ? createPortal(<SavedToast inSheet said={toast.said} error={toast.error} onUndo={toast.undo && (() => void undoToast())} onDismiss={() => setToast(undefined)} />, sheetSlot)
+      : <SavedToast raised={changed} said={toast.said} error={toast.error} onUndo={toast.undo && (() => void undoToast())} onDismiss={() => setToast(undefined)} />)}
   </Edits.Provider>;
 }
 
