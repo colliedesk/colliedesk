@@ -171,8 +171,10 @@ Each screen shows:
     is marked and left alone. The step counts toward three ("2 of 3 tags") and lists your tags, with a link to
     Settings → Tags.
   - **Answer your first email**: **Send yourself a test message** opens a conversation from your own
-    address. Answer it, and the reply is emailed to you. **Open the inbox** is there too: conversations
-    come in with your email or your import, and you answer one from the inbox.
+    address. Answer it, and the reply is emailed to you. Without a support address yet, **Set up email
+    first** is the main button: the email setup offers the test message as soon as the address is saved.
+    **Open the inbox** is there too: conversations come in with your email or your import, and you answer
+    one from the inbox.
 - A main button that names the step it opens (for example **Next: Import from Freshdesk**, and
   **Finish setup** on the last step), **I'll do this later** and **Back**. On the AI drafts and reply
   targets steps the main button does the step (**Turn on AI drafts**, **Use Same day**). The email setup has a
@@ -180,7 +182,8 @@ Each screen shows:
 
 The main button works once your own part of the step is done, as the server reports it: the address saved
 and able to receive ("Waiting for the first email"), an import read or running, an AI agent connected, an
-invite sent, a reply sent. Until then, a line under the step says what is missing. What others do next (the first customer
+invite sent, a reply sent. Skipping the forwarding in the email setup, or answering a test message first, also
+opens the next step, unless the mailbox broke (a lost Gmail sign-in, paused sending). Until then, a line under the step says what is missing. What others do next (the first customer
 email, a teammate joining) does not hold you back. The screen checks again every 5 seconds.
 
 **I'll do this later** goes to the next step without waiting; a dismissed step is passed over. After the last

@@ -280,6 +280,39 @@ test('Skip for now leaves step 2 for step 3 and is remembered; the skipped step 
   expect(step(/Forward its mail to Colliedesk/)).toHaveTextContent('Step 2 of 4');
 });
 
+test('step 2 offers the test message before any forwarding, and remembers its conversation', async () => {
+  waitingChannel();
+  channelsApi.emailTestMessage.mockResolvedValue({ conversation_id: CONVERSATION, message_id: '88888888-8888-4888-8888-888888888888', sent_to: 'sam@example.com' });
+  const { navigate } = show(`${MAIN}/setup`);
+  const forward = await screen.findByRole('group', { name: /Forward its mail to Colliedesk/ });
+  expect(forward).toHaveTextContent('Try it first. You can forward your mail later.');
+  // Copy the forwarding address stays the step's own filled button.
+  const send = within(forward).getByRole('button', { name: 'Send yourself a test message' });
+  expect(send).not.toHaveClass('primary-action');
+  fireEvent.click(send);
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith(`/conversations/${CONVERSATION}`));
+  expect(channelsApi.emailTestMessage).toHaveBeenCalledWith(MAIN, expect.any(String));
+  expect(JSON.parse(localStorage.getItem(`colliedesk.email-setup.${MAIN}`) ?? '{}')).toMatchObject({ testConversation: CONVERSATION });
+});
+
+test('step 2 no longer offers the test message once mail arrived', async () => {
+  waitingChannel({ status: working, last_inbound_at: '2026-10-29T00:33:00Z' });
+  show(`${MAIN}/setup`, { step: 'forward' });
+  const forward = await screen.findByRole('group', { name: /Forward its mail to Colliedesk/ });
+  expect(within(forward).queryByRole('button', { name: 'Send yourself a test message' })).not.toBeInTheDocument();
+});
+
+test('back after a test message answered before forwarding, the setup opens forwarding and does not claim that customer email arrives', async () => {
+  waitingChannel({ status: working, last_inbound_at: '2026-10-29T00:33:00Z' });
+  channelsApi.email.mockResolvedValue(settings('support@acme.com', { sending_from: 'support@acme.com', mail_through_mailbox: false }));
+  localStorage.setItem(`colliedesk.email-setup.${MAIN}`, JSON.stringify({ testConversation: CONVERSATION }));
+  api.messages.mockResolvedValue({ items: [{ kind: 'outgoing', delivery: { status: 'sent' } }] });
+  show(`${MAIN}/setup`);
+  expect(await screen.findByRole('textbox', { name: 'Forward to this address' })).toBeInTheDocument();
+  await waitFor(() => expect(step(/Try it with a test message/)).toHaveTextContent('Reply delivered'));
+  expect(screen.queryByRole('status', { name: 'Email is set up' })).not.toBeInTheDocument();
+});
+
 test('step 3 recommends the reply choice that matches the provider tab picked in step 2', async () => {
   waitingChannel();
   show(`${MAIN}/setup`);

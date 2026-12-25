@@ -41,6 +41,7 @@ export const flowMessages = {
     first_reply: { none: 'Send your first reply to continue.' },
   } satisfies Record<SetupStepKey, Record<string, string>>,
   noMailbox: 'Conversations arrive by email or import.',
+  noMailboxAdmin: 'Save your support address, then send yourself a test message to answer.',
   setUpEmail: 'Set up email first',
   doneTitle: 'You\'re ready to answer customers',
   doneAll: 'Every step is done.',

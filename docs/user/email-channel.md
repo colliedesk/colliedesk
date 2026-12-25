@@ -58,6 +58,9 @@ address (its address is `/settings/channels/<id>/setup`).
 
 ### 2. Forward its mail to Colliedesk
 
+The step first offers **Send yourself a test message**: it needs no forwarding, so you can answer a first
+conversation right away and forward your mail later. The offer goes once any mail has arrived.
+
 On Colliedesk Cloud the step starts with the **Forward to this address** field, your forwarding
 address `support@<workspace>.colliedesk.com`; select **Copy**. Then pick your mail provider:
 
@@ -92,7 +95,8 @@ your own server the sender check needs `EMAIL_TRUSTED_AUTHSERV_ID` ([configuring
 The step then reads **Waiting for first email**. Send a message to your support address from another
 address. When it arrives the step reads **First email received** with its time, without reloading the
 page (the inbox checks for new mail every 20 seconds). **Continue** unlocks only then. **Skip for now**
-is always there: the address stays **Waiting for first email** in the table until mail arrives.
+is always there: the address stays **Waiting for first email** in the table until mail arrives. When you come
+back after answering a test message, this step is open again, because forwarding is what is left.
 Mail from the support address itself is never turned into a conversation, so test from a different
 address.
 
