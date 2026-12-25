@@ -317,7 +317,7 @@ export const consentLinkSchema = z.object({ url: z.string().url() }) satisfies z
 // How many live channels each type has: the inbox says which mailbox a reply leaves from once there are two.
 // The whole list and its schemas load with Settings, not with the inbox.
 // The sidebar lists the channels from the same answer, by name, so it reads only what it shows of each.
-export const channelCountsSchema = z.object({ types: z.array(z.object({ type: z.string(), count: z.number() })),
+export const channelCountsSchema = z.object({ types: z.array(z.object({ type: z.string(), count: z.number(), default_channel_id: z.string().nullish() })),
   // last_inbound_at and the reason tell a channel that has a problem from one still being set up (features/settings/channel-problem.ts).
   items: z.array(z.object({ id: z.string(), type: z.string(), name: z.string(), status: z.object({ state: z.string(), reason_code: z.string().nullish() }), last_inbound_at: z.string().nullish() })).catch([]) });
 // A row of mail to the knowledge base address dropped over an hourly cap: one sender, reason and hour.

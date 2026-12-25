@@ -110,7 +110,7 @@ test('a mailbox that is off or cannot send gets no test message: Start on the em
     const progress = setupProgress({ email: 'needs_attention' });
     return { ...progress, steps: progress.steps.map((step) => (step.key === 'email' ? { ...step, detail } : step)) };
   };
-  for (const detail of ['off', 'cannot_send', 'sending_paused', 'gmail_broken']) {
+  for (const detail of ['off', 'cannot_send', 'sending_paused', 'gmail_broken', 'microsoft_broken', 'domain_unverified']) {
     const { unmount } = plan(withDetail(detail));
     expect(screen.queryByRole('button', { name: 'Send yourself a test message' }), detail).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Start: Receive customer email' })).toHaveClass('primary-action');
@@ -119,6 +119,23 @@ test('a mailbox that is off or cannot send gets no test message: Start on the em
   // The test message needs no inbound secret.
   plan(withDetail('no_inbound_secret'));
   expect(screen.getByRole('button', { name: 'Send yourself a test message' })).toBeInTheDocument();
+});
+
+test('the test message goes to the default mailbox, or to one that works while the default is off', async () => {
+  const [main, second] = ['44444444-4444-4444-8444-444444444444', '66666666-6666-4666-8666-666666666666'];
+  const conversation = '77777777-7777-4777-8777-777777777777';
+  const row = (id: string, state: string) => ({ id, type: 'email', name: id, status: { state, reason_code: null }, last_inbound_at: null });
+  for (const [mainState, used] of [['off', second], ['waiting', main]] as const) {
+    const made = () => json(201, { conversation_id: conversation, message_id: '88888888-8888-4888-8888-888888888888', sent_to: 'sam@example.com' });
+    const calls = serve({ 'GET /api/v1/channels': () => json(200, { types: [{ type: 'email', available: true, count: 2, default_channel_id: main }], items: [row(second, 'waiting'), row(main, mainState)] }),
+      [`POST /api/v1/channels/${main}/email/test-message`]: made, [`POST /api/v1/channels/${second}/email/test-message`]: made });
+    const navigate = vi.fn();
+    const { unmount } = plan(setupProgress({ email: 'waiting' }), me(), navigate);
+    fireEvent.click(screen.getByRole('button', { name: 'Send yourself a test message' }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith(`/conversations/${conversation}`));
+    expect(calls.map((call) => call.path)).toEqual([`/api/v1/channels/${used}/email/test-message`]);
+    unmount();
+  }
 });
 
 test('a test message that could not be sent says why on the plan', async () => {
