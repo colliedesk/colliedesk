@@ -30,6 +30,9 @@ and in Settings → Account → Preferences leads. It shows:
 - Your answers said back in one line, for example "5 agents, moving from Freshdesk, renewal in December.", with
   **Edit answers**. With no answer yet it says "Tell us about your team to tailor this plan." with **Answer 5
   questions**; the steps are there anyway.
+- **Send your first reply now**, with **Send yourself a test message**, once the workspace has a mailbox (a Colliedesk
+  Cloud workspace has one from the start) and until your first reply went out. It opens a conversation from your own
+  address to answer.
 - How far the plan is ("2 of 6 done · 1 dismissed") and a bar with one segment per step.
 - The steps in order, each with where it stands: to do, running (a dashed ring: an import running or a move
   asked for, an invite sent, an address waiting for its first email), **Done**, **Needs attention** or

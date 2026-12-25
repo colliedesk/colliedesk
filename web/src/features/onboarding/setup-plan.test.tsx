@@ -43,7 +43,7 @@ function serve(answers: Record<string, (body: unknown) => Promise<Response>> = {
 }
 const wrap = (ui: ReactElement, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) =>
   ({ client, ...render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>) });
-const plan = (progress: SetupProgress, who = me()) => wrap(<SetupPlan progress={progress} me={who} heading={createRef()} />);
+const plan = (progress: SetupProgress, who = me(), navigate = vi.fn()) => wrap(<SetupPlan progress={progress} me={who} heading={createRef()} navigate={navigate} />);
 const rows = () => within(screen.getByRole('list', { name: 'Plan steps' })).getAllByRole('listitem');
 
 test('the plan says the answers back with Edit answers, counts done and dismissed, and puts Start on the next step', () => {
@@ -69,6 +69,47 @@ test('the plan says the answers back with Edit answers, counts done and dismisse
   const tryMore = screen.getByRole('region', { name: 'Try more' });
   expect(within(tryMore).getAllByRole('listitem').map((row) => row.getAttribute('data-step'))).toEqual(['ai_drafts', 'reply_targets', 'agent']);
   expect(within(tryMore).queryByRole('link', { name: /^Start/ })).not.toBeInTheDocument();
+});
+
+test('with a mailbox the plan starts with the test message, above the steps, and opens its conversation', async () => {
+  const conversation = '77777777-7777-4777-8777-777777777777';
+  const calls = serve({ 'POST /api/v1/channels/email/test-message': () => json(201, { conversation_id: conversation, message_id: '88888888-8888-4888-8888-888888888888', sent_to: 'sam@example.com' }) });
+  const navigate = vi.fn();
+  plan(setupProgress({ email: 'waiting' }), me('agent'), navigate);
+  const card = screen.getByRole('region', { name: 'Send your first reply now' });
+  expect(card.compareDocumentPosition(screen.getByRole('list', { name: 'Plan steps' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const send = within(card).getByRole('button', { name: 'Send yourself a test message' });
+  expect(send).toHaveClass('primary-action');
+  fireEvent.click(send);
+  fireEvent.click(send);
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith(`/conversations/${conversation}`));
+  expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual(['POST /api/v1/channels/email/test-message']);
+});
+
+test('while the test message is the main button, Start on the next step is a plain one', () => {
+  serve();
+  const { unmount } = plan(setupProgress({ email: 'waiting' }));
+  expect(screen.getByRole('link', { name: /^Start/ })).not.toHaveClass('primary-action');
+  unmount();
+  plan(setupProgress({ email: 'working', first_reply: 'sent' }));
+  expect(screen.getByRole('link', { name: /^Start/ })).toHaveClass('primary-action');
+});
+
+test('the plan offers no test message without a mailbox, after the first reply, or once that step is dismissed', () => {
+  serve();
+  for (const states of [{}, { email: 'working', first_reply: 'sent' }, { email: 'waiting', first_reply: 'dismissed' }] as const) {
+    const { unmount } = plan(setupProgress(states));
+    expect(screen.queryByRole('button', { name: 'Send yourself a test message' })).not.toBeInTheDocument();
+    unmount();
+  }
+});
+
+test('a test message that could not be sent says why on the plan', async () => {
+  serve({ 'POST /api/v1/channels/email/test-message': () => json(500, {}) });
+  plan(setupProgress({ email: 'waiting' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Send yourself a test message' }));
+  expect(await screen.findByRole('alert')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Send yourself a test message' })).toBeEnabled();
 });
 
 test('with no answer the plan says how to tailor it and still lists the steps', () => {

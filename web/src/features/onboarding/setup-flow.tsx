@@ -73,7 +73,7 @@ export function SetupFlowRoute({ step, about, edit = false, navigate }: SetupFlo
       <button type="button" className="link-action" onClick={() => { void me.refetch(); void setup.refetch(); }}>{messages.tryAgain}</button></p>
   </SetupFlowFrame>;
   if (!steps || !known || !me.data || !setup.data) return <SetupFlowFrame me={me.data} busy>{step === undefined && <PlanLoading />}</SetupFlowFrame>;
-  if (step === undefined) return <SetupFlowFrame me={me.data}><SetupPlan progress={setup.data} me={me.data} heading={heading} /></SetupFlowFrame>;
+  if (step === undefined) return <SetupFlowFrame me={me.data}><SetupPlan progress={setup.data} me={me.data} heading={heading} navigate={navigate} /></SetupFlowFrame>;
   if (question) return <SetupFlowFrame me={me.data}><AboutTeam key={question} question={question as Question} progress={setup.data} timezone={me.data.timezone} edit={edit}
     navigate={navigate} heading={heading} /></SetupFlowFrame>;
   if (step === 'done') return <SetupFlowFrame me={me.data}><SetupSummary steps={steps}
