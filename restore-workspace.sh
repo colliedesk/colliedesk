@@ -134,6 +134,10 @@ BEGIN
     IF to_regclass('ai_lookup_servers') IS NOT NULL THEN
         UPDATE ai_lookup_servers SET enabled = false WHERE workspace_id = '$wid';
     END IF;
+    -- A procedure comes back not live: an admin turns it on again before AI follows it.
+    IF to_regclass('ai_procedures') IS NOT NULL THEN
+        UPDATE ai_procedures SET live_version = NULL WHERE workspace_id = '$wid';
+    END IF;
     IF to_regclass('channel_ai_levels') IS NOT NULL THEN
         UPDATE channel_ai_levels SET level = 'suggest' WHERE workspace_id = '$wid' AND level = 'auto';
         UPDATE channel_ai_levels SET level = 'off' WHERE workspace_id = '$wid' AND slot = 'draft' AND level = 'suggest';

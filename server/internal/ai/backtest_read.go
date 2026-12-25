@@ -26,13 +26,15 @@ const backtestRunColumns = `r.id::text,r.state,r.error_code,r.trigger,r.knowledg
 		WHERE u.workspace_id=r.workspace_id AND t.backtest_run_id=r.id),
 	r.sort_size,(SELECT count(*) FROM ai_backtest_sorted s WHERE s.workspace_id=r.workspace_id AND s.run_id=r.id AND s.state='sorted'),
 	(SELECT count(*) FROM ai_backtest_sorted s WHERE s.workspace_id=r.workspace_id AND s.run_id=r.id AND s.state='queued'),
-	r.group_id::text,r.group_position,r.sample_of_run_id::text,r.sorting_run_id::text,r.purpose
+	r.group_id::text,r.group_position,r.sample_of_run_id::text,r.sorting_run_id::text,r.purpose,r.procedures,n.no_procedure,n.pick_failed
 	FROM ai_backtest_runs r LEFT JOIN agents a ON a.workspace_id=r.workspace_id AND a.id=r.requested_by_agent_id
 		LEFT JOIN agents x ON x.workspace_id=r.workspace_id AND x.id=r.cancelled_by_agent_id
 		CROSS JOIN LATERAL (SELECT count(*) FILTER (WHERE b.state IN ('drafted','scored')) AS drafted, count(*) FILTER (WHERE b.state='scored') AS scored,
 			count(*) FILTER (WHERE b.state='failed') AS failed, count(*) FILTER (WHERE b.state='queued') AS pending, count(*) AS rows,
 			count(*) FILTER (WHERE b.score='close') AS close, count(*) FILTER (WHERE b.score='partly') AS partly,
-			count(*) FILTER (WHERE b.score='off') AS off, avg(b.draft_latency_ms)::float8 AS draft_ms, sum(b.provider_cost)::float8 AS provider_cost
+			count(*) FILTER (WHERE b.score='off') AS off, avg(b.draft_latency_ms)::float8 AS draft_ms, sum(b.provider_cost)::float8 AS provider_cost,
+			count(*) FILTER (WHERE b.state='no_procedure') AS no_procedure,
+			count(*) FILTER (WHERE b.state='failed' AND b.error_code='procedure_pick_failed') AS pick_failed
 			FROM ai_backtest_rows b WHERE b.workspace_id=r.workspace_id AND b.run_id=r.id) n`
 
 func scanBacktestRun(row pgx.Row) (BacktestRun, error) {
@@ -48,11 +50,13 @@ func scanBacktestRun(row pgx.Row) (BacktestRun, error) {
 		&stopper, &stopperName, &run.CreatedAt, &run.StartedAt, &run.FinishedAt,
 		&run.Counts.Drafted, &run.Counts.Scored, &run.Counts.Failed, &run.Counts.Pending, &rows, &run.Totals.Close, &run.Totals.Partly, &run.Totals.Off,
 		&draftMS, &run.ProviderCost, &running, &run.sortSize, &run.Counts.Sorted, &run.Counts.SortPending,
-		&run.GroupID, &run.GroupPosition, &run.SampleOfRunID, &run.sortingRunID, &run.Purpose)
+		&run.GroupID, &run.GroupPosition, &run.SampleOfRunID, &run.sortingRunID, &run.Purpose, &run.Procedures, &run.Counts.NoProcedure,
+		&run.Counts.PickFailed)
 	if err != nil {
 		return run, err
 	}
 	run.ErrorCode, run.Draft.ProviderID, run.Judge.ProviderID = code, draftProvider, judgeProvider
+	run.ByProcedure = []BacktestProcedureTally{}
 	// A live run counts what its calls cost so far; an ended one what it summed when it ended (its
 	// tasks may be gone since).
 	run.CostMicroUSD = cost
@@ -134,6 +138,9 @@ func (s *Service) BacktestRunByID(ctx context.Context, workspaceID, id string) (
 		if err := backtestSorting(ctx, tx, workspaceID, &run); err != nil {
 			return err
 		}
+		if err := backtestByProcedure(ctx, tx, workspaceID, &run); err != nil {
+			return err
+		}
 		rows, err := tx.Query(ctx, `SELECT cause, count(*) FROM ai_backtest_rows WHERE workspace_id=$1 AND run_id=$2 AND state='scored' AND cause IS NOT NULL
 			GROUP BY cause ORDER BY count(*) DESC, cause`, workspaceID, id)
 		if err != nil {
@@ -150,6 +157,38 @@ func (s *Service) BacktestRunByID(ctx context.Context, workspaceID, id string) (
 		return err
 	})
 	return run, err
+}
+
+// backtestByProcedure counts, per procedure the run uses, the conversations written under it, the one
+// most chosen first.
+func backtestByProcedure(ctx context.Context, tx pgx.Tx, workspaceID string, run *BacktestRun) error {
+	if len(run.Procedures) == 0 {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `SELECT procedure_id::text, count(*), count(*) FILTER (WHERE state='scored'), count(*) FILTER (WHERE score='close'),
+			count(*) FILTER (WHERE score='partly'), count(*) FILTER (WHERE score='off'), count(*) FILTER (WHERE cause='needed_lookup'),
+			count(*) FILTER (WHERE handed_off)
+		FROM ai_backtest_rows WHERE workspace_id=$1 AND run_id=$2 AND procedure_id IS NOT NULL GROUP BY procedure_id`, workspaceID, run.ID)
+	if err != nil {
+		return err
+	}
+	tallies := map[string]BacktestProcedureTally{}
+	var id string
+	var t BacktestProcedureTally
+	_, err = pgx.ForEachRow(rows, []any{&id, &t.Chosen, &t.Scored, &t.Close, &t.Partly, &t.Off, &t.NeededLookup, &t.HandedOff}, func() error {
+		tallies[id] = t
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	for _, p := range run.Procedures {
+		tally := tallies[p.ID]
+		tally.BacktestProcedure = p
+		run.ByProcedure = append(run.ByProcedure, tally)
+	}
+	slices.SortStableFunc(run.ByProcedure, func(a, b BacktestProcedureTally) int { return b.Chosen - a.Chosen })
+	return nil
 }
 
 // backtestByTag is a run's scores per tag of its conversations (a conversation with two tags counts in
@@ -207,6 +246,11 @@ type BacktestRowFilter struct {
 	// AutoAnswer keeps the questions auto-answer reads as sendable, handed or wrong (#281: the four numbers
 	// of a check open these lists).
 	AutoAnswer string
+	// Procedure keeps the rows written under one procedure (its id); in a trial also "none" (no
+	// procedure fitted) and "failed" (AI could not choose). HandedOff keeps those the draft said a
+	// person takes over.
+	Procedure string
+	HandedOff bool
 	// Before is the position of the last row read; Limit is 25 by default, at most 100.
 	Before int
 	Limit  int
@@ -233,7 +277,11 @@ type BacktestRowItem struct {
 	Similarity     *float64         `json:"similarity"`
 	ReplayAt       time.Time        `json:"replay_at"`
 	ErrorCode      *string          `json:"error_code"`
-	position       int
+	// Procedure is the one the row was written under, nil when none; HandedOff says its draft gave the
+	// conversation to a person.
+	Procedure *BacktestProcedure `json:"procedure"`
+	HandedOff bool               `json:"handed_off"`
+	position  int
 }
 
 // BacktestRowPage is a page of a run's rows; NextBefore reads the next one.
@@ -289,13 +337,16 @@ func (f BacktestRowFilter) check() error {
 	if f.TagID != "" && f.TagID != BacktestTagNone && !isUUID(f.TagID) {
 		return invalid("tag is a tag's id (from the report's by_tag), or none for the conversations without a tag.")
 	}
+	if f.Procedure != "" && f.Procedure != "none" && f.Procedure != "failed" && !isUUID(f.Procedure) {
+		return invalid("procedure is a procedure's id (from the report's by_procedure), none for the conversations no procedure fitted, or failed.")
+	}
 	if f.Limit < 0 || f.Limit > 100 || f.Before < 0 {
 		return invalid("limit is 1 to 100; before is the next_before of the page read.")
 	}
 	return nil
 }
 
-// where filters rows b of run $2 by $3 score, $4 cause, $5 tag, and by how auto-answer reads them (a
+// where filters rows b of run $2 by $3 score, $4 cause, $5 tag, $6 procedure, $7 handed off, and by how auto-answer reads them (a
 // checked value, so it is written into the query).
 func (f BacktestRowFilter) where() string {
 	if f.AutoAnswer == "" {
@@ -304,15 +355,24 @@ func (f BacktestRowFilter) where() string {
 	return backtestRowWhere + ` AND (` + autoanswer.ReplayRowSQL + `)='` + f.AutoAnswer + `'`
 }
 
-// backtestRowWhere filters rows b of run $2 by $3 score, $4 cause, $5 tag.
+// backtestRowWhere filters rows b of run $2 by $3 score, $4 cause, $5 tag, $6 procedure, $7 handed off.
 const backtestRowWhere = `b.workspace_id=$1 AND b.run_id=$2 AND ($3='' OR b.score=$3) AND ($4='' OR b.cause=$4)
 	AND ($5='' OR ($5='none' AND NOT EXISTS (SELECT 1 FROM conversation_tags x WHERE x.workspace_id=b.workspace_id AND x.conversation_id=b.conversation_id))
 		OR ($5<>'none' AND EXISTS (SELECT 1 FROM conversation_tags x WHERE x.workspace_id=b.workspace_id AND x.conversation_id=b.conversation_id
-			AND x.tag_id::text=$5)))`
+			AND x.tag_id::text=$5)))
+	AND ($6='' OR ($6='none' AND b.state='no_procedure') OR ($6='failed' AND b.state='failed' AND b.error_code='procedure_pick_failed')
+		OR b.procedure_id::text=lower($6)) AND (NOT $7::boolean OR b.handed_off)`
+
+// args are the parameters backtestRowWhere reads.
+func (f BacktestRowFilter) args(workspaceID, runID string) []any {
+	return []any{workspaceID, runID, f.Score, f.Cause, f.TagID, f.Procedure, f.HandedOff}
+}
 
 const backtestRowItemColumns = `b.conversation_id::text,cv.number,cv.subject,b.state,b.score,b.cause,b.similarity::float8,b.replay_at,b.error_code,b.position,
 	COALESCE((SELECT jsonb_agg(jsonb_build_object('id',t.id,'name',t.name) ORDER BY t.name) FROM conversation_tags x
-		JOIN tags t ON t.workspace_id=x.workspace_id AND t.id=x.tag_id WHERE x.workspace_id=b.workspace_id AND x.conversation_id=b.conversation_id),'[]')`
+		JOIN tags t ON t.workspace_id=x.workspace_id AND t.id=x.tag_id WHERE x.workspace_id=b.workspace_id AND x.conversation_id=b.conversation_id),'[]'),
+	b.handed_off,(SELECT p FROM ai_backtest_runs pr CROSS JOIN LATERAL jsonb_array_elements(pr.procedures) p
+		WHERE pr.workspace_id=b.workspace_id AND pr.id=b.run_id AND p->>'id'=b.procedure_id::text)`
 
 const backtestRowFrom = ` FROM ai_backtest_rows b JOIN conversations cv ON cv.workspace_id=b.workspace_id AND cv.id=b.conversation_id`
 
@@ -320,7 +380,7 @@ func scanBacktestRowItem(row pgx.Row, extra ...any) (BacktestRowItem, error) {
 	var item BacktestRowItem
 	var tags []BacktestRowTag
 	err := row.Scan(append([]any{&item.ConversationID, &item.Number, &item.Subject, &item.State, &item.Score, &item.Cause, &item.Similarity, &item.ReplayAt,
-		&item.ErrorCode, &item.position, &tags}, extra...)...)
+		&item.ErrorCode, &item.position, &tags, &item.HandedOff, &item.Procedure}, extra...)...)
 	item.ReplayAt = item.ReplayAt.UTC()
 	if tags == nil {
 		tags = []BacktestRowTag{}
@@ -356,12 +416,11 @@ func (s *Service) BacktestRows(ctx context.Context, workspaceID, runID string, f
 		if err := backtestRunExists(ctx, tx, workspaceID, runID); err != nil {
 			return err
 		}
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM ai_backtest_rows b WHERE `+filter.where(), workspaceID, runID, filter.Score, filter.Cause,
-			filter.TagID).Scan(&page.Total); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM ai_backtest_rows b WHERE `+filter.where(), filter.args(workspaceID, runID)...).Scan(&page.Total); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT `+backtestRowItemColumns+backtestRowFrom+` WHERE `+filter.where()+` AND b.position>$6 ORDER BY b.position LIMIT $7`,
-			workspaceID, runID, filter.Score, filter.Cause, filter.TagID, filter.Before, filter.Limit+1)
+		rows, err := tx.Query(ctx, `SELECT `+backtestRowItemColumns+backtestRowFrom+` WHERE `+filter.where()+` AND b.position>$8 ORDER BY b.position LIMIT $9`,
+			append(filter.args(workspaceID, runID), filter.Before, filter.Limit+1)...)
 		if err != nil {
 			return err
 		}
@@ -452,11 +511,11 @@ func (s *Service) BacktestRow(ctx context.Context, workspaceID, runID, conversat
 		if err != nil {
 			return err
 		}
-		if err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM ai_backtest_rows b WHERE `+filter.where()+` AND b.position<$6),
+		if err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM ai_backtest_rows b WHERE `+filter.where()+` AND b.position<$8),
 				(SELECT count(*) FROM ai_backtest_rows b WHERE `+filter.where()+`),
-				(SELECT b.conversation_id::text FROM ai_backtest_rows b WHERE `+filter.where()+` AND b.position<$6 ORDER BY b.position DESC LIMIT 1),
-				(SELECT b.conversation_id::text FROM ai_backtest_rows b WHERE `+filter.where()+` AND b.position>$6 ORDER BY b.position LIMIT 1)`,
-			workspaceID, runID, filter.Score, filter.Cause, filter.TagID, item.position).
+				(SELECT b.conversation_id::text FROM ai_backtest_rows b WHERE `+filter.where()+` AND b.position<$8 ORDER BY b.position DESC LIMIT 1),
+				(SELECT b.conversation_id::text FROM ai_backtest_rows b WHERE `+filter.where()+` AND b.position>$8 ORDER BY b.position LIMIT 1)`,
+			append(filter.args(workspaceID, runID), item.position)...).
 			Scan(&detail.Position.Index, &detail.Position.Total, &detail.Position.PrevID, &detail.Position.NextID); err != nil {
 			return err
 		}

@@ -12,14 +12,14 @@ const longTag = 'refund-request-after-the-annual-plan-renewal-was-charged-twice'
 function run(overrides: Partial<Backtest> = {}): Backtest {
   return backtestSchema.parse({
     id: id(1), state: 'finished', error_code: null, trigger: 'import', knowledge: 'as_of_reply', purpose: 'backtest', requested_size: 230,
-    counts: { sampled: 230, drafted: 226, scored: 226, failed: 4, pending: 0, removed: 1, sorted: 0, sort_size: 0, sort_pending: 0 },
+    counts: { sampled: 230, drafted: 226, scored: 226, failed: 4, pending: 0, removed: 1, sorted: 0, sort_size: 0, sort_pending: 0, no_procedure: 0, pick_failed: 0 },
     replies: { with_reply: 230, resolved: 240 }, kb_left_out: 3, draft: model, judge: model, grader_version: 'grade-1', estimate_micro_usd: 710_000,
     cost_micro_usd: 700_000, provider_cost: null, seconds_per_draft: 0.4, requested_by: { id: id(9), name: 'Mai' }, stopped_by: null,
     created_at: '2026-11-29T02:12:00Z', started_at: '2026-11-29T02:12:00Z', finished_at: '2026-11-29T02:38:00Z',
     totals: { close: 93, partly: 81, off: 52 },
     by_tag: [{ tag_id: null, name: '', replayed: 40, close: 10, partly: 20, off: 10 }, { tag_id: id(20), name: longTag, replayed: 60, close: 30, partly: 20, off: 10 },
       { tag_id: id(21), name: 'login', replayed: 3, close: 3, partly: 0, off: 0 }],
-    by_cause: [{ cause: 'needed_lookup', count: 40 }, { cause: 'missing_knowledge', count: 70 }], by_type: [], sorting: null, group_id: id(1), group_position: 1, sample_of_run_id: null, group: [], before: null,
+    by_cause: [{ cause: 'needed_lookup', count: 40 }, { cause: 'missing_knowledge', count: 70 }], by_type: [], sorting: null, group_id: id(1), group_position: 1, sample_of_run_id: null, procedures: [], by_procedure: [], group: [], before: null,
     ...overrides,
   });
 }
@@ -71,7 +71,7 @@ describe('the report of a finished run', () => {
   });
 
   it('a run stopped before any score shows what it spent, and "—" when it spent nothing', () => {
-    const none = { sampled: 10, drafted: 1, scored: 0, failed: 0, pending: 9, removed: 0, sorted: 0, sort_size: 0, sort_pending: 0 };
+    const none = { sampled: 10, drafted: 1, scored: 0, failed: 0, pending: 9, removed: 0, sorted: 0, sort_size: 0, sort_pending: 0, no_procedure: 0, pick_failed: 0 };
     report({ run: run({ state: 'cancelled', error_code: 'cancelled', counts: { ...none }, totals: { close: 0, partly: 0, off: 0 }, cost_micro_usd: 81_300 }) });
     const totals = screen.getByRole('region', { name: 'How close the drafts came' });
     expect(within(totals).getByText('$0.08')).toBeInTheDocument();
@@ -79,7 +79,7 @@ describe('the report of a finished run', () => {
   });
 
   it('a run stopped before it spent anything shows "—" for its cost, with no line under it', () => {
-    const none = { sampled: 10, drafted: 0, scored: 0, failed: 0, pending: 10, removed: 0, sorted: 0, sort_size: 0, sort_pending: 0 };
+    const none = { sampled: 10, drafted: 0, scored: 0, failed: 0, pending: 10, removed: 0, sorted: 0, sort_size: 0, sort_pending: 0, no_procedure: 0, pick_failed: 0 };
     report({ run: run({ state: 'cancelled', error_code: 'cancelled', counts: { ...none }, totals: { close: 0, partly: 0, off: 0 }, cost_micro_usd: 0 }) });
     const totals = screen.getByRole('region', { name: 'How close the drafts came' });
     expect(within(totals).queryByText('spent before any score')).not.toBeInTheDocument();
@@ -95,8 +95,8 @@ describe('the report of a finished run', () => {
 
   it('a row without a score says why', () => {
     report({ run: run({ state: 'cancelled', error_code: 'cancelled' }), rows: rows([
-      { conversation_id: id(31), number: 17901, subject: 'Export is empty', tags: [], state: 'failed', score: null, cause: null, similarity: null, replay_at: '2026-09-20T00:00:00Z', error_code: 'timeout' },
-      { conversation_id: id(32), number: 17902, subject: 'Login loop', tags: [], state: 'queued', score: null, cause: null, similarity: null, replay_at: '2026-09-21T00:00:00Z', error_code: null },
+      { conversation_id: id(31), number: 17901, subject: 'Export is empty', tags: [], state: 'failed', score: null, cause: null, similarity: null, procedure: null, handed_off: false, replay_at: '2026-09-20T00:00:00Z', error_code: 'timeout' },
+      { conversation_id: id(32), number: 17902, subject: 'Login loop', tags: [], state: 'queued', score: null, cause: null, similarity: null, procedure: null, handed_off: false, replay_at: '2026-09-21T00:00:00Z', error_code: null },
     ]) });
     expect(screen.getByText('Not scored: the provider did not answer in time')).toBeInTheDocument();
     expect(screen.getByText('Not replayed: the run stopped')).toBeInTheDocument();
@@ -129,7 +129,7 @@ describe('the report of a finished run', () => {
   });
 
   it('a live run shows its progress from the counts, with Stop for an admin', () => {
-    report({ run: run({ state: 'running', finished_at: null, counts: { sampled: 230, drafted: 45, scored: 45, failed: 2, pending: 183, removed: 0, sorted: 0, sort_size: 0, sort_pending: 0 } }) });
+    report({ run: run({ state: 'running', finished_at: null, counts: { sampled: 230, drafted: 45, scored: 45, failed: 2, pending: 183, removed: 0, sorted: 0, sort_size: 0, sort_pending: 0, no_procedure: 0, pick_failed: 0 } }) });
     expect(screen.getByRole('heading', { name: 'Replaying 47 of 230 conversations' })).toBeInTheDocument();
     expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuetext', '47 of 230 replayed, 45 scored');
     expect(screen.getByText(/^45 scored · \$0\.70 of about \$0\.71 spent · emailed when ready$/)).toBeInTheDocument();

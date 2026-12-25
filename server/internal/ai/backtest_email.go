@@ -126,7 +126,8 @@ var backtestStopReasons = map[string]string{
 	CodeWorkspaceLocked: "the workspace is locked", "refused": "the model declined to answer", "too_long": "the answer was too long",
 	"empty_answer": "the answer was empty", "invalid_answer": "the score could not be read", "auth": "the provider refused its key",
 	"quota_exhausted": "the provider account is out of credit", "model_not_found": "the model is not available",
-	"timeout": "the provider did not answer in time", "rate_limited": "the provider was busy", "overloaded": "the provider was busy",
+	codeProcedurePickFailed: "AI could not choose a procedure",
+	"timeout":               "the provider did not answer in time", "rate_limited": "the provider was busy", "overloaded": "the provider was busy",
 }
 
 // backtestStopReason is a stop's reason in words; an unknown code reads as the report's fallback.
@@ -286,6 +287,19 @@ func BacktestEmailText(workspace string, run BacktestRun, origin string, zone *t
 			fmt.Fprintf(&b, "%s: %s\n", entry.Draft.Model, groupEntryLine(entry))
 		}
 		b.WriteString("\n")
+	case run.Purpose == BacktestPurposeProcedures && run.State == BacktestFinished:
+		chosen := 0
+		for _, procedure := range run.ByProcedure {
+			chosen += procedure.Chosen
+		}
+		subject = "Your try of procedures is ready"
+		fmt.Fprintf(&b, "Your try of procedures for %s is ready.\n\nAI found a procedure for %d of %s.\n", workspace, chosen,
+			plural(chosen+run.Counts.NoProcedure, "conversation", "conversations"))
+		if run.Counts.Scored > 0 {
+			numbers()
+		} else {
+			b.WriteString("No draft could be scored.\n\n")
+		}
 	case run.State == BacktestFinished && run.Counts.Scored == 0:
 		// Every draft or grade failed: no share to give, and no number that counts nothing.
 		subject = "AI backtest: no draft scored"

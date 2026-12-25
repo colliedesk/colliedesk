@@ -204,7 +204,10 @@ type AIBacktest struct {
 	GroupID       string  `json:"group_id"`
 	GroupPosition int     `json:"group_position"`
 	SampleOfRunID *string `json:"sample_of_run_id"`
-	// Purpose: backtest, or auto_answer_gate for a check of the workspace for auto-answer (#281).
+	// Procedures are those the run used, [{id, version, name}] (#825).
+	Procedures json.RawMessage `json:"procedures"`
+	// Purpose: backtest, auto_answer_gate for a check of the workspace for auto-answer (#281), or
+	// procedures for a trial of procedures.
 	Purpose      string  `json:"purpose"`
 	SortingRunID *string `json:"sorting_run_id"`
 	// The sorting pass: SortSize conversations sorted (null: a run without one), of SortConsidered; those
@@ -265,6 +268,11 @@ type AIBacktestRow struct {
 	ScoredAt          *time.Time         `json:"scored_at"`
 	TextClearedAt     *time.Time         `json:"text_cleared_at"`
 	Sources           []AIBacktestSource `json:"sources"`
+	// The procedure the row was written under, null for none, and whether it gave the conversation to a
+	// person.
+	ProcedureID      *string `json:"procedure_id"`
+	ProcedureVersion *int    `json:"procedure_version"`
+	HandedOff        bool    `json:"handed_off"`
 }
 
 // AIBacktestSource is an article (and language) or a past conversation a row's draft cited.
@@ -1046,6 +1054,42 @@ type AILookupServer struct {
 	Tools json.RawMessage `json:"tools"`
 }
 
+// AIProcedure tells reply drafts how to handle one kind of request, also one in the trash
+// (deleted_at). version is its newest text; live_version the one drafts follow, null when it is not
+// live. tools is [{server_id, tool}].
+type AIProcedure struct {
+	ID               string          `json:"id"`
+	Name             string          `json:"name"`
+	UseWhen          string          `json:"use_when"`
+	Steps            string          `json:"steps"`
+	HandOffWhen      string          `json:"hand_off_when"`
+	Tools            json.RawMessage `json:"tools"`
+	Version          int             `json:"version"`
+	LiveVersion      *int            `json:"live_version"`
+	CreatedByAgentID *string         `json:"created_by_agent_id"`
+	CreatedAt        time.Time       `json:"created_at"`
+	UpdatedAt        time.Time       `json:"updated_at"`
+	DeletedAt        *time.Time      `json:"deleted_at"`
+	DeletedByAgentID *string         `json:"deleted_by_agent_id"`
+}
+
+// AIProcedureVersion is one version of a procedure: what it said and who made the change.
+type AIProcedureVersion struct {
+	ProcedureID         string          `json:"procedure_id"`
+	Version             int             `json:"version"`
+	Kind                string          `json:"kind"`
+	RestoredFromVersion *int            `json:"restored_from_version"`
+	Name                string          `json:"name"`
+	UseWhen             string          `json:"use_when"`
+	Steps               string          `json:"steps"`
+	HandOffWhen         string          `json:"hand_off_when"`
+	Tools               json.RawMessage `json:"tools"`
+	ChangedByAgentID    *string         `json:"changed_by_agent_id"`
+	TokenID             *string         `json:"token_id"`
+	TokenLabel          *string         `json:"token_label"`
+	CreatedAt           time.Time       `json:"created_at"`
+}
+
 // AILookupCall is one call a reply draft asked a lookup server for. Input and result are erased with
 // the draft's text.
 type AILookupCall struct {
@@ -1259,6 +1303,17 @@ type AIDraft struct {
 	AutoCheck                json.RawMessage `json:"auto_check"`
 	// LookedUp says the draft asked a lookup server about the customer: AI never sends it by itself.
 	LookedUp bool `json:"looked_up"`
+	// The procedure the draft was written under (#825): what was asked (auto, person or none), what the
+	// choice came to (picked, none, failed, or null), the procedure with the version and name followed,
+	// and whether it gave the conversation to a person. handoff_reason is erased with the text;
+	// procedure_id is null once the procedure was deleted for good.
+	ProcedureAsked   string  `json:"procedure_asked"`
+	ProcedurePick    *string `json:"procedure_pick"`
+	ProcedureID      *string `json:"procedure_id"`
+	ProcedureVersion *int    `json:"procedure_version"`
+	ProcedureName    *string `json:"procedure_name"`
+	HandedOff        bool    `json:"handed_off"`
+	HandoffReason    *string `json:"handoff_reason"`
 	// Files are the files left with a written draft, copied under ai-drafts/<id>/ (Path); empty once it
 	// was sent (the reply's attachments hold the ones sent) or 90 days after it ended.
 	Files []AIDraftFile `json:"files"`
@@ -1700,7 +1755,7 @@ type Conversation struct {
 }
 
 // Sink receives the records of one workspace in archive order: Workspace, then Agent*, Contact*,
-// ContactMerge*, Tag*, ConversationField*, SavedReply*, SavedReplyVersion*, SavedView*, AgentRequest*, ImportJob*, ImportPerson*, ImportItem*, AIProvider*, AISlot*, AISettingsEvent*, AISourceConsent*, AIUsage*, AILookupServer*, AILookupCall*, AIDraft*, AITriage*, AIChatSession*, LiveChat*, ResultsBaseline*, ResultsHistory*, AIAutomaticLimits*, ResponseTargets*, MigrationRequest*, AutofixInstallation*, AutofixRepo*, AutofixConnector*, Fix*, FixEvent*, Channel*, ChannelEvent*, ChannelAILevel*, ChannelInboundEvent*, ChannelThread*, ChannelThreadItem*, ChannelSender*, NumberSeries*, ConversationThreadItem*, ConversationThreadKey*, IntakeGathering*, IntakeDecision*, IntakeEvalRun*, MessageMove*, SavedReplyApplication*, AIBacktest*, then per conversation BeginConversation, Message*, EndConversation. A conversation is
+// ContactMerge*, Tag*, ConversationField*, SavedReply*, SavedReplyVersion*, SavedView*, AgentRequest*, ImportJob*, ImportPerson*, ImportItem*, AIProvider*, AISlot*, AISettingsEvent*, AISourceConsent*, AIUsage*, AILookupServer*, AILookupCall*, AIProcedure*, AIProcedureVersion*, AIDraft*, AITriage*, AIChatSession*, LiveChat*, ResultsBaseline*, ResultsHistory*, AIAutomaticLimits*, ResponseTargets*, MigrationRequest*, AutofixInstallation*, AutofixRepo*, AutofixConnector*, Fix*, FixEvent*, Channel*, ChannelEvent*, ChannelAILevel*, ChannelInboundEvent*, ChannelThread*, ChannelThreadItem*, ChannelSender*, NumberSeries*, ConversationThreadItem*, ConversationThreadKey*, IntakeGathering*, IntakeDecision*, IntakeEvalRun*, MessageMove*, SavedReplyApplication*, AIBacktest*, then per conversation BeginConversation, Message*, EndConversation. A conversation is
 // streamed message by message because one thread can be larger than any sensible page. Writer is the Sink that builds the archive.
 type Sink interface {
 	Workspace(Workspace) error
@@ -1751,6 +1806,8 @@ type Sink interface {
 	AIUsage(AIUsage) error
 	AILookupServer(AILookupServer) error
 	AILookupCall(AILookupCall) error
+	AIProcedure(AIProcedure) error
+	AIProcedureVersion(AIProcedureVersion) error
 	AIDraft(AIDraft) error
 	AITriage(AITriage) error
 	AIAutoAnswerFeedback(AIAutoAnswerFeedback) error

@@ -207,6 +207,8 @@ type Run struct {
 	Binding Binding
 	service *Service
 	claim   claimedTask
+	// maxAttempts is how many times the worker tries a task.
+	maxAttempts int
 }
 
 // Record writes the task's result and marks it done in one transaction of its workspace, only while

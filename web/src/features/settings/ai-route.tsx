@@ -58,6 +58,9 @@ export function refusal(error: unknown): FieldError {
 // The banner shows on a server with a provider until a feature was set once or someone chose "Not now".
 const neverSet = (settings?: AISettings) => Boolean(settings?.server) && Boolean(settings?.slots.every((slot) => !slot.enabled && !slot.updated_at));
 
+// The tab an address opens: #lookups, #procedures, or one procedure's #procedure-<id>.
+const hashTab = (hash: string) => (hash === '#lookups' ? 'lookups' : hash === '#procedures' || hash.startsWith('#procedure-') ? 'procedures' : undefined);
+
 // AIRoute is Settings → Built-in AI and a chat's transcript below it: path is what follows /settings/ai
 // ("chats/<id>", or "conversations/<id>/chat": the chat that handed off to a conversation).
 // tab is the address's ?tab=: built-in or external, the two views of the page; chat opens the built-in AI's chat tab,
@@ -154,7 +157,7 @@ function AISettingsRoute({ tab, view, onView, onOpenChat }: { tab?: 'chat'; view
     onRemove={(id) => run(() => aiApi.remove(id))}
     onSetAutomatic={(perDay, perMinute, draftPerDay, lookupPerDay) => run(() => aiApi.setAutomatic(perDay, perMinute, draftPerDay, lookupPerDay))}
     onSourceConsent={async (source, on) => { await (on ? aiApi.setSourceConsent(source) : aiApi.removeSourceConsent(source)); await refresh(); }}
-    usage={usage.data} usageFailed={usage.isError} onUsageMonth={setUsageMonth} initialTab={tab ?? (window.location.hash === '#lookups' ? 'lookups' : undefined)} onOpenChat={onOpenChat}
+    usage={usage.data} usageFailed={usage.isError} onUsageMonth={setUsageMonth} initialTab={tab ?? hashTab(window.location.hash)} onOpenChat={onOpenChat}
     backtest={can(me.data, 'results:read') ? (steps) => <BacktestSettingsPanel timezone={me.data?.timezone ?? 'UTC'} isAdmin={isAdmin} steps={steps} /> : undefined}
     onSetChatCap={async (cap) => {
       const chat = settings.data?.slots.find((item) => item.slot === 'chat');

@@ -717,6 +717,39 @@ Migrations `20261129100000-ai-backtests`, `20261129101000-ai-backtest-sorting` a
    denominator; deleting the earlier run sets `sample_of_run_id` NULL and drops `before`. A `sample_of`
    of another workspace is the same 404 as one that never existed.
 
+## Procedures
+
+Migration `20261229100000-ai-procedures`, `server/internal/ai/procedure*.go`, issue #825. A team's
+instructions for one kind of request: versioned text like a saved reply, plus the lookup tools a draft
+under it may use.
+
+- **The pick is its own call, with no tools** (`procedurePickRequest`): names and "use when" of the live
+  procedures in the system turn, the customer's thread as data, an answer limited by schema to `p1…` or
+  `none`. It is written on the draft before the call that may look something up, and a retried attempt
+  keeps it, so nothing a customer or another system says later moves a draft to other tools.
+- **A pick that does not work out is `failed`, not `none`:** the draft is still written, looks nothing
+  up and is never sent by AI. A retryable provider error retries the task first; after 10 s
+  (`pickTimeout`) or a refusal it is `failed`.
+- **No live procedure, no change:** no pick, and the draft request is byte-identical to one from before.
+- **Tools.** Under a procedure the session offers only `allowed tools ∩ the version's tools`, and each
+  call is checked again that this version is still the live one (turning it off holds for a running
+  draft). Once any procedure is live, a draft that follows none (`none`, `failed`, or asked for none)
+  looks nothing up.
+- **Never sent by AI.** `procedure_version IS NOT NULL` or `procedure_pick='failed'` excludes the draft
+  (`autoanswer`), stops a held send, and keeps it out of an article's count. `none` follows #281 as
+  before: the owner's decision, or a team with one procedure would lose auto-answer everywhere.
+- **What AI reads is the live version, not the newest.** Turning on or off adds no version. A restore
+  from the trash or of a version comes back not live, as does a restored workspace backup.
+- **The procedure's text is a source for warnings:** an address or link it names was not made up. It is
+  escaped into the system turn, before Colliedesk's rules that win over it.
+- **Numbers are read from `ai_drafts`, 30 days back**, not kept: there is no counter to drift.
+- **The trash is purged by the AI worker's sweep** after 30 days; drafts keep `procedure_name`.
+- **A try (`purpose='procedures'`)** picks then drafts under the newest version of the chosen
+  procedures and calls no lookup server: other systems show today's data, not that day's. It needs 20
+  answered conversations and sorts nothing. A plain backtest snapshots the live procedures when it
+  starts (`ai_backtest_runs.procedures`); the auto-answer check uses none, so it measures what AI may
+  send.
+
 ## Lookups
 
 A reply draft may read from the MCP servers its workspace added (`internal/lookup`, `ai/lookups.go`).
@@ -754,6 +787,7 @@ behaving:
   and pays only when enough drafts really look something up. Measure it from the usage's `cache_*`
   tokens and call counts before adding a breakpoint.
 - **Without an allowed tool the request is byte-identical** to one from before lookups.
+- **A [procedure](#procedures) narrows the tools**, never widens them.
 - **A looked-up draft** (`ai_drafts.looked_up`, set when any tool call was recorded) is never sent by
   AI and never counts toward an article's gate: the other system's text can ask for anything.
 - **Nothing is looked up** for a sandbox, a backtest, or a live chat still going with a visitor who has
@@ -787,10 +821,13 @@ So nothing a model writes acts outside its feature's own narrow answer, and each
 
 - A lookup's answer reaches the model as data in `<lookup_result>` with its closing tags escaped, and
   the draft it helped write is read by a person ([Lookups](#lookups)).
+- A customer cannot pick the tools: the [procedure](#procedures) is chosen in a call with no tools, only
+  among the team's live ones, and a draft written under it is read by a person.
 
 Accepted: a tool allowed as `any_customer` can be talked into another customer's data by an order number
 in a message (the draft says so and a person sends it), and one server's answer can reach another's
-input; triage applied by itself may be talked into another priority, tag or assignee of the
+input; a message can talk the pick into another live procedure, or into none (a person reads the draft;
+under `none` the rules of #281 still hold); triage applied by itself may be talked into another priority, tag or assignee of the
 workspace's own (the admin chose the parts, and Undo takes them back); text inside an image intake sends;
 what a Cursor agent can reach while it runs is set in Cursor, not here.
 

@@ -508,6 +508,17 @@ var routeAccess = map[string]TokenAccess{
 	"POST /api/v1/ai/lookup-servers/{id}/check":     need(auth.PermAISettingsUpdate),
 	"DELETE /api/v1/ai/lookup-servers/{id}":         need(auth.PermAISettingsUpdate),
 	"GET /api/v1/ai/lookup-calls":                   need(auth.PermAISettingsRead),
+
+	// Procedures (#825): anyone who reads drafts reads how they are written; changing that is an AI setting.
+	"GET /api/v1/ai/procedures":                                  need(auth.PermAIAssistRead),
+	"POST /api/v1/ai/procedures":                                 need(auth.PermAISettingsUpdate),
+	"GET /api/v1/ai/procedures/{id}":                             need(auth.PermAIAssistRead),
+	"PATCH /api/v1/ai/procedures/{id}":                           need(auth.PermAISettingsUpdate),
+	"DELETE /api/v1/ai/procedures/{id}":                          need(auth.PermAISettingsUpdate),
+	"POST /api/v1/ai/procedures/{id}/restore":                    need(auth.PermAISettingsUpdate),
+	"GET /api/v1/ai/procedures/{id}/versions":                    need(auth.PermAIAssistRead),
+	"POST /api/v1/ai/procedures/{id}/versions/{version}/restore": need(auth.PermAISettingsUpdate),
+	"GET /api/v1/ai/procedures/{id}/drafts":                      need(auth.PermAIAssistRead).and(auth.PermConversationsRead),
 	// Shadow auto-answer readiness reads the AI settings' numbers (#281).
 	"GET /api/v1/ai/draft/readiness": need(auth.PermAISettingsRead),
 	// Stopping a reply AI is about to send, and checking one it sent, are part of answering customers.

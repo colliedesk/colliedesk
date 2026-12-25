@@ -17,9 +17,9 @@ function estimate(overrides: Partial<BacktestEstimate> = {}): BacktestEstimate {
 }
 const started = backtestSchema.parse({
   id: id(1), state: 'queued', error_code: null, trigger: 'manual', knowledge: 'as_of_reply', purpose: 'backtest', requested_size: 200,
-  counts: { sampled: 120, drafted: 0, scored: 0, failed: 0, pending: 120, removed: 0, sorted: 0, sort_size: 0, sort_pending: 0 }, replies: { with_reply: 120, resolved: 130 }, kb_left_out: 0,
+  counts: { sampled: 120, drafted: 0, scored: 0, failed: 0, pending: 120, removed: 0, sorted: 0, sort_size: 0, sort_pending: 0, no_procedure: 0, pick_failed: 0 }, replies: { with_reply: 120, resolved: 130 }, kb_left_out: 0,
   draft: server, judge: server, grader_version: 'grade-1', estimate_micro_usd: 400_000, cost_micro_usd: null, provider_cost: null, seconds_per_draft: null,
-  requested_by: null, stopped_by: null, created_at: '2026-11-29T02:12:00Z', started_at: null, finished_at: null, totals: { close: 0, partly: 0, off: 0 }, by_tag: [], by_cause: [], by_type: [], sorting: null, group_id: id(1), group_position: 1, sample_of_run_id: null, group: [], before: null,
+  requested_by: null, stopped_by: null, created_at: '2026-11-29T02:12:00Z', started_at: null, finished_at: null, totals: { close: 0, partly: 0, off: 0 }, by_tag: [], by_cause: [], by_type: [], sorting: null, group_id: id(1), group_position: 1, sample_of_run_id: null, procedures: [], by_procedure: [], group: [], before: null,
 });
 
 afterEach(() => { vi.restoreAllMocks(); });

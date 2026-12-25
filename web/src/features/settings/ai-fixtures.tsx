@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { vi } from 'vitest';
 import type { AIProvider, AISettings, AISlot } from '../../api/ai';
@@ -30,8 +31,9 @@ export function page(props: Partial<AIPageProps> = {}) {
     onAdd: vi.fn().mockResolvedValue(undefined), onListModels: vi.fn().mockResolvedValue([]), onSetKey: vi.fn().mockResolvedValue(undefined), onRemove: vi.fn().mockResolvedValue(undefined),
     onSetAutomatic: vi.fn().mockResolvedValue(undefined), onUsageMonth: vi.fn(),
   };
-  const element = (change: Partial<AIPageProps>) => <AIPage isAdmin workspaceName="Northwind" timezone="UTC" shown={{ general: true, team: true, channels: true, savedReplies: true, exportData: true, billing: false, ai: true }}
-    showConsent={false} settings={settings()} {...handlers} {...props} {...change} />;
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const element = (change: Partial<AIPageProps>) => <QueryClientProvider client={client}><AIPage isAdmin workspaceName="Northwind" timezone="UTC" shown={{ general: true, team: true, channels: true, savedReplies: true, exportData: true, billing: false, ai: true }}
+    showConsent={false} settings={settings()} {...handlers} {...props} {...change} /></QueryClientProvider>;
   const { rerender } = render(element({}));
   // again draws the page once more with other props, as when the server's answer changes while a toast is up.
   return { ...handlers, again: (change: Partial<AIPageProps>) => rerender(element(change)) };

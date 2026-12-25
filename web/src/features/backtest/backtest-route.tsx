@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { api } from '../../api/client';
+import { aiProcedureApi } from '../../api/ai-procedures';
 import { backtestsApi } from '../../api/backtests';
 import type { Backtest, BacktestEstimate, BacktestFilter, BacktestSortedFilter } from '../../api/backtests';
 import { useCreateMutation } from '../../api/use-create';
@@ -24,12 +25,17 @@ import '../settings/ai-settings.css';
 import './backtest.css';
 
 export { BacktestDialog };
+export { ProcedureTrialDialog } from './procedure-trial';
 
 // The address holds the rows' filters and page, and the sorted conversations' (sorted, need, match, spage).
 export type BacktestSearch = BacktestFilter & BacktestSortedFilter & { page?: number; spage?: number };
 
 // A run reads again while it, or another model of its comparison, is live.
 const poll = (run: Backtest | undefined) => (groupLive(run) ? 3_000 : false);
+
+// The address's procedure filters are checked here rather than by the route (app.tsx), which is in the first load.
+const procedureFilter = ({ procedure, handed_off, ...rest }: BacktestFilter): BacktestFilter => ({ ...rest,
+  ...(procedure && /^([0-9a-f-]{36}|none|failed)$/.test(procedure) ? { procedure } : {}), ...(handed_off === true ? { handed_off } : {}) });
 
 // The links of a step in Settings → AI, from the report (a page of its own).
 const settingsLink = (label: string, primary: boolean) => <Link to="/settings/ai/$" params={{ _splat: '' }} className={primary ? 'button primary-action' : 'button'}>{label}</Link>;
@@ -125,16 +131,24 @@ export function BacktestReportRoute({ runId, search, onSearch }: { runId?: strin
   // A 404 is an answer (query-client.ts does not ask again); the run polls while it is live.
   const run = useQuery({ queryKey: ['backtest', chosen], queryFn: () => backtestsApi.get(chosen ?? ''), enabled: readsResults && Boolean(chosen), retry: retryAnswered,
     refetchInterval: (query) => poll(query.state.data) });
-  const { page = 1, spage = 1, sorted: sortedAs, need, match, ...filter } = search;
+  const { page = 1, spage = 1, sorted: sortedAs, need, match, ...asked } = search;
+  const filter = procedureFilter(asked);
+  // A try keeps the version of each procedure it read: one edited since is said.
+  const tried = run.data?.purpose === 'procedures' ? run.data.procedures : [];
+  const procedures = useQuery({ queryKey: ['ai-procedures'], queryFn: () => aiProcedureApi.list(), retry: false, enabled: tried.length > 0 && can(me.data, 'ai_assist:read') });
+  const changed = tried.flatMap((item) => {
+    const newest = procedures.data?.items.find((procedure) => procedure.id === item.id)?.version ?? item.version;
+    return newest > item.version ? [{ name: item.name, tried: item.version, newest }] : [];
+  });
   const sortedFilter: BacktestSortedFilter = { ...(sortedAs ? { sorted: sortedAs } : {}), ...(need ? { need } : {}), ...(match ? { match } : {}) };
   // Pages are read with the position the last one ended at; the pages already seen keep theirs.
   const [cursors, setCursors] = useState<Record<string, number>>({});
-  const cursorKey = (n: number) => `${chosen}:${filter.score ?? ''}:${filter.cause ?? ''}:${filter.tag ?? ''}:${filter.auto_answer ?? ''}:${n}`;
+  const cursorKey = (n: number) => `${chosen}:${filter.score ?? ''}:${filter.cause ?? ''}:${filter.tag ?? ''}:${filter.auto_answer ?? ''}:${filter.procedure ?? ''}:${filter.handed_off ?? ''}:${n}`;
   // A page opened without the cursor that leads to it (a reload of ?page=3) starts again at the first.
   const known = page > 1 ? cursors[cursorKey(page)] : undefined;
   const shownPage = known === undefined ? 1 : page;
   const rows = useQuery({
-    queryKey: ['backtest-rows', chosen, filter.score ?? null, filter.cause ?? null, filter.tag ?? null, filter.auto_answer ?? null, known ?? 0],
+    queryKey: ['backtest-rows', chosen, filter.score ?? null, filter.cause ?? null, filter.tag ?? null, filter.auto_answer ?? null, filter.procedure ?? null, filter.handed_off ?? null, known ?? 0],
     queryFn: () => backtestsApi.rows(chosen ?? '', filter, known), retry: retryAnswered, enabled: Boolean(chosen) && access.readsRows && run.isSuccess,
     refetchInterval: () => poll(run.data),
   });
@@ -146,6 +160,16 @@ export function BacktestReportRoute({ runId, search, onSearch }: { runId?: strin
     queryFn: () => backtestsApi.sorted(chosen ?? '', sortedFilter, sortedKnown), retry: retryAnswered, enabled: Boolean(chosen) && access.readsRows && Boolean(run.data?.sorting),
     refetchInterval: () => poll(run.data),
   });
+  // The last poll read the rows and the run at once, so the rows can be from before the end: they are read once more.
+  const live = groupLive(run.data);
+  const wasLive = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!live && wasLive.current === chosen) {
+      void client.invalidateQueries({ queryKey: ['backtest-rows', chosen] });
+      void client.invalidateQueries({ queryKey: ['backtest-sorted', chosen] });
+    }
+    wasLive.current = live ? chosen : undefined;
+  }, [live, chosen, client]);
   const offer = useBacktestOffer(access.isAdmin && runs.data !== undefined && runs.data.items.length === 0);
   const [dialog, setDialog] = useState<'run' | 'again' | 'delete' | 'gate'>();
   const stop = useMutation({
@@ -221,7 +245,7 @@ export function BacktestReportRoute({ runId, search, onSearch }: { runId?: strin
       sortedFilter={sortedFilter} onSortedFilter={(next) => onSearch({ ...filter, ...next, ...(shownPage > 1 ? { page: shownPage } : {}) })}
       sorted={sorted.data} sortedLoading={sorted.isPending} sortedFailed={sorted.isError} onSortedRetry={() => void sorted.refetch()}
       sortedPage={shownSortedPage} onSortedPage={onSortedPage} rows={rows.data} rowsLoading={rows.isPending} rowsFailed={rows.isError} onRowsRetry={() => void rows.refetch()}
-      page={shownPage} onPage={onPage} links={links}
+      page={shownPage} onPage={onPage} links={links} changed={changed}
       autoAnswer={run.data && <AutoAnswerReplayCard run={run.data} timezone={timezone} readsRows={access.readsRows} isAdmin={access.isAdmin}
         readsSettings={can(me.data, 'ai_settings:read')} filter={links.filter} runLink={links.runLink} onCheck={() => setDialog('gate')} />}
       onRun={() => setDialog('run')} onRunAgain={() => setDialog('again')} onStop={() => stop.mutate()} stopping={stop.isPending} stopFailed={stop.isError} onDelete={() => setDialog('delete')} empty={empty} />
@@ -239,8 +263,9 @@ export function BacktestRowRoute({ runId, conversationId, search }: { runId: str
   const navigate = useNavigate();
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
   const readsText = can(me.data, 'messages:read');
-  const { page: _page, spage: _spage, sorted: _sorted, need: _need, match: _match, ...filter } = search;
-  const row = useQuery({ queryKey: ['backtest-row', runId, conversationId, filter.score ?? null, filter.cause ?? null, filter.tag ?? null, filter.auto_answer ?? null],
+  const { page: _page, spage: _spage, sorted: _sorted, need: _need, match: _match, ...asked } = search;
+  const filter = procedureFilter(asked);
+  const row = useQuery({ queryKey: ['backtest-row', runId, conversationId, filter.score ?? null, filter.cause ?? null, filter.tag ?? null, filter.auto_answer ?? null, filter.procedure ?? null, filter.handed_off ?? null],
     queryFn: () => backtestsApi.row(runId, conversationId, filter), enabled: readsText, retry: retryAnswered });
   const onStep = useCallback((next: string) => void navigate({ to: '/results/backtest/$runId/$conversationId', params: { runId, conversationId: next }, search }),
     [navigate, runId, search]);

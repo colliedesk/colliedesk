@@ -6551,6 +6551,234 @@ paths:
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
+  /api/v1/ai/procedures:
+    get:
+      operationId: listAIProcedures
+      x-permission: ai_assist:read
+      description: >
+        The procedures that tell AI reply drafts how to handle each kind of request (docs/user/ai-procedures.md),
+        ordered by name ignoring case, each with its numbers for the last 30 days. `trash=true` lists the ones
+        deleted in the last 30 days instead, most recently deleted first. `limit` is how many a workspace holds
+        (those in the trash do not count) and `live_limit` how many can be live at once.
+      parameters:
+        - {name: trash, in: query, required: false, schema: {type: boolean, default: false}}
+      responses:
+        '200':
+          description: The procedures
+          content: {application/json: {schema: {$ref: '#/components/schemas/AIProcedureList'}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    post:
+      operationId: createAIProcedure
+      x-permission: ai_settings:update
+      description: >
+        Writes a procedure. It is not live: turn it on with `PATCH` and `live` true. `tools` may name only
+        read tools allowed on a lookup server of this workspace now (400 naming it otherwise). The name is
+        unique among procedures outside the trash, ignoring case (409 `procedure_name_taken`); a workspace
+        holds at most 50 outside the trash (409 `procedure_limit`: move one to the trash first).
+      parameters:
+        - {$ref: '#/components/parameters/CreateIdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AIProcedureInput'}
+      responses:
+        '201':
+          description: The procedure, version 1, not live
+          content: {application/json: {schema: {$ref: '#/components/schemas/AIProcedure'}}}
+        '200':
+          description: The procedure an earlier request with the same Idempotency-Key created; nothing new was stored
+          content: {application/json: {schema: {$ref: '#/components/schemas/AIProcedure'}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/IdempotencyKeyReused'}
+  /api/v1/ai/procedures/{id}:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    get:
+      operationId: getAIProcedure
+      x-permission: ai_assist:read
+      description: >
+        One procedure, also one in the trash (`deleted_at` set). A procedure of another workspace answers the
+        same 404 as none.
+      responses:
+        '200':
+          description: The procedure
+          content: {application/json: {schema: {$ref: '#/components/schemas/AIProcedure'}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    patch:
+      operationId: updateAIProcedure
+      x-permission: ai_settings:update
+      description: >
+        Changes the text or the tools, turns the procedure on or off, or both. Send back the `updated_at` you
+        read; when it changed since, nothing happens and the answer is 409 `changed_elsewhere`. A change of
+        text or tools adds a version and does NOT change what a live procedure does: the version that runs
+        (`live_version`) stays until `live` true, which makes the newest version (after this change) the one
+        that runs; `live` false stops it. At most 20 are live (409 `procedure_live_limit`). `tools` follows the
+        rules of `POST`, except that a tool the procedure already has may stay while it cannot be used (it
+        shows `available` false). Turning a procedure on or off is kept in the AI settings history. 404 for
+        one in the trash.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [updated_at]
+              properties:
+                updated_at: {type: string, format: date-time}
+                name: {type: string, minLength: 1, maxLength: 80}
+                use_when: {type: string, minLength: 1, maxLength: 300}
+                steps: {type: string, minLength: 1, maxLength: 8000}
+                hand_off_when: {type: string, maxLength: 1000}
+                tools: {type: array, maxItems: 10, items: {$ref: '#/components/schemas/AIProcedureToolRef'}}
+                live: {type: boolean}
+      responses:
+        '200':
+          description: The procedure
+          content: {application/json: {schema: {$ref: '#/components/schemas/AIProcedure'}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+    delete:
+      operationId: deleteAIProcedure
+      x-permission: ai_settings:update
+      description: >
+        Moves a procedure to the trash and stops it at once. Restore it within 30 days with
+        `POST /api/v1/ai/procedures/{id}/restore` (it comes back not live). Send the `updated_at` you read
+        (409 `changed_elsewhere`).
+      parameters:
+        - {name: updated_at, in: query, required: true, schema: {type: string, format: date-time}}
+      responses:
+        '204': {description: In the trash}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /api/v1/ai/procedures/{id}/restore:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    post:
+      operationId: restoreAIProcedure
+      x-permission: ai_settings:update
+      description: >
+        Takes a procedure out of the trash, as it was, NOT live. Send its `updated_at` as you read it (409
+        `changed_elsewhere`). 409 `procedure_name_taken` when another procedure took its name meanwhile, 409
+        `procedure_limit` when 50 procedures are outside the trash already (move one to the trash first). 404
+        when it is not in the trash.
+      parameters:
+        - {$ref: '#/components/parameters/CreateIdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [updated_at]
+              properties:
+                updated_at: {type: string, format: date-time}
+      responses:
+        '200':
+          description: The restored procedure
+          content: {application/json: {schema: {$ref: '#/components/schemas/AIProcedure'}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/IdempotencyKeyReused'}
+  /api/v1/ai/procedures/{id}/versions:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    get:
+      operationId: listAIProcedureVersions
+      x-permission: ai_assist:read
+      description: >
+        The versions of a procedure, newest first, in pages: who made each, through which agent token, and the
+        text and tools it had. A procedure in the trash keeps its history.
+      parameters:
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
+        - {name: before_version, in: query, required: false, description: Only versions older than this one (the next_before_version of the previous page)., schema: {type: integer, minimum: 1}}
+      responses:
+        '200':
+          description: Versions of the procedure
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_before_version]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/AIProcedureVersion'}}
+                  next_before_version: {type: [integer, 'null'], description: Null on the last page.}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/ai/procedures/{id}/versions/{version}/restore:
+    parameters:
+      - {$ref: '#/components/parameters/ID'}
+      - {name: version, in: path, required: true, schema: {type: integer, minimum: 1}}
+    post:
+      operationId: restoreAIProcedureVersion
+      x-permission: ai_settings:update
+      description: >
+        Makes an earlier version the newest one: its text and tools become a new version, nothing in the history
+        is rewritten, and a live procedure keeps running what it ran. Send back the `updated_at` you read (409
+        `changed_elsewhere`). 409 `procedure_name_taken` when another procedure has that name now. A tool of the
+        version that is not allowed any more is kept and shown unavailable.
+      parameters:
+        - {$ref: '#/components/parameters/CreateIdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [updated_at]
+              properties:
+                updated_at: {type: string, format: date-time}
+      responses:
+        '200':
+          description: The procedure with the restored text
+          content: {application/json: {schema: {$ref: '#/components/schemas/AIProcedure'}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/IdempotencyKeyReused'}
+  /api/v1/ai/procedures/{id}/drafts:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    get:
+      operationId: listAIProcedureDrafts
+      x-permission: ai_assist:read
+      x-also-permissions: [conversations:read]
+      description: >
+        The conversations behind a procedure's numbers: the drafts written under it in the last 30 days, newest
+        first, with the version they followed and how each ended. `outcome` narrows them to one number of the
+        list (`sent`, `corrected`, `handed_off`, `resolved`). It names conversations, so it also needs
+        `conversations:read`.
+      parameters:
+        - {name: outcome, in: query, required: false, schema: {type: string, enum: [all, sent, corrected, handed_off, resolved], default: all}}
+        - {name: before, in: query, required: false, description: 'The next_before of the page read before.', schema: {type: string, format: uuid}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+      responses:
+        '200':
+          description: A page of drafts
+          content: {application/json: {schema: {$ref: '#/components/schemas/AIProcedureDraftPage'}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
   /api/v1/ai/slots/{slot}:
     parameters:
       - {name: slot, in: path, required: true, schema: {$ref: '#/components/schemas/AISlotName'}}
@@ -7562,7 +7790,8 @@ paths:
           style: form
           explode: true
         - {name: sample_of, in: query, required: false, description: 'Run again on the conversations of this ended backtest, with its judge (knowledge current by default).', schema: {type: string, format: uuid}}
-        - {name: purpose, in: query, required: false, description: 'backtest (the default), or auto_answer_gate: a check of the workspace for AI sending replies by itself ("Run the replay"). It replays 400 past conversations as of each reply with the model drafts use, leaving out those an earlier check that did not pass replayed (skipped_checked); graded by the drafts'' own judge; sample_size, knowledge, judge, drafts and sample_of are left out. Only such a run opens auto-answer.', schema: {type: string, enum: [backtest, auto_answer_gate], default: backtest}}
+        - {name: procedures, in: query, required: false, description: 'With purpose procedures: the procedures to try (all not in the trash when left out).', schema: {type: array, maxItems: 50, items: {type: string, format: uuid}}, style: form, explode: true}
+        - {name: purpose, in: query, required: false, description: 'procedures: try procedures on past conversations (the estimate counts the pick of each). backtest (the default), or auto_answer_gate: a check of the workspace for AI sending replies by itself ("Run the replay"). It replays 400 past conversations as of each reply with the model drafts use, leaving out those an earlier check that did not pass replayed (skipped_checked); graded by the drafts'' own judge; sample_size, knowledge, judge, drafts and sample_of are left out. Only such a run opens auto-answer.', schema: {type: string, enum: [backtest, auto_answer_gate, procedures], default: backtest}}
       responses:
         '200':
           description: The estimate
@@ -7639,6 +7868,8 @@ paths:
         - {name: cause, in: query, required: false, schema: {type: string, enum: [needed_image, needed_lookup, needed_fix_status, missing_knowledge, other]}}
         - {name: tag, in: query, required: false, schema: {type: string, maxLength: 36}}
         - {name: auto_answer, in: query, required: false, description: 'How auto-answer reads the question (GET /api/v1/ai/backtests/{id}/auto-answer): sendable as written, handed to a person, or wrong.', schema: {type: string, enum: [sendable, handed, wrong]}}
+        - {name: procedure, in: query, required: false, description: 'A run that used procedures: the rows of one procedure (its id); in a trial also `none` for those no procedure fitted, or `failed` for those AI could not choose one for.', schema: {type: string, maxLength: 36}}
+        - {name: handed_off, in: query, required: false, description: 'true: only the rows whose draft said the procedure hands the conversation to a person.', schema: {type: boolean}}
         - {name: before, in: query, required: false, schema: {type: integer, minimum: 0}}
         - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 100, default: 25}}
       responses:
@@ -7666,6 +7897,8 @@ paths:
         - {name: cause, in: query, required: false, schema: {type: string, enum: [needed_image, needed_lookup, needed_fix_status, missing_knowledge, other]}}
         - {name: tag, in: query, required: false, schema: {type: string, maxLength: 36}}
         - {name: auto_answer, in: query, required: false, description: 'How auto-answer reads the question (GET /api/v1/ai/backtests/{id}/auto-answer): sendable as written, handed to a person, or wrong.', schema: {type: string, enum: [sendable, handed, wrong]}}
+        - {name: procedure, in: query, required: false, description: 'A run that used procedures: the rows of one procedure (its id); in a trial also `none` for those no procedure fitted, or `failed` for those AI could not choose one for.', schema: {type: string, maxLength: 36}}
+        - {name: handed_off, in: query, required: false, description: 'true: only the rows whose draft said the procedure hands the conversation to a person.', schema: {type: boolean}}
       responses:
         '200':
           description: The row
@@ -7743,6 +7976,7 @@ paths:
               additionalProperties: false
               properties:
                 prompt: {type: string, maxLength: 2000}
+                procedure_id: {type: string, maxLength: 36, description: 'A live procedure to follow (its id), or `none` to write without one. Left out, AI picks. 404 for no such procedure in this workspace, 409 `procedure_not_live` for one that is not live.'}
       responses:
         '202':
           description: The draft, queued
@@ -14390,7 +14624,7 @@ components:
       required: [id, kind, actor_agent_id, actor_name, via_token, provider_id, provider_label, slot, detail, created_at]
       properties:
         id: {type: string, format: uuid}
-        kind: {type: string, enum: [provider_added, provider_changed, provider_key_changed, provider_removed, slot_changed, automatic_limits_changed, chat_deleted, channel_level_changed, source_consent_changed, backtest_confirmed, lookup_server_added, lookup_server_changed, lookup_credential_changed, lookup_server_removed, lookup_tools_changed]}
+        kind: {type: string, enum: [provider_added, provider_changed, provider_key_changed, provider_removed, slot_changed, automatic_limits_changed, chat_deleted, channel_level_changed, source_consent_changed, backtest_confirmed, lookup_server_added, lookup_server_changed, lookup_credential_changed, lookup_server_removed, lookup_tools_changed, procedure_live, procedure_off]}
         actor_agent_id: {type: [string, 'null'], format: uuid}
         actor_name: {type: [string, 'null']}
         via_token: {type: boolean, description: True when an agent token made the change.}
@@ -15505,7 +15739,12 @@ components:
               provider_id: {type: string, format: uuid}
               model: {type: string, minLength: 1, maxLength: 200}
         sample_of: {type: string, format: uuid, description: 'Run again on the conversations of this ended backtest, with its judge; sample_size and judge are left out.'}
-        purpose: {type: string, enum: [backtest, auto_answer_gate], default: backtest, description: 'backtest (the default), or auto_answer_gate: a check of the workspace for AI sending replies by itself ("Run the replay"). It replays 400 past conversations as of each reply with the model drafts use, leaving out those an earlier check that did not pass replayed (skipped_checked); graded by the drafts'' own judge; sample_size, knowledge, judge, drafts and sample_of are left out. Only such a run opens auto-answer.'}
+        procedures:
+          type: array
+          maxItems: 50
+          items: {type: string, format: uuid}
+          description: 'With purpose procedures: the procedures to try, each as its newest version (all that are not in the trash when left out).'
+        purpose: {type: string, enum: [backtest, auto_answer_gate, procedures], default: backtest, description: 'procedures: try procedures on past conversations before they go live (docs/user/ai-procedures.md): AI picks one for each conversation as for a live draft, writes it without any lookup and grades it against the team''s reply; drafts and sample_of are left out. backtest (the default), or auto_answer_gate: a check of the workspace for AI sending replies by itself ("Run the replay"). It replays 400 past conversations as of each reply with the model drafts use, leaving out those an earlier check that did not pass replayed (skipped_checked); graded by the drafts'' own judge; sample_size, knowledge, judge, drafts and sample_of are left out. Only such a run opens auto-answer.'}
         confirm: {type: boolean, description: 'Required true: the person confirmed the estimate.'}
         estimate_micro_usd: {type: [integer, 'null'], minimum: 0, description: 'Required: the estimate the person confirmed (null when it had none).'}
     AIBacktestModel:
@@ -15529,14 +15768,14 @@ components:
       required: [knowledge, purpose, skipped_checked, requested_size, sample_size, available, resolved, capped_to, enough_replies, min_replies, sorting, per_model, allowance_short, sample_of, calls, estimate_micro_usd, recipients, allowance, minutes, draft, judge]
       properties:
         knowledge: {type: string, enum: [as_of_reply, current]}
-        purpose: {type: string, enum: [backtest, auto_answer_gate]}
+        purpose: {type: string, enum: [backtest, auto_answer_gate, procedures]}
         skipped_checked: {type: integer, description: 'A check for auto-answer: the conversations it leaves out because an earlier check that did not pass replayed them (available counts the rest). 0 for a backtest.'}
         requested_size: {type: integer}
         sample_size: {type: integer, description: 'What would be replayed: 0 when there are too few replies.'}
         available: {type: integer, description: 'Resolved or closed conversations with an agent reply to a customer message: those a run can replay.'}
         resolved: {type: integer, description: Resolved or closed conversations.}
         capped_to: {type: [integer, 'null'], description: 'Set when the allowance left pays for fewer replays than asked.'}
-        enough_replies: {type: boolean, description: 'false below min_replies: a run replays none, sorts the inbox and ends not_enough_replies.'}
+        enough_replies: {type: boolean, description: 'false below min_replies: a run replays none, sorts the inbox and ends not_enough_replies; a trial of procedures is refused (400), and has no sorting.'}
         min_replies: {type: integer}
         sorting:
           description: 'The sorting pass: the latest sort_size conversations of the inbox (not spam, with a customer message), one call each on the first draft model; null for a run again, which shows the earlier run''s.'
@@ -15576,7 +15815,7 @@ components:
                 sample_size: {type: integer}
                 kept: {type: integer}
                 knowledge: {type: string, enum: [as_of_reply, current]}
-        calls: {type: integer, description: 'A draft and a grade per conversation replayed (per model), and a call per conversation sorted.'}
+        calls: {type: integer, description: 'A draft and a grade per conversation replayed (per model), a call per conversation sorted, and one that picks the procedure where procedures are used.'}
         estimate_micro_usd: {type: [integer, 'null'], description: 'What it would cost on the server''s provider, in millionths of a US dollar; null when every call goes to a workspace''s own provider, which bills it.'}
         recipients:
           type: array
@@ -15623,13 +15862,15 @@ components:
       type: object
       description: >
         Where the run's conversations are, the one source every sentence about it counts from (the report,
-        the Results card, the email). A conversation replayed is drafted + failed: a draft was tried.
-      required: [sampled, drafted, scored, failed, pending, removed, sorted, sort_size, sort_pending]
+        the Results card, the email). A conversation replayed is drafted + failed (in a trial of procedures, + no_procedure).
+      required: [sampled, drafted, scored, failed, no_procedure, pick_failed, pending, removed, sorted, sort_size, sort_pending]
       properties:
         sampled: {type: integer, description: The conversations chosen to replay.}
         drafted: {type: integer, description: 'Rows with a draft written that did not fail (scored, or waiting for their grade).'}
         scored: {type: integer}
         failed: {type: integer, description: 'Rows whose draft or grade failed (a refused or unreadable answer); each has its error_code.'}
+        no_procedure: {type: integer, description: 'A trial of procedures: conversations no procedure fitted, which are not drafted or graded (0 otherwise).'}
+        pick_failed: {type: integer, description: 'A trial of procedures: conversations AI could not choose a procedure for, counted in failed too (0 otherwise).'}
         pending: {type: integer, description: Rows not replayed yet; they stay when a run stops.}
         removed: {type: integer, description: Rows an import undone took since.}
         sorted: {type: integer, description: 'Conversations the sorting pass sorted, those whose sort failed left out (0 for a run without one).'}
@@ -15643,7 +15884,7 @@ components:
         name: {type: string}
     AIBacktest:
       type: object
-      required: [id, state, error_code, trigger, knowledge, requested_size, counts, replies, kb_left_out, draft, judge, grader_version, estimate_micro_usd, cost_micro_usd, provider_cost, seconds_per_draft, requested_by, stopped_by, created_at, started_at, finished_at, totals, by_tag, by_type, by_cause, sorting, group_id, group_position, sample_of_run_id, purpose, group, before]
+      required: [id, state, error_code, trigger, knowledge, requested_size, counts, replies, kb_left_out, draft, judge, grader_version, estimate_micro_usd, cost_micro_usd, provider_cost, seconds_per_draft, requested_by, stopped_by, created_at, started_at, finished_at, totals, by_tag, by_type, by_cause, sorting, group_id, group_position, sample_of_run_id, purpose, procedures, by_procedure, group, before]
       properties:
         id: {type: string, format: uuid}
         state: {type: string, enum: [queued, running, waiting, finished, failed, cancelled, not_enough_replies], description: 'waiting: a model of a comparison that runs once the one before it ended.'}
@@ -15713,7 +15954,34 @@ components:
         group_id: {type: string, format: uuid, description: 'The runs compared on one sample; a run alone is its own group.'}
         group_position: {type: integer, description: The order the models of a comparison run in.}
         sample_of_run_id: {type: [string, 'null'], format: uuid, description: 'The earlier run a run again replayed; null once it was deleted.'}
-        purpose: {type: string, enum: [backtest, auto_answer_gate], description: 'auto_answer_gate: a check of the workspace for AI sending replies by itself; its auto-answer numbers are GET /api/v1/ai/backtests/{id}/auto-answer.'}
+        purpose: {type: string, enum: [backtest, auto_answer_gate, procedures], description: 'auto_answer_gate: a check of the workspace for AI sending replies by itself; its auto-answer numbers are GET /api/v1/ai/backtests/{id}/auto-answer. procedures: a trial of procedures.'}
+        procedures:
+          type: array
+          description: 'The procedures the run uses, at the version it uses: those a trial tries (purpose procedures), or those live when a backtest started. Empty when it uses none.'
+          items:
+            type: object
+            required: [id, version, name]
+            properties:
+              id: {type: string, format: uuid}
+              version: {type: integer}
+              name: {type: string}
+        by_procedure:
+          type: array
+          description: 'Only in the report of one run; empty in the list and when the run uses no procedure. Per procedure: conversations it was chosen for (chosen of counts.sampled is its coverage), how they scored, how many needed a lookup (the trial looks nothing up) and how many it hands to a person. Each number lists its conversations with GET /api/v1/ai/backtests/{id}/rows?procedure=.'
+          items:
+            type: object
+            required: [id, name, version, chosen, scored, close, partly, off, needed_lookup, handed_off]
+            properties:
+              id: {type: string, format: uuid}
+              name: {type: string}
+              version: {type: integer}
+              chosen: {type: integer}
+              scored: {type: integer}
+              close: {type: integer}
+              partly: {type: integer}
+              off: {type: integer}
+              needed_lookup: {type: integer}
+              handed_off: {type: integer}
         group:
           type: array
           description: 'Every run of the comparison, in the order they run (a run alone lists itself). Only in the report of one run; empty in the list. Cost and time a draft count the draft call alone, never its grade.'
@@ -15823,7 +16091,7 @@ components:
         next_before: {type: [integer, 'null']}
     AIBacktestRow:
       type: object
-      required: [conversation_id, number, subject, tags, state, score, cause, similarity, replay_at, error_code]
+      required: [conversation_id, number, subject, tags, state, score, cause, similarity, replay_at, error_code, procedure, handed_off]
       properties:
         conversation_id: {type: string, format: uuid}
         number: {type: [integer, 'null']}
@@ -15836,7 +16104,18 @@ components:
             properties:
               id: {type: string, format: uuid}
               name: {type: string}
-        state: {type: string, enum: [queued, drafted, scored, failed]}
+        state: {type: string, enum: [queued, drafted, scored, failed, no_procedure]}
+        procedure:
+          description: 'The procedure the row was written under, in a trial and in a backtest run while procedures were live; null when it followed none.'
+          oneOf:
+            - {type: 'null'}
+            - type: object
+              required: [id, name, version]
+              properties:
+                id: {type: string, format: uuid}
+                name: {type: string}
+                version: {type: integer}
+        handed_off: {type: boolean, description: 'The procedure said a person has to take this over.'}
         score: {type: [string, 'null'], enum: [close, partly, off, null]}
         cause: {type: [string, 'null'], enum: [needed_image, needed_lookup, needed_fix_status, missing_knowledge, other, null]}
         similarity: {type: [number, 'null'], description: 'Word match of the draft to the reply, 0 to 1 (the measure of a draft sent unchanged): a second number, not the grade.'}
@@ -15897,7 +16176,7 @@ components:
                 next_id: {type: [string, 'null'], format: uuid}
     AIDraft:
       type: object
-      required: [id, conversation_id, status, source, cc, written_by, files, error_code, prompt, text, missing_info, sources, warnings, model, outcome, similarity, sent_message_id, requested_by_agent_id, automatic, answers_message_id, reply_needed, created_at, ready_at, decided_at, decided_by_name, restored_at, auto_send_candidate, would_auto_send, auto_send_excluded, gate_snapshot, auto_send_at, auto_send_stopped_at, auto_send_stopped_reason, auto_send_stopped_by_name, lookups]
+      required: [id, conversation_id, status, source, cc, written_by, files, error_code, prompt, text, missing_info, sources, warnings, model, outcome, similarity, sent_message_id, requested_by_agent_id, automatic, answers_message_id, reply_needed, created_at, ready_at, decided_at, decided_by_name, restored_at, auto_send_candidate, would_auto_send, auto_send_excluded, gate_snapshot, auto_send_at, auto_send_stopped_at, auto_send_stopped_reason, auto_send_stopped_by_name, lookups, procedure, procedure_pick, procedure_chosen_by]
       properties:
         id: {type: string, format: uuid}
         conversation_id: {type: string, format: uuid}
@@ -15925,6 +16204,19 @@ components:
           type: array
           description: The articles and solved conversations the draft used, named from the database.
           items: {$ref: '#/components/schemas/AISource'}
+        procedure:
+          description: 'The procedure this draft followed; null for a draft that followed none.'
+          oneOf:
+            - {type: 'null'}
+            - {$ref: '#/components/schemas/AIDraftProcedure'}
+        procedure_pick:
+          type: [string, 'null']
+          enum: [picked, none, failed, null]
+          description: 'How the choice of a procedure came out: picked; none (none fits, or a person chose to follow none; nothing was looked up); failed (AI could not choose: nothing was looked up, and it is never sent by itself). Null while nothing was chosen, when a person named a procedure, or when no procedure is live.'
+        procedure_chosen_by:
+          type: [string, 'null']
+          enum: [ai, person, null]
+          description: 'Who chose the procedure, or to follow none. Null while nothing was chosen or no procedure is live.'
         lookups:
           type: array
           description: >-
@@ -15967,7 +16259,7 @@ components:
         would_auto_send: {type: [boolean, 'null'], description: 'Whether AI would have sent it by itself: a candidate whose every cited article had earned its gate when it was written (GET /api/v1/ai/draft/readiness). Null as auto_send_candidate is.'}
         auto_send_excluded:
           type: [string, 'null']
-          enum: [no_reply_needed, not_email, looked_up, missing_info, warnings, no_article, not_public, not_open, sender_unverified, workspace_not_ready, article_not_ready, null]
+          enum: [no_reply_needed, not_email, looked_up, procedure, procedure_pick_failed, missing_info, warnings, no_article, not_public, not_open, sender_unverified, workspace_not_ready, article_not_ready, null]
           description: 'Why AI would not have sent it: the first rule it failed. workspace_not_ready and article_not_ready are a candidate the gate kept back. Null when it would have sent it, and as auto_send_candidate is.'
         gate_snapshot:
           description: 'The gate as it stood when a candidate was written; it never changes afterwards. Null for a draft that was no candidate, and as auto_send_candidate is.'
@@ -15989,7 +16281,7 @@ components:
         auto_send_stopped_at: {type: [string, 'null'], format: date-time, description: 'When the reply AI would send was stopped; null while it waits, once sent, and for other drafts.'}
         auto_send_stopped_reason:
           type: [string, 'null']
-          enum: [stopped, used_or_discarded, agent_replied, customer_wrote, switched_off, gate_closed, workspace_not_ready, not_open, sender_unaligned, not_public, looked_up, trial_limit, send_failed, synced_from_freshdesk, null]
+          enum: [stopped, used_or_discarded, agent_replied, customer_wrote, switched_off, gate_closed, workspace_not_ready, not_open, sender_unaligned, not_public, looked_up, procedure, procedure_pick_failed, trial_limit, send_failed, synced_from_freshdesk, null]
           description: >-
             Why AI did not send it: stopped (Stop), used_or_discarded (a person pressed Use draft or Discard),
             agent_replied (another reply went out), customer_wrote (the customer wrote again), switched_off (drafts
@@ -16094,6 +16386,145 @@ components:
             properties:
               name: {type: string, minLength: 1, maxLength: 200}
               fingerprint: {type: string, minLength: 1, maxLength: 100}
+    AIProcedureToolRef:
+      type: object
+      additionalProperties: false
+      required: [server_id, tool]
+      properties:
+        server_id: {type: string, format: uuid}
+        tool: {type: string, minLength: 1, maxLength: 200}
+    AIProcedureTool:
+      type: object
+      required: [server_id, server_label, tool, title, available, unavailable_reason]
+      properties:
+        server_id: {type: string, format: uuid}
+        server_label: {type: string, description: 'Empty once the server was removed.'}
+        tool: {type: string}
+        title: {type: [string, 'null']}
+        available: {type: boolean, description: 'A draft under the procedure can call it now.'}
+        unavailable_reason: {type: [string, 'null'], enum: [server_removed, server_off, tool_off, tool_gone, null], description: 'tool_off: an admin has not allowed it (or it changed, which turns it off); tool_gone: the server no longer offers it.'}
+    AIProcedureInput:
+      type: object
+      additionalProperties: false
+      required: [name, use_when, steps]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 80}
+        use_when: {type: string, minLength: 1, maxLength: 300, description: 'The kind of request it is for; AI picks the procedure by the name and this.'}
+        steps: {type: string, minLength: 1, maxLength: 8000, description: 'What to check and do, in plain words.'}
+        hand_off_when: {type: string, maxLength: 1000, description: 'When a person has to take over; the draft then says so.'}
+        tools: {type: array, maxItems: 10, items: {$ref: '#/components/schemas/AIProcedureToolRef'}, description: 'The read tools a draft under it may call; others are never offered to it.'}
+    AIProcedureChange:
+      type: object
+      required: [version, kind, restored_from_version, changed_by, token, created_at]
+      properties:
+        version: {type: integer, minimum: 1}
+        kind: {type: string, enum: [create, edit, delete, restore, undelete], description: 'restore: an earlier version made newest again; undelete: taken out of the trash.'}
+        restored_from_version: {type: [integer, 'null']}
+        changed_by:
+          oneOf:
+            - {type: 'null'}
+            - {$ref: '#/components/schemas/SavedReplyPerson'}
+        token:
+          description: The agent token that made the change; null when a person made it in the web app.
+          oneOf:
+            - {type: 'null'}
+            - type: object
+              required: [id, label]
+              properties:
+                id: {type: [string, 'null'], format: uuid}
+                label: {type: string}
+        created_at: {type: string, format: date-time}
+    AIProcedureVersion:
+      allOf:
+        - {$ref: '#/components/schemas/AIProcedureChange'}
+        - type: object
+          required: [name, use_when, steps, hand_off_when, tools]
+          properties:
+            name: {type: string}
+            use_when: {type: string}
+            steps: {type: string}
+            hand_off_when: {type: string}
+            tools: {type: array, items: {$ref: '#/components/schemas/AIProcedureTool'}, description: 'The tools of the version, as they stand now.'}
+    AIProcedureNumbers:
+      type: object
+      description: 'The last 30 days, counted by when the draft was ready. Drafts written for someone to send; the built-in AI never sends one by itself under a procedure.'
+      required: [drafts, sent, corrected, handed_off, resolved, cost_micro_usd]
+      properties:
+        drafts: {type: integer, description: Drafts written under the procedure.}
+        sent: {type: integer, description: Sent nearly as written.}
+        corrected: {type: integer, description: 'Sent after editing, or a person discarded it or wrote their own reply.'}
+        handed_off: {type: integer, description: Drafts that said the procedure hands the conversation to a person.}
+        resolved: {type: integer, description: Drafts that were sent and whose conversation is now resolved or closed.}
+        cost_micro_usd: {type: [integer, 'null'], description: 'What those drafts cost on the server''s provider; null on a workspace''s own key.'}
+    AIProcedure:
+      type: object
+      required: [id, name, use_when, steps, hand_off_when, tools, version, live_version, numbers_30d, last_replay, last_change, created_at, updated_at, deleted_at, purges_at]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        use_when: {type: string}
+        steps: {type: string}
+        hand_off_when: {type: string}
+        tools: {type: array, items: {$ref: '#/components/schemas/AIProcedureTool'}}
+        version: {type: integer, description: The newest version of the text.}
+        live_version: {type: [integer, 'null'], description: 'The version AI follows; null while it is not live. Differs from version after an edit that was not made live.'}
+        numbers_30d: {$ref: '#/components/schemas/AIProcedureNumbers'}
+        last_replay:
+          description: The latest finished replay of past conversations that tried it (docs/user/ai-backtest.md); null before one.
+          oneOf:
+            - {type: 'null'}
+            - type: object
+              required: [run_id, version, at, used_for, scored]
+              properties:
+                run_id: {type: string, format: uuid}
+                version: {type: integer}
+                at: {type: string, format: date-time}
+                used_for: {type: integer, description: Conversations of that replay AI chose this procedure for.}
+                scored: {type: integer, description: 'Those of them that were written and scored; the same two numbers are chosen and scored in the run''s by_procedure.'}
+        last_change:
+          oneOf:
+            - {type: 'null'}
+            - {$ref: '#/components/schemas/AIProcedureChange'}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        deleted_at: {type: [string, 'null'], format: date-time}
+        purges_at: {type: [string, 'null'], format: date-time, description: When a procedure in the trash is deleted for good.}
+    AIProcedureList:
+      type: object
+      required: [items, limit, live_limit]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/AIProcedure'}}
+        limit: {type: integer}
+        live_limit: {type: integer}
+    AIProcedureDraft:
+      type: object
+      required: [draft_id, conversation_id, number, subject, version, result, handed_off, resolved, ready_at]
+      properties:
+        draft_id: {type: string, format: uuid}
+        conversation_id: {type: string, format: uuid}
+        number: {type: [integer, 'null']}
+        subject: {type: string}
+        version: {type: integer}
+        result: {type: string, enum: [sent, corrected, waiting, unused], description: 'waiting: nobody decided on it yet; unused: discarded by resolving, replaced or expired, which says nothing about it.'}
+        handed_off: {type: boolean}
+        resolved: {type: boolean}
+        ready_at: {type: string, format: date-time}
+    AIProcedureDraftPage:
+      type: object
+      required: [items, next_before]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/AIProcedureDraft'}}
+        next_before: {type: [string, 'null'], format: uuid}
+    AIDraftProcedure:
+      type: object
+      required: [id, name, version, chosen_by, handed_off, handoff_reason]
+      properties:
+        id: {type: [string, 'null'], format: uuid, description: Null once the procedure was deleted for good.}
+        name: {type: string, description: Its name when the draft was written.}
+        version: {type: integer}
+        chosen_by: {type: string, enum: [ai, person]}
+        handed_off: {type: boolean, description: The procedure says a person has to take this over.}
+        handoff_reason: {type: [string, 'null'], description: 'Why, in the model''s words; erased with the draft''s text.'}
     AILookupCall:
       type: object
       required: [id, server_label, tool, status, error_code, sent, automatic, conversation_id, conversation_ref, started_at, latency_ms]

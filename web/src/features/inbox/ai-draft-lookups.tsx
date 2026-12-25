@@ -39,6 +39,8 @@ const text = {
   flagWho: 'Check who wrote the newest message first.',
   flagAnyone: 'It looked up data not limited to this customer.',
   flagFailed: 'A lookup failed.',
+  flagPerson: 'This one is for a person',
+  flagPickFailed: 'Could not choose a procedure',
 };
 
 // Why a lookup failed, and whether an admin can fix it in the Lookups tab.
@@ -94,7 +96,9 @@ export function lookedFlag(draft: AIDraft) {
   const flag = (icon: 'warn' | 'failed', words: string, hideUse: boolean) => ({ hideUse,
     node: <p className="ai-looked-flag">{icon === 'warn' ? <TriangleAlertIcon /> : <CircleAlertIcon />}{words}</p> });
   if (draft.warnings.some(isUnproven)) return flag('warn', text.flagWho, true);
+  if (draft.procedure?.handed_off) return flag('warn', text.flagPerson, true);
   if (draft.lookups.some((call) => call.status === 'ok' && call.any_customer)) return flag('warn', text.flagAnyone, true);
+  if (draft.procedure_pick === 'failed') return flag('warn', text.flagPickFailed, false);
   if (draft.lookups.some((call) => call.status !== 'ok')) return flag('failed', text.flagFailed, false);
   return undefined;
 }

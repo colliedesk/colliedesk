@@ -302,7 +302,11 @@ func (s *Service) allowanceView(ctx context.Context, tx pgx.Tx, workspaceID stri
 	if average == nil && s.config.Server != nil {
 		if models := s.config.Server.ModelsFor(SlotDraft); len(models) > 0 {
 			if price, ok := s.config.Server.Prices[models[0]]; ok {
-				typical := typicalDraftInput*price.Input + typicalDraftOutput*price.Output
+				input, output, err := typicalDraftTokens(ctx, tx, workspaceID)
+				if err != nil {
+					return nil, err
+				}
+				typical := float64(input)*price.Input + float64(output)*price.Output
 				average = &typical
 			}
 		}
@@ -326,7 +330,11 @@ func (s *Service) autoDraftEstimate(ctx context.Context, tx pgx.Tx, workspaceID 
 	if average == nil && s.config.Server != nil {
 		if models := s.config.Server.ModelsFor(SlotDraft); len(models) > 0 {
 			if price, ok := s.config.Server.Prices[models[0]]; ok {
-				typical := typicalDraftInput*price.Input + typicalDraftOutput*price.Output
+				input, output, err := typicalDraftTokens(ctx, tx, workspaceID)
+				if err != nil {
+					return estimate, err
+				}
+				typical := float64(input)*price.Input + float64(output)*price.Output
 				average = &typical
 			}
 		}

@@ -1094,10 +1094,14 @@ func exportAI(ctx context.Context, tx pgx.Tx, workspaceID string, sink export.Si
 	if err := exportAILookups(ctx, tx, workspaceID, sink); err != nil {
 		return err
 	}
+	if err := exportAIProcedures(ctx, tx, workspaceID, sink); err != nil {
+		return err
+	}
 	drafts, err := tx.Query(ctx, `SELECT id::text,conversation_id::text,task_id::text,requested_by_agent_id::text,requested_by_token_id::text,prompt,status,source,cc,text,missing_info,
 			sources,warnings,model,outcome,similarity::float8,sent_message_id::text,automatic,answers_message_id::text,reply_needed,created_at,ready_at,decided_at,decided_by_agent_id::text,text_cleared_at,
 			restored_at,restored_by_agent_id::text,auto_send_candidate,would_auto_send,auto_send_excluded,COALESCE(gate_snapshot,'null'),
 			auto_send_at,auto_send_stopped_at,auto_send_stopped_by_agent_id::text,auto_send_stopped_reason,auto_check_wanted,looked_up,
+			procedure_asked,procedure_pick,procedure_id::text,procedure_version,procedure_name,handed_off,handoff_reason,
 			COALESCE((SELECT jsonb_build_object('verdict',k.verdict,'checked_by_agent_id',k.checked_by_agent_id,'checked_by_token_id',k.checked_by_token_id,
 				'checked_at',k.checked_at) FROM ai_auto_answer_checks k WHERE k.workspace_id=d.workspace_id AND k.draft_id=d.id),'null'),
 			COALESCE((SELECT jsonb_agg(jsonb_build_object('id',f.id,'filename',f.filename,'content_type',f.content_type,'size',f.size,'sha256',f.sha256,
@@ -1113,7 +1117,8 @@ func exportAI(ctx context.Context, tx pgx.Tx, workspaceID string, sink export.Si
 		if err := drafts.Scan(&r.ID, &r.ConversationID, &r.TaskID, &r.RequestedByAgentID, &r.RequestedByTokenID, &r.Prompt, &r.Status, &r.Source, &r.CC, &r.Text, &r.MissingInfo,
 			&sources, &warnings, &r.Model, &r.Outcome, &r.Similarity, &r.SentMessageID, &r.Automatic, &r.AnswersMessageID, &r.ReplyNeeded, &r.CreatedAt, &r.ReadyAt, &r.DecidedAt, &r.DecidedByAgentID, &r.TextClearedAt,
 			&r.RestoredAt, &r.RestoredByAgentID, &r.AutoSendCandidate, &r.WouldAutoSend, &r.AutoSendExcluded, &r.GateSnapshot,
-			&r.AutoSendAt, &r.AutoSendStoppedAt, &r.AutoSendStoppedByAgentID, &r.AutoSendStoppedReason, &r.AutoCheckWanted, &r.LookedUp, &r.AutoCheck, &files); err != nil {
+			&r.AutoSendAt, &r.AutoSendStoppedAt, &r.AutoSendStoppedByAgentID, &r.AutoSendStoppedReason, &r.AutoCheckWanted, &r.LookedUp,
+			&r.ProcedureAsked, &r.ProcedurePick, &r.ProcedureID, &r.ProcedureVersion, &r.ProcedureName, &r.HandedOff, &r.HandoffReason, &r.AutoCheck, &files); err != nil {
 			return fmt.Errorf("export AI drafts: %w", err)
 		}
 		var stored []struct {
@@ -1453,6 +1458,51 @@ func exportAILookups(ctx context.Context, tx pgx.Tx, workspaceID string, sink ex
 		}
 	}
 	return rowsError("export lookup calls", calls)
+}
+
+// exportAIProcedures writes every procedure, also those in the trash, then every version of each.
+func exportAIProcedures(ctx context.Context, tx pgx.Tx, workspaceID string, sink export.Sink) error {
+	rows, err := tx.Query(ctx, `SELECT id::text,name,use_when,steps,hand_off_when,tools,version,live_version,created_by_agent_id::text,created_at,updated_at,
+			deleted_at,deleted_by_agent_id::text
+		FROM ai_procedures WHERE workspace_id=$1 ORDER BY created_at,id`, workspaceID)
+	if err != nil {
+		return fmt.Errorf("export procedures: %w", err)
+	}
+	procedures, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (export.AIProcedure, error) {
+		var r export.AIProcedure
+		err := row.Scan(&r.ID, &r.Name, &r.UseWhen, &r.Steps, &r.HandOffWhen, &r.Tools, &r.Version, &r.LiveVersion, &r.CreatedByAgentID, &r.CreatedAt, &r.UpdatedAt,
+			&r.DeletedAt, &r.DeletedByAgentID)
+		r.CreatedAt, r.UpdatedAt, r.DeletedAt = domain.UTC(r.CreatedAt), domain.UTC(r.UpdatedAt), domain.UTCOptional(r.DeletedAt)
+		return r, err
+	})
+	if err != nil {
+		return fmt.Errorf("export procedures: %w", err)
+	}
+	for _, record := range procedures {
+		if err := sink.AIProcedure(record); err != nil {
+			return err
+		}
+	}
+	// A history can be long: stream it.
+	versions, err := tx.Query(ctx, `SELECT procedure_id::text,version,kind,restored_from_version,name,use_when,steps,hand_off_when,tools,changed_by_agent_id::text,
+			token_id::text,token_label,created_at
+		FROM ai_procedure_versions WHERE workspace_id=$1 ORDER BY procedure_id,version`, workspaceID)
+	if err != nil {
+		return fmt.Errorf("export procedure versions: %w", err)
+	}
+	defer versions.Close()
+	for versions.Next() {
+		var r export.AIProcedureVersion
+		if err := versions.Scan(&r.ProcedureID, &r.Version, &r.Kind, &r.RestoredFromVersion, &r.Name, &r.UseWhen, &r.Steps, &r.HandOffWhen, &r.Tools,
+			&r.ChangedByAgentID, &r.TokenID, &r.TokenLabel, &r.CreatedAt); err != nil {
+			return fmt.Errorf("export procedure versions: %w", err)
+		}
+		r.CreatedAt = domain.UTC(r.CreatedAt)
+		if err := sink.AIProcedureVersion(r); err != nil {
+			return err
+		}
+	}
+	return rowsError("export procedure versions", versions)
 }
 
 // exportResultsHistory writes what the team typed into "In your history", once they typed something.
@@ -1876,7 +1926,7 @@ func exportAIBacktests(ctx context.Context, tx pgx.Tx, workspaceID string, sink 
 			draft_source,draft_provider_id::text,draft_provider_label,draft_model,draft_effort,judge_source,judge_provider_id::text,judge_provider_label,judge_model,
 			grader_version,estimate_micro_usd,cost_micro_usd,requested_by_agent_id::text,requested_by_token_id::text,cancelled_by_agent_id::text,
 			created_at,started_at,finished_at,email_sent_at,sort_size,sort_considered,sort_marked_spam,sort_types,group_id::text,group_position,
-			sample_of_run_id::text,sorting_run_id::text,purpose
+			sample_of_run_id::text,sorting_run_id::text,purpose,procedures
 		FROM ai_backtest_runs WHERE workspace_id=$1 ORDER BY created_at,group_position,id`, workspaceID)
 	if err != nil {
 		return fmt.Errorf("export AI backtests: %w", err)
@@ -1887,7 +1937,7 @@ func exportAIBacktests(ctx context.Context, tx pgx.Tx, workspaceID string, sink 
 			&r.DraftSource, &r.DraftProviderID, &r.DraftProviderLabel, &r.DraftModel, &r.DraftEffort, &r.JudgeSource, &r.JudgeProviderID, &r.JudgeProviderLabel,
 			&r.JudgeModel, &r.GraderVersion, &r.EstimateMicroUSD, &r.CostMicroUSD, &r.RequestedByAgentID, &r.RequestedByTokenID, &r.CancelledByAgentID,
 			&r.CreatedAt, &r.StartedAt, &r.FinishedAt, &r.EmailSentAt, &r.SortSize, &r.SortConsidered, &r.SortMarkedSpam, &r.SortTypes,
-			&r.GroupID, &r.GroupPosition, &r.SampleOfRunID, &r.SortingRunID, &r.Purpose)
+			&r.GroupID, &r.GroupPosition, &r.SampleOfRunID, &r.SortingRunID, &r.Purpose, &r.Procedures)
 		r.CreatedAt, r.StartedAt, r.FinishedAt, r.EmailSentAt = domain.UTC(r.CreatedAt), domain.UTCOptional(r.StartedAt), domain.UTCOptional(r.FinishedAt),
 			domain.UTCOptional(r.EmailSentAt)
 		return r, err
@@ -1902,7 +1952,8 @@ func exportAIBacktests(ctx context.Context, tx pgx.Tx, workspaceID string, sink 
 				b.text_cleared_at,
 				COALESCE((SELECT jsonb_agg(jsonb_build_object('position',s.position,'kb_article_id',s.kb_article_id,'kb_locale',s.kb_locale,
 					'source_conversation_id',s.source_conversation_id) ORDER BY s.position) FROM ai_backtest_sources s
-					WHERE s.workspace_id=b.workspace_id AND s.run_id=b.run_id AND s.conversation_id=b.conversation_id),'[]')
+					WHERE s.workspace_id=b.workspace_id AND s.run_id=b.run_id AND s.conversation_id=b.conversation_id),'[]'),
+				b.procedure_id::text,b.procedure_version,b.handed_off
 			FROM ai_backtest_rows b WHERE b.workspace_id=$1 AND b.run_id=$2 ORDER BY b.position`, workspaceID, run.ID)
 		if err != nil {
 			return fmt.Errorf("export AI backtest rows: %w", err)
@@ -1911,7 +1962,8 @@ func exportAIBacktests(ctx context.Context, tx pgx.Tx, workspaceID string, sink 
 			var r export.AIBacktestRow
 			err := row.Scan(&r.ConversationID, &r.Position, &r.ReplyMessageID, &r.ReplayAt, &r.State, &r.ErrorCode, &r.DraftText, &r.MissingInfo, &r.ReplyNeeded,
 				&r.Warnings, &r.SourceCount, &r.DraftModel, &r.Score, &r.Cause, &r.Reason, &r.Similarity, &r.CostMicroUSD, &r.ProviderCost, &r.HasMissingInfo,
-				&r.WarningCount, &r.DraftLatencyMS, &r.DraftCostMicroUSD, &r.DraftProviderCost, &r.DraftedAt, &r.ScoredAt, &r.TextClearedAt, &r.Sources)
+				&r.WarningCount, &r.DraftLatencyMS, &r.DraftCostMicroUSD, &r.DraftProviderCost, &r.DraftedAt, &r.ScoredAt, &r.TextClearedAt, &r.Sources,
+				&r.ProcedureID, &r.ProcedureVersion, &r.HandedOff)
 			r.ReplayAt, r.DraftedAt, r.ScoredAt, r.TextClearedAt = domain.UTC(r.ReplayAt), domain.UTCOptional(r.DraftedAt), domain.UTCOptional(r.ScoredAt),
 				domain.UTCOptional(r.TextClearedAt)
 			return r, err

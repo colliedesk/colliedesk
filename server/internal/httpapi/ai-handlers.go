@@ -365,17 +365,18 @@ func (a *API) setAIAutomaticLimits(response http.ResponseWriter, request *http.R
 
 func (a *API) createAIDraft(response http.ResponseWriter, request *http.Request) {
 	var input struct {
-		Prompt string `json:"prompt"`
+		Prompt      string `json:"prompt"`
+		ProcedureID string `json:"procedure_id"`
 	}
 	if request.ContentLength != 0 {
 		if err := decodeJSON(request, &input); err != nil {
-			writeError(response, http.StatusBadRequest, "invalid_request", "Send prompt, what the reply should say (optional, at most 2000 characters).")
+			writeError(response, http.StatusBadRequest, "invalid_request", "Send prompt, what the reply should say (optional, at most 2000 characters), and optionally procedure_id: the id of a live procedure, or none.")
 			return
 		}
 	}
-	draft, err := a.ai.CreateDraft(request.Context(), principal(request).Workspace.ID, aiActor(request), request.PathValue("id"), input.Prompt)
+	draft, err := a.ai.CreateDraft(request.Context(), principal(request).Workspace.ID, aiActor(request), request.PathValue("id"), input.Prompt, input.ProcedureID)
 	if err != nil {
-		writeAIError(response, err)
+		writeProcedureError(response, err)
 		return
 	}
 	writeJSON(response, http.StatusAccepted, draft)

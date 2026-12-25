@@ -333,8 +333,8 @@ Without `--replace` it refuses to overwrite a workspace that still exists. Runni
 the same result. The workspace's sessions, agent tokens and unused invite links come back revoked:
 everyone in it signs in again (an admin prints a link with `collie pair`), and AI agents need new
 tokens. An AI feature's automatic mode (suggestions applied by themselves) comes back off, and every
-lookup server (the MCP servers AI reads customer data from) comes back turned off; an admin turns
-them on again. Anything that workspace wrote after the backup is gone.
+lookup server (the MCP servers AI reads customer data from) comes back turned off, and every AI
+procedure comes back not live; an admin turns them on again. Anything that workspace wrote after the backup is gone.
 
 ## From a clone
 

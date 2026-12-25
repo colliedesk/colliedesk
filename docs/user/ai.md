@@ -137,7 +137,8 @@ With **Reply drafts** on, the reply box of a conversation has **Draft with AI**;
 shows **Turn on AI drafts** to admins only, a link that opens **Settings → Built-in AI** in a new tab; agents see no AI tool until it is on. Say what the reply
 should say (optional, up to 2,000 characters: "offer a refund", "ask for the order number"), or leave
 it empty for a reply to the customer's newest message. You keep working while it is written; the
-conversation never waits for the model.
+conversation never waits for the model. Admins can write down how your team handles a kind of request
+as a [procedure](ai-procedures.md), and the draft follows the one that fits.
 
 The draft arrives as plain text with:
 
@@ -212,8 +213,8 @@ Backtest**.
 ### Would AI have sent it? (auto-answer, measured)
 
 While drafts write themselves, Colliedesk measures, for every automatic draft, whether AI would have
-sent it by itself; at [Auto](#ai-sends-by-itself) it then sends the ones that qualify. A draft can be sent only when the customer
-wrote by email, a reply is needed, the conversation is open, the sender is verified (its mail passed DMARC, aligned with its address), nothing
+sent it by itself; at [Auto](#ai-sends-by-itself) it then sends the ones that qualify. A draft can be sent only when it follows no
+[procedure](ai-procedures.md), the customer wrote by email, a reply is needed, the conversation is open, the sender is verified (its mail passed DMARC, aligned with its address), nothing
 is missing or flagged, and every source it cites is a published knowledge base article everyone can read,
 in a language the help center shows. An article only your team can read, or one left out of AI, is still
 listed under **Would send by itself** with its count, as *Team-only: AI never sends from it*. Then two gates must be open. **The workspace:** with an imported history (at least
@@ -315,6 +316,9 @@ When a lookup fails, the draft is still written and says what it could not check
 sending** says when nothing proves the newest message came from the customer (a web form, an unverified
 sender, someone else replying): make sure they may see the data. In a live chat still going with such a
 visitor, nothing is looked up.
+
+Once a [procedure](ai-procedures.md) is live, a draft looks something up only when the procedure it
+follows ticks that tool.
 
 **A draft that looked something up is never sent by AI**, at any level, and does not count toward an
 article's 10 drafts sent as written. A person reads it and sends it.

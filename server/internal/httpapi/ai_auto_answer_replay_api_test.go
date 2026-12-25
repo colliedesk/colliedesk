@@ -344,10 +344,29 @@ func TestReplayCoverageAndPrecisionUseTheSameCandidateRulesAsLive(t *testing.T) 
 			}
 		}
 	}
+	// A reply written under a procedure is never sent by AI, however good the rest of it is (#825).
+	procedural := picks[n]
+	if _, err := d.pool.Exec(ctx, `INSERT INTO ai_backtest_rows(workspace_id,run_id,conversation_id,position,reply_message_id,replay_at,state,reply_needed,
+			has_missing_info,warning_count,score,procedure_id,procedure_version) VALUES($1,$2,$3,$4,$5,now()-interval '1 day','scored',true,false,0,'close',gen_random_uuid(),1)`,
+		d.workspaceA, run, procedural.id, n+1, procedural.reply); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.pool.Exec(ctx, `INSERT INTO ai_backtest_sources(workspace_id,run_id,conversation_id,position,kb_article_id) VALUES($1,$2,$3,1,$4)`,
+		d.workspaceA, run, procedural.id, d.articleA); err != nil {
+		t.Fatal(err)
+	}
+	want[procedural.id] = len(want)
+	class := autoanswer.ReplayHanded
+	if autoanswer.Excluded(autoanswer.Facts{ReplyNeeded: true, Email: true, Procedure: true, Articles: 1, Public: true, Open: true, SenderOK: true}) == "" {
+		class = autoanswer.ReplaySendable
+	}
+	if got := queryString(t, d.pool, `SELECT `+autoanswer.ReplayRowSQL+` FROM ai_backtest_rows b WHERE b.run_id=$1 AND b.conversation_id=$2`, run, procedural.id); got != class {
+		t.Errorf("under a procedure: %q, Excluded says %q", got, class)
+	}
 	// The report's numbers and the lists they open agree.
 	var replay store.AutoAnswerReplay
 	decode(t, request(t, d.api, http.MethodGet, "/api/v1/ai/backtests/"+run+"/auto-answer", nil, d.adminA, nil), &replay)
-	if replay.Drafted != replay.Sendable+replay.Handed+replay.Wrong || replay.Drafted != 40 || replay.Sendable != 1 || replay.Wrong != 1 {
+	if replay.Drafted != replay.Sendable+replay.Handed+replay.Wrong || replay.Drafted != 41 || replay.Sendable != 1 || replay.Wrong != 1 {
 		t.Fatalf("replay = %+v", replay)
 	}
 	for class, number := range map[string]int{"sendable": replay.Sendable, "handed": replay.Handed, "wrong": replay.Wrong} {

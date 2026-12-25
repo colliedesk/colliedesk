@@ -233,6 +233,11 @@ const (
 		`"written_by":{"type":["object","null"],"description":"Who left a written draft.","properties":{"token_label":{"type":["string","null"]},"agent_name":{"type":"string"}}},` +
 		`"files":` + draftFilesSchema + `,` +
 		`"decided_by_name":{"type":["string","null"],"description":"Who sent, discarded or replaced it."},"restored_at":{"type":["string","null"]},` +
+		`"procedure_pick":{"type":["string","null"],"enum":["picked","none","failed",null],"description":"failed: AI could not choose a procedure."},` +
+		`"procedure_chosen_by":{"type":["string","null"],"enum":["ai","person",null]},` +
+		`"procedure":{"type":["object","null"],"description":"The procedure the draft was written under; such a draft is never sent by AI.","properties":{"id":{"type":["string","null"]},` +
+		`"name":{"type":"string"},"version":{"type":"integer"},"chosen_by":{"type":"string","enum":["ai","person"]},"handed_off":{"type":"boolean","description":"AI says a person should take over."},` +
+		`"untrusted_customer_content":{"type":"object","properties":{"handoff_reason":{"type":["string","null"]}}}}},` +
 		`"lookups":{"type":"array","description":"What lookup servers were asked for this draft; what was sent and answered is data under untrusted_customer_content.","items":{"type":"object"}}}}`
 
 	aiDraftOutput = `{"type":"object","required":["draft"],"properties":{"draft":` + aiDraftSchema + `}}`
@@ -245,11 +250,13 @@ func aiDraftCreateSpec() Spec {
 		Description: `Ask the workspace's AI provider for a draft of a reply to a conversation, with an optional prompt (what the reply should say). ` +
 			`It is written in the background from the conversation (never its private notes), matching knowledge base articles and similar solved tickets; ` +
 			`poll colliedesk_ai_draft_get with wait. The draft is never sent: a person (or colliedesk_reply_send with ai_draft_id) sends a reply. ` +
+			`With live procedures (colliedesk_ai_procedures_list) AI picks one; procedure overrides it: a name, or none. ` +
 			`Fails with ai_feature_off when reply drafts are off, ai_allowance_reached when the included AI is used up.`,
 
-		REST: []string{"POST /api/v1/conversations/{id}/ai-drafts"},
+		REST:      []string{"POST /api/v1/conversations/{id}/ai-drafts", "GET /api/v1/ai/procedures", "GET /api/v1/ai/procedures/{id}/versions"},
+		IfAllowed: []string{"GET /api/v1/ai/procedures", "GET /api/v1/ai/procedures/{id}/versions"},
 		Input: `{"type":"object","additionalProperties":false,"required":["conversation_id"],"properties":{` + aiDraftConversationProperty + `,` +
-			`"prompt":{"type":"string","maxLength":2000}}}`,
+			`"prompt":{"type":"string","maxLength":2000},"procedure":{"type":"string","minLength":1,"maxLength":80,"description":"A live procedure's name, or none; left out, AI picks."}}}`,
 		Output: aiDraftOutput,
 		run:    aiDraftCreate,
 	}

@@ -19,10 +19,13 @@ import './backtest-entry.css';
 // of Settings → AI. Each says where the newest run is, or why none ran, with its one next step. The report, its
 // dialog and its words load with their own chunk (backtest-part.ts).
 
+const backtests = (items: Backtest[]) => items.filter((item) => item.purpose !== 'procedures');
+
 // shownRun is the run an entry tells of: the newest comparison's model that runs now, or, once none runs, its first
 // model with scores (one cancelled or stopped at 0 has no number), or its first.
 function shownRun(items: Backtest[]): Backtest | undefined {
-  const newest = items[0];
+  // A try of procedures is no backtest of the drafts: its numbers are of the procedures tried.
+  const newest = backtests(items)[0];
   if (!newest) return undefined;
   const group = items.filter((item) => item.group_id === newest.group_id).sort((a, b) => a.group_position - b.group_position);
   if (group.some(isLive)) return group.find((item) => item.state === 'running' || item.state === 'queued') ?? group[0];
@@ -85,8 +88,9 @@ function useSortedReport(run: Backtest | undefined) {
 
 function useNoRun(isAdmin: boolean) {
   const runs = useBacktestRuns();
-  const offer = useBacktestOffer(isAdmin && runs.data !== undefined && runs.data.items.length === 0);
-  const state = runs.data && runs.data.items.length === 0 ? noRun(runs.data, offer) : undefined;
+  const none = runs.data !== undefined && backtests(runs.data.items).length === 0;
+  const offer = useBacktestOffer(isAdmin && none);
+  const state = runs.data && none ? noRun(runs.data, offer) : undefined;
   return { runs, state, waitsForKey: runs.data?.first_run?.reason === 'own_key', waiting: isAdmin && offer.waiting };
 }
 
@@ -140,7 +144,7 @@ export function BacktestSettingsPanel({ timezone, isAdmin, steps }: { timezone: 
   const items = runs.data?.items ?? [];
   const running = items.some(isLive);
   // Run is offered only when one can start: otherwise the tab says why and gives the next step, as the report does.
-  const why = items.length === 0 && state?.kind !== 'offer' ? noRunLine(state, isAdmin, waitsForKey, false, steps) : undefined;
+  const why = backtests(items).length === 0 && state?.kind !== 'offer' ? noRunLine(state, isAdmin, waitsForKey, false, steps) : undefined;
   const preload = backtestPart.preload;
   // The dialog comes with the report's chunk: while it loads after a press, Run keeps its label, busy.
   const part = backtestPart.use(false);
@@ -148,7 +152,7 @@ export function BacktestSettingsPanel({ timezone, isAdmin, steps }: { timezone: 
   const stateWord = (run: Backtest) => run.state === 'running' ? m.runState.running(replayed(run.counts), run.counts.sampled)
     : run.state === 'finished' ? m.runState.finished(shares(run.totals).close)
       : run.state === 'cancelled' && run.started_at === null ? m.runState.cancelledBefore : m.runState[run.state];
-  const canRun = isAdmin && runs.data !== undefined && (items.length > 0 || state?.kind === 'offer');
+  const canRun = isAdmin && runs.data !== undefined && (backtests(items).length > 0 || state?.kind === 'offer');
   return <section className="panel" aria-label={m.tab}>
     <div className="bt-tab-top">
       <div><strong>{m.title}</strong><span>{m.tabLead}</span></div>
@@ -168,7 +172,7 @@ export function BacktestSettingsPanel({ timezone, isAdmin, steps }: { timezone: 
       return <li key={run.id}>
         {/* With its time: two runs of one day read apart. */}
         <div><Link to="/results/backtest/$runId" params={{ runId: run.id }}>{when}</Link>
-          <span>{m.runLine(run.counts.sampled, run.knowledge === 'as_of_reply', '')}{modelName(run.draft.model)}</span></div>
+          <span>{run.purpose === 'procedures' && `${m.procedureRun} · `}{m.runLine(run.counts.sampled, run.knowledge === 'as_of_reply', '')}{modelName(run.draft.model)}</span></div>
         <span className={`status ${isLive(run) ? 'ai-st-run' : 'ai-st-off'}`}>{stateWord(run)}</span>
         <span className="bt-cost">{run.cost_micro_usd !== null ? m.usd(run.cost_micro_usd) : ''}</span>
         {isAdmin ? <RowMenu label={`the run of ${formatDateTime(run.created_at, timezone)}`} items={[

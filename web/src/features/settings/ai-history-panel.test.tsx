@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { expect, test } from 'vitest';
+import { aiSettingsSchema } from '../../api/ai';
 import type { AIEvent } from '../../api/ai';
 import { History } from './ai-history-panel';
 
@@ -32,4 +33,19 @@ test('every change to a lookup server reads as a sentence', () => {
     'Ada deleted the MCP server Billing',
     'Ada changed Lookups a day from 200 to 50',
   ]);
+});
+
+test('turning a procedure on or off reads as a sentence', () => {
+  render(<History timezone="UTC" events={[
+    event('procedure_live', { name: 'Refund request', version: 4 }, 1),
+    event('procedure_off', { name: 'Refund request' }, 2),
+  ]} />);
+  expect(screen.getAllByRole('listitem').map((item) => item.querySelector('span')?.textContent)).toEqual([
+    'Ada made Refund request live, version 4',
+    'Ada turned off Refund request',
+  ]);
+});
+
+test('the settings are read with a procedure in their history', () => {
+  expect(aiSettingsSchema.shape.events.safeParse([event('procedure_live', { name: 'Refund request', version: 4 }, 1), event('procedure_off', { name: 'Refund request' }, 2)]).success).toBe(true);
 });

@@ -15,7 +15,7 @@ function draft(change: Partial<AIDraft> = {}): AIDraft {
     sent_message_id: null, requested_by_agent_id: null, automatic: true, answers_message_id: '66666666-6666-4666-8666-666666666666', reply_needed: true,
     created_at: '2026-11-29T15:42:00Z', ready_at: '2026-11-29T15:42:10Z', decided_at: null, decided_by_name: null, restored_at: null, auto_send_candidate: null,
     would_auto_send: null, auto_send_excluded: null, gate_snapshot: null, auto_send_at: '2026-11-29T15:47:10Z', auto_send_stopped_at: null, auto_send_stopped_reason: null,
-    auto_send_stopped_by_name: null, ...change };
+    auto_send_stopped_by_name: null, procedure: null, procedure_pick: null, procedure_chosen_by: null, ...change };
 }
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });

@@ -17,9 +17,9 @@ const (
 	backtestIDProperty = `"backtest_id":{"type":"string",` + uuid + `,"description":"From colliedesk_ai_backtest_get."}`
 	backtestScores     = `{"type":"string","enum":["close","partly","off"]}`
 	backtestCauses     = `{"type":"string","enum":["needed_image","needed_lookup","needed_fix_status","missing_knowledge","other"]}`
-	backtestRunOutput  = `{"type":"object","description":"The run: state, draft and judge (provider_label, model), counts (sampled, drafted, scored, failed, pending, removed, ` +
-		`sorted), totals (close, partly, off), by_tag (tag names), by_type, by_cause, sorting (what came in), cost_micro_usd, stopped_by, error_code; ` +
-		`in the report group (each model of a comparison: close, cost and time a draft) and before (the run a run again replayed)."}`
+	backtestRunOutput  = `{"type":"object","description":"The run: state, draft, judge (provider_label, model), counts (sampled, drafted, scored, failed, pending, ` +
+		`removed, sorted, no_procedure, pick_failed), totals, by_tag, by_type, by_cause, by_procedure and procedures (by name), sorting (what came in), ` +
+		`cost_micro_usd, stopped_by, error_code; in the report group (models compared) and before (the run replayed again)."}`
 )
 
 func aiBacktestStartSpec() Spec {
@@ -32,11 +32,14 @@ func aiBacktestStartSpec() Spec {
 			`cost, minutes) and starts nothing. Tell the person what it sends where and costs, and only when they agree call again with the same input, confirm true ` +
 			`and the estimate's estimate_micro_usd. drafts (2 or 3 models) compares them on the same conversations, one after another, under one confirm; ` +
 			`sample_of runs again on an earlier backtest's conversations (to see whether an article edit helped). ` +
+			`purpose procedures tries procedures before they go live: AI picks one per conversation, writes without any lookup and is graded (procedures names them, ` +
+			`all when left out; no drafts or sample_of; at least 20 answered conversations). ` +
 			`purpose auto_answer_gate is "Run the replay": the check that lets AI send replies by itself (400 conversations with the drafts model, leaving out ` +
 			`those an earlier check that did not pass replayed; graded by the drafts' own judge; send no sample_size, knowledge, judge, drafts or sample_of); read it with colliedesk_ai_auto_answer_replay_get. ` +
 			`One run at a time (the refusal names the run to stop); a changed estimate comes back to confirm again. ` +
 			`Read progress and the report with colliedesk_ai_backtest_get.`,
-		REST: []string{"GET /api/v1/ai/backtests/estimate", "POST /api/v1/ai/backtests"},
+		REST:      []string{"GET /api/v1/ai/backtests/estimate", "POST /api/v1/ai/backtests", "GET /api/v1/ai/procedures"},
+		IfAllowed: []string{"GET /api/v1/ai/procedures"},
 		Input: `{"type":"object","additionalProperties":false,"required":["confirm"],"properties":{` +
 			`"sample_size":{"type":"integer","minimum":1,"maximum":1000,"description":"At most this many conversations, newest reply first (200)."},` +
 			`"knowledge":{"type":"string","enum":["as_of_reply","current"],"description":"as_of_reply (default): articles as they stood then; current: today's."},` +
@@ -46,7 +49,8 @@ func aiBacktestStartSpec() Spec {
 			`"additionalProperties":false,"required":["source","model"],"properties":{"source":{"type":"string","enum":["server","provider"]},` +
 			`"provider_id":{"type":"string",` + uuid + `},"model":{"type":"string","minLength":1,"maxLength":200}}}},` +
 			`"sample_of":{"type":"string",` + uuid + `,"description":"An ended backtest's id: replay its conversations again."},` +
-			`"purpose":{"type":"string","enum":["backtest","auto_answer_gate"],"description":"auto_answer_gate: the check for AI sending by itself."},` +
+			`"purpose":{"type":"string","enum":["backtest","auto_answer_gate","procedures"],"description":"auto_answer_gate: the check for AI sending by itself; procedures: a trial of procedures."},` +
+			`"procedures":{"type":"array","maxItems":50,"items":{"type":"string","maxLength":80},"description":"With purpose procedures: names or ids of those to try."},` +
 			`"confirm":{"type":"boolean","description":"false: only the estimate. true: start, after the person agreed."},` +
 			`"estimate_micro_usd":{"type":["integer","null"],"description":"With confirm true: the estimate's estimate_micro_usd."}}}`,
 		Output: `{"type":"object","properties":{"estimate":{"type":"object"},"estimate_changed":{"type":"boolean"},"backtest":` + backtestRunOutput + `}}`,
@@ -75,14 +79,15 @@ func aiBacktestRowsListSpec() Spec {
 		Name:  "colliedesk_ai_backtest_rows_list",
 		Title: "List an AI backtest's conversations",
 		Description: `List a backtest's replayed conversations (number, subject, tags, score, cause, word match), narrowed by score, cause or tag (a tag's id from ` +
-			`by_tag, or none), or auto_answer (sendable, handed or wrong: the four numbers of colliedesk_ai_auto_answer_replay_get). With conversation_id it answers that one side by side: what the customer wrote before the reply, the AI's draft, what the agent sent, ` +
+			`by_tag, or none), procedure (its name; in a trial also none or failed) or handed_off, or auto_answer (sendable, handed or wrong: the four numbers of colliedesk_ai_auto_answer_replay_get). With conversation_id it answers that one side by side: what the customer wrote before the reply, the AI's draft, what the agent sent, ` +
 			`the sources the draft cited and the judge's reason (this needs messages:read). part sorted lists the conversations its sorting pass sorted instead ` +
 			`(automated mail or the need, the team's type and the model's), narrowed by automated, need or match. before is a page's next_before.`,
-		REST: []string{"GET /api/v1/ai/backtests/{id}/rows", "GET /api/v1/ai/backtests/{id}/rows/{conversationId}", "GET /api/v1/ai/backtests/{id}/sorted"},
+		REST:      []string{"GET /api/v1/ai/backtests/{id}/rows", "GET /api/v1/ai/backtests/{id}/rows/{conversationId}", "GET /api/v1/ai/backtests/{id}/sorted", "GET /api/v1/ai/backtests/{id}", "GET /api/v1/ai/procedures"},
+		IfAllowed: []string{"GET /api/v1/ai/backtests/{id}", "GET /api/v1/ai/procedures"},
 		Input: `{"type":"object","additionalProperties":false,"required":["backtest_id"],"properties":{` + backtestIDProperty + `,` +
 			`"part":{"type":"string","enum":["replies","sorted"],"description":"replies (default) or sorted."},` +
 			`"conversation_id":{"type":"string",` + uuid + `},"score":` + backtestScores + `,"cause":` + backtestCauses + `,` +
-			`"tag":{"type":"string","maxLength":36},"auto_answer":{"type":"string","enum":["sendable","handed","wrong"]},"automated":{"type":"boolean"},"need":{"type":"string","enum":["code_change","lookup","knowledge","operation"]},` +
+			`"tag":{"type":"string","maxLength":36},"procedure":{"type":"string","maxLength":80},"handed_off":{"type":"boolean"},"auto_answer":{"type":"string","enum":["sendable","handed","wrong"]},"automated":{"type":"boolean"},"need":{"type":"string","enum":["code_change","lookup","knowledge","operation"]},` +
 			`"match":{"type":"string","enum":["matched","missed","unlabelled"]},"before":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":100}}}`,
 		Output: `{"type":"object","description":"A page (items, total, next_before) or, with conversation_id, one row with draft_text, real_reply_text, ` +
 			`customer_messages, sources and reason."}`,
@@ -152,6 +157,19 @@ func aiBacktestStart(c *call, arguments map[string]any) (any, error) {
 	if purpose, _ := arguments["purpose"].(string); purpose != "" {
 		query.Set("purpose", purpose)
 	}
+	// Procedures go by name or id.
+	var procedures []string
+	if given, ok := arguments["procedures"].([]any); ok {
+		for _, item := range given {
+			name, _ := item.(string)
+			id, err := c.procedureNamed(name, false)
+			if err != nil {
+				return nil, err
+			}
+			procedures = append(procedures, id)
+			query.Add("procedures", id)
+		}
+	}
 	if confirm, _ := arguments["confirm"].(bool); !confirm {
 		var estimate json.RawMessage
 		if err := c.get("/api/v1/ai/backtests/estimate", query, &estimate); err != nil {
@@ -168,6 +186,9 @@ func aiBacktestStart(c *call, arguments map[string]any) (any, error) {
 		if value, ok := arguments[key]; ok {
 			body[key] = value
 		}
+	}
+	if len(procedures) > 0 {
+		body["procedures"] = procedures
 	}
 	var run json.RawMessage
 	// Read raw: a refusal holds what the tool answers (the new estimate).
@@ -259,6 +280,18 @@ func aiBacktestRowsList(c *call, arguments map[string]any) (any, error) {
 			query.Set(key, value)
 		}
 	}
+	if procedure, _ := arguments["procedure"].(string); procedure == "none" || procedure == "failed" {
+		query.Set("procedure", procedure)
+	} else if procedure != "" {
+		id, err := c.procedureOfRun(id, procedure)
+		if err != nil {
+			return nil, err
+		}
+		query.Set("procedure", id)
+	}
+	if handed, _ := arguments["handed_off"].(bool); handed {
+		query.Set("handed_off", "true")
+	}
 	path := "/api/v1/ai/backtests/" + url.PathEscape(id) + "/rows"
 	if conversation, _ := arguments["conversation_id"].(string); conversation != "" {
 		for _, key := range []string{"before", "limit"} {
@@ -282,7 +315,7 @@ func aiBacktestRowsList(c *call, arguments map[string]any) (any, error) {
 }
 
 func aiBacktestSortedList(c *call, id string, arguments map[string]any) (any, error) {
-	for _, key := range []string{"conversation_id", "score", "cause", "tag", "auto_answer"} {
+	for _, key := range []string{"conversation_id", "score", "cause", "tag", "auto_answer", "procedure", "handed_off"} {
 		if _, ok := arguments[key]; ok {
 			return nil, &toolError{key + " is for the replayed conversations (part replies). The sorted ones narrow by automated, need or match; " +
 				"open one with colliedesk_conversation_get."}

@@ -86,7 +86,8 @@ var toolsets = []Toolset{
 		"colliedesk_ai_auto_answer_readiness_get", "colliedesk_ai_auto_answer_replay_get", "colliedesk_ai_draft_auto_send_stop",
 		"colliedesk_ai_auto_answer_check_set", "colliedesk_ai_auto_answer_feedback_list", "colliedesk_ai_draft_create", "colliedesk_ai_draft_get",
 		"colliedesk_ai_drafts_list", "colliedesk_ai_draft_discard", "colliedesk_ai_triage_get", "colliedesk_ai_triage_create",
-		"colliedesk_ai_triage_decide",
+		"colliedesk_ai_triage_decide", "colliedesk_ai_procedures_list", "colliedesk_ai_procedure_get", "colliedesk_ai_procedure_save",
+		"colliedesk_ai_procedure_trash", "colliedesk_ai_procedure_version_restore",
 	}},
 	{Name: "channels", Doc: "channels and routing: chat and messaging channels and their intake queue, the web form, the help chat, rules, and disconnecting a mailbox", Tools: []string{
 		"colliedesk_channels_list", "colliedesk_channels_get", "colliedesk_channels_events", "colliedesk_channels_save",

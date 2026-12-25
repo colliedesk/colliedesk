@@ -9,6 +9,7 @@ import { aiDraftApi, heldAutoSend, writing } from './ai-draft-api';
 import type { AIDraft } from './ai-draft-api';
 import type { DraftUse } from './ai-draft-panel';
 import { SettingsWay } from './ai-failure';
+import { chooseProcedureIn, HandOff, ProcedureLine } from './ai-draft-procedure';
 import { AISources } from './ai-sources';
 import { AILookups, lookedFlag, otherWarnings, warningTexts, WriterWarning } from './ai-draft-lookups';
 import { useWaitedDraft } from './use-waited-draft';
@@ -39,6 +40,7 @@ const text = {
   notSent: 'AI did not send this:',
   notSentWhy: { switched_off: ' Auto was turned off.', gate_closed: ' an article it cites is no longer ready.', trial_limit: ' the trial’s daily limit is reached.',
     looked_up: ' it looked up customer data, so a person sends it.',
+    procedure: ' it follows a procedure, so a person sends it.', procedure_pick_failed: ' it could not choose a procedure.',
     not_public: ' an article it cites is no longer public.', send_failed: ' the reply could not be sent.',
     workspace_not_ready: ' the workspace check no longer passes.',
     synced_from_freshdesk: ' this conversation is kept in sync with Freshdesk, so replies go out from Freshdesk until your team switches.' } as Record<string, string | undefined>,
@@ -157,11 +159,13 @@ export function AutoDraftCard({ conversationId, customerName, timezone, hasText,
   const who = customerName || text.customer;
   // What stopped AI sending the ready draft, said once above it.
   const stoppedNote = ready && ready.auto_send_stopped_at ? <StoppedNote draft={ready} /> : undefined;
+  // "Choose one" opens Draft with AI on the Procedure field.
+  const choose = onTryAgain && (() => { chooseProcedureIn(conversationId); onTryAgain(); });
   const card = (note?: ReactNode) => ready && heldAutoSend(ready) ? <HeldAutoDraft key={ready.id} draft={ready} title={text.draftFor(who, formatShortDate(ready.created_at, timezone))}
     timezone={timezone} note={note} onStopped={() => void client.invalidateQueries({ queryKey: key })}
     onUse={() => onUse(ready.text ?? '', hasText ? 'below' : 'replace', ready.id, warningTexts(ready))}
     onDiscard={() => discard.mutate(ready)} /> : ready && <ReadyAutoDraft key={ready.id} draft={ready} title={text.draftFor(who, formatShortDate(ready.created_at, timezone))} hasText={hasText}
-    busy={discard.isPending} canManage={canManage} note={<>{stoppedNote}{note}</>} onDiscard={() => discard.mutate(ready)} onUse={(how) => onUse(ready.text ?? '', how, ready.id, warningTexts(ready))} />;
+    busy={discard.isPending} canManage={canManage} onChoose={choose} note={<>{stoppedNote}{note}</>} onDiscard={() => discard.mutate(ready)} onUse={(how) => onUse(ready.text ?? '', how, ready.id, warningTexts(ready))} />;
   if (latest === ready || hidden.includes(latest.id)) return card() || null;
   // With a draft to use, the notice about the newer message is a line in its card, not a box of its own.
   return ready ? card(notice(latest)) : notice(latest);
@@ -208,8 +212,8 @@ function UsedNote() {
 // in view: the draft starts folded.
 const shortScreen = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(max-height: 800px), (max-width: 44rem)').matches;
 
-function ReadyAutoDraft({ draft, title, hasText, busy, canManage, note, onDiscard, onUse }: { draft: AIDraft; title: string; hasText: boolean; busy: boolean; canManage: boolean;
-  note?: ReactNode; onDiscard: () => void; onUse: (how: DraftUse) => void }) {
+function ReadyAutoDraft({ draft, title, hasText, busy, canManage, note, onDiscard, onUse, onChoose }: { draft: AIDraft; title: string; hasText: boolean; busy: boolean; canManage: boolean;
+  note?: ReactNode; onDiscard: () => void; onUse: (how: DraftUse) => void; onChoose?: () => void }) {
   // A draft the model thinks needs no reply starts folded, and so does any draft on a short screen or a phone;
   // Show draft opens it, Hide folds it again.
   const [shown, setShown] = useState(() => draft.reply_needed !== false && !shortScreen());
@@ -251,6 +255,8 @@ function ReadyAutoDraft({ draft, title, hasText, busy, canManage, note, onDiscar
         <button type="button" ref={hideButton} className="ghost ai-auto-draft-hide" aria-expanded={true} onClick={() => toggle(false)}>{text.hide}</button></div>
       {warnings.length > 0 && <p className="ai-draft-check" role="alert">{warnings.map((warning) => warning.value).join(', ')}</p>}
       <WriterWarning draft={draft} />
+      <HandOff draft={draft} />
+      <ProcedureLine draft={draft} onChoose={onChoose} />
       <p className="ai-auto-draft-text" tabIndex={0}>{draft.text}</p>
       {draft.missing_info && <p className="ai-draft-missing"><strong>{text.missing}</strong> {draft.missing_info}</p>}
       <AISources sources={draft.sources} />
@@ -319,6 +325,7 @@ function HeldAutoDraft({ draft, title, timezone, note, onStopped, onUse, onDisca
         <span className="muted-copy" role="timer" aria-live="off">{text.inMinutes(minutes)}</span></div>
       <p className="ai-auto-draft-title">{title}</p>
       {draft.warnings.length > 0 && <p className="ai-draft-check" role="alert">{draft.warnings.map((warning) => warning.value).join(', ')}</p>}
+      <ProcedureLine draft={draft} />
       <p className="ai-auto-draft-text" tabIndex={0}>{draft.text}</p>
       {draft.missing_info && <p className="ai-draft-missing"><strong>{text.missing}</strong> {draft.missing_info}</p>}
       <AISources sources={draft.sources} />

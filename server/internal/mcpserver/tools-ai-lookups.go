@@ -41,10 +41,14 @@ func fenceEach(raw json.RawMessage, list string, keys ...string) (map[string]any
 	return answer, nil
 }
 
-// fenceDraft is a draft with what its lookups sent and got back fenced.
+// fenceDraft is a draft with what its lookups sent and got back, and why AI would hand it off, fenced.
 func fenceDraft(draft json.RawMessage) (map[string]any, error) {
 	// The names of the fields the model chose are its own words too.
-	return fenceEach(draft, "lookups", "title", "input", "result", "chosen_by_ai")
+	fenced, err := fenceEach(draft, "lookups", "title", "input", "result", "chosen_by_ai")
+	if err == nil {
+		fence(fenced["procedure"], "handoff_reason")
+	}
+	return fenced, err
 }
 
 // draftAnswer is a tool's answer of one draft.

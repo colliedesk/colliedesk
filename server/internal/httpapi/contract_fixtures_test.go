@@ -7,6 +7,7 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/cursor/cursortest"
 	"html"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -85,6 +86,7 @@ type contractFixture struct {
 	aiDraftID string
 	// lookupURL is a stand-in MCP server, lookupServerID the lookup server added for it.
 	lookupURL, lookupServerID string
+	procedures                contractProcedures
 	// backtestID is a finished backtest of conversationID that the cases read; backtestDeleteID one they delete.
 	backtestID, backtestDeleteID string
 	// aiTriageID is a ready suggestion of conversationID (high priority), accepted by the cases;
@@ -304,6 +306,7 @@ func newContractFixture(t *testing.T) contractFixture {
 		SELECT d.workspace_id,d.id,$2,'Contract billing','get_subscription',false,true,false,'ok',now(),now(),3 FROM ai_drafts d WHERE d.id=$1`, aiDraftID, lookupServerID); err != nil {
 		t.Fatal(err)
 	}
+	procedures := seedContractProcedures(t, api, adminToken)
 	aiChatID := seedChatSession(t, pool, workspaceID(t, api, adminToken), conversationID)
 	backtestID, backtestDeleteID := seedBacktests(t, pool, workspaceID(t, api, adminToken), conversationID)
 	if response := request(t, api, http.MethodPut, "/api/v1/ai/slots/triage", map[string]any{"source": "provider", "provider_id": draftsProvider, "enabled": true}, adminToken, nil); response.Code != http.StatusOK {
@@ -338,7 +341,7 @@ func newContractFixture(t *testing.T) contractFixture {
 		t.Fatal(err)
 	}
 	oauthClientID := registerContractOAuthClient(t, api)
-	return contractFixture{lookupURL: lookups.URL(), lookupServerID: lookupServerID, trialOfferToken: trialOfferToken, trialAcceptToken: trialAcceptToken, oauthClientID: oauthClientID, intakeCardID: intakeCardID, operatorRequestID: operatorRequestID, operatorCancelID: operatorCancelID, operatorLink: operatorLink, operatorToken: operatorToken, operatorLogoutToken: operatorLogoutToken, operatorCookie: operatorCookie, github: github, fixID: fixID, webFormChannelID: channelIDs["web_form"], emailChannelID: channelIDs["email"], secondEmailChannelID: billing.ID, aiTriageAutoID: aiTriageAutoID, aiTriageAutoConversation: autoTriageConversation, aiDraftID: aiDraftID, aiChatID: aiChatID, backtestID: backtestID, backtestDeleteID: backtestDeleteID, aiTriageID: aiTriageID, aiTriageOtherID: aiTriageOtherID, aiTriageOtherConversation: otherTriageConversation, aiTriageNewConversation: newTriageConversation, aiDraftsProviderID: draftsProvider, aiProviderID: aiProviderID, imports: imports, requestToken: requestToken, approveRequestID: approveRequestID, rejectRequestID: rejectRequestID, cancelRequestID: cancelRequestID, roleID: roleID, spareRoleID: spareRoleID, deletedRoleID: deletedRoleID, agentID: agentID, api: api, portalToken: portalToken, webhookBody: string(subscription.event("subscription.updated")), inboundSecret: inboundSecret, failedReplyID: failedReplyID, noteID: noteID, deleteChannelToken: deleteChannelToken, adminToken: adminToken, agentToken: agentSession.Token,
+	return contractFixture{procedures: procedures, lookupURL: lookups.URL(), lookupServerID: lookupServerID, trialOfferToken: trialOfferToken, trialAcceptToken: trialAcceptToken, oauthClientID: oauthClientID, intakeCardID: intakeCardID, operatorRequestID: operatorRequestID, operatorCancelID: operatorCancelID, operatorLink: operatorLink, operatorToken: operatorToken, operatorLogoutToken: operatorLogoutToken, operatorCookie: operatorCookie, github: github, fixID: fixID, webFormChannelID: channelIDs["web_form"], emailChannelID: channelIDs["email"], secondEmailChannelID: billing.ID, aiTriageAutoID: aiTriageAutoID, aiTriageAutoConversation: autoTriageConversation, aiDraftID: aiDraftID, aiChatID: aiChatID, backtestID: backtestID, backtestDeleteID: backtestDeleteID, aiTriageID: aiTriageID, aiTriageOtherID: aiTriageOtherID, aiTriageOtherConversation: otherTriageConversation, aiTriageNewConversation: newTriageConversation, aiDraftsProviderID: draftsProvider, aiProviderID: aiProviderID, imports: imports, requestToken: requestToken, approveRequestID: approveRequestID, rejectRequestID: rejectRequestID, cancelRequestID: cancelRequestID, roleID: roleID, spareRoleID: spareRoleID, deletedRoleID: deletedRoleID, agentID: agentID, api: api, portalToken: portalToken, webhookBody: string(subscription.event("subscription.updated")), inboundSecret: inboundSecret, failedReplyID: failedReplyID, noteID: noteID, deleteChannelToken: deleteChannelToken, adminToken: adminToken, agentToken: agentSession.Token,
 		contactID: contactID, conversationID: conversationID, mergeDuplicateID: mergeDuplicateID, undoMergeID: undoMergeID, timeEntryID: timeEntryID, inviteID: inviteID, sessionID: sessionID,
 		updateTagID: updateTagID, deleteTagID: deleteTagID, updateReplyID: updateReplyID, updateReplySeen: updateReplySeen, deleteReplyID: deleteReplyID, trashReplyID: trashReplyID, restoreReplyID: restoreReplyID, restoreReplySeen: restoreReplySeen, deleteReplySeen: deleteReplySeen, trashReplySeen: trashReplySeen, updateViewID: updateViewID, updateViewSeen: updateViewSeen, deleteViewID: deleteViewID, trashViewID: trashViewID, fieldID: fieldID, fieldSeen: fieldSeen, deleteFieldID: deleteFieldID, attachmentID: attachmentID, mailImagePath: mailImagePath, remoteImageURL: imageHost.URL + "/pasted.png", redeemToken: linkToken(t, redeemURL), usedInviteToken: linkToken(t, agentURL), logoutToken: logout.Token, kb: kb, kbTemplates: kbTemplates, kbReviews: kbReviews, rules: rules}
 }
@@ -589,4 +592,37 @@ func seedContractRules(t *testing.T, api http.Handler, admin string) contractRul
 		t.Fatalf("trash contract rule: %d %s", response.Code, response.Body.String())
 	}
 	return rules
+}
+
+// contractProcedures are one procedure per case that changes it; id is the one the reads open.
+type contractProcedures struct {
+	id, updateID, updateSeen, deleteID, deleteSeen, trashID, trashSeen, restoreID, restoreSeen string
+}
+
+func seedContractProcedures(t *testing.T, api http.Handler, admin string) contractProcedures {
+	t.Helper()
+	write := func(name string) (string, string) {
+		response := request(t, api, http.MethodPost, "/api/v1/ai/procedures", procedureBody(name), admin, nil)
+		wantResponse(t, response, http.StatusCreated, "")
+		var p struct {
+			ID        string `json:"id"`
+			UpdatedAt string `json:"updated_at"`
+		}
+		decode(t, response, &p)
+		return p.ID, p.UpdatedAt
+	}
+	var out contractProcedures
+	out.id, _ = write("Contract refunds")
+	out.updateID, out.updateSeen = write("Contract update")
+	out.deleteID, out.deleteSeen = write("Contract delete")
+	out.restoreID, out.restoreSeen = write("Contract version")
+	trashID, seen := write("Contract trashed")
+	wantResponse(t, request(t, api, http.MethodDelete, "/api/v1/ai/procedures/"+trashID+"?updated_at="+url.QueryEscape(seen), nil, admin, nil), http.StatusNoContent, "")
+	response := request(t, api, http.MethodGet, "/api/v1/ai/procedures/"+trashID, nil, admin, nil)
+	var trashed struct {
+		UpdatedAt string `json:"updated_at"`
+	}
+	decode(t, response, &trashed)
+	out.trashID, out.trashSeen = trashID, trashed.UpdatedAt
+	return out
 }

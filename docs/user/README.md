@@ -38,6 +38,7 @@ Running Colliedesk on your own server? Install, email delivery, configuration an
 ## AI
 
 - [AI providers and features](ai.md)
+- [Procedures: tell AI how your team handles a request](ai-procedures.md)
 - [AI backtest: how drafts would have answered your past tickets](ai-backtest.md)
 - [AI chat on the help center](ai-chat.md)
 - [Autofix: send a conversation to a coding agent](autofix.md)

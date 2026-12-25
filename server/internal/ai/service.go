@@ -99,7 +99,9 @@ type Service struct {
 	// What lookups.go bounds a draft's lookups with, and the tool sets providers refused (key to the
 	// time they are offered again).
 	lookupTurns, lookupEach, lookupTotal time.Duration
-	refusedTools                         sync.Map
+	// pickTimeout bounds the call that chooses a draft's procedure.
+	pickTimeout  time.Duration
+	refusedTools sync.Map
 	// chats bounds the chat answers streaming at once (chat.go).
 	chats *ChatGate
 	// draftWaitRecheck is how often a wait that is woken by notifications also reads the draft again.
@@ -116,7 +118,7 @@ func NewService(db *database.DB, config Config) *Service {
 		chats = NewChatGate()
 	}
 	lookups := lookup.NewClient(lookup.Options{Guarded: !config.AllowPrivateBaseURLs})
-	return &Service{db: db, config: config, lookups: lookups, lookupTurns: lookupTurnsTimeout, lookupEach: lookup.CallTimeout, lookupTotal: lookupTotalTimeout, now: time.Now, checks: checkLimiter{seen: map[string][]time.Time{}}, wakeup: make(chan struct{}, 1), chats: chats, draftWaitRecheck: defaultDraftWaitRecheck}
+	return &Service{db: db, config: config, lookups: lookups, lookupTurns: lookupTurnsTimeout, lookupEach: lookup.CallTimeout, lookupTotal: lookupTotalTimeout, pickTimeout: procedurePickTimeout, now: time.Now, checks: checkLimiter{seen: map[string][]time.Time{}}, wakeup: make(chan struct{}, 1), chats: chats, draftWaitRecheck: defaultDraftWaitRecheck}
 }
 
 // SetClock replaces the clock; tests use it.

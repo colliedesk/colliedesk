@@ -99,6 +99,10 @@ type lookupSession struct {
 	service *Service
 	task    Task
 	draftID string
+	// procedure, when the draft follows one, limits the tools to those it names.
+	procedure *draftProcedure
+	// turnsEnd is when the turns that may call a tool end.
+	turnsEnd time.Time
 	// email is the contact's. unproven is set when nothing proves the newest customer message came
 	// from it, to the address that wrote ("" when none is known).
 	email    string
@@ -119,12 +123,12 @@ type lookupSession struct {
 	seen []*lookupAnswer
 }
 
-// lookupSessionFor is what the draft may look up, nil when it may look up nothing: no allowed tool
+// lookupSessionFor is what the draft may look up, under procedure only the tools it names; nil when it may look up nothing: no allowed tool
 // on an enabled server, lookups turned off, a sandbox, or a live chat whose visitor has not proven
 // the address (they would read someone else's data at once).
-func (s *Service) lookupSessionFor(ctx context.Context, run *Run, draftID string) (*lookupSession, error) {
+func (s *Service) lookupSessionFor(ctx context.Context, run *Run, draftID string, procedure *draftProcedure) (*lookupSession, error) {
 	ws, conversation := run.Task.WorkspaceID, run.Task.ConversationID
-	l := &lookupSession{service: s, task: run.Task, draftID: draftID, named: map[string]lookupChoice{},
+	l := &lookupSession{service: s, task: run.Task, draftID: draftID, procedure: procedure, named: map[string]lookupChoice{},
 		listed: map[string]listedTools{}, done: map[string]*lookupAnswer{}}
 	err := s.db.InWorkspace(ctx, ws, func(tx pgx.Tx) error {
 		var sandbox bool
@@ -207,6 +211,9 @@ func (l *lookupSession) load(ctx context.Context, tx pgx.Tx) error {
 		}
 		for _, tool := range tools {
 			if !tool.Allowed || !tool.Offered || (tool.CustomerArgument != nil && l.email == "") {
+				continue
+			}
+			if l.procedure != nil && !slices.Contains(l.procedure.tools, ProcedureToolRef{ServerID: id, Tool: tool.Name}) {
 				continue
 			}
 			schema := tool.InputSchema
@@ -364,7 +371,7 @@ func (l *lookupSession) ask(ctx context.Context, run *Run, original aiprovider.R
 	request := original
 	request.System += "\n" + draftLookupRules
 	request.Tools = l.tools
-	turns, cancel := context.WithTimeout(ctx, l.service.lookupTurns)
+	turns, cancel := context.WithDeadline(ctx, l.turnsEnd)
 	defer cancel()
 	for round := 0; ; round++ {
 		request.NoMoreTools = round >= maxLookupRounds || l.exhausted || turns.Err() != nil
@@ -579,6 +586,12 @@ func (l *lookupSession) reserve(ctx context.Context, choice lookupChoice, input 
 			allowed, err := stillAllowed(ctx, tx, ws, choice)
 			if err != nil {
 				return err
+			}
+			if allowed && l.procedure != nil {
+				// So may the procedure the tool was offered under.
+				if allowed, err = procedureStillLive(ctx, tx, ws, l.procedure); err != nil {
+					return err
+				}
 			}
 			if !allowed {
 				answer.code = "changed"
