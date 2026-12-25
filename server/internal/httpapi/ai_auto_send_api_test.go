@@ -138,6 +138,9 @@ func TestAMadeUpNumberIsNeverAutoSentHoweverItIsWritten(t *testing.T) {
 		{"0987\u00a0654\u00a0321", false},
 		{"0987–654–321", false},
 		{"０９８７６５４３２１", false},
+		{"1900-2000", false},
+		{"1900-2000 – 24/7", false},
+		{"1900–1234", false},
 	} {
 		conversation := create(t, d.api, d.adminA, "/api/v1/conversations", map[string]any{"contact_id": d.contactA, "subject": "Printer jam"})
 		d.alignedEmail(t, d.workspaceA, conversation, "My printer jams on tray two. Call me on 0912 000 111.", &yes)

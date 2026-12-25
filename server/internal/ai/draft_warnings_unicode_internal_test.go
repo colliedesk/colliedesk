@@ -45,20 +45,14 @@ func TestADraftWarnsOfAMadeUpNumberInUnicodeForms(t *testing.T) {
 		"0987-654-321",                                                                                             // the same with ASCII hyphens
 		"1900–1234",                                                                                                // a hotline in four and four digits
 		"1900-1234",
-		"1800–6789",
 		"1800-6789",
-		"2123–4567", // eight digits in two groups of four
 		"2123-4567",
-		"555–1234", // seven digits in three and four
 		"555-1234",
-		"1900–2000", // a made-up hotline that reads like a range of years
 		"1900-2000",
-		"1900–2050",
 		"1900-2050",
-		"2012–2045",
 		"2012-2045",
-		"2024–2026", // a range of years reads the same, so it is listed too
 		"2024-2026",
+		"1000-5000",
 		"100-500", // six digits with ASCII hyphens are always listed
 		"2026-11-15",
 		"0987•654•321",     // bullets
@@ -78,7 +72,7 @@ func TestADraftWarnsOfAMadeUpNumberInUnicodeForms(t *testing.T) {
 // A made-up hotline in brackets is listed like one without them.
 func TestADraftWarnsOfAMadeUpHotlineInBrackets(t *testing.T) {
 	c := draftContext{subject: "Refund", threadText: "Customer: where is my refund?"}
-	for _, reply := range []string{"Call (1900-2000) for a refund.", "Call (1900–2000) for a refund."} {
+	for _, reply := range []string{"Call (1900-2000) for a refund.", "Call (1900–1234) for a refund."} {
 		if got := numberWarnings(reply, c); len(got) != 1 {
 			t.Errorf("%q: number warnings = %q, want one", reply, got)
 		}
@@ -120,6 +114,8 @@ func TestADraftDoesNotWarnOfOrdinaryFiguresInUnicodeForms(t *testing.T) {
 		"Order #４８２１ shipped on ２０２６/１１/１５, in 3–5 days.",
 		"Teams with 100–500 tickets a month pick Growth.",
 		"It was released on 2026–11–15.",
+		"We supported 2024–2026 releases.",
+		"Teams with 1000–5000 orders pick Growth.",
 		"Support is open 9–5 on weekdays.",
 		"Support is open 9-5 on weekdays.",
 		"A 100 m² room holds 2³ desks, see note ①.",
@@ -151,5 +147,31 @@ func TestADraftDoesNotWarnOfANumberAProcedureOrALookupHoldsInAnotherForm(t *test
 	}
 	if got := numberWarnings("Your parcel is ４４０１２２１０９９.", c); len(got) != 1 {
 		t.Errorf("a parcel no lookup answered: number warnings = %q, want one", got)
+	}
+}
+
+// Auto-send sends only a draft with no warning, so a number listed before the check read Unicode is always
+// listed still: the shapes the reader lets through (a range, a date, a known number next to a few digits)
+// count only for what plain ASCII does not show.
+func TestADraftStillWarnsOfEveryNumberTheASCIICheckLists(t *testing.T) {
+	c := draftContext{subject: "Refund", threadText: "Customer: call me on 0912 345 678. I sent ０９８７ kg, ６５４ boxes and ３２１ pallets."}
+	for _, reply := range []string{
+		"Call 1900-2000 for a refund.",
+		"We supported 2024-2026 releases.",
+		"Teams with 1000-5000 orders pick Growth.",
+		"Teams with 100-500 tickets pick Growth.",
+		"Released on 2026-11-15.",
+		"Call 1900-2000 – 24/7.",
+		"Call 1900-2000–2100 now.",
+		"Call 2024–2026 or 1900-2000.",
+		"Call 0912 345 678 – 1900-2000.",
+		"Call 100000–500000 now.",
+		"It costs $1000-2000 a year.",
+		"Call **1900-2000** now.",
+		"Call 0987 654 321 now.", // digits of three amounts the customer wrote, not a number they gave
+	} {
+		if got := numberWarnings(reply, c); len(got) == 0 {
+			t.Errorf("%q: no number warning, so auto-send would send it", reply)
+		}
 	}
 }

@@ -371,8 +371,10 @@ func draftWarnings(reply string, c draftContext) []DraftWarning {
 	if c.procedure != nil {
 		known += "\n" + strings.ToLower(c.procedure.steps+"\n"+c.procedure.handOffWhen)
 	}
-	knownDigits := digits(known) + "|" + digits(string(foldPhones(known).folded))
+	// A number written with other digits is known whole: joining all of them, as digits does for ASCII, would
+	// let amounts next to each other vouch for a number nobody gave.
 	numbers := phoneDigits(known)
+	knownDigits := digits(known) + "|" + strings.Join(numbers, "|")
 	// A number a lookup answered has a source. An address or a link from there still has none: the
 	// other system's text does not vouch for where a customer should write or click.
 	for _, answer := range c.looked {
