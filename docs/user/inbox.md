@@ -252,6 +252,8 @@ list further. The menu stays inside the screen and scrolls by itself when its fi
 - **Assignee**: **Me**, each other teammate, or **Unassigned**.
 - **Tags**: conversations with any of the ticked tags. Once you tick two or more, **Has every chosen tag**
   appears; tick it to show only conversations with all of them.
+- **Fields**: one row per [conversation field](conversation-fields.md#filter-and-save-views) of your
+  team: dropdown options, exact words, a number or date range, **Any value** or **Empty**.
 - **Needs attention**: **Waiting on us** (the newest message that is not a private note came from the
   customer) and **Reply delivery failed** (a reply that could not be emailed and was not retried since).
   A link with `?has_pending_draft=true` shows the conversations where an AI agent left a reply draft

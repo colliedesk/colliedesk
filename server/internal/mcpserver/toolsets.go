@@ -38,6 +38,7 @@ var toolsets = []Toolset{
 		"colliedesk_messages_move", "colliedesk_message_moves_list", "colliedesk_message_move_undo",
 		"colliedesk_contacts_find", "colliedesk_contact_get", "colliedesk_contact_create", "colliedesk_contact_update", "colliedesk_contact_merge", "colliedesk_tags_list", "colliedesk_tag_rename", "colliedesk_tag_delete", "colliedesk_agents_list",
 		"colliedesk_saved_replies_list", "colliedesk_saved_reply_get", "colliedesk_saved_reply_create", "colliedesk_saved_reply_apply", "colliedesk_saved_views_list",
+		"colliedesk_conversation_fields_list",
 		"colliedesk_kb_collections_list", "colliedesk_kb_articles_search", "colliedesk_kb_article_get", "colliedesk_kb_article_ask", "colliedesk_docs_search", "colliedesk_problem_report",
 		"colliedesk_setup_progress_get", "colliedesk_setup_step_dismiss", "colliedesk_onboarding_answers_set", "colliedesk_setup_guide_set",
 		"colliedesk_email_channel_get", "colliedesk_email_channel_update", "colliedesk_email_domain_verify", "colliedesk_email_test_message_send",
@@ -97,9 +98,9 @@ var toolsets = []Toolset{
 		"colliedesk_help_chat_live_set", "colliedesk_rules_list", "colliedesk_rule_save", "colliedesk_rule_trash",
 		"colliedesk_email_channel_disconnect", "colliedesk_email_secret_rotate", "colliedesk_gmail_disconnect", "colliedesk_microsoft_disconnect",
 	}},
-	{Name: "library", Doc: "keeping saved replies and saved views: write, change, delete, restore and their history", Tools: []string{
+	{Name: "library", Doc: "keeping saved replies, saved views and conversation fields: write, change, delete, restore and their history", Tools: []string{
 		"colliedesk_saved_reply_update", "colliedesk_saved_reply_trash", "colliedesk_saved_reply_history", "colliedesk_saved_reply_version_restore", "colliedesk_saved_view_create", "colliedesk_saved_view_update",
-		"colliedesk_saved_view_trash",
+		"colliedesk_saved_view_trash", "colliedesk_conversation_field_save",
 	}},
 	{Name: "imports", Doc: "moving data in from another helpdesk: preview, run, report and undo an import", Tools: []string{
 		"colliedesk_imports_list", "colliedesk_import_get", "colliedesk_import_preview", "colliedesk_import_start", "colliedesk_import_cancel",

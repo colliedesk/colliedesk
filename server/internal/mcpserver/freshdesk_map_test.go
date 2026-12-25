@@ -71,6 +71,10 @@ var freshdeskActions = map[string]struct{ tools, tests []string }{
 		[]string{"colliedesk_agents_list", "colliedesk_tags_list"},
 		[]string{"TestLookupToolsReturnNamesNotJustIDs"},
 	},
+	"Read or set custom fields": {
+		[]string{"colliedesk_conversation_fields_list", "colliedesk_conversation_get", "colliedesk_conversation_update"},
+		[]string{"TestAnAgentWorksConversationFieldsByName"},
+	},
 	"Log time": {
 		[]string{"colliedesk_time_entry_save"},
 		[]string{"TestTimeEntrySaveLogsAndChangesTime"},

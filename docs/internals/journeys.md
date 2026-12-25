@@ -49,6 +49,7 @@ work together, keep the knowledge base. Tag `@journey`; CI job `e2e`.
 - `on a phone, Send and resolve opens the next conversation, the toast sits above the reply box, and Back returns to the list` (`web/e2e/send-and-next.spec.ts`)
 - `an unsent reply survives a reload and the browser Back, and is gone once sent` (`web/e2e/reply-draft-persists.spec.ts`)
 - `selects conversations with the keyboard and resolves them in one action` (`web/e2e/bulk-actions.spec.ts`)
+- `ticket fields: an admin adds a field needed to resolve, an agent is stopped at Resolve and at Send and resolve, fills it and resolves, and finds the conversation by its value` (`web/e2e/conversation-fields.spec.ts`)
 - `bulk select at 1280, 1024, 768 and 390 px, with a mouse and a fingertip: nothing in the top bar overlaps, the workspace stays readable and the bulk bar never scrolls sideways` (`web/e2e/bulk-actions.spec.ts`)
 - `two people on one conversation: who is writing, a warning before a second reply, and leaving` (`web/e2e/collision.spec.ts`)
 - `time on a ticket: a customer gets a company, time is logged, edited, deleted and undone, and Reports totals it by company with its CSV` (`web/e2e/time-entries.spec.ts`; at 1280, then 390)
@@ -104,6 +105,7 @@ seeds a second workspace with rows that would fit better, and asserts they are n
 - `sandbox_reply` (4 calls, a token made in the sandbox): learn that it is a sandbox, find the urgent open conversation, read it, reply and see the reply was only simulated.
 - `freshdesk_workflow` (7 calls, send token; given a tag): take the open ticket with the tag, read it, read the refund policy, leave a note, tag it, make it urgent and mine, answer and keep it pending. It is the example on `docs/user/freshdesk-mcp-map.md`, and fails when the page shows other calls (#375).
 - `log_time` (3 calls, draft token; given a code and the minutes): find the conversation, log the time, give this period's time per company (#119).
+- `resolve_with_fields` (2 calls, draft token; given a conversation): resolve it, be told which required field is empty and what it takes, send the value with the resolve (#443).
 
 The budgets are in `server/internal/mcpserver/testdata/agent-journeys.json`. A journey must make exactly
 its budget, counted by the test and by the server's `mcp tool call` log lines. When a tool or field saves a

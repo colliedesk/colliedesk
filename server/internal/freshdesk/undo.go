@@ -29,6 +29,9 @@ type UndoResult struct {
 	Contacts      int    `json:"contacts"`
 	Tags          int    `json:"tags"`
 	SavedReplies  int    `json:"saved_replies"`
+	// KeptFields are the conversation fields the import made that stay: they hold a value, a saved view
+	// filters by them, or the team changed them.
+	KeptFields []string `json:"kept_fields"`
 	// KeptSavedReplies are the Freshdesk ids of imported saved replies an agent edited since; they stay.
 	KeptSavedReplies        []string `json:"kept_saved_replies"`
 	Files                   int      `json:"files"`
@@ -84,6 +87,7 @@ const targetExists = `CASE i.entity
 	WHEN 'time_entry' THEN EXISTS(SELECT 1 FROM time_entries x WHERE x.workspace_id=i.workspace_id AND x.id=i.target_id)
 	WHEN 'contact' THEN EXISTS(SELECT 1 FROM contacts x WHERE x.workspace_id=i.workspace_id AND x.id=i.target_id)
 	WHEN 'identity' THEN EXISTS(SELECT 1 FROM contact_identities x WHERE x.workspace_id=i.workspace_id AND x.id=i.target_id)
+	WHEN 'ticket_field' THEN EXISTS(SELECT 1 FROM conversation_fields x WHERE x.workspace_id=i.workspace_id AND x.id=i.target_id)
 	WHEN 'tag' THEN EXISTS(SELECT 1 FROM tags x WHERE x.workspace_id=i.workspace_id AND x.id=i.target_id)
 	WHEN 'saved_reply' THEN EXISTS(SELECT 1 FROM saved_replies x WHERE x.workspace_id=i.workspace_id AND x.id=i.target_id)
 	WHEN 'kb_category' THEN EXISTS(SELECT 1 FROM kb_collections x WHERE x.workspace_id=i.workspace_id AND x.id=i.target_id)
@@ -123,6 +127,7 @@ func (u UndoResult) Markdown() string {
 		ids  []string
 	}{
 		{"Conversations kept because they have messages written or time logged or changed after the import (Freshdesk ticket ids)", u.KeptConversationTickets},
+		{"Conversation fields kept because they hold values, a saved view uses them or the team changed them", u.KeptFields},
 		{"Saved replies kept because an agent edited them (Freshdesk canned response ids)", u.KeptSavedReplies},
 		{"Articles kept because they or one of their translations were changed in Colliedesk (Freshdesk article ids)", u.KeptKBArticles},
 		{"Translations kept because they were changed in Colliedesk (Freshdesk article id:language)", u.KeptKBTranslations},
@@ -131,6 +136,9 @@ func (u UndoResult) Markdown() string {
 		if len(item.ids) > 0 {
 			fmt.Fprintf(&b, "- %s: %s\n", item.what, strings.Join(item.ids, ", "))
 		}
+	}
+	if len(u.KeptConversationTickets) > 0 {
+		b.WriteString("- A conversation field set or cleared in Colliedesk keeps its conversation too\n")
 	}
 	if u.KBHelpCenters > 0 {
 		fmt.Fprintf(&b, "- Help centers removed: %d (made from Freshdesk portals; they are in the trash)\n", u.KBHelpCenters)
@@ -238,7 +246,7 @@ func undoSource(ctx context.Context, tx pgx.Tx, workspaceID, requested string) (
 
 func undoRows(ctx context.Context, tx pgx.Tx, workspaceID, source string) (UndoResult, []string, error) {
 	result := UndoResult{Source: source, KeptConversationTickets: []string{}, KeptSavedReplies: []string{}, KeptKBArticles: []string{}, KeptKBTranslations: []string{},
-		KeptKBHelpCenters: []string{}, KeptKBCollectionsOffPrimary: []string{}}
+		KeptKBHelpCenters: []string{}, KeptKBCollectionsOffPrimary: []string{}, KeptFields: []string{}}
 	rows, err := tx.Query(ctx, `SELECT i.source_id FROM import_items i JOIN conversations c ON c.workspace_id=i.workspace_id AND c.id=i.target_id
 		WHERE i.workspace_id=$1 AND i.source=$2 AND i.entity='ticket' AND (EXISTS (
 			SELECT 1 FROM messages m WHERE m.workspace_id=c.workspace_id AND m.conversation_id=c.id AND NOT EXISTS (
@@ -246,7 +254,9 @@ func undoRows(ctx context.Context, tx pgx.Tx, workspaceID, source string) (UndoR
 			-- Time logged in Colliedesk, or imported time changed there, is the team's work too.
 			OR EXISTS (SELECT 1 FROM time_entries t WHERE t.workspace_id=c.workspace_id AND t.conversation_id=c.id AND t.deleted_at IS NULL
 				AND (t.updated_at IS NOT NULL OR NOT EXISTS (
-					SELECT 1 FROM import_items k WHERE k.workspace_id=$1 AND k.source=$2 AND k.entity='time_entry' AND k.target_id=t.id))))
+					SELECT 1 FROM import_items k WHERE k.workspace_id=$1 AND k.source=$2 AND k.entity='time_entry' AND k.target_id=t.id)))
+			-- So is a conversation field a person or an agent set or cleared.
+			OR EXISTS (SELECT 1 FROM conversation_field_values v WHERE v.workspace_id=c.workspace_id AND v.conversation_id=c.id AND v.source<>'import'))
 		ORDER BY length(i.source_id),i.source_id`, workspaceID, source)
 	if err != nil {
 		return result, nil, fmt.Errorf("find conversations to keep: %w", err)
@@ -325,6 +335,9 @@ func undoRows(ctx context.Context, tx pgx.Tx, workspaceID, source string) (UndoR
 			return result, nil, fmt.Errorf("undo import: %w", err)
 		}
 		*step.count = int(tag.RowsAffected())
+	}
+	if result.KeptFields, err = undoTicketFields(ctx, tx, workspaceID, source); err != nil {
+		return result, nil, err
 	}
 	kbKeys, err := undoKnowledgeBase(ctx, tx, workspaceID, source, &result)
 	if err != nil {
@@ -487,4 +500,47 @@ func undoKnowledgeBase(ctx context.Context, tx pgx.Tx, workspaceID, source strin
 		}
 	}
 	return keys, nil
+}
+
+// undoTicketFields removes the conversation fields the import made that hold no value, that no view
+// filters by and that nobody changed, and names those that stay.
+func undoTicketFields(ctx context.Context, tx pgx.Tx, workspaceID, source string) ([]string, error) {
+	kept := []string{}
+	if err := store.LockConversationFields(ctx, tx, workspaceID); err != nil {
+		return nil, err
+	}
+	rows, err := tx.Query(ctx, `SELECT f.id::text,f.name,f.updated_at>f.created_at FROM import_items i
+		JOIN conversation_fields f ON f.workspace_id=i.workspace_id AND f.id=i.target_id
+		WHERE i.workspace_id=$1 AND i.source=$2 AND i.entity='ticket_field' AND (i.meta->>'created')::boolean
+		ORDER BY f.name FOR UPDATE OF f`, workspaceID, source)
+	if err != nil {
+		return nil, fmt.Errorf("find imported fields: %w", err)
+	}
+	type made struct {
+		id, name string
+		changed  bool
+	}
+	fields, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (made, error) {
+		var field made
+		return field, row.Scan(&field.id, &field.name, &field.changed)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("find imported fields: %w", err)
+	}
+	for _, field := range fields {
+		used := field.changed
+		if !used {
+			if used, err = store.ConversationFieldUsed(ctx, tx, workspaceID, field.id); err != nil {
+				return nil, err
+			}
+		}
+		if used {
+			kept = append(kept, field.name)
+			continue
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM conversation_fields WHERE workspace_id=$1 AND id=$2`, workspaceID, field.id); err != nil {
+			return nil, fmt.Errorf("remove imported field: %w", err)
+		}
+	}
+	return kept, nil
 }

@@ -7,6 +7,8 @@ import { formatDate } from '../../lib/format-date';
 import { formatWait } from '../../lib/format-wait';
 import { HelpTip } from '../../ui/help-tip';
 import { estimateRange } from './import-estimate';
+import { ImportFieldsPreview, ImportFieldsReport } from './import-fields';
+import { fieldImportMessages } from './import-fields-messages';
 import { ImportHelpCenters } from './import-help-centers';
 import { ImportLinksSummary } from './import-links';
 import { importMessages as m } from './import-messages';
@@ -192,6 +194,7 @@ function Found({ job, preview, onStart, onCancel, busy }: ImportPageProps & { jo
     {preview.archive === 'refused' && <p className="info-note">{m.archiveRefused}</p>}
     {preview.canned_responses === 'refused' && <p className="warning-note">{m.cannedRefused}</p>}
     {preview.knowledge_base === 'refused' && <p className="warning-note">{m.knowledgeBaseRefused}</p>}
+    <ImportFieldsPreview fields={preview.ticket_fields} refused={preview.ticket_fields_access === 'refused'} />
     <ImportHelpCenters portals={preview.help_centers} />
     {recentDays(job) > 0 && <p>{m.recentFirst(recentDays(job))}</p>}
     {time && <p>{m.estimate(time)}</p>}
@@ -247,6 +250,9 @@ function Finished({ job, report, onUndo, onNewImport, busy, backtest, syncing }:
     {note ? <p className="import-status info-note" data-status="OK">{note.before}<a href={reportDownloadPath(job.id)} download>{note.link}</a>{note.after}</p>
       : <p className="import-status" data-status={status}>{syncing && status === 'FAILED' ? m.explainFAILEDSyncing : m[`explain${status}`]}</p>}
     {report && <ReportLedger report={report} />}
+    {report?.ticket_fields && <ImportFieldsReport report={report.ticket_fields} />}
+    {/* A report without the section comes from an import that ran before ticket fields did. */}
+    {!syncing && report && !report.interim && !report.ticket_fields && <p>{fieldImportMessages.oldImport}</p>}
     {backtest}
     <ImportHelpCenters portals={report?.knowledge_base?.help_centers} />
     {report?.links && <ImportLinksSummary links={report.links} />}

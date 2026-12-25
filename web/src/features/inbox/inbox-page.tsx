@@ -23,6 +23,8 @@ import { suggestedCc } from './suggested-cc';
 import { TimelinePanel } from './timeline-panel';
 import { resolveToastPart, useResolveToast } from './resolve-toast';
 import { bulkBarPart } from './bulk-bar-part';
+import { fieldsPart } from './fields/conversation-fields-part';
+import { needsFields } from './fields/needs-fields';
 import { usePhone } from '../../lib/use-phone';
 import { askableTeammates } from './mention-match';
 import { messageMovesPart } from './message-moves-part';
@@ -216,6 +218,8 @@ export function InboxPage({ hosted = false, workspaceId, conversations = [], sel
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkFailed, setBulkFailed] = useState(false);
+  // A bulk status change held back by a needed field (#443): the card under the bar takes over.
+  const [bulkStop, setBulkStop] = useState<{ error: unknown; ids: string[]; changes: BulkConversationChanges }>();
   const [bulkNotice, setBulkNotice] = useState('');
   const selectAll = useRef<HTMLInputElement | null>(null);
   // The bar unmounts when the selection clears, so focus returns to the list once it has rendered.
@@ -225,7 +229,7 @@ export function InboxPage({ hosted = false, workspaceId, conversations = [], sel
   }, [refocus]);
   // Only rows still on the page count: a filter, a page change or a refetch can remove ticked rows.
   const checkedIds = conversations.filter((item) => checked.has(item.id)).map((item) => item.id);
-  const changeSelection = (next: Set<string>) => { setChecked(next); setBulkFailed(false); setBulkNotice(''); };
+  const changeSelection = (next: Set<string>) => { setChecked(next); setBulkFailed(false); setBulkStop(undefined); setBulkNotice(''); };
   // The row ticked or unticked last: a shift-click runs from it.
   const anchor = useRef<string | undefined>(undefined);
   const toggle = (id: string, range = false) => {
@@ -266,14 +270,16 @@ export function InboxPage({ hosted = false, workspaceId, conversations = [], sel
     const ids = checkedIds;
     setBulkBusy(true);
     setBulkFailed(false);
+    setBulkStop(undefined);
     setBulkNotice('');
     try {
       const result = await onBulkUpdate(ids, changes);
       setChecked(new Set());
       setBulkNotice(bulkSaid(ids.length, changes, conversations.filter((item) => checked.has(item.id)), result, ratings));
       setRefocus((count) => count + 1);
-    } catch {
-      setBulkFailed(true);
+    } catch (error) {
+      if (needsFields(error)) setBulkStop({ error, ids, changes });
+      else setBulkFailed(true);
     } finally {
       setBulkBusy(false);
     }
@@ -416,6 +422,7 @@ export function InboxPage({ hosted = false, workspaceId, conversations = [], sel
           </div>
           {bulkFailed && <p role="alert" className="error-copy bulk-message">{messages.bulkUpdateFailed}</p>}
           {spamFailed && <p role="alert" className="error-copy bulk-message">{messages.spamFailed}</p>}
+          {bulkStop && <Part part={fieldsPart} render={({ BulkStop }) => <BulkStop {...bulkStop} run={onBulkUpdate!} select={setChecked} open={onSelect} />} />}
           {query.status === 'spam' && <p className="spam-note">{messages.spamNote}</p>}
           {/* A live region without role="status": it is mounted before the first result so screen readers
               announce it, while an idle inbox still exposes no status. */}

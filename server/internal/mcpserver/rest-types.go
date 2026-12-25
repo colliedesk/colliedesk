@@ -107,6 +107,10 @@ type restConversation struct {
 	ArrivalRules json.RawMessage `json:"arrival_rules"`
 	// TimeRules are the rules after a wait that ran on it (GET one conversation only).
 	TimeRules json.RawMessage `json:"time_rules"`
+	// Origin holds what an import kept as text (GET one conversation only).
+	Origin *struct {
+		CustomFields []domain.OriginCustomField `json:"custom_fields"`
+	} `json:"origin"`
 }
 
 type restDelivery struct {

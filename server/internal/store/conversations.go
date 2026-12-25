@@ -75,6 +75,10 @@ type ConversationFilter struct {
 	Counts bool
 	// Report keeps the conversations one count of the team report counts; nil for none.
 	Report *ReportFilter
+	// Fields keeps the conversations by the values of their conversation fields.
+	Fields []FieldCondition
+	// fieldGroups are Fields checked against their fields, before the list is read.
+	fieldGroups []fieldGroup
 }
 
 // Orders of the inbox list. Every order ends with the id, so a page never repeats or skips a row.
@@ -514,6 +518,9 @@ func conversationConditions(workspaceID string, filter ConversationFilter, now t
 	if filter.Report != nil {
 		reportCondition(q, filter.Report)
 	}
+	for _, group := range filter.fieldGroups {
+		q.and(group.condition(q))
+	}
 	return q
 }
 
@@ -631,6 +638,11 @@ func listConversations(ctx context.Context, tx pgx.Tx, workspaceID string, filte
 		}
 	}
 	order := conversationOrders[sort]
+	fieldGroups, err := resolveFieldConditions(ctx, tx, workspaceID, filter.Fields)
+	if err != nil {
+		return ConversationPage{}, err
+	}
+	filter.fieldGroups = fieldGroups
 	if filter.Ref != "" || filter.Search != "" {
 		code := filter.Ref
 		if code == "" {
@@ -670,7 +682,7 @@ func listConversations(ctx context.Context, tx pgx.Tx, workspaceID string, filte
 
 	// The rows come back in the order of ids, so the two queries can never disagree on the order.
 	rows, err := tx.Query(ctx, `SELECT c.id::text,c.contact_id::text,k.name,NULLIF(k.organization,''),c.subject,c.status,c.priority,
-		c.assignee_id::text,c.channel,c.channel_id::text,c.reply_channel_id::text,c.origin,c.created_at,c.updated_at,(SELECT coalesce(max(m.reply_number),0) FROM messages m WHERE m.workspace_id=c.workspace_id AND m.conversation_id=c.id AND m.reply_number IS NOT NULL),COALESCE(tag_data.tags,'[]'::jsonb),
+		c.assignee_id::text,c.channel,c.channel_id::text,c.reply_channel_id::text,c.origin-'custom_fields',c.created_at,c.updated_at,(SELECT coalesce(max(m.reply_number),0) FROM messages m WHERE m.workspace_id=c.workspace_id AND m.conversation_id=c.id AND m.reply_number IS NOT NULL),COALESCE(tag_data.tags,'[]'::jsonb),
 		COALESCE(c.number,0),c.number_series,COALESCE(c.display_ref,''),`+conversationChatChannel+`,`+conversationHelpCenter+`,
 		left(regexp_replace(btrim(left(latest.body,`+strconv.Itoa(excerptReadRunes*4)+`)),'\s+',' ','g'),`+strconv.Itoa(excerptReadRunes)+`),latest.created_at
 		FROM unnest($2::uuid[]) WITH ORDINALITY AS listed(id,position)

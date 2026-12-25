@@ -87,6 +87,7 @@ var routeEffects = map[string]Effect{
 	"DELETE /api/v1/operator/sessions/{id}":                    Final,
 	"DELETE /api/v1/conversations/{id}/time-entries/{entryId}": Changes, // restore brings it back
 	"DELETE /api/v1/tags/{id}":                                 Final,
+	"DELETE /api/v1/conversation-fields/{id}":                  Final, // only a field nothing ever used
 	"DELETE /api/v1/channels/{id}":                             Final,
 	"DELETE /api/v1/channels/email":                            Final,
 	"DELETE /api/v1/channels/email/gmail":                      Final,

@@ -105,6 +105,9 @@ func bulkUpdateConversations(ctx context.Context, tx pgx.Tx, workspaceID string,
 		if err := refuseSpamStatus(ctx, tx, workspaceID, ids); err != nil {
 			return 0, err
 		}
+		if err := refuseMissingFields(ctx, tx, workspaceID, ids, *update.Status); err != nil {
+			return 0, err
+		}
 		if err := setStatusCause(ctx, tx, statusChange{ActorID: update.ActorID, TokenID: update.TokenID, Cause: tokenCause(update.TokenID), Quiet: update.Quiet}); err != nil {
 			return 0, err
 		}

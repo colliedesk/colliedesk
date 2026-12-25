@@ -31,6 +31,12 @@ type conversationContent struct {
 	Contact *contactOut `json:"contact"`
 	// RatingComment is what the customer wrote with their rating, their words (#120).
 	RatingComment string `json:"rating_comment,omitempty"`
+	// Fields are the values of the conversation fields, often copied from what the customer wrote;
+	// only colliedesk_conversation_get reads them.
+	Fields []fieldValueOut `json:"fields,omitempty"`
+	// ImportedFields are the values of the source's ticket fields that no field here holds, as the
+	// details show them under "Imported ticket"; only colliedesk_conversation_get reads them.
+	ImportedFields []fieldValueOut `json:"imported_fields,omitempty"`
 }
 
 // ratingOut is a conversation's newest rating request without the customer's comment, which is theirs.

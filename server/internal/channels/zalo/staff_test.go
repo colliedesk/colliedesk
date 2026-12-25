@@ -67,6 +67,24 @@ func TestAddingATeamMemberClosesTheConversationsOnlyTheyWroteQuietly(t *testing.
 	}
 }
 
+// The team-only close is no one asking to resolve anything, so a required field does not stop it.
+func TestAddingATeamMemberClosesDespiteARequiredField(t *testing.T) {
+	a := newAt(t)
+	a.listenToGroups(t)
+	if _, err := a.store.CreateConversationField(context.Background(), a.workspaceID, a.agentID,
+		store.ConversationFieldInput{Name: "Order number", Type: "text", RequiredOnClose: true}); err != nil {
+		t.Fatal(err)
+	}
+	a.receive(t, event("user_send_group_text", a.channel.ExternalAccount, "1110005", "g-1", "m-team", "let me look"))
+	team := a.one(t, `SELECT conversation_id::text FROM messages WHERE workspace_id=$1 AND external_id='zalo:m-team'`)
+
+	a.addStaff(t, `{"staff_user_ids":["5550001","1110005"]}`)
+
+	if got := a.one(t, `SELECT status FROM conversations WHERE workspace_id=$1 AND id=$2`, team); got != "closed" {
+		t.Fatalf("team member's conversation = %s, want closed", got)
+	}
+}
+
 // A conversation a customer wrote in too is a request: adding the team member leaves it open.
 func TestAddingATeamMemberLeavesAConversationACustomerWroteInOpen(t *testing.T) {
 	a := newAt(t)

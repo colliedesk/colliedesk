@@ -57,7 +57,7 @@ To try it where nothing reaches a customer, connect it to the [sandbox](sandbox.
 
 ## What the agent can do
 
-Colliedesk has 296 tools; the address lists the 61 daily inbox ones, and
+Colliedesk has 298 tools; the address lists the 62 daily inbox ones, and
 `?toolsets=` adds more ([Toolsets](mcp.md#toolsets)). Claude Code acts as you, with everything you can do in the workspace
 you allowed, read from your roles on every call: a permission you lose stops it at once. A tool you
 have no permission for is refused with the permission it lacks. See

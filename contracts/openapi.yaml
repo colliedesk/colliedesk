@@ -2007,6 +2007,19 @@ paths:
             removed ones): a conversation that came through one of them or whose replies leave from one of
             them. An id of another workspace matches nothing.
           schema: {type: string}
+        - name: field
+          in: query
+          description: >-
+            Conversations by the values of their fields (`GET /api/v1/conversation-fields`): up to 20
+            conditions, comma-separated. `<field id>.<option id>`: that option of a dropdown.
+            `<field id>.none` / `<field id>.any`: empty / holds a value. `<field id>.is.<text>`: the value
+            is exactly this text, ignoring case and surrounding spaces (percent-encode commas, `%` and
+            dots of the text). `<field id>.min.<value>` / `<field id>.max.<value>`: a number or a date
+            (YYYY-MM-DD) at least / at most this, included; refused on text and dropdown fields.
+            Conditions on one field match any of them (a `min` and a `max` together make a range);
+            conditions on different fields all apply. An unknown field or option is 400, one of another
+            workspace included; an archived field or option still filters.
+          schema: {type: string, example: '2f0c1c9e-6a3b-4a0d-9e1b-0d6b2a9c7b11.none'}
         - {name: created_after, in: query, schema: {type: string, format: date-time}}
         - {name: created_before, in: query, schema: {type: string, format: date-time}}
         - {name: updated_after, in: query, schema: {type: string, format: date-time}}
@@ -2172,7 +2185,9 @@ paths:
       x-permission: conversations:update
       summary: Change up to 50 conversations at once
       description: >
-        All or nothing: one transaction. A conversation id that is missing or belongs to another
+        All or nothing: one transaction. Resolving or closing answers 409 `required_fields_missing` and
+        changes nothing while any listed open or pending conversation has a required field empty;
+        `missing` lists each with its fields. A conversation id that is missing or belongs to another
         workspace answers 404 and changes nothing; the response does not say which id. Status,
         assignee and tags follow the same rules as `PATCH /conversations/{id}`: a status change that lists
         a conversation in Spam answers 409 `conversation_spam` and changes nothing. Tags in
@@ -2217,7 +2232,9 @@ paths:
         (`PUT /api/v1/conversations/spam`): a status change answers 409 `conversation_spam`. A caller without `messages:send` is refused (403
         `permission_missing`) when the change would tell a customer; `notify: false` changes it without
         telling them. The conversation's `status_notices` says beforehand which statuses would tell.
-        Where the workspace asks for ratings (`PATCH /api/v1/workspace/satisfaction`), setting an open or
+        Resolving or closing an open or pending conversation while a field marked required on close is
+        empty answers 409 `required_fields_missing` with `missing` naming them, and nothing changes; send
+        their values in `fields` in the same call. Where the workspace asks for ratings (`PATCH /api/v1/workspace/satisfaction`), setting an open or
         pending conversation of an email customer to resolved or closed also asks them, an hour later, by
         email, whether the team's help was good or bad (`satisfaction` on the conversation): that tells the
         customer too, needs `messages:send` the same way, and `notify: false` asks nothing.
@@ -2232,6 +2249,13 @@ paths:
                 priority: {$ref: '#/components/schemas/Priority'}
                 assignee_id: {type: [string, 'null'], format: uuid}
                 tag_ids: {type: array, items: {type: string, format: uuid}}
+                fields:
+                  type: array
+                  maxItems: 100
+                  description: >-
+                    Field values to set, written before the status in the same transaction, so one call can
+                    fill the required fields and resolve. A field left out keeps its value.
+                  items: {$ref: '#/components/schemas/ConversationFieldSet'}
                 notify: {type: boolean, description: 'false sets the status without telling the customer (the channel''s status notice) and, for resolved or closed, without asking them for a rating. true by default.'}
       responses:
         '200': {$ref: '#/components/responses/Conversation'}
@@ -2240,6 +2264,113 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
+  /api/v1/conversation-fields:
+    get:
+      operationId: listConversationFields
+      x-permission: conversations:read
+      description: >
+        The fields the team keeps on every conversation (Order number, Product, Plan), in their order:
+        those in use first, then the archived ones. Without `archived` both are listed; `archived=false`
+        lists only the fields in use, `archived=true` only the archived ones. `counts=true` adds
+        `conversations`, how many conversations hold a value of each field (read for the Settings page;
+        null otherwise).
+      parameters:
+        - {name: archived, in: query, schema: {type: boolean}}
+        - {name: counts, in: query, schema: {type: boolean}}
+      responses:
+        '200':
+          description: The fields
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ConversationFieldList'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    post:
+      operationId: createConversationField
+      x-permission: workspace:update
+      description: >
+        Adds a field. Names are unique ignoring case among the fields in use (409 `field_name_taken`).
+        A workspace keeps at most 100 fields in use and 300 including archived ones (409 `field_limit`); a
+        dropdown holds at most 1,000 options. The type cannot be changed afterwards: add another field and
+        archive this one.
+      parameters:
+        - {$ref: '#/components/parameters/CreateIdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ConversationFieldInput'}
+      responses:
+        '201':
+          description: The field
+          content: {application/json: {schema: {$ref: '#/components/schemas/ConversationField'}}}
+        '200':
+          description: The field an earlier request with the same Idempotency-Key created; nothing new was stored
+          content: {application/json: {schema: {$ref: '#/components/schemas/ConversationField'}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/IdempotencyKeyReused'}
+  /api/v1/conversation-fields/{id}:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    patch:
+      operationId: updateConversationField
+      x-permission: workspace:update
+      description: >
+        Changes a field: its name, whether a conversation needs it to be resolved or closed, its place,
+        its options, or whether it is archived. An archived field is hidden from conversations and
+        filter menus but keeps every value (they stay readable, filterable and in the export) and can be
+        brought back (`archived: false`; 409 `field_name_taken` when another field has its name by now).
+        `options` is the whole list in order: an option left out is refused (400) rather than removed;
+        archive it (`archived: true`) instead, and an entry without `id` adds one. `type` is refused (400).
+        Send the field's `updated_at` as you last read it; if someone changed it since, nothing changes
+        (409 `changed_elsewhere`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ConversationFieldChange'}
+      responses:
+        '200':
+          description: The field
+          content: {application/json: {schema: {$ref: '#/components/schemas/ConversationField'}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+    delete:
+      operationId: deleteConversationField
+      x-permission: workspace:update
+      description: >
+        Removes a field for good, only when nothing ever used it: no conversation ever held a value of
+        it (a cleared one included) and no saved view filters by it. Otherwise 409 `field_in_use`;
+        archive the field instead.
+      responses:
+        '204': {description: Removed}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /api/v1/conversations/{id}/fields:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    get:
+      operationId: listConversationFieldValues
+      x-permission: conversations:read
+      description: >
+        The fields of one conversation: every field in use, with its value or null, and the archived fields
+        that still hold one here. `missing_to_close` names the required fields still empty, which stop
+        this conversation from being resolved or closed (empty when it can be, or is already resolved or
+        closed). Set values with `fields` on PATCH /api/v1/conversations/{id}.
+      responses:
+        '200':
+          description: The field values
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ConversationFieldValues'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
   /api/v1/conversations/spam:
     put:
       operationId: markConversationsSpam
@@ -5297,7 +5428,9 @@ paths:
         cannot be applied is left and listed in `skipped` with why (the value is already set, the tag was
         deleted, the teammate cannot be assigned); the rest is applied. Undo with POST
         /api/v1/saved-reply-applications/{id}/undo; the reply stays sent. A reply in the trash is 422
-        `saved_reply_trashed`. A repeat with the same Idempotency-Key answers the first application and
+        `saved_reply_trashed`. A saved reply that resolves or closes an open or pending conversation with a
+        required field empty is refused with 409 `required_fields_missing` before anything is sent, and
+        none of it is applied. A repeat with the same Idempotency-Key answers the first application and
         sends and applies nothing; the key with another body is refused with 422 `idempotency_key_reused`.
       parameters:
         - {$ref: '#/components/parameters/CreateIdempotencyKey'}
@@ -5927,6 +6060,11 @@ paths:
         since. An undo report counts the collections it put back on the primary in
         `kb_collections_back_on_primary` and names those it left off in
         `kept_kb_collections_off_primary` (a person chose where they are shown).
+        `ticket_fields` (ImportTicketFieldsReport) lists each custom ticket field: what it became, how many
+        tickets had a value at Freshdesk (`source`) and how many are in (`imported`; fewer makes the
+        report FAILED), and `kept_changed_here`, values changed or cleared in Colliedesk, which runs leave
+        alone. `not_mapped` names the fields and the tickets whose values are only on the conversation
+        (`origin.custom_fields`).
         `portal_home` says what the import carried of the old portal's home page (`/support/home`,
         read once, after `search_console`'s tokens): `status` OK or UNVERIFIED with the reason in
         `detail` (it never changes the import's status), `source` the host read, `tabs.home` and
@@ -5992,7 +6130,11 @@ paths:
           description: The report
           content:
             application/json:
-              schema: {type: object, additionalProperties: true}
+              schema:
+                type: object
+                additionalProperties: true
+                properties:
+                  ticket_fields: {$ref: '#/components/schemas/ImportTicketFieldsReport'}
             text/markdown:
               schema: {type: string}
         '401': {$ref: '#/components/responses/Unauthorized'}
@@ -13392,6 +13534,14 @@ components:
         archive: {$ref: '#/components/schemas/ImportAccess'}
         canned_responses: {$ref: '#/components/schemas/ImportAccess'}
         knowledge_base: {$ref: '#/components/schemas/ImportAccess'}
+        ticket_fields_access: {$ref: '#/components/schemas/ImportAccess'}
+        ticket_fields:
+          type: array
+          description: >-
+            The custom ticket fields of the account and what each becomes; missing on a preview made
+            before fields were imported. When `ticket_fields_access` is refused the fields' values are kept
+            on their conversations as imported text and the report is UNVERIFIED at best.
+          items: {$ref: '#/components/schemas/ImportTicketFieldPreview'}
         help_centers:
           type: array
           description: >-
@@ -16686,6 +16836,7 @@ components:
         updated_before: {type: string, format: date-time}
         sort: {$ref: '#/components/schemas/ConversationSort'}
         search: {type: string, minLength: 1, maxLength: 200}
+        field: {type: array, maxItems: 20, uniqueItems: true, items: {type: string}, description: 'Conditions on field values, each as the `field` query of GET /api/v1/conversations writes them.'}
         sla: {type: array, maxItems: 2, uniqueItems: true, items: {type: string, enum: [overdue, due_soon]}, description: 'overdue (a running response target is past), due_soon (one is within warn_before_minutes of its target).'}
         satisfaction: {type: array, maxItems: 5, uniqueItems: true, items: {$ref: '#/components/schemas/SatisfactionFilter'}}
         rated_after: {type: string, format: date-time}
@@ -20039,6 +20190,19 @@ components:
         first_response_due_at: {type: [string, 'null'], format: date-time}
         cc: {type: array, items: {type: string}}
         forwarded_to: {type: array, items: {type: string}}
+        custom_fields:
+          type: array
+          description: >-
+            The values of the source's ticket fields that no Colliedesk field holds (a type that cannot be
+            mapped, or a value that does not fit it), as the source gave them. Missing when there are
+            none, and from the rows of the conversation list: read the conversation to get them.
+          items:
+            type: object
+            required: [name, label, value]
+            properties:
+              name: {type: string, description: The source's name of the field}
+              label: {type: string}
+              value: {description: 'The value as the source gave it: text, a number, true or false, or a list'}
         mailboxes:
           type: array
           items: {type: string}
@@ -20061,6 +20225,155 @@ components:
             resolved_at: {type: [string, 'null'], format: date-time}
             first_responded_at: {type: [string, 'null'], format: date-time}
             closed_at: {type: [string, 'null'], format: date-time}
+    ConversationFieldType: {type: string, enum: [text, number, dropdown, date]}
+    ConversationFieldOption:
+      type: object
+      required: [id, label, archived]
+      properties:
+        id: {type: string, format: uuid}
+        label: {type: string}
+        archived: {type: boolean}
+    ConversationField:
+      type: object
+      required: [id, name, type, required_on_close, position, archived_at, options, conversations, imported_from, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        type: {$ref: '#/components/schemas/ConversationFieldType'}
+        required_on_close: {type: boolean}
+        position: {type: integer, minimum: 0, description: 'Its place among the fields, the first is 0.'}
+        archived_at: {type: [string, 'null'], format: date-time}
+        options:
+          type: array
+          description: The options of a dropdown in order, archived ones included; empty for other types.
+          items: {$ref: '#/components/schemas/ConversationFieldOption'}
+        conversations: {type: [integer, 'null'], description: 'With counts=true: the conversations holding a value of it.'}
+        imported_from: {type: [string, 'null'], enum: [freshdesk, null], description: The import that created it}
+        updated_at: {type: string, format: date-time}
+    ConversationFieldList:
+      type: object
+      required: [items, limit]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/ConversationField'}}
+        limit: {type: integer, description: The most fields a workspace keeps in use}
+    ConversationFieldInput:
+      type: object
+      additionalProperties: false
+      required: [name, type]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 80}
+        type: {$ref: '#/components/schemas/ConversationFieldType'}
+        required_on_close: {type: boolean}
+        options: {type: array, maxItems: 1000, items: {type: string, minLength: 1, maxLength: 500}, description: Only for a dropdown}
+    ConversationFieldChange:
+      type: object
+      additionalProperties: false
+      required: [updated_at]
+      minProperties: 2
+      properties:
+        updated_at: {type: string, format: date-time}
+        name: {type: string, minLength: 1, maxLength: 80}
+        required_on_close: {type: boolean}
+        position: {type: integer, minimum: 0, description: 'Move it to this place among the fields; the others shift.'}
+        archived: {type: boolean}
+        options:
+          type: array
+          maxItems: 1000
+          items:
+            type: object
+            additionalProperties: false
+            required: [label]
+            properties:
+              id: {type: string, format: uuid}
+              label: {type: string, minLength: 1, maxLength: 500}
+              archived: {type: boolean}
+    ConversationFieldName:
+      type: object
+      required: [id, name, type]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        type: {$ref: '#/components/schemas/ConversationFieldType'}
+    ConversationFieldValue:
+      type: object
+      required: [field, value, option_id, source, updated_at, updated_by_name]
+      properties:
+        field:
+          type: object
+          required: [id, name, type, required_on_close, archived]
+          properties:
+            id: {type: string, format: uuid}
+            name: {type: string}
+            type: {$ref: '#/components/schemas/ConversationFieldType'}
+            required_on_close: {type: boolean}
+            archived: {type: boolean, description: 'An archived field: its value can only be cleared.'}
+        value: {type: [string, 'null'], description: 'The text, the number in decimal digits, the date as YYYY-MM-DD, or the label of the option.'}
+        option_id: {type: [string, 'null'], format: uuid, description: The option of a dropdown value}
+        source: {type: [string, 'null'], enum: [person, token, import, null], description: Who wrote it last}
+        updated_at: {type: [string, 'null'], format: date-time}
+        updated_by_name: {type: [string, 'null']}
+    ConversationFieldValues:
+      type: object
+      required: [items, missing_to_close]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/ConversationFieldValue'}}
+        missing_to_close: {type: array, items: {$ref: '#/components/schemas/ConversationFieldName'}}
+    ConversationFieldSet:
+      type: object
+      additionalProperties: false
+      required: [id, value]
+      properties:
+        id: {type: string, format: uuid, description: The field}
+        value: {type: [string, 'null'], description: 'Text (at most 10,000 characters), a decimal number, YYYY-MM-DD, or the label or id of a dropdown option; null clears it.'}
+    RequiredFieldsMissing:
+      type: object
+      required: [conversation_id, ref, fields]
+      properties:
+        conversation_id: {type: string, format: uuid}
+        ref: {type: string, description: 'The conversation''s code, "#12".'}
+        fields: {type: array, items: {$ref: '#/components/schemas/ConversationFieldName'}}
+    ImportTicketFieldPreview:
+      type: object
+      required: [label, type, becomes, required_on_close, group]
+      properties:
+        label: {type: string}
+        group: {type: string, description: 'For a level of a dependent field, the first level''s label (each level is its own field); empty otherwise.'}
+        type: {type: string, description: 'Freshdesk''s type, for example custom_dropdown'}
+        becomes: {type: [string, 'null'], enum: [text, number, dropdown, date, null], description: null when it cannot be mapped}
+        required_on_close: {type: boolean}
+    ImportTicketFieldsReport:
+      type: object
+      required: [fields, not_mapped]
+      properties:
+        fields:
+          type: array
+          items:
+            type: object
+            required: [name, label, type, group, field_id, becomes, created, required_on_close, source, imported, kept_changed_here, note]
+            properties:
+              name: {type: string, description: Freshdesk's name of the field}
+              label: {type: string}
+              group: {type: string, description: 'For a level of a dependent field, the first level''s label; empty otherwise.'}
+              type: {type: string, description: Freshdesk's type}
+              field_id: {type: [string, 'null'], format: uuid}
+              becomes: {$ref: '#/components/schemas/ConversationFieldType'}
+              created: {type: boolean, description: This import created the field}
+              required_on_close: {type: boolean}
+              source: {type: integer, description: Tickets with a value at Freshdesk}
+              imported: {type: integer}
+              kept_changed_here: {type: integer}
+              note: {type: string, description: 'What differs from Freshdesk, or empty'}
+        not_mapped:
+          type: array
+          items:
+            type: object
+            required: [name, label, type, tickets, reason]
+            properties:
+              name: {type: string}
+              label: {type: string}
+              type: {type: string}
+              tickets: {type: integer, description: Tickets whose value is only on the conversation}
+              reason: {type: string, description: 'Why no field holds it, in a few words ("not a number", "longer than a field holds"); empty when not known.'}
     BulkConversationUpdate:
       type: object
       required: [ids, changes]
@@ -22223,6 +22536,7 @@ components:
               type: object
               description: 'Only on the operator console''s routes: the code of each message of `fields` that has one, by the same key'
               additionalProperties: {$ref: '#/components/schemas/OperatorCodedMessage'}
+            missing: {type: array, items: {$ref: '#/components/schemas/RequiredFieldsMissing'}, description: 'Only on required_fields_missing: each conversation that cannot be resolved or closed yet, with its empty required fields.'}
             retry_after_seconds: {type: integer, description: 'Only on trial_outbound_limit: seconds until a reply can be sent.'}
             missing_permissions: {type: array, items: {$ref: '#/components/schemas/TokenPermission'}, description: 'Only on permission_missing, role_exceeds_yours and member_outranks_you: what the caller lacks. For an agent token that is stopped (it follows a role its person no longer holds all of), the permissions of that role the person lacks.'}
             missing_from: {type: string, enum: [token, person], description: 'Only on permission_missing: token = the person holds it but this agent token was not given it; person = the person behind the call does not hold it.'}

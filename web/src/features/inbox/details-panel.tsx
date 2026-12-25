@@ -15,6 +15,8 @@ import { AutofixDetails } from '../autofix/autofix-slot';
 import { useHolds } from '../../lib/permissions-context';
 import { Part } from '../../ui/lazy-part';
 import { timePart } from './time/time-part';
+import { fieldsPart } from './fields/conversation-fields-part';
+import { needsFields } from './fields/needs-fields';
 
 interface DetailsPanelProps {
   conversation?: Conversation;
@@ -84,9 +86,10 @@ function useEdits(conversation?: Conversation) {
     });
     let result: void | Promise<unknown>;
     try { result = change(); } catch (error) { result = Promise.reject(error); }
-    Promise.resolve(result).then(settle, () => {
+    Promise.resolve(result).then(settle, (error: unknown) => {
       settle();
-      if (latest.current[at] === token) setFailed({ conversationId, field, key, was });
+      // A resolve held back by an empty needed field is said by the Fields block, not under this row.
+      if (latest.current[at] === token && !needsFields(error)) setFailed({ conversationId, field, key, was });
     });
   };
   const failing = conversation && failed && failed.conversationId === conversationId && failed.was === serverValue(conversation, failed.key) ? failed.field : undefined;
@@ -199,6 +202,7 @@ export function DetailsPanel({ conversation, agents, tags, onUpdate, onAddTag, o
         {conversation && slaOf(conversation) && <DueRow sla={slaOf(conversation)!} timezone={timezone} canManage={canManage} />}
         <Part part={timePart} render={({ TimeLog }) => <TimeLog key={conversation?.id} conversationId={conversation?.id} timezone={timezone} />} />
       </section>
+      {conversation && <Part part={fieldsPart} render={({ ConversationFields }) => <ConversationFields conversation={conversation} onUpdate={onUpdate} />} />}
       {conversation && (
         <section className="details-section conversation-source" aria-labelledby="details-customer">
           <h2 id="details-customer">{messages.customer}</h2>
@@ -212,7 +216,7 @@ export function DetailsPanel({ conversation, agents, tags, onUpdate, onAddTag, o
             <UserIcon /><span>{messages.showContactConversations(conversation.contact_name)}</span><ChevronRightIcon /></button>}
         </section>
       )}
-      {conversation?.origin && <ConversationOriginBlock origin={conversation.origin} timezone={timezone} />}
+      {conversation?.origin && <ConversationOriginBlock id={conversation.id} origin={conversation.origin} timezone={timezone} />}
     </aside>
   );
 }
@@ -251,13 +255,14 @@ function DueRow({ sla, timezone, canManage }: { sla: NonNullable<ReturnType<type
     </PropertyMenu></div>;
 }
 
-function ConversationOriginBlock({ origin, timezone }: { origin: ConversationOrigin; timezone: string }) {
+function ConversationOriginBlock({ id, origin, timezone }: { id: string; origin: ConversationOrigin; timezone: string }) {
   const system = messages.systemNames[origin.system] ?? origin.system;
   return (
     <section className="details-section conversation-origin">
       <span>{messages.importedTicket(system, origin.external_id)}</span>
       {origin.type && <span>{messages.ticketType(origin.type)}</span>}
       {origin.due_at && <span>{messages.dueAt} <time dateTime={origin.due_at}>{formatDate(origin.due_at, timezone)}</time></span>}
+      <Part part={fieldsPart} render={({ OriginValues }) => <OriginValues id={id} values={origin.custom_fields} />} />
     </section>
   );
 }

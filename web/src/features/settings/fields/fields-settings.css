@@ -1,0 +1,65 @@
+/* Settings → Conversation fields. The list is the rules' list without a switch: the name opens the field. */
+.fields-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); min-height: var(--control); }
+.fields-head > span { color: var(--text-3); font-size: var(--fs-label); font-variant-numeric: tabular-nums; }
+.fields-status { display: flex; align-items: center; gap: var(--space-3); color: var(--text-1); }
+.fields-list { margin: 0; padding: 0; list-style: none; }
+.fields-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; column-gap: var(--space-3); min-height: 56px; border-bottom: 1px solid var(--line); padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4); }
+.fields-row:last-child { border-bottom: 0; }
+/* The name, with what the field is under it, is one button that opens the field. */
+.fields-main { display: grid; justify-content: start; justify-items: start; gap: 2px; min-width: 0; min-height: 40px; align-content: center; height: auto; border: 0; background: none; box-shadow: none; padding: 0; text-align: left; white-space: normal; }
+button.fields-main:hover:not(:disabled) { border: 0; background: none; }
+button.fields-main:hover .fields-name { text-decoration: underline; text-underline-offset: 3px; }
+.fields-name { max-width: 100%; color: var(--text-1); font-size: var(--fs-ui); font-weight: 600; line-height: 20px; overflow-wrap: anywhere; }
+.fields-meta { color: var(--text-3); font-size: var(--fs-small); font-weight: 400; line-height: 16px; }
+.fields-meta b { color: var(--text-1); font-weight: 500; }
+.fields-count { color: var(--text-2); font-size: var(--fs-small); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* The order buttons are the knowledge base's; their look is repeated here, as the rules do (rules.css). */
+.fields-row .kb-order { display: flex; justify-content: flex-end; gap: 2px; }
+.fields-row .kb-order-gap { width: var(--control); height: var(--control); flex: none; }
+.fields-row .kb-order svg { width: 14px; height: 14px; }
+.fields-foot { display: grid; justify-items: start; gap: var(--space-2); }
+.fields-confirm { grid-column: 1 / -1; margin-block: var(--space-2) 0; }
+.fields-empty { display: grid; gap: var(--space-3); padding: var(--space-6); }
+.fields-empty :is(h2, p) { margin: 0; }
+.fields-empty h2 { font-size: var(--fs-body); font-weight: 600; line-height: 24px; }
+.fields-empty p { max-width: 34rem; color: var(--text-2); }
+
+/* The dialog. A type is a radio row with an example, since the words alone say little to someone new. */
+.field-types { display: grid; gap: 0; min-width: 0; margin: 0; border: 0; padding: 0; }
+.field-types legend { margin-bottom: var(--space-1); padding: 0; }
+.field-types .check-row { align-items: center; }
+.field-types .check-row small { color: var(--text-3); font-size: var(--fs-small); }
+.field-options { display: grid; gap: var(--space-2); min-width: 0; margin: 0; border: 0; padding: 0; }
+.field-options-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); }
+.field-options-head > span { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+.field-options ol { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
+.field-options li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-1); }
+.field-options li > .field-note { grid-column: 1 / -1; }
+.field-options-gone { border-top: 1px solid var(--line); padding-top: var(--space-2); }
+.field-options-gone li { grid-template-columns: minmax(0, 1fr) auto; color: var(--text-3); }
+/* Rows keep their full height once the body scrolls (a min-height on the label would let it be squeezed). */
+.form-dialog-body:has(> .field-needed-row) { grid-auto-rows: max-content; }
+.field-needed-row { display: flex; align-items: flex-start; gap: var(--space-1); min-width: 0; }
+.form-dialog .field-needed { align-items: start; width: auto; min-width: 0; }
+.form-dialog .field-needed > span { display: grid; gap: 2px; }
+.form-dialog .field-needed small { color: var(--text-3); font-size: var(--fs-small); line-height: 16px; }
+
+@media (max-width: 44rem) {
+  /* A phone moves a field from its menu; the count goes under the name. */
+  .fields-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .fields-row > .kb-order { display: none; }
+  .fields-count { grid-column: 1; grid-row: 2; justify-self: start; }
+  .fields-row > .row-menu-wrap { grid-column: 2; grid-row: 1; }
+  .fields-empty { padding: var(--space-4); }
+}
+@media (pointer: coarse), (max-width: 30rem) {
+  .field-options-head .link-button, .field-options-gone .link-button { display: inline-flex; align-items: center; min-width: var(--touch); min-height: var(--touch); margin-block: 0; padding: 0; }
+  /* The tip's 44 px button reaches 14 px past its mark. */
+  .field-needed-row > .help-tip { margin-right: 14px; }
+  .field-types .check-row, .form-dialog .field-needed { min-height: var(--touch); }
+  .fields-main { min-width: var(--touch); min-height: var(--touch); }
+  .form-dialog .field-options input, .form-dialog .field input { font-size: 16px; }
+}
+/* The link beside Add field reads as the button it sits by. */
+.fields-empty a.button { display: inline-flex; align-items: center; min-height: var(--control); border: 1px solid var(--line-control); border-radius: var(--radius); background: var(--surface-1); padding: 0 var(--space-3); color: var(--text-1); text-decoration: none; }
+@media (pointer: coarse), (max-width: 30rem) { .fields-empty a.button { min-height: var(--touch); } }

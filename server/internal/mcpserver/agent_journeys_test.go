@@ -106,6 +106,8 @@ func TestAgentJourneys(t *testing.T) {
 		"freshdesk_workflow": freshdeskWorkflowJourney,
 		"log_time":           logTimeJourney,
 		"sandbox_reply":      sandboxReplyJourney,
+
+		"resolve_with_fields": resolveWithFieldsJourney,
 	}
 	if names, listed := slices.Sorted(maps.Keys(journeys)), slices.Sorted(maps.Keys(budgets)); !slices.Equal(names, listed) {
 		t.Fatalf("%s lists the journeys %v, the test runs %v: every journey has one budget", agentJourneyBudgets, listed, names)
@@ -552,6 +554,39 @@ func sandboxReplyJourney(t *testing.T, e *env) *agentJourney {
 		"seen_reply_number": read["latest_reply_number"]})
 	if message := sent["message"].(map[string]any); message["simulated"] != true {
 		t.Errorf("the reply does not say it was simulated: %v", message)
+	}
+	return j
+}
+
+// --- resolve_with_fields: resolve a conversation, told by the refusal which required fields are empty,
+// and fill them in with the resolve.
+
+func resolveWithFieldsJourney(t *testing.T, e *env) *agentJourney {
+	a := e.newWorkspace("Required Desk", "admin@required-a.example.com")
+	b := e.newWorkspace("Other Required Desk", "admin@required-b.example.com")
+	field := func(w workspace, name string) {
+		e.created("/api/v1/conversation-fields", map[string]any{"name": name, "type": "dropdown", "required_on_close": true, "options": []string{"Desk", "Chair"}}, w.admin)
+	}
+	field(a, "Product")
+	field(b, "Their product")
+	contact := e.created("/api/v1/contacts", map[string]any{"name": "Kim", "email": "kim@required.example.com"}, a.admin)
+	id := e.created("/api/v1/conversations", map[string]any{"contact_id": contact, "subject": "My chair wobbles"}, a.admin)
+
+	j := e.startJourney(a.draft, "", a.id)
+	refusal := e.fails(j.session, "colliedesk_conversation_update", map[string]any{"conversation_id": id, "status": "resolved", "notify": false})
+	j.calls = append(j.calls, "colliedesk_conversation_update")
+	// The refusal alone says what to send.
+	for _, word := range []string{"Product (dropdown: Desk, Chair)", "fields"} {
+		if !strings.Contains(refusal, word) {
+			t.Fatalf("refusal = %q, want %q", refusal, word)
+		}
+	}
+	if strings.Contains(refusal, "Their product") {
+		t.Errorf("refusal names another workspace's field: %q", refusal)
+	}
+	j.call("colliedesk_conversation_update", map[string]any{"conversation_id": id, "status": "resolved", "notify": false, "fields": map[string]any{"Product": "Chair"}})
+	if got := restConversation(t, e, a, id); got["status"] != "resolved" {
+		t.Errorf("conversation = %v", got)
 	}
 	return j
 }

@@ -6,6 +6,7 @@ import { listOf } from '../../lib/inbox-query-edit';
 import { defaultSort, shownSort } from '../../lib/inbox-query';
 import { activeFilterCount } from '../../lib/inbox-scope';
 import { channelLabel, filterMessages as text } from './filter-messages';
+import { FieldFilter } from './fields/field-filter';
 import { slaOf } from '../../lib/sla';
 import { useHolds } from '../../lib/permissions-context';
 import { changeOf, useChannelList } from './filter-part';
@@ -65,7 +66,8 @@ export function FilterMenu(props: FilterPartProps) {
     <details className="filter-menu" ref={menu} onKeyDown={closeOnEscape} onBlur={closeOnFocusOut} onToggle={(event) => { if (event.currentTarget.open) setOpened(true); }}>
       <summary data-tip={messages.filter} data-active={active > 0 || undefined}><FilterIcon /><span className="sr-only">{messages.filter}</span>
         {active > 0 && <span className="filter-count" aria-label={messages.filtersActive(active)}>{active}</span>}</summary>
-      <div className="filter-popover" role="group" aria-label={messages.filter}><FilterPanel {...props} opened={opened} /></div>
+      {/* The popover takes the focus Safari does not give a pressed button, so a press in it does not close the menu. */}
+      <div className="filter-popover" role="group" aria-label={messages.filter} tabIndex={-1}><FilterPanel {...props} opened={opened} /></div>
     </details>
   );
 }
@@ -110,6 +112,7 @@ function FilterPanel(props: FilterPartProps & { opened: boolean }) {
         {(chosenTags.length > 1 || query.tag_match === 'all') && <label className="check-row filter-match"><input type="checkbox" checked={query.tag_match === 'all'}
           onChange={(event) => set('tag_match', event.currentTarget.checked ? 'all' : undefined)} /><span>{text.matchAllTags}</span></label>}
       </fieldset>}
+      <FieldFilter value={listOf(query, 'field')} opened={opened} onChange={(conditions) => set('field', conditions.join(','))} />
       {/* Offered once a listed conversation has targets (they are on), or while the filter is set. */}
       {(listOf(query, 'sla').length > 0 || props.conversations?.some((item) => slaOf(item))) && <fieldset><legend>{text.targets}</legend>
         {check('sla', 'overdue', text.targetStates.overdue)}{check('sla', 'due_soon', text.targetStates.due_soon)}</fieldset>}

@@ -852,3 +852,23 @@ test('a time of today reads as the time only', () => {
     vi.useRealTimers();
   }
 });
+
+test('a finished import from before ticket fields came across says to import again; one with them does not', () => {
+  const finished = job({ state: 'finished', phase: 'full', status: 'OK', preview: null });
+  page({ job: finished, report: { status: 'OK' } });
+  expect(screen.getByText(/This import ran before ticket fields came across/)).toBeInTheDocument();
+  cleanup();
+  page({ job: finished, report: { status: 'OK', ticket_fields: { fields: [], not_mapped: [] } } });
+  expect(screen.queryByText(/ran before ticket fields/)).not.toBeInTheDocument();
+});
+
+// A team that was syncing before ticket fields came across gets them in the switch pass: that screen says so (#443).
+test('the switched screen lists the ticket fields and what stayed on the conversation', () => {
+  const report: ImportReport = { ...okReport, ticket_fields: {
+    fields: [{ name: 'cf_order', label: 'Order number', group: '', type: 'custom_text', field_id: null, becomes: 'text', created: true, required_on_close: false, source: 12, imported: 12, kept_changed_here: 0, note: '' }],
+    not_mapped: [{ name: 'cf_asset', label: 'Related asset', type: 'custom_lookup', tickets: 4, reason: 'not a single value' }] } };
+  page({ job: syncing({ state: 'switched', switched_at: '2026-10-22T10:04:00Z' }, { state: 'finished', phase: 'switch' }), report });
+  expect(screen.getByRole('heading', { name: 'Ticket fields' })).toBeInTheDocument();
+  expect(screen.getByRole('row', { name: /Order number/ })).toHaveTextContent('12');
+  expect(screen.getByText('Related asset: 4 tickets, not a single value')).toBeInTheDocument();
+});

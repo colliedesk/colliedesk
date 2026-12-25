@@ -50,6 +50,7 @@ func Catalog() []Spec {
 		savedRepliesListSpec(), savedReplyGetSpec(), savedReplyCreateSpec(), savedReplyApplySpec(), savedReplyUpdateSpec(), savedReplyTrashSpec(),
 		savedReplyHistorySpec(), savedReplyVersionRestoreSpec(),
 		savedViewsListSpec(), savedViewCreateSpec(), savedViewUpdateSpec(), savedViewTrashSpec(),
+		conversationFieldsListSpec(), conversationFieldSaveSpec(),
 		rulesListSpec(), ruleSaveSpec(), ruleTrashSpec(),
 		kbCollectionsListSpec(), kbCollectionCreateSpec(), kbCollectionUpdateSpec(), kbCollectionDeleteSpec(), kbCollectionUndeleteSpec(), kbOrderSetSpec(),
 		kbTemplatesListSpec(), kbTemplateGetSpec(), kbTemplateSaveSpec(), kbTemplateTrashSpec(),

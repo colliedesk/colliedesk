@@ -72,6 +72,17 @@ func replySend(c *call, arguments map[string]any) (any, error) {
 		}
 	}
 	c.notFound = notFoundConversation(args.ConversationID)
+	if args.Status == "resolved" {
+		// As Send and resolve: nothing is sent when the resolve after it would be refused.
+		values, err := c.fieldValues(args.ConversationID)
+		if err != nil {
+			return nil, err
+		}
+		if len(values.MissingToClose) > 0 {
+			return nil, &toolError{"Nothing was sent. Resolving needs these fields filled in first: " + describeFields(values.MissingToClose, c.optionsByField()) +
+				". Set them with colliedesk_conversation_update (fields), then send again, or send without status."}
+		}
+	}
 	path := "/api/v1/conversations/" + url.PathEscape(args.ConversationID) + "/messages"
 	var created restMessage
 	if len(files) > 0 {

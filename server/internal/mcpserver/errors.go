@@ -48,6 +48,11 @@ func (c *call) refuse(err error, notFound string) error {
 		return c.refusal("conflict", "Nothing was sent: this conversation is kept in sync with Freshdesk, which is still where the team answers customers. "+
 			"Write a note instead with colliedesk_note_add, or answer in Freshdesk. Once the support email reaches Colliedesk, an admin switches with "+
 			"colliedesk_import_switch (import_id "+failure.ImportID+"), and replies work here.")
+	case failure.Status == 409 && failure.Code == "required_fields_missing":
+		return c.refusal("conflict", c.missingFieldsText(failure))
+	case failure.Status == 409 && failure.Code == "field_in_use":
+		return c.refusal("conflict", "Nothing was deleted: a conversation holds a value of this field, or a saved view filters by it. "+
+			"Archive it instead with colliedesk_conversation_field_save (action archive): it comes off conversations and its values are kept.")
 	case failure.Status == 409 && failure.Code == "conversation_spam":
 		return c.refusal("conflict", "A conversation in Spam keeps its status, so nothing was changed. Take it out with colliedesk_conversations_spam (spam: false), "+
 			"which puts it back in the status it had; then change it.")

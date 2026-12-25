@@ -62,7 +62,8 @@ A rule that is off is skipped. Turn it on again when you need it.
 - **Priority** and **Status**: a rule on arrival runs after the channel's defaults, a chat command and
   the choice a person made in the [review queue](review.md), so what the rule sets wins. A status set by a
   rule never messages the customer and asks for no rating. When a rule sets Spam, Resolved or Closed,
-  the customer gets no "we received your message" notice either.
+  the customer gets no "we received your message" notice either. A rule that resolves or closes does not wait for a
+  [needed conversation field](conversation-fields.md#needed-to-resolve).
 
 The conversation's timeline names the rule that applied, and the status change says **by rule** with
 its name. AI triage on **Auto** runs after the rules on arrival and only fills what they left empty

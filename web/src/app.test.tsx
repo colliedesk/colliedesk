@@ -625,11 +625,15 @@ test('a role with only ai_settings:read has no External AI agents tab, and its l
   expect(screen.queryByRole('tab', { name: 'External AI agents' })).not.toBeInTheDocument();
 });
 
-test('Conversation fields is a reserved page with its own address', async () => {
-  settingsServer();
+test('Conversation fields is its own page: with no field yet it says what they are for', async () => {
+  serve({
+    '/api/v1/auth/me': () => json(200, meBody('admin', trialPlan)),
+    '/api/v1/config': () => json(200, selfHostedConfig),
+    '/api/v1/conversation-fields': () => json(200, { items: [], limit: 100 }),
+  });
   open('/settings/fields');
   expect(await screen.findByRole('heading', { level: 1, name: 'Conversation fields' })).toBeInTheDocument();
-  expect(await screen.findByText(/^Coming — imported from Freshdesk ticket fields/)).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { level: 2, name: 'Keep the order number, product or date beside every conversation' })).toBeInTheDocument();
 });
 
 test('an old anchor followed while a settings page is open opens its page too, and Back returns', async () => {

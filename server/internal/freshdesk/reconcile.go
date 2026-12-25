@@ -25,7 +25,7 @@ func (r *run) reconcile(ctx context.Context, report *Report) (*Report, error) {
 	report.Tickets.HighestID, report.Tickets.HighestProbedID, report.Tickets.ProbedIDs = r.highestExisting, r.highestProbed, r.probed
 	report.Verification = r.verification
 	report.RateLimit = r.client.rateLimitStats()
-	steps := []func(context.Context, *Report, []string, []string) error{r.countTickets, r.countChildren, r.collectFailures, r.collectGoneImages, r.countSavedReplies, r.countKnowledgeBase}
+	steps := []func(context.Context, *Report, []string, []string) error{r.countTickets, r.countChildren, r.collectFailures, r.collectGoneImages, r.countSavedReplies, r.countKnowledgeBase, r.countTicketFields}
 	if !r.opts.DryRun {
 		// Verify first: a damaged file turns its ledger rows back to failed.
 		steps = append([]func(context.Context, *Report, []string, []string) error{r.verifyAttachments}, steps...)
@@ -36,6 +36,7 @@ func (r *run) reconcile(ctx context.Context, report *Report) (*Report, error) {
 		}
 	}
 	report.Warnings = r.reportWarnings()
+	report.ticketFieldsRefused = r.fieldsRefused
 	report.Links = r.links
 	report.SearchConsole = r.searchConsole
 	report.PortalHome = r.portalHome
@@ -49,7 +50,7 @@ func (r *run) reconcile(ctx context.Context, report *Report) (*Report, error) {
 		// Nothing failed in the slice, but only the full run that follows can prove the account complete.
 		report.Status = StatusInterim
 	case !report.Verification.Tickets.Verified || !report.Verification.Contacts.Verified || !report.Verification.SavedReplies.Verified ||
-		!report.Verification.KnowledgeBase.Verified:
+		!report.Verification.KnowledgeBase.Verified || r.fieldsRefused:
 		report.Status = StatusUnverified
 	default:
 		report.Status = StatusOK
@@ -205,6 +206,11 @@ func missing(report *Report) []string {
 		{"knowledge base files", report.KnowledgeBase.Files}} {
 		if !report.DryRun && row.count.Imported < row.count.Source {
 			out = append(out, fmt.Sprintf("%s: %d of %d not imported", row.name, row.count.Source-row.count.Imported, row.count.Source))
+		}
+	}
+	for _, field := range report.TicketFields.Fields {
+		if !report.DryRun && field.Imported < field.Source {
+			out = append(out, fmt.Sprintf("ticket field %s: %d of %d not imported", field.Label, field.Source-field.Imported, field.Source))
 		}
 	}
 	if !report.DryRun && report.Attachments.ImportedBytes != report.Attachments.SourceBytes {

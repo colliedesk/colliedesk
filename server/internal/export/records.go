@@ -1619,6 +1619,46 @@ type ConversationHead struct {
 	// SLAApplies says response targets apply to it; SLA is its clocks as last counted.
 	SLAApplies bool            `json:"sla_applies"`
 	SLA        json.RawMessage `json:"sla"`
+	// Fields are the values of its custom fields, a cleared one with a null value. The fields
+	// themselves are in conversation-fields.ndjson.
+	Fields []ConversationFieldValue `json:"fields"`
+}
+
+// ConversationFieldValue is one custom field of a conversation: text, a number, a date
+// (YYYY-MM-DD) or a dropdown choice's label, with who wrote it last and from where.
+type ConversationFieldValue struct {
+	FieldID  string  `json:"field_id"`
+	Name     string  `json:"name"`
+	Type     string  `json:"type"`
+	Value    *string `json:"value"`
+	OptionID *string `json:"option_id"`
+	// Source is person, token (an AI agent) or import.
+	Source           string    `json:"source"`
+	UpdatedByAgentID *string   `json:"updated_by_agent_id"`
+	UpdatedAt        time.Time `json:"updated_at"`
+}
+
+// ConversationField is a custom field of conversations, archived ones included.
+type ConversationField struct {
+	ID                string                    `json:"id"`
+	Name              string                    `json:"name"`
+	Type              string                    `json:"type"`
+	RequiredOnClose   bool                      `json:"required_on_close"`
+	Position          int                       `json:"position"`
+	Options           []ConversationFieldOption `json:"options"`
+	CreatedByAgentID  *string                   `json:"created_by_agent_id"`
+	CreatedAt         time.Time                 `json:"created_at"`
+	UpdatedAt         time.Time                 `json:"updated_at"`
+	ArchivedAt        *time.Time                `json:"archived_at"`
+	ArchivedByAgentID *string                   `json:"archived_by_agent_id"`
+}
+
+// ConversationFieldOption is one choice of a dropdown field.
+type ConversationFieldOption struct {
+	ID         string     `json:"id"`
+	Label      string     `json:"label"`
+	Position   int        `json:"position"`
+	ArchivedAt *time.Time `json:"archived_at"`
 }
 
 // NumberSeries is a series conversations are numbered in.
@@ -1660,7 +1700,7 @@ type Conversation struct {
 }
 
 // Sink receives the records of one workspace in archive order: Workspace, then Agent*, Contact*,
-// ContactMerge*, Tag*, SavedReply*, SavedReplyVersion*, SavedView*, AgentRequest*, ImportJob*, ImportPerson*, ImportItem*, AIProvider*, AISlot*, AISettingsEvent*, AISourceConsent*, AIUsage*, AILookupServer*, AILookupCall*, AIDraft*, AITriage*, AIChatSession*, LiveChat*, ResultsBaseline*, ResultsHistory*, AIAutomaticLimits*, ResponseTargets*, MigrationRequest*, AutofixInstallation*, AutofixRepo*, AutofixConnector*, Fix*, FixEvent*, Channel*, ChannelEvent*, ChannelAILevel*, ChannelInboundEvent*, ChannelThread*, ChannelThreadItem*, ChannelSender*, NumberSeries*, ConversationThreadItem*, ConversationThreadKey*, IntakeGathering*, IntakeDecision*, IntakeEvalRun*, MessageMove*, SavedReplyApplication*, AIBacktest*, then per conversation BeginConversation, Message*, EndConversation. A conversation is
+// ContactMerge*, Tag*, ConversationField*, SavedReply*, SavedReplyVersion*, SavedView*, AgentRequest*, ImportJob*, ImportPerson*, ImportItem*, AIProvider*, AISlot*, AISettingsEvent*, AISourceConsent*, AIUsage*, AILookupServer*, AILookupCall*, AIDraft*, AITriage*, AIChatSession*, LiveChat*, ResultsBaseline*, ResultsHistory*, AIAutomaticLimits*, ResponseTargets*, MigrationRequest*, AutofixInstallation*, AutofixRepo*, AutofixConnector*, Fix*, FixEvent*, Channel*, ChannelEvent*, ChannelAILevel*, ChannelInboundEvent*, ChannelThread*, ChannelThreadItem*, ChannelSender*, NumberSeries*, ConversationThreadItem*, ConversationThreadKey*, IntakeGathering*, IntakeDecision*, IntakeEvalRun*, MessageMove*, SavedReplyApplication*, AIBacktest*, then per conversation BeginConversation, Message*, EndConversation. A conversation is
 // streamed message by message because one thread can be larger than any sensible page. Writer is the Sink that builds the archive.
 type Sink interface {
 	Workspace(Workspace) error
@@ -1670,6 +1710,7 @@ type Sink interface {
 	Contact(Contact) error
 	ContactMerge(ContactMerge) error
 	Tag(Tag) error
+	ConversationField(ConversationField) error
 	SavedReply(SavedReply) error
 	SavedReplyVersion(SavedReplyVersion) error
 	SavedView(SavedView) error

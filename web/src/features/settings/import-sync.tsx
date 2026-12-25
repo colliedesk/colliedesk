@@ -10,6 +10,8 @@ import { importMessages, syncMessages as m } from './import-messages';
 import { Confirm, Heading, KeyForm, ReportLedger, UndoButton } from './import-parts';
 import { ImportSteps } from './import-steps';
 import { onlyArchiveRefused } from './import-verdict';
+import { ImportFieldsReport } from './import-fields';
+import { fieldImportMessages } from './import-fields-messages';
 import './import-sync.css';
 
 // SwitchMail is what the workspace's email channels say for the I have switched question: the newest mail that
@@ -98,6 +100,7 @@ export function Sync(props: SyncProps) {
       return block(<>
         <StateLine tone={tone} word={word} when={when} live />
         <Facts rows={rows} />
+        {props.report && !props.report.ticket_fields && <p>{fieldImportMessages.oldSync}</p>}
         {retrying && <div className="warning-note">
           <p>{m.retryingNote(at(sync.last_error_at), at(sync.next_sync_at ?? job.next_run_at))}</p>
           {sync.last_error_message && <details><summary>{importMessages.failureDetail}</summary><p className="muted-copy sync-error-detail">{sync.last_error_message}</p></details>}
@@ -221,6 +224,7 @@ function Switched({ job, report, onUndo, onSyncAgain, busy, at }: SyncProps & { 
       : <p className="import-status" data-status="OK">{m.switchedOK}</p>}
     <Facts rows={[[m.factSwitched, at(sync.switched_at)], [m.factLast, at(sync.last_synced_at)]]} />
     {report && <ReportLedger report={report} />}
+    {report?.ticket_fields && <ImportFieldsReport report={report.ticket_fields} />}
     <div className="button-row">
       <a className="link-action" href={reportDownloadPath(job.id)} download>{importMessages.downloadReport}</a>
       <a className="link-action" href={`/api/v1/imports/${job.id}/report`} download={`freshdesk-import-${job.id}.json`}>{importMessages.downloadReportJSON}</a>

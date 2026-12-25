@@ -14,6 +14,10 @@ skip a row while nothing changes. A value the server does not know is a 400, nev
 typo must not look like "no conversations". Budget: `TestInboxListLatencyBudget` runs the new filters
 and sorts on 5,000 conversations at 100 ms p95 (measured 2 to 16 ms locally).
 
+`field` filters by [conversation fields](conversation-fields.md#lists): `<field id>.<option id>`, `.none`,
+`.any`, `.is.<text>`, `.min.<value>`, `.max.<value>`, comma-separated, at most 20. A comma or dot inside a
+text is percent-encoded before the list is split.
+
 ## Who replies next
 
 The filter and the sort read the same columns but answer different questions. `awaiting=team` is who

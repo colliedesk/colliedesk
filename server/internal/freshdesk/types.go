@@ -1,6 +1,9 @@
 package freshdesk
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 // The structs below follow the public Freshdesk API v2 documentation
 // (developers.freshdesk.com/api). Only the fields the importer uses are decoded.
@@ -71,6 +74,8 @@ type fdTicket struct {
 	UpdatedAt     time.Time `json:"updated_at"`
 	// Stats comes only from the list (include=stats); the archived view has none.
 	Stats *fdStats `json:"stats"`
+	// CustomFields are the values of the account's custom ticket fields by name; nil when a read has none.
+	CustomFields map[string]json.RawMessage `json:"custom_fields"`
 }
 
 // fdStats holds the three ticket stats the public API documents for include=stats.

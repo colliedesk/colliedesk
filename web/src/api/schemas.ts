@@ -129,6 +129,8 @@ const stringList = z.array(z.string());
 export const conversationOriginSchema = z.object({
   system: z.string(), external_id: z.string(), type: z.string().nullable(), source: z.string().nullable(),
   due_at: nullableDate, first_response_due_at: nullableDate, cc: stringList, forwarded_to: stringList, mailboxes: stringList.optional(),
+  // Values of the source's ticket fields that fit no field here (#443).
+  custom_fields: z.any(),
 }) satisfies z.ZodType<Generated<'ConversationOrigin'>>;
 export const messageOriginSchema = z.object({
   system: z.string(), external_id: z.string(),
