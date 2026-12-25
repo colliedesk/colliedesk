@@ -870,11 +870,19 @@ test('a time of today reads as the time only', () => {
 
 test('a finished import from before ticket fields came across says to import again; one with them does not', () => {
   const finished = job({ state: 'finished', phase: 'full', status: 'OK', preview: null });
-  page({ job: finished, report: { status: 'OK' } });
+  const groups = { groups: [], missing_at_source: [] };
+  page({ job: finished, report: { status: 'OK', ticket_groups: groups } });
   expect(screen.getByText(/This import ran before ticket fields came across/)).toBeInTheDocument();
   cleanup();
+  page({ job: finished, report: { status: 'OK', ticket_fields: { fields: [], not_mapped: [] }, ticket_groups: groups } });
+  expect(screen.queryByText(/ran before/)).not.toBeInTheDocument();
+  cleanup();
+  // Groups came later (#442): their own sentence, and one sentence where a report lacks both.
   page({ job: finished, report: { status: 'OK', ticket_fields: { fields: [], not_mapped: [] } } });
-  expect(screen.queryByText(/ran before ticket fields/)).not.toBeInTheDocument();
+  expect(screen.getByText('This import ran before groups came across. Import again to fill them in: nothing is copied twice.')).toBeInTheDocument();
+  cleanup();
+  page({ job: finished, report: { status: 'OK' } });
+  expect(screen.getByText('This import ran before groups and ticket fields came across. Import again to fill them in: nothing is copied twice.')).toBeInTheDocument();
 });
 
 // A team that was syncing before ticket fields came across gets them in the switch pass: that screen says so (#443).
@@ -886,4 +894,18 @@ test('the switched screen lists the ticket fields and what stayed on the convers
   expect(screen.getByRole('heading', { name: 'Ticket fields' })).toBeInTheDocument();
   expect(screen.getByRole('row', { name: /Order number/ })).toHaveTextContent('12');
   expect(screen.getByText('Related asset: 4 tickets, not a single value')).toBeInTheDocument();
+});
+
+test('a finished undo names the groups it kept, and how many more', () => {
+  const undo = job({ kind: 'undo', phase: 'undo', state: 'finished', has_report: true });
+  const report = (names: string[], total: number) => undoReportSchema.parse({ conversations: 55, contacts: 115, kept_groups: names, kept_groups_total: total });
+  page({ job: undo, undoReport: report(['Billing', 'Technical'], 2) });
+  expect(screen.getByRole('status')).toHaveTextContent('Import removed: 55 conversations and 115 contacts. What your team changed since stays. Kept 2 groups your team uses or changed: Billing, Technical.');
+  cleanup();
+  page({ job: undo, undoReport: report(['Billing'], 1) });
+  expect(screen.getByRole('status')).toHaveTextContent('Kept 1 group your team uses or changed: Billing.');
+  cleanup();
+  page({ job: undo, undoReport: report(Array.from({ length: 20 }, (_, index) => `Region ${index + 1}`), 25) });
+  expect(screen.getByRole('status')).toHaveTextContent('Kept 25 groups your team uses or changed: Region 1, Region 2,');
+  expect(screen.getByRole('status')).toHaveTextContent('Region 20 and 5 more.');
 });

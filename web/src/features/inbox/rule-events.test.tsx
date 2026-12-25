@@ -90,3 +90,16 @@ test('a rule after a wait says its wait and what it did, where it ran: after the
   expect(escalation.compareDocumentPosition(answered) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(answered.compareDocumentPosition(lineOf(/Weekend sweep/)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
+
+// Put in group (#442): what a rule did with groups, and why it skipped one.
+test('a rule says the group it put it in, who it unassigned, and the archived group it skipped', () => {
+  const grouped: Run = { rule_id: null, name: 'Invoices', at: '2026-12-01T10:24:01Z', outcome: 'applied', applied: [
+    { action: 'group', group: { id: '00000000-0000-4000-8000-000000000101', name: 'Billing' } },
+    { action: 'unassign', agent: { id: '55555555-5555-4555-8555-555555555555', name: 'Sam Lee' } }], skipped: [] };
+  const skipped: Run = { rule_id: null, name: 'Region', at: '2026-12-01T10:24:02Z', outcome: 'applied', applied: [],
+    skipped: [{ action: 'group', reason: 'group_archived', group: { id: '00000000-0000-4000-8000-000000000102', name: 'Old region' } }] };
+  render(<TimelinePanel conversation={{ ...thread, arrival_rules: [grouped, skipped] }} items={[first]} timezone="UTC" />);
+  const lines = [...document.querySelectorAll('.rule-event')];
+  expect(lines[0]).toHaveTextContent('Rule Invoices put it in Billing, unassigned Sam Lee');
+  expect(lines[1]).toHaveTextContent('Skipped: put in Old region, which is archived');
+});

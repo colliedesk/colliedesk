@@ -73,7 +73,7 @@ const CauseArchiveRefused = "archive_refused"
 // archive API: every other total Freshdesk reports was confirmed. Empty otherwise.
 func (r *Report) UnverifiedCause() string {
 	v := r.Verification
-	if r.Status == StatusUnverified && !r.ticketFieldsRefused && v.Tickets.Cause == CauseArchiveRefused && v.Contacts.Verified && v.SavedReplies.Verified && v.KnowledgeBase.Verified {
+	if r.Status == StatusUnverified && !r.ticketFieldsRefused && !r.ticketGroupsRefused && v.Tickets.Cause == CauseArchiveRefused && v.Contacts.Verified && v.SavedReplies.Verified && v.KnowledgeBase.Verified {
 		return CauseArchiveRefused
 	}
 	return ""
@@ -279,6 +279,10 @@ type Report struct {
 	TicketFields TicketFieldsReport `json:"ticket_fields"`
 	// ticketFieldsRefused: Freshdesk would not list the fields.
 	ticketFieldsRefused bool
+	// TicketGroups are the account's groups and what became of them (ticket-groups.go).
+	TicketGroups TicketGroupsReport `json:"ticket_groups"`
+	// ticketGroupsRefused: Freshdesk would not list the groups.
+	ticketGroupsRefused bool
 	// TrialExtendedTo is the new trial end when this run extended the workspace's trial.
 	TrialExtendedTo *time.Time `json:"trial_extended_to,omitempty"`
 	// TrialExtensionError is set when the import finished but the trial could not be extended;
@@ -314,7 +318,8 @@ type StorageCapCheck struct {
 // report never implies more than it delivers.
 var notImported = []string{
 	"Custom contact fields, and which choice of a dependent ticket field goes with which (each level is imported as its own dropdown)",
-	"Ticket group, product, company link, escalation flags, watchers, parent/child and merge links (the ticket's mailbox, from email_config_id, is kept to choose the email channel of its replies)",
+	"Group settings: automatic assignment, business hours and escalation",
+	"Ticket product, company link, escalation flags, watchers, parent/child and merge links (the ticket's mailbox, from email_config_id, is kept to choose the email channel of its replies)",
 	"Contact phone numbers, other emails, addresses, job titles and social handles",
 	"Companies other than their name (domains, notes, custom fields)",
 	"Message structured_body, notified_to and edit history (last_edited_*)",

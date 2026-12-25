@@ -19,7 +19,7 @@ import (
 // a saved view holds exactly these (ConversationFilters in the contract).
 var conversationFilterKeys = []string{"status", "priority", "assignee", "tag", "tag_match", "contact", "organization", "awaiting",
 	"has_pending_draft", "delivery_failed", "ai_to_check", "source", "channel", "created_after", "created_before", "updated_after", "updated_before", "sort", "search", "sla",
-	"satisfaction", "rated_after", "rated_before", "field"}
+	"satisfaction", "rated_after", "rated_before", "field", "group"}
 
 var (
 	// The statuses a list filters by: spam is the Spam view. settableStatuses are the ones a status change sets.
@@ -83,6 +83,14 @@ func conversationFilterFromQuery(query url.Values, channels []string) (store.Con
 	}
 	if err == nil && query.Get("channel_id") != "" {
 		filter.ChannelIDs, err = commaList("channel_id", strings.ToLower(query.Get("channel_id")), contactIDPattern.MatchString)
+	}
+	if err == nil && query.Get("group") != "" {
+		filter.Groups, err = commaList("group", strings.ToLower(query.Get("group")), func(value string) bool {
+			return value == domain.GroupFilterMine || value == domain.GroupFilterNone || contactIDPattern.MatchString(value)
+		})
+		if err == nil && len(filter.Groups) > domain.MaxGroupFilter {
+			err = filterError("group takes at most 50 values.")
+		}
 	}
 	if err != nil {
 		return filter, err

@@ -36,7 +36,7 @@ var toolsets = []Toolset{
 		"colliedesk_mentions_list", "colliedesk_mentions_mark_read", "colliedesk_reply_send", "colliedesk_reply_retry", "colliedesk_reply_draft",
 		"colliedesk_reply_draft_restore", "colliedesk_conversation_create", "colliedesk_conversation_start",
 		"colliedesk_messages_move", "colliedesk_message_moves_list", "colliedesk_message_move_undo",
-		"colliedesk_contacts_find", "colliedesk_contact_get", "colliedesk_contact_create", "colliedesk_contact_update", "colliedesk_contact_merge", "colliedesk_tags_list", "colliedesk_tag_rename", "colliedesk_tag_delete", "colliedesk_agents_list",
+		"colliedesk_contacts_find", "colliedesk_contact_get", "colliedesk_contact_create", "colliedesk_contact_update", "colliedesk_contact_merge", "colliedesk_tags_list", "colliedesk_tag_rename", "colliedesk_tag_delete", "colliedesk_agents_list", "colliedesk_groups_list",
 		"colliedesk_saved_replies_list", "colliedesk_saved_reply_get", "colliedesk_saved_reply_create", "colliedesk_saved_reply_apply", "colliedesk_saved_views_list",
 		"colliedesk_conversation_fields_list",
 		"colliedesk_kb_collections_list", "colliedesk_kb_articles_search", "colliedesk_kb_article_get", "colliedesk_kb_article_ask", "colliedesk_docs_search", "colliedesk_problem_report",
@@ -118,7 +118,7 @@ var toolsets = []Toolset{
 	{Name: "team", Doc: "the team: invites, roles and members, sign-in sessions and tokens", Tools: []string{
 		"colliedesk_invites_list", "colliedesk_invite_resend", "colliedesk_invite_revoke", "colliedesk_sessions_list", "colliedesk_session_revoke", "colliedesk_token_revoke",
 		"colliedesk_roles_list", "colliedesk_role_save", "colliedesk_role_delete", "colliedesk_role_reset",
-		"colliedesk_role_restore", "colliedesk_team_member_update",
+		"colliedesk_role_restore", "colliedesk_team_member_update", "colliedesk_group_save",
 	}},
 	{Name: "workspace", Doc: "the workspace and your account: settings, name and address, reply targets, numbering, results, history and team reports, billing, export and your own preferences", Tools: []string{
 		"colliedesk_workspace_settings_get", "colliedesk_workspace_settings_update", "colliedesk_workspace_slug_change",

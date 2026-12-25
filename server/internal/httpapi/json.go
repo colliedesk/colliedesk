@@ -61,7 +61,7 @@ func writeStoreError(response http.ResponseWriter, err error) {
 	if writePlanLimit(response, err) {
 		return
 	}
-	if writeFieldError(response, err) {
+	if writeFieldError(response, err) || writeGroupError(response, err) {
 		return
 	}
 	var database *pgconn.PgError

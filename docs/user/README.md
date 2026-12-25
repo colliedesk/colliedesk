@@ -20,6 +20,7 @@ Running Colliedesk on your own server? Install, email delivery, configuration an
 - [Saved replies](saved-replies.md)
 - [Tags](tags.md)
 - [Conversation fields: order number, product, dates](conversation-fields.md)
+- [Groups: a queue for each part of the team](groups.md)
 - [Customers (contacts)](contacts.md)
 - [Response targets](response-targets.md)
 - [Rules: route new conversations, and act on ones that waited](rules.md)

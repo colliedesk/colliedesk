@@ -23,6 +23,7 @@ type arrivalRuleActionsBody struct {
 	TagIDs     []string `json:"tag_ids"`
 	Priority   *string  `json:"priority"`
 	Status     *string  `json:"status"`
+	GroupID    *string  `json:"group_id"`
 }
 
 var (
@@ -40,6 +41,13 @@ func checkedRuleActions(body arrivalRuleActionsBody, problems map[string]string)
 			problems["actions.assignee_id"] = "Pick a team member by id from GET /api/v1/agents (colliedesk_agents_list)."
 		}
 		actions.AssigneeID = &id
+	}
+	if body.GroupID != nil {
+		id := strings.ToLower(*body.GroupID)
+		if !contactIDPattern.MatchString(id) {
+			problems["actions.group_id"] = "Pick a group by id from GET /api/v1/groups (colliedesk_groups_list)."
+		}
+		actions.GroupID = &id
 	}
 	if len(body.TagIDs) > domain.MaxArrivalRuleTags {
 		problems["actions.tag_ids"] = "A rule adds at most 10 tags."
@@ -125,7 +133,7 @@ func (a *API) createArrivalRule(response http.ResponseWriter, request *http.Requ
 		Position   *int                          `json:"position"`
 	}
 	if err := decodeJSON(request, &body); err != nil {
-		writeError(response, http.StatusBadRequest, "invalid_request", "A rule is a JSON object with name, conditions [{field, value}] and actions {assignee_id, tag_ids, priority, status}.")
+		writeError(response, http.StatusBadRequest, "invalid_request", "A rule is a JSON object with name, conditions [{field, value}] and actions {assignee_id, tag_ids, priority, status, group_id}.")
 		return
 	}
 	problems := map[string]string{}
@@ -149,7 +157,7 @@ func (a *API) createArrivalRule(response http.ResponseWriter, request *http.Requ
 	arrivalrules.CheckTimeShape(input.Trigger, input.Wait, input.Match, problems)
 	input.Conditions = arrivalrules.CheckConditions(body.Conditions, input.Trigger, problems)
 	if body.Actions == nil {
-		problems["actions"] = "Give the rule at least one action: an assignee, tags, a priority or a status."
+		problems["actions"] = "Give the rule at least one action: an assignee, tags, a priority, a status or a group."
 	} else {
 		input.Actions = checkedRuleActions(*body.Actions, problems)
 	}
@@ -228,15 +236,15 @@ func (a *API) updateArrivalRule(response http.ResponseWriter, request *http.Requ
 		var named arrivalRuleActionsBody
 		var keys map[string]json.RawMessage
 		if json.Unmarshal(body.Actions, &named) != nil || json.Unmarshal(body.Actions, &keys) != nil || keys == nil {
-			problems["actions"] = "actions is an object of assignee_id, tag_ids, priority and status."
+			problems["actions"] = "actions is an object of assignee_id, tag_ids, priority, status and group_id."
 		} else {
 			change.ActionKeys = map[string]bool{}
 			for key := range keys {
 				switch key {
-				case "assignee_id", "tag_ids", "priority", "status":
+				case "assignee_id", "tag_ids", "priority", "status", "group_id":
 					change.ActionKeys[key] = true
 				default:
-					problems["actions."+key] = "actions holds assignee_id, tag_ids, priority and status only."
+					problems["actions."+key] = "actions holds assignee_id, tag_ids, priority, status and group_id only."
 				}
 			}
 			actions := checkedRuleActions(named, problems)

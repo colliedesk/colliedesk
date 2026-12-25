@@ -144,6 +144,7 @@ func (a *API) updateConversation(response http.ResponseWriter, request *http.Req
 		TagIDs     *[]string       `json:"tag_ids"`
 		Notify     *bool           `json:"notify"`
 		Fields     json.RawMessage `json:"fields"`
+		GroupID    json.RawMessage `json:"group_id"`
 	}
 	_, err := readBody(request)
 	if err != nil || decodeJSON(request, &input) != nil {
@@ -159,6 +160,10 @@ func (a *API) updateConversation(response http.ResponseWriter, request *http.Req
 		}
 		assignee = &value
 	}
+	group, ok := groupChangeOf(response, input.GroupID)
+	if !ok {
+		return
+	}
 	fields, err := fieldValueChanges(input.Fields)
 	if err != nil {
 		writeStoreError(response, err)
@@ -171,7 +176,7 @@ func (a *API) updateConversation(response http.ResponseWriter, request *http.Req
 	}
 	item, err := a.store.UpdateConversation(request.Context(), identity.Workspace.ID, request.PathValue("id"), store.ConversationUpdate{
 		Status: input.Status, Priority: input.Priority, AssigneeID: assignee, TagIDs: input.TagIDs, ActorID: identity.Agent.ID, TokenID: tokenOf(request), Quiet: quiet,
-		Fields: fields,
+		Fields: fields, Group: group,
 	})
 	if err != nil {
 		writeStoreError(response, err)
