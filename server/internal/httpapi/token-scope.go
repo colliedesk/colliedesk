@@ -121,6 +121,12 @@ var routeAccess = map[string]TokenAccess{
 	"PATCH /api/v1/saved-views/{id}":                                need(auth.PermSavedViewsUpdate),
 	"DELETE /api/v1/saved-views/{id}":                               need(auth.PermSavedViewsDelete),
 	"POST /api/v1/saved-views/{id}/restore":                         need(auth.PermSavedViewsDelete),
+	// Field definitions are a workspace setting; a conversation's values go with the conversation.
+	"GET /api/v1/conversation-fields":         need(auth.PermConversationsRead),
+	"POST /api/v1/conversation-fields":        need(auth.PermWorkspaceUpdate),
+	"PATCH /api/v1/conversation-fields/{id}":  need(auth.PermWorkspaceUpdate),
+	"DELETE /api/v1/conversation-fields/{id}": need(auth.PermWorkspaceUpdate),
+	"GET /api/v1/conversations/{id}/fields":   need(auth.PermConversationsRead),
 	// Arrival rules route incoming mail like a channel's defaults, so they take the channel permissions.
 	"GET /api/v1/rules":                                                              need(auth.PermChannelsRead),
 	"GET /api/v1/rules/trash":                                                        need(auth.PermChannelsRead),

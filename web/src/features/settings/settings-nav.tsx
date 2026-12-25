@@ -62,8 +62,7 @@ export function settingsNavGroups(shown: Shown, page: SettingsPath, dots: Dots =
       ...item(messages.tags, '/settings/tags', Boolean(shown.tags)),
       // Rules route conversations as channels do, so whoever reads channels reads them (#103).
       ...item(messages.rules, '/settings/rules', shown.channels),
-      // Reserved: the page says what is coming, so the place is in the menu before the feature is.
-      ...item(settingsMessages.conversationFields, '/settings/fields', shown.conversations ?? shown.channels, page === '/settings/fields', { tag: settingsMessages.coming }),
+      ...item(settingsMessages.conversationFields, '/settings/fields', shown.conversations ?? shown.channels, page === '/settings/fields'),
       // Autofix shows even on a server without its GitHub App: the page names the settings the operator still needs.
       // While in preview it shows only in a browser that turned it on (autofix-preview.ts).
       ...item(messages.autofix, '/settings/autofix', shown.autofix !== false && autofixPreviewOn()),

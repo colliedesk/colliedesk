@@ -476,7 +476,6 @@ const membersRoute = createRoute({ getParentRoute: () => rootRoute, path: '/sett
     return <SettingsChunkPage title={messages.members} render={({ MembersRoute }) =>
       <MembersRoute tab={tab === 'roles' ? 'advanced' : tab} onTab={(next, how) => void navigate({ to: '/settings/members', search: { tab: next }, replace: how === 'key' })} />} />;
   } });
-// Reserved: the menu holds the place of Conversation fields, and the page says what is coming.
 const fieldsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/settings/fields', loader: pageChunk(settingsRoutePart),
   component: () => <SettingsChunkPage title={conversationFieldsTitle} render={({ FieldsRoute }) => <FieldsRoute />} /> });
 const savedRepliesRoute = createRoute({ getParentRoute: () => rootRoute, path: '/settings/saved-replies', loader: pageChunk(settingsRoutePart),

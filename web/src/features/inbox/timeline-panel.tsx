@@ -25,6 +25,7 @@ import type { AIDraft } from './ai-draft-api';
 import { autoAnswerPart } from './auto-answer-part';
 import { satisfactionPart } from './satisfaction-part';
 import { RuleEventSlot, ruleEventPlaces } from './rule-events';
+import { needsFields } from './fields/needs-fields';
 
 interface TimelinePanelProps {
   conversation?: Conversation;
@@ -116,7 +117,7 @@ function StatusButton({ conversation, onSetStatus, noticesFailed, resolveTip }: 
     if (busy || waiting) return;
     setBusy(target);
     setFailed(false);
-    (quiet ? onSetStatus(target, { notify: false }) : onSetStatus(target)).catch(() => setFailed(true)).finally(() => setBusy(undefined));
+    (quiet ? onSetStatus(target, { notify: false }) : onSetStatus(target)).catch((error) => setFailed(!needsFields(error))).finally(() => setBusy(undefined));
   };
   // Resolve says what comes after it; where it already has a tip (it asks for a rating), that comes first.
   const next = !done && !busy ? resolveTip : undefined;

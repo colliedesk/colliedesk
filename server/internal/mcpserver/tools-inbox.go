@@ -67,9 +67,11 @@ type inboxArgs struct {
 	Query           string     `json:"query"`
 	Result          string     `json:"result"`
 	Report          string     `json:"report"`
-	Limit           int        `json:"limit"`
-	Cursor          string     `json:"cursor"`
-	Detail          string     `json:"detail"`
+	// Fields are conditions on conversation fields, by name.
+	Fields []fieldCondition `json:"fields"`
+	Limit  int              `json:"limit"`
+	Cursor string           `json:"cursor"`
+	Detail string           `json:"detail"`
 }
 
 type inboxOut struct {
@@ -191,6 +193,13 @@ func (c *call) inboxQuery(args inboxArgs) (url.Values, error) {
 		if value != nil {
 			query.Set(key, strconv.FormatBool(*value))
 		}
+	}
+	if len(args.Fields) > 0 {
+		filter, err := c.fieldFilter(args.Fields)
+		if err != nil {
+			return nil, err
+		}
+		set("field", filter)
 	}
 	return query, nil
 }

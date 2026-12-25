@@ -47,11 +47,15 @@ test('in-app freshdesk import: an admin reads the account, imports it in the bac
     const before = await (await page.request.get(`${baseURL}/api/v1/conversations`)).json() as { items: unknown[] };
     expect(before.items).toHaveLength(0);
 
+    await expect(page.getByRole('heading', { name: '2 ticket fields come across, with their values' })).toBeVisible();
+
     await page.getByRole('button', { name: 'Start import' }).click();
     await expect(page.getByRole('heading', { name: 'Import complete' })).toBeVisible({ timeout: 180_000 });
     const tickets = page.getByRole('row', { name: /^Tickets/ });
     await expect(tickets.getByRole('cell')).toHaveText(['300', '300', '—']);
     await expect(page.getByRole('row', { name: /^Messages/ }).getByRole('cell')).toHaveText(['960', '960', '—']);
+    await expect(page.getByRole('row', { name: /^Order number/ }).getByRole('cell')).toHaveText([`${fixture.orderNumbers}`, `${fixture.orderNumbers}`]);
+    await expect(page.getByRole('row', { name: /^Plan/ }).getByRole('cell')).toHaveText([`${fixture.plans}`, `${fixture.plans}`]);
     await expect(page.getByRole('row', { name: /^Attachments/ }).getByRole('cell')).toHaveText(['40', '40', '—']);
     await expect(page.getByRole('link', { name: 'Download report' })).toHaveAttribute('href', /\/report\?format=markdown$/);
     expect(await page.content()).not.toContain(apiKey);

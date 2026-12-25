@@ -1409,6 +1409,7 @@
  "TestControlRefusesNameThatResolvedToPrivateAddress": 0.0,
  "TestConversationAndContactCreateNeedTheSendTier": 1.88,
  "TestConversationCanBeStreamedMessageByMessage": 0.0,
+ "TestConversationFieldsLatencyBudget": 9.2,
  "TestConversationFieldsMapToColliedesk": 2.17,
  "TestConversationFiltersNarrowTheInbox": 1.39,
  "TestConversationFiltersNeverCrossWorkspaces": 1.36,

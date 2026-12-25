@@ -32,12 +32,13 @@ import { ports, scratchDir } from './checkout';
 //     (resolved) and 3 (closed) resolved at 40 minutes, closed ones closed at 45
 //   canned responses: folder 801 "General" holds 2 (ids 9101, 9102), personal folder 802 "My drafts" holds 1 (id 9103)
 //   tags: every 3rd ticket "billing"; ticket ids 1, 4, 7, ... "shipping" and "vip"
+//   ticket fields (#443): "Order number" (text) on every ticket, "Plan" (dropdown) on every 2nd (150); none needed to close
 // Between two steps of a test, changeTicket answers in Freshdesk after the import (#98, the sync until the
 // team switches): the ticket gets a newer updated_at, a new status, the tag "followup" and one more customer
 // reply with an attachment (id 920_000 + ticket id), as a ticket a team still works in Freshdesk does.
 export const fixture = {
   tickets: 300, archivedTicket: 150, contacts: 120, inactiveContacts: 12, messages: 960, attachments: 40, timeEntries: 15,
-  searchableTicket: 42, searchableWord: 'Rotterdam', savedReplies: 2, personalCanned: 1,
+  searchableTicket: 42, searchableWord: 'Rotterdam', savedReplies: 2, personalCanned: 1, orderNumbers: 300, plans: 150,
   kbArticleCreatedAt: '2023-05-01T09:00:00Z', kbArticleUpdatedAt: '2023-06-01T09:00:00Z',
 } as const;
 
@@ -158,6 +159,11 @@ export class FakeFreshdesk {
     } else if (parts[0] === 'contacts' && parts.length === 2) {
       const contact = this.contacts().find((item) => item.id === id);
       json(response, contact ? 200 : 404, contact ?? { message: 'not found' });
+    } else if (path === '/api/v2/ticket_fields') {
+      json(response, 200, [
+        { id: 10, name: 'cf_order_number', label: 'Order number', type: 'custom_text', default: false, required_for_closure: false },
+        { id: 11, name: 'cf_plan', label: 'Plan', type: 'custom_dropdown', default: false, required_for_closure: false, choices: ['Free', 'Pro'] },
+      ]);
     } else if (path === '/api/v2/canned_response_folders') {
       if (this.options.cannedUnavailable) { json(response, 404, { message: 'not found' }); return; }
       this.page(response, url, [
@@ -293,6 +299,7 @@ export class FakeFreshdesk {
       spam: false, deleted: false, requester_id: 1001 + requesterIndex(id), responder_id: id % 4 === 0 ? 101 : null,
       company_id: null, group_id: null, tags: [...(id % 3 === 0 ? ['billing'] : []), ...(id % 3 === 1 ? ['shipping', 'vip'] : [])],
       due_by: null, fr_due_by: null, cc_emails: [], fwd_emails: [], to_emails: null,
+      custom_fields: { cf_order_number: `A-${10_000 + id}`, cf_plan: id % 2 === 0 ? (id % 4 === 0 ? 'Pro' : 'Free') : null },
       created_at: iso(created), updated_at: iso(created + 30 * 60_000),
     };
     const change = this.changed.get(id);

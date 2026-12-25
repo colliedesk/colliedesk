@@ -15,12 +15,12 @@ async function newDesk(page: Page, label: string): Promise<void> {
 
 const at = (page: Page) => { const url = new URL(page.url()); return `${url.pathname}${url.search}${url.hash}`; };
 
-test('the menu lists the eleven items and the reserved Conversation fields, with no sub-items, and the reserved page says what is coming', async ({ page }) => {
+test('the menu lists the twelve items, with no sub-items, and Conversation fields opens its page', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await newDesk(page, 'E2E settings menu');
   await page.goto(`${baseURL}/settings/channels`);
   const menu = page.getByRole('navigation', { name: 'Settings sections' });
-  await expect(menu.getByRole('link')).toHaveText(['Account', 'General', 'Members', 'Channels', 'Help chat', 'Response targets', 'AI & agents', 'Saved replies', 'Tags', 'Rules', 'Conversation fields Coming', 'Data']);
+  await expect(menu.getByRole('link')).toHaveText(['Account', 'General', 'Members', 'Channels', 'Help chat', 'Response targets', 'AI & agents', 'Saved replies', 'Tags', 'Rules', 'Conversation fields', 'Data']);
   await expect(menu.getByRole('link', { name: 'Channels' })).toHaveAttribute('aria-current', 'page');
   await expect(menu.locator('ul ul')).toHaveCount(0);
   // A channel type is not an item, but Help chat is a page of its own (#405): it is not current on Channels.
@@ -30,7 +30,7 @@ test('the menu lists the eleven items and the reserved Conversation fields, with
   await menu.getByRole('link', { name: /^Conversation fields/ }).click();
   await expect(page).toHaveURL(`${baseURL}/settings/fields`);
   await expect(page.getByRole('heading', { level: 1, name: 'Conversation fields' })).toBeVisible();
-  await expect(page.getByText(/^Coming — imported from Freshdesk ticket fields/)).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Keep the order number, product or date beside every conversation' })).toBeVisible();
   await expect(menu.getByRole('link', { name: /^Conversation fields/ })).toHaveAttribute('aria-current', 'page');
 });
 
@@ -205,7 +205,7 @@ test('on a phone the list of settings shows the new menu, and a page goes back t
   await newDesk(page, 'E2E settings phone menu');
   await page.goto(`${baseURL}/settings`);
   const list = page.getByRole('navigation', { name: 'Settings sections' });
-  await expect(list.getByRole('link')).toHaveText(['Account', 'General', 'Members', 'Channels', 'Help chat', 'Response targets', 'AI & agents', 'Saved replies', 'Tags', 'Rules', 'Conversation fields Coming', 'Data']);
+  await expect(list.getByRole('link')).toHaveText(['Account', 'General', 'Members', 'Channels', 'Help chat', 'Response targets', 'AI & agents', 'Saved replies', 'Tags', 'Rules', 'Conversation fields', 'Data']);
   await list.getByRole('link', { name: 'Members', exact: true }).click();
   await expect(page).toHaveURL(`${baseURL}/settings/members`);
   await expect(page.getByRole('tab', { name: /^People/ })).toBeVisible();

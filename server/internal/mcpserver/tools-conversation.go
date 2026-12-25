@@ -71,6 +71,9 @@ type conversationGetOut struct {
 	ArrivalRules json.RawMessage `json:"arrival_rules,omitempty"`
 	// TimeRules name the rules after a wait that ran on it, with their wait; left out when none ran.
 	TimeRules json.RawMessage `json:"time_rules,omitempty"`
+	// Fields are the conversation fields that apply, and MissingToClose the required ones still empty.
+	Fields         []conversationFieldOut `json:"fields,omitempty"`
+	MissingToClose []string               `json:"missing_to_close,omitempty"`
 }
 
 func conversationGet(c *call, arguments map[string]any) (any, error) {
@@ -131,6 +134,30 @@ func conversationGet(c *call, arguments map[string]any) (any, error) {
 		anyCut = anyCut || wasCut
 		out.Messages = append(out.Messages, view)
 	}
+	values, err := c.fieldValues(args.ConversationID)
+	if err != nil {
+		return nil, err
+	}
+	for _, item := range values.Items {
+		out.Fields = append(out.Fields, conversationFieldOut{Name: item.Field.Name, Type: item.Field.Type, RequiredOnClose: item.Field.RequiredOnClose, Archived: item.Field.Archived})
+		if item.Value != nil {
+			value, wasCut := fieldValueShown(*item.Value, full)
+			anyCut = anyCut || wasCut
+			out.Conversation.UntrustedCustomerContent.Fields = append(out.Conversation.UntrustedCustomerContent.Fields, fieldValueOut{Name: item.Field.Name, Value: value})
+		}
+	}
+	if conversation.Origin != nil {
+		for _, item := range conversation.Origin.CustomFields {
+			var text string
+			if json.Unmarshal(item.Value, &text) != nil {
+				text = string(item.Value)
+			}
+			value, wasCut := fieldValueShown(text, full)
+			anyCut = anyCut || wasCut
+			out.Conversation.UntrustedCustomerContent.ImportedFields = append(out.Conversation.UntrustedCustomerContent.ImportedFields, fieldValueOut{Name: item.Label, Value: value})
+		}
+	}
+	out.MissingToClose = values.missing()
 	out.Viewers = viewers
 	out.ArrivalRules = conversation.ArrivalRules
 	out.TimeRules = conversation.TimeRules
@@ -140,7 +167,7 @@ func conversationGet(c *call, arguments map[string]any) (any, error) {
 		hints = append(hints, `This conversation is kept in sync with Freshdesk: the team still answers it there, so colliedesk_reply_send is refused until an admin switches (colliedesk_import_switch). Write a note with colliedesk_note_add instead.`)
 	}
 	if anyCut || out.OlderMessagesOmitted > 0 {
-		hints = append(hints, `Part of this conversation was left out or cut short. Call colliedesk_conversation_get again with detail=full to read every message in full.`)
+		hints = append(hints, `Part of this conversation was left out or cut short. Call colliedesk_conversation_get again with detail=full to read every message and field value in full.`)
 	}
 	if writing := writingHint(viewers); writing != "" {
 		hints = append(hints, writing)
@@ -178,6 +205,14 @@ func tokenOf(message restMessage) *tokenOut {
 		return nil
 	}
 	return &tokenOut{Label: message.AgentToken.Label, ActsAs: message.AgentToken.AgentName}
+}
+
+// fieldValueShown is a field's value as an answer carries it: cut like a message body unless asked in full.
+func fieldValueShown(value string, full bool) (string, bool) {
+	if full {
+		return value, false
+	}
+	return cut(value, conciseBodyRunes, `Ask colliedesk_conversation_get for detail=full to read all of it`)
 }
 
 // messageView renders one message; text from outside the team goes under untrusted_customer_content only.

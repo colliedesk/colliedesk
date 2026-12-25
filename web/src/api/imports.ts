@@ -21,11 +21,24 @@ export const portalHelpCenterSchema = z.object({
   status: z.enum(['primary', 'created', 'existing', 'planned', 'over_limit', 'trashed', 'failed']),
 }) satisfies z.ZodType<Generated<'ImportPortalHelpCenter'>>;
 export type PortalHelpCenter = z.infer<typeof portalHelpCenterSchema>;
+// The custom ticket fields of the account and what each becomes (#443).
+const fieldKind = z.enum(['text', 'number', 'dropdown', 'date']);
+const ticketFieldPreviewSchema = z.object({ label: z.string(), group: z.string(), type: z.string(), becomes: fieldKind.nullable(), required_on_close: z.boolean() }) satisfies z.ZodType<Generated<'ImportTicketFieldPreview'>>;
+const ticketFieldsReportSchema = z.object({
+  fields: z.array(z.object({
+    name: z.string(), label: z.string(), group: z.string(), type: z.string(), field_id: z.string().nullable(), becomes: fieldKind, created: z.boolean(), required_on_close: z.boolean(),
+    source: z.number().int(), imported: z.number().int(), kept_changed_here: z.number().int(), note: z.string(),
+  })),
+  not_mapped: z.array(z.object({ name: z.string(), label: z.string(), type: z.string(), tickets: z.number().int(), reason: z.string() })),
+}) satisfies z.ZodType<Generated<'ImportTicketFieldsReport'>>;
+export type TicketFieldPreview = z.infer<typeof ticketFieldPreviewSchema>;
+export type TicketFieldsReport = z.infer<typeof ticketFieldsReportSchema>;
 export const importPreviewSchema = z.object({
   domain: z.string(), account_id: z.number().int(), source: z.string(),
   agents: z.array(z.object({ id: z.number().int(), name: z.string(), email: z.string(), active: z.boolean() })),
   companies: z.number().int(), contacts: z.number().int().nullable(), tickets_outside_archive: z.number().int().nullable(),
   highest_listed_ticket_id: z.number().int(), archive: accessSchema, canned_responses: accessSchema, knowledge_base: accessSchema,
+  ticket_fields_access: accessSchema.optional(), ticket_fields: z.array(ticketFieldPreviewSchema).optional(),
   help_centers: z.array(portalHelpCenterSchema).optional(),
   rate_limit_per_minute: z.number().int(), api_calls: z.number().int(), checked_at: z.string().datetime(),
 }) satisfies z.ZodType<Generated<'ImportPreview'>>;
@@ -89,6 +102,7 @@ export const importReportSchema = z.object({
   missing: z.array(z.string()).nullable().optional(),
   failures: z.array(z.object({ entity: z.string(), freshdesk_id: z.string(), ticket_id: z.string().optional(), error: z.string() })).nullable().optional(),
   links: linksSchema.optional(),
+  ticket_fields: ticketFieldsReportSchema.optional(),
 }).passthrough();
 // An undo's report says what it removed, with counts, not the import's report.
 export const undoReportSchema = z.object({ conversations: z.number(), contacts: z.number() }).passthrough();

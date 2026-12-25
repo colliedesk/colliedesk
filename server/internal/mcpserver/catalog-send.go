@@ -22,10 +22,11 @@ func replySendSpec() Spec {
 			`files attaches up to 10 files, ` + inlineFilesLimitWords + ` in total per call (base64); they are emailed with the reply. ` +
 			`Pass ai_draft_id when the reply is written from a draft (colliedesk_ai_draft_get, colliedesk_ai_drafts_list), so the draft records how close the reply stayed to it; a draft that is not this conversation's ready one is refused and nothing is sent. ` +
 			`Without ai_draft_file_ids, every file of that draft is sent with the reply; ai_draft_file_ids names the ones to send (an empty list sends none). The draft's files and files count together toward 10 files and 10 MiB. ` +
-			`status is set once the reply is sent (conversations:update, checked first); if that fails, status_not_set says so: do not resend, use colliedesk_conversation_update. `,
+			`status is set once the reply is sent (conversations:update, checked first); if that fails, status_not_set says so: do not resend, use colliedesk_conversation_update. ` +
+			`status resolved with a required field empty sends nothing. `,
 		BodyNeeds: []string{"messages:send"},
 		REST: []string{"POST /api/v1/conversations/{id}/messages", "GET /api/v1/conversations/{id}/messages", "GET /api/v1/agents", "GET /api/v1/inbox/activity",
-			"PATCH /api/v1/conversations/{id}", "GET /api/v1/auth/me"},
+			"PATCH /api/v1/conversations/{id}", "GET /api/v1/auth/me", "GET /api/v1/conversations/{id}/fields"},
 		Input: `{"type":"object","additionalProperties":false,"required":["conversation_id","body","seen_reply_number"],"properties":{` +
 			`"conversation_id":{"type":"string",` + uuid + `},` +
 			`"seen_reply_number":{"type":"integer","minimum":0,"description":"latest_reply_number from the colliedesk_conversation_get you based this reply on."},` +

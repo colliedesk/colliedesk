@@ -123,3 +123,8 @@ test('a number of the imported history opens its conversations, one question too
     expect(inboxQueryFromSearch({ status: 'all', result })).toEqual({ status: 'all', result });
   }
 });
+
+test('a condition on a team field is kept in the address, one without its field id is dropped', () => {
+  const id = '2f0c1c9e-6a3b-4a0d-9e1b-0d6b2a9c7b11';
+  expect(inboxQueryFromSearch({ field: `${id}.none,${id}.min.50,nonsense` }).field).toBe(`${id}.none,${id}.min.50`);
+});

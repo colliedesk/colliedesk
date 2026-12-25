@@ -27,8 +27,6 @@ export const settingsMessages = {
   confirmDelete: 'Delete',
   conversationFields: conversationFieldsTitle,
   fieldsLead: 'Extra details on every conversation, like order number.',
-  fieldsComingTitle: 'Coming — imported from Freshdesk ticket fields',
-  fieldsComingBody: 'When this ships, the Freshdesk import brings your ticket fields across as conversation fields, with their values on old conversations. Until then, tags carry that detail.',
   groupsComingTitle: 'Coming — groups imported from Freshdesk',
   groupsComingBody: 'When this ships, you can put people in groups such as Billing or Technical, and the Freshdesk import brings your groups across. Until then, tags carry that detail.',
   followProgress: 'Follow progress',

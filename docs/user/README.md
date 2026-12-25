@@ -19,6 +19,7 @@ Running Colliedesk on your own server? Install, email delivery, configuration an
 - [Mentions: ask a teammate in a private note](mentions.md)
 - [Saved replies](saved-replies.md)
 - [Tags](tags.md)
+- [Conversation fields: order number, product, dates](conversation-fields.md)
 - [Customers (contacts)](contacts.md)
 - [Response targets](response-targets.md)
 - [Rules: route new conversations, and act on ones that waited](rules.md)

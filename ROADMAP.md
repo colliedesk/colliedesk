@@ -61,6 +61,8 @@ uptime and self-hosted installs.
   addresses on Colliedesk Cloud that can still show it.
 - **Time logging**: log minutes on a conversation, billable or not, and see and export the time of a
   period per company.
+- **Conversation fields**: text, number, dropdown and date fields on every conversation, needed to
+  resolve if you say so, filtered in saved views, and brought over from Freshdesk with their values.
 
 ## Next
 

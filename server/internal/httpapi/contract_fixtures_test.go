@@ -2,6 +2,7 @@ package httpapi_test
 
 import (
 	"context"
+	"encoding/json"
 	"github.com/colliedesk/colliedesk/server/internal/autofixworker"
 	"github.com/colliedesk/colliedesk/server/internal/cursor/cursortest"
 	"html"
@@ -54,14 +55,16 @@ type contractFixture struct {
 	trashReplySeen               string
 	updateViewID, deleteViewID   string
 	updateViewSeen               string
-	trashViewID                  string
-	attachmentID                 string
-	mailImagePath                string
-	remoteImageURL               string
-	redeemToken, logoutToken     string
-	usedInviteToken              string
-	inboundSecret                string
-	failedReplyID                string
+	// fieldID is a dropdown with a value on conversationID, changed by its case; deleteFieldID was never used.
+	fieldID, fieldSeen, deleteFieldID string
+	trashViewID                       string
+	attachmentID                      string
+	mailImagePath                     string
+	remoteImageURL                    string
+	redeemToken, logoutToken          string
+	usedInviteToken                   string
+	inboundSecret                     string
+	failedReplyID                     string
 	// noteID is a note of the admin that the contract case asks the agent on.
 	noteID                   string
 	deleteChannelToken       string
@@ -183,6 +186,7 @@ func newContractFixture(t *testing.T) contractFixture {
 	if response := request(t, api, http.MethodDelete, "/api/v1/saved-views/"+trashViewID, nil, adminToken, nil); response.Code != http.StatusOK {
 		t.Fatalf("trash contract view status=%d body=%s", response.Code, response.Body.String())
 	}
+	fieldID, fieldSeen, deleteFieldID := seedContractFields(t, api, adminToken, conversationID)
 
 	inviteID, agentURL := createContractInvite(t, api, adminToken, "agent@contract-all.example.com", "agent")
 	agentRedeem := request(t, api, http.MethodPost, "/api/v1/auth/redeem", map[string]any{"token": linkToken(t, agentURL)}, "", nil)
@@ -336,7 +340,31 @@ func newContractFixture(t *testing.T) contractFixture {
 	oauthClientID := registerContractOAuthClient(t, api)
 	return contractFixture{lookupURL: lookups.URL(), lookupServerID: lookupServerID, trialOfferToken: trialOfferToken, trialAcceptToken: trialAcceptToken, oauthClientID: oauthClientID, intakeCardID: intakeCardID, operatorRequestID: operatorRequestID, operatorCancelID: operatorCancelID, operatorLink: operatorLink, operatorToken: operatorToken, operatorLogoutToken: operatorLogoutToken, operatorCookie: operatorCookie, github: github, fixID: fixID, webFormChannelID: channelIDs["web_form"], emailChannelID: channelIDs["email"], secondEmailChannelID: billing.ID, aiTriageAutoID: aiTriageAutoID, aiTriageAutoConversation: autoTriageConversation, aiDraftID: aiDraftID, aiChatID: aiChatID, backtestID: backtestID, backtestDeleteID: backtestDeleteID, aiTriageID: aiTriageID, aiTriageOtherID: aiTriageOtherID, aiTriageOtherConversation: otherTriageConversation, aiTriageNewConversation: newTriageConversation, aiDraftsProviderID: draftsProvider, aiProviderID: aiProviderID, imports: imports, requestToken: requestToken, approveRequestID: approveRequestID, rejectRequestID: rejectRequestID, cancelRequestID: cancelRequestID, roleID: roleID, spareRoleID: spareRoleID, deletedRoleID: deletedRoleID, agentID: agentID, api: api, portalToken: portalToken, webhookBody: string(subscription.event("subscription.updated")), inboundSecret: inboundSecret, failedReplyID: failedReplyID, noteID: noteID, deleteChannelToken: deleteChannelToken, adminToken: adminToken, agentToken: agentSession.Token,
 		contactID: contactID, conversationID: conversationID, mergeDuplicateID: mergeDuplicateID, undoMergeID: undoMergeID, timeEntryID: timeEntryID, inviteID: inviteID, sessionID: sessionID,
-		updateTagID: updateTagID, deleteTagID: deleteTagID, updateReplyID: updateReplyID, updateReplySeen: updateReplySeen, deleteReplyID: deleteReplyID, trashReplyID: trashReplyID, restoreReplyID: restoreReplyID, restoreReplySeen: restoreReplySeen, deleteReplySeen: deleteReplySeen, trashReplySeen: trashReplySeen, updateViewID: updateViewID, updateViewSeen: updateViewSeen, deleteViewID: deleteViewID, trashViewID: trashViewID, attachmentID: attachmentID, mailImagePath: mailImagePath, remoteImageURL: imageHost.URL + "/pasted.png", redeemToken: linkToken(t, redeemURL), usedInviteToken: linkToken(t, agentURL), logoutToken: logout.Token, kb: kb, kbTemplates: kbTemplates, kbReviews: kbReviews, rules: rules}
+		updateTagID: updateTagID, deleteTagID: deleteTagID, updateReplyID: updateReplyID, updateReplySeen: updateReplySeen, deleteReplyID: deleteReplyID, trashReplyID: trashReplyID, restoreReplyID: restoreReplyID, restoreReplySeen: restoreReplySeen, deleteReplySeen: deleteReplySeen, trashReplySeen: trashReplySeen, updateViewID: updateViewID, updateViewSeen: updateViewSeen, deleteViewID: deleteViewID, trashViewID: trashViewID, fieldID: fieldID, fieldSeen: fieldSeen, deleteFieldID: deleteFieldID, attachmentID: attachmentID, mailImagePath: mailImagePath, remoteImageURL: imageHost.URL + "/pasted.png", redeemToken: linkToken(t, redeemURL), usedInviteToken: linkToken(t, agentURL), logoutToken: logout.Token, kb: kb, kbTemplates: kbTemplates, kbReviews: kbReviews, rules: rules}
+}
+
+// seedContractFields adds a required field that stays empty on the conversation, a dropdown with a
+// value there, and a field nothing ever used.
+func seedContractFields(t *testing.T, api http.Handler, admin, conversationID string) (fieldID, fieldSeen, deleteFieldID string) {
+	t.Helper()
+	add := func(input map[string]any) (string, string) {
+		response := request(t, api, http.MethodPost, "/api/v1/conversation-fields", input, admin, nil)
+		var field struct {
+			ID        string `json:"id"`
+			UpdatedAt string `json:"updated_at"`
+		}
+		if response.Code != http.StatusCreated || json.Unmarshal(response.Body.Bytes(), &field) != nil {
+			t.Fatalf("contract field status=%d body=%s", response.Code, response.Body.String())
+		}
+		return field.ID, field.UpdatedAt
+	}
+	add(map[string]any{"name": "Contract order number", "type": "text", "required_on_close": true})
+	fieldID, fieldSeen = add(map[string]any{"name": "Contract plan", "type": "dropdown", "options": []string{"Free", "Paid"}})
+	deleteFieldID, _ = add(map[string]any{"name": "Contract unused", "type": "number"})
+	if response := request(t, api, http.MethodPatch, "/api/v1/conversations/"+conversationID, map[string]any{"fields": []map[string]any{{"id": fieldID, "value": "Paid"}}}, admin, nil); response.Code != http.StatusOK {
+		t.Fatalf("contract field value status=%d body=%s", response.Code, response.Body.String())
+	}
+	return fieldID, fieldSeen, deleteFieldID
 }
 
 // seedMailImage gives the conversation's incoming message HTML with one remote image and returns the

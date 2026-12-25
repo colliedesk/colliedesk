@@ -99,6 +99,8 @@ var toolDocs = map[string]string{
 	"colliedesk_saved_view_create":                   "Saves inbox or knowledge base article filters as a personal or shared view",
 	"colliedesk_saved_view_update":                   "Changes the name, the filters or who sees a view",
 	"colliedesk_saved_view_trash":                    "Moves a view to the trash for 30 days, or takes it back out; changes no conversation",
+	"colliedesk_conversation_fields_list":            "Lists the [conversation fields](conversation-fields.md) the team keeps: name, type, dropdown options and whether one is required before resolving",
+	"colliedesk_conversation_field_save":             "Adds, changes, archives, restores or deletes a [conversation field](conversation-fields.md); a field that holds values is archived, never deleted",
 	"colliedesk_rules_list":                          "Lists the [rules](rules.md), on arrival and after a wait, in order, with what they did, failures and warnings, or the ones in the trash",
 	"colliedesk_rule_save":                           "Adds a rule on arrival or after a wait, or changes one: conditions, actions, wait, on or off, its place in the order",
 	"colliedesk_rule_trash":                          "Moves a rule to the trash for 30 days, or puts it back in its place; changes no conversation",

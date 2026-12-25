@@ -122,6 +122,12 @@ func readAppliedSavedReply(ctx context.Context, tx pgx.Tx, workspaceID, conversa
 	if status == "spam" && reply.actions.Status != nil {
 		return reply, ErrConversationSpam
 	}
+	// A status that would close it with a required field empty is refused before any reply is sent.
+	if reply.actions.Status != nil {
+		if err := refuseMissingFields(ctx, tx, workspaceID, []string{conversationID}, *reply.actions.Status); err != nil {
+			return reply, err
+		}
+	}
 	reply.text = domain.RenderSavedReply(body, customer, domain.AgentSignatureName(displayName, email))
 	return reply, nil
 }
@@ -331,7 +337,8 @@ func (s *Store) UndoSavedReplyApplication(ctx context.Context, workspaceID strin
 		if err != nil {
 			return domain.SavedReplyApplication{}, err
 		}
-		update := ConversationUpdate{ActorID: actor.AgentID, TokenID: actor.TokenID}
+		// Undoing gives back the status from before, required fields or not.
+		update := ConversationUpdate{ActorID: actor.AgentID, TokenID: actor.TokenID, FieldsMayBeMissing: true}
 		if change := applied.Status; change != nil {
 			if now.Status == *change.To {
 				update.Status = change.From

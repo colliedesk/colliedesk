@@ -1282,7 +1282,7 @@ export interface paths {
         head?: never;
         /**
          * Change up to 50 conversations at once
-         * @description All or nothing: one transaction. A conversation id that is missing or belongs to another workspace answers 404 and changes nothing; the response does not say which id. Status, assignee and tags follow the same rules as `PATCH /conversations/{id}`: a status change that lists a conversation in Spam answers 409 `conversation_spam` and changes nothing. Tags in `remove_tag_ids` are removed, then tags in `add_tag_ids` are added. A status change is told to each customer in their chat a few seconds after it commits, not inside it, so it costs the same for 50 conversations as for one; a conversation whose status changes again before then is told only the later change.
+         * @description All or nothing: one transaction. Resolving or closing answers 409 `required_fields_missing` and changes nothing while any listed open or pending conversation has a required field empty; `missing` lists each with its fields. A conversation id that is missing or belongs to another workspace answers 404 and changes nothing; the response does not say which id. Status, assignee and tags follow the same rules as `PATCH /conversations/{id}`: a status change that lists a conversation in Spam answers 409 `conversation_spam` and changes nothing. Tags in `remove_tag_ids` are removed, then tags in `add_tag_ids` are added. A status change is told to each customer in their chat a few seconds after it commits, not inside it, so it costs the same for 50 conversations as for one; a conversation whose status changes again before then is told only the later change.
          */
         patch: operations["bulkUpdateConversations"];
         trace?: never;
@@ -1302,8 +1302,65 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** @description Changes a conversation. A status the team sets is told to the customer in the conversation's chat when its chat channel has words for that status (`settings.notices.status_pending`, `status_resolved`, `status_closed`, and `reopened` for open), as the channel's own message quoting what they wrote first; `notify: false` changes it quietly (and a conversation resolved quietly closes by itself quietly). A removed channel tells nothing. A conversation in Spam keeps its status until it is marked Not spam (`PUT /api/v1/conversations/spam`): a status change answers 409 `conversation_spam`. A caller without `messages:send` is refused (403 `permission_missing`) when the change would tell a customer; `notify: false` changes it without telling them. The conversation's `status_notices` says beforehand which statuses would tell. Where the workspace asks for ratings (`PATCH /api/v1/workspace/satisfaction`), setting an open or pending conversation of an email customer to resolved or closed also asks them, an hour later, by email, whether the team's help was good or bad (`satisfaction` on the conversation): that tells the customer too, needs `messages:send` the same way, and `notify: false` asks nothing. */
+        /** @description Changes a conversation. A status the team sets is told to the customer in the conversation's chat when its chat channel has words for that status (`settings.notices.status_pending`, `status_resolved`, `status_closed`, and `reopened` for open), as the channel's own message quoting what they wrote first; `notify: false` changes it quietly (and a conversation resolved quietly closes by itself quietly). A removed channel tells nothing. A conversation in Spam keeps its status until it is marked Not spam (`PUT /api/v1/conversations/spam`): a status change answers 409 `conversation_spam`. A caller without `messages:send` is refused (403 `permission_missing`) when the change would tell a customer; `notify: false` changes it without telling them. The conversation's `status_notices` says beforehand which statuses would tell. Resolving or closing an open or pending conversation while a field marked required on close is empty answers 409 `required_fields_missing` with `missing` naming them, and nothing changes; send their values in `fields` in the same call. Where the workspace asks for ratings (`PATCH /api/v1/workspace/satisfaction`), setting an open or pending conversation of an email customer to resolved or closed also asks them, an hour later, by email, whether the team's help was good or bad (`satisfaction` on the conversation): that tells the customer too, needs `messages:send` the same way, and `notify: false` asks nothing. */
         patch: operations["updateConversation"];
+        trace?: never;
+    };
+    "/api/v1/conversation-fields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The fields the team keeps on every conversation (Order number, Product, Plan), in their order: those in use first, then the archived ones. Without `archived` both are listed; `archived=false` lists only the fields in use, `archived=true` only the archived ones. `counts=true` adds `conversations`, how many conversations hold a value of each field (read for the Settings page; null otherwise). */
+        get: operations["listConversationFields"];
+        put?: never;
+        /** @description Adds a field. Names are unique ignoring case among the fields in use (409 `field_name_taken`). A workspace keeps at most 100 fields in use and 300 including archived ones (409 `field_limit`); a dropdown holds at most 1,000 options. The type cannot be changed afterwards: add another field and archive this one. */
+        post: operations["createConversationField"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conversation-fields/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Removes a field for good, only when nothing ever used it: no conversation ever held a value of it (a cleared one included) and no saved view filters by it. Otherwise 409 `field_in_use`; archive the field instead. */
+        delete: operations["deleteConversationField"];
+        options?: never;
+        head?: never;
+        /** @description Changes a field: its name, whether a conversation needs it to be resolved or closed, its place, its options, or whether it is archived. An archived field is hidden from conversations and filter menus but keeps every value (they stay readable, filterable and in the export) and can be brought back (`archived: false`; 409 `field_name_taken` when another field has its name by now). `options` is the whole list in order: an option left out is refused (400) rather than removed; archive it (`archived: true`) instead, and an entry without `id` adds one. `type` is refused (400). Send the field's `updated_at` as you last read it; if someone changed it since, nothing changes (409 `changed_elsewhere`). */
+        patch: operations["updateConversationField"];
+        trace?: never;
+    };
+    "/api/v1/conversations/{id}/fields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        /** @description The fields of one conversation: every field in use, with its value or null, and the archived fields that still hold one here. `missing_to_close` names the required fields still empty, which stop this conversation from being resolved or closed (empty when it can be, or is already resolved or closed). Set values with `fields` on PATCH /api/v1/conversations/{id}. */
+        get: operations["listConversationFieldValues"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/conversations/spam": {
@@ -3093,7 +3150,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Applies a saved reply to the conversation in one call: its text, filled in for this conversation (`reply_text`: `{{customer.name}}` and `{{agent.name}}`), and its actions (status, priority, assignee, tags), as a person's change (a status change may tell the customer in their chat, or ask them for a rating by email; such a status needs `messages:send` too, as on PATCH /api/v1/conversations/{id}, else 403 and nothing changes). With `reply`, the reply is sent first, as POST /api/v1/conversations/{id}/messages sends it (needs `messages:send`, the same trial and Cc rules; `reply.body` left out sends `reply_text`), then the actions are applied; a reply that is refused applies nothing and answers the reply's refusal. With `message_id`, a reply already sent in this conversation is recorded with the actions. With neither, only the actions are applied. A part that cannot be applied is left and listed in `skipped` with why (the value is already set, the tag was deleted, the teammate cannot be assigned); the rest is applied. Undo with POST /api/v1/saved-reply-applications/{id}/undo; the reply stays sent. A reply in the trash is 422 `saved_reply_trashed`. A repeat with the same Idempotency-Key answers the first application and sends and applies nothing; the key with another body is refused with 422 `idempotency_key_reused`. */
+        /** @description Applies a saved reply to the conversation in one call: its text, filled in for this conversation (`reply_text`: `{{customer.name}}` and `{{agent.name}}`), and its actions (status, priority, assignee, tags), as a person's change (a status change may tell the customer in their chat, or ask them for a rating by email; such a status needs `messages:send` too, as on PATCH /api/v1/conversations/{id}, else 403 and nothing changes). With `reply`, the reply is sent first, as POST /api/v1/conversations/{id}/messages sends it (needs `messages:send`, the same trial and Cc rules; `reply.body` left out sends `reply_text`), then the actions are applied; a reply that is refused applies nothing and answers the reply's refusal. With `message_id`, a reply already sent in this conversation is recorded with the actions. With neither, only the actions are applied. A part that cannot be applied is left and listed in `skipped` with why (the value is already set, the tag was deleted, the teammate cannot be assigned); the rest is applied. Undo with POST /api/v1/saved-reply-applications/{id}/undo; the reply stays sent. A reply in the trash is 422 `saved_reply_trashed`. A saved reply that resolves or closes an open or pending conversation with a required field empty is refused with 409 `required_fields_missing` before anything is sent, and none of it is applied. A repeat with the same Idempotency-Key answers the first application and sends and applies nothing; the key with another body is refused with 422 `idempotency_key_reused`. */
         post: operations["applySavedReply"];
         delete?: never;
         options?: never;
@@ -3454,7 +3511,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * @description The reconcile report of the import (`status` OK, FAILED or UNVERIFIED), or while only the recent tickets are in, the interim report (`status` INTERIM, never OK; no Markdown yet). For an undo, what it removed. `format=markdown` answers the report as a Markdown file to download. 404 `report_not_ready` before there is one. `knowledge_base.help_centers` lists each Freshdesk portal and the help center its categories went to (items as in ImportPortalHelpCenter; a dry run lists the help centers earlier runs mapped, `planned` for a portal no run mapped yet). An undo report counts the help centers it removed in `kb_help_centers` and names the ones it kept in `kept_kb_help_centers` (they have a custom domain, or a help chat or web form serves them). When Freshdesk shows a category only on other portals, a run takes its collection off the primary help center where an import put it there: `knowledge_base.taken_off_primary` lists them (a dry run: would take off), each with `collection_id`, `name`, `freshdesk_id` and `help_centers` (`help_center_id`, `name`) it stays on; in a dry run a help center not made yet has no `help_center_id` and its `name` is the portal's. `kept_on_primary` lists those left there, with `reason` placed_by_person (not placed by an import: a person chose where it is shown, or changed the collection before this version, or it was imported from the command line before this version) or help_center_off (`help_centers` names those to turn on, a help center without a custom domain also needs the primary on; then run the import again). `back_on_primary` lists those a run took off and put back as Freshdesk shows them on the primary portal again, `kept_off_primary` those it left off because a person placed them since. An undo report counts the collections it put back on the primary in `kb_collections_back_on_primary` and names those it left off in `kept_kb_collections_off_primary` (a person chose where they are shown). `portal_home` says what the import carried of the old portal's home page (`/support/home`, read once, after `search_console`'s tokens): `status` OK or UNVERIFIED with the reason in `detail` (it never changes the import's status), `source` the host read, `tabs.home` and `tabs.solutions` each carried, already_set (the help center's label was kept), same_as_default (the label is the help center's own word, so it stays translated), not_copied or not_found, `contact.state` carried, already_set (the help center's contact link was kept), not_found or invalid (found, not carried over: an address the contact link refuses, or Freshdesk's own mailbox) with `contact.kind` mailto or https when one was used, `links` (`header`, `footer` and `social`, how many links were carried over to the help center's header_links, footer_links and social_links, each group only while the help center had none, never the old contact link (a contact page kept out because the help center has a contact link is in `not_copied`); `linkback`, the logo's link when it became the help center's linkback_url; `already_set`, the groups the help center already had), and `not_copied`, the links of the old header and footer it did not copy (a page Colliedesk does not have, such as Forums or the sign-in page, the old ticket links while the request form is off, a label it cannot hold, a link the help center has no place for, or a contact link it did not carry), each with `label`, `url` and `reason`. `article_counts` says whether the help center now shows each topic's number of articles: `state` turned_on (the old home page showed a number beside its folders), already_set (the setting was saved before and is kept), not_shown_on_old_portal, or unverified (the page could not be read), with `detail`, `folders_seen` (the folders the import read that the old home page links; categories and folders it does not know are left out) and `folders_with_count` (those that showed a number). `request_form` says whether the import turned on the primary help center's request form (Submit a request and My requests, the help center's `request_form`), read off the old header's and footer's links to its ticket pages (`/support/tickets/new`, `/support/tickets`): `state` turned_on, already_set (the help center had a request form channel, on or off, and it was kept; `detail` starts with `already on` or `kept off`), not_shown_on_old_portal (no ticket link), needs_email (the server cannot send email, so it was not turned on) or unverified (the page could not be read), with `detail`. While the form is on the ticket links are not listed in `not_copied` (the help center's header links its own pages); while it is off they are, with the reason.
+         * @description The reconcile report of the import (`status` OK, FAILED or UNVERIFIED), or while only the recent tickets are in, the interim report (`status` INTERIM, never OK; no Markdown yet). For an undo, what it removed. `format=markdown` answers the report as a Markdown file to download. 404 `report_not_ready` before there is one. `knowledge_base.help_centers` lists each Freshdesk portal and the help center its categories went to (items as in ImportPortalHelpCenter; a dry run lists the help centers earlier runs mapped, `planned` for a portal no run mapped yet). An undo report counts the help centers it removed in `kb_help_centers` and names the ones it kept in `kept_kb_help_centers` (they have a custom domain, or a help chat or web form serves them). When Freshdesk shows a category only on other portals, a run takes its collection off the primary help center where an import put it there: `knowledge_base.taken_off_primary` lists them (a dry run: would take off), each with `collection_id`, `name`, `freshdesk_id` and `help_centers` (`help_center_id`, `name`) it stays on; in a dry run a help center not made yet has no `help_center_id` and its `name` is the portal's. `kept_on_primary` lists those left there, with `reason` placed_by_person (not placed by an import: a person chose where it is shown, or changed the collection before this version, or it was imported from the command line before this version) or help_center_off (`help_centers` names those to turn on, a help center without a custom domain also needs the primary on; then run the import again). `back_on_primary` lists those a run took off and put back as Freshdesk shows them on the primary portal again, `kept_off_primary` those it left off because a person placed them since. An undo report counts the collections it put back on the primary in `kb_collections_back_on_primary` and names those it left off in `kept_kb_collections_off_primary` (a person chose where they are shown). `ticket_fields` (ImportTicketFieldsReport) lists each custom ticket field: what it became, how many tickets had a value at Freshdesk (`source`) and how many are in (`imported`; fewer makes the report FAILED), and `kept_changed_here`, values changed or cleared in Colliedesk, which runs leave alone. `not_mapped` names the fields and the tickets whose values are only on the conversation (`origin.custom_fields`). `portal_home` says what the import carried of the old portal's home page (`/support/home`, read once, after `search_console`'s tokens): `status` OK or UNVERIFIED with the reason in `detail` (it never changes the import's status), `source` the host read, `tabs.home` and `tabs.solutions` each carried, already_set (the help center's label was kept), same_as_default (the label is the help center's own word, so it stays translated), not_copied or not_found, `contact.state` carried, already_set (the help center's contact link was kept), not_found or invalid (found, not carried over: an address the contact link refuses, or Freshdesk's own mailbox) with `contact.kind` mailto or https when one was used, `links` (`header`, `footer` and `social`, how many links were carried over to the help center's header_links, footer_links and social_links, each group only while the help center had none, never the old contact link (a contact page kept out because the help center has a contact link is in `not_copied`); `linkback`, the logo's link when it became the help center's linkback_url; `already_set`, the groups the help center already had), and `not_copied`, the links of the old header and footer it did not copy (a page Colliedesk does not have, such as Forums or the sign-in page, the old ticket links while the request form is off, a label it cannot hold, a link the help center has no place for, or a contact link it did not carry), each with `label`, `url` and `reason`. `article_counts` says whether the help center now shows each topic's number of articles: `state` turned_on (the old home page showed a number beside its folders), already_set (the setting was saved before and is kept), not_shown_on_old_portal, or unverified (the page could not be read), with `detail`, `folders_seen` (the folders the import read that the old home page links; categories and folders it does not know are left out) and `folders_with_count` (those that showed a number). `request_form` says whether the import turned on the primary help center's request form (Submit a request and My requests, the help center's `request_form`), read off the old header's and footer's links to its ticket pages (`/support/tickets/new`, `/support/tickets`): `state` turned_on, already_set (the help center had a request form channel, on or off, and it was kept; `detail` starts with `already on` or `kept off`), not_shown_on_old_portal (no ticket link), needs_email (the server cannot send email, so it was not turned on) or unverified (the page could not be read), with `detail`. While the form is on the ticket links are not listed in `not_copied` (the help center's header links its own pages); while it is off they are, with the reason.
          *     `portal_home.author` says whether the import turned on `show_author` on the primary help center: it reads one public article page of the old portal (`/support/solutions/articles/<id>`) and looks for the author's name outside the article's text; `state` turned_on, already_set (the help center's setting was kept), not_shown_on_old_portal or unverified (no article to check, or the page could not be read), `detail` the page read or why it was not checked, and `unlinked` how many imported articles have a Freshdesk author who is not on the team (they show no author until that person is invited and the import runs again).
          *     `links` is the section on the old Freshdesk help center addresses and the Freshdesk links in imported articles, translations and saved replies. Each article or collection leads to the help center that shows it (`<primary address>/<handle>/…` for a portal's help center, or that help center's own custom domain once active): for a link inside an article, the help center showing that article when it shows the item too, else the primary, else the other help centers in the order of `GET /api/v1/help-centers`. A help center counts only while it is on and serves its address (the primary, one with an active custom domain once the workspace is past its Cloud trial, or one below the primary while the primary is on); an item shown only on help centers that are off is left with reason `help_center_off`, and `detail` names the help centers to turn on before running the import again. A link an earlier run wrote to a help center that no longer shows the article (`<help center address>/a/<number>`), or, inside an article, to another help center than the article's own while that one is on and shows both, is written again to the one picked as above, while the item is unchanged since the import. `help_center` stays the primary's address; `help_centers` lists every help center an old address or link leads to, each with `help_center_id`, `name`, `address`, `open` (it serves its address now) and `redirected` (how many old addresses lead to it); a help center that shows an item but is off is listed with `open` false and `redirected` 0, and `detail` names it. `old_addresses` (`found`, `redirected`, `languages`, `unmapped` with `path` and `reason`), `rewritten` (`articles`, `translations`, `saved_replies`, `links`) and `left` (`entity`, `freshdesk_id`, `url`, `reason`) count the old addresses and list the links left as written; a reason is not_imported, not_public, changed_in_colliedesk, help_center_off, no_server_address, no_new_page, request_form_off (a link to the old ticket form or ticket list while the primary's request form is off; while it is on such a link points at `<primary address>/requests/new` or `/requests`), unknown_host or write_failed.
          */
@@ -7210,6 +7267,9 @@ export interface components {
             archive: components["schemas"]["ImportAccess"];
             canned_responses: components["schemas"]["ImportAccess"];
             knowledge_base: components["schemas"]["ImportAccess"];
+            ticket_fields_access?: components["schemas"]["ImportAccess"];
+            /** @description The custom ticket fields of the account and what each becomes; missing on a preview made before fields were imported. When `ticket_fields_access` is refused the fields' values are kept on their conversations as imported text and the report is UNVERIFIED at best. */
+            ticket_fields?: components["schemas"]["ImportTicketFieldPreview"][];
             /** @description The help center each Freshdesk portal would become, the portal with the most categories on the primary help center first; empty when the categories name no portal. Missing on a preview made before portals became help centers. The preview cannot see an earlier import: the import keeps the help centers an earlier run made. */
             help_centers?: components["schemas"]["ImportPortalHelpCenter"][];
             /** @description X-Ratelimit-Total; 0 when Freshdesk sent none */
@@ -10735,6 +10795,8 @@ export interface components {
             updated_before?: string;
             sort?: components["schemas"]["ConversationSort"];
             search?: string;
+            /** @description Conditions on field values, each as the `field` query of GET /api/v1/conversations writes them. */
+            field?: string[];
             /** @description overdue (a running response target is past), due_soon (one is within warn_before_minutes of its target). */
             sla?: ("overdue" | "due_soon")[];
             satisfaction?: components["schemas"]["SatisfactionFilter"][];
@@ -13914,6 +13976,14 @@ export interface components {
             first_response_due_at: string | null;
             cc: string[];
             forwarded_to: string[];
+            /** @description The values of the source's ticket fields that no Colliedesk field holds (a type that cannot be mapped, or a value that does not fit it), as the source gave them. Missing when there are none, and from the rows of the conversation list: read the conversation to get them. */
+            custom_fields?: {
+                /** @description The source's name of the field */
+                name: string;
+                label: string;
+                /** @description The value as the source gave it: text, a number, true or false, or a list */
+                value: unknown;
+            }[];
             /** @description The addresses the conversation was sent to at the source, most trusted first; its replies leave from the email channel of the first one the workspace has, else the default. */
             mailboxes?: string[];
             /** @description What the source helpdesk reported about the ticket (Freshdesk `include=stats`), read once: a later import keeps the first values it read and only fills a ticket that has none. Missing on imports that predate it, on archived Freshdesk tickets and on other sources. The results page reads `resolved_at` for the imported baseline (docs/user/results.md). */
@@ -13930,6 +14000,160 @@ export interface components {
                 /** Format: date-time */
                 closed_at: string | null;
             };
+        };
+        /** @enum {string} */
+        ConversationFieldType: "text" | "number" | "dropdown" | "date";
+        ConversationFieldOption: {
+            /** Format: uuid */
+            id: string;
+            label: string;
+            archived: boolean;
+        };
+        ConversationField: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            type: components["schemas"]["ConversationFieldType"];
+            required_on_close: boolean;
+            /** @description Its place among the fields, the first is 0. */
+            position: number;
+            /** Format: date-time */
+            archived_at: string | null;
+            /** @description The options of a dropdown in order, archived ones included; empty for other types. */
+            options: components["schemas"]["ConversationFieldOption"][];
+            /** @description With counts=true: the conversations holding a value of it. */
+            conversations: number | null;
+            /**
+             * @description The import that created it
+             * @enum {string|null}
+             */
+            imported_from: "freshdesk" | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        ConversationFieldList: {
+            items: components["schemas"]["ConversationField"][];
+            /** @description The most fields a workspace keeps in use */
+            limit: number;
+        };
+        ConversationFieldInput: {
+            name: string;
+            type: components["schemas"]["ConversationFieldType"];
+            required_on_close?: boolean;
+            /** @description Only for a dropdown */
+            options?: string[];
+        };
+        ConversationFieldChange: {
+            /** Format: date-time */
+            updated_at: string;
+            name?: string;
+            required_on_close?: boolean;
+            /** @description Move it to this place among the fields; the others shift. */
+            position?: number;
+            archived?: boolean;
+            options?: {
+                /** Format: uuid */
+                id?: string;
+                label: string;
+                archived?: boolean;
+            }[];
+        };
+        ConversationFieldName: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            type: components["schemas"]["ConversationFieldType"];
+        };
+        ConversationFieldValue: {
+            field: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                type: components["schemas"]["ConversationFieldType"];
+                required_on_close: boolean;
+                /** @description An archived field: its value can only be cleared. */
+                archived: boolean;
+            };
+            /** @description The text, the number in decimal digits, the date as YYYY-MM-DD, or the label of the option. */
+            value: string | null;
+            /**
+             * Format: uuid
+             * @description The option of a dropdown value
+             */
+            option_id: string | null;
+            /**
+             * @description Who wrote it last
+             * @enum {string|null}
+             */
+            source: "person" | "token" | "import" | null;
+            /** Format: date-time */
+            updated_at: string | null;
+            updated_by_name: string | null;
+        };
+        ConversationFieldValues: {
+            items: components["schemas"]["ConversationFieldValue"][];
+            missing_to_close: components["schemas"]["ConversationFieldName"][];
+        };
+        ConversationFieldSet: {
+            /**
+             * Format: uuid
+             * @description The field
+             */
+            id: string;
+            /** @description Text (at most 10,000 characters), a decimal number, YYYY-MM-DD, or the label or id of a dropdown option; null clears it. */
+            value: string | null;
+        };
+        RequiredFieldsMissing: {
+            /** Format: uuid */
+            conversation_id: string;
+            /** @description The conversation's code, "#12". */
+            ref: string;
+            fields: components["schemas"]["ConversationFieldName"][];
+        };
+        ImportTicketFieldPreview: {
+            label: string;
+            /** @description For a level of a dependent field, the first level's label (each level is its own field); empty otherwise. */
+            group: string;
+            /** @description Freshdesk's type, for example custom_dropdown */
+            type: string;
+            /**
+             * @description null when it cannot be mapped
+             * @enum {string|null}
+             */
+            becomes: "text" | "number" | "dropdown" | "date" | null;
+            required_on_close: boolean;
+        };
+        ImportTicketFieldsReport: {
+            fields: {
+                /** @description Freshdesk's name of the field */
+                name: string;
+                label: string;
+                /** @description For a level of a dependent field, the first level's label; empty otherwise. */
+                group: string;
+                /** @description Freshdesk's type */
+                type: string;
+                /** Format: uuid */
+                field_id: string | null;
+                becomes: components["schemas"]["ConversationFieldType"];
+                /** @description This import created the field */
+                created: boolean;
+                required_on_close: boolean;
+                /** @description Tickets with a value at Freshdesk */
+                source: number;
+                imported: number;
+                kept_changed_here: number;
+                /** @description What differs from Freshdesk, or empty */
+                note: string;
+            }[];
+            not_mapped: {
+                name: string;
+                label: string;
+                type: string;
+                /** @description Tickets whose value is only on the conversation */
+                tickets: number;
+                /** @description Why no field holds it, in a few words ("not a number", "longer than a field holds"); empty when not known. */
+                reason: string;
+            }[];
         };
         BulkConversationUpdate: {
             ids: string[];
@@ -15634,6 +15858,8 @@ export interface components {
                 field_errors?: {
                     [key: string]: components["schemas"]["OperatorCodedMessage"];
                 };
+                /** @description Only on required_fields_missing: each conversation that cannot be resolved or closed yet, with its empty required fields. */
+                missing?: components["schemas"]["RequiredFieldsMissing"][];
                 /** @description Only on trial_outbound_limit: seconds until a reply can be sent. */
                 retry_after_seconds?: number;
                 /** @description Only on permission_missing, role_exceeds_yours and member_outranks_you: what the caller lacks. For an agent token that is stopped (it follows a role its person no longer holds all of), the permissions of that role the person lacks. */
@@ -19187,6 +19413,8 @@ export interface operations {
                 channel?: string;
                 /** @description One channel or several by id, comma-separated (`GET /api/v1/channels`, `include_removed=true` for removed ones): a conversation that came through one of them or whose replies leave from one of them. An id of another workspace matches nothing. */
                 channel_id?: string;
+                /** @description Conversations by the values of their fields (`GET /api/v1/conversation-fields`): up to 20 conditions, comma-separated. `<field id>.<option id>`: that option of a dropdown. `<field id>.none` / `<field id>.any`: empty / holds a value. `<field id>.is.<text>`: the value is exactly this text, ignoring case and surrounding spaces (percent-encode commas, `%` and dots of the text). `<field id>.min.<value>` / `<field id>.max.<value>`: a number or a date (YYYY-MM-DD) at least / at most this, included; refused on text and dropdown fields. Conditions on one field match any of them (a `min` and a `max` together make a range); conditions on different fields all apply. An unknown field or option is 400, one of another workspace included; an archived field or option still filters. */
+                field?: string;
                 created_after?: string;
                 created_before?: string;
                 updated_after?: string;
@@ -19380,6 +19608,8 @@ export interface operations {
                     /** Format: uuid */
                     assignee_id?: string | null;
                     tag_ids?: string[];
+                    /** @description Field values to set, written before the status in the same transaction, so one call can fill the required fields and resolve. A field left out keeps its value. */
+                    fields?: components["schemas"]["ConversationFieldSet"][];
                     /** @description false sets the status without telling the customer (the channel's status notice) and, for resolved or closed, without asking them for a rating. true by default. */
                     notify?: boolean;
                 };
@@ -19392,6 +19622,151 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    listConversationFields: {
+        parameters: {
+            query?: {
+                archived?: boolean;
+                counts?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The fields */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationFieldList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    createConversationField: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConversationFieldInput"];
+            };
+        };
+        responses: {
+            /** @description The field an earlier request with the same Idempotency-Key created; nothing new was stored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationField"];
+                };
+            };
+            /** @description The field */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationField"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    deleteConversationField: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    updateConversationField: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConversationFieldChange"];
+            };
+        };
+        responses: {
+            /** @description The field */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationField"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listConversationFieldValues: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The field values */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationFieldValues"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
         };
     };
     markConversationsSpam: {
@@ -23984,6 +24359,8 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        ticket_fields?: components["schemas"]["ImportTicketFieldsReport"];
+                    } & {
                         [key: string]: unknown;
                     };
                     "text/markdown": string;

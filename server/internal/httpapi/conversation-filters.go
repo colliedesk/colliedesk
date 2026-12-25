@@ -19,7 +19,7 @@ import (
 // a saved view holds exactly these (ConversationFilters in the contract).
 var conversationFilterKeys = []string{"status", "priority", "assignee", "tag", "tag_match", "contact", "organization", "awaiting",
 	"has_pending_draft", "delivery_failed", "ai_to_check", "source", "channel", "created_after", "created_before", "updated_after", "updated_before", "sort", "search", "sla",
-	"satisfaction", "rated_after", "rated_before"}
+	"satisfaction", "rated_after", "rated_before", "field"}
 
 var (
 	// The statuses a list filters by: spam is the Spam view. settableStatuses are the ones a status change sets.
@@ -106,6 +106,9 @@ func conversationFilterFromQuery(query url.Values, channels []string) (store.Con
 		return filter, err
 	}
 	if filter.Sort, err = one("sort", conversationSorts...); err != nil {
+		return filter, err
+	}
+	if filter.Fields, err = fieldFilterFromQuery(query.Get("field")); err != nil {
 		return filter, err
 	}
 	if ref := strings.TrimSpace(query.Get("ref")); ref != "" {
@@ -218,6 +221,51 @@ func reportFilterFromQuery(query url.Values, filter *store.ConversationFilter) e
 	}
 	filter.Report = report
 	return nil
+}
+
+// fieldFilterFromQuery reads the `field` filter: at most 20 conditions, comma-separated, each
+// <field id>.<option id>, .none, .any, .is.<text>, .min.<value> or .max.<value>. The text of `is` is
+// percent-encoded, so it may hold a comma. The store checks the field and its type.
+func fieldFilterFromQuery(value string) ([]store.FieldCondition, error) {
+	if value == "" {
+		return nil, nil
+	}
+	refused := func(condition string) error {
+		return filterError("field has a condition the server does not know: " + strconv.Quote(condition) +
+			". Write <field id>.<option id>, <field id>.none, .any, .is.<text>, .min.<value> or .max.<value>, at most 20, separated by commas.")
+	}
+	var conditions []store.FieldCondition
+	seen := map[string]bool{}
+	for _, raw := range strings.Split(value, ",") {
+		raw = strings.TrimSpace(raw)
+		parts := strings.SplitN(raw, ".", 3)
+		if len(parts) < 2 || !contactIDPattern.MatchString(strings.ToLower(parts[0])) {
+			return nil, refused(raw)
+		}
+		condition := store.FieldCondition{FieldID: strings.ToLower(parts[0])}
+		switch op := parts[1]; {
+		case (op == store.FieldIsNone || op == store.FieldIsAny) && len(parts) == 2:
+			condition.Op = op
+		case (op == store.FieldIs || op == store.FieldMin || op == store.FieldMax) && len(parts) == 3:
+			text, err := url.PathUnescape(parts[2])
+			if err != nil || text == "" || utf8.RuneCountInString(text) > maxFilterTextRunes {
+				return nil, refused(raw)
+			}
+			condition.Op, condition.Value = op, text
+		case len(parts) == 2 && contactIDPattern.MatchString(strings.ToLower(op)):
+			condition.Op, condition.Value = store.FieldIsOption, strings.ToLower(op)
+		default:
+			return nil, refused(raw)
+		}
+		if key := condition.FieldID + condition.Op + condition.Value; !seen[key] {
+			seen[key] = true
+			conditions = append(conditions, condition)
+		}
+	}
+	if len(conditions) > domain.MaxFieldConditions {
+		return nil, filterError("field takes at most 20 conditions.")
+	}
+	return conditions, nil
 }
 
 // commaList splits a comma-separated value, refusing empty items, unknown values and more than 50.

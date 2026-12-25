@@ -608,6 +608,7 @@ sentence	channel type %s: intake scope %q must be one of its scopes and collect 
 sentence	channel type %s: scope %q must be 1 to 40 lower-case letters and underscores (conversations and AI levels store it)
 sentence	channel type %s: shared scope %q must be one of its scopes
 sentence	check attachment key
+sentence	check conversation field use
 sentence	check database role %s
 sentence	check migration %s
 sentence	check request login %s
@@ -645,6 +646,7 @@ sentence	expected subcommand: serve, migrate, config, operator, create-workspace
 sentence	find an open help center
 sentence	find collections taken off the primary help center
 sentence	find conversations to keep
+sentence	find imported fields
 sentence	find imported help centers
 sentence	find knowledge base articles to keep
 sentence	find knowledge base translations to keep
@@ -677,6 +679,7 @@ sentence	list tickets
 sentence	load subscriptions
 sentence	load trial end
 sentence	lock attachment object
+sentence	lock conversation fields
 sentence	lock the test template
 sentence	look up the test template
 sentence	look up the workspace
@@ -733,6 +736,7 @@ sentence	refresh table statistics
 sentence	refusing redirect to %s
 sentence	refusing to connect to a port other than 80 or 443
 sentence	refusing to connect to a private, loopback or link-local address
+sentence	remove imported field
 sentence	row-level security is not set up in this schema; run `collie migrate` first
 sentence	save configuration
 sentence	scope transaction to help center

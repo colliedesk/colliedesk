@@ -39,6 +39,9 @@ const views = vi.hoisted(() => ({
   create: vi.fn(), update: vi.fn(), remove: vi.fn(), restore: vi.fn(),
 }));
 vi.mock('../../api/saved-views', () => ({ savedViewsApi: views }));
+// A workspace with no custom field: the details show no Fields section.
+vi.mock('../../api/conversation-fields', async (original) => ({ ...(await original<typeof import('../../api/conversation-fields')>()),
+  fieldsApi: { list: vi.fn(async () => ({ items: [], limit: 100 })), values: vi.fn(async () => ({ items: [], missing_to_close: [] })) } }));
 // The workspace's help centers: one, the primary, unless a test says otherwise.
 const helpCenters = vi.hoisted(() => ({ list: vi.fn(async (): Promise<unknown> => ({ help_centers: [], limit: 20 })) }));
 vi.mock('../kb/help-centers-api', async (original) => ({ ...(await original<typeof import('../kb/help-centers-api')>()),
@@ -1439,6 +1442,28 @@ test('a conversation synced from Freshdesk, opened from the list, takes private 
   fireEvent.click(screen.getAllByRole('button', { name: /^Reply/ }).at(-1)!);
   expect(box).toHaveAttribute('placeholder', 'Replies to this conversation cannot be sent. Write a private note instead (N).');
   expect(screen.getAllByRole('button', { name: 'Send reply' }).at(-1)).toBeDisabled();
+  navigate.mockRestore();
+});
+
+// The list leaves the ticket's unmapped values out (#443): they are read from the conversation itself, and stay on
+// screen when the row is the newer of the two.
+test('an imported ticket shows the values no field took, which only its detail carries', async () => {
+  const navigate = vi.spyOn(testRouter, 'navigate');
+  const origin = { system: 'freshdesk', external_id: '10482', type: null, source: 'email', due_at: null, first_response_due_at: null, cc: [], forwarded_to: [] };
+  const row = { ...conversation('11111111-1111-4111-8111-111111111111', 'Refund never arrived'), channel: 'imported' as const, origin };
+  api.me.mockResolvedValue({ timezone: 'UTC', agent: { id: '66666666-6666-4666-8666-666666666666', email: 'sam@example.com', display_name: 'Sam', roles: rolesOf('agent'), timezone_override: null, public_name: null }, permissions: permissionsOf('agent'), workspace: { id: '77777777-7777-4777-8777-777777777777', slug: 'beta', name: 'Beta', timezone: 'UTC' } });
+  api.conversations.mockReset();
+  api.conversations.mockResolvedValue({ items: [row], page: 1, page_size: 50 });
+  api.conversation.mockReset();
+  api.conversation.mockResolvedValue({ ...row, origin: { ...origin, custom_fields: [{ name: 'cf_colour', label: 'Colour', value: 'Teal' }] } });
+  api.agents.mockResolvedValue({ items: [] });
+  api.tags.mockResolvedValue({ items: [] });
+  api.messages.mockReset();
+  api.messages.mockResolvedValue({ items: [] });
+  api.timeEntries.mockResolvedValue({ items: [], deleted_count: 0 });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><InboxRoute /></QueryClientProvider>);
+  expect((await screen.findAllByText('Teal')).at(-1)).toBeInTheDocument();
   navigate.mockRestore();
 });
 

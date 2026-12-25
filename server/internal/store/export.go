@@ -82,6 +82,9 @@ func (s *Store) ExportWorkspace(ctx context.Context, workspaceID string, sink ex
 	if err := exportTags(ctx, tx, workspaceID, sink); err != nil {
 		return err
 	}
+	if err := exportConversationFields(ctx, tx, workspaceID, sink); err != nil {
+		return err
+	}
 	if err := exportSavedReplies(ctx, tx, workspaceID, sink); err != nil {
 		return err
 	}
@@ -537,7 +540,7 @@ func exportConversations(ctx context.Context, tx pgx.Tx, workspaceID string, sin
 			return nil
 		}
 		for _, head := range page.heads {
-			head.TagIDs = page.tags[head.ID]
+			head.TagIDs, head.Fields = page.tags[head.ID], page.fields[head.ID]
 			if err := sink.BeginConversation(head); err != nil {
 				return err
 			}
@@ -559,10 +562,11 @@ type conversationPage struct {
 	timeEntries map[string][]domain.TimeEntry  // by conversation id
 	// statusChanges by conversation id, oldest first.
 	statusChanges map[string][]export.StatusChange
+	fields        map[string][]export.ConversationFieldValue // by conversation id
 }
 
 func exportConversationPage(ctx context.Context, tx pgx.Tx, workspaceID, after string) (conversationPage, error) {
-	page := conversationPage{tags: map[string][]string{}, files: map[string][]export.Attachment{}, timeEntries: map[string][]domain.TimeEntry{}, statusChanges: map[string][]export.StatusChange{}}
+	page := conversationPage{tags: map[string][]string{}, files: map[string][]export.Attachment{}, timeEntries: map[string][]domain.TimeEntry{}, statusChanges: map[string][]export.StatusChange{}, fields: map[string][]export.ConversationFieldValue{}}
 	rows, err := tx.Query(ctx, `SELECT c.id::text,c.contact_id::text,c.subject,c.status,c.priority,c.assignee_id::text,c.channel,c.channel_id::text,c.channel_scope,c.reply_channel_id::text,c.merged_into_id::text,c.help_center_id::text,c.origin,c.created_at,c.updated_at,c.assigned_at,c.assigned_by_agent_id::text,c.held_at,
 		(SELECT count(*) FROM messages m WHERE m.workspace_id=c.workspace_id AND m.conversation_id=c.id),c.number_series,COALESCE(c.number,0),COALESCE(c.number_year,0),COALESCE(c.display_ref,''),COALESCE(c.number_format,''),COALESCE(c.sla_applies,false),
 		CASE WHEN c.sla_applies THEN json_build_object('first_response',json_build_object('state',c.sla_first_state,'due_at',c.sla_first_due_at,'warn_at',c.sla_first_warn_at,'met_at',c.sla_first_met_at),
@@ -605,6 +609,9 @@ func exportConversationPage(ctx context.Context, tx pgx.Tx, workspaceID, after s
 		ids[index] = head.ID
 	}
 	if err := exportPageTags(ctx, tx, workspaceID, ids, page.tags); err != nil {
+		return page, err
+	}
+	if err := exportPageFieldValues(ctx, tx, workspaceID, ids, page.fields); err != nil {
 		return page, err
 	}
 	if err := exportPageAttachments(ctx, tx, workspaceID, ids, page.files); err != nil {

@@ -34,14 +34,14 @@ test('the menu is the twelve items and the reserved one of the design, grouped, 
     ['Account', '/settings/account', null],
     ['General', '/settings/general', null], ['Members', '/settings/members', null], ['Channels', '/settings/channels', null], ['Help chat', '/settings/help-chat', null],
     ['Response targets', '/settings/targets', null],
-    ['AI & agents', '/settings/ai', null], ['Saved replies', '/settings/saved-replies', null], ['Tags', '/settings/tags', null], ['Rules', '/settings/rules', null], ['Conversation fields', '/settings/fields', 'Coming'],
+    ['AI & agents', '/settings/ai', null], ['Saved replies', '/settings/saved-replies', null], ['Tags', '/settings/tags', null], ['Rules', '/settings/rules', null], ['Conversation fields', '/settings/fields', null],
     ['Data', '/settings/data', null], ['Plan and billing', '/settings/billing', null],
   ]);
   expect(within(nav).getByText('Workspace')).toBeInTheDocument();
   expect(within(nav).getByText('Data and billing')).toBeInTheDocument();
   expect(within(nav).getByRole('link', { name: 'Account' })).toHaveAttribute('aria-current', 'page');
   // The tag is a word after the label, not run into it.
-  expect(within(nav).getByRole('link', { name: 'Conversation fields Coming' })).toHaveAttribute('href', '/settings/fields');
+  expect(within(nav).getByRole('link', { name: 'Conversation fields' })).toHaveAttribute('href', '/settings/fields');
   // No item is a section of another page, and no item lists pages under it.
   expect(links(nav).filter(([, href]) => href?.includes('#'))).toEqual([]);
   expect(nav.querySelectorAll('ul ul')).toHaveLength(0);

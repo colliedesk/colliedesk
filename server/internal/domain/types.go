@@ -342,6 +342,15 @@ type ConversationOrigin struct {
 	Mailboxes []string `json:"mailboxes,omitempty"`
 	// Stats is what the source reported about the ticket, read once; nil when it reported nothing.
 	Stats *OriginStats `json:"stats,omitempty"`
+	// CustomFields are the source's ticket field values that no conversation field holds (#443).
+	CustomFields []OriginCustomField `json:"custom_fields,omitempty"`
+}
+
+// OriginCustomField is one value of the source's ticket fields, exactly as the source gave it.
+type OriginCustomField struct {
+	Name  string          `json:"name"`
+	Label string          `json:"label"`
+	Value json.RawMessage `json:"value"`
 }
 
 // OriginStats are a source ticket's own timestamps (Freshdesk include=stats). The results page reads
