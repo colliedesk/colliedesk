@@ -11,6 +11,7 @@ import { importMessages } from './import-messages';
 import { ImportRoute } from './import-route';
 import { everyPage, SettingsFrame } from './settings-frame';
 import { settingsMessages } from './settings-messages';
+import { SandboxNote } from '../sandbox/sandbox';
 
 // Settings → Data: bring the Freshdesk history in (imports:run) or take every conversation out (workspace:export).
 // Its own chunk, with the import's steps; a person who may do neither is asked for nothing but who they are.
@@ -22,6 +23,7 @@ export function DataRoute() {
   useScrollToHashWhenReady(!me.isPending);
   return <SettingsFrame page="/settings/data" title={messages.dataPage} lead={settingsMessages.pageLeads.data} loading={me.isPending}
     shown={{ ...everyPage, billing: billingShown }} className="import-page data-page">
+    {me.data?.workspace?.sandbox && <SandboxNote page="data" />}
     {imports && <>
       <p className="settings-group-label">{importMessages.heading}</p>
       <ImportRoute />

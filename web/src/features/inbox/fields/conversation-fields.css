@@ -1,0 +1,79 @@
+/* The team's own fields in a conversation's details (conversation-fields.tsx), with the notice that stands between a
+   conversation and Resolve while a needed field is empty. A field reads as a value until someone changes it. */
+.cf-list { display: grid; gap: 2px; }
+.cf-row { position: relative; display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: start; gap: 0 var(--space-2); min-height: var(--control); }
+/* A long name, or a long value, takes the line of its own above or below. */
+.cf-row[data-stack] { grid-template-columns: minmax(0, 1fr); }
+.cf-row > label, .cf-row > .cf-name { min-width: 0; padding-block: calc((var(--control) - 16px) / 2); color: var(--text-3); font-size: var(--fs-small); line-height: 16px; overflow-wrap: anywhere; }
+.cf-row[data-stack] > :is(label, .cf-name) { padding-block: var(--space-1) 0; }
+.cf-row > :is(input, textarea, select), .cf-row > .cf-date > input { width: 100%; min-width: 0; min-height: var(--control); border-color: transparent; background-color: transparent; box-shadow: none; padding: 0 var(--space-2); font-size: var(--fs-ui); line-height: 18px; text-overflow: ellipsis; }
+.cf-row > textarea { height: auto; padding-block: calc((var(--control) - 20px) / 2); overflow: hidden; resize: none; field-sizing: content; max-height: 14rem; }
+.cf-row > textarea:focus { overflow-y: auto; }
+.cf-row > select { background-image: none; }
+.cf-row > :is(input, textarea, select):hover:not(:disabled), .cf-row > .cf-date > input:hover { border-color: transparent; background-color: var(--surface-2); }
+.cf-row > select:hover:not(:disabled) { background-image: var(--select-chevron); }
+.cf-row > :is(input, textarea):focus, .cf-row > .cf-date > input:focus { background-color: var(--surface-1); border-color: var(--line-strong); }
+.cf-row > :is(input, textarea)::placeholder, .cf-row > select[data-empty] { color: var(--text-3); }
+.cf-row > [aria-invalid="true"], .cf-row > .cf-date > [aria-invalid="true"], .cf-row > .cf-pick > summary[aria-invalid="true"] { border: 1px solid var(--danger); }
+.cf-row .cf-value { min-width: 0; padding: calc((var(--control) - 18px) / 2) var(--space-2); color: var(--text-1); line-height: 18px; overflow-wrap: anywhere; white-space: pre-line; }
+/* An empty date shows the words of every other empty field, not the browser's "mm/dd/yyyy". */
+.cf-date { position: relative; display: block; min-width: 0; }
+.cf-date > span { position: absolute; inset: 0 auto 0 calc(var(--space-2) + 1px); display: flex; align-items: center; color: var(--text-3); pointer-events: none; }
+.cf-date[data-empty]:not(:focus-within) > input { color: transparent; }
+.cf-date[data-empty]:not(:focus-within) > input::-webkit-datetime-edit { opacity: 0; }
+.cf-date:focus-within > span { display: none; }
+/* A dropdown of more than 20 options: the Tags row's menu, with a search over its list. */
+.cf-row .cf-pick > summary { min-height: var(--control); padding-left: calc(var(--space-2) + 1px); }
+.cf-row .cf-pick[data-empty] > summary { color: var(--text-3); }
+.cf-pick .cf-find { width: 100%; margin-bottom: var(--space-1); }
+.cf-options { display: grid; max-height: 15rem; margin: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px; list-style: none; }
+.cf-options button { justify-content: flex-start; gap: var(--space-2); width: 100%; min-height: 30px; border-color: transparent; background: none; box-shadow: none; padding: 5px var(--space-2); font-size: var(--fs-ui); font-weight: 400; line-height: 18px; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.cf-options button:hover:not(:disabled) { border-color: transparent; background: var(--surface-2); }
+.cf-options button > svg { flex: none; width: 14px; height: 14px; margin-left: auto; }
+.cf-options button[data-none] { color: var(--text-3); }
+.cf-options p, .cf-more { margin: 0; padding: var(--space-1) var(--space-2); color: var(--text-3); font-size: var(--fs-small); }
+.cf-under { grid-column: 1 / -1; margin: 0; padding: 0 0 var(--space-1); color: var(--text-2); font-size: var(--fs-small); line-height: 16px; }
+.cf-under.error-copy { color: var(--danger); }
+.cf-under .link-button { font-size: inherit; }
+.details-panel .cf-all { margin-top: var(--space-1); }
+/* An archived field that still has a value: it reads, and its value can only be taken away. */
+.cf-archived { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
+.cf-archived [data-tip]::after { left: auto; right: 0; translate: 0 0; }
+.cf-archived .icon-button svg { width: 14px; height: 14px; }
+.cf-confirm { grid-column: 1 / -1; display: grid; gap: var(--space-2); margin-block: var(--space-1); border-radius: var(--radius); background: var(--danger-soft); padding: var(--space-2); font-size: var(--fs-small); line-height: 18px; }
+.cf-confirm .button-row { gap: var(--space-2); }
+
+/* What stops a resolve, said the same way in the details, above the reply box and under the bulk bar: a neutral card, a
+   warning mark, the words, then the way on. */
+.cf-stop { display: grid; grid-template-columns: 16px minmax(0, 1fr); align-content: space-between; gap: var(--space-1) var(--space-2); border-radius: var(--radius); background: var(--surface-1); box-shadow: inset 0 0 0 1px var(--line-control); padding: var(--space-2) var(--space-3); color: var(--text-1); font-size: var(--fs-small); line-height: 18px; }
+.cf-stop > svg { width: 16px; height: 16px; margin-top: 1px; }
+.cf-stop > p { margin: 0; overflow-wrap: anywhere; }
+.cf-stop .cf-stop-acts { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.cf-stop button[aria-disabled="true"] { opacity: 0.5; }
+.cf-stop[data-ready] > svg { color: var(--ok); }
+/* In the details it stays in sight while the fields under it are filled in, however far down they are. */
+.details-section > .cf-stop { position: sticky; top: 0; z-index: 2; margin-bottom: var(--space-2); }
+.details-panel:has(.cf-stop) { scroll-padding-top: 8rem; }
+/* Labels known from the last conversation, values still on their way: the rows hold their place. */
+.cf-list[aria-busy="true"] .cf-row::after { content: ''; align-self: center; width: 60%; height: 10px; margin-left: var(--space-2); border-radius: var(--radius-sm); background: var(--surface-2); }
+/* The popover takes the focus Safari does not give a pressed button; it is not a control. */
+.cf-pick .action-popover:focus { outline: none; }
+.conversation-center > * .cf-stop, .composer .cf-stop { margin: 0 0 var(--space-2); }
+.list-pane > header > .cf-stop { margin: 0 var(--space-4) var(--space-3) 0; }
+
+/* Values of an imported ticket that fit no field (Imported ticket). */
+.cf-origin { display: grid; gap: 2px; margin: var(--space-1) 0 0; }
+.cf-origin > div { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--space-2); }
+.cf-origin dt { overflow-wrap: anywhere; }
+.cf-origin dd { margin: 0; color: var(--text-2); overflow-wrap: anywhere; white-space: pre-line; }
+
+@media (pointer: coarse), (max-width: 30rem) {
+  .cf-options button { min-height: var(--touch); }
+  .cf-options { max-height: 18rem; }
+  .details-panel .cf-all, .details-panel .cf-under .link-button { display: inline-flex; align-items: center; min-width: var(--touch); min-height: var(--touch); margin-block: 0; padding: 0; }
+  .cf-stop .link-button { display: inline-flex; align-items: center; min-height: var(--touch); margin-block: 0; padding: 0; }
+  .cf-archived .icon-button { width: var(--touch); height: var(--touch); }
+  /* iOS zooms the page into a field whose text is under 16 px. */
+  .cf-row > :is(input, textarea, select):focus, .cf-row > .cf-date > input:focus, .cf-pick .cf-find { font-size: 16px; }
+}
+@media (forced-colors: active) { .cf-stop { border: 1px solid; } }

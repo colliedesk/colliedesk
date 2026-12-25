@@ -3,6 +3,7 @@ package helpcenter
 import (
 	"context"
 	"errors"
+	"github.com/colliedesk/colliedesk/server/internal/database"
 	"github.com/colliedesk/colliedesk/server/internal/domain"
 	"net/http"
 	"net/url"
@@ -19,7 +20,7 @@ import (
 type LegacyKind int
 
 const (
-	// LegacyOther is any other page of the old portal (sign-in, tickets, a malformed item): home, 302.
+	// LegacyOther is any other page of the old portal (sign-in, a malformed item): home, 302.
 	LegacyOther LegacyKind = iota
 	// LegacyHome is /support, /support/home and /support/solutions: home, 301.
 	LegacyHome
@@ -29,6 +30,12 @@ const (
 	LegacyArticle
 	// LegacySearch is the old portal's search; its term goes to the help center search.
 	LegacySearch
+	// LegacyNewRequest is the old portal's ticket form (/support/tickets/new): the Submit a request
+	// page while the help center takes requests, else home, 302.
+	LegacyNewRequest
+	// LegacyRequests is the old portal's ticket list or one ticket (/support/tickets[/<id>]): My
+	// requests while the help center takes requests, else home, 302.
+	LegacyRequests
 )
 
 // LegacyAddress is an old Freshdesk help center path, read.
@@ -57,6 +64,9 @@ func (a LegacyAddress) Entity() string {
 // legacyLanguage is the language prefix of a multilingual Freshdesk portal (/de/, /pt-BR/), in any case.
 var legacyLanguage = regexp.MustCompile(`^(?i:[a-z]{2,3}(?:-[a-z0-9]{2,8})?)$`)
 
+// legacyTicket is a Freshdesk ticket number.
+var legacyTicket = regexp.MustCompile(`^[1-9][0-9]{0,18}$`)
+
 // legacyItem is <id> or <id>-<slug>; Freshdesk ids never start with 0.
 var legacyItem = regexp.MustCompile(`^([1-9][0-9]{0,18})(?:-(.*))?$`)
 
@@ -83,6 +93,12 @@ func ParseLegacyPath(path string) (LegacyAddress, bool) {
 		return LegacyAddress{Kind: LegacyHome}, true
 	case is(0, "search"):
 		return LegacyAddress{Kind: LegacySearch}, true
+	case is(0, "tickets") && len(segments) == 1:
+		return LegacyAddress{Kind: LegacyRequests}, true
+	case is(0, "tickets") && len(segments) == 2 && is(1, "new"):
+		return LegacyAddress{Kind: LegacyNewRequest}, true
+	case is(0, "tickets") && len(segments) == 2 && legacyTicket.MatchString(segments[1]):
+		return LegacyAddress{Kind: LegacyRequests}, true
 	case !is(0, "solutions"):
 	case len(segments) == 2:
 		return legacyItemAddress(LegacyCategory, segments[1]), true
@@ -120,6 +136,16 @@ func (s *Site) legacy(response http.ResponseWriter, request *http.Request, v vie
 		s.writeError(response, err)
 		return
 	}
+	// The old address of an article or a collection kept for signed-in customers, for a visitor who did
+	// not sign in: the missing page with its sign-in box, whose link leads back to this address.
+	if status == http.StatusNotFound {
+		s.writeMissingPage(response, request, v)
+		return
+	}
+	// A signed-in visitor may be led to a page kept for signed-in customers: never a permanent move.
+	if v.signedIn && status == http.StatusMovedPermanently {
+		status = http.StatusFound
+	}
 	response.Header().Set("Cache-Control", "no-store")
 	http.Redirect(response, request, target, status)
 }
@@ -132,10 +158,20 @@ func (s *Site) legacyTarget(ctx context.Context, v view, old LegacyAddress, term
 		return v.rootAddress, http.StatusMovedPermanently, nil
 	case LegacySearch:
 		return v.searchAddress(term), http.StatusFound, nil
+	// The old ticket form and ticket list lead to the request pages while the help center takes
+	// requests (a ticket's own number means nothing here: My requests lists them), home otherwise.
+	case LegacyNewRequest, LegacyRequests:
+		switch {
+		case !v.site.RequestForm:
+			return v.rootAddress, http.StatusFound, nil
+		case old.Kind == LegacyNewRequest:
+			return v.rootAddress + requestFormPath, http.StatusFound, nil
+		}
+		return v.rootAddress + requestsPath, http.StatusFound, nil
 	case LegacyOther:
 		return v.rootAddress, http.StatusFound, nil
 	}
-	found, err := s.config.Store.HelpCenterLegacyTarget(ctx, v.site.WorkspaceID, old.Entity(), old.ID)
+	found, err := s.config.Store.HelpCenterLegacyTarget(ctx, v.site.WorkspaceID, v.site.HelpCenterID, old.Entity(), old.ID)
 	if err != nil {
 		return "", 0, err
 	}
@@ -143,7 +179,7 @@ func (s *Site) legacyTarget(ctx context.Context, v view, old LegacyAddress, term
 	// An old address in a language (/fr/support/...) whose page is published and shown in it goes to
 	// that language's page, else to the primary language's, as it always did.
 	case found.Number > 0 && v.lang != "":
-		translated, err := s.config.Store.HelpCenterArticleIn(ctx, v.site.WorkspaceID, found.Number, v.lang)
+		translated, err := s.config.Store.HelpCenterArticleIn(ctx, v.site.WorkspaceID, v.site.HelpCenterID, found.Number, v.lang)
 		if err == nil {
 			return v.rootAddress + ArticlePath(found.Number, translated.Slug), http.StatusMovedPermanently, nil
 		}
@@ -168,7 +204,37 @@ func (s *Site) legacyTarget(ctx context.Context, v view, old LegacyAddress, term
 			}
 		}
 	}
+	kept, err := s.keptForSignedIn(ctx, v, old)
+	if err != nil {
+		return "", 0, err
+	}
+	if kept {
+		return "", http.StatusNotFound, nil
+	}
 	return v.searchAddress(old.Words), http.StatusFound, nil
+}
+
+// keptForSignedIn reports whether an old address leads to an article or a collection a visitor who did
+// not sign in may not read, but a signed-in customer would: the migration case of a Freshdesk folder for
+// logged-in users. Only while the help center takes requests, so a visitor can sign in.
+func (s *Site) keptForSignedIn(ctx context.Context, v view, old LegacyAddress) (bool, error) {
+	if v.signedIn || !v.site.RequestForm || old.Entity() == "" {
+		return false, nil
+	}
+	ctx = database.WithSignedInVisitor(ctx)
+	found, err := s.config.Store.HelpCenterLegacyTarget(ctx, v.site.WorkspaceID, v.site.HelpCenterID, old.Entity(), old.ID)
+	if err != nil || found.Number > 0 {
+		return found.Number > 0, err
+	}
+	if found.CollectionID == "" {
+		return false, nil
+	}
+	t, err := s.loadTree(ctx, v.in(""))
+	if err != nil {
+		return false, err
+	}
+	n := t.byID[found.CollectionID]
+	return n != nil && n.total > 0, nil
 }
 
 // searchAddress is the help center's search for words, or its home page without any, in the view's language.

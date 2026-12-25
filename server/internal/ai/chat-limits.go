@@ -24,6 +24,11 @@ func (s *Service) chatRoom(ctx context.Context, tx pgx.Tx, call Call, model stri
 		return nil, err
 	}
 	row, found := slots[SlotChat]
+	// The test chat answers on the server's AI while AI chat is off (or on another provider): the
+	// limits follow who pays for the call, never only the feature's row.
+	if found || call.BilledTo == BilledToServer {
+		row.slot, row.usesServer, found = SlotChat, call.BilledTo == BilledToServer, true
+	}
 	limits, err := s.chatLimits(ctx, tx, call.WorkspaceID, row, found)
 	if err != nil {
 		return nil, err

@@ -10,12 +10,23 @@ import { createQueryClient } from './query-client';
 import { resetProductAnalytics } from './lib/product-analytics';
 import { presenceViewPart } from './features/inbox/presence-part';
 import { permissionsOf, rolesOf } from './test-roles';
+import { settingsOf } from './features/autofix/autofix.test.fixture';
 import { autofixPart } from './features/autofix/autofix-part';
+import { kbPart } from './features/kb/kb-part';
 
 // Only PostHog's own wrapper calls are observed; the rest of the module is the real one.
 // Clerk draws its own sign-in form from the network; the page around it is what is under test here.
 // Clerk is the identity provider, the external boundary: its session state and sign-out are faked here.
-const clerk = vi.hoisted(() => ({ signedIn: false, signOut: vi.fn() }));
+// A signed-in Clerk session has written its __client_uat cookie (0 once signed out): the sign-in page reads it to
+// load Clerk at once, so the stand-in's session state writes it too.
+const clerk = vi.hoisted(() => {
+  let signedIn = false;
+  return {
+    signOut: vi.fn(),
+    get signedIn() { return signedIn; },
+    set signedIn(value: boolean) { signedIn = value; document.cookie = `__client_uat=${value ? 1766600000 : 0}`; },
+  };
+});
 vi.mock('@clerk/clerk-react', () => ({
   ClerkProvider: ({ children }: { children: React.ReactNode }) => children,
   SignIn: () => <div>Clerk widget</div>,
@@ -38,7 +49,7 @@ afterEach(async () => {
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 const locked = { error: { code: 'workspace_locked', message: 'This workspace is locked because its trial or subscription ended.' } };
 const meBody = (role: 'admin' | 'agent', plan: unknown) => ({
-  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: '', roles: rolesOf(role), timezone_override: null },
+  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: '', roles: rolesOf(role), timezone_override: null, public_name: null },
   workspace: { id: '22222222-2222-4222-8222-222222222222', slug: 'beta-desk', name: 'Beta Desk', timezone: 'UTC' },
   timezone: 'UTC', token: null, permissions: permissionsOf(role), plan,
 });
@@ -73,11 +84,16 @@ beforeAll(async () => {
   await import('./features/inbox/presence-view');
   autofixPart.preload();
   await import('./features/autofix/autofix-chunk');
+  // The knowledge base and the locked screen are chunks too; loading them cold on a busy CI runner can take
+  // longer than a findBy waits, so they are loaded here once, before any test opens them.
+  kbPart.preload();
+  await import('./features/kb/kb-chunk');
+  await import('./features/shell/locked-route');
 });
 
 test('a locked workspace sees the locked screen with the identity bar and an admin\'s plan choices', async () => {
   serve({
-    '/api/v1/auth/me': () => json(200, meBody('admin', { plan: 'none', trial_ends_at: '2026-10-01T09:00:00Z', locked: true, trial_extended: false, agents_over: 0, seat_paused: false })),
+    '/api/v1/auth/me': () => json(200, meBody('admin', { plan: 'none', trial_ends_at: '2026-10-01T09:00:00Z', locked: true, trial_extended: false, agents_over: 0, seat_paused: false, internal: false })),
     '/api/v1/config': () => json(200, config),
     '/api/v1/billing': () => json(200, billing),
     '/api/v1/conversations': () => json(402, locked),
@@ -95,7 +111,7 @@ test('a locked admin can still take the workspace out: Export all data asks for 
   Object.defineProperty(window, 'location', { configurable: true, value: { ...original, assign, search: '' } });
   try {
     serve({
-      '/api/v1/auth/me': () => json(200, meBody('admin', { plan: 'none', trial_ends_at: '2026-10-01T09:00:00Z', locked: true, trial_extended: false, agents_over: 0, seat_paused: false })),
+      '/api/v1/auth/me': () => json(200, meBody('admin', { plan: 'none', trial_ends_at: '2026-10-01T09:00:00Z', locked: true, trial_extended: false, agents_over: 0, seat_paused: false, internal: false })),
       '/api/v1/config': () => json(200, config),
       '/api/v1/billing': () => json(200, billing),
       '/api/v1/conversations': () => json(402, locked),
@@ -112,7 +128,7 @@ test('a locked admin can still take the workspace out: Export all data asks for 
 
 test('a 402 workspace_locked from the inbox replaces the inbox with the locked screen', async () => {
   serve({
-    '/api/v1/auth/me': () => json(200, meBody('agent', { plan: 'trial', trial_ends_at: '2026-10-30T09:00:00Z', locked: false, trial_extended: false, agents_over: 0, seat_paused: false, admins: ['Maya Reyes', 'Daniel Kim'] })),
+    '/api/v1/auth/me': () => json(200, meBody('agent', { plan: 'trial', trial_ends_at: '2026-10-30T09:00:00Z', locked: false, trial_extended: false, agents_over: 0, seat_paused: false, internal: false, admins: ['Maya Reyes', 'Daniel Kim'] })),
     '/api/v1/config': () => json(200, config),
     '/api/v1/conversations': () => json(402, locked),
     '/api/v1/agents': () => json(402, locked),
@@ -128,7 +144,7 @@ test('a 402 workspace_locked from the inbox replaces the inbox with the locked s
 
 test('the inbox activity poll runs on every signed-in page, not only in the inbox', async () => {
   serve({
-    '/api/v1/auth/me': () => json(200, meBody('agent', { plan: 'trial', trial_ends_at: '2026-10-30T09:00:00Z', locked: false, trial_extended: false, agents_over: 0, seat_paused: false })),
+    '/api/v1/auth/me': () => json(200, meBody('agent', { plan: 'trial', trial_ends_at: '2026-10-30T09:00:00Z', locked: false, trial_extended: false, agents_over: 0, seat_paused: false, internal: false })),
     '/api/v1/config': () => json(200, config),
     '/api/v1/inbox/activity': () => json(200, { now: '2026-10-15T10:00:00Z', new_conversations: [], assigned_to_me: [], updated: [] }),
   });
@@ -138,7 +154,7 @@ test('the inbox activity poll runs on every signed-in page, not only in the inbo
 
 test('a locked workspace does not poll for inbox activity', async () => {
   serve({
-    '/api/v1/auth/me': () => json(200, meBody('admin', { plan: 'none', trial_ends_at: '2026-10-01T09:00:00Z', locked: true, trial_extended: false, agents_over: 0, seat_paused: false })),
+    '/api/v1/auth/me': () => json(200, meBody('admin', { plan: 'none', trial_ends_at: '2026-10-01T09:00:00Z', locked: true, trial_extended: false, agents_over: 0, seat_paused: false, internal: false })),
     '/api/v1/config': () => json(200, config),
     '/api/v1/billing': () => json(200, billing),
   });
@@ -147,7 +163,7 @@ test('a locked workspace does not poll for inbox activity', async () => {
   expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/v1/inbox/activity'))).toBe(false);
 });
 
-const trialPlan = { plan: 'trial', trial_ends_at: '2026-10-30T09:00:00Z', locked: false, trial_extended: false, agents_over: 0, seat_paused: false };
+const trialPlan = { plan: 'trial', trial_ends_at: '2026-10-30T09:00:00Z', locked: false, trial_extended: false, agents_over: 0, seat_paused: false, internal: false };
 const trialBilling = { ...billing, plan: 'trial', locked: false, checkout_plans: [...billing.checkout_plans, 'founding'] };
 
 test('the billing link with buy=founding sends a signed-out visitor straight to sign-up as a buyer, keeping the plan', async () => {
@@ -304,7 +320,7 @@ test('a link the invite preview does not describe (a pairing link, an unknown to
 test('a locked workspace drops the remembered plan and shows its own plan choices', async () => {
   rememberCheckoutIntent('founding');
   serve({
-    '/api/v1/auth/me': () => json(200, meBody('admin', { plan: 'none', trial_ends_at: '2026-10-01T09:00:00Z', locked: true, trial_extended: false, agents_over: 0, seat_paused: false })),
+    '/api/v1/auth/me': () => json(200, meBody('admin', { plan: 'none', trial_ends_at: '2026-10-01T09:00:00Z', locked: true, trial_extended: false, agents_over: 0, seat_paused: false, internal: false })),
     '/api/v1/config': () => json(200, config),
     '/api/v1/billing': () => json(200, billing),
   });
@@ -425,7 +441,7 @@ test('signing out forgets every unsent reply and note kept in this browser, and 
 
 test('a paused agent sees why and can sign out, and nothing else', async () => {
   serve({
-    '/api/v1/auth/me': () => json(200, meBody('agent', { plan: 'small', trial_ends_at: '2026-10-01T09:00:00Z', locked: false, trial_extended: false, agents_over: 1, seat_paused: true })),
+    '/api/v1/auth/me': () => json(200, meBody('agent', { plan: 'small', trial_ends_at: '2026-10-01T09:00:00Z', locked: false, trial_extended: false, agents_over: 1, seat_paused: true, internal: false })),
     '/api/v1/config': () => json(200, config),
   });
   open();
@@ -441,7 +457,7 @@ test('a paused admin can still open the billing portal from the paused screen', 
   const original = window.location;
   Object.defineProperty(window, 'location', { configurable: true, value: { ...original, assign } });
   serve({
-    '/api/v1/auth/me': () => json(200, meBody('admin', { plan: 'solo', trial_ends_at: '2026-10-01T09:00:00Z', locked: false, trial_extended: false, agents_over: 1, seat_paused: true })),
+    '/api/v1/auth/me': () => json(200, meBody('admin', { plan: 'solo', trial_ends_at: '2026-10-01T09:00:00Z', locked: false, trial_extended: false, agents_over: 1, seat_paused: true, internal: false })),
     '/api/v1/config': () => json(200, config),
     '/api/v1/billing/portal': () => json(200, { url: 'https://polar.test/portal' }),
   });
@@ -500,7 +516,7 @@ const settingsServer = () => serve({
   '/api/v1/inbox/activity': () => json(200, { now: '2026-10-15T10:00:00Z', new_conversations: [], assigned_to_me: [], updated: [] }),
   '/api/v1/auth/sessions': () => json(200, { items: [] }),
   '/api/v1/agents': () => json(200, { items: [] }),
-  '/api/v1/auth/invites': () => json(200, { items: [] }),
+  '/api/v1/auth/invites': () => json(200, { items: [], can_email: true, seats_left: null }),
   '/api/v1/roles': () => json(200, { items: [] }),
   '/api/v1/channels': () => json(200, { types: [], items: [] }),
 });
@@ -545,7 +561,7 @@ test.each(movedAddresses)('the old address %s opens %s', async (from, to) => {
 
 // The addresses that stay, with the tab they name.
 test.each([['/settings/members?tab=people'], ['/settings/members?tab=invites'], ['/settings/members?tab=groups'], ['/settings/members?tab=advanced'],
-  ['/settings/ai?tab=built-in'], ['/settings/ai?tab=external'], ['/settings/fields'], ['/settings/channels'], ['/settings/targets'], ['/settings/saved-replies']])('%s stays where it is', async (address) => {
+  ['/settings/ai?tab=built-in'], ['/settings/ai?tab=external'], ['/settings/fields'], ['/settings/channels'], ['/settings/targets'], ['/settings/saved-replies'], ['/settings/tags']])('%s stays where it is', async (address) => {
   settingsServer();
   const router = open(address);
   await screen.findByRole('heading', { level: 1 });
@@ -609,11 +625,15 @@ test('a role with only ai_settings:read has no External AI agents tab, and its l
   expect(screen.queryByRole('tab', { name: 'External AI agents' })).not.toBeInTheDocument();
 });
 
-test('Conversation fields is a reserved page with its own address', async () => {
-  settingsServer();
+test('Conversation fields is its own page: with no field yet it says what they are for', async () => {
+  serve({
+    '/api/v1/auth/me': () => json(200, meBody('admin', trialPlan)),
+    '/api/v1/config': () => json(200, selfHostedConfig),
+    '/api/v1/conversation-fields': () => json(200, { items: [], limit: 100 }),
+  });
   open('/settings/fields');
   expect(await screen.findByRole('heading', { level: 1, name: 'Conversation fields' })).toBeInTheDocument();
-  expect(await screen.findByText(/^Coming — imported from Freshdesk ticket fields/)).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { level: 2, name: 'Keep the order number, product or date beside every conversation' })).toBeInTheDocument();
 });
 
 test('an old anchor followed while a settings page is open opens its page too, and Back returns', async () => {
@@ -678,7 +698,7 @@ test('on the cloud, sign out from the account menu lands on the sign-in page and
 test('on the cloud, sign out from the locked screen ends the identity provider session too', async () => {
   clerk.signedIn = true;
   clerk.signOut.mockImplementation(() => { clerk.signedIn = false; return Promise.resolve(); });
-  serveUntilSignedOut(() => json(200, meBody('admin', { plan: 'none', trial_ends_at: '2026-10-01T09:00:00Z', locked: true, trial_extended: false, agents_over: 0, seat_paused: false })), config,
+  serveUntilSignedOut(() => json(200, meBody('admin', { plan: 'none', trial_ends_at: '2026-10-01T09:00:00Z', locked: true, trial_extended: false, agents_over: 0, seat_paused: false, internal: false })), config,
     { '/api/v1/billing': () => json(200, billing) });
   const router = open();
   expect(await screen.findByRole('heading', { level: 1, name: 'Your trial has ended' })).toBeInTheDocument();
@@ -758,6 +778,24 @@ test('Autofix is in preview: without the browser\'s key there is no Fixes link, 
   expect(screen.queryByRole('link', { name: /^Fixes/ })).not.toBeInTheDocument();
 });
 
+test('coming back from installing the GitHub App opens Settings → Autofix without the browser\'s key, and turns the key on', async () => {
+  localStorage.removeItem('colliedesk.autofix');
+  try {
+    serve({
+      '/api/v1/auth/me': () => json(200, meBody('admin', trialPlan)),
+      '/api/v1/config': () => json(200, { ...config, autofix: { available: true, missing_settings: [] } }),
+      '/api/v1/inbox/activity': () => json(200, { now: '2026-10-15T10:00:00Z', new_conversations: [], assigned_to_me: [], updated: [] }),
+      '/api/v1/autofix/settings': () => json(200, settingsOf({ repos: [] })),
+    });
+    open('/settings/autofix?github=connected');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Autofix' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Page not found' })).not.toBeInTheDocument();
+    expect(localStorage.getItem('colliedesk.autofix')).toBe('on');
+  } finally {
+    localStorage.removeItem('colliedesk.autofix');
+  }
+});
+
 test('with the browser\'s key on, Autofix shows: the Fixes link with its badge', async () => {
   localStorage.setItem('colliedesk.autofix', 'on');
   try {
@@ -776,7 +814,7 @@ test('with the browser\'s key on, Autofix shows: the Fixes link with its badge',
 
 
 test('Review is on the rail only where a chat channel collects messages, with the cards that wait', async () => {
-  const trial = meBody('agent', { plan: 'trial', trial_ends_at: '2026-10-30T09:00:00Z', locked: false, trial_extended: false, agents_over: 0, seat_paused: false });
+  const trial = meBody('agent', { plan: 'trial', trial_ends_at: '2026-10-30T09:00:00Z', locked: false, trial_extended: false, agents_over: 0, seat_paused: false, internal: false });
   serve({
     '/api/v1/auth/me': () => json(200, trial),
     '/api/v1/config': () => json(200, config),
@@ -799,7 +837,7 @@ test('Review is on the rail only where a chat channel collects messages, with th
 });
 
 test('Review opened with a channel and no scope lists that channel\'s cards only', async () => {
-  const trial = meBody('agent', { plan: 'trial', trial_ends_at: '2026-10-30T09:00:00Z', locked: false, trial_extended: false, agents_over: 0, seat_paused: false });
+  const trial = meBody('agent', { plan: 'trial', trial_ends_at: '2026-10-30T09:00:00Z', locked: false, trial_extended: false, agents_over: 0, seat_paused: false, internal: false });
   const channel = '44444444-4444-4444-8444-444444444444';
   serve({
     '/api/v1/auth/me': () => json(200, trial),
@@ -816,7 +854,7 @@ test('Review opened with a channel and no scope lists that channel\'s cards only
   expect(list).not.toContain('scope=');
 });
 
-const openTrial = { plan: 'trial', trial_ends_at: '2026-10-30T09:00:00Z', locked: false, trial_extended: false, agents_over: 0, seat_paused: false };
+const openTrial = { plan: 'trial', trial_ends_at: '2026-10-30T09:00:00Z', locked: false, trial_extended: false, agents_over: 0, seat_paused: false, internal: false };
 const narrow = (permissions: string[]) => ({ ...meBody('agent', openTrial), permissions });
 
 // A role that reads only the knowledge base sees only what it opens: the rail offers Knowledge and Settings,
@@ -866,7 +904,7 @@ test('a role that runs the help center without reading articles opens its settin
     '/api/v1/config': () => json(200, selfHostedConfig),
     '/api/v1/kb/media': () => json(200, { items: [], next_cursor: null }),
     '/api/v1/kb/media-uploads': () => json(200, { items: [] }),
-    '/api/v1/help-center': () => json(200, { enabled: false, title: '', locale: 'en', content_version: 1, updated_at: null, url: 'https://desk.example.com/help/beta-desk' }),
+    '/api/v1/help-center': () => json(200, { enabled: false, title: '', locale: 'en', require_approval: false, content_version: 1, updated_at: null, show_tags: false, show_author: false, request_form: false, request_suggestions: true, feedback_conversations: false, url: 'https://desk.example.com/help/beta-desk' }),
     '/api/v1/auth/sessions': () => json(200, { items: [] }),
   });
   const router = open('/');
@@ -891,7 +929,7 @@ test('a role that reads only the help center finds Knowledge on the rail, at its
   serve({
     '/api/v1/auth/me': () => json(200, narrow(['help_center:read', 'profile:update'])),
     '/api/v1/config': () => json(200, selfHostedConfig),
-    '/api/v1/help-center': () => json(200, { enabled: false, title: '', locale: 'en', content_version: 1, updated_at: null, url: 'https://desk.example.com/help/beta-desk' }),
+    '/api/v1/help-center': () => json(200, { enabled: false, title: '', locale: 'en', require_approval: false, content_version: 1, updated_at: null, show_tags: false, show_author: false, request_form: false, request_suggestions: true, feedback_conversations: false, url: 'https://desk.example.com/help/beta-desk' }),
   });
   const router = open('/');
   await waitFor(() => expect(router.state.location.pathname).toBe('/knowledge/settings'));
@@ -969,7 +1007,7 @@ test('the settings menu of a phone turned on its side opens Account', async () =
   }
 });
 
-const savedView = { id: '33333333-3333-4333-8333-333333333333', name: 'Mine, open', scope: 'personal', filters: { status: ['open'], assignee: ['me'] },
+const savedView = { id: '33333333-3333-4333-8333-333333333333', name: 'Mine, open', area: 'inbox', scope: 'personal', filters: { status: ['open'], assignee: ['me'] },
   owner_agent_id: '11111111-1111-4111-8111-111111111111', created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T00:00:00Z', deleted_at: null, purges_at: null };
 const channelRow = (id: string, name: string, type: string, state: string) => ({ id, type, name, enabled: true, status: { state, reason_code: null, message: null }, summary: '',
   capabilities: [], held_count: 0, unsent_count: 0, last_inbound_at: null, created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T00:00:00Z' });
@@ -995,9 +1033,34 @@ test('on every page the sidebar counts the open conversations and lists the save
   await waitFor(() => expect(router.state.location.pathname).toBe('/'));
   expect(router.state.location.search).toEqual({ status: 'open', assignee: 'me' });
   expect(within(rail).getByRole('link', { name: 'Mine, open' })).toHaveAttribute('aria-current', 'page');
+  // One place is marked at a time: the view, not the Inbox around it.
+  expect(within(rail).getByRole('link', { name: 'Inbox, 23 open' })).not.toHaveAttribute('aria-current');
   fireEvent.click(within(rail).getByRole('link', { name: 'Chat widget, needs attention' }));
   await waitFor(() => expect(router.state.location.search).toEqual({ channel_id: '55555555-5555-4555-8555-555555555555' }));
   expect(within(rail).getByRole('link', { name: 'support@northwind.help' })).not.toHaveAttribute('aria-current');
+  // Every status of the channel is still the channel.
+  await act(async () => { await router.navigate({ to: '/', search: { channel_id: '55555555-5555-4555-8555-555555555555', status: 'all' } }); });
+  expect(within(rail).getByRole('link', { name: 'Chat widget, needs attention' })).toHaveAttribute('aria-current', 'page');
+  expect(within(rail).getByRole('link', { name: 'Inbox, 23 open' })).not.toHaveAttribute('aria-current');
+  await act(async () => { await router.navigate({ to: '/', search: {} }); });
+  expect(within(rail).getByRole('link', { name: 'Inbox, 23 open' })).toHaveAttribute('aria-current', 'page');
+});
+
+test('on the bare inbox address Inbox is the place, even with a saved view that holds only the Open status', async () => {
+  serve({
+    '/api/v1/auth/me': () => json(200, meBody('admin', null)),
+    '/api/v1/config': () => json(200, config),
+    '/api/v1/conversations': () => json(200, { items: [], page: 1, page_size: 50, status_counts: { open: 23, pending: 4, resolved: 9, closed: 0, spam: 0 } }),
+    '/api/v1/saved-views': () => json(200, { items: [{ ...savedView, name: 'Open', filters: { status: ['open'] } }] }),
+    '/api/v1/channels': () => json(200, { items: [], types: [] }),
+  });
+  open('/');
+  const rail = await screen.findByRole('navigation', { name: 'Main' });
+  const view = await within(rail).findByRole('link', { name: 'Open' });
+  expect(await screen.findByRole('heading', { level: 2, name: 'All channels' })).toBeInTheDocument();
+  expect(view).not.toHaveAttribute('aria-current');
+  expect(within(rail).getByRole('link', { name: 'Inbox, 23 open' })).toHaveAttribute('aria-current', 'page');
+  expect(rail.querySelectorAll('.rail-link[aria-current="page"]')).toHaveLength(1);
 });
 
 test('the top bar names the customer page like every other page', async () => {

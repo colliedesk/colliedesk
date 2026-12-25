@@ -21,6 +21,11 @@ export const inviteMessages = {
   revoked: (workspace: string, inviter: string) => `This invite to ${workspace} was cancelled. Ask ${inviter} if you still need access.`,
   usedCloud: (workspace: string) => `This invite was used to join ${workspace}. Sign in with your email instead.`,
   usedLinks: (workspace: string, inviter: string) => `This invite was used to join ${workspace}. Sign in from a browser that joined, or ask ${inviter} for a new link.`,
+  // The server names no inviter who was deactivated, so these name nobody.
+  anAdmin: 'an admin',
+  expiredAskAdmin: (workspace: string, day: string) => `Your invite to ${workspace} expired on ${day}. Ask an admin for a new invite.`,
+  revokedAskAdmin: (workspace: string) => `This invite to ${workspace} was cancelled. Ask an admin for a new invite.`,
+  usedAskAdmin: (workspace: string) => `This invite was used to join ${workspace}. Sign in from a browser that joined, or ask an admin for a new invite.`,
   alreadyJoined: 'Already joined? Sign in',
   signIn: 'Sign in',
 };

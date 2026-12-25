@@ -1,0 +1,23 @@
+/* The team's own fields in the Filter menu (field-filter.tsx): one closed row per field, opened in place. */
+.ff-find { width: calc(100% - 2 * var(--space-2)); margin: 0 var(--space-2) var(--space-1); }
+.ff-field { min-width: 0; }
+.ff-head { justify-content: flex-start; gap: var(--space-2); width: 100%; min-height: 30px; border-color: transparent; background: none; box-shadow: none; padding: 5px var(--space-2); font-size: var(--fs-ui); font-weight: 400; line-height: 18px; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.ff-head:hover:not(:disabled) { border-color: transparent; background: var(--surface-2); }
+.ff-head > svg { flex: none; width: 12px; height: 12px; color: var(--text-3); transition: rotate var(--dur-fast) var(--ease); }
+.ff-head[aria-expanded="true"] > svg { rotate: 90deg; }
+.ff-head > small { flex: none; margin-left: auto; color: var(--text-2); font-size: var(--fs-label); }
+.ff-body { display: grid; gap: var(--space-1); padding: 0 0 var(--space-2) 20px; }
+.ff-body > .ff-find { width: calc(100% - var(--space-2)); margin: 0 var(--space-2) 0 0; }
+.ff-options { max-height: 12rem; overflow-y: auto; overscroll-behavior: contain; padding: 2px; }
+.ff-body .check-row > span { min-width: 0; overflow-wrap: anywhere; }
+.ff-range { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); padding-right: var(--space-2); }
+.ff-range input, .ff-is input { width: 100%; min-width: 0; }
+.ff-is { padding-right: var(--space-2); }
+.ff-body .error-copy { margin: 0; font-size: var(--fs-small); }
+@media (pointer: coarse), (max-width: 30rem) { .ff-head { min-height: var(--touch); } .ff-find, .ff-range input, .ff-is input { font-size: 16px; } }
+/* Two dates do not fit side by side in a narrow menu. */
+.ff-range[data-kind="date"] { grid-template-columns: minmax(0, 1fr); }
+/* A field's name can be 80 characters long: in its chip the name gives way first, so the value stays readable. The
+   chip's title holds both in full. */
+.filter-chips li:has(> .chip-field) { max-width: 100%; }
+.filter-chips .chip-field { position: relative; flex: 0 1 auto; min-width: 3rem; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

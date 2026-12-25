@@ -7,23 +7,34 @@
 /* Toolbar */
 .md-shell { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .md-shell > * { flex: none; }
+/* Full screen: the text and its toolbar fill the window, under the dialogs and toasts they open. */
+.md-shell[data-fullscreen] { position: fixed; z-index: 35; inset: 0; background: var(--surface-1); }
 .md-toolbar {
   display: flex; align-items: center; gap: 2px; border-bottom: 1px solid var(--line); background: var(--surface-0);
   padding: var(--space-1) var(--space-2);
 }
-.md-block { --control: 32px; flex: none; width: 8.5rem; font-size: var(--fs-small); }
+.md-block { --control: 28px; flex: none; width: 8.5rem; font-size: var(--fs-small); }
 .md-sep { flex: none; width: 1px; height: 18px; margin: 0 var(--space-1); background: var(--line); }
-.md-tool { --control: 32px; flex: none; width: 32px; padding: 0; border-color: transparent; background: transparent; box-shadow: none; color: var(--text-2); }
+.md-tool { --control: 28px; flex: none; width: 28px; padding: 0; border-color: transparent; background: transparent; box-shadow: none; color: var(--text-2); }
 .md-tool:hover:not(:disabled) { border-color: transparent; color: var(--text-1); }
 .md-tool[aria-pressed="true"] { background: var(--surface-3); color: var(--text-1); }
 .md-grow { flex: 1; }
-.md-insert-button { --control: 32px; gap: var(--space-1); padding: 0 var(--space-2); font-weight: 600; }
+.md-insert-button { --control: 28px; gap: var(--space-1); padding: 0 var(--space-2); font-weight: 600; }
 .md-insert-button svg { width: 16px; height: 16px; }
 .md-tool:focus-visible { outline-offset: -2px; }
 /* Tooltips open below the toolbar; on a phone the row scrolls sideways and would clip them, so they wait for a hover. */
 .md-toolbar [data-tip]::after { display: none; }
 .md-toolbar.scroll-x-fade { overflow-y: visible; }
 .md-video input { width: 100%; }
+/* Link to article opens as a popover under the button that opened it, over the text, so the text does not move;
+   near the bar's right edge it shifts left to stay inside. */
+/* No z-index on the bar itself: it would trap the phone's More formatting sheet under the article actions bar. */
+.md-bar { position: relative; }
+.md-bar > .article-link-picker { display: block; position: absolute; z-index: 30; top: calc(100% + var(--space-1)); left: clamp(var(--space-2), var(--link-at, var(--space-2)), calc(100% - min(26rem, 100% - var(--space-4)) - var(--space-2)));
+  width: min(26rem, calc(100% - var(--space-4))); }
+.md-bar > .article-link-picker .saved-reply-picker { margin: 0; }
+/* The button's tooltip would sit on the list's search box. */
+.md-bar:has(> .article-link-picker) .md-tool[data-tip]::after { display: none; }
 
 
 /* Body: CodeMirror with the app's tokens. The editor scrolls inside .cm-scroller, so it has a bounded height; its
@@ -117,3 +128,6 @@
 }
 
 .cm-uploading .link-action { margin-left: auto; min-height: 0; }
+
+/* The paste toast: the way the paste is written now is pressed, the other one is a link. */
+.md-paste [aria-pressed="true"] { text-decoration: none; font-weight: 600; }

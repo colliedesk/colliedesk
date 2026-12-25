@@ -292,7 +292,7 @@ test('the automatic runs are shown on triage and changed by an admin', async () 
   const dialog = screen.getByRole('dialog', { name: 'Automatic runs' });
   fireEvent.change(within(dialog).getByLabelText('A day (UTC)'), { target: { value: '500' } });
   await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Save' })); });
-  expect(onSetAutomatic).toHaveBeenCalledWith(500, 30, 100);
+  expect(onSetAutomatic).toHaveBeenCalledWith(500, 30, 100, 200);
 });
 
 test('a number out of range marks its own field', async () => {
@@ -310,7 +310,7 @@ test('a number out of range marks its own field', async () => {
 
 test('a paused day and a used-up allowance each say what happens and what to do', () => {
   page({ settings: settings({ server, slots: [slot({ source: 'server', model: 'claude-haiku-5-5', enabled: true, active: true }), slot({ slot: 'draft', source: 'server', model: 'claude-sonnet-5-5', enabled: true, active: true })],
-    automatic: { per_day: 300, per_minute: 30, used_today: 300, paused_until: '2026-10-23T00:00:00Z', draft_per_day: 100, drafts_today: 0, drafts_paused_until: null, drafts_reserved_until: null, intake_per_day: 300, intake_today: 0, intake_paused_until: null },
+    automatic: { per_day: 300, per_minute: 30, used_today: 300, paused_until: '2026-10-23T00:00:00Z', draft_per_day: 100, drafts_today: 0, drafts_paused_until: null, drafts_reserved_until: null, intake_per_day: 300, intake_today: 0, intake_paused_until: null, lookup_per_day: 200, lookups_today: 0 },
     allowance: { limit_micro_usd: 9_000_000, used_micro_usd: 9_000_000, resets_at: '2026-11-01T00:00:00Z', drafts_left: 0 } }) });
   expect(screen.queryByText(/drafts left/)).not.toBeInTheDocument();
   expect(screen.getByRole('status')).toHaveTextContent('Today’s limit of 300 is reached');
@@ -343,7 +343,7 @@ test('agents do not see the usage tab', () => {
 
 test('a paused feature says so on its row', () => {
   page({ settings: settings({ server, slots: [slot({ source: 'server', model: 'claude-haiku-5-5', enabled: true, active: true }), slot({ slot: 'draft' })],
-    automatic: { per_day: 0, per_minute: 30, used_today: 0, paused_until: '2026-10-23T00:00:00Z', draft_per_day: 100, drafts_today: 0, drafts_paused_until: null, drafts_reserved_until: null, intake_per_day: 300, intake_today: 0, intake_paused_until: null } }) });
+    automatic: { per_day: 0, per_minute: 30, used_today: 0, paused_until: '2026-10-23T00:00:00Z', draft_per_day: 100, drafts_today: 0, drafts_paused_until: null, drafts_reserved_until: null, intake_per_day: 300, intake_today: 0, intake_paused_until: null, lookup_per_day: 200, lookups_today: 0 } }) });
   expect(screen.getByText('Paused until tomorrow')).toBeInTheDocument();
 });
 
@@ -446,7 +446,7 @@ test('automatic drafts paused for the day say so and offer to raise the limit', 
   const drafts = slot({ slot: 'draft', source: 'server', model: 'claude-sonnet-5-5', enabled: true, active: true, default_level: 'suggest', automatic: true });
   const onSetAutomatic = vi.fn().mockResolvedValue(undefined);
   page({ settings: settings({ server, slots: [slot(), drafts],
-    automatic: { per_day: 300, per_minute: 30, used_today: 100, paused_until: null, draft_per_day: 100, drafts_today: 100, drafts_paused_until: '2026-10-24T00:00:00Z', drafts_reserved_until: null, intake_per_day: 300, intake_today: 0, intake_paused_until: null } }),
+    automatic: { per_day: 300, per_minute: 30, used_today: 100, paused_until: null, draft_per_day: 100, drafts_today: 100, drafts_paused_until: '2026-10-24T00:00:00Z', drafts_reserved_until: null, intake_per_day: 300, intake_today: 0, intake_paused_until: null, lookup_per_day: 200, lookups_today: 0 } }),
   onSetAutomatic });
   openSheet('Reply drafts');
   expect(screen.getByText('100 of 100 automatic drafts today.')).toBeInTheDocument();
@@ -474,7 +474,7 @@ test('OpenAI and OpenRouter need only a key: their address is filled in', async 
 test('where the page says a person accepts each suggestion, it names the admin exception, Apply suggestions automatically', () => {
   page();
   openSheet('Triage suggestions');
-  for (const claim of [/A person accepts, edits and sends/, /An agent accepts or dismisses each one/]) {
+  for (const claim of [/AI sends by itself only when an admin turned on Auto/, /An agent accepts or dismisses each one/]) {
     expect(screen.getAllByText(claim)[0]).toHaveTextContent(/unless an admin turns on Apply suggestions automatically/);
   }
 });
@@ -556,9 +556,9 @@ test('an admin agrees that chat intake may send pictures or the customer\'s prof
 
 test('Built-in AI keeps one short line, and the rest of what it does sits in its help tip', () => {
   page();
-  expect(screen.getByText('Drafts, triage and the AI chat. A person sends every reply.')).toBeVisible();
-  expect(screen.getByText(/a draft never reaches a customer until someone presses Send/)).not.toBeVisible();
-  expect(screen.getByRole('button', { name: 'About Built-in AI' })).toHaveAccessibleDescription(/a draft never reaches a customer until someone presses Send/);
+  expect(screen.getByText('Drafts, triage and the AI chat, and what each does alone.')).toBeVisible();
+  expect(screen.getByText(/AI sends by itself only when an admin turned on Auto and every article it cites has earned it; otherwise a person presses Send\./)).not.toBeVisible();
+  expect(screen.getByRole('button', { name: 'About Built-in AI' })).toHaveAccessibleDescription(/AI sends by itself only when an admin turned on Auto and every article it cites has earned it; otherwise a person presses Send\./);
 });
 
 // The page has two views: the built-in AI, and the outside agents that work through a token. The view is in the address.
@@ -618,11 +618,71 @@ test('under the selected Built-in AI tab there is no heading that repeats the ta
   page({ agents: <p>Agent tokens panel</p> });
   expect(screen.queryByRole('heading', { level: 2, name: 'Built-in AI' })).not.toBeInTheDocument();
   const panel = screen.getByRole('tabpanel', { name: 'Built-in AI' });
-  expect(within(panel).getByText('Drafts, triage and the AI chat. A person sends every reply.')).toBeInTheDocument();
+  expect(within(panel).getByText('Drafts, triage and the AI chat, and what each does alone.')).toBeInTheDocument();
   expect(within(panel).getByRole('button', { name: /Built-in AI/ })).toBeInTheDocument();
 });
 
 test('a page with no tabs keeps the heading of its one view', () => {
   page({});
   expect(screen.getByRole('heading', { level: 2, name: 'Built-in AI' })).toBeInTheDocument();
+});
+
+test('the Backtest tab sits between AI chat and Usage, and its steps move the page and the focus to the tab they open', async () => {
+  const steps: { openFeatures: () => void; addProvider: () => void }[] = [];
+  page({ settings: settings({ server }), backtest: (given) => { steps.push(given); return <p>Backtest panel</p>; } });
+  expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(expect.arrayContaining(['AI chat', 'Backtest', 'Usage']));
+  const names = screen.getAllByRole('tab').map((tab) => tab.textContent ?? '');
+  expect(names.indexOf('Backtest')).toBe(names.indexOf('AI chat') + 1);
+  expect(names.indexOf('Usage')).toBe(names.indexOf('Backtest') + 1);
+  fireEvent.click(screen.getByRole('tab', { name: 'Backtest' }));
+  expect(screen.getByText('Backtest panel')).toBeInTheDocument();
+  act(() => steps[steps.length - 1].openFeatures());
+  await waitFor(() => expect(screen.getByRole('tab', { name: 'Features' })).toHaveFocus());
+  expect(screen.getByRole('tab', { name: 'Features' })).toHaveAttribute('aria-selected', 'true');
+});
+
+test('without a backtest panel (no results:read) the page has no Backtest tab', () => {
+  page({ settings: settings({ server }) });
+  expect(screen.queryByRole('tab', { name: 'Backtest' })).not.toBeInTheDocument();
+});
+
+test('the history names every provider and model a confirmed backtest sends the conversations to', () => {
+  page({ settings: settings({ events: [
+    { id: 'e3', kind: 'backtest_confirmed', actor_agent_id: null, actor_name: 'Mai Tran', via_token: false, provider_id: null, provider_label: null, slot: null,
+      detail: { sample_size: 200, recipients: ['Colliedesk AI (claude-haiku-5-5)', 'OpenRouter (anthropic/claude-sonnet-5-5)'] }, created_at: '2026-11-29T08:00:00Z' },
+  ] }) });
+  fireEvent.click(screen.getByRole('tab', { name: 'History' }));
+  expect(screen.getByText(/ran an AI backtest of 200 conversations, sent to Colliedesk AI \(claude-haiku-5-5\) and OpenRouter \(anthropic\/claude-sonnet-5-5\)/)).toBeInTheDocument();
+});
+
+test('the Procedures tab sits before Lookups, opens its list and offers no Add provider there', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (input: string) => new Response(JSON.stringify(String(input).includes('lookup-servers')
+    ? { servers: [], server_limit: 5, tool_limit: 10, can_store_credentials: true, allowed_tools: 0 } : { items: [], limit: 50, live_limit: 20, suggestion: null }), { headers: { 'Content-Type': 'application/json' } })));
+  page({ settings: settings({ server }) });
+  const names = screen.getAllByRole('tab').map((tab) => tab.textContent ?? '');
+  expect(names.indexOf('Procedures')).toBe(names.findIndex((name) => name.startsWith('Providers')) + 1);
+  expect(names.indexOf('Lookups')).toBe(names.indexOf('Procedures') + 1);
+  fireEvent.click(screen.getByRole('tab', { name: 'Procedures' }));
+  expect(await screen.findByRole('heading', { name: 'Tell AI how your team handles a request' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Add provider/ })).not.toBeInTheDocument();
+  vi.unstubAllGlobals();
+});
+
+test('leaving the Procedures tab with unsaved text asks first, for another tab and for the other view', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (input: string) => new Response(JSON.stringify(String(input).includes('lookup-servers')
+    ? { servers: [], server_limit: 5, tool_limit: 10, can_store_credentials: true, allowed_tools: 0 } : { items: [], limit: 50, live_limit: 20, suggestion: null }), { headers: { 'Content-Type': 'application/json' } })));
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  const onView = vi.fn();
+  page({ settings: settings({ server }), view: 'built-in', onView, agents: <p>Agents outside.</p> });
+  fireEvent.click(screen.getByRole('tab', { name: 'Procedures' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'New procedure' }));
+  fireEvent.change(screen.getByLabelText('Steps'), { target: { value: 'Typed and not saved.' } });
+  fireEvent.click(screen.getByRole('tab', { name: 'Features' }));
+  expect(confirm).toHaveBeenCalledTimes(1);
+  expect(screen.getByLabelText('Steps')).toHaveValue('Typed and not saved.');
+  fireEvent.click(screen.getByRole('tab', { name: 'External AI agents' }));
+  expect(confirm).toHaveBeenCalledTimes(2);
+  expect(onView).not.toHaveBeenCalled();
+  confirm.mockRestore();
+  vi.unstubAllGlobals();
 });

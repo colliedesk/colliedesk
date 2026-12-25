@@ -41,24 +41,50 @@ func notFoundContact(id string) string {
 
 func contactUpdate(c *call, arguments map[string]any) (any, error) {
 	args, err := decodeArguments[struct {
-		ContactID string `json:"contact_id"`
-		Name      string `json:"name"`
+		ContactID    string  `json:"contact_id"`
+		Name         *string `json:"name"`
+		Organization *string `json:"organization"`
 	}](arguments)
 	if err != nil {
 		return nil, err
 	}
-	if strings.TrimSpace(args.Name) == "" {
-		return nil, &toolError{"The name is empty. Write the customer's name."}
+	body := map[string]any{}
+	if args.Name != nil {
+		if strings.TrimSpace(*args.Name) == "" {
+			return nil, &toolError{"The name is empty. Write the customer's name."}
+		}
+		body["name"] = strings.TrimSpace(*args.Name)
+	}
+	if args.Organization != nil {
+		body["organization"] = strings.TrimSpace(*args.Organization)
+	}
+	if len(body) == 0 {
+		return nil, &toolError{"Give name, organization (the customer's company), or both."}
 	}
 	c.notFound = notFoundContact(args.ContactID)
-	var renamed restContact
-	if err := c.send(http.MethodPatch, "/api/v1/contacts/"+url.PathEscape(args.ContactID), map[string]any{"name": strings.TrimSpace(args.Name)}, &renamed); err != nil {
+	var changed restContact
+	if err := c.send(http.MethodPatch, "/api/v1/contacts/"+url.PathEscape(args.ContactID), body, &changed); err != nil {
 		return nil, err
 	}
-	return map[string]any{"contact": contactRow(renamed)}, nil
+	return map[string]any{"contact": contactRow(changed)}, nil
 }
 
+// contactMerge merges with duplicate_contact_id and undoes the merge merge_id names.
 func contactMerge(c *call, arguments map[string]any) (any, error) {
+	_, duplicate := arguments["duplicate_contact_id"]
+	_, undo := arguments["merge_id"]
+	switch {
+	case duplicate && undo:
+		return nil, &toolError{"Give duplicate_contact_id to merge, or merge_id to undo a merge; not both."}
+	case undo:
+		return contactUnmerge(c, arguments)
+	case !duplicate:
+		return nil, &toolError{"Give duplicate_contact_id (the customer to merge into contact_id), or merge_id to undo a merge (colliedesk_contact_get lists merges)."}
+	}
+	return contactMergeInto(c, arguments)
+}
+
+func contactMergeInto(c *call, arguments map[string]any) (any, error) {
 	args, err := decodeArguments[struct {
 		ContactID          string `json:"contact_id"`
 		DuplicateContactID string `json:"duplicate_contact_id"`
@@ -173,6 +199,9 @@ func conversationStarted(c *call, created restConversation) (any, error) {
 		message := map[string]any{"id": timeline.Items[0].ID}
 		if timeline.Items[0].Delivery != nil {
 			message["delivery"] = timeline.Items[0].Delivery.Status
+			if timeline.Items[0].Delivery.Simulated {
+				message["simulated"] = true
+			}
 		}
 		if files := attachmentRows(timeline.Items[0]); files != nil {
 			message["attachments"] = files

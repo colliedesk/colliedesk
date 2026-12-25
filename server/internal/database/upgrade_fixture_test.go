@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // upgradeFixtureDir holds the data tests/upgrade-test.sh loads into the previous release before it
@@ -19,6 +20,41 @@ const upgradeFixtureDir = "../../../tests/upgrade/fixture"
 // migration it is named after, so it is written once, against that schema, and never changes.
 func TestUpgradeFixtureLoadsAfterEachMigrationAndFillsEveryColumn(t *testing.T) {
 	pool := testPool(t)
+	ctx := context.Background()
+	loadUpgradeFixture(t, pool)
+
+	rows, err := pool.Query(ctx, `SELECT c.relname, a.attname FROM pg_class c
+		JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+		WHERE c.relnamespace = current_schema()::regnamespace AND c.relkind IN ('r', 'p') AND c.relname <> 'schema_migrations'
+		ORDER BY 1, 2`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	columns, err := pgx.CollectRows(rows, pgx.RowToStructByPos[struct{ Table, Column string }])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var empty []string
+	for _, column := range columns {
+		var filled bool
+		if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM `+pgx.Identifier{column.Table}.Sanitize()+
+			` WHERE `+pgx.Identifier{column.Column}.Sanitize()+` IS NOT NULL)`).Scan(&filled); err != nil {
+			t.Fatal(err)
+		}
+		if !filled {
+			empty = append(empty, column.Table+"."+column.Column)
+		}
+	}
+	if len(empty) > 0 {
+		t.Fatalf("no fixture row has a value in %s: add one in %s/<the migration that made it>.sql (docs/internals/upgrades.md)",
+			strings.Join(empty, ", "), upgradeFixtureDir)
+	}
+}
+
+// loadUpgradeFixture builds the database tests/upgrade-test.sh fills, on every migration of this
+// checkout: each migration in turn, followed by its fixture file when it has one.
+func loadUpgradeFixture(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
 	ctx := context.Background()
 	entries, err := os.ReadDir(upgradeFixtureDir)
 	if err != nil {
@@ -58,32 +94,5 @@ func TestUpgradeFixtureLoadsAfterEachMigrationAndFillsEveryColumn(t *testing.T) 
 		}); err != nil {
 			t.Fatalf("%s after its migration: %v", path, err)
 		}
-	}
-
-	rows, err := pool.Query(ctx, `SELECT c.relname, a.attname FROM pg_class c
-		JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
-		WHERE c.relnamespace = current_schema()::regnamespace AND c.relkind IN ('r', 'p') AND c.relname <> 'schema_migrations'
-		ORDER BY 1, 2`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	columns, err := pgx.CollectRows(rows, pgx.RowToStructByPos[struct{ Table, Column string }])
-	if err != nil {
-		t.Fatal(err)
-	}
-	var empty []string
-	for _, column := range columns {
-		var filled bool
-		if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM `+pgx.Identifier{column.Table}.Sanitize()+
-			` WHERE `+pgx.Identifier{column.Column}.Sanitize()+` IS NOT NULL)`).Scan(&filled); err != nil {
-			t.Fatal(err)
-		}
-		if !filled {
-			empty = append(empty, column.Table+"."+column.Column)
-		}
-	}
-	if len(empty) > 0 {
-		t.Fatalf("no fixture row has a value in %s: add one in %s/<the migration that made it>.sql (docs/internals/upgrades.md)",
-			strings.Join(empty, ", "), upgradeFixtureDir)
 	}
 }

@@ -27,7 +27,7 @@ const ID = '44444444-4444-4444-8444-444444444444';
 const credentials = (set: Partial<Record<'app_secret' | 'oa_secret_key' | 'access_token' | 'refresh_token', string>>) =>
   (['app_secret', 'oa_secret_key', 'access_token', 'refresh_token'] as const).map((name) => ({ name, hint: set[name] ?? null, set_at: set[name] ? '2026-10-30T03:42:00Z' : null }));
 const channel = (config: Record<string, unknown> = {}, change: Partial<ChannelDetail> = {}): ChannelDetail => ({
-  id: ID, type: 'zalo', name: 'Hảo Đạt OA', enabled: true, status: { state: 'working', reason_code: null, message: null }, summary: 'OA 4318…2207 · 1 group linked',
+  id: ID, type: 'zalo', name: 'Bếp Mây OA', enabled: true, status: { state: 'working', reason_code: null, message: null }, summary: 'OA 4318…2207 · 1 group linked',
   capabilities: ['threads'], held_count: 0, unsent_count: 0, last_inbound_at: null, created_at: '2026-10-30T00:00:00Z', updated_at: '2026-10-30T00:00:00Z',
   config: { oa_id: '4318002291772207', app_id: '1188200455', staff_user_ids: [], groups: {}, webhook_path: '/api/v1/channels/zalo/webhook',
     site_verification: null, verification_prefix_path: '/api/v1/channels/zalo/', verification_prefix_url: null, webhook_url: null,
@@ -98,7 +98,7 @@ test('a secret that could not be stored on the new channel does not stop the oth
   unmount();
   const unset = channel({ credentials: credentials({ oa_secret_key: '7c20' }) });
   const { rerender } = render(<QueryClientProvider client={client}><Tabs.connection channel={unset} canManage timezone="UTC" /></QueryClientProvider>);
-  expect(screen.getByRole('alert')).toHaveTextContent('Hảo Đạt OA was added, but the app secret could not be saved: Secrets cannot be stored: this server has no MAILBOX_TOKEN_KEYS.');
+  expect(screen.getByRole('alert')).toHaveTextContent('Bếp Mây OA was added, but the app secret could not be saved: Secrets cannot be stored: this server has no MAILBOX_TOKEN_KEYS.');
   // Once it is set, the note has done its work.
   rerender(<QueryClientProvider client={client}><Tabs.connection channel={channel()} canManage timezone="UTC" /></QueryClientProvider>);
   expect(screen.queryByRole('alert')).toBeNull();
@@ -179,7 +179,7 @@ test('connection says since when processing is paused and how many messages are 
 test('replacing a secret stores the new one and says so', async () => {
   view(<Tabs.connection channel={channel()} canManage timezone="UTC" />);
   fireEvent.click(screen.getAllByRole('button', { name: 'Replace' })[0]);
-  const dialog = screen.getByRole('dialog', { name: 'Replace the OA secret key of Hảo Đạt OA' });
+  const dialog = screen.getByRole('dialog', { name: 'Replace the OA secret key of Bếp Mây OA' });
   expect(within(dialog).getByText('••••7c20')).toBeInTheDocument();
   fireEvent.change(within(dialog).getByLabelText('New OA secret key'), { target: { value: 'new-key' } });
   fireEvent.click(within(dialog).getByRole('button', { name: 'Replace' }));
@@ -191,7 +191,7 @@ test('the tokens are saved refresh first; when only the refresh token got in, th
   channelsApi.setCredential.mockResolvedValueOnce({ name: 'refresh_token', hint: 'rrrr' }).mockRejectedValueOnce(new mocks.InvalidRequestError('Refused.'));
   view(<Tabs.connection channel={channel()} canManage timezone="UTC" />);
   fireEvent.click(screen.getByRole('button', { name: 'Add tokens' }));
-  const dialog = screen.getByRole('dialog', { name: 'Add the tokens of Hảo Đạt OA' });
+  const dialog = screen.getByRole('dialog', { name: 'Add the tokens of Bếp Mây OA' });
   fireEvent.change(within(dialog).getByLabelText('Access token'), { target: { value: 'access-1' } });
   fireEvent.change(within(dialog).getByLabelText('Refresh token'), { target: { value: 'refresh-1' } });
   fireEvent.click(within(dialog).getByRole('button', { name: 'Save tokens' }));
@@ -204,18 +204,18 @@ test('the tokens are saved refresh first; when only the refresh token got in, th
   expect(channelsApi.setCredential.mock.calls.map((call) => call[1])).toEqual(['refresh_token', 'access_token', 'access_token']);
 });
 
-test('groups lists the groups that wrote, links one to an organization and unlinks it, keeping the others', async () => {
+test('groups lists the groups that wrote, links one to a company and unlinks it, keeping the others', async () => {
   channelsApi.threads.mockResolvedValue({ items: [thread('group', 'group:6127000931'), thread('group', 'group:8821004410')], next_cursor: null });
-  const linked = channel({ groups: { 8821004410: 'Hảo Đạt Co., Ltd.' } });
+  const linked = channel({ groups: { 8821004410: 'Bếp Mây Co., Ltd.' } });
   view(<Tabs.groups channel={linked} canManage timezone="UTC" />);
   const list = await screen.findByRole('list', { name: 'Zalo groups' });
   expect(within(list).getAllByRole('listitem')).toHaveLength(2);
   expect(within(list).getByText('Not linked')).toBeInTheDocument();
   fireEvent.click(within(list).getByRole('button', { name: 'Link…' }));
-  const dialog = screen.getByRole('dialog', { name: 'Link “Group 6127000931” to an organization' });
-  fireEvent.change(within(dialog).getByLabelText('Organization'), { target: { value: 'HC Labs' } });
+  const dialog = screen.getByRole('dialog', { name: 'Link “Group 6127000931” to a company' });
+  fireEvent.change(within(dialog).getByLabelText('Company'), { target: { value: 'HC Labs' } });
   fireEvent.click(within(dialog).getByRole('button', { name: 'Link' }));
-  await waitFor(() => expect(channelsApi.update).toHaveBeenCalledWith(ID, { config: { groups: { 8821004410: 'Hảo Đạt Co., Ltd.', 6127000931: 'HC Labs' } } }));
+  await waitFor(() => expect(channelsApi.update).toHaveBeenCalledWith(ID, { config: { groups: { 8821004410: 'Bếp Mây Co., Ltd.', 6127000931: 'HC Labs' } } }));
   fireEvent.click(within(list).getByRole('button', { name: 'Unlink Group 8821004410' }));
   await waitFor(() => expect(channelsApi.update).toHaveBeenLastCalledWith(ID, { config: { groups: {} } }));
   expect(await screen.findByText(/Unlinked “Group 8821004410”/)).toBeInTheDocument();
@@ -633,7 +633,7 @@ test('Connection says each step in one line and keeps the background in the tip 
 test('the tokens dialog asks for the newest pair in one line and says in a tip what happens to the held one', async () => {
   view(<Tabs.connection channel={channel()} canManage timezone="UTC" />);
   fireEvent.click(screen.getByRole('button', { name: 'Add tokens' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Add the tokens of Hảo Đạt OA' });
+  const dialog = await screen.findByRole('dialog', { name: 'Add the tokens of Bếp Mây OA' });
   expect(within(dialog).getByText('Copy the newest pair: a refresh token works only once.')).toBeInTheDocument();
   expect(within(dialog).getByRole('button', { name: 'About Refresh token' })).toHaveAccessibleDescription('The one Colliedesk holds stops working when another tool refreshes it.');
 });
@@ -641,7 +641,7 @@ test('the tokens dialog asks for the newest pair in one line and says in a tip w
 test('Groups and Staff open with one line each and keep what the lists mean in a tip', async () => {
   view(<Tabs.groups channel={channel()} canManage timezone="UTC" />);
   expect(await screen.findByText('Add the OA to a group; it shows after its first message.')).toBeInTheDocument();
-  expect(screen.getByText('Link each group to its customer’s organization.')).toBeInTheDocument();
+  expect(screen.getByText('Link each group to its customer’s company.')).toBeInTheDocument();
   expect(tip('Zalo groups')).toHaveAccessibleDescription(/^Messages in a group are gathered into cards in Review.*Link each group to file its requests under the right customer\.$/);
   expect(tip('Zalo groups')).toHaveAccessibleDescription(/A group shows here after its first message\./);
 });
@@ -650,9 +650,9 @@ test('linking a group says in one line whose conversations change, and the organ
   channelsApi.threads.mockResolvedValue({ items: [thread('group', 'group:8821004410')], next_cursor: null });
   view(<Tabs.groups channel={channel()} canManage timezone="UTC" />);
   fireEvent.click(await screen.findByRole('button', { name: 'Link…' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Link “Group 8821004410” to an organization' });
+  const dialog = await screen.findByRole('dialog', { name: 'Link “Group 8821004410” to a company' });
   expect(within(dialog).getByText('New conversations belong to it; earlier ones keep theirs.')).toBeInTheDocument();
-  expect(within(dialog).getByRole('button', { name: 'About Organization' })).toHaveAccessibleDescription('As your contacts’ organization is written, for example in the inbox filter. At most 200 characters.');
+  expect(within(dialog).getByRole('button', { name: 'About Company' })).toHaveAccessibleDescription('As your contacts’ company is written, for example in the inbox filter. At most 200 characters.');
 });
 
 test('Staff says whose messages these are in one line, and the add dialog says what to do when nobody wrote yet', async () => {
@@ -704,7 +704,7 @@ test('asking before opening says what it does in a tip, and in one line when it 
 });
 
 test('the add staff dialog lists who wrote when someone did, and says to ask the teammate when nobody did', async () => {
-  channelsApi.senders.mockResolvedValue({ items: [sender('6620001029', 'Minh Trần', 'Hảo Đạt chat')] });
+  channelsApi.senders.mockResolvedValue({ items: [sender('6620001029', 'Minh Trần', 'Bếp Mây chat')] });
   view(<Tabs.staff channel={channel()} canManage timezone="UTC" />);
   fireEvent.click(screen.getAllByRole('button', { name: 'Add staff account' })[0]);
   const dialog = await screen.findByRole('dialog', { name: 'Add staff account' });

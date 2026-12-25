@@ -98,8 +98,9 @@ by default, never the one being answered.
    materialized CTE (it spills past `work_mem`), took most of a second at 20,000 rows.
 2. The budget is `TestAIRetrievalLatencyBudget` (`docs/internals/performance.md`). If it fails, cut
    `aiRetrievalWindow`, never the budget.
-3. Known gaps, by design until backtesting (#99) measures them: no stemming (`emails` does not find
-   `email`; the prefix match saves some), scripts written without spaces barely match, and an article
+3. Known gaps, by design; the AI backtest (#99, `docs/internals/ai.md` "Backtests") measures them,
+   its report per tag and its `missing_knowledge` cause showing where retrieval misses: no stemming
+   (`emails` does not find `email`; the prefix match saves some), scripts written without spaces barely match, and an article
    in another language than the customer's is not found unless it has a translation in theirs.
    Embeddings (pgvector) would close the last one; the official Postgres image has no pgvector, and
    Anthropic has no embeddings model.
@@ -113,3 +114,12 @@ by default, never the one being answered.
    `FOR KEY SHARE SKIP LOCKED`, builds only what it locked, and leaves the rest queued for a later
    batch (`TestAIRetrievalBuildsBesideALargeDeleteWithoutDeadlock`). Never add a step that waits on
    a parent row after a source row is touched.
+6. **A cutoff (`AIRetrievalQuery.Before`, backtests).** Past conversations are kept by
+   `ai_retrieval_docs.source_last_at`, the newest public message of the conversation (written by the
+   build, backfilled by migration `20261129100000-ai-backtests` in one UPDATE), and the filter runs
+   inside the window of newest rows, never after it: filtered after the window, an old replay would find
+   no source and be scored off for nothing. `conversations.updated_at` is not a cutoff (a tag change
+   moves it). With `KBAsOf`, an article (and a translation) counts when its `updated_at` is at or before
+   the cutoff: every edit in the app moves it, and an import keeps the source's
+   (`TestImportedArticlesKeepTheirFreshdeskEditTimeForBacktests`). The rule is conservative (a move or a
+   publish leaves an article out too), never leaky.

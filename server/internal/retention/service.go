@@ -26,9 +26,10 @@ var (
 	ErrClockSkew = errors.New("the application and database clocks differ by more than 5 minutes; fix the clock before retention runs")
 )
 
-// Mailer hands one composed message to the mail relay (the shape of email.SMTPSender).
+// Mailer hands one composed message of a workspace to the mail relay, reading the workspace on the
+// transaction the caller holds (mailgate.Gate); a sandbox sends none.
 type Mailer interface {
-	Send(ctx context.Context, from string, to []string, message []byte) error
+	SendIn(ctx context.Context, tx pgx.Tx, workspaceID, from string, to []string, message []byte) error
 }
 
 // Storage is the attachment store as retention uses it: a workspace's files are moved to a trash

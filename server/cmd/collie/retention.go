@@ -13,6 +13,7 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/database"
 	"github.com/colliedesk/colliedesk/server/internal/email"
 	"github.com/colliedesk/colliedesk/server/internal/helpcenter"
+	"github.com/colliedesk/colliedesk/server/internal/mailgate"
 	"github.com/colliedesk/colliedesk/server/internal/polar"
 	"github.com/colliedesk/colliedesk/server/internal/retention"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -145,7 +146,7 @@ func newRetentionService(db *database.DB, origin string, billing polar.Config, r
 	config := retention.Config{DB: db, Storage: storage, Origin: origin, HelpCenterDomain: helpCenterDomain, Polar: polar.NewClient(billing),
 		DeleteEnabled: retentionSet.DeleteEnabled, MaxDeletionsPerDay: retentionSet.MaxDeletionsPerDay}
 	if emailConfig.SMTP.Configured() && emailConfig.MailFromDomain != "" {
-		config.Mailer = email.SMTPSender{Config: emailConfig.SMTP}
+		config.Mailer = mailgate.Gate{DB: db, SMTP: email.SMTPSender{Config: emailConfig.SMTP}}
 		config.From = "noreply@" + emailConfig.MailFromDomain
 	}
 	return retention.New(config), nil

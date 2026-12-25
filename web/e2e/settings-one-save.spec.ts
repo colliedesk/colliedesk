@@ -190,7 +190,7 @@ test('text typed in a channel tab survives opening another tab of that channel; 
 test('an invite email typed on Invites is asked about from People: the menu asks, and the draft is still on Invites', async ({ page }) => {
   await newDesk(page, 'E2E one save invite');
   await page.goto(`${baseURL}/settings/members?tab=invites`);
-  await page.getByLabel('Invite email').fill('new@example.com');
+  await page.getByRole('textbox', { name: 'Email addresses' }).fill('new@example.com');
   const asked = answers(page, false);
   await page.getByRole('tab', { name: /^People/ }).click();
   await expect(page.getByRole('region', { name: 'Unsaved changes' })).toHaveCount(0);
@@ -198,10 +198,10 @@ test('an invite email typed on Invites is asked about from People: the menu asks
   await expect.poll(() => asked.length).toBe(1);
   await expect(page).toHaveURL(/\/settings\/members/);
   await page.getByRole('tab', { name: /^Invites/ }).click();
-  await expect(page.getByLabel('Invite email')).toHaveValue('new@example.com');
-  // Creating the invite empties the form, and nothing is unsaved afterwards.
-  await page.getByRole('button', { name: 'Create invite' }).click();
-  await expect(page.getByLabel('Invite email')).toHaveValue('');
+  await expect(page.getByRole('textbox', { name: 'Email addresses' })).toHaveValue('new@example.com');
+  // Making the invite empties the form, and nothing is unsaved afterwards.
+  await page.getByRole('button', { name: 'Make 1 link' }).click();
+  await expect(page.getByRole('textbox', { name: 'Email addresses' })).toHaveValue('');
   await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link', { name: 'General' }).click();
   await expect(page).toHaveURL(`${baseURL}/settings/general`);
   expect(asked).toHaveLength(1);

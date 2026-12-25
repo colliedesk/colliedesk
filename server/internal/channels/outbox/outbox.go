@@ -152,6 +152,10 @@ func (w *Worker) deliver(ctx context.Context, claim store.OutboxClaim) error {
 	}
 	adapter, registered := w.store.Channels().Adapter(claim.Type)
 	shared := registered && adapter.Definition().SharedIdentity
+	// A fallback type's reply whose own channel went off or was removed while it waited leaves by the carrier.
+	if _, fallback := w.store.Channels().Fallback(claim.Type); fallback && (!out.Channel.Live() || !out.Channel.Enabled) {
+		return w.store.FallBackDelivery(ctx, claim, channels.FallbackNotLive)
+	}
 	switch {
 	case !out.Channel.Live() && !shared:
 		return w.finish(ctx, claim, channels.SendResult{Outcome: channels.OutcomeFailed, Code: store.DeliveryCodeChannelRemoved,
@@ -161,6 +165,12 @@ func (w *Worker) deliver(ctx context.Context, claim store.OutboxClaim) error {
 			Reason: out.Channel.Name + " is off: this reply is saved but not sent until the channel is on."})
 	}
 	result := sender.Send(ctx, out, kit{worker: w, workspaceID: claim.WorkspaceID, channelID: claim.ChannelID})
+	if result.Outcome == channels.OutcomeFallback {
+		if _, fallback := w.store.Channels().Fallback(claim.Type); !fallback {
+			return w.finish(ctx, claim, channels.Failed(fmt.Sprintf("%s channels have no carrier to send this reply by.", claim.Type)))
+		}
+		return w.store.FallBackDelivery(ctx, claim, result.Code)
+	}
 	if result.Outcome == channels.OutcomeFailed {
 		w.options.Logger.Warn("reply delivery failed", "workspace", claim.WorkspaceID, "message", claim.MessageID, "type", claim.Type,
 			"attempts", claim.Attempts, "retry", result.Retryable, "error", result.Reason)

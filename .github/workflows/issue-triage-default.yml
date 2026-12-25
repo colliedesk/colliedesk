@@ -1,7 +1,8 @@
 name: Issue triage default
 
 # Every new issue gets a triage state, including issues opened by agents through the API, which
-# skip the templates: no needs-triage / accepted / planned label means needs-triage.
+# skip the templates: no needs-triage / accepted / planned label means needs-triage. An issue the
+# triage playbook wrote (.github/triage/PLAYBOOK.md) gets via-triage: its author may not add labels.
 on:
   issues:
     types: [opened]
@@ -19,9 +20,12 @@ jobs:
           REPO: ${{ github.repository }}
           NUMBER: ${{ github.event.issue.number }}
           LABELS: ${{ join(github.event.issue.labels.*.name, ' ') }}
+          # Only whether the marker is there: a long body does not fit in one environment variable.
+          VIA_TRIAGE: ${{ contains(github.event.issue.body, '<!-- via-triage -->') }}
         run: |
           set -eu
           case " $LABELS " in
             *" needs-triage "*|*" accepted "*|*" planned "*) echo "already triaged: $LABELS" ;;
             *) gh issue edit "$NUMBER" --repo "$REPO" --add-label needs-triage ;;
           esac
+          if [ "$VIA_TRIAGE" = true ]; then gh issue edit "$NUMBER" --repo "$REPO" --add-label via-triage; fi

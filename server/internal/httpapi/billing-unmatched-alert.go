@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/colliedesk/colliedesk/server/internal/email"
+	"github.com/colliedesk/colliedesk/server/internal/mailgate"
 	"github.com/colliedesk/colliedesk/server/internal/polar"
 )
 
@@ -113,7 +114,7 @@ func (a *API) sendOperatorAlert(ctx context.Context, subject, body string) error
 	}
 	sendCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), alertSendTimeout)
 	defer cancel()
-	return config.AlertMailer.Send(sendCtx, from, []string{alertEmail}, message)
+	return config.AlertMailer.Send(sendCtx, mailgate.Platform, from, []string{alertEmail}, message)
 }
 
 func valueOrDash(value string) string {

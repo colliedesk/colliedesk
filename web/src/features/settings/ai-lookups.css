@@ -1,0 +1,104 @@
+/* Settings → Built-in AI → Lookups: the servers AI may ask, their tools, and the recent lookups. In the tab's own chunk. */
+.lk { display: grid; gap: var(--space-3); min-width: 0; }
+.lk-head { display: flex; gap: var(--space-3) var(--space-4); align-items: center; justify-content: space-between; flex-wrap: wrap; padding: var(--space-3) var(--space-4); }
+.lk-head > div { flex: 1 1 16rem; min-width: 0; }
+.lk-head h2, .lk-log-head h2 { margin: 0; font-size: var(--fs-ui); font-weight: 600; line-height: 20px; }
+.lk-head p, .lk-log-head p { margin: 0; color: var(--text-3); font-size: var(--fs-small); }
+.lk-add { flex: none; }
+.lk-add svg { width: 14px; height: 14px; }
+
+/* No server yet: what it is for, then the three steps, which are a real order. */
+.lk-empty { display: grid; justify-items: start; gap: var(--space-3); padding: var(--space-5) var(--space-4); }
+.lk-empty h2 { margin: 0; font-size: var(--fs-body); font-weight: 600; }
+.lk-empty p { margin: 0; color: var(--text-2); font-size: var(--fs-ui); }
+.lk-steps { display: grid; gap: var(--space-1); margin: 0; padding-left: var(--space-5); list-style: decimal; color: var(--text-2); font-size: var(--fs-ui); }
+.lk-steps li::marker { color: var(--text-3); font-variant-numeric: tabular-nums; }
+
+.lk-servers { margin: 0; padding: 0; list-style: none; }
+.lk-server { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px var(--space-4); align-items: center; border-top: 1px solid var(--line); padding: var(--space-3) var(--space-4); }
+.lk-server-name { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); align-items: baseline; min-width: 0; }
+.lk-server-name strong { font-size: var(--fs-ui); font-weight: 600; line-height: 20px; overflow-wrap: anywhere; }
+.lk-server-meta { grid-column: 1; margin: 0; min-width: 0; color: var(--text-3); font-size: var(--fs-small); line-height: 20px; overflow-wrap: anywhere; }
+.lk-server-actions { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: var(--space-2); align-items: center; }
+.lk-server-actions .switch { min-height: var(--control); }
+.lk-server[data-off] .lk-server-name strong { color: var(--text-2); }
+/* What needs the person, on its own row under the server it is about. */
+.lk-note { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); align-items: center; margin: var(--space-1) 0 0; color: var(--text-2); font-size: var(--fs-small); }
+.lk-note > svg { flex: none; width: 16px; height: 16px; }
+.lk-note > span { flex: 1 1 16rem; min-width: 0; }
+.lk-note b { color: var(--text-1); font-weight: 600; }
+.lk-foot-change { margin-left: var(--space-1); }
+
+/* The recent lookups. */
+.lk-log-head { padding: var(--space-3) var(--space-4); }
+.lk-log { margin: 0; padding: 0; list-style: none; }
+.lk-log li { display: grid; grid-template-columns: 8.5rem minmax(0, 1.2fr) minmax(0, 1fr) auto; gap: 2px var(--space-4); align-items: baseline; border-top: 1px solid var(--line);
+  padding: var(--space-2) var(--space-4); color: var(--text-2); font-size: var(--fs-small); }
+.lk-log time { color: var(--text-3); font-variant-numeric: tabular-nums; }
+.lk-log b { color: var(--text-1); font-weight: 500; overflow-wrap: anywhere; }
+.lk-log-more { display: flex; justify-content: center; border-top: 1px solid var(--line); padding: var(--space-2) var(--space-4); }
+.lk-log-empty { margin: 0; border-top: 1px solid var(--line); padding: var(--space-3) var(--space-4); }
+
+/* Choosing tools: the dialog's body scrolls, its list never scrolls inside it. */
+.lk-bar { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); align-items: center; background: var(--surface-1); padding-block: var(--space-1); }
+.lk-bar input[type="search"] { flex: 1 1 12rem; min-width: 0; }
+.lk-count { color: var(--text-2); font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
+.lk-group { display: grid; gap: var(--space-1); min-width: 0; }
+.lk-group h3 { margin: 0; color: var(--text-1); font: 600 var(--fs-small)/20px var(--font-sans); }
+.lk-tools { margin: 0; border: 1px solid var(--line); border-radius: var(--radius); padding: 0; list-style: none; }
+.lk-tool { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px var(--space-3); padding: var(--space-2) var(--space-3); }
+.lk-tool + .lk-tool { border-top: 1px solid var(--line); }
+.lk-tool > input { margin-top: 2px; }
+.lk-tool-main { display: grid; gap: 2px; min-width: 0; }
+.lk-tool-name { display: flex; flex-wrap: wrap; gap: 0 var(--space-2); align-items: baseline; cursor: pointer; }
+.lk-tool-name strong { font-size: var(--fs-ui); font-weight: 600; overflow-wrap: anywhere; }
+.lk-tool-name .ai-mono { color: var(--text-3); font-size: var(--fs-label); overflow-wrap: anywhere; }
+.form-dialog-body .lk-tool p { margin: 0; color: var(--text-2); font-size: var(--fs-small); overflow-wrap: anywhere; }
+.form-dialog-body .lk-tool p.lk-why { display: flex; gap: var(--space-1); align-items: center; color: var(--text-3); }
+.form-dialog-body .lk-tool p.lk-changed { color: var(--warn); }
+/* The dialog paints every paragraph grey; a refusal stays red. */
+.form-dialog-body p.lk-error, .form-dialog-body .lk-tool p.lk-error { color: var(--danger); }
+.lk-tool[data-blocked] .lk-tool-name { cursor: default; }
+.lk-tool[data-blocked] .lk-tool-name strong { color: var(--text-3); font-weight: 500; }
+.lk-tool .link-button { justify-self: start; font-size: var(--fs-small); }
+/* Tab never leaves a control under the bar that stays at the top. */
+.form-dialog-body:has(.lk-bar) { scroll-padding-block: 3.5rem var(--space-2); }
+/* How the tool finds the customer, once it is ticked. */
+.lk-who { display: grid; gap: var(--space-1); min-width: 0; margin: var(--space-2) 0 var(--space-1); border: 0; border-left: 2px solid var(--line-strong); padding: 0 0 0 var(--space-3); }
+.lk-who legend { float: left; width: 100%; margin-bottom: var(--space-1); padding: 0; color: var(--text-1); }
+.lk-who legend + * { clear: both; }
+.lk-option { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); align-items: center; min-height: var(--control); font-size: var(--fs-small); }
+.lk-option label { display: inline-flex; gap: var(--space-2); align-items: center; min-height: var(--control); cursor: pointer; }
+.lk-option select { max-width: 100%; }
+.lk-risk { display: flex; gap: var(--space-2); align-items: flex-start; border-radius: var(--radius); background: var(--warn-soft); padding: var(--space-2) var(--space-3); }
+.form-dialog-body .lk-tool .lk-risk p { color: var(--text-1); }
+.lk-risk svg { flex: none; width: 16px; height: 16px; margin-top: 1px; }
+.form-dialog-body p.lk-consequence { color: var(--text-1); }
+
+/* Who fills in what: a lock for Colliedesk, sparkles for AI. The same two marks and words stand under a draft (ai-draft-lookups.css). */
+.lk-fills { display: grid; gap: 2px; margin: 0; font-size: var(--fs-small); }
+.lk-fills > div { position: relative; min-width: 0; padding-left: 20px; line-height: 20px; overflow-wrap: anywhere; }
+.lk-fills > div > svg { position: absolute; top: 3px; left: 0; width: 14px; height: 14px; color: var(--text-3); }
+.lk-fills :is(dt, dd) { display: inline; margin: 0; }
+.lk-fills dt { color: var(--text-3); }
+.lk-fills dd { color: var(--text-1); }
+
+@media (max-width: 44rem) {
+  .lk-head, .lk-log-head, .lk-empty, .lk-server, .lk-log li { padding-inline: var(--space-3); }
+  .lk-head .lk-add { width: 100%; }
+  .lk-server { grid-template-columns: minmax(0, 1fr); }
+  .lk-server-actions { grid-column: 1; grid-row: auto; margin-top: var(--space-1); }
+  .lk-server-actions > button { flex: 1; }
+  .lk-log li { grid-template-columns: minmax(0, 1fr) auto; }
+  .lk-log li > b { grid-column: 1; grid-row: 1; }
+  .lk-log li > span { grid-column: 1; grid-row: 2; }
+  .lk-log li > time { grid-column: 2; grid-row: 1; }
+  .lk-log li > :last-child { grid-column: 2; grid-row: 2; justify-self: end; }
+}
+@media (pointer: coarse), (max-width: 30rem) {
+  .lk-log a, .lk-note .link-button { display: inline-flex; align-items: center; min-height: var(--touch); }
+  .lk-tool-name { min-height: var(--touch); align-content: center; align-items: center; }
+  .lk-tool > input { margin-top: 14px; }
+  /* A finger on the box itself presses its label, which reaches over it. */
+  .lk-tool-name::before { content: ""; position: absolute; top: 0; left: 0; width: var(--touch); height: calc(var(--touch) + 2 * var(--space-2)); }
+}

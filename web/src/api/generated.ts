@@ -38,6 +38,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/search/suggest": {
+        parameters: {
+            query?: {
+                /** @description The words typed so far. Fewer than 2 characters (after folding spaces) give no suggestions; text beyond 200 characters is cut. */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Up to 8 articles for the words typed so far, for the search box's list: the first 8 of what the results page (`/search?q=`) shows for the same words, help center and language (below `/<locale>` it is that language), never an article the results page would not show. Every answer is the same for every visitor, so it is cached like the pages (ETag, 304). It writes nothing and counts no search: a link carries `sq`, and opening that link, by a reader, counts one search. It has its own limit per address, 120 a minute, besides the pages' limit. */
+        get: operations["getHelpCenterSuggestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/_/suggest.{hash}.js": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The hash of the script, in its name: another hash is a 404. */
+                hash: string;
+            };
+            cookie?: never;
+        };
+        /** @description The script that shows the suggestions under the search box. The pages that have a search box allow this script by its full address and calls to the help center's own origin (Content-Security-Policy), nothing else; the other pages allow no script. Kept a year (immutable). */
+        get: operations["getHelpCenterSuggestScript"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/chat/session": {
         parameters: {
             query?: {
@@ -69,6 +109,8 @@ export interface paths {
                 t?: string;
                 /** @description The language the reader reads: one the help center shows (any case) gives the page, its words and its home link in it; any other value, or none, is the primary language. Kept through the 303 of t. */
                 lang?: string;
+                /** @description The number of the article whose Still need help? opened the page: a published article the AI may read starts the chat about it (the end user can stop that), and a hand-off names it. Any other value, and embed=1, are ignored. */
+                article?: string;
             };
             header?: never;
             path?: never;
@@ -200,7 +242,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Talk to a person: the browser's chat (its questions, answers and the articles cited) goes to the team as an inbound message of the help chat channel, from the typed address, which nothing checks (the inbox marks it Unverified sender (Help chat)). A second hand-off of the same chat joins the same conversation. One address may hand off 5 chats in 10 minutes, and the channel opens at most 50 conversations in 10 minutes. */
+        /** @description Talk to a person: the browser's chat (its questions, answers and the articles cited) goes to the team as an inbound message of the help chat channel, from the typed address, which nothing checks (the inbox marks it Unverified sender (Help chat)). A second hand-off of the same chat joins the same conversation. One address may hand off 5 chats in 10 minutes, and the channel opens at most 50 conversations in 10 minutes. The message is the customer's own words (the note, else the first question, else "Asked for a person"); the AI chat goes with it in `channel_meta.handoff`. On a channel that answers live (`live`), the email may be left out: the chat goes on live and replies reach only the open chat until the visitor gives one (`POST /chat/live/email`). A hand-off with no chat yet (the AI is off, or nothing was asked) starts the chat and sets its cookie. */
         post: operations["handOffHelpChat"];
         delete?: never;
         options?: never;
@@ -220,7 +262,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description New chat. Ends the browser's chat and removes its cookie; the team keeps its transcript. Needs the help center's Origin. */
+        /** @description New chat, or End chat during a live chat. Ends the browser's chat (and its live chat) and removes its cookie; the team keeps its transcript and the conversation. Needs the help center's Origin. */
         post: operations["endHelpChat"];
         delete?: never;
         options?: never;
@@ -317,6 +359,147 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/chat/live": {
+        parameters: {
+            query?: {
+                /** @description The help chat channel; its type's default when left out. */
+                channel?: string;
+                /** @description The `cursor` of the previous answer: only messages from shortly before it on (a 30-second lookback; the client drops repeats by id). Left out, every message since the hand-off, at most 200. */
+                since?: string;
+                /** @description The `at` of the newest team message the open, visible chat shows: what it shows counts as seen, and a reply not seen within 2 minutes is emailed. Send it only while the chat is visible. */
+                seen?: string;
+                /** @description Hold the answer up to 25 seconds until something changes (a team reply, typing, the state); without it the answer is at once. */
+                wait?: "1";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The browser's live chat after Talk to a person, found by the chat's cookie only (never by an id in the address): its state, who joined, whether they are typing, the expected reply time and the messages since the hand-off (customer lines and team replies, never notes). Each call marks the visitor here for 40 seconds, so a reply goes into the chat instead of by email. Limits: 2 held waits per chat and 4 per address (429 with Retry-After). */
+        get: operations["getHelpChatLive"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat/live/messages": {
+        parameters: {
+            query?: {
+                /** @description The help chat channel; its type's default when left out. */
+                channel?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description A line the visitor writes in the live chat: it joins the conversation as the customer's message (a resolved one reopens) and the team sees it at once. `press` names one press of Send; a repeat of it returns the line it stored. At most 2,000 characters, 120 lines in 10 minutes per chat and 20 a minute per address. Needs the help center's Origin and JSON. */
+        post: operations["sendHelpChatLiveLine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat/live/typing": {
+        parameters: {
+            query?: {
+                /** @description The help chat channel; its type's default when left out. */
+                channel?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description The visitor is typing: the team sees it for 6 seconds. At most one write every 2 seconds per chat; more are accepted and ignored. Needs the help center's Origin. */
+        post: operations["setHelpChatLiveTyping"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat/live/email": {
+        parameters: {
+            query?: {
+                /** @description The help chat channel; its type's default when left out. */
+                channel?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Where replies reach the visitor after they leave: the address typed in the chat's card, never checked (the inbox marks the sender unverified). The chat's contact takes the address; when another contact already has it, the chat's contact is merged into that one (by Help chat; a person can undo the merge on the contact). A failed reply to the visitor can then be retried. Needs the help center's Origin and JSON. */
+        post: operations["setHelpChatLiveEmail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat/search": {
+        parameters: {
+            query?: {
+                /** @description The help chat channel; its type's default when left out. */
+                channel?: string;
+                /** @description The language the reader reads: one the help center shows (any case); else the primary language. */
+                lang?: string;
+                /** @description The words; fewer than 2 characters find nothing. */
+                q?: string;
+                /** @description The reader pressed Enter: a reader's search is kept as the help center's results page keeps it. */
+                log?: "1";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Search articles in the chat (#344): the help center search's first 3 articles for the words, in the same order, only articles anyone may read on the help center (never one kept for help chat), each with its address in the chat's frame (`frame`) and on the help center (`page`). Typing keeps nothing; with `log=1` the search is kept, and the links carry it so an article opened from them counts on it; otherwise they carry the signed search of search-as-you-type, kept once if an article is opened. No store, 120 a minute per address (with the help center's search-as-you-type). */
+        get: operations["searchHelpChatArticles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat/articles/{number}": {
+        parameters: {
+            query?: {
+                /** @description The help chat channel; its type's default when left out. */
+                channel?: string;
+                /** @description The language the reader reads: one the help center shows; else the primary language. */
+                lang?: string;
+                embed?: "1";
+                /** @description A kept search the link came from: counted, then 302 to the address without it. */
+                s?: string;
+                /** @description A signed search the link came from: kept once, then 302 to the address without it. */
+                sq?: string;
+            };
+            header?: never;
+            path: {
+                number: number;
+            };
+            cookie?: never;
+        };
+        /** @description An article inside the chat's frame: the help center's page of it without the help center's frame (collection, title, updated date, text), Back to chat and Open in help center. No script (`script-src 'none'`), framed only by the channel's sites. Only an article anyone may read on the help center; any other number is the help center's 404. */
+        get: operations["getHelpChatArticle"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/config": {
         parameters: {
             query?: never;
@@ -399,7 +582,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Redeems a one-time link (pairing, invite or hand-off) for a session. On a workspace's own host `<slug>.<HELP_CENTER_DOMAIN>` only that workspace's links are accepted; another workspace's link is refused like an invalid one and stays unused. */
+        /** @description Redeems a one-time link (pairing, invite or hand-off) for a session. On a workspace's own host `<slug>.<HELP_CENTER_DOMAIN>` only that workspace's links are accepted; another workspace's link is refused like an invalid one and stays unused. An invite signs someone new in only while the person responsible for it (who made it, or last sent it again) is active and holds every permission of its roles; otherwise 401 `invalid_link`, with a message to ask an admin for a new invite. */
         post: operations["redeemLink"];
         delete?: never;
         options?: never;
@@ -417,6 +600,23 @@ export interface paths {
         /** @description Describes an invite link without using it: the workspace, who invited, the invited email, the roles it gives, when it expires, and whether it still works (`pending`) or was `used`, `revoked` or has `expired`. The invite page shows it before the person joins; redeeming still works afterwards. Any token that is not an invite (unknown, mistyped, a pairing or hand-off link) gets 401 `invalid_link`, the answer an invalid link gets from `POST /api/v1/auth/redeem`, so the preview never tells whether a token exists. The token is already in the address of the page that asks (`/sign-in?token=`), so a query adds no exposure. On a workspace's own host `<slug>.<HELP_CENTER_DOMAIN>` only that workspace's invites are described; another workspace's gets the same 401. Tokens no link has count toward the same limit as redeem. */
         get: operations["previewInvite"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/invite-opened": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Records that a person opened an invite page: the page calls it on their first real action (a touch, click, key, scroll or pointer move), never on load, so a mail scanner does not count. It never uses the link; only the first call of an invite is recorded. Any token that is not an invite answers as `GET /api/v1/auth/invite-preview` does, and counts toward the same limit. */
+        put: operations["markInviteOpened"];
         post?: never;
         delete?: never;
         options?: never;
@@ -550,8 +750,25 @@ export interface paths {
         };
         get: operations["listInvites"];
         put?: never;
-        /** @description Creates an invite and returns its one-time URL once, to a person or an agent token alike. Needs `team:invite`, and every permission of the roles it gives (403 `role_exceeds_yours`). The invited person gets these roles on joining, added to any they hold. Inviting someone already in the workspace signs in as them, so it needs a person session holding `team:manage_roles` and every permission that member holds (403 `role_exceeds_yours`); an agent token gets 409 `already_a_member`. The link signs in only the member it was made for while its creator may still change their roles: a link made before its address joined no longer signs in. A `role_ceiling` (the old field) is refused with 400. */
+        /** @description Creates an invite and returns its one-time URL once, to a person or an agent token alike. Needs `team:invite`, and every permission of the roles it gives (403 `role_exceeds_yours`). The invited person gets these roles on joining, added to any they hold. Inviting someone already in the workspace signs in as them, so it needs a person session holding `team:manage_roles` and every permission that member holds (403 `role_exceeds_yours`); an agent token gets 409 `already_a_member`. The link signs in only the member it was made for while its creator may still change their roles: a link made before its address joined no longer signs in. A `role_ceiling` (the old field) is refused with 400. The link works once: 7 days for a person with no account here, 15 minutes for someone already in the workspace (it opens their account). This route never emails it (see `POST /api/v1/auth/invites/bulk`). */
         post: operations["createInvite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/invites/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Invites up to 50 people with one set of roles, and answers what happened to each address. Not all or nothing: every address that can be invited is, and the others say why they were not. Addresses are compared without regard to case; a repeated one counts once. Seats are given in the order the addresses are listed. With `delivery` `email` the server emails each person their own link; with `link` nothing is sent and each item holds its link, shown once. Left out, it is `email` when this server can send mail and `link` otherwise. No one already in the workspace changes: they answer `already_member` (`PUT /api/v1/agents/{id}/roles` changes their roles). An address that already has a working invite answers `already_invited` and is not emailed again (`POST /api/v1/auth/invites/{id}/resend` does that). The caller needs `team:invite` and every permission of the roles (403 `role_exceeds_yours`). */
+        post: operations["createInvites"];
         delete?: never;
         options?: never;
         head?: never;
@@ -571,6 +788,25 @@ export interface paths {
         put?: never;
         post?: never;
         delete: operations["revokeInvite"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/invites/{id}/resend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Sends an invite again, or makes another link to copy, keeping the same invite: its expiry starts again (7 days, or 15 minutes for someone already in the workspace) and every earlier link keeps working until one is used or the invite is revoked. The caller is checked as for a new invite: `team:invite`, every permission of the invite's roles, and, for an invite to someone already in the workspace, the right to change their roles (an agent token gets 409 `already_a_member`). From then on the caller is the person responsible for the invite (`created_by_email`). An expired invite takes a seat again. One email of an invite goes at most every 60 seconds. */
+        post: operations["resendInvite"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -965,6 +1201,117 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/operator/trials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The workspaces of cloud sign-ups whose trial runs or ended less than 8 days ago (the trial email sequence, docs/self-host/operator-console.md), newest sign-up first: the plan, when the trial ends, whether it was an internal sign-up, when it was activated (support address connected and a live customer conversation answered), until when its trial emails are paused, and each trial email with its key and status. `limit` is 1 to 200 (default 50). Names, never an address. */
+        get: operations["listOperatorTrials"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/trials/activation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Activation of cloud sign-ups by the week they signed up (weeks start on Monday, UTC): how many signed up, how many were activated within 7 days, that share, and the median hours from sign-up to activation of those activated at all. Activation is the first reply of the team that left Colliedesk on a conversation a customer started by writing in through a channel (the support address works and a real customer was answered); imported conversations and test messages do not count. Internal sign-ups (`internal_signup.emails` and `.networks`) are left out. `from` and `to` are dates (YYYY-MM-DD, UTC); the default is the last 12 weeks, at most 104 weeks. */
+        get: operations["getOperatorTrialActivation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/trials/{workspace_id}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Pauses the automatic trial emails of one workspace for `hours` (1 to 720, default 48), for example while Chinh answers its team by hand. A pause already running is replaced. Drafts wait; nothing is sent while paused. An operator token's call is a request (202). 404 for a workspace that is not a cloud sign-up. */
+        put: operations["pauseOperatorTrialEmails"];
+        post?: never;
+        /** @description Ends the pause of one workspace's trial emails: the next pass sends what is due again (an email whose window passed during the pause is skipped, never sent late). Safe to repeat. An operator token's call is a request (202). 404 for a workspace that is not a cloud sign-up. */
+        delete: operations["resumeOperatorTrialEmails"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/lifecycle-emails": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The trial emails, newest first, with the workspace's name. `status` narrows them: `drafted` lists the E3 drafts waiting for an operator (with subject and body), which are never sent by themselves; `sent`, `rejected` (the mail relay refused the address for good) and `discarded`. `workspace_id` narrows them to one workspace. `limit` is 1 to 200 (default 50). */
+        get: operations["listOperatorLifecycleEmails"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/lifecycle-emails/{workspace_id}/{key}/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                key: components["schemas"]["LifecycleEmailKey"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Sends one drafted trial email (E3) to the workspace's recipient, from the trial emails' sender, with the subject and body given here (the operator's edit) or else as drafted. It then counts as that day's trial email. 409 `not_drafted` when the email is not a draft any more (sent or discarded); a repeat after a send answers 409. 409 `not_sendable` when the workspace gets no more trial emails (it paid, or its recipient turned them off); it stays a draft to discard. 503 `mail_unavailable` when the trial emails cannot send (no `lifecycle.from`, or no SMTP). 502 `mail_failed` when the relay did not take it for a reason that may pass; it stays a draft. A relay that refuses the address for good answers 200 with status `rejected`. A repeat with the same Idempotency-Key answers the first answer and sends nothing. An operator token's call is a request (202). */
+        post: operations["sendOperatorLifecycleEmail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/lifecycle-emails/{workspace_id}/{key}/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                key: components["schemas"]["LifecycleEmailKey"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Drops one drafted trial email (E3) without sending it; it is kept as `discarded`, so it is never drafted again for the workspace. 409 `not_drafted` when it is not a draft. An operator token's call is a request (202). */
+        post: operations["discardOperatorLifecycleEmail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/conversations": {
         parameters: {
             query?: never;
@@ -988,7 +1335,7 @@ export interface paths {
         head?: never;
         /**
          * Change up to 50 conversations at once
-         * @description All or nothing: one transaction. A conversation id that is missing or belongs to another workspace answers 404 and changes nothing; the response does not say which id. Status, assignee and tags follow the same rules as `PATCH /conversations/{id}`: a status change that lists a conversation in Spam answers 409 `conversation_spam` and changes nothing. Tags in `remove_tag_ids` are removed, then tags in `add_tag_ids` are added. A status change is told to each customer in their chat a few seconds after it commits, not inside it, so it costs the same for 50 conversations as for one; a conversation whose status changes again before then is told only the later change.
+         * @description All or nothing: one transaction. Resolving or closing answers 409 `required_fields_missing` and changes nothing while any listed open or pending conversation has a required field empty; `missing` lists each with its fields. A conversation id that is missing or belongs to another workspace answers 404 and changes nothing; the response does not say which id. Status, assignee and tags follow the same rules as `PATCH /conversations/{id}`: a status change that lists a conversation in Spam answers 409 `conversation_spam` and changes nothing. Tags in `remove_tag_ids` are removed, then tags in `add_tag_ids` are added. A status change is told to each customer in their chat a few seconds after it commits, not inside it, so it costs the same for 50 conversations as for one; a conversation whose status changes again before then is told only the later change.
          */
         patch: operations["bulkUpdateConversations"];
         trace?: never;
@@ -1008,8 +1355,65 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** @description Changes a conversation. A status the team sets is told to the customer in the conversation's chat when its chat channel has words for that status (`settings.notices.status_pending`, `status_resolved`, `status_closed`, and `reopened` for open), as the channel's own message quoting what they wrote first; `notify: false` changes it quietly (and a conversation resolved quietly closes by itself quietly). A removed channel tells nothing. A conversation in Spam keeps its status until it is marked Not spam (`PUT /api/v1/conversations/spam`): a status change answers 409 `conversation_spam`. A caller without `messages:send` is refused (403 `permission_missing`) when the change would tell a customer; `notify: false` changes it without telling them. The conversation's `status_notices` says beforehand which statuses would tell. */
+        /** @description Changes a conversation. A status the team sets is told to the customer in the conversation's chat when its chat channel has words for that status (`settings.notices.status_pending`, `status_resolved`, `status_closed`, and `reopened` for open), as the channel's own message quoting what they wrote first; `notify: false` changes it quietly (and a conversation resolved quietly closes by itself quietly). A removed channel tells nothing. A conversation in Spam keeps its status until it is marked Not spam (`PUT /api/v1/conversations/spam`): a status change answers 409 `conversation_spam`. A caller without `messages:send` is refused (403 `permission_missing`) when the change would tell a customer; `notify: false` changes it without telling them. The conversation's `status_notices` says beforehand which statuses would tell. Resolving or closing an open or pending conversation while a field marked required on close is empty answers 409 `required_fields_missing` with `missing` naming them, and nothing changes; send their values in `fields` in the same call. Where the workspace asks for ratings (`PATCH /api/v1/workspace/satisfaction`), setting an open or pending conversation of an email customer to resolved or closed also asks them, an hour later, by email, whether the team's help was good or bad (`satisfaction` on the conversation): that tells the customer too, needs `messages:send` the same way, and `notify: false` asks nothing. */
         patch: operations["updateConversation"];
+        trace?: never;
+    };
+    "/api/v1/conversation-fields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The fields the team keeps on every conversation (Order number, Product, Plan), in their order: those in use first, then the archived ones. Without `archived` both are listed; `archived=false` lists only the fields in use, `archived=true` only the archived ones. `counts=true` adds `conversations`, how many conversations hold a value of each field (read for the Settings page; null otherwise). */
+        get: operations["listConversationFields"];
+        put?: never;
+        /** @description Adds a field. Names are unique ignoring case among the fields in use (409 `field_name_taken`). A workspace keeps at most 100 fields in use and 300 including archived ones (409 `field_limit`); a dropdown holds at most 1,000 options. The type cannot be changed afterwards: add another field and archive this one. */
+        post: operations["createConversationField"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conversation-fields/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Removes a field for good, only when nothing ever used it: no conversation ever held a value of it (a cleared one included) and no saved view filters by it. Otherwise 409 `field_in_use`; archive the field instead. */
+        delete: operations["deleteConversationField"];
+        options?: never;
+        head?: never;
+        /** @description Changes a field: its name, whether a conversation needs it to be resolved or closed, its place, its options, or whether it is archived. An archived field is hidden from conversations and filter menus but keeps every value (they stay readable, filterable and in the export) and can be brought back (`archived: false`; 409 `field_name_taken` when another field has its name by now). `options` is the whole list in order: an option left out is refused (400) rather than removed; archive it (`archived: true`) instead, and an entry without `id` adds one. `type` is refused (400). Send the field's `updated_at` as you last read it; if someone changed it since, nothing changes (409 `changed_elsewhere`). */
+        patch: operations["updateConversationField"];
+        trace?: never;
+    };
+    "/api/v1/conversations/{id}/fields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        /** @description The fields of one conversation: every field in use, with its value or null, and the archived fields that still hold one here. `missing_to_close` names the required fields still empty, which stop this conversation from being resolved or closed (empty when it can be, or is already resolved or closed). Set values with `fields` on PATCH /api/v1/conversations/{id}. */
+        get: operations["listConversationFieldValues"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/conversations/spam": {
@@ -1060,7 +1464,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** @description The conversation's timeline. With `idempotency_key`, only the message a send with that Idempotency-Key stored in this conversation, or no item when none did: a page reloaded while a send was in flight asks whether it arrived before offering the text again. A send under that key still running is waited for, so the answer is final. */
+        /** @description The conversation's timeline. With `idempotency_key`, only the message a send with that Idempotency-Key stored in this conversation, or no item when none did: a page reloaded while a send was in flight asks whether it arrived before offering the text again. A send under that key still running is waited for, so the answer is final. The timeline is one page, with every message, and with the rules that ran on the conversation (`arrival_rules`, `time_rules`, as on GET /conversations/{id}), so a conversation opened from a list shows what they did without another request; with `idempotency_key` they are left out. */
         get: operations["listMessages"];
         put?: never;
         /**
@@ -1113,6 +1517,40 @@ export interface paths {
         put?: never;
         /** @description Adds a channel of a type with its configuration (`config`, the type's schema in ChannelConfigInput). The type validates it and the channel is stored only when it passes (400 with `fields`). A workspace may add several channels of a type; give each a `name` that tells them apart. An outside account another channel already is answers 409 `channel_account_taken`. A name another live channel of the type has (whatever its case) answers 409 `channel_name_taken`, a support address whose mailbox another email channel of the workspace has (support+vip@ is support@) 409 `support_address_taken`; both with `fields` and `conflict` naming that channel. Without a name the first channel of a type is called as its type, a later one by its address (email) or with a number. The first channel of a type is its default; `is_default: true` makes a later one the default. The first email channel is what `PUT /api/v1/channels/email` connects. */
         post: operations["createChannel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/help-chat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Everything Settings → Help chat shows for one help chat channel (`channel_id`; left out, the workspace's default help chat, or none while it has no help chat yet): whether customers can chat now (`live`), the channel with its configuration, every help chat of the workspace (to pick one), the help center it answers on and whether that is on, how many published articles the chat answers from, which AI answers, the greeting and two suggested questions written from the articles (`defaults`: the titles of the two articles read most in the last 30 days, else the newest), and what keeps it from going live (`blockers`). It changes nothing. */
+        get: operations["getHelpChat"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/help-chat/live": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Turns the help chat on for customers in one step, or pauses it. `live: true`, in one transaction: picks `channel_id` (else the default help chat, else adds one for the primary help center with the `defaults` greeting and suggested questions), turns it on, turns AI chat on when it is off and an AI can answer (with the provider it has chosen while that still works, else the server's AI; a help chat that answers live goes live without AI when there is none), and turns on the help center the chat answers on when it is off, which publishes its published articles. It needs `channels:update`, and `ai_settings:update` or `help_center:update` when it has to turn AI chat or the help center on (403 `permission_missing` names every one missing, in one refusal; nothing changes). A blocker (409 `no_articles`, `no_ai_model`) changes nothing either; its message says what to fix. `live: false` pauses: it turns only the channel off, AI chat and the help center stay as they are, unless `restore` (the whole `changed` of the `live: true` being undone, whose `channel_id` names the help chat to pause) asks to turn back off what that call turned on. A channel added stays, off, with its greeting. Turning AI chat on sends customers' questions to the AI provider. Safe to repeat: a call that finds everything as asked changes nothing. */
+        put: operations["setHelpChatLive"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1506,7 +1944,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** @description Sets what one AI feature does by itself on a scope of the channel (`level`: off, suggest, auto, or null to follow the channel and the workspace). Drafts go up to suggest (AI never sends); intake exists only on a chat type's intake scopes (422 `intake_not_supported` with `available_slots` otherwise) and takes `options`. A level decides only the AI's own work; people can ask by hand while the workspace has the feature on. Any change needs `ai_settings:update`, raising a level as well as lowering it. Every change is in the AI history and in the channel's. */
+        /** @description Sets what one AI feature does by itself on a scope of the channel (`level`: off, suggest, auto, or null to follow the channel and the workspace). Drafts reach auto only on an email channel (422 `ai_level_not_allowed` otherwise), with `confirm_auto_send: true` (400 `confirm_needed` otherwise) and where the server can check senders (409 `sender_check_missing`: the operator sets email.trusted_authserv_id, or the workspace connects a Gmail inbox), once the workspace passed its check (409 `workspace_not_ready`: with imported history, a replay of it with none wrong; 409 `feedback_link` on a server without a public address) and while at least one article has earned its gate (409 `gate_closed` otherwise, GET /api/v1/ai/draft/readiness). AI then emails customers by itself the replies every cited article earned, after a 5-minute hold anyone can stop; lowering it stops the replies on hold. intake exists only on a chat type's intake scopes (422 `intake_not_supported` with `available_slots` otherwise) and takes `options`. A level decides only the AI's own work; people can ask by hand while the workspace has the feature on. Any change needs `ai_settings:update`, raising a level as well as lowering it. Every change is in the AI history and in the channel's. */
         put: operations["setChannelAI"];
         post?: never;
         delete?: never;
@@ -1956,8 +2394,84 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** @description Time logged on a conversation, oldest first (for example imported from Freshdesk). */
+        /** @description Time logged on a conversation, oldest first: what the team logged and what an import brought. Deleted entries are left out; `deleted_count` says how many there are and `deleted=true` lists only them, so one can be restored. */
         get: operations["listTimeEntries"];
+        put?: never;
+        /** @description Logs time on the conversation as the caller; there is no logging for someone else. An agent token logs it as the person behind it and the entry keeps the token's label. Any status, and a conversation that is still kept in sync with Freshdesk, take time. */
+        post: operations["createTimeEntry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conversations/{id}/time-entries/{entryId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+                entryId: components["parameters"]["TimeEntryID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Deletes an entry: it leaves every total and file at once and can be restored. Repeating it answers the same entry. The same rule as changing it says who may. */
+        delete: operations["deleteTimeEntry"];
+        options?: never;
+        head?: never;
+        /** @description Changes an entry; send at least one field. Your own entries need `conversations:update`; another person's, and an imported one that matches no team member, also need `workspace:update`, else 403 `not_your_time_entry`. A deleted entry is 404: restore it first. */
+        patch: operations["updateTimeEntry"];
+        trace?: never;
+    };
+    "/api/v1/conversations/{id}/time-entries/{entryId}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+                entryId: components["parameters"]["TimeEntryID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Brings a deleted entry back; on one that is not deleted it changes nothing. The same rule as changing it says who may. */
+        post: operations["restoreTimeEntry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/time-entries/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Time logged per company over a period of calendar days in the workspace's timezone: minutes, billable minutes, entries and conversations. A company is the organization of the conversation's customer, whatever its case; entries of customers without one are the row with `company: null`, always last, so no minute is left out. Deleted entries are not counted. The sum of the CSV of the same request is exactly this total. */
+        get: operations["getTimeReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/time-entries/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The entries of `GET /time-entries/report` for the same parameters as one CSV file to download: UTF-8 with a byte order mark, a header row, then one row per entry, no total rows. Columns: date (the day the work was done, in the workspace's timezone), company, contact, conversation (its reference, like #12), subject, agent, via_token (the label of the agent token it was logged with), minutes, hours (minutes / 60 to two decimals), billable, note, entry_id and timezone. No customer email address. A cell that starts with =, +, -, @, a tab or a carriage return starts with ' instead, so a spreadsheet never reads it as a formula. At most 50,000 entries; more is a 400 that says to narrow the period. A failure after the file started breaks the download instead of ending the file early. */
+        get: operations["exportTimeEntries"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2014,6 +2528,23 @@ export interface paths {
         };
         /** @description What changed in the inbox after `since`: conversations created, conversations another agent assigned to the caller, and conversations that changed in any way (a new customer message, a status, assignee, priority or tag change, a reply or note). `updated` includes the caller's own changes; only `incoming_at` marks something to announce. Each list holds at most 50 items, newest first; in `updated`, conversations with a customer message in the window come first, so a bulk change cannot push a customer reply out of the list. Send the returned `now` as the next `since`. A `since` older than 10 minutes is treated as 10 minutes old; an agent who was away longer reloads the inbox. A list can repeat an item from the previous call (a short lookback covers conversations that committed late), so the client removes duplicates by id (`updated` items by `id` and `updated_at`). Without `since` the lists are empty and `now` is the first cursor. `viewing` is not a change list: every call, with or without `since`, says who has which conversation open now. */
         get: operations["getInboxActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/live-chats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Website visitors who asked for a person on a help chat channel that answers live: waiting, chatting, gone to email, or ended in the last 10 minutes, newest first (at most 50), each with its conversation, contact, who answered, whether the visitor is here and typing, and the visitor's lines since `cursor` (the same `Message` as the timeline). Reply with `POST /api/v1/conversations/{id}/messages`: while the visitor is here it goes into the chat. With `wait` (1 to 25 seconds) the answer is held until a chat starts or changes, or the time is up. Send the returned `now` as the next `cursor`; a cursor older than 10 minutes counts as 10 minutes old and lines can repeat (a short lookback), so drop repeats by id. Each call counts the caller as someone of the team who is around, which lets new chats wait for a person. `live_on` is false while no help chat channel that is on answers live: turn one on with `PATCH /api/v1/channels/{id}` (`config.live: true`). */
+        get: operations["listLiveChats"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2109,7 +2640,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** @description Rename the contact. The name is what the team sees and the display name of the `To` line of later emails; the email address does not change. Rename it again to undo. */
+        /** @description Change the contact's name or company; send at least one. The name is what the team sees and the display name of the `To` line of later emails; the email address does not change. The company (`organization`) is what time is reported by; `null` or an empty string clears it, and a later import or sync does not fill it again. Change it back to undo. */
         patch: operations["updateContact"];
         trace?: never;
     };
@@ -2190,7 +2721,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** @description Change a member's display name or active state; send at least one of `display_name` and `active`. Roles change with `PUT /api/v1/agents/{id}/roles` (a `role` here is refused with 400). The caller needs `team:manage_roles` and every permission the member holds (403 `member_outranks_you`), and the workspace keeps at least one active member with the Admin role (409 `last_admin`). Deactivating an agent, in one transaction: sets `deactivated_at`, revokes the agent's sessions and unused sign-in links and invites, and moves the agent's open and pending conversations to `reassign_to` (to Unassigned when it is absent). Resolved and closed conversations keep their assignee. A deactivated agent cannot sign in and holds no seat. Reactivating clears `deactivated_at`, takes a seat again and does not restore assignments; the agent signs in through a new link. Sending the state an agent already has changes nothing. */
+        /** @description Change a member's display name, public name or active state; send at least one of `display_name`, `public_name` and `active`. Roles change with `PUT /api/v1/agents/{id}/roles` (a `role` here is refused with 400). The caller needs `team:manage_roles` and every permission the member holds (403 `member_outranks_you`), and the workspace keeps at least one active member with the Admin role (409 `last_admin`). Deactivating an agent, in one transaction: sets `deactivated_at`, revokes the agent's sessions and unused sign-in links and invites, and moves the agent's open and pending conversations to `reassign_to` (to Unassigned when it is absent). Resolved and closed conversations keep their assignee. A deactivated agent cannot sign in and holds no seat. Reactivating clears `deactivated_at`, takes a seat again and does not restore assignments; the agent signs in through a new link. Sending the state an agent already has changes nothing. `public_name` is the name customers see on the help center articles the member wrote, when a help center shows authors (`show_author`); a deactivated member's articles keep showing it. Deactivating also revokes their unused sign-in links, the invites to their email and the invites they are responsible for; a waiting email of one is not sent. */
         patch: operations["updateAgent"];
         trace?: never;
     };
@@ -2225,6 +2756,23 @@ export interface paths {
         head?: never;
         /** @description Rename the workspace. The team sees the name in the workspace switcher and Settings. Customers see it as the help center title while the help center has no title of its own; replies never carry it, because every email channel keeps its own `sender_name`. Spaces at the ends are removed; a name is 2 to 60 characters without line breaks or other control characters (400 otherwise). On Colliedesk Cloud a name with a well-known brand in it is refused (422), as at sign-up. */
         patch: operations["updateWorkspaceName"];
+        trace?: never;
+    };
+    "/api/v1/workspace/satisfaction": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** @description Turns ratings on or off for the workspace (docs/user/satisfaction.md). While on, an hour after the team sets an open or pending conversation of an email customer to resolved or closed, the customer gets an email asking whether the help was good or bad, with an optional comment; `notify: false` on the status change asks nothing. Turning it off cancels the requests still waiting to be sent; links already sent keep working until they expire. The answer says whether requests can go out now (`sends`) and, when not, why (`blocked_reason`). Safe to repeat. Read the state with `GET /api/v1/auth/me` (`satisfaction`). */
+        patch: operations["updateWorkspaceSatisfaction"];
         trace?: never;
     };
     "/api/v1/conversation-number-series": {
@@ -2344,7 +2892,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** @description Set the display name of the agent signed in (or the person an agent token acts as). It is shown instead of the email address in the team list, on assignments and on notes. An empty string clears it, and the email address is shown again. */
+        /** @description Set the display name of the agent signed in (or the person an agent token acts as). It is shown instead of the email address in the team list, on assignments and on notes. An empty string clears it, and the email address is shown again. `public_name` is the name customers see on the help center articles you wrote, when a help center shows authors (`show_author`); null or an empty string clears it and `display_name` is shown; it is never an email address. Send at least one of the two; a field left out stays as it is. */
         patch: operations["updateAgentDisplayName"];
         trace?: never;
     };
@@ -2389,10 +2937,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The inbox views the caller can use: the views shared with the whole workspace, then the caller's own personal views, each group ordered by name ignoring case. A deleted view is not listed here (see `GET /api/v1/saved-views/trash`). */
+        /** @description The views of one area the caller can use (the inbox unless `area` says kb): the views shared with the whole workspace, then the caller's own personal views, each group ordered by name ignoring case. A deleted view is not listed here (see `GET /api/v1/saved-views/trash`). */
         get: operations["listSavedViews"];
         put?: never;
-        /** @description Saves a set of inbox filters under a name. A personal view is seen only by the person who saved it; a shared view by everyone in the workspace, and anyone may change or delete it. Names are unique ignoring case among the caller's personal views and among the shared views (409). Each person keeps at most 50 personal views and a workspace at most 50 shared ones (409). */
+        /** @description Saves a set of filters under a name: inbox filters (`area` inbox, the default) or knowledge base article list filters (`area` kb, the filters of `GET /api/v1/kb/articles`). A personal view is seen only by the person who saved it; a shared view by everyone in the workspace, and anyone may change or delete it. Within an area, names are unique ignoring case among the caller's personal views and among the shared views (409). In each area a person keeps at most 50 personal views and a workspace at most 50 shared ones (409). */
         post: operations["createSavedView"];
         delete?: never;
         options?: never;
@@ -2407,7 +2955,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Views deleted in the last 30 days that the caller could see, newest deletion first. Each can be restored with `POST /api/v1/saved-views/{id}/restore` until `purges_at`; after that it is gone. */
+        /** @description Views of one area (the inbox unless `area` says kb) deleted in the last 30 days that the caller could see, newest deletion first. Each can be restored with `POST /api/v1/saved-views/{id}/restore` until `purges_at`; after that it is gone. */
         get: operations["listDeletedSavedViews"];
         put?: never;
         post?: never;
@@ -2456,6 +3004,80 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The workspace's rules in the order they are tried (position 1 first), both kinds. An arrival rule (`trigger` arrival) runs when a customer's message opens a new conversation (email, web form, help chat, live chat, a held message opened, a card split into a new request, a problem report): the first enabled one whose conditions match sets its assignee, adds its tags and sets its priority and status; later ones are not tried. A rule after a wait (`trigger` time) acts on an open or pending conversation that has been in its `wait.state` for more than `wait.hours` clock hours, counted from when the rule was turned on at the earliest; every one that is due runs, in order, at most once per wait (a reply, a new customer message or a status change starts a new wait). Each rule says how often it acted in the last 30 days, when it last did, its newest failure and what no longer works in it (`warnings`). A deleted rule is not listed here (see `GET /api/v1/rules/trash`). */
+        get: operations["listArrivalRules"];
+        put?: never;
+        /** @description Adds a rule, last unless `position` places it (the rules from that position move down one). An arrival rule needs 1 to 10 conditions; a rule after a wait (`trigger` time, with `wait`) takes 0 to 9, all of which must match, and no `to`. Every rule needs at least one action. Names are unique ignoring case among the rules not deleted (409 `rule_name_taken`); a workspace keeps at most 100 (409 `rule_limit`). A bad field answers 422 `validation_failed` with `fields` naming it and how to fix it. Delete it to undo. */
+        post: operations["createArrivalRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rules/trash": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Arrival rules deleted in the last 30 days, newest deletion first. Each can be restored with `POST /api/v1/rules/{id}/restore` until `purges_at`; after that it is gone. */
+        get: operations["listDeletedArrivalRules"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rules/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Moves the rule to the trash for 30 days: it stops running at once, and `POST /api/v1/rules/{id}/restore` brings it back to its place (a rule after a wait counts its hours from the restore). No conversation changes. Deleting a rule already in the trash answers it unchanged. */
+        delete: operations["deleteArrivalRule"];
+        options?: never;
+        head?: never;
+        /** @description Changes a rule: its name, whether it is on, its conditions (the whole list), its actions (the whole object), the wait of a rule after a wait (the whole object) or its position (the rules between move by one). Its `trigger` stays; add a new rule instead. Turning a rule after a wait on again counts its hours from then. Send the `updated_at` you last read: if someone saved the rule since, nothing changes and the answer is 409 `changed_elsewhere`. Conversations it already set stay as they are. Change it back to undo. */
+        patch: operations["updateArrivalRule"];
+        trace?: never;
+    };
+    "/api/v1/rules/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Brings a deleted rule back to the place it had (the rules from there move down one; past the end it is last), as it was (on or off); a rule that is not in the trash is answered unchanged. Answers 409 `rule_name_taken` when a live rule now has its name, or `rule_limit` when the workspace has 100 rules; rename or delete that one first. A repeat with the same Idempotency-Key answers what the first one did. */
+        post: operations["restoreArrivalRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/saved-replies": {
         parameters: {
             query?: never;
@@ -2466,7 +3088,7 @@ export interface paths {
         /** @description The saved replies every agent in the workspace shares, ordered by title ignoring case. The body may hold the variables `{{customer.name}}` and `{{agent.name}}`; the web app fills them in when an agent inserts the reply. The API returns the text as stored. A reply in the trash is not listed here (see `GET /api/v1/saved-replies/trash`). `last_change` says who made the latest version, and through which agent token. */
         get: operations["listSavedReplies"];
         put?: never;
-        /** @description Needs `saved_replies:create`. The title is unique among the replies not in the trash, ignoring case (409 `duplicate_title`). A workspace holds at most 500, counting the ones in the trash (409 `saved_reply_limit`). The new reply has version 1 in its history. */
+        /** @description Needs `saved_replies:create`. The title is unique among the replies not in the trash, ignoring case (409 `duplicate_title`). A workspace holds at most 500, counting the ones in the trash (409 `saved_reply_limit`). The new reply has version 1 in its history. `actions` makes it a macro: what applying it changes on a conversation (POST /api/v1/conversations/{id}/saved-replies/{replyId}/apply). */
         post: operations["createSavedReply"];
         delete?: never;
         options?: never;
@@ -2507,7 +3129,7 @@ export interface paths {
         delete: operations["deleteSavedReply"];
         options?: never;
         head?: never;
-        /** @description Change the title, the body or both. Needs `saved_replies:update`. Send back the `updated_at` you read; when the reply was saved since, nothing changes and the answer is 409 `changed_elsewhere`. A taken title is 409 `duplicate_title`. Every edit adds a version to the history. A reply in the trash is 404. */
+        /** @description Change the title, the body, the actions or any of them. Needs `saved_replies:update`. Send back the `updated_at` you read; when the reply was saved since, nothing changes and the answer is 409 `changed_elsewhere`. A taken title is 409 `duplicate_title`. Every edit adds a version to the history. A reply in the trash is 404. */
         patch: operations["updateSavedReply"];
         trace?: never;
     };
@@ -2569,6 +3191,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/conversations/{id}/saved-replies/{replyId}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+                replyId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Applies a saved reply to the conversation in one call: its text, filled in for this conversation (`reply_text`: `{{customer.name}}` and `{{agent.name}}`), and its actions (status, priority, assignee, tags), as a person's change (a status change may tell the customer in their chat, or ask them for a rating by email; such a status needs `messages:send` too, as on PATCH /api/v1/conversations/{id}, else 403 and nothing changes). With `reply`, the reply is sent first, as POST /api/v1/conversations/{id}/messages sends it (needs `messages:send`, the same trial and Cc rules; `reply.body` left out sends `reply_text`), then the actions are applied; a reply that is refused applies nothing and answers the reply's refusal. With `message_id`, a reply already sent in this conversation is recorded with the actions. With neither, only the actions are applied. A part that cannot be applied is left and listed in `skipped` with why (the value is already set, the tag was deleted, the teammate cannot be assigned); the rest is applied. Undo with POST /api/v1/saved-reply-applications/{id}/undo; the reply stays sent. A reply in the trash is 422 `saved_reply_trashed`. A saved reply that resolves or closes an open or pending conversation with a required field empty is refused with 409 `required_fields_missing` before anything is sent, and none of it is applied. A repeat with the same Idempotency-Key answers the first application and sends and applies nothing; the key with another body is refused with 422 `idempotency_key_reused`. */
+        post: operations["applySavedReply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conversations/{id}/saved-reply-applications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        /** @description The newest 20 saved replies applied to this conversation, newest first: what each sent and changed, what it skipped, and whether it was undone and what the undo kept. */
+        get: operations["listSavedReplyApplications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/saved-reply-applications/{id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Takes back the actions of an applied saved reply. Each part goes back only while it is still what the saved reply set: a tag it added is removed, a tag it removed is added again, the status, priority and assignee return to what they were before. A part someone changed since is kept and listed in `kept` with its value now. The reply it sent stays sent. A status it gives back that tells the customer needs `messages:send` too (403 otherwise, nothing changes). Undoing again changes nothing and answers the application as it is. A repeat with the same Idempotency-Key answers what the first one got; the key with another application is refused with 422 `idempotency_key_reused`. */
+        post: operations["undoSavedReplyApplication"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/billing": {
         parameters: {
             query?: never;
@@ -2595,7 +3275,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Start a hosted checkout for the signed-in workspace. The workspace is taken from the session, never from the body. A workspace that already has a paid plan gets 409; it changes or cancels its plan in the portal. The `founding` plan gets 409 `founding_closed` once its slots are used up. A plan the workspace does not fit gets 409 `plan_does_not_fit` with what to remove: more seats (agents and pending invites) than the plan allows, or more stored attachment bytes, imported files included, than its storage cap. `checkout_refusals` of `GET /api/v1/billing` lists them. 422 `billing_email_refused` when the payment provider does not accept the admin's address (a domain that receives no mail, for example); the message gives the provider's reason and what to do. */
+        /** @description Start a hosted checkout for the signed-in workspace. The workspace is taken from the session, never from the body. A workspace that already has a paid plan gets 409; it changes or cancels its plan in the portal. The `founding` plan gets 409 `founding_closed` once its slots are used up. A plan the workspace does not fit gets 409 `plan_does_not_fit` with what to remove: more seats (agents and pending invites) than the plan allows, or more stored attachment bytes, imported files included, than its storage cap. `checkout_refusals` of `GET /api/v1/billing` lists them. 422 `billing_email_refused` when the payment provider does not accept the admin's address (a domain that receives no mail, for example); the message gives the provider's reason and what to do. `return_to` picks the page the payment comes back to: `billing` (the default, Settings > Billing) or `results` (Results, "In your history"). It takes no address. */
         post: operations["createBillingCheckout"];
         delete?: never;
         options?: never;
@@ -2612,7 +3292,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Ask Colliedesk to move the workspace's Freshdesk data (Founding: done for you; Team 25: done with you on a call). Hosted cloud only, where billing is configured. The server emails the request to the Colliedesk support address, with the workspace, its plan, the Freshdesk address, the times and the admin's email as Reply-To, and stores it with its time: `migration_requested_at` of `GET /api/v1/billing` then holds the latest one. The workspace is taken from the session. It needs `billing:manage`. `freshdesk_address` is a `<name>.freshdesk.com` host name, with or without `https://` and a trailing path; the answer carries the host name as stored. 422 `validation_failed` names `fields.freshdesk_address` or `fields.times`. A workspace may ask 5 times an hour (429 `rate_limited`). 503 `mail_unavailable` when this server cannot send mail; nothing is stored then. 502 `mail_failed` when the mail relay refuses it; nothing is stored then either. A repeat with the same Idempotency-Key answers the first request's answer and sends nothing. */
+        /** @description Ask Colliedesk to move the workspace's data from its help desk (Move my data for me; Founding: done for you; Team 25: done with you on a call). `tool` is freshdesk (the default), helpscout, zendesk or other with `tool_name`. The server emails the request to the Colliedesk support address, with the workspace, its plan, the tool, the Freshdesk address, the times, the team's About your team answers and the admin's email as Reply-To, and stores it with its time: `migration_requested_at` of `GET /api/v1/billing` and `migration_request` of `GET /api/v1/workspace/setup` then show the latest one. The workspace is taken from the session. It needs `billing:manage`. `freshdesk_address` (tool freshdesk only) is a `<name>.freshdesk.com` host name, with or without `https://` and a trailing path; the answer carries the host name as stored. 422 `validation_failed` names `fields.freshdesk_address`, `fields.tool_name` or `fields.times`. A workspace may ask 5 times an hour (429 `rate_limited`). 503 `mail_unavailable` when this server cannot send mail; nothing is stored then. 502 `mail_failed` when the mail relay refuses it; nothing is stored then either. A repeat with the same Idempotency-Key answers the first request's answer and sends nothing. */
         post: operations["createMigrationRequest"];
         delete?: never;
         options?: never;
@@ -2806,7 +3486,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Stops a job. A preview is discarded; a running import stops within a minute (`cancel_requested` until then). What was imported stays: `POST /api/v1/imports/{id}/undo` removes it. The key is erased. */
+        /** @description Stops a job. A preview is discarded; a running import stops within a minute (`cancel_requested` until then). What was imported stays: `POST /api/v1/imports/{id}/undo` removes it. The key is erased. On an import kept in sync it stops the sync at once (`sync.state` stopped, state finished) without a last reconcile, and replies on its conversations are allowed again; while switching or after a switch that found something missing it stops the same way, with no way back to the sync. To sync again, start a new import of the account with `keep_in_sync` (what is already in is skipped). */
         post: operations["cancelImport"];
         delete?: never;
         options?: never;
@@ -2824,9 +3504,48 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** @description Gives a job in `waiting_key` (the server restarted without a key ring, or its keys changed) the Freshdesk API key again; it goes on where it stopped. It needs `imports:manage_credentials`. */
+        /** @description Gives a job in `waiting_key` (the server restarted without a key ring, or its keys changed, or Freshdesk refused the key of a sync) the Freshdesk API key again; it goes on where it stopped, a sync from where its last pass ended. It needs `imports:manage_credentials`. */
         put: operations["setImportKey"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/{id}/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Pauses (`paused` true) or resumes (`paused` false) the sync of an import started with `keep_in_sync`. A paused sync calls Freshdesk no more and keeps the key; replies on its conversations stay refused, since Freshdesk is still where the team answers. Resuming runs a pass now. 409 `import_state` when the import is not kept in sync, or is switching. */
+        put: operations["setImportSyncPaused"];
+        /** @description Runs a sync pass of an import kept in sync now, instead of at `sync.next_sync_at` (a paused sync resumes). A pass already running is left to end. 409 `import_state` when the import is not kept in sync, is switching, or waits for its key (`PUT /api/v1/imports/{id}/key`). */
+        post: operations["syncImportNow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/{id}/switch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description I have switched: Colliedesk becomes where the team answers. Forward the support email to Colliedesk first, so no mail lands in Freshdesk after this. Replies on the synced conversations are allowed at once; the sync stops (a pass running now ends at its next checkpoint), and a last catch-up of the whole account runs with its reconcile report (`sync.state` switching). When the report is OK the key is erased and `sync.state` is switched. When it finds something missing the key is kept and `sync.state` is switch_incomplete (`error_code` switch_incomplete, the report lists what): call this again to try again, or with `accept_incomplete` true to end with that report (the key is erased). When the catch-up stops before its reconcile (Freshdesk has no API calls, the plan's storage or the knowledge base limit) `sync.state` is switch_paused and `error_code` says why: fix it, then call this again. 409 `import_state` when the import is not kept in sync, is already switching, or `accept_incomplete` is sent without a switch that found something missing. */
+        post: operations["switchImport"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2844,7 +3563,11 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** @description The reconcile report of the import (`status` OK, FAILED or UNVERIFIED), or while only the recent tickets are in, the interim report (`status` INTERIM, never OK; no Markdown yet). For an undo, what it removed. `format=markdown` answers the report as a Markdown file to download. 404 `report_not_ready` before there is one. */
+        /**
+         * @description The reconcile report of the import (`status` OK, FAILED or UNVERIFIED), or while only the recent tickets are in, the interim report (`status` INTERIM, never OK; no Markdown yet). For an undo, what it removed. `format=markdown` answers the report as a Markdown file to download. 404 `report_not_ready` before there is one. `knowledge_base.help_centers` lists each Freshdesk portal and the help center its categories went to (items as in ImportPortalHelpCenter; a dry run lists the help centers earlier runs mapped, `planned` for a portal no run mapped yet). An undo report counts the help centers it removed in `kb_help_centers` and names the ones it kept in `kept_kb_help_centers` (they have a custom domain, or a help chat or web form serves them). When Freshdesk shows a category only on other portals, a run takes its collection off the primary help center where an import put it there: `knowledge_base.taken_off_primary` lists them (a dry run: would take off), each with `collection_id`, `name`, `freshdesk_id` and `help_centers` (`help_center_id`, `name`) it stays on; in a dry run a help center not made yet has no `help_center_id` and its `name` is the portal's. `kept_on_primary` lists those left there, with `reason` placed_by_person (not placed by an import: a person chose where it is shown, or changed the collection before this version, or it was imported from the command line before this version) or help_center_off (`help_centers` names those to turn on, a help center without a custom domain also needs the primary on; then run the import again). `back_on_primary` lists those a run took off and put back as Freshdesk shows them on the primary portal again, `kept_off_primary` those it left off because a person placed them since. An undo report counts the collections it put back on the primary in `kb_collections_back_on_primary` and names those it left off in `kept_kb_collections_off_primary` (a person chose where they are shown). `ticket_fields` (ImportTicketFieldsReport) lists each custom ticket field: what it became, how many tickets had a value at Freshdesk (`source`) and how many are in (`imported`; fewer makes the report FAILED), and `kept_changed_here`, values changed or cleared in Colliedesk, which runs leave alone. `not_mapped` names the fields and the tickets whose values are only on the conversation (`origin.custom_fields`). `portal_home` says what the import carried of the old portal's home page (`/support/home`, read once, after `search_console`'s tokens): `status` OK or UNVERIFIED with the reason in `detail` (it never changes the import's status), `source` the host read, `tabs.home` and `tabs.solutions` each carried, already_set (the help center's label was kept), same_as_default (the label is the help center's own word, so it stays translated), not_copied or not_found, `contact.state` carried, already_set (the help center's contact link was kept), not_found or invalid (found, not carried over: an address the contact link refuses, or Freshdesk's own mailbox) with `contact.kind` mailto or https when one was used, `links` (`header`, `footer` and `social`, how many links were carried over to the help center's header_links, footer_links and social_links, each group only while the help center had none, never the old contact link (a contact page kept out because the help center has a contact link is in `not_copied`); `linkback`, the logo's link when it became the help center's linkback_url; `already_set`, the groups the help center already had), and `not_copied`, the links of the old header and footer it did not copy (a page Colliedesk does not have, such as Forums or the sign-in page, the old ticket links while the request form is off, a label it cannot hold, a link the help center has no place for, or a contact link it did not carry), each with `label`, `url` and `reason`. `article_counts` says whether the help center now shows each topic's number of articles: `state` turned_on (the old home page showed a number beside its folders), already_set (the setting was saved before and is kept), not_shown_on_old_portal, or unverified (the page could not be read), with `detail`, `folders_seen` (the folders the import read that the old home page links; categories and folders it does not know are left out) and `folders_with_count` (those that showed a number). `request_form` says whether the import turned on the primary help center's request form (Submit a request and My requests, the help center's `request_form`), read off the old header's and footer's links to its ticket pages (`/support/tickets/new`, `/support/tickets`): `state` turned_on, already_set (the help center had a request form channel, on or off, and it was kept; `detail` starts with `already on` or `kept off`), not_shown_on_old_portal (no ticket link), needs_email (the server cannot send email, so it was not turned on) or unverified (the page could not be read), with `detail`. While the form is on the ticket links are not listed in `not_copied` (the help center's header links its own pages); while it is off they are, with the reason.
+         *     `portal_home.author` says whether the import turned on `show_author` on the primary help center: it reads one public article page of the old portal (`/support/solutions/articles/<id>`) and looks for the author's name outside the article's text; `state` turned_on, already_set (the help center's setting was kept), not_shown_on_old_portal or unverified (no article to check, or the page could not be read), `detail` the page read or why it was not checked, and `unlinked` how many imported articles have a Freshdesk author who is not on the team (they show no author until that person is invited and the import runs again).
+         *     `links` is the section on the old Freshdesk help center addresses and the Freshdesk links in imported articles, translations and saved replies. Each article or collection leads to the help center that shows it (`<primary address>/<handle>/…` for a portal's help center, or that help center's own custom domain once active): for a link inside an article, the help center showing that article when it shows the item too, else the primary, else the other help centers in the order of `GET /api/v1/help-centers`. A help center counts only while it is on and serves its address (the primary, one with an active custom domain once the workspace is past its Cloud trial, or one below the primary while the primary is on); an item shown only on help centers that are off is left with reason `help_center_off`, and `detail` names the help centers to turn on before running the import again. A link an earlier run wrote to a help center that no longer shows the article (`<help center address>/a/<number>`), or, inside an article, to another help center than the article's own while that one is on and shows both, is written again to the one picked as above, while the item is unchanged since the import. `help_center` stays the primary's address; `help_centers` lists every help center an old address or link leads to, each with `help_center_id`, `name`, `address`, `open` (it serves its address now) and `redirected` (how many old addresses lead to it); a help center that shows an item but is off is listed with `open` false and `redirected` 0, and `detail` names it. `old_addresses` (`found`, `redirected`, `languages`, `unmapped` with `path` and `reason`), `rewritten` (`articles`, `translations`, `saved_replies`, `links`) and `left` (`entity`, `freshdesk_id`, `url`, `reason`) count the old addresses and list the links left as written; a reason is not_imported, not_public, changed_in_colliedesk, help_center_off, no_server_address, no_new_page, request_form_off (a link to the old ticket form or ticket list while the primary's request form is off; while it is on such a link points at `<primary address>/requests/new` or `/requests`), unknown_host or write_failed.
+         */
         get: operations["getImportReport"];
         put?: never;
         post?: never;
@@ -2865,7 +3588,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Queues an undo of an import that ended (finished, failed or cancelled): it removes what that Freshdesk account brought into the workspace, as `collie import undo` does, and keeps what the team changed since. It needs `imports:undo`. */
+        /** @description Queues an undo of an import that ended (finished, failed or cancelled) or is kept in sync: it removes what that Freshdesk account brought into the workspace, as `collie import undo` does, and keeps what the team changed since. An import kept in sync stops syncing first, in the same step (its key is erased). It needs `imports:undo`. */
         post: operations["undoImport"];
         delete?: never;
         options?: never;
@@ -3023,6 +3746,268 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai/lookup-servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The MCP servers the workspace connected so AI reply drafts can read customer data from them (docs/user/ai.md), each with its read-only tools and which are allowed. A credential is never returned, only its last four characters. `can_store_credentials` is false when the server has no `MAILBOX_TOKEN_KEYS`, so only a server that needs no credential can be added. */
+        get: operations["listAILookupServers"];
+        put?: never;
+        /** @description Connects an MCP server over Streamable HTTP. The server connects and reads its tools first and saves nothing when that fails (422 `lookup_check_failed` with `check_error_code`). Tools are all off until `PATCH` allows them. Drafts send what their tools return to the workspace's AI provider, and anyone who reads a draft sees it (`ai_assist:read`). The url never changes: add a new address as another server. It must be public https without userinfo, query or fragment unless the operator set `AI_ALLOW_PRIVATE_BASE_URLS=1`. At most 5 servers (409 `lookup_server_limit`); a label is unique (409 `lookup_server_name_taken`). Without `MAILBOX_TOKEN_KEYS` a credential cannot be stored (409 `secret_keys_missing`). Refused in a sandbox workspace (409 `sandbox_refused`). At most 10 checks a minute per workspace (429 `ai_checks_rate_limited`). */
+        post: operations["addAILookupServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/lookup-servers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Deletes a lookup server, its tools and its credential now. The log of past lookups stays. To undo, add the server again. */
+        delete: operations["removeAILookupServer"];
+        options?: never;
+        head?: never;
+        /** @description Renames a server, turns it off or on, or sets which tools drafts may call. `tools` is the whole allowed list: a tool left out is no longer allowed. Each entry carries the `fingerprint` of the tool as it was read, so a tool that changed since answers 409 `lookup_tool_changed` (`error.tool` names it) and nothing changes. Only a read-only tool (the server says `readOnlyHint`) with a supported input schema can be allowed. Each entry needs `customer_argument` (the top-level string argument Colliedesk fills with the conversation's contact email; the model never sees it) or `any_customer: true` (the tool can return any customer's data, shown under each draft as "Not limited to this customer"). At most 10 allowed tools in the workspace (409 `lookup_tool_limit`). Turning a tool on never happens by itself: a tool that changes is turned off again. Refused in a sandbox workspace (409 `sandbox_refused`). */
+        patch: operations["updateAILookupServer"];
+        trace?: never;
+    };
+    "/api/v1/ai/lookup-servers/{id}/credential": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Replaces a server's credential. The new one is checked first; when the check fails nothing changes and the old one keeps working (422 `lookup_check_failed`). A server added with `auth_kind` none has no credential to replace (409 `lookup_no_credential`). */
+        put: operations["setAILookupServerCredential"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/lookup-servers/{id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Connects again and reads the tools again, recording the result (`check_status` ok or failing). An allowed tool that changed or disappeared is turned off and marked (`changed_at`). Refused in a sandbox workspace (409 `sandbox_refused`). At most 10 checks a minute per workspace (429 `ai_checks_rate_limited`). */
+        post: operations["checkAILookupServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/lookup-calls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The workspace's log of lookups, newest first: which tool of which server, when and how it ended. It holds no input and no result; those are on the draft (`ai_assist:read`). `next_before` names the last one when older calls remain; send it as `before`. */
+        get: operations["listAILookupCalls"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/procedures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The procedures that tell AI reply drafts how to handle each kind of request (docs/user/ai-procedures.md), ordered by name ignoring case, each with its numbers for the last 30 days. `trash=true` lists the ones deleted in the last 30 days instead, most recently deleted first. `limit` is how many a workspace holds (those in the trash do not count) and `live_limit` how many can be live at once. */
+        get: operations["listAIProcedures"];
+        put?: never;
+        /** @description Writes a procedure. It is not live: turn it on with `PATCH` and `live` true. `tools` may name only read tools allowed on a lookup server of this workspace now (400 naming it otherwise). The name is unique among procedures outside the trash, ignoring case (409 `procedure_name_taken`); a workspace holds at most 50 outside the trash (409 `procedure_limit`: move one to the trash first). */
+        post: operations["createAIProcedure"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/procedures/suggestions/estimate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description What asking AI to suggest procedures from the workspace's history would do, before it starts: how many conversations it would read (the newest resolved or closed ones with a reply from your team, at most 200), the calls it makes, what it costs on the server's provider (null on a workspace's own key, which bills it) and about how long it takes. Nothing is stored or sent. 409 `ai_feature_off` while reply drafts have no model. */
+        get: operations["estimateAIProcedureSuggestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/procedures/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description AI reads the workspace's newest resolved conversations (customers' names and contact details hidden first), groups them into at most 8 kinds of request and writes a procedure for each from how your team answered. What it writes is NOT live and names no tool: a person reads it, then turns it on. Send `confirm` true and `estimate_micro_usd` as `GET /api/v1/ai/procedures/suggestions/estimate` said (null when it had none): confirming is the consent to send that history to the reply-draft provider, kept in the AI settings history. 409 `estimate_changed` carries the new estimate when the history or the prices changed since; 409 `already_running` while a run is live; 409 `procedure_limit` when the workspace has 50 procedures already; 409 `ai_feature_off` while reply drafts have no model; 402 `ai_allowance_reached` when this month's included AI cannot pay for it. With fewer than 20 solved conversations nothing is sent and the run ends `too_few`. Progress is `suggestion` of `GET /api/v1/ai/procedures`; stop it with `PATCH /api/v1/ai/procedures/suggestions/{id}`. */
+        post: operations["startAIProcedureSuggestions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/procedures/suggestions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** @description Stops a live run of suggestions (`state` cancelled): no further call is made, so it costs nothing more (a call already running ends unrecorded, its usage stays); the procedures already written stay. Stopping a stopped run answers it unchanged; a run that ended otherwise is 409 `suggestion_ended`. A run of another workspace answers the same 404 as none. */
+        patch: operations["stopAIProcedureSuggestions"];
+        trace?: never;
+    };
+    "/api/v1/ai/procedures/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        /** @description One procedure, also one in the trash (`deleted_at` set). A procedure of another workspace answers the same 404 as none. */
+        get: operations["getAIProcedure"];
+        put?: never;
+        post?: never;
+        /** @description Moves a procedure to the trash and stops it at once. Restore it within 30 days with `POST /api/v1/ai/procedures/{id}/restore` (it comes back not live). Send the `updated_at` you read (409 `changed_elsewhere`). */
+        delete: operations["deleteAIProcedure"];
+        options?: never;
+        head?: never;
+        /** @description Changes the text or the tools, turns the procedure on or off, or both. Send back the `updated_at` you read; when it changed since, nothing happens and the answer is 409 `changed_elsewhere`. A change of text or tools adds a version and does NOT change what a live procedure does: the version that runs (`live_version`) stays until `live` true, which makes the newest version (after this change) the one that runs; `live` false stops it. At most 20 are live (409 `procedure_live_limit`). `tools` follows the rules of `POST`, except that a tool the procedure already has may stay while it cannot be used (it shows `available` false). Turning a procedure on or off is kept in the AI settings history. A procedure AI suggested from your history (`needs_confirmation`) goes live the first time only with `confirm_live` true, after a person read it; without it the answer is 400 `confirm_needed` and nothing changes. 404 for one in the trash. */
+        patch: operations["updateAIProcedure"];
+        trace?: never;
+    };
+    "/api/v1/ai/procedures/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Takes a procedure out of the trash, as it was, NOT live. Send its `updated_at` as you read it (409 `changed_elsewhere`). 409 `procedure_name_taken` when another procedure took its name meanwhile, 409 `procedure_limit` when 50 procedures are outside the trash already (move one to the trash first). 404 when it is not in the trash. */
+        post: operations["restoreAIProcedure"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/procedures/{id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        /** @description The versions of a procedure, newest first, in pages: who made each, through which agent token, and the text and tools it had. A procedure in the trash keeps its history. */
+        get: operations["listAIProcedureVersions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/procedures/{id}/versions/{version}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+                version: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Makes an earlier version the newest one: its text and tools become a new version, nothing in the history is rewritten, and a live procedure keeps running what it ran. Send back the `updated_at` you read (409 `changed_elsewhere`). 409 `procedure_name_taken` when another procedure has that name now. A tool of the version that is not allowed any more is kept and shown unavailable. */
+        post: operations["restoreAIProcedureVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/procedures/{id}/drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        /** @description The conversations behind a procedure's numbers: the drafts written under it in the last 30 days, newest first, with the version they followed and how each ended. `outcome` narrows them to one number of the list (`sent`, `corrected`, `handed_off`, `resolved`). It names conversations, so it also needs `conversations:read`. */
+        get: operations["listAIProcedureDrafts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ai/slots/{slot}": {
         parameters: {
             query?: never;
@@ -3033,7 +4018,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** @description Sets one feature: where it runs (`server`, `provider` with `provider_id`, or `none`), the model (the provider's first when left out), effort, on or off, and what it does by itself where no channel sets a level (`default_level`). Turning a feature on, or moving it to another provider while it is on, records the person's consent: that feature's ticket data goes to that provider from now on, and what channels let it do by itself goes down a level (auto to suggest; a draft written by itself to one asked for). It needs `ai_settings:update`. */
+        /** @description Sets one feature: where it runs (`server`, `provider` with `provider_id`, or `none`), the model (the provider's first when left out), effort, on or off, and what it does by itself where no channel sets a level (`default_level`). Turning a feature on, or moving it to another provider while it is on, records the person's consent: that feature's ticket data goes to that provider from now on, and what channels let it do by itself goes down a level (auto to suggest; a draft written by itself to one asked for; drafts at auto or suggest go off, so AI never sends through a provider nobody chose for it). Drafts at `auto` send by themselves the replies every cited article earned (docs/user/ai.md "AI sends by itself"): raising them needs `confirm_auto_send: true`, else 400 `confirm_needed`, a server that can check senders, else 409 `sender_check_missing` (set email.trusted_authserv_id or connect a Gmail inbox), a workspace that passed its check, else 409 `workspace_not_ready`, and an article that earned its gate, else 409 `gate_closed` (GET /api/v1/ai/draft/readiness). A server without a public address (APP_ORIGIN) refuses it with 409 `feedback_link`. It needs `ai_settings:update`. */
         put: operations["setAISlot"];
         post?: never;
         delete?: never;
@@ -3071,6 +4056,58 @@ export interface paths {
         };
         /** @description The results page (docs/user/results.md): the team's numbers in Colliedesk next to the baseline of the history it imported, for the last 30 and 7 days. Nothing is computed on the request: the numbers are the newest a background worker stored (`computed_at`). Every count names, through its snapshot id, the conversations behind it (the `result` filter of `GET /conversations`). `results:read` reads it; the compute error is shown only to callers with `results:share`. */
         get: operations["getResults"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/results/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description "In your history" (docs/user/results.md): what Colliedesk takes off the team, added up from the history it imported (repeat questions, AI drafts on past tickets, the time entries), and after paying the month's measured numbers. A background worker works the counts out; the totals are added on the request from them and the minutes per reply in effect, so a typed number shows at once. No number of a part that is still `computing` is given. Every count names, in `result`, the conversations behind it (the `result` filter of `GET /conversations`). Question titles, article titles and draft titles are the customers' and the team's words: only callers with `kb_articles:read` get them, others get the numbers. */
+        get: operations["getResultsHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** @description Changes what only the team knows about its history: the minutes a reply takes (null goes back to the measured number), when Freshdesk renews (null clears it; a reminder email goes a week before), whether Freshdesk is cancelled, and skipping or bringing back one step of the switch checklist. Send at least one field. Answers the new history at once. Needs `results:share`. */
+        patch: operations["updateResultsHistory"];
+        trace?: never;
+    };
+    "/api/v1/results/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The team report (docs/user/results.md "Team report"): for a period of calendar days in the workspace's timezone, how many customer conversations were created and resolved, and the median and p90 first response time and time to resolve, in total, per team member (the conversation's assignee now) and per tag (the tags it has now; a conversation with several tags counts under each, so tag rows do not add up to the total). The conversations counted are those of the results page: started by a customer, not imported, not a problem report, not in Spam, not merged into another. First response counts conversations created in the period; resolved counts conversations whose last resolution (an entry into resolved or closed, not moved by a later close) falls in the period and that are still resolved or closed now. Times are calendar seconds. The numbers are read from facts a background worker refreshes every minute (`updated_at`, at most about 2 minutes behind); `ready` is false until the worker has counted the workspace's history once. Every count opens the conversations behind it with the `report` filter of `GET /conversations`. One call answers one group: `group=agent` (the default) the total and the team members, `group=tag` the tags; each stays within the 100 ms budget of a year (docs/internals/performance.md "Team report budget"). The CSV holds both. `results:read` reads it. */
+        get: operations["getResultsReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/results/report/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The team report of `GET /results/report` for the same period as one CSV file to download: UTF-8 with a byte order mark, a header row, then the total, every team member (Unassigned named "Unassigned") and every tag (No tag named "No tag"), not only the first 200. Columns: group (total, agent or tag), name, active (false for a team member who left; empty for the total and tags), created, answered, waiting, first_response_median_seconds, first_response_p90_seconds, resolved, resolution_median_seconds, resolution_p90_seconds, from, to, timezone and resolved_from (when resolutions start being counted, RFC 3339 in UTC). A median or p90 below 5 values is an empty cell. A cell that starts with =, +, -, @, a tab or a carriage return starts with ' instead, so a spreadsheet never reads it as a formula. A failure after the file started breaks the download instead of ending the file early. */
+        get: operations["exportResultsReport"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3129,6 +4166,46 @@ export interface paths {
         /** @description Make sure these teammates are asked on a private note you wrote (or the person your token acts as wrote): a set that only grows. Only the people the note did not ask yet are told, once each, in their Mentions list and by email; the people already asked are not told again, so a repeat changes nothing. A mention cannot be taken back: the person was told. Another person's note answers 403 `not_your_note`; a reply or a customer message answers 400. */
         put: operations["addNoteMentions"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conversations/{id}/article-request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Ask for a help center article from this conversation; needs kb_articles:read too. The request is a knowledge gap signal of kind `requested` whose source is the conversation: it joins the open gap whose title is close to `title` (or the open gap `gap_id` names), else it opens a gap, and it shows in Knowledge gaps within a minute with the conversations it was asked from. `title` is the subject of the conversation when left out. The title and `note` are masked: the customer's names and company, an email address and a run of 6 or more digits never reach the gap. A conversation asks once: asking again with the same words changes nothing (200, `created` false), other words move the request. `DELETE` takes it back. Nobody is told and nothing is sent. */
+        post: operations["requestKBArticle"];
+        /** @description Take back this conversation's request for an article; needs kb_articles:read too. The gap counts again, and a gap left without signals goes. 404 when the conversation asked for none. */
+        delete: operations["withdrawKBArticleRequest"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conversations/{id}/messages/{messageId}/article": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+                messageId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Make a draft article from a reply the team sent; needs conversations:read too. The text is the reply's, the title the conversation subject, and the customer question it answered (the customer message just before it) is kept as `reply_source` for the editor to show beside it. All three are masked: the customer's names and company, the team members' names, an email address and a run of 6 or more digits are replaced. The draft is never published. A private note, a customer message or a notice answers 400. It goes to `collection_id`, else to the first collection; 400 when the workspace has none. */
+        post: operations["makeKBArticleFromReply"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3210,7 +4287,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Where the workspace stands on getting started: receive customer email, import from Freshdesk, turn on AI drafts, set reply targets, invite the team, answer the first email. The steps come in the order the sign-up goal suggests; first_reply is always last. It also lists the reply targets presets, with the one the imported history suggests. Computed on every call. */
+        /** @description Where the workspace stands on getting started: the setup plan built from the About your team answers (receive customer email, import from the help desk the team named, invite the teammates, add saved replies, set up reason tags, answer the first email), with a one-line summary of the answers, each step's status, the latest Move my data for me request, and the offers (AI drafts, reply targets, an AI agent). The steps come in the order the sign-up goal suggests; first_reply is always last. It also lists the reply targets presets, with the one the imported history suggests. Computed on every call. */
         get: operations["getSetupProgress"];
         put?: never;
         post?: never;
@@ -3237,6 +4314,94 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspace/onboarding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** @description Records what the team said about itself on the About your team screens, which shape the setup plan (`GET /api/v1/workspace/setup`): how many agents, the help desk they use now, tickets a month, the month their current plan renews and what hurts most. Only the fields sent change; `null` clears an answer; an empty object records that the questions were skipped. Every answer is optional. A self-hosted workspace keeps its answers the same way. 422 `validation_failed` names each field with how to fix it. */
+        patch: operations["setOnboardingAnswers"];
+        trace?: never;
+    };
+    "/api/v1/workspace/setup/steps/{step}/dismissal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                step: components["schemas"]["SetupStepKey"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Dismisses one setup step for the whole workspace: its status becomes `dismissed` while it is not done, and the plan counts as complete without it. Safe to repeat. Bring it back with DELETE. 404 for a step that does not exist. Answers the setup progress. */
+        put: operations["dismissSetupStep"];
+        post?: never;
+        /** @description Brings a dismissed setup step back into the plan with its real status. Safe to repeat. 404 for a step that does not exist. Answers the setup progress. */
+        delete: operations["restoreSetupStep"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/me/trial-emails": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Turns the emails from Chinh about the trial (the trial email sequence of a cloud sign-up) on or off for the caller. Off stops every one of them except the notice two days before the trial ends. A locked workspace can still change it, so the unsubscribe link of an email after the trial works. The choice is in `trial_emails` of `GET /api/v1/auth/me`. */
+        put: operations["setTrialEmails"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/me/kb-list-columns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Chooses the columns the caller sees in the knowledge base article list, in their order. Article is always shown first and is not in the list. It is a choice of the person, kept on the server for every browser they sign in from; other agents keep their own. Null goes back to the default. */
+        put: operations["setKBListColumns"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/me/kb-editor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Sets the editor the caller writes knowledge base articles in: `visual` (formatted, the default for someone who never chose) or `markdown` (Write, Split and Preview). Both edit the same Markdown. The choice belongs to the caller; every other agent keeps their own. */
+        put: operations["setKBEditor"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ai/usage": {
         parameters: {
             query?: never;
@@ -3246,6 +4411,23 @@ export interface paths {
         };
         /** @description One UTC calendar month of the workspace's AI calls, summed per feature and provider: calls, failed calls, automatic calls, tokens in and out, and for the server's provider its cost in micro-dollars (a workspace key's calls are billed by that provider). The current month also carries the allowance of the server's provider when the server sets one. Needs `billing:read`. */
         get: operations["getAIUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/draft/readiness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Shadow auto-answer: whether AI would answer by itself (owner decision 29/11/2026). AI would send a candidate when the workspace passed its check (with 300 imported conversations a person answered, a replay of them drafted 300 questions with none wrong; without them, none is needed) and every article it cites has 10 drafts a person sent nearly as written since its last reset. AI sends by itself only where an admin raised drafts to auto; elsewhere it only marks what it would have sent. A reply AI sent never counts for an article. The numbers are fixed, never a setting. Nothing here calls a model. */
+        get: operations["getAutoAnswerReadiness"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3317,7 +4499,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Answers a question as the help center's AI chat would, with the default help chat channel's instructions (or `channel_id`'s), for an admin trying it. Nothing reaches a customer and nothing is stored but the call's usage, which counts toward the chat's limits. Not streamed: the whole answer comes back. A repeat with the same Idempotency-Key answers the first answer again and asks the AI nothing; the key with another question is refused with 422, code `idempotency_key_reused`. */
+        /** @description Answers a question as the help center's AI chat would, with the default help chat channel's instructions (or `channel_id`'s, on or off), in the help center language `locale` (one of the help center's; left out, its primary language), for a member of the team testing it (Settings → Help chat). It answers before the chat is live too: while AI chat is off it uses the AI that turning the chat on would use (409 `no_ai_model` when there is none), and the help center may still be off. Nothing reaches a customer and nothing is stored but the call's usage: it is not counted as a customer's answer, but its spend counts toward the chat's monthly limits (on the workspace's own provider, the provider bills it). Not streamed: the whole answer comes back. A repeat with the same Idempotency-Key answers the first answer again and asks the AI nothing; the key with another question is refused with 422, code `idempotency_key_reused`. */
         post: operations["previewAIChat"];
         delete?: never;
         options?: never;
@@ -3342,6 +4524,139 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai/backtests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The workspace's AI backtests, newest first (at most 20), each with its state, counts and totals. A backtest writes reply drafts again for resolved conversations as of the moment their first agent reply was sent, and a second model grades each against that reply (docs/user/ai-backtest.md). `first_run` says why no backtest started by itself after the first import, while there is none. */
+        get: operations["listAIBacktests"];
+        put?: never;
+        /** @description Starts a backtest once a person saw its estimate (`GET /api/v1/ai/backtests/estimate` with the same input) and confirmed it: `confirm` true and `estimate_micro_usd` as the estimate said (null when it had none). Confirming is the consent to send the sample to the providers the estimate names (the drafts' and the judge's, which also reads the agent's real reply); it is kept in the AI settings history. One run at a time: 409 `backtest_running` names it. 409 `backtest_estimate_changed` carries the new estimate when the sample or the prices changed since; 409 `ai_feature_off` while reply drafts have no model; 402 `ai_allowance_reached` says what is left and what 20 replays need. Fewer than 20 conversations to replay sorts the inbox and ends `not_enough_replies`, with its counts. `drafts` (2 or 3 models) compares them on one sample, one run each, one after another, under one confirm; `sample_of` runs again on an ended run's conversations (404 when it is no run of this workspace). */
+        post: operations["startAIBacktest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/backtests/estimate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description What a backtest asked for would do, before it starts: how many conversations it would replay (at most `sample_size`, those resolved or closed with an agent reply, cut to what the allowance left pays for), the providers that would receive them, the calls (a draft and a grade each), what it would cost on the server's provider (null on a workspace's own key, whose provider bills it) and about how long it takes. Nothing is stored or sent. 409 `ai_feature_off` while reply drafts have no model. */
+        get: operations["estimateAIBacktest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/backtests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        /** @description One backtest's report: its state and counts, who started it on which models, its totals (close, partly, off), its scores per tag (`tag_id` null: conversations without a tag), the causes of what was not close, what it cost and how long a draft took. Numbers and names only; the rows hold the text. A run that does not exist and a run of another workspace answer the same 404. */
+        get: operations["getAIBacktest"];
+        put?: never;
+        post?: never;
+        /** @description Deletes a backtest for good, with its rows and the drafts' texts (a live run is stopped first). Conversations and articles stay; the usage of its calls stays in the AI usage. */
+        delete: operations["deleteAIBacktest"];
+        options?: never;
+        head?: never;
+        /** @description Stops a live backtest (`state` cancelled): its next call is not made, a call already running ends unrecorded (its usage stays), and the rows scored so far stay in the report. Stopping a stopped run answers it unchanged; a run that ended otherwise is 409 `backtest_ended`. Start another with POST. */
+        patch: operations["stopAIBacktest"];
+        trace?: never;
+    };
+    "/api/v1/ai/backtests/{id}/rows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        /** @description A page of a backtest's replayed conversations, in the order they were replayed (newest reply first), with their number, subject, tags and grade: no ticket text (one row's text is `GET /api/v1/ai/backtests/{id}/rows/{conversationId}`). score, cause, tag (a tag's id, or none) and auto_answer narrow them; before is the page's next_before. */
+        get: operations["listAIBacktestRows"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/backtests/{id}/rows/{conversationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+                conversationId: string;
+            };
+            cookie?: never;
+        };
+        /** @description One replayed conversation side by side: what the customer wrote before the reply, the AI's draft, what the agent sent, the sources the draft cited, and the grade with its reason and the word match. It holds ticket text, so it needs what reading a conversation's messages needs. The filters of the list (score, cause, tag, auto_answer) give `position` within them, to step to the next row. */
+        get: operations["getAIBacktestRow"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/backtests/{id}/auto-answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        /** @description A replay of past conversations as auto-answer reads it: of the questions that needed a reply and were graded, drafted = handed to a person (AI would not send it: a source no customer may read, missing information, a warning) + sendable as written (AI would send it and it is close to the team's reply) + wrong (AI would send it; partly right or off). Each number lists its conversations with `GET /api/v1/ai/backtests/{id}/rows?auto_answer=`. Only a check for auto-answer (purpose auto_answer_gate, finished, on the model drafts use now) decides the workspace's gate: `decides` says this run is the one read now, `opens` that it passed (300 drafted, none wrong); `not_a_gate` says why a run can never decide it, and `workspace` is the gate now. needs_actions: more than a fifth of the questions needed a lookup or an action in another system (#104). A run of another workspace answers the same 404 as none. */
+        get: operations["getAIBacktestAutoAnswer"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/backtests/{id}/sorted": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        /** @description A page of a backtest's sorted conversations (the latest of the inbox, newest first), with their number, subject, what the model sorted them as and why. automated (true or false), need and match (matched, missed: the team's type and another guess, unlabelled: no type set) narrow them; before is the page's next_before. */
+        get: operations["listAIBacktestSorted"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/conversations/{id}/ai-drafts": {
         parameters: {
             query?: never;
@@ -3354,7 +4669,7 @@ export interface paths {
         /** @description A page of the conversation's drafts (the AI's and the written ones), newest first, with how each ended: `limit` of them (20 unless asked, at most 50). `next_before` names the last one when older drafts remain; send it as `before` for the next page. 400 when `before` is not a draft of this conversation. */
         get: operations["listAIDrafts"];
         put?: never;
-        /** @description Asks for an AI draft of a reply, with an optional prompt (what the reply should say). The draft is written in the background (202, `status` queued); read it with `GET …/ai-drafts/{draftId}?wait=`. It uses the conversation (never its private notes), matching knowledge base articles and similar solved tickets, and is plain text a person edits and sends: the AI never sends. The person's earlier draft on the conversation is replaced. 409 `ai_feature_off` when reply drafts are off, 402 `ai_allowance_reached` when the server's provider spent this month's allowance, 429 `ai_drafts_rate_limited` past 30 drafts a minute in the workspace. */
+        /** @description Asks for an AI draft of a reply, with an optional prompt (what the reply should say). The draft is written in the background (202, `status` queued); read it with `GET …/ai-drafts/{draftId}?wait=`. It uses the conversation (never its private notes), matching knowledge base articles and similar solved tickets, and is plain text a person edits and sends: AI never sends a draft a person asked for. The person's earlier draft on the conversation is replaced. 409 `ai_feature_off` when reply drafts are off, 402 `ai_allowance_reached` when the server's provider spent this month's allowance, 429 `ai_drafts_rate_limited` past 30 drafts a minute in the workspace. */
         post: operations["createAIDraft"];
         delete?: never;
         options?: never;
@@ -3372,7 +4687,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** @description One AI draft. With `wait` (1 to 20 seconds) the answer waits while the draft is queued or running, and comes back as soon as it is ready, failed or cancelled. */
+        /** @description One AI draft. With `wait` (1 to 20 seconds) the answer waits while the draft is queued or running, and comes back as soon as it is ready, failed or cancelled (within 2 seconds when answering or closing the conversation stopped it). */
         get: operations["getAIDraft"];
         put?: never;
         post?: never;
@@ -3396,6 +4711,104 @@ export interface paths {
         put?: never;
         /** @description Stops a draft still being written (`status` cancelled, which does not count as discarded: nobody saw it) or discards a ready one (`outcome` discarded); again on a draft already stopped or discarded it changes nothing. 409 `ai_draft_decided` once it was sent or replaced. A discarded written draft keeps its text and files and can be restored (`POST …/restore`). */
         post: operations["discardAIDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conversations/{id}/ai-drafts/{draftId}/auto-send/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+                draftId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Stops the reply AI would send from this draft when its hold ends (`auto_send_at`): Stop, or Use draft with `reason` used_or_discarded. The draft stays for a person to edit and send; sending it is the way back. Again on a draft already stopped it changes nothing. 409 `already_sent` once AI sent it (reply again to correct it), 409 `not_held` for a draft that waits for nothing. */
+        post: operations["stopAIDraftAutoSend"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conversations/{id}/ai-drafts/{draftId}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+                draftId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** @description A person's check of a reply AI sent by itself (`outcome` auto_sent): right or wrong. A wrong one starts every article the reply cited over at once (each needs 10 drafts sent as written again), and the replies waiting to be sent from them stop. Taking a wrong check back takes that start back. Setting it again changes the verdict. 409 `not_auto_sent` for a draft AI did not send. To find what to check: GET /api/v1/conversations?ai_to_check=true&status=. */
+        put: operations["setAIDraftCheck"];
+        post?: never;
+        /** @description Takes a check back, and with it its label; set it again with PUT. Removing one that is not there changes nothing. */
+        delete: operations["removeAIDraftCheck"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/auto-answer/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description What customers answered under replies AI sent by itself, newest first, with the conversation's subject, the customer's name and the articles the reply cited, by title. didnt: the customer asked for a person; the conversation went back to open, unassigned, and the reply counts as wrong. helped: a confirmed resolution (never a check of the reply). The link's token is never shown. */
+        get: operations["listAutoAnswerFeedback"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/f/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        /** @description The customer's page behind the two links under a reply AI sent by itself: an HTML page on the server's own address, in the primary help center's language and look. Opening it records nothing (a link checker opens links too); v (helped or didnt) only puts that button first. An unknown, expired (7 days after the reply) or rotated link answers 404 with one page that names no workspace. */
+        get: operations["getAutoAnswerFeedback"];
+        put?: never;
+        /** @description Records the customer's answer (form field v): helped confirms the resolution; didnt hands the conversation back to a person (open, unassigned) and counts the reply as wrong, which closes the gate of the articles it cited. helped can change to didnt within 7 days; didnt is final. Answers 303 to the same page with done=1. */
+        post: operations["postAutoAnswerFeedback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/r/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        /** @description The customer's page behind the two links of a rating request (docs/user/satisfaction.md): an HTML page on the server's own address, in the primary help center's language. Opening it records nothing (a link checker opens links too): v (good or bad) puts that button first, or, once rated the other way, offers to change it. done and saved say a rating or a comment was just recorded; edit opens the comment to change. An unknown, expired (30 days after it was sent) or rotated link answers 404 with one page that names no workspace. */
+        get: operations["getSatisfactionPage"];
+        put?: never;
+        /** @description Records the customer's rating (form field v) and, with the comment field, their comment (at most 1000 characters; empty removes it). The rating and the comment can change until the link expires; Results count the last rating. A browser signed in to the workspace as a team member records nothing (403: ratings come from customers). Answers 303 to the same page with done=1, or saved=1 after a comment. */
+        post: operations["postSatisfactionPage"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3594,6 +5007,46 @@ export interface paths {
         delete?: never;
         /** @description CORS preflight of one form's own address. 204 with the allow headers for an origin on that form's list; every other case is the same 404 as a missing form. */
         options: operations["preflightWebFormByChannel"];
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/web-forms/{channel_id}/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Public, unauthenticated, for the page the form sits on: up to 3 published articles of the workspace's primary help center that answer what the visitor typed so far, ranked the way an article's related articles are (its words weighed by how rare they are; a word in the subject counts twice), only articles with a word in common, only articles everyone may read on the help center (never Signed-in customers, Help chat only or Agents only ones). It reads and stores nothing: the words are not kept or logged, so send them in the body, never in the address. Empty when the form's `request_suggestions` is off, the help center is off, or fewer than 12 characters were typed. The answer carries a `token` the page sends back with "This answered my question" (`.../avoided`) and with the request (`suggestion_token`). Call it after the visitor stops typing for 400 ms or more. The same rules as the form: an unknown, removed or off form answers 404, browsers may read the answer only from an allowed origin (CORS), at most 30 per client address per minute (429 with Retry-After). */
+        post: operations["suggestWebFormArticles"];
+        delete?: never;
+        /** @description CORS preflight, as for the form itself. */
+        options: operations["preflightWebFormSuggestions"];
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/web-forms/{channel_id}/avoided": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Public, unauthenticated: the visitor said one of the suggested articles answered them ("This answered my question") and closed the form without sending. It counts one request avoided for that article (Results, `requests_avoided`), at most one per `token` whichever article and however many times it is pressed; a request sent later with the same `suggestion_token` takes it back. Not counted (still 204): a bot, a link preview, a post from the app's own address (the team trying the form). Nothing the visitor typed is sent or kept. 422 `invalid_suggestion_token` when the token is not one this form gave in the last 2 hours or does not hold that article. The same 404, CORS and content type rules as the form; at most 10 per client address per hour (429 with Retry-After). */
+        post: operations["avoidWebFormRequest"];
+        delete?: never;
+        /** @description CORS preflight, as for the form itself. */
+        options: operations["preflightWebFormAvoided"];
         head?: never;
         patch?: never;
         trace?: never;
@@ -3817,6 +5270,120 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/kb/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The article templates of the workspace outside the trash, ordered by name ignoring case, with their text: Markdown a team starts new articles from. A new workspace starts with three (How-to, Troubleshooting, FAQ); they are ordinary templates. A template is never public: no help center page, search, sitemap or help chat reads it. */
+        get: operations["listKBTemplates"];
+        put?: never;
+        /** @description Needs `kb_articles:update`. The name is unique among the templates outside the trash, ignoring case (409 `duplicate_name`). The description is one line. A workspace holds at most 200, counting the ones in the trash (409 `kb_template_limit`). The new template has version 1 in its history. */
+        post: operations["createKBTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/templates/trash": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Templates deleted in the last 30 days, most recently deleted first, in pages. Each can be taken back with `POST /api/v1/kb/templates/{id}/restore` until `purges_at`; after that it is deleted for good with its history. Articles made from it keep their text. */
+        get: operations["listTrashedKBTemplates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/templates/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        /** @description One template outside the trash with its text. A template in the trash is 404. */
+        get: operations["getKBTemplate"];
+        put?: never;
+        post?: never;
+        /** @description Move the template to the trash: it leaves the New article menu and can be taken back for 30 days with `POST /api/v1/kb/templates/{id}/restore`. A collection that had it as its default template has none afterwards. Send the `updated_at` you read (409 `changed_elsewhere` when it was saved since). */
+        delete: operations["deleteKBTemplate"];
+        options?: never;
+        head?: never;
+        /** @description Change the name, the description, the text or several. Needs `kb_articles:update`. Send back the `updated_at` you read; when the template was saved since, nothing changes and the answer is 409 `changed_elsewhere`. A taken name is 409 `duplicate_name`. Every edit adds a version to the history. Articles made from the template keep their text. A template in the trash is 404. */
+        patch: operations["updateKBTemplate"];
+        trace?: never;
+    };
+    "/api/v1/kb/templates/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Take a template out of the trash, as it was when deleted. Send the `updated_at` of the trashed template as you read it (409 `changed_elsewhere` when it changed since). 404 when it is not in the trash. 409 `duplicate_name` when another template took its name meanwhile (rename that one first). A collection default it had is not set again. A repeat with the same Idempotency-Key answers the first restore again (200) and changes nothing. */
+        post: operations["restoreKBTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/templates/{id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        /** @description The versions of a template, newest first, in pages: who made each, through which agent token, and the name, description and text it had. A template in the trash keeps its history. Restoring a version adds a new one; nothing in the history is rewritten. */
+        get: operations["listKBTemplateVersions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/templates/{id}/versions/{version}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+                version: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Make an earlier version the current one: its name, description and text become a new version. Send back the `updated_at` you read (409 `changed_elsewhere` when the template was saved since). 409 `duplicate_name` when another template has that name now. A template in the trash is 404: take it out of the trash first. A repeat with the same Idempotency-Key answers the first restore again (200) and adds no version. */
+        post: operations["restoreKBTemplateVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/kb/collections": {
         parameters: {
             query?: never;
@@ -3824,10 +5391,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The knowledge base collections of the workspace that are not in the trash, as a flat list ordered by parent, position and name. A collection sits at most three levels deep (category, folder, subfolder). `article_count` counts its articles outside the trash, drafts included. */
+        /** @description The knowledge base collections of the workspace that are not in the trash, as a flat list ordered by parent, position and name. A collection sits at most six levels deep. `article_count` counts its articles outside the trash, drafts included. With `help_center_id`, only the top-level collections shown on that help center, agents-only ones included, and the order of the array is that help center's home order (each `position` stays the collection's place in the knowledge base, not on that help center): send these ids, in your new order, as `collection_ids` of `PUT /api/v1/kb/order` with this `help_center_id`. A help center whose home was never ordered by hand lists them by name. */
         get: operations["listKBCollections"];
         put?: never;
-        /** @description Needs `kb_articles:create`. Without `slug` one is made from the name. The slug is unique among the collections of the same parent outside the trash (409 `duplicate_slug`). A parent in the trash, or one already three levels deep, is 400. A workspace holds at most 1,000 collections, counting the ones in the trash (409 `kb_limit`). Without `position`, or with 0, it goes after its siblings once they were ordered by hand (`PUT /api/v1/kb/order`); until then it stays 0 and falls in by name. */
+        /** @description Needs `kb_articles:create`. Without `slug` one is made from the name. The slug is unique among the collections of the same parent outside the trash (409 `duplicate_slug`). A parent in the trash, or one already six levels deep, is 400. A workspace holds at most 1,000 collections, counting the ones in the trash (409 `kb_limit`). Without `position`, or with 0, it goes after its siblings once they were ordered by hand (`PUT /api/v1/kb/order`); until then it stays 0 and falls in by name. */
         post: operations["createKBCollection"];
         delete?: never;
         options?: never;
@@ -3868,7 +5435,7 @@ export interface paths {
         delete: operations["deleteKBCollection"];
         options?: never;
         head?: never;
-        /** @description Rename a collection, change its slug, description or position, or move it under another parent (`parent_id`; null moves it to the top). Send back the `updated_at` you read (409 `changed_elsewhere` when it was saved since). A move that would put a collection under itself or more than three levels deep is 400. Changing the slug changes the addresses of the help center pages under it; old addresses are not redirected. A collection in the trash is 404. */
+        /** @description Rename a collection, change its slug, description or position, or move it under another parent (`parent_id`; null moves it to the top). Send back the `updated_at` you read (409 `changed_elsewhere` when it was saved since). A move that would put a collection under itself or more than six levels deep is 400. Changing the slug changes the addresses of the help center pages under it; old addresses are not redirected. A collection in the trash is 404. */
         patch: operations["updateKBCollection"];
         trace?: never;
     };
@@ -3929,6 +5496,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/kb/articles/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Publish several articles at once: a draft goes on the help center, a published article's unpublished changes replace its live text (as POST /api/v1/kb/articles/{id}/draft/publish). Each id is answered on its own in `results`, in the order sent: the published article, or the error that one call would have given; an article in a collection that needs approval without an approval of its current text is 409 `approval_required` and stays as it is, and one with nothing unpublished is 409 `nothing_to_publish`. At most 50 ids. A repeat with the same Idempotency-Key answers what the first one got. */
+        post: operations["publishKBArticles"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/articles/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Apply one action to up to 500 articles, named by `ids` or by `filter` (the query of GET /api/v1/kb/articles as an object, every page of it; more than 500 matches is 400, and so is a filter with no key that narrows the articles, such as `{}` or only `sort`). `action` needs kb_articles:update for move, visibility, author, tags_add, tags_remove and send_for_review, kb_articles:publish for approve, publish and unpublish, and kb_articles:delete for trash. Each article is answered on its own in `results`, in order: `done`, `unchanged` (it already was as asked) or `refused` with the error the call for that article alone gives, such as 409 `approval_required`, `permission_missing` for a visibility raise or for trashing a published article without kb_articles:publish, or `not_found` for an id this workspace does not have. A move or tag change of a published article goes to its draft. When something can be put back, `operation` is the undo record: POST /api/v1/kb/bulk-operations/{id}/undo before `undo_until` (10 minutes). A repeat with the same Idempotency-Key answers what the first one got. x-permission is what most actions need; the handler checks the one `action` needs. */
+        post: operations["bulkKBArticles"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/bulk-operations/{id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Put back what a bulk action changed, once and within 10 minutes of it. An article changed since the action is left as it is and listed as `not_undone` with 409 `changed_elsewhere`. When putting an article back needs a permission the caller lacks (publish, to put a published article back on the help center or raise its visibility; delete, to take it out of the trash), the whole undo is refused with 403 `permission_missing` before anything changes, and the action stays undoable by a teammate who holds it. Each article put back gets its own history entry. 404 `not_found` for an id this workspace has no bulk action for, 409 `already_undone` and 409 `undo_expired`. A repeat with the same Idempotency-Key answers what the first one got. */
+        post: operations["undoKBBulkOperation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/kb/articles": {
         parameters: {
             query?: never;
@@ -3936,11 +5554,175 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Knowledge base articles outside the trash, without their text, in pages. Without `q` the order is `sort`: `recent` puts the most recently updated first; `manual` is the help center's order (collections in their order, a collection's own articles before those of its collections, and in each collection by `position`, then title, then number). `sort` is `manual` with `collection_id` and `recent` without it, unless given. With `q` the articles whose title or text hold every word of `q` as a word or the start of a word (or whose title holds `q`) come first by relevance. Words are split the same way in the query and the text, with no language rules, so a word inside another word, and text in scripts written without spaces (Chinese, Japanese, Thai), are found only when they start a word or match the title. */
+        /** @description Knowledge base articles outside the trash, without their text, in pages. Without `q` the order is `sort`: `recent` puts the most recently updated first; `manual` is the help center's order (collections in their order; in each, its own articles, then those listed in it from another home, each in the collection's `article_order`, then its collections; an article listed in several collections shows once, at its first place). `sort` is `manual` with `collection_id` and `recent` without it, unless given. With `q` the articles whose title or text hold every word of `q` as a word or the start of a word (or whose title holds `q`) come first by relevance. Words are split the same way in the query and the text, with no language rules, so a word inside another word, and text in scripts written without spaces (Chinese, Japanese, Thai), are found only when they start a word or match the title. */
         get: operations["listKBArticles"];
         put?: never;
-        /** @description Write an article in Markdown. It starts as a draft unless `status` is `published`. It gets the next `number` of the workspace, which never changes and is never reused, so the address `/a/<number>-<slug>` keeps working when the title changes. Without `slug` one is made from the title. The text holds at most 100,000 characters and is never cut; a workspace holds at most 2,000 articles, counting the ones in the trash (409 `kb_limit`). In a collection ordered by hand (`PUT /api/v1/kb/order`) it goes last; until then its `position` is 0 and it falls in by title. At most 64 KiB of JSON. */
+        /** @description Write an article in Markdown. It starts as a draft unless `status` is `published`. It gets the next `number` of the workspace, which never changes and is never reused, so the address `/a/<number>-<slug>` keeps working when the title changes. Without `slug` one is made from the title. The text holds at most 100,000 characters and is never cut; a workspace holds at most 2,000 articles, counting the ones in the trash (409 `kb_limit`). In a collection ordered by hand (`PUT /api/v1/kb/order`) it goes last; until then its `position` is 0 and it falls in by title. At most 64 KiB of JSON. With `template_id` the server copies the template's text (see `GET /api/v1/kb/templates`); without `body_md` or `template_id` the article starts from the collection's `default_template_id` when it has one, else empty. */
         post: operations["createKBArticle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/articles/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The articles GET /api/v1/kb/articles lists with the same filters, in its order, as one CSV file to download: UTF-8 with a byte order mark, a header row, then one row per article, at most 50,000. Columns: title, address (its help center page), collection (its home, with the collections above it, joined by " / "), status (draft, in_review, approved, published or unpublished_changes), author (a team member who left the team ends in " (left)"), tags (joined by ", "), languages (its translations, an outdated one followed by " (outdated)"), created_at and updated_at (RFC 3339 in the caller's timezone), helpful_votes and not_helpful_votes (what the article's page counts). A cell that starts with =, +, -, @, a tab or a carriage return starts with ' instead, so a spreadsheet never reads it as a formula. A failure after the file started breaks the download instead of ending the file early, so a short file is never taken for the whole list. */
+        get: operations["exportKBArticles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Every tag the workspace's articles outside the trash have published, by name, with how many articles have it. Use a name as a `tag` value of GET /api/v1/kb/articles. */
+        get: operations["listKBTags"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/searches/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description What readers searched for on the public help center in the last 7 days, up to now: the most searched words (`top`), the words that found no article (`no_results`, the articles to write) and the words whose results nobody opened (`nothing_opened`, the titles or excerpts to fix). `contacted` counts the searches that found nothing whose reader then clicked the contact link. Each list has at most 20 rows, most searched first; searches whose words differ only in case or accents are one row, shown with the newest words. A search is in the report as soon as it is made. The words are masked (no email address, no run of 6 or more digits) and nothing about the reader is kept. Bots, prefetches and signed-in team members are not counted; searches are kept for 180 days unless the server sets `kb_searches.retention_days`. */
+        get: operations["getKBSearchReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/gaps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The knowledge gaps: what readers asked for and did not find, grouped by their words. A gap collects signals: a help center search that found no article (`search_no_result`), a "No" vote with its "What was missing?" line (`vote_no`), a help chat handed off to a person (`chat_handoff`), a help chat answer that used no article or was rated not helpful (`chat_unanswered`) and a resolved conversation no article title matches (`recurring_topic`, read nightly in workspaces with 20 or more resolved in 30 days) and a team member's request for an article from a conversation (`requested`, `POST /api/v1/conversations/{id}/article-request`). A signal joins a gap within a minute. The list is ranked by `recent_askers` (distinct askers in the last 30 days), then by `last_seen`. Open gaps by default; `status` and `kind` filter. `similar` lists only the open gaps whose title is close to these words, closest first, to see whether an article was asked for already. `GET /api/v1/kb/gaps/{id}` lists a gap's signals; `PATCH` links it to an article or dismisses it. `import_drafts` is the offer of drafts after an import (`POST /api/v1/kb/gaps/import-drafts/{id}/start`), on the open list without `kind` or `similar` only. */
+        get: operations["listKBGaps"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/gaps/import-drafts/{id}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Drafts an article for each chosen topic of an import's offer (`import_drafts` in `GET /api/v1/kb/gaps`), one after another, with the reply-draft model, the way `POST /api/v1/kb/gaps/{id}/draft` drafts one: each article stays a draft, never published, and names the resolved conversations it was written from. `gap_ids` are the topics to draft (pending or failed ones; all of them when left out). `cost_micro_usd` must be the cost the offer's estimate gives for those topics (its `per_draft_micro_usd` times their number; null when drafts run on the workspace's own provider, which bills them): a person or agent saw it before the run starts. 409 `estimate_changed` carries the new estimate when the model or the prices changed since; 409 `ai_feature_off` when no model writes reply drafts; 409 `already_running` while the offer runs; 402 `ai_allowance_reached` when this month's included AI cannot pay for them all, with `fits`, how many it pays for; 400 when the workspace has no collection, or a topic is not one of the offer's to draft. A topic a published article covers by then is skipped without a call. Stop it with `PATCH /api/v1/kb/gaps/import-drafts/{id}`. */
+        post: operations["startKBImportDrafts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/gaps/import-drafts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** @description Stops a running offer (`status: stopped`): the topics not drafted yet go back to pending and the articles already drafted stay; start it again to draft the rest. `hidden: true` folds the offer to one line on Knowledge gaps, `hidden: false` shows it again. 404 when the offer is not in this workspace. */
+        patch: operations["updateKBImportDrafts"];
+        trace?: never;
+    };
+    "/api/v1/kb/gaps/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        /** @description One knowledge gap with its newest 100 signals, newest first. Signal text is masked (no email address, no run of 6 or more digits) and nothing tells the askers apart. */
+        get: operations["getKBGap"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** @description Mark the gap fixed by an article (`fixed_by_article_id`, an article of the workspace outside the trash; `status` may be left out), dismiss it (`status: dismissed`: it leaves the open list and keeps counting) or open it again (`status: open`, which also undoes a fix made automatically when a matching article was published). Opening or dismissing clears the article. A fixed gap opens again by itself when it is asked for more than 7 days after the fix. An article that is not in the workspace is 404. */
+        patch: operations["updateKBGap"];
+        trace?: never;
+    };
+    "/api/v1/kb/gaps/{id}/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Has the reply-draft model write an article for the gap and keeps it as a draft, never published: publish it with the normal publish call (`kb_articles:publish`, review gate and approvals). The model reads the gap's masked signals and up to 8 resolved conversations of the workspace that match it best, masked (no email address, no run of 6 or more digits); the answer names them in `gap_source`. The article goes to `collection_id`, else to the first collection; 400 when the workspace has none. It counts against the workspace's AI limits like a reply draft: 409 `ai_feature_off` when no model writes reply drafts, 402 `ai_allowance_reached` when the server's provider spent this month's allowance, 429 `ai_drafts_rate_limited` past 30 drafts a minute, 502 `ai_failed` when the model gave no usable answer. 404 `not_found` when the gap is not in this workspace, checked before the AI settings. */
+        post: operations["draftKBGapArticle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/gaps/{id}/article": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Starts a draft article for the gap without AI and keeps it as a draft, never published. The title is the gap's title; the text is the collection's default template, else empty. The answer's `gap_source` names up to 8 conversations the gap was asked from (a team member's request or a recurring topic), newest first, so the editor shows them beside the text; it is empty for a caller without conversations:read. The article goes to `collection_id`, else to the first collection; 400 when the workspace has none. */
+        post: operations["startKBGapArticle"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3973,15 +5755,15 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** @description One article with its Markdown text and its stored translations. It also finds an article in the trash (`deleted_at` is then set). */
+        /** @description One article with its Markdown text and its stored translations. It also finds an article in the trash (`deleted_at` is then set). A published article with unpublished changes has `has_draft` and `draft`; `version=draft` answers the article as it will be once they are published (404 when it has none). */
         get: operations["getKBArticle"];
         put?: never;
         post?: never;
-        /** @description Move the article to the trash: it leaves the list and the help center, and can be restored for 30 days. Send the `updated_at` you read (409 `changed_elsewhere`). */
+        /** @description Move the article to the trash: it leaves the list and the help center, and can be restored for 30 days, with its unpublished changes. Send the article's `updated_at` you read (409 `changed_elsewhere`). */
         delete: operations["deleteKBArticle"];
         options?: never;
         head?: never;
-        /** @description Change the title, slug, text, collection (or the collections it is listed in), status (publish or unpublish), search title or meta description. Send back the `updated_at` you read; when the article was saved since, nothing changes and the answer is 409 `changed_elsewhere`. Every change adds a version to the history. An article in the trash is 404. At most 64 KiB of JSON. */
+        /** @description Change the title, slug, text, collection (or the collections it is listed in), status (publish or unpublish), search title or meta description. On a draft article the change is made at once. On a published article it is saved as unpublished changes (`draft`, a version of kind `draft`): the help center, its search, sitemap.xml, llms.txt and AI keep the published text until `POST /api/v1/kb/articles/{id}/draft/publish`, and saving again changes the same draft. `status: draft` on a published article unpublishes it, with its unpublished changes, and needs `kb_articles:publish`. Send back the article's `updated_at` you read (saving its unpublished changes moves it too); when it was saved since, nothing changes and the answer is 409 `changed_elsewhere`. Every change adds a version to the history, except an autosave (`autosave: true`). An article in the trash is 404. At most 64 KiB of JSON. */
         patch: operations["updateKBArticle"];
         trace?: never;
     };
@@ -4024,6 +5806,271 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/kb/articles/{id}/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Set the files the article lists under its text for download, in order: items of kind `file` of the media library (upload one with POST /api/v1/kb/media-uploads and `kind` file). On a published article the list goes into its draft, as an edit does, and the help center shows it once the draft is published; otherwise it is the article's list at once. The list is part of the text a review approves: a change opens a new review in place of an open one, and an approved text whose list changed needs a new approval before it is published. A file is downloadable from the help center only while a published article or translation lists it. An id that is not a file of this workspace's library outside the trash is 404 `file_not_found` naming it. The same id twice is 400. */
+        put: operations["setKBArticleAttachments"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/articles/{id}/votes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        /** @description What readers of the public help center answered to "Was this article helpful?": the counts the article's page shows (votes imported from Freshdesk included until the first reset), the newest 200 current votes with each "What was missing?" line (masked: no email address, no run of 6 or more digits), and every reset, newest first, with the counts it cleared. Every reader is anonymous. An article in the trash keeps its votes. */
+        get: operations["getKBArticleVotes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/articles/{id}/votes/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Start the article's count again from 0, for example after rewriting it. The counts the page showed, imported votes included, are kept as a reset in `resets` (who and when), and the current votes and their lines stop counting; nothing is deleted. Readers can vote again at once. With nothing counted it stores no reset and answers the votes unchanged. Not for an article in the trash. A repeat with the same Idempotency-Key answers what the first one got; the key with another article is refused with 422, code `idempotency_key_reused`. */
+        post: operations["resetKBArticleVotes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/articles/{id}/conflicts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        /** @description The replies the team sent that may show the article is out of date. After a team member sends a reply that closely matches a published article, the workspace's small model is asked whether the reply contradicts the article; each yes is listed here with the model's sentence quoting both sides. Open ones first, then cleared ones, newest first, 100 at most. The reply's conversation is named only for a caller who may read conversations (conversations:read). An article in the trash keeps its conflicts. */
+        get: operations["getKBArticleConflicts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/articles/{id}/conflicts/clear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Clear the "May be out of date" flag once the article is right, or the replies were: every open conflict is marked cleared with who and when, and stays listed. A reply sent later that contradicts the article flags it again. With nothing open it changes nothing. Not for an article in the trash. A repeat with the same Idempotency-Key answers what the first one got; the key with another article is refused with 422, code `idempotency_key_reused`. */
+        post: operations["clearKBArticleConflicts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/articles/{id}/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        /** @description How much an article was read and used: its help center views, the sent replies that used it and the requests opened from it, per calendar day in the workspace's timezone, for the days [from, to) (to excluded). Without `from` and `to` it is the last 30 days, today included, the same days as `views_30d`, `uses_30d` and `requests_30d` on the article. A view is one reader opening the article in a browser, counted once per 30 minutes; bots, link previews, prefetches and the team's own previews (opened from the app) are not counted. A use is a sent reply that linked the article (on any of the help center's addresses, old Freshdesk addresses included) or was an AI draft quoting it, each reply once. A request is a conversation opened from the article: a help chat handed off to the team about it, or an email whose "About this article" line the article's Still need help? link wrote, each conversation once. `replies` and `requests` list the newest 50 of each with their conversation. */
+        get: operations["getKBArticleStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/articles/{id}/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        /** @description The reviews of an article, newest first (at most 200): who sent each, who was asked, what they decided, and whether its text is still the current one. state narrows them. GET /api/v1/kb/reviews/{id} reads one with its line diff. */
+        get: operations["listKBArticleReviews"];
+        put?: never;
+        /** @description Send the article's unpublished text (its draft, or the article while it is not published) for review to 1 to 10 teammates who may publish (kb_articles:publish; GET /api/v1/agents). Not yourself: a reviewer is never the author. Where a collection of the article requires approval, publishing is refused (409 `approval_required`) until one of them approves this exact text. A text with an open review is 409 `review_state`; a published article without changes has nothing to review (409 `review_state`). A repeat with the same Idempotency-Key answers the first review. */
+        post: operations["requestKBReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/articles/{id}/translations/{locale}/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+                locale: string;
+            };
+            cookie?: never;
+        };
+        /** @description The reviews of one translation of an article, newest first (at most 200). state narrows them. GET /api/v1/kb/reviews/{id} reads one with its line diff. */
+        get: operations["listKBTranslationReviews"];
+        put?: never;
+        /** @description Send a draft translation for review to 1 to 10 teammates who may publish (kb_articles:publish; GET /api/v1/agents), never yourself. Where a collection of the article requires approval, the translation is published (PATCH status published) only once one of them approves this exact text, and an edit of a published translation there needs a new approval. A translation that is already published has nothing to review (409 `review_state`); an open review is 409 `review_state` too. A repeat with the same Idempotency-Key answers the first review. */
+        post: operations["requestKBTranslationReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/reviews/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Approve several open reviews at once, as POST /api/v1/kb/reviews/{id}/approve does each one (the same rules: only a named reviewer, never the sender or their tokens). Each id is answered on its own in `results`, in the order sent: the decided review, or the error that one call would have given (`not_found`, `not_reviewer`, `review_state`). At most 50 ids. A repeat with the same Idempotency-Key answers what the first one got. */
+        post: operations["approveKBReviews"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/reviews/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Approve the text of an open review: it may then be published exactly as it is. Only a person the review names may approve it, never the person who sent it nor any of their agent tokens (403 `not_reviewer`); through a token, only the token of a named reviewer, and the review records that token. A review that was decided, withdrawn or superseded by an edit is 409 `review_state`. A repeat with the same Idempotency-Key answers what the first one got. */
+        post: operations["approveKBReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The workspace's reviews, newest first (at most 200). state=open&reviewer=me lists the texts waiting for your decision (for an agent token, its maker's); reviewer also takes an agent id. */
+        get: operations["listKBReviews"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/reviews/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        /** @description One review with the text it is about: proposed (the text waiting to be published; the reviewed one while current is true), live (what the help center shows; null while the article is not published) and diff, the lines of the body from live to proposed. A reviewer who reads it is marked as having seen it. */
+        get: operations["getKBReview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/reviews/{id}/request-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Close an open review asking the author to change the text; note says what, in one line. The same people may decide as for an approval (403 `not_reviewer` otherwise). A repeat with the same Idempotency-Key answers what the first one got. */
+        post: operations["requestKBReviewChanges"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/reviews/{id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Close an open review that is no longer wanted. The person who sent it may withdraw it, or anyone who may publish (403 `not_reviewer` otherwise). Send the text for review again with POST /api/v1/kb/articles/{id}/reviews. A repeat with the same Idempotency-Key answers what the first one got. */
+        post: operations["withdrawKBReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/kb/articles/{id}/versions": {
         parameters: {
             query?: never;
@@ -4055,8 +6102,46 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Make the title, slug and text of an earlier version current again, as a new version; the status and collection stay as they are now, and nothing in the history is rewritten. Send back the `updated_at` you read (409 `changed_elsewhere`). An article in the trash is 404. */
+        /** @description Make the title, slug and text of an earlier version current again, as a new version; the status and collection stay as they are now, and nothing in the history is rewritten. On a published article they become its unpublished changes (`draft`), to publish with `POST /api/v1/kb/articles/{id}/draft/publish`. Send back the article's `updated_at` you read (409 `changed_elsewhere`). An article in the trash is 404. */
         post: operations["restoreKBArticleVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/articles/{id}/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Throw away the unpublished changes of a published article. The published article and its history stay as they are; the versions that saved the draft stay in the history and can be restored. Send the article's `updated_at` (409 `changed_elsewhere`). 404 when the article has no unpublished changes. */
+        delete: operations["discardKBArticleDraft"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/articles/{id}/draft/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Put the unpublished changes of a published article on the help center: they become the article (a version of kind `edit`), the draft is gone, and translations are marked outdated when the title or text changed. Send the article's `updated_at` (409 `changed_elsewhere`). 404 when the article has no unpublished changes; 409 `collection_in_trash` when the draft moves it to a collection in the trash. A repeat with the same Idempotency-Key answers the first publish again (200) and changes nothing. */
+        post: operations["publishKBArticleDraft"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4134,8 +6219,68 @@ export interface paths {
         delete: operations["deleteKBTranslation"];
         options?: never;
         head?: never;
-        /** @description Change the title, slug, text, status, search title or meta description of a translation, or mark it up to date with the article (`outdated: false`) or outdated again (`outdated: true`). Send back the `updated_at` you read (409 `changed_elsewhere`). Every change is a version; a change of the flag alone is kind `mark_current` or `mark_outdated`. Publishing it, or changing a published one, needs kb_articles:publish. A translation in the trash is 404. */
+        /** @description Change the title, slug, text, status, search title or meta description of a translation, or mark it up to date with the article (`outdated: false`) or outdated again (`outdated: true`). Send back the `updated_at` you read (409 `changed_elsewhere`). Every change is a version, except an autosave (`autosave: true`); a change of the flag alone is kind `mark_current` or `mark_outdated`. A change of a published translation's title, slug, text, search title or meta description is saved as its draft (`has_draft`, `draft`, a version of kind `draft`): the help center keeps the published text until POST /api/v1/kb/articles/{id}/translations/{locale}/draft/publish. Publishing or unpublishing it needs kb_articles:publish; unpublishing folds its draft into it. A translation in the trash is 404. */
         patch: operations["updateKBTranslation"];
+        trace?: never;
+    };
+    "/api/v1/kb/articles/{id}/translations/{locale}/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+                locale: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Throw away the unpublished changes of a published translation. The published translation and its history stay as they are; the versions that saved the draft stay in the history and can be restored. Send the translation's `updated_at` (409 `changed_elsewhere`). 404 when the translation has no unpublished changes. */
+        delete: operations["discardKBTranslationDraft"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/articles/{id}/translations/{locale}/draft/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+                locale: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Put the unpublished changes of a published translation on the help center: they become the translation (a version of kind `edit`) and the draft is gone. Send the translation's `updated_at` (409 `changed_elsewhere`). 404 when the translation has no unpublished changes; 409 `approval_required` when the help center requires approval and no reviewer approved this exact text. A repeat with the same Idempotency-Key answers the first publish again (200) and changes nothing. */
+        post: operations["publishKBTranslationDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/articles/{id}/translations/{locale}/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+                locale: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Set the files the translation lists under its text, in order, as for an article. On a published translation the list goes into its draft (`draft.attachments`) and the help center keeps the published list until the draft is published. A translation that lists no file shows the article's files on its page. The list is part of the translation's text a review approves: in a collection that needs approval, publishing a draft whose list no review approved is 409 `approval_required`. */
+        put: operations["setKBTranslationAttachments"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/kb/articles/{id}/translations/{locale}/restore": {
@@ -4191,7 +6336,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Make the title, slug, text and search fields of an earlier version of a translation current again, as a new version; its status and outdated flag stay. Send back the `updated_at` you read (409 `changed_elsewhere`). A repeat with the same Idempotency-Key answers the first restore again (200) and changes nothing. */
+        /** @description Make the title, slug, text and search fields of an earlier version of a translation current again, as a new version; its status and outdated flag stay. On a published translation they go into its draft, so the help center changes only when the draft is published. Send back the `updated_at` you read (409 `changed_elsewhere`). A repeat with the same Idempotency-Key answers the first restore again (200) and changes nothing. */
         post: operations["restoreKBTranslationVersion"];
         delete?: never;
         options?: never;
@@ -4235,6 +6380,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/kb/images/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Store an image found at a web address in the media library, so an article shows the library's copy and never loads it from the other site: the editor does this for an image pasted from a web page or a document. The server fetches it once and stores it as POST /api/v1/kb/images stores an upload (the same checks, metadata removal, thumbnail, storage cap and 30-day purge unless kept); the same bytes give the item already stored. The server refuses private, loopback, link-local, CGNAT, multicast and metadata addresses (also after DNS and on every redirect, at most 3) and ports other than 80 and 443, and nothing is stored after a refusal. A `data:` image or a file is uploaded to POST /api/v1/kb/images instead. */
+        post: operations["importKBImage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/kb/media": {
         parameters: {
             query?: never;
@@ -4242,7 +6404,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The media library outside its trash, 60 items a page unless `limit` says otherwise, newest first unless `sort` says otherwise, each with its usage. `usage=unused` lists what no live article's current text names (articles in the trash and older versions do not count as use); its first page adds `summary`, the count and bytes of every unused item the filter selects, kept items apart. `q` matches the name or alt text. */
+        /** @description The media library outside its trash, 60 items a page unless `limit` says otherwise, newest first unless `sort` says otherwise, each with its usage. `usage=unused` lists what no live article's current text names or lists as a file (articles in the trash and older versions do not count as use); its first page adds `summary`, the count and bytes of every unused item the filter selects, kept items apart. `q` matches the name or alt text. */
         get: operations["listKBMedia"];
         put?: never;
         post?: never;
@@ -4259,7 +6421,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The library's trash, last moved there first, 60 items a page unless `limit` says otherwise, each with `purge_at`, when the daily purge deletes it (30 days after it was moved), and its usage. An item the purge keeps (the help center's logo or favicon) has no `purge_at`. An item in the trash still counts toward the plan's storage until it is purged. */
+        /** @description The library's trash, last moved there first, 60 items a page unless `limit` says otherwise, each with `purge_at`, when the daily purge deletes it (30 days after it was moved), and its usage. An item the purge keeps (the help center's logo or favicon, or the earlier version of a replacement not undone) has no `purge_at`. An item in the trash still counts toward the plan's storage until it is purged. */
         get: operations["listTrashedKBMedia"];
         put?: never;
         /** @description Move up to 100 library items to the trash, each only while no live article's current text names it, and answer each id: `trashed`, `already_in_trash`, `in_use` or `not_found`. Send the `batch_id` of an earlier call to add to its batch; `POST /api/v1/kb/media/restore` with that `batch_id` brings back the whole batch. Saving an article that names an item in the trash takes it out again. Calling it twice changes nothing more. */
@@ -4313,7 +6475,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Delete for good up to 100 items that are in the library's trash, with their files, freeing their storage now instead of after 30 days. Answers each id: `purged`, `not_in_trash` (only items in the trash can be purged), `in_use` (the help center's logo or favicon stays until its theme no longer names it) or `not_found`. Articles in the trash and older versions that named one then show "Media no longer exists". This cannot be undone. It needs `kb_media:purge`. */
+        /** @description Delete for good up to 100 items that are in the library's trash, with their files, freeing their storage now instead of after 30 days. Answers each id: `purged`, `not_in_trash` (only items in the trash can be purged), `in_use` (the help center's logo or favicon stays until its theme no longer names it) or `not_found`. Articles in the trash and older versions that named one then show "Media no longer exists". This cannot be undone. It needs `kb_media:purge`. An item a replacement put another in the place of, and that is not undone, is its earlier version: the call then purges nothing and answers 409 `media_kept`, naming the articles and the replacement in `kept_by`. Undo the replacement first; the item may stay in the trash meanwhile. */
         post: operations["purgeKBMedia"];
         delete?: never;
         options?: never;
@@ -4330,7 +6492,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** @description The bytes of a library item, with ranges (206) so a video seeks, `nosniff` and a sandboxing Content-Security-Policy. An id always names the same bytes: the answer may be cached for a year. `download=1` asks the browser to save it under its name. */
+        /** @description The bytes of a library item, with ranges (206) so a video seeks, `nosniff` and a sandboxing Content-Security-Policy. An image's or a video's id always names the same bytes: the answer may be cached for a year. `download=1` asks the browser to save it under its name. A file (kind `file`) is always a download (`Content-Disposition: attachment; filename*=UTF-8''…`) and is revalidated each time (`private, no-cache`), since replacing it puts new bytes under its id. */
         get: operations["getKBMediaFile"];
         put?: never;
         post?: never;
@@ -4372,7 +6534,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Put another library item (`with_media_id`, an image for an image, a video for a video) in the place of this one in every live article whose current text or a translation shows it. Each such article gets a new version of kind `media_replace`, and published ones change on the help center at once. Ids never change their bytes, so the new item keeps its own id and caches stay right. The answer is the replacement; `POST /api/v1/kb/media-replacements/{id}/undo` reverses it. 400 when the kinds differ. */
+        /**
+         * @description Put another library item (`with_media_id`, an image for an image, a video for a video) in the place of this one in every live article whose current text or a translation shows it. Each such article gets a new version of kind `media_replace`, and published ones change on the help center at once. Ids never change their bytes, so the new item keeps its own id and caches stay right. The answer is the replacement; `POST /api/v1/kb/media-replacements/{id}/undo` reverses it. 400 when the kinds differ.
+         *     A file (kind `file`) is replaced in place, since articles list it by its id: it keeps its id and address and takes the bytes and name of `with_media_id`, which goes to the trash holding the earlier version (`in_place` true, no article gets a new version). 400 when an article or a draft lists `with_media_id`: upload the new version as a file no article lists. Replacing a file a published article lists needs kb_articles:publish.
+         *     With `article_id`, only that article and its translations change: the others that show the image or video keep it. This is how an edited copy (an annotated screenshot) goes in one article, and the new item's details list this one in `earlier_versions` until the replacement is undone. A published article and its published translations keep their text: the copy goes into their unpublished changes (made from the published text when there are none), so the help center shows it once someone publishes them, and the article is listed with no new version. This needs kb_articles:update, not publish. 409 `media_not_in_article` when neither the article, its translations nor their unpublished changes show the item (nothing is recorded); 400 when the item is a file; 404 when no live article in the workspace has that id.
+         */
         post: operations["replaceKBMedia"];
         delete?: never;
         options?: never;
@@ -4391,7 +6557,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Put back the text each article and translation had before the replacement, where nothing changed since (an article whose newest version is still the replacement's, a translation that still holds the replaced text), as new versions. Anything changed since keeps its text and is listed in `skipped_article_ids`. Undoing twice changes nothing more. 409 `media_gone` when the replaced item was deleted for good. */
+        /** @description Put back the text each article and translation had before the replacement, where nothing changed since (an article whose newest version is still the replacement's, a translation that still holds the replaced text), as new versions. Anything changed since keeps its text and is listed in `skipped_article_ids`. Unpublished changes that took an edited copy get the item back the same way, while they still hold the copy. Undoing twice changes nothing more. 409 `media_gone` when the replaced item was deleted for good. */
         post: operations["undoKBMediaReplacement"];
         delete?: never;
         options?: never;
@@ -4409,7 +6575,7 @@ export interface paths {
         /** @description The workspace's video uploads in progress, the oldest first: who started each, the bytes received and when its parts expire. At most 3 are in progress at once (429 `too_many_uploads` on a fourth); the person who started one, or someone with `kb_media:purge`, cancels it to make room. */
         get: operations["listKBMediaUploads"];
         put?: never;
-        /** @description Start an upload of a video in parts: MP4 (H.264 or AV1 with AAC sound, QuickTime .mov included) or WebM (VP8, VP9 or AV1 with Opus or Vorbis), at most 200 MiB unless the server says otherwise. Nothing is converted, so the video must be one every browser plays: an H.265 (HEVC) video, the default of iPhones, is refused when the upload completes. Send the parts with `PUT /api/v1/kb/media-uploads/{id}`, then complete it. The plan's storage (counting the uploads in progress) and the server's disk (counting every upload in progress on the server) must have room before any byte is sent: 403 `storage_limit_reached`, 507 `insufficient_disk`; past 200 uploads in progress on the server a new one is 503 `server_busy`. At most 3 uploads are in progress in a workspace and 10 are started by one person in an hour (429 `too_many_uploads`). The parts are thrown away after 24 hours. */
+        /** @description Start an upload in parts of a video (`kind` video, the default) or of a file an article lists for download (`kind` file). A file is at most 25 MiB (413 `too_large`) and needs its `name` with its extension: a PDF; Word, Excel or PowerPoint (.doc, .docx, .xls, .xlsx, .ppt, .pptx); OpenDocument (.odt, .ods, .odp); CSV, TXT or RTF; or a ZIP, 7z or tar.gz archive. Any other name (an executable, a script, HTML, SVG) is 400 `unsupported_file_type` with that list, before any byte is sent. A video is MP4 (H.264 or AV1 with AAC sound, QuickTime .mov included) or WebM (VP8, VP9 or AV1 with Opus or Vorbis), at most 200 MiB unless the server says otherwise. Nothing is converted, so the video must be one every browser plays: an H.265 (HEVC) video, the default of iPhones, is refused when the upload completes. Send the parts with `PUT /api/v1/kb/media-uploads/{id}`, then complete it. The plan's storage (counting the uploads in progress) and the server's disk (counting every upload in progress on the server) must have room before any byte is sent: 403 `storage_limit_reached`, 507 `insufficient_disk`; past 200 uploads in progress on the server a new one is 503 `server_busy`. At most 3 uploads are in progress in a workspace and 10 are started by one person in an hour (429 `too_many_uploads`). The parts are thrown away after 24 hours. */
         post: operations["createKBMediaUpload"];
         delete?: never;
         options?: never;
@@ -4449,7 +6615,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Check and store the video once every part arrived. The server reads its length, size and codecs from the file, and removes in place what a camera or phone leaves in it (location, titles, XMP, tracks of data such as GPS or subtitles) without changing a frame. A video it refuses (400 `unsupported_codec`, `invalid_request`; more than 8,192 pixels on a side) is thrown away with the upload. A full library or plan (409) keeps the parts, so the same upload completes once there is room; parts gone from the server are 409 `upload_lost` and the upload is cancelled. Location, titles and recording dates are removed. The same bytes give the item that holds them, and a repeated complete answers the same item. Put it in an article as `<video controls src="/api/v1/kb/media/<id>"></video>`. */
+        /** @description Check and store the video or file once every part arrived. A file's first bytes must be what its name says (an executable renamed .pdf is 400 `unsupported_file_type`, and the upload is thrown away); the text of a PDF, TXT or CSV is read for the help center search. The server reads a video's length, size and codecs from the file, and removes in place what a camera or phone leaves in it (location, titles, XMP, tracks of data such as GPS or subtitles) without changing a frame. A video it refuses (400 `unsupported_codec`, `invalid_request`; more than 8,192 pixels on a side) is thrown away with the upload. A full library or plan (409) keeps the parts, so the same upload completes once there is room; parts gone from the server are 409 `upload_lost` and the upload is cancelled. Location, titles and recording dates are removed. The same bytes give the item that holds them, and a repeated complete answers the same item. Put it in an article as `<video controls src="/api/v1/kb/media/<id>"></video>`. */
         post: operations["completeKBMediaUpload"];
         delete?: never;
         options?: never;
@@ -4543,7 +6709,7 @@ export interface paths {
         };
         /** @description Whether the public help center is on, its title and language. `content_version` grows with every change to the knowledge base, so a cached page can tell it is stale. Until an admin turns it on, it is off and nothing of the knowledge base is public. */
         get: operations["getHelpCenter"];
-        /** @description Turn the public help center on or off, and set its title and language (a BCP 47 tag such as `en` or `pt-BR`). Needs `help_center:update`. Turning it off takes every page off line at once; turning it on again publishes the articles marked published. */
+        /** @description Turn the public help center on or off, and set its title and language (a BCP 47 tag such as `en` or `pt-BR`). Needs `help_center:update`. Turning it off takes every page off line at once; turning it on again publishes the articles marked published. `require_approval` makes publishing need an approved review in every collection that inherits it; sending it needs `kb_articles:publish` too (403 `permission_missing`, nothing changes). `show_tags` shows each article's tags on its page; left out, it stays as it is. `show_author` shows each article's author on its page and in its JSON-LD, by their public name (never an email address); left out, it stays as it is. `feedback_conversations` makes a "No" vote ask for an email address and open a conversation when the reader leaves one with their line; sending it needs `channels:update` too (403 `permission_missing`, nothing changes), since it opens a way for anyone to write in. `request_form` turns the Submit a request and My requests pages on or off; sending it needs `channels:update` too, and turning it on a server that sends email (409 `request_form_needs_email`, nothing changes). */
         put: operations["putHelpCenter"];
         post?: never;
         delete?: never;
@@ -4945,6 +7111,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/help-centers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Every help center of the workspace, the primary first, then by when each was made. The primary is the one GET /api/v1/help-center and the settings routes without `help_center_id` act on; it has no handle. Another help center is served below the primary's address at `/<handle>` (and on its own custom domain once that is active). `limit` is how many a workspace may have, the primary included. */
+        get: operations["listHelpCenters"];
+        put?: never;
+        /** @description Add a help center with its own name, handle, title, language, collections, theme and domain. It shows the top-level collections that name it (`help_center_ids` on POST or PATCH /api/v1/kb/collections). A workspace has at most 20 help centers, the primary included: one more is 409 `help_center_limit` (delete one first). A handle already used by a help center of the workspace is 409 `duplicate_handle`; a handle the help center's own pages use (`search`, `articles`, `collections` and the like) is 400. Needs `help_center:update`; turning it on (`enabled`) needs `kb_articles:publish` too. */
+        post: operations["createHelpCenter"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/help-centers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        /** @description One help center of the workspace. Another workspace's, a deleted or an unknown one is 404. */
+        get: operations["getHelpCenterByID"];
+        put?: never;
+        post?: never;
+        /** @description Delete a help center that is not the primary (409 `primary_help_center` for the primary). While a live help chat or web form serves it, the delete is refused with 409 `help_center_in_use`, whose message and `error.channels` name those channels: move each to another help center or remove it first; its own request channel (its Submit a request and My requests pages) is not in the way and is removed with it. Its pages go off line at once and its custom domain is released, so another help center can claim the host name; its collections and articles stay, and keep showing on the other help centers they are placed on. It cannot be restored: make a new one and place the collections on it again. Needs `help_center:update`; one that serves on a custom domain needs `kb_articles:publish` too. */
+        delete: operations["deleteHelpCenter"];
+        options?: never;
+        head?: never;
+        /** @description Change a help center's name, handle, title, language, whether it is on, or whether article pages show tags or their author (`show_author`: the author's public name, never an email address); a field left out stays as it is. The primary has no handle (400 for one). Changing the handle changes the help center's address; the old one is not redirected. Needs `help_center:update`; turning a help center on or off needs `kb_articles:publish` too. `request_form` turns its Submit a request and My requests pages on or off (needs `channels:update` too; 409 `request_form_needs_email` on a server that sends no email). */
+        patch: operations["updateHelpCenter"];
+        trace?: never;
+    };
+    "/api/v1/help-centers/{id}/pending-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        /** @description The requests sent from the help center's Submit a request form that wait for the visitor to confirm them from the email sent to the address they typed, newest first: how many, and the newest 50 with the address, subject, when they were sent and when they expire. A waiting request is not a conversation, and the team cannot open it: it becomes one when the visitor confirms it, and is deleted after 7 days otherwise. Needs `help_center:read` and `contacts:read` (the addresses are a contact's). Another workspace's, a deleted or an unknown help center is 404. */
+        get: operations["listHelpCenterPendingRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/help-center/languages": {
         parameters: {
             query?: never;
@@ -4970,9 +7194,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The brand of the public help center: logo, favicon, website and contact links, colors and fonts, with the contrast `checks` of the colors it shows. A null color or font is the default. */
+        /** @description The brand of the public help center: logo, favicon, website and contact links, colors and fonts, the header's tab labels, with the contrast `checks` of the colors it shows. A null color or font is the default; a null label shows `tab_defaults`. */
         get: operations["getHelpCenterTheme"];
-        /** @description Replace the brand of the public help center. A field left out or null goes back to its default, so send the whole theme (read it first). `custom_css` is the exception: it is required, and null or an empty string clears it; a body without it is refused (422 `validation_failed`, with `fields.custom_css`) and changes nothing, so a client that does not know the field, or an agent request filed before it existed, cannot remove the custom CSS. It needs `help_center:update` and `kb_articles:publish`; without either nothing changes (403 `permission_missing`). Every color pair must meet WCAG AA (4.5:1 for text, 3:1 for the primary color against the background): 422 `contrast_too_low` names each failing color in `fields` with a color that passes, and nothing is saved. A logo or favicon must be an image of the workspace's media library outside the trash (422 `media_not_found` otherwise); it is marked kept, so the library never deletes it while the help center names it. `custom_css` is checked as its schema says (422 `custom_css_refused`). A save changes `content_version`, so every page is new. */
+        /** @description Replace the brand of the public help center. A field left out or null goes back to its default, so send the whole theme (read it first). `home_label` and `solutions_label` are the exception that keeps: left out, each keeps what is saved (null or an empty string removes it), so a client that does not know them cannot remove them. `custom_css` is the other exception: it is required, and null or an empty string clears it; a body without it is refused (422 `validation_failed`, with `fields.custom_css`) and changes nothing, so a client that does not know the field, or an agent request filed before it existed, cannot remove the custom CSS. `contact_off` is kept as saved when left out (null turns the contact link back on). It needs `help_center:update` and `kb_articles:publish`; without either nothing changes (403 `permission_missing`). Every color pair must meet WCAG AA (4.5:1 for text, 3:1 for the primary color against the background): 422 `contrast_too_low` names each failing color in `fields` with a color that passes, and nothing is saved. A logo or favicon must be an image of the workspace's media library outside the trash (422 `media_not_found` otherwise); it is marked kept, so the library never deletes it while the help center names it. `custom_css` is checked as its schema says (422 `custom_css_refused`). A save changes `content_version`, so every page is new. */
         put: operations["putHelpCenterTheme"];
         post?: never;
         delete?: never;
@@ -4993,6 +7217,41 @@ export interface paths {
         /** @description Set or remove the verification tokens. A field left out stays as it is; null or an empty string removes that token. Paste only the `content` value of the meta tag Google or Bing shows (16 to 100 letters, digits, `-` or `_`); anything else, such as the whole tag, is refused (422 `validation_failed`, with `fields`) and nothing is saved. The tags change every public page, so a save changes `content_version`. It needs `help_center:update` and `kb_articles:publish`; without either nothing changes (403 `permission_missing`). */
         put: operations["putHelpCenterSearchConsole"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/help-center/analytics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Where the help center sends its page views: the workspace's own Google Analytics 4 property (`ga4`) or Plausible site (`plausible`), or nowhere (`provider` null until first saved). The server sends one page view for each public page a reader is served, from the server; the pages carry no analytics script, so their Content-Security-Policy stays the same. Bots, prefetches, HEAD requests, theme previews and signed-in team members send nothing. GA4 receives the page address, title, referrer, language and search words, with a client id keyed each day (no IP address, browser or cookie); Plausible receives the address, the referrer, and the reader's browser and IP address, which it needs to count visitors and does not store. The GA4 API secret is never returned, only whether one is stored. `last_sent_at` is the last page view a service accepted, `last_error` the last one it refused after the retries; a save clears both. */
+        get: operations["getHelpCenterAnalytics"];
+        /** @description Save where the page views go. Every field replaces the stored one except `ga4_api_secret`: left out or null keeps the stored secret, an empty string removes it. The other service's fields are kept, so switching back needs no retyping. Turning on GA4 needs `ga4_measurement_id` (the web stream's `G-…` id) and a Measurement Protocol API secret (GA4 Admin › Data streams › the stream › Measurement Protocol API secrets); turning on Plausible needs `plausible_domain`, the site domain exactly as in Plausible. `plausible_base_url` is a self-hosted Plausible's https address on a public network; empty is https://plausible.io. A bad field is refused (422 `validation_failed`, with `fields`) and nothing is saved; 409 `secret_keys_missing` on a server without MAILBOX_TOKEN_KEYS, which cannot keep the API secret. The change applies to the next page view. */
+        put: operations["putHelpCenterAnalytics"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/help-center/analytics/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Send one test page view of `/colliedesk-analytics-test` to the saved service now, on or off, with the caller's browser and address, and say what it answered. GA4 first checks the event at its validation endpoint, which names a wrong measurement ID but never checks the API secret, so an `ok` GA4 test still asks you to look at Reports › Realtime. Plausible accepts every event and says only whether its bot filter dropped it. A service that cannot be reached, answers an error or is on a private address gives `ok` false with the reason. 409 `analytics_not_set` before any save, and `analytics_secret_unreadable` when no key of this server opens the saved GA4 API secret (enter it again and save); 503 `analytics_unavailable` on a server that does not send page views. */
+        post: operations["testHelpCenterAnalytics"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5059,7 +7318,7 @@ export interface paths {
         };
         /** @description The help center's custom domain, such as `help.example.com`: its status (`none`, `pending` until its DNS check passes, `active` once the help center serves on it), the DNS records to set, and the last check. `records` lists one record that sends the host name to Colliedesk and one that proves the workspace owns it: on a server with `HELP_CENTER_DOMAIN`, a CNAME to the claim's own target `hc-<claim>.<HELP_CENTER_DOMAIN>` does both, and the TXT record is the alternative; without it, the TXT record proves ownership and the CNAME (or A/AAAA) record only routes. The CNAME target and the token are random, made when the host name is set, and kept until it is removed or replaced; the workspace's slug proves nothing, since another workspace may take it after a rename. The token is in the TXT record's value; it is public in DNS once set, so `help_center:read` reads it, and it is never exported. On a server with billing, a workspace on its trial may set and verify a domain, but the help center serves on it only once the workspace is paid (`awaiting_payment`). */
         get: operations["getHelpCenterDomain"];
-        /** @description Set or replace the help center's custom domain. Needs `help_center:update` and `kb_articles:publish`. A new host name is `pending` with a new token until its DNS check passes (POST /api/v1/help-center/domain/check, the reverse proxy's first certificate question, or the daily re-check) with a new token and CNAME target; sending the current host name again changes nothing. Unicode host names are stored in their ASCII (punycode) form. Refused with 422 `validation_failed` (`fields.hostname`) for an IP address, a single label, more than 253 characters, `APP_ORIGIN`'s host, or `HELP_CENTER_DOMAIN` and the names below it. A host name another workspace's help center serves on can be claimed too: the claim stays `pending`, and its check answers 409 `domain_taken` until DNS proves this claim and no longer proves the other workspace's. */
+        /** @description Set or replace the help center's custom domain. Needs `help_center:update` and `kb_articles:publish`. A new host name is `pending` with a new token until its DNS check passes (POST /api/v1/help-center/domain/check, the reverse proxy's first certificate question, or the daily re-check) with a new token and CNAME target; sending the current host name again changes nothing. Unicode host names are stored in their ASCII (punycode) form. Refused with 422 `validation_failed` (`fields.hostname`) for an IP address, a single label, more than 253 characters, `APP_ORIGIN`'s host, or `HELP_CENTER_DOMAIN` and the names below it. A host name another workspace's help center serves on can be claimed too: the claim stays `pending`, and its check answers 409 `domain_taken` until DNS proves this claim and no longer proves the other workspace's. A host name another help center of the same workspace uses is refused with 409 `domain_taken`: remove it there first. */
         put: operations["putHelpCenterDomain"];
         post?: never;
         /** @description Remove the custom domain. The help center stops serving on it with the next request to this server (other server processes within 30 seconds) and its other addresses stop redirecting there. Setting the same host name again needs a new check, with a new CNAME target and TXT token. Needs `help_center:update` and `kb_articles:publish`; removing when there is none changes nothing. */
@@ -5078,8 +7337,61 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Look up the custom domain's DNS now (at most 3 seconds) and record the result: the host name's CNAME chain ends at the claim's own target `hc-<claim>.<HELP_CENTER_DOMAIN>`, or `_help-center-verify.<host name>` holds the token. A pending domain that passes becomes `active`; one that fails keeps its status, with `check_error` saying which record to set (never what the server's DNS answered). A check counts only for the claim it looked up: when the domain is removed or set again meanwhile, it answers 409 `domain_changed`. An active domain whose check fails keeps serving, with `check_error` and `failing_since`; the first failed check 7 days after `failing_since` puts it back to `pending` (`pending_reason` `proof_lost`). When another workspace's help center serves on the host name, a passing check takes it over if the same DNS answer does not prove the other workspace's claim (that workspace goes back to `pending` with `taken_over`), and answers 409 `domain_taken` if it does. 404 when no domain is set. Needs `help_center:update` and `kb_articles:publish`. One workspace's checks, by people and agent tokens together, are limited to 10 an hour (429 with `Retry-After`): each makes the server ask DNS. */
+        /** @description Look up the custom domain's DNS now (at most 3 seconds) and record the result: the host name's CNAME chain ends at the claim's own target `hc-<claim>.<HELP_CENTER_DOMAIN>`, or `_help-center-verify.<host name>` holds the token. A pending domain that passes becomes `active`; one that fails keeps its status, with `check_error` saying which record to set (never what the server's DNS answered). A check counts only for the claim it looked up: when the domain is removed or set again meanwhile, it answers 409 `domain_changed`. An active domain whose check fails keeps serving, with `check_error` and `failing_since`; the first failed check 7 days after `failing_since` puts it back to `pending` (`pending_reason` `proof_lost`). When another workspace's help center serves on the host name, a passing check takes it over if the same DNS answer does not prove the other workspace's claim (only that help center of the other workspace goes back to `pending` with `taken_over`; its other help centers keep their names), and answers 409 `domain_taken` if it does, or when another help center of the same workspace serves on the name. 404 when no domain is set. Needs `help_center:update` and `kb_articles:publish`. One workspace's checks, by people and agent tokens together, are limited to 10 an hour (429 with `Retry-After`): each makes the server ask DNS. */
         post: operations["checkHelpCenterDomain"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sandbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The workspace's sandbox: a separate workspace with sample conversations where replies look sent and reach nobody, for trying an AI agent and its prompts (docs/user/sandbox.md). Answers from both sides: in the workspace about its sandbox, in the sandbox about itself and the workspace it came from. `can_return` says whether `POST /api/v1/sandbox/open` can lead back from here without signing in again. */
+        get: operations["getSandbox"];
+        /** @description Creates the workspace's sandbox with its sample conversations, contacts, articles and saved replies, and adds the caller to it. Safe to repeat: a workspace has at most one sandbox, and a second call answers it unchanged (200). A sandbox is not a trial: it has no plan of its own and counts in no report. Nothing in it is ever sent to anyone. */
+        put: operations["createSandbox"];
+        post?: never;
+        /** @description Deletes the sandbox for good, with everything in it and its members' sessions and tokens. The workspace is not touched. Also callable inside the sandbox, where it deletes itself. Safe to repeat: with no sandbox it answers 204 as well. `PUT /api/v1/sandbox` makes a new one. */
+        delete: operations["deleteSandbox"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sandbox/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Puts the sandbox back to its sample data: every conversation, contact, tag, saved reply, article and rule in it is deleted for good and seeded again. Members, agent tokens, roles and AI settings stay, so a connected agent keeps working. Also callable inside the sandbox. A repeat seeds the same data again. 404 when there is no sandbox. */
+        post: operations["resetSandbox"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sandbox/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description A one-time link between the workspace and its sandbox. Called in the workspace it signs the caller into the sandbox (adding them to it the first time, with the Admin role if they hold it in the workspace and Agent otherwise); `opens` is `sandbox`. Called in the sandbox it leads back (`opens` is `workspace`): on a server with workspace hosts the address of the workspace, which holds no token and grants nothing, and on one address a one-time link that works only while the session the sandbox was opened from is live. A link never gives more than the caller has: a call by agent token, or by a session limited to less than the person's roles, opens a session limited the same way. 404 when the workspace has no sandbox. */
+        post: operations["openSandbox"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5121,10 +7433,15 @@ export interface components {
             recent_days?: number;
             /** @description Also import canned responses from personal folders; they become shared with the whole workspace. */
             include_personal_canned_responses?: boolean;
-            /** @description On an account with several portals, the portal whose published articles stay published. */
+            /**
+             * @deprecated
+             * @description Ignored. Every Freshdesk portal becomes a help center of its own (see help_centers in the preview and the report).
+             */
             help_center_portal?: number;
             /** @description The old Freshdesk help center's own custom domain, for example support.acme.com (an http:// or https:// prefix and a trailing slash are dropped; stored as the host). Its /support/ links in imported articles and saved replies are pointed at the new help center like the account domain's. Answers 400 when it is not a host name. */
             old_help_center_domain?: string;
+            /** @description Keep the workspace in sync with Freshdesk after the import, until the team switches: every five minutes the tickets Freshdesk changed come over (new tickets, replies, notes, attachments, status, priority, assignee, subject, added tags), and replies to customers from Colliedesk on the synced conversations are refused (409 `synced_from_freshdesk`) while Freshdesk is where the team answers. The key is kept, sealed, until `POST /api/v1/imports/{id}/switch` or a cancel. Default false: the import runs once. */
+            keep_in_sync?: boolean;
         };
         ImportInput: {
             /** @enum {string} */
@@ -5172,11 +7489,40 @@ export interface components {
             archive: components["schemas"]["ImportAccess"];
             canned_responses: components["schemas"]["ImportAccess"];
             knowledge_base: components["schemas"]["ImportAccess"];
+            ticket_fields_access?: components["schemas"]["ImportAccess"];
+            /** @description The custom ticket fields of the account and what each becomes; missing on a preview made before fields were imported. When `ticket_fields_access` is refused the fields' values are kept on their conversations as imported text and the report is UNVERIFIED at best. */
+            ticket_fields?: components["schemas"]["ImportTicketFieldPreview"][];
+            /** @description The help center each Freshdesk portal would become, the portal with the most categories on the primary help center first; empty when the categories name no portal. Missing on a preview made before portals became help centers. The preview cannot see an earlier import: the import keeps the help centers an earlier run made. */
+            help_centers?: components["schemas"]["ImportPortalHelpCenter"][];
             /** @description X-Ratelimit-Total; 0 when Freshdesk sent none */
             rate_limit_per_minute: number;
             api_calls: number;
             /** Format: date-time */
             checked_at: string;
+        };
+        /** @description One Freshdesk portal and the help center its categories are on. */
+        ImportPortalHelpCenter: {
+            portal_id: number;
+            /** @description The name of the portal's ticket form, or "Portal <id>" when Freshdesk gives none */
+            portal_name: string;
+            name_from_freshdesk: boolean;
+            /** @description The categories the portal shows */
+            categories: number;
+            /**
+             * Format: uuid
+             * @description Missing before the help center exists
+             */
+            help_center_id?: string;
+            help_center_name?: string;
+            /** @description The help center's path, /<handle>; missing for the primary */
+            handle?: string;
+            /** @description The portal's categories are on the primary help center */
+            primary: boolean;
+            /**
+             * @description primary: on the primary help center. created: this import made its help center. existing: an earlier import made it. planned: the import would make it. over_limit: the workspace has the most help centers it may have, so its categories are on the primary. trashed: the help center an earlier import made was deleted in Colliedesk, so its categories are on the primary. failed: its help center could not be made (see the failures); its categories are on the primary.
+             * @enum {string}
+             */
+            status: "primary" | "created" | "existing" | "planned" | "over_limit" | "trashed" | "failed";
         };
         /**
          * @description Whether the key can read this part: none means the account has none; refused (403) for the archive means the report can be UNVERIFIED at best.
@@ -5198,10 +7544,13 @@ export interface components {
              * @description The import an undo removes
              */
             undo_of: string | null;
+            /**
+             * @description syncing: the import is in and the job keeps the workspace in sync with Freshdesk (`sync` says when next). sync_paused: the sync is paused, by a person or because it needs one (`sync.last_error_code`), or the switch found something missing (`sync.state` switch_incomplete).
+             * @enum {string}
+             */
+            state: "previewing" | "previewed" | "queued" | "running" | "retry_wait" | "waiting_key" | "syncing" | "sync_paused" | "finished" | "failed" | "cancelled" | "discarded";
             /** @enum {string} */
-            state: "previewing" | "previewed" | "queued" | "running" | "retry_wait" | "waiting_key" | "finished" | "failed" | "cancelled" | "discarded";
-            /** @enum {string} */
-            phase: "preview" | "recent" | "full" | "undo";
+            phase: "preview" | "recent" | "full" | "sync" | "switch" | "undo";
             options: components["schemas"]["ImportOptions"];
             preview: null | components["schemas"]["ImportPreview"];
             progress: null | components["schemas"]["ImportProgress"];
@@ -5210,7 +7559,7 @@ export interface components {
              * @enum {string|null}
              */
             status: "OK" | "FAILED" | "UNVERIFIED" | null;
-            /** @description Why a job failed or waits: freshdesk_key_rejected, freshdesk_needs_admin_key, freshdesk_plan_no_api (the Freshdesk Free plan, or an ended trial of a higher plan, has no API calls), freshdesk_unavailable, import_running_elsewhere, retrying_failed_items, storage_cap, knowledge_base_limit, key_unavailable, no_progress or import_error. */
+            /** @description Why a job failed or waits: freshdesk_key_rejected, freshdesk_needs_admin_key, freshdesk_plan_no_api (the Freshdesk Free plan, or an ended trial of a higher plan, has no API calls), freshdesk_unavailable, import_running_elsewhere, retrying_failed_items, storage_cap, knowledge_base_limit, key_unavailable, no_progress, import_error, or switch_incomplete (the last reconcile of `POST /api/v1/imports/{id}/switch` found something missing; the report lists it). */
             error_code: string | null;
             error_message: string | null;
             /** @description How many conversations of the Freshdesk account were in the workspace when the import ended (what an undo removes, less what the team changed since); null while it runs and for an undo. */
@@ -5225,6 +7574,8 @@ export interface components {
              * @description When a job in retry_wait runs again
              */
             next_run_at: string | null;
+            /** @description The sync with Freshdesk of an import started with `keep_in_sync`; null otherwise. */
+            sync: null | components["schemas"]["ImportSync"];
             /** Format: uuid */
             created_by: string | null;
             /** Format: date-time */
@@ -5235,6 +7586,45 @@ export interface components {
             finished_at: string | null;
             /** Format: date-time */
             updated_at: string;
+        };
+        /** @description Where the sync with Freshdesk stands. Times are UTC. Replies to customers on the synced conversations are refused while `state` is importing, on, running, paused or waiting_key. */
+        ImportSync: {
+            /**
+             * @description importing: the first import still runs; the sync starts when it ends. on: in sync, waiting for the next pass. running: a pass runs now. paused: no pass runs (`last_error_code` says when it paused by itself; `POST /api/v1/imports/{id}/sync` goes on). waiting_key: Freshdesk refused the key, or the server lost it; `PUT /api/v1/imports/{id}/key` goes on. switching: the team chose I have switched and the last catch-up and reconcile run. switch_incomplete: that reconcile found something missing (the report lists it); switch again to try again, or with `accept_incomplete`. switch_paused: the last catch-up stopped before its reconcile (`error_code` plan_no_api, storage_cap or knowledge_base_limit, `error_message` says what to do); fix that and switch again, `accept_incomplete` is refused. switched: done, the key is erased. stopped: the sync was cancelled; the key is erased.
+             * @enum {string}
+             */
+            state: "importing" | "on" | "running" | "paused" | "waiting_key" | "switching" | "switch_incomplete" | "switch_paused" | "switched" | "stopped";
+            /**
+             * Format: date-time
+             * @description When the last pass ended without an error
+             */
+            last_synced_at: string | null;
+            /**
+             * Format: date-time
+             * @description When the next pass runs; null when none is planned
+             */
+            next_sync_at: string | null;
+            /** @description Freshdesk tickets the last pass brought over */
+            changed_last_pass: number | null;
+            /** @description Freshdesk tickets not in sync yet: those a running pass has still to do, and those that failed and are tried again on every pass. */
+            behind: number | null;
+            /** @description Why the last pass did not end, or why the sync paused: freshdesk_key_rejected, freshdesk_needs_admin_key, freshdesk_plan_no_api, storage_cap, freshdesk_unavailable, import_running_elsewhere, key_unavailable or import_error. Cleared by a pass that ends. */
+            last_error_code: string | null;
+            last_error_message: string | null;
+            /** Format: date-time */
+            last_error_at: string | null;
+            /**
+             * Format: date-time
+             * @description Since when the server keeps the Freshdesk API key for the sync; null once it is erased
+             */
+            key_kept_since: string | null;
+            /**
+             * Format: date-time
+             * @description When the team chose I have switched
+             */
+            switched_at: string | null;
+            /** @description The switch ended with something missing because the team chose to (accept_incomplete) */
+            accepted_incomplete: boolean;
         };
         PublicConfig: {
             /** @description Which features of the server run here: their settings are complete and the operator has not switched them off (operator console → Features, `features.<name>`). The web app shows only those. A route of a feature switched off answers 409 `feature_off`; what the feature holds (connections, fixes, subscriptions, queued replies) stays and is used again once it is on. */
@@ -5247,6 +7637,8 @@ export interface components {
                 cloud_sign_in: components["schemas"]["PublicFeature"];
                 billing: components["schemas"]["PublicFeature"];
                 signup: components["schemas"]["PublicFeature"];
+                /** @description The emails from Chinh about the trial (hosted cloud); the web app offers their switch in Preferences only while on. */
+                trial_emails: components["schemas"]["PublicFeature"];
             };
             /** @description True when each workspace's desk runs on its own host `<slug>.<HELP_CENTER_DOMAIN>`: a browser signed in on `app_origin` continues there (`continue_url` of a sign-in). */
             workspace_hosts: boolean;
@@ -5319,7 +7711,7 @@ export interface components {
          */
         AISlotName: "triage" | "draft" | "chat" | "intake";
         /**
-         * @description What a feature does by itself: off (only when someone asks), suggest (it writes a suggestion or a draft for a person), auto (triage applies its auto_parts; intake on a chat channel's scope decides). Drafts never reach auto.
+         * @description What a feature does by itself: off (only when someone asks), suggest (it writes a suggestion or a draft for a person), auto (triage applies its auto_parts; intake on a chat channel's scope decides; drafts send by themselves, after a 5-minute hold, the replies every cited article earned, once an admin confirmed it).
          * @enum {string}
          */
         AILevel: "off" | "suggest" | "auto";
@@ -5981,6 +8373,8 @@ export interface components {
             /** @description null removes the scope's own level. */
             level: components["schemas"]["AILevel"] | null;
             options?: components["schemas"]["IntakeOptions"];
+            /** @description Drafts only: true says yes to level auto, where AI emails customers by itself (email channels only). Without it, 400 confirm_needed. */
+            confirm_auto_send?: boolean;
         };
         /** @enum {string} */
         AIProviderKind: "anthropic" | "openai_compatible";
@@ -6065,7 +8459,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "provider_added" | "provider_changed" | "provider_key_changed" | "provider_removed" | "slot_changed" | "automatic_limits_changed" | "chat_deleted" | "channel_level_changed" | "source_consent_changed";
+            kind: "provider_added" | "provider_changed" | "provider_key_changed" | "provider_removed" | "slot_changed" | "automatic_limits_changed" | "chat_deleted" | "channel_level_changed" | "source_consent_changed" | "backtest_confirmed" | "lookup_server_added" | "lookup_server_changed" | "lookup_credential_changed" | "lookup_server_removed" | "lookup_tools_changed" | "procedure_live" | "procedure_off" | "procedure_suggestions_confirmed";
             /** Format: uuid */
             actor_agent_id: string | null;
             actor_name: string | null;
@@ -6114,6 +8508,10 @@ export interface components {
              * @description When today's intake decisions (or all automatic runs) are used up: the next UTC midnight.
              */
             intake_paused_until: string | null;
+            /** @description Lookups a UTC day while drafting, for drafts people ask for and drafts written by themselves alike. */
+            lookup_per_day: number;
+            /** @description Lookups sent today (UTC). */
+            lookups_today: number;
         };
         HelpChatWidgetConfig: {
             name: string;
@@ -6125,6 +8523,10 @@ export interface components {
             label: string;
             /** @description The button's accessible name while the panel is open, in lang. */
             close_label: string;
+            /** @description The AI answers; false opens the chat on Talk to a person. */
+            ai: boolean;
+            /** @description The team answers live in the chat. */
+            live: boolean;
             /** @description The help center's brand accent (#rrggbb) and the color on it; null when its theme sets no color (the button is ink #171717). */
             brand: null | {
                 accent: string;
@@ -6148,6 +8550,171 @@ export interface components {
             redacted?: boolean;
             /** @enum {string} */
             code?: "model_failed" | "timeout";
+        };
+        HelpChatLive: {
+            /**
+             * @description `waiting`: nobody of the team answered yet; `live`: a person answered in the chat; `email`: nobody is around (or nobody answered in 2 minutes), so replies come by email; `ended`: the chat ended, replies come by email.
+             * @enum {string}
+             */
+            state: "waiting" | "live" | "email" | "ended";
+            /** @description The person who answered in the chat, by their display name only; null before. */
+            agent: null | {
+                name: string;
+            };
+            /** @description Someone of the team is writing a reply now. */
+            agent_typing: boolean;
+            /** @description The team's usual first reply in a live chat, in minutes (the median of the last 30 days, from 5 chats); null without enough of them ("As soon as we can"). */
+            reply_minutes: number | null;
+            /** @description Where replies go after the visitor leaves; null while they gave none (replies then reach only the open chat). */
+            email: string | null;
+            messages: components["schemas"]["HelpChatLiveMessage"][];
+            /**
+             * Format: date-time
+             * @description Send it as the next `since`.
+             */
+            cursor: string;
+            /** @description How long to wait before the next call; 0 asks again at once. */
+            retry_ms: number;
+        };
+        HelpChatLiveMessage: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            from: "visitor" | "team";
+            /** @description The team member's display name; null for the visitor's own lines. */
+            author_name: string | null;
+            /** @description Plain text; never HTML. */
+            text: string;
+            /** Format: date-time */
+            at: string;
+            /** @description A team reply that also went, or goes, by email (it carried files or copies, or was not seen in the chat in 2 minutes). */
+            delivered_by_email: boolean;
+        };
+        /** @description The AI chat a hand-off carries, kept with its message (`channel_meta.handoff`) so the inbox shows it folded under the customer's words instead of as their message. Plain text: citations are removed and sources listed. */
+        HelpChatHandoffMeta: {
+            /** @description The chat's first question; null when nothing was asked. */
+            question: string | null;
+            /** @description The article the chat was about (opened from its Still need help?); null otherwise. */
+            article?: null | {
+                title: string;
+                url: string;
+            };
+            /** @description The articles the answers cited, once each in order; `url` is null for one kept for help chat (not shown on the help center). */
+            sources: {
+                title: string;
+                url: string | null;
+            }[];
+            /** @description The chat, oldest first (after an earlier hand-off only the turns since). */
+            turns: {
+                /** @enum {string} */
+                from: "customer" | "ai";
+                text: string;
+            }[];
+            /** @description An earlier hand-off of the same chat sent the turns before these. */
+            since_last?: boolean;
+        };
+        LiveChatList: {
+            /**
+             * Format: date-time
+             * @description Send it as the next `cursor`.
+             */
+            now: string;
+            /** @description A help chat channel that is on answers live; false: turn `live` on for one. */
+            live_on: boolean;
+            chats: components["schemas"]["LiveChat"][];
+        };
+        LiveChat: {
+            /** Format: uuid */
+            conversation_id: string;
+            /** @description The conversation's number. */
+            number: number;
+            subject: string;
+            /**
+             * Format: uuid
+             * @description The help chat channel.
+             */
+            channel_id: string;
+            contact: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                /** @description Where replies go after the visitor leaves; null while they gave no address (replies then reach only the open chat). */
+                email: string | null;
+            };
+            /** @enum {string} */
+            state: "waiting" | "live" | "email" | "ended";
+            /**
+             * Format: date-time
+             * @description When the visitor asked for a person.
+             */
+            requested_at: string;
+            /**
+             * Format: date-time
+             * @description Set while nobody answered yet and the chat waits for a person.
+             */
+            waiting_since: string | null;
+            /** @description Who answered first in the chat; null before. */
+            answered_by: null | {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            };
+            /** Format: date-time */
+            answered_at: string | null;
+            /** Format: date-time */
+            ended_at: string | null;
+            visitor: {
+                /** @description The visitor's chat is open now (seen in the last 40 seconds): a reply goes into it. */
+                here: boolean;
+                typing: boolean;
+                /** Format: date-time */
+                seen_at: string | null;
+            };
+            /** @description Send it as seen_reply_number with the reply. */
+            latest_reply_number: number;
+            /** @description The visitor's lines since the cursor, oldest first. */
+            lines: components["schemas"]["Message"][];
+        };
+        /** @description A piece of a title or an excerpt; the pieces joined in order are the whole text. */
+        HelpCenterSuggestionSegment: {
+            /** @description The text of the piece: plain text, never HTML. */
+            t: string;
+            /** @description The piece is a matched word, shown with `<mark>`. */
+            m: boolean;
+        };
+        HelpCenterSuggestion: {
+            title: components["schemas"]["HelpCenterSuggestionSegment"][];
+            /** @description The article's address on the help center; with `?sq=` when searches are kept. Opening it by a reader counts one search, then moves to the address without `sq`. */
+            url: string;
+            /** @description The name of the article's collection, empty when it has none the reader sees. */
+            collection: string;
+            /** @description The first line of the article, as the results page shows it, cut at 120 characters. */
+            excerpt: components["schemas"]["HelpCenterSuggestionSegment"][];
+        };
+        HelpCenterSuggestions: {
+            /** @description The words searched, spaces folded. */
+            query: string;
+            /** @description The count in the page's language, for a screen reader: "8 results are available". */
+            label: string;
+            results: components["schemas"]["HelpCenterSuggestion"][];
+        };
+        HelpChatSearch: {
+            query: string;
+            /** @description The help center's results page for the words. */
+            all: string;
+            results: {
+                number: number;
+                title: string;
+                /** @description Its collection on the help center; empty for none. */
+                folder: string;
+                /** @description The article in the chat's frame (/chat/articles/{number}), carrying the search. */
+                frame: string;
+                /**
+                 * Format: uri
+                 * @description The article on the help center, carrying the search.
+                 */
+                page: string;
+            }[];
         };
         HelpChatSession: {
             status: components["schemas"]["AIChatStatus"];
@@ -6179,6 +8746,12 @@ export interface components {
             folder: string;
         };
         AIChatPreview: {
+            /** @description The AI that wrote the answer. */
+            answered_by: {
+                /** @description The provider's name: the server's, or the one the workspace added. */
+                label: string;
+                model: string;
+            };
             answer: string;
             /** @enum {string} */
             status: "answered" | "no_source" | "over_limit";
@@ -6322,6 +8895,7 @@ export interface components {
             resets_at: string;
         };
         Results: {
+            help_center: components["schemas"]["ResultsHelpCenter"];
             /** @description The caller's weekly email (people with results:share; null for others). */
             weekly_email: null | {
                 subscribed: boolean;
@@ -6356,6 +8930,160 @@ export interface components {
                 at: string;
             };
         };
+        /** @description Help center article views next to the conversations opened, read live (not from the snapshot). A view is one reader opening an article in a browser, counted once per 30 minutes; bots, link previews, prefetches and the team's own previews (opened from the app) are not counted. */
+        ResultsHelpCenter: {
+            /** @description The workspace's timezone (IANA); every day and week is a calendar day or week there. */
+            timezone: string;
+            windows: {
+                "30d": components["schemas"]["ResultsHelpCenterWindow"];
+                "7d": components["schemas"]["ResultsHelpCenterWindow"];
+            };
+        };
+        /** @description The last 30 or 7 calendar days, today included, as [from, to). */
+        ResultsHelpCenterWindow: {
+            /** Format: date-time */
+            from: string;
+            /**
+             * Format: date-time
+             * @description Excluded.
+             */
+            to: string;
+            /** @description Help center article views. */
+            views: number;
+            /** @description Requests avoided: a customer writing a request (the help center's Submit a request or a web form) saw a suggested article and pressed "This answered my question" instead of sending; one per suggestion shown, taken back when they sent the request after all. What customers said, not a sure count; bots and the team's own tries are left out. Not part of `score`. */
+            requests_avoided: number;
+            /** @description Conversations opened: the inbox list with source=native, created_after=from and created_before=to (every status but spam; imported conversations are not counted). */
+            requests: number;
+            /** @description The self-service score, views per conversation opened to one decimal; null when no conversation was opened. */
+            score: number | null;
+            /** @description Weeks from Monday, the first and the last cut to the window, so they add up to it. */
+            weeks: {
+                /** Format: date-time */
+                from: string;
+                /** Format: date-time */
+                to: string;
+                /** Format: date */
+                first_day: string;
+                /** Format: date */
+                last_day: string;
+                views: number;
+                requests: number;
+                requests_avoided: number;
+                /** @description Null when no conversation was opened that week. */
+                score: number | null;
+            }[];
+            /** @description Every day of the window, oldest first. */
+            days: {
+                /** Format: date */
+                day: string;
+                views: number;
+                requests: number;
+                requests_avoided: number;
+            }[];
+            /** @description The articles viewed, used in a sent reply, that led to a request or avoided one in the window, most viewed first, at most 50. */
+            articles: {
+                /** Format: uuid */
+                id: string;
+                number: number;
+                title: string;
+                views: number;
+                /** @description Readers who found it helpful, as its page shows now (not only in the window). */
+                helpful: number;
+                /** @description All the votes its page counts now. */
+                votes: number;
+                /** @description Null without votes. */
+                helpful_percent: number | null;
+                /** @description Sent replies in the window that linked it or were an AI draft quoting it. */
+                uses: number;
+                /** @description Conversations opened from it in the window (spam left out): a help chat handed off about it, or an email from its Still need help? link. GET /api/v1/kb/articles/{id}/stats lists them. */
+                requests_opened: number;
+                /** @description Requests avoided in the window: customers who said it answered them when it was suggested while they wrote a request. */
+                requests_avoided: number;
+            }[];
+            /** @description All the articles viewed, used, that led to a request or avoided one in the window; one outside the first 50 is read with GET /api/v1/kb/articles/{id}/stats. */
+            articles_total: number;
+        };
+        /** @description One group of the team report: group agent carries total and by_agent, group tag carries by_tag and tags_total; the other group's fields are left out, never sent empty. */
+        ResultsReport: {
+            /**
+             * @description The group asked for.
+             * @enum {string}
+             */
+            group: "agent" | "tag";
+            /**
+             * Format: date
+             * @description The period's first day in timezone.
+             */
+            from: string;
+            /**
+             * Format: date
+             * @description The period's last day in timezone, included.
+             */
+            to: string;
+            /** @description The workspace's timezone (IANA) that cuts the days. */
+            timezone: string;
+            /**
+             * Format: date-time
+             * @description The period as instants: from 00:00 in timezone.
+             */
+            starts_at: string;
+            /**
+             * Format: date-time
+             * @description The day after to at 00:00 in timezone (excluded).
+             */
+            ends_at: string;
+            /**
+             * Format: date-time
+             * @description Resolutions are counted from here: starts_at, or later when the workspace's status history starts after it (resolved and time to resolve then cover only part of the period; created and first response the whole of it).
+             */
+            resolved_from: string;
+            /**
+             * Format: date-time
+             * @description When the facts were last refreshed; null until they have been counted once.
+             */
+            updated_at: string | null;
+            /** @description False while the workspace's history is being counted the first time; the numbers are then empty. */
+            ready: boolean;
+            total?: components["schemas"]["ResultsReportNumbers"];
+            /** @description With group agent: every active team member (with zeros too) and every one who left with a number in the period, then Unassigned (agent null) when it counts anything; by created, most first, then by name. They add up to total. */
+            by_agent?: components["schemas"]["ResultsReportAgent"][];
+            /** @description With group tag: tags with a conversation in the period, by created, most first, then by name, at most tag_limit; then No tag (tag null) when it counts anything. A conversation with several tags counts under each. */
+            by_tag?: components["schemas"]["ResultsReportTag"][];
+            /** @description With group tag: tags with a conversation in the period (No tag not included). */
+            tags_total?: number;
+        };
+        ResultsReportNumbers: {
+            /** @description Conversations created in the period (report metric created). */
+            created: number;
+            /** @description Of them, those the team replied to (answered); a reply AI sent by itself does not count. */
+            answered: number;
+            /** @description Of them, those still without a first reply (waiting). One AI answered that the customer did not write to again is in neither. */
+            waiting: number;
+            first_response: components["schemas"]["ResultsReportDuration"];
+            /** @description Conversations whose last resolution falls in the period and that are still resolved or closed (resolved). */
+            resolved: number;
+            resolution: components["schemas"]["ResultsReportDuration"];
+        };
+        ResultsReportDuration: {
+            /** @description Null below 5 values. */
+            median_seconds: number | null;
+            /** @description Nearest-rank 90th percentile; null below 5 values. */
+            p90_seconds: number | null;
+        };
+        ResultsReportAgent: components["schemas"]["ResultsReportNumbers"] & {
+            /** @description The team member the conversations are assigned to now; null for Unassigned. */
+            agent: null | components["schemas"]["SatisfactionAgent"];
+            /** @description False for a team member deactivated or removed since (their name stays); true for Unassigned. */
+            active: boolean;
+        };
+        ResultsReportTag: components["schemas"]["ResultsReportNumbers"] & {
+            /** @description The tag; null for No tag. */
+            tag: null | {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            };
+        };
         ResultsShareLink: {
             /** Format: date-time */
             created_at: string;
@@ -6377,6 +9105,8 @@ export interface components {
         };
         SharedResults: {
             workspace_name: string;
+            /** @description The totals of "In your history" without any id, title, article, plan or date of the trial or renewal; null without an imported history. */
+            history: components["schemas"]["SharedResultsHistory"] | null;
             /**
              * @description UNVERIFIED when the baseline's import could not check that every ticket arrived (the page labels it); null for an import made before results existed.
              * @enum {string|null}
@@ -6402,6 +9132,218 @@ export interface components {
             windows: {
                 "30d": components["schemas"]["ResultsWindow"];
                 "7d": components["schemas"]["ResultsWindow"];
+            };
+        };
+        ResultsHistory: {
+            /**
+             * @description `none`: no import finished. `failed`: the import's reconcile report says FAILED, so nothing is added up (import again). `computing`: a part is still being worked out. `ready`: every part that can be worked out is.
+             * @enum {string}
+             */
+            state: "none" | "failed" | "computing" | "ready";
+            /**
+             * @description The help desk the history was imported from.
+             * @enum {string|null}
+             */
+            source_name: "Freshdesk" | "Help Scout" | null;
+            /**
+             * Format: uuid
+             * @description The stored counts; names them in the `result` filter.
+             */
+            snapshot_id: string | null;
+            /** Format: date-time */
+            computed_at: string | null;
+            /** @description The days counted: at most 90 before the latest full import. `from` is where those days start: the oldest ticket of a shorter history. A month's number is count × 30 / days, and is null below 30 days. */
+            window: null | {
+                /** Format: date-time */
+                from: string;
+                /** Format: date-time */
+                to: string;
+                days: number;
+            };
+            /** @description Minutes one reply takes the team. Without a value there is no hour total; Colliedesk never guesses it. */
+            minutes: {
+                /** @description The number in effect. */
+                value: number | null;
+                /** @enum {string|null} */
+                from: "time_entries" | "typed" | null;
+                /** @description The median of the time entries (logged minutes of a conversation divided by the team's replies); null below 5 conversations. */
+                measured: number | null;
+                /** @description The conversations the median was measured on. */
+                sample: components["schemas"]["HistoryCount"] | null;
+            };
+            /** @description Part 1, repeat questions an article can still take: a ready draft, or an article published since their tickets (`published`). A question still asked (`article`) counts in part 2. */
+            articles: {
+                /**
+                 * @description `import_again`: the import is older than this view; import again to count it.
+                 * @enum {string}
+                 */
+                state: "computing" | "ready" | "too_few" | "import_again";
+                progress: components["schemas"]["HistoryProgress"] | null;
+                /** @description Solved tickets with a team reply in a question with state `draft` or `published`. */
+                tickets: components["schemas"]["HistoryCount"] | null;
+                /** @description `tickets` × 30 / days, rounded to a whole ticket. */
+                tickets_a_month: number | null;
+                /** @description `tickets_a_month` × minutes, in hours to one decimal; null without minutes or below 30 days. Given as soon as this part is ready. */
+                hours_a_month: number | null;
+                /** @description The same kind of tickets in questions with no article yet. */
+                uncovered: components["schemas"]["HistoryCount"] | null;
+            };
+            /** @description Part 2, the other solved tickets, of which AI drafts were close on this share (the backtest). */
+            drafts: {
+                /**
+                 * @description `none`: no backtest was run (no AI provider). `too_few`: fewer than 20 tickets were scored.
+                 * @enum {string}
+                 */
+                state: "none" | "computing" | "ready" | "too_few";
+                /** @description The run scored 20 or more tickets but was stopped before the end. */
+                stopped: boolean;
+                progress: components["schemas"]["HistoryProgress"] | null;
+                /** Format: uuid */
+                backtest_id: string | null;
+                scored: components["schemas"]["HistoryCount"] | null;
+                close: components["schemas"]["HistoryCount"] | null;
+                partly: components["schemas"]["HistoryCount"] | null;
+                off: components["schemas"]["HistoryCount"] | null;
+                close_percent: number | null;
+                /** @description Every solved ticket with a team reply that part 1 does not count, those of still asked (`article`) questions among them. */
+                tickets: components["schemas"]["HistoryCount"] | null;
+                /** @description `tickets` × the close share × 30 / days, rounded to a whole ticket. */
+                tickets_a_month: number | null;
+                /** @description `tickets_a_month` × half the minutes, in hours to one decimal; null without minutes or below 30 days. Given as soon as this part is ready. */
+                hours_a_month: number | null;
+            };
+            /** @description The two parts' `hours_a_month` added up, so the written sum always adds to it. Null without minutes, while a part is computing, or with no part ready. A part that is not ready counts nothing and says why in its `state`. */
+            hours_a_month: number | null;
+            /** @description The counts behind the proofs; each null while its part is not ready. */
+            totals: {
+                /** @description Every ticket of the window. */
+                tickets: components["schemas"]["HistoryCount"] | null;
+                /** @description Questions asked by two tickets or more. */
+                questions: number | null;
+                repeat_tickets: components["schemas"]["HistoryCount"] | null;
+                /** @description Questions with an article draft ready to publish. */
+                drafts_ready: number | null;
+                /** @description Published articles that tickets still came in for once customers could read them. */
+                articles_still_asked: number | null;
+                still_asked_tickets: components["schemas"]["HistoryCount"] | null;
+            };
+            /** @description The questions asked most often, most tickets first. */
+            questions: components["schemas"]["HistoryQuestion"][];
+            questions_total: number;
+            /** @description The last 30 days, measured: null until a plan is paid; on a server without billing, given as soon as an import finished. The estimates above stay, also when every count here is 0. */
+            measured: null | {
+                /** @description Conversations with an AI draft sent nearly unchanged. */
+                drafts_sent_unchanged: components["schemas"]["HistoryMeasured"];
+                /** @description Replies AI sent by itself. */
+                auto_answered: components["schemas"]["HistoryMeasured"];
+                /** @description Customers who said a suggested article answered them, so they sent nothing. */
+                requests_avoided: {
+                    count: number;
+                    hours: number | null;
+                    /** Format: date-time */
+                    from: string;
+                    /** Format: date-time */
+                    to: string;
+                };
+                /** @description The three lines' `hours` added up (drafts count half the minutes, the other two all of them); null without minutes. */
+                hours: number | null;
+            };
+            switch: {
+                steps: components["schemas"]["HistorySwitchStep"][];
+                /** Format: date */
+                renews_on: string | null;
+                /** Format: date-time */
+                cancelled_at: string | null;
+            };
+        };
+        HistoryCount: {
+            count: number;
+            /** @description The `result` filter of GET /conversations that lists exactly these conversations. */
+            result: string;
+        };
+        HistoryMeasured: {
+            count: number;
+            /** @description The `result` filter of GET /conversations that lists exactly these conversations. */
+            result: string;
+            /** @description The hours this line saved, to one decimal; null without minutes. */
+            hours: number | null;
+        };
+        HistoryProgress: {
+            done: number;
+            total: number;
+        };
+        HistoryQuestion: {
+            /**
+             * Format: uuid
+             * @description The knowledge gap, or the article whose title the tickets match.
+             */
+            id: string;
+            /** @description The customers' words, masked; null without kb_articles:read. */
+            title: string | null;
+            tickets: number;
+            /** @description Of every ticket of the window. */
+            share_percent: number;
+            /** @description Tickets of this question the backtest scored. */
+            replayed: number;
+            /** @description Of those, how many drafts were close. */
+            close: number;
+            /**
+             * @description `article`: a published article exists and tickets still came in once customers could read it (`still_asked`). `published`: customers could read its article only after these tickets. `draft`: a draft is ready.
+             * @enum {string}
+             */
+            state: "article" | "published" | "draft" | "none";
+            article: null | {
+                /** Format: uuid */
+                id: string;
+                title: string;
+                status: components["schemas"]["KBArticleStatus"];
+            };
+            result: string;
+        };
+        HistorySwitchStep: {
+            /** @enum {string} */
+            key: "import" | "answers" | "invite" | "domain" | "email" | "cancel";
+            /** @enum {string} */
+            status: "done" | "todo" | "running" | "skipped";
+            /**
+             * @description Why the step is skipped or not done, when a reason is known.
+             * @enum {string|null}
+             */
+            detail: "skipped_by_team" | "too_few" | "no_offer" | "import_failed" | null;
+            /** @description answers: the drafts waiting to be published. */
+            count: number | null;
+            /** @description The page of the web app where the step is done; null when it is done on this view. */
+            url: string | null;
+        };
+        SharedResultsHistory: {
+            /** @enum {string} */
+            source_name: "Freshdesk" | "Help Scout";
+            window: {
+                /** Format: date-time */
+                from: string;
+                /** Format: date-time */
+                to: string;
+                days: number;
+            };
+            minutes: {
+                value: number | null;
+            };
+            hours_a_month: number | null;
+            articles: {
+                tickets_a_month: number | null;
+                hours_a_month: number | null;
+            };
+            drafts: {
+                tickets_a_month: number | null;
+                hours_a_month: number | null;
+                close_percent: number | null;
+            };
+            totals: {
+                tickets: number | null;
+                questions: number | null;
+                repeat_tickets: number | null;
+                drafts_ready: number | null;
+                articles_still_asked: number | null;
             };
         };
         ResultsHoursSaved: null | {
@@ -6502,11 +9444,128 @@ export interface components {
                 median_minutes: number | null;
                 conversations: number;
             };
+            /** @description Customer ratings (docs/user/results.md "Customer satisfaction"), Colliedesk's numbers only (null for the imported history): the rating requests sent in the window, by the day each was sent, and the customers' last answers to them. A share link leaves out by_agent. */
+            satisfaction?: null | components["schemas"]["ResultsSatisfaction"];
             ai: null | {
                 sent_unchanged: number;
                 sent_edited: number;
                 discarded: number;
                 conversations_sent_unchanged: number;
+                /** @description Shadow auto-answer, on the team's page only (a share link leaves it out). Counted over the last window-many calendar days in the workspace's timezone, by the day each automatic draft was written, for customer emails that needed a reply, once a person decided on the draft or it ended. */
+                shadow?: {
+                    /** Format: date-time */
+                    from: string;
+                    /**
+                     * Format: date-time
+                     * @description Exclusive: midnight after today.
+                     */
+                    to: string;
+                    /** @description The workspace timezone the days are cut in (IANA). */
+                    timezone: string;
+                    /** @description Whether drafts wrote themselves on the workspace or a channel when the numbers were worked out. */
+                    measuring: boolean;
+                    /** @description Automatic drafts for an email that needed a reply (metric ai_shadow_eligible). */
+                    eligible: number;
+                    /** @description Of them, those AI would have sent by itself (ai_shadow_would_send). */
+                    would_send: number;
+                    /** @description Of those, sent nearly unchanged by a person (ai_shadow_right). */
+                    right: number;
+                    /** @description Sent edited, discarded by a person, or answered with another reply (ai_shadow_wrong). */
+                    wrong: number;
+                    /** @description No label yet, or none (ai_shadow_unlabelled). */
+                    unlabelled: number;
+                    /** @description right of right + wrong (ai_shadow_precision), 0 to 1; null below 5 labels. An upper bound: the person read the draft before deciding. */
+                    precision: number | null;
+                    /** @description would_send of eligible, 0 to 1; null without an eligible draft. */
+                    coverage: number | null;
+                    /** @description Every calendar day of the window, oldest first, zero counts included. */
+                    days: {
+                        /** Format: date */
+                        date: string;
+                        eligible: number;
+                        would_send: number;
+                        right: number;
+                        wrong: number;
+                    }[];
+                };
+                /** @description Replies AI sent by itself, on the team's page only (a share link leaves it out). Counted as shadow is, by the day each automatic draft was written in the workspace's timezone. The shadow numbers leave these replies out. */
+                auto_answer?: {
+                    /** @description Replies AI sent that resolved the question (metric ai_auto_confirmed): the customer said it helped, or stayed quiet 7 days with no reply of the team. Never one the customer said did not help. */
+                    confirmed: number;
+                    helped: number;
+                    silent: number;
+                    /** @description The customer asked for a person (metric ai_auto_didnt). Wrong for the gate, never a check. */
+                    didnt: number;
+                    /** @description confirmed of questions, 0 to 1: the share of questions AI resolved by itself; null without a question. */
+                    coverage: number | null;
+                    /** @description AI spend on the drafts AI sent, per confirmed resolution, in micro-dollars; null without one. Nothing is charged per resolution yet (#262). */
+                    cost_per_resolution_micro_usd: number | null;
+                    /** @description The target of auto-answer: AI resolves 80% of the questions in the first 7 calendar days (in the workspace's timezone) from the start, the workspace's creation or its newest finished import (from). Counted by the day each question arrived: confirmed resolutions, replies AI sent still waiting for their confirmation, and questions that needed a person. A day is final 7 days after it ended. The same in every window; null after day 30. */
+                    since_start: null | {
+                        /** Format: date-time */
+                        started_at: string;
+                        /** @enum {string} */
+                        from: "workspace" | "import";
+                        timezone: string;
+                        /** @description Today's day, 1 on the start day. */
+                        day: number;
+                        /** @description 7 */
+                        of: number;
+                        /** @description 0.8 */
+                        target: number;
+                        questions: number;
+                        confirmed: number;
+                        awaiting: number;
+                        needed_person: number;
+                        /** @description confirmed of questions, 0 to 1; null without a question. */
+                        coverage: number | null;
+                        /** @description Day 1 to today, at most 7. */
+                        days: {
+                            day: number;
+                            /** Format: date */
+                            date: string;
+                            questions: number;
+                            confirmed: number;
+                            awaiting: number;
+                            needed_person: number;
+                            coverage: number | null;
+                            final: boolean;
+                            /**
+                             * Format: date
+                             * @description The day its numbers stop changing: 7 days after it.
+                             */
+                            final_on: string;
+                        }[];
+                    };
+                    /** Format: date-time */
+                    from: string;
+                    /** Format: date-time */
+                    to: string;
+                    timezone: string;
+                    /** @description Drafts were at auto on an email channel when the numbers were worked out. */
+                    on: boolean;
+                    /** @description Automatic drafts for a customer email that needed a reply (as shadow eligible, replies AI sent included). */
+                    questions: number;
+                    /** @description Of them, replies AI sent by itself (metric ai_auto_sent). */
+                    sent: number;
+                    /** @description A person checked it right (ai_auto_checked_right). */
+                    checked_right: number;
+                    /** @description A person checked it wrong (ai_auto_checked_wrong). */
+                    checked_wrong: number;
+                    /** @description A person is asked to check it and nobody did yet (ai_auto_to_check). */
+                    to_check: number;
+                    /** @description checked_right of the checked, 0 to 1; null below 5 checks. */
+                    precision: number | null;
+                    days: {
+                        /** Format: date */
+                        date: string;
+                        questions: number;
+                        sent: number;
+                        confirmed: number;
+                        checked_right: number;
+                        checked_wrong: number;
+                    }[];
+                };
             };
         };
         AIUsage: {
@@ -6514,7 +9573,7 @@ export interface components {
             allowance: components["schemas"]["AIAllowance"] | null;
             rows: {
                 /** @enum {string} */
-                feature: "check" | "triage" | "draft" | "chat" | "intake";
+                feature: "check" | "triage" | "draft" | "chat" | "intake" | "backtest";
                 /** @enum {string} */
                 billed_to: "server" | "workspace_key";
                 provider_label: string;
@@ -6528,6 +9587,484 @@ export interface components {
                 /** @description What the provider itself said the calls cost, in its own unit (OpenRouter: credits), never converted to dollars; null when it said nothing. */
                 provider_cost: number | null;
             }[];
+        };
+        AIBacktestInput: {
+            /**
+             * @description The most conversations to replay, newest reply first.
+             * @default 200
+             */
+            sample_size: number;
+            /**
+             * @description as_of_reply: the articles as they stood when each reply was sent (one edited since is left out); current: today's. Past conversations are always as of the reply.
+             * @default as_of_reply
+             * @enum {string}
+             */
+            knowledge: "as_of_reply" | "current";
+            /** @description Grade on another model than the drafts'. */
+            judge?: {
+                /** @enum {string} */
+                source: "server" | "provider";
+                /** Format: uuid */
+                provider_id?: string;
+                model: string;
+            };
+            /** @description The models to draft with (the reply drafts feature's by default); two or three compare them: one run each, on one sample, graded by one judge, one after another. */
+            drafts?: {
+                /** @enum {string} */
+                source: "server" | "provider";
+                /** Format: uuid */
+                provider_id?: string;
+                model: string;
+            }[];
+            /**
+             * Format: uuid
+             * @description Run again on the conversations of this ended backtest, with its judge; sample_size and judge are left out.
+             */
+            sample_of?: string;
+            /** @description With purpose procedures: the procedures to try, each as its newest version (all that are not in the trash when left out). */
+            procedures?: string[];
+            /**
+             * @description procedures: try procedures on past conversations before they go live (docs/user/ai-procedures.md): AI picks one for each conversation as for a live draft, writes it without any lookup and grades it against the team's reply; drafts and sample_of are left out. backtest (the default), or auto_answer_gate: a check of the workspace for AI sending replies by itself ("Run the replay"). It replays 400 past conversations as of each reply with the model drafts use, leaving out those an earlier check that did not pass replayed (skipped_checked); graded by the drafts' own judge; sample_size, knowledge, judge, drafts and sample_of are left out. Only such a run opens auto-answer.
+             * @default backtest
+             * @enum {string}
+             */
+            purpose: "backtest" | "auto_answer_gate" | "procedures";
+            /** @description Required true: the person confirmed the estimate. */
+            confirm?: boolean;
+            /** @description Required: the estimate the person confirmed (null when it had none). */
+            estimate_micro_usd?: number | null;
+        };
+        AIBacktestModel: {
+            /** @enum {string} */
+            source: "server" | "provider";
+            /**
+             * Format: uuid
+             * @description The workspace's provider; null for the server's, or once the provider was deleted.
+             */
+            provider_id: string | null;
+            provider_label: string;
+            model: string;
+        };
+        AIBacktestEstimateModel: components["schemas"]["AIBacktestModel"] & {
+            calls: number;
+            /** @description Null when not priced (a workspace's own provider). */
+            micro_usd: number | null;
+        };
+        AIBacktestEstimate: {
+            /** @enum {string} */
+            knowledge: "as_of_reply" | "current";
+            /** @enum {string} */
+            purpose: "backtest" | "auto_answer_gate" | "procedures";
+            /** @description A check for auto-answer: the conversations it leaves out because an earlier check that did not pass replayed them (available counts the rest). 0 for a backtest. */
+            skipped_checked: number;
+            requested_size: number;
+            /** @description What would be replayed: 0 when there are too few replies. */
+            sample_size: number;
+            /** @description Resolved or closed conversations with an agent reply to a customer message: those a run can replay. */
+            available: number;
+            /** @description Resolved or closed conversations. */
+            resolved: number;
+            /** @description Set when the allowance left pays for fewer replays than asked. */
+            capped_to: number | null;
+            /** @description false below min_replies: a run replays none, sorts the inbox and ends not_enough_replies; a trial of procedures is refused (400), and has no sorting. */
+            enough_replies: boolean;
+            min_replies: number;
+            /** @description The sorting pass: the latest sort_size conversations of the inbox (not spam, with a customer message), one call each on the first draft model; null for a run again, which shows the earlier run's. */
+            sorting: null | {
+                sort_size: number;
+                /** @description The conversations it could sort. */
+                considered: number;
+                /** @description Set when the allowance left pays for fewer sorts. */
+                capped_to: number | null;
+                calls: number;
+                micro_usd: number | null;
+            };
+            /** @description Set when the allowance left cannot pay for the replays a score needs (20, or a smaller sample), even with no sorting; or, with too few replies to replay, for one sort: a start is refused (402 ai_allowance_reached). */
+            allowance_short: null | {
+                needed_micro_usd: number;
+                left_micro_usd: number;
+                replays: number;
+            };
+            /** @description Each draft model's drafts (sample_size each) and their cost; the first is draft. */
+            per_model: components["schemas"]["AIBacktestEstimateModel"][];
+            /** @description The earlier run a run again replays; kept of its sample_size conversations are left. */
+            sample_of: null | {
+                /** Format: uuid */
+                id: string;
+                /** Format: date-time */
+                created_at: string;
+                sample_size: number;
+                kept: number;
+                /** @enum {string} */
+                knowledge: "as_of_reply" | "current";
+            };
+            /** @description A draft and a grade per conversation replayed (per model), a call per conversation sorted, and one that picks the procedure where procedures are used. */
+            calls: number;
+            /** @description What it would cost on the server's provider, in millionths of a US dollar; null when every call goes to a workspace's own provider, which bills it. */
+            estimate_micro_usd: number | null;
+            /** @description Every provider that would receive the conversations, once each; the judge also reads the agent's real reply. */
+            recipients: {
+                /** @enum {string} */
+                role: "draft" | "judge" | "draft_and_judge";
+                /** @enum {string} */
+                source: "server" | "provider";
+                provider_label: string;
+                model: string;
+                calls: number;
+                micro_usd: number | null;
+            }[];
+            /** @description What is left of this month's included AI; null when no call is priced or the plan has no limit. */
+            allowance: null | {
+                left_micro_usd: number;
+                limit_micro_usd: number;
+            };
+            /** @description About how long the run takes (the models of a comparison run one after another). */
+            minutes: number;
+            draft: components["schemas"]["AIBacktestEstimateModel"];
+            judge: components["schemas"]["AIBacktestEstimateModel"];
+            /** @description A trial of procedures: conversations it leaves out because one of the procedures it tries was written from them; available counts the rest. 0 otherwise. */
+            procedure_sources_left_out: number;
+        };
+        AIBacktestTally: {
+            close: number;
+            partly: number;
+            off: number;
+        };
+        AIBacktestTagTally: components["schemas"]["AIBacktestTally"] & {
+            /**
+             * Format: uuid
+             * @description Null: the conversations without a tag.
+             */
+            tag_id: string | null;
+            name: string;
+            /** @description Scored conversations with this tag; one with two tags counts in both. */
+            replayed: number;
+        };
+        /** @description Where the run's conversations are, the one source every sentence about it counts from (the report, the Results card, the email). A conversation replayed is drafted + failed (in a trial of procedures, + no_procedure). */
+        AIBacktestCounts: {
+            /** @description The conversations chosen to replay. */
+            sampled: number;
+            /** @description Rows with a draft written that did not fail (scored, or waiting for their grade). */
+            drafted: number;
+            scored: number;
+            /** @description Rows whose draft or grade failed (a refused or unreadable answer); each has its error_code. */
+            failed: number;
+            /** @description A trial of procedures: conversations no procedure fitted, which are not drafted or graded (0 otherwise). */
+            no_procedure: number;
+            /** @description A trial of procedures: conversations AI could not choose a procedure for, counted in failed too (0 otherwise). */
+            pick_failed: number;
+            /** @description Rows not replayed yet; they stay when a run stops. */
+            pending: number;
+            /** @description Rows an import undone took since. */
+            removed: number;
+            /** @description Conversations the sorting pass sorted, those whose sort failed left out (0 for a run without one). */
+            sorted: number;
+            /** @description Conversations the sorting pass was to sort (0 for a run without one). */
+            sort_size: number;
+            /** @description Conversations not sorted yet: a run stopped while some were left stopped while it sorted, before any replay. */
+            sort_pending: number;
+        };
+        AIBacktestPerson: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        AIBacktest: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description waiting: a model of a comparison that runs once the one before it ended.
+             * @enum {string}
+             */
+            state: "queued" | "running" | "waiting" | "finished" | "failed" | "cancelled" | "not_enough_replies";
+            /** @description Why it stopped: not_enough_replies, ai_allowance_reached, over_estimate (it spent 1.2 times its estimate), provider_gone, workspace_locked, interrupted, cancelled (a person stopped it), a provider error code. */
+            error_code: string | null;
+            /**
+             * @description import: started by itself after the first import, with reply drafts on the server's provider.
+             * @enum {string}
+             */
+            trigger: "import" | "manual";
+            /** @enum {string} */
+            knowledge: "as_of_reply" | "current";
+            requested_size: number;
+            counts: components["schemas"]["AIBacktestCounts"];
+            /** @description When the run started, resolved or closed conversations and those of them with an agent reply to replay. */
+            replies: {
+                with_reply: number;
+                resolved: number;
+            };
+            /** @description Published articles edited after the earliest reply replayed, which as_of_reply leaves out of the replays before their edit. */
+            kb_left_out: number;
+            draft: components["schemas"]["AIBacktestModel"];
+            judge: components["schemas"]["AIBacktestModel"];
+            grader_version: string;
+            /** @description The estimate confirmed; null when it had none. */
+            estimate_micro_usd: number | null;
+            /** @description What its calls cost on the server's provider; null on a workspace's own provider. */
+            cost_micro_usd: number | null;
+            /** @description What a workspace's own provider itself said its calls cost, in its own unit (OpenRouter: credits), never dollars; null when it said nothing. */
+            provider_cost: number | null;
+            /** @description The average time of a draft call alone, from its usage (not its grade, not the queue's wait); null before the first draft. */
+            seconds_per_draft: number | null;
+            /** @description Who confirmed it, or ran the import that started it; the email goes to them. */
+            requested_by: null | components["schemas"]["AIBacktestPerson"];
+            /** @description Who stopped it; null when it was not stopped by a person. */
+            stopped_by: null | components["schemas"]["AIBacktestPerson"];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            started_at: string | null;
+            /** Format: date-time */
+            finished_at: string | null;
+            totals: components["schemas"]["AIBacktestTally"];
+            /** @description Only in the report of one run; empty in the list. */
+            by_tag: components["schemas"]["AIBacktestTagTally"][];
+            /** @description Only in the report of one run; empty in the list. The scores per ticket type the team set (`type` null: conversations without one), the source of the sorting's types. */
+            by_type: (components["schemas"]["AIBacktestTally"] & {
+                type: string | null;
+                replayed: number;
+            })[];
+            /** @description What came in: the run's sorting pass, or the one it shows (from_run). Only in the report of one run; null in the list and for a run without one. */
+            sorting: null | components["schemas"]["AIBacktestSorting"];
+            /** @description Only in the report of one run; empty in the list. The scored rows that were not close, per cause. */
+            by_cause: {
+                /** @enum {string} */
+                cause: "needed_image" | "needed_lookup" | "needed_fix_status" | "missing_knowledge" | "other";
+                count: number;
+            }[];
+            /**
+             * Format: uuid
+             * @description The runs compared on one sample; a run alone is its own group.
+             */
+            group_id: string;
+            /** @description The order the models of a comparison run in. */
+            group_position: number;
+            /**
+             * Format: uuid
+             * @description The earlier run a run again replayed; null once it was deleted.
+             */
+            sample_of_run_id: string | null;
+            /**
+             * @description auto_answer_gate: a check of the workspace for AI sending replies by itself; its auto-answer numbers are GET /api/v1/ai/backtests/{id}/auto-answer. procedures: a trial of procedures.
+             * @enum {string}
+             */
+            purpose: "backtest" | "auto_answer_gate" | "procedures";
+            /** @description The procedures the run uses, at the version it uses: those a trial tries (purpose procedures), or those live when a backtest started. Empty when it uses none. */
+            procedures: {
+                /** Format: uuid */
+                id: string;
+                version: number;
+                name: string;
+            }[];
+            /** @description A trial: conversations left out of its sample because a procedure it tries was written from them (docs/user/ai-procedures.md), so its score is not measured on what it was taken from. 0 otherwise. */
+            procedure_sources_left_out: number;
+            /** @description Only in the report of one run; empty in the list and when the run uses no procedure. Per procedure: conversations it was chosen for (chosen of counts.sampled is its coverage), how they scored, how many needed a lookup (the trial looks nothing up) and how many it hands to a person. Each number lists its conversations with GET /api/v1/ai/backtests/{id}/rows?procedure=. */
+            by_procedure: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                version: number;
+                chosen: number;
+                scored: number;
+                close: number;
+                partly: number;
+                off: number;
+                needed_lookup: number;
+                handed_off: number;
+            }[];
+            /** @description Every run of the comparison, in the order they run (a run alone lists itself). Only in the report of one run; empty in the list. Cost and time a draft count the draft call alone, never its grade. */
+            group: {
+                /** Format: uuid */
+                run_id: string;
+                draft: components["schemas"]["AIBacktestModel"];
+                /** @enum {string} */
+                state: "queued" | "running" | "waiting" | "finished" | "failed" | "cancelled" | "not_enough_replies";
+                /** @description Why that model's run stopped or failed, as the run's own error_code. */
+                error_code: string | null;
+                scored: number;
+                sample_size: number;
+                totals: components["schemas"]["AIBacktestTally"];
+                by_tag: components["schemas"]["AIBacktestTagTally"][];
+                /** @description Null when the draft model is not priced. */
+                cost_per_draft_micro_usd: number | null;
+                /** @description What the draft model's provider itself said a draft cost, in its own unit (OpenRouter: credits), never dollars; null when it said nothing. */
+                provider_cost_per_draft: number | null;
+                seconds_per_draft: number | null;
+                /** @enum {string} */
+                knowledge: "as_of_reply" | "current";
+                /**
+                 * Format: date-time
+                 * @description Null for a model that never started (waiting, or cancelled before it did).
+                 */
+                started_at: string | null;
+                /** Format: date-time */
+                finished_at: string | null;
+            }[];
+            /** @description The earlier run a run again replayed, both counted on the conversations scored in both runs (while this run replays, those it scored so far); null for a run without one, or once it was deleted. Only in the report of one run. */
+            before: null | {
+                /** Format: uuid */
+                run_id: string;
+                /** Format: date-time */
+                created_at: string;
+                /** @enum {string} */
+                knowledge: "as_of_reply" | "current";
+                kb_left_out: number;
+                /** @description Conversations scored in both runs: what before and after are counted on. */
+                compared: number;
+                totals: components["schemas"]["AIBacktestTally"];
+                by_tag: components["schemas"]["AIBacktestTagTally"][];
+                /** @description This run's scores on the same conversations. */
+                after_totals: components["schemas"]["AIBacktestTally"];
+                after_by_tag: components["schemas"]["AIBacktestTagTally"][];
+            };
+        };
+        AIBacktestSorting: {
+            /**
+             * @description done: every conversation sorted or failed; failed: the run stopped while it sorted (its error_code says why).
+             * @enum {string}
+             */
+            state: "queued" | "running" | "done" | "failed";
+            sort_size: number;
+            sorted: number;
+            /** @description Conversations whose sort failed; each sorted row has its error_code. */
+            failed: number;
+            /** @description Automated mail: no person needed to answer these (the model's judgement). */
+            automated: number;
+            /** @description Conversations the team marked spam in the same span, left out of the sorting. */
+            marked_spam: number;
+            /** @description Sorted conversations an import undone took since. */
+            removed: number;
+            /** @description What the sorting cost on the server's provider, apart from the replays; null on a workspace's own key. */
+            cost_micro_usd: number | null;
+            /** @description What the sorted conversations that were not automated mail needed. */
+            needs: {
+                code_change: number;
+                lookup: number;
+                knowledge: number;
+                operation: number;
+            };
+            /** @description The model's ticket types against the team's (not automated mail, with a type set); null when the workspace has no ticket types. */
+            types: null | {
+                labelled: number;
+                matched: number;
+                by_type: {
+                    type: string;
+                    labelled: number;
+                    matched: number;
+                }[];
+            };
+            /** @description The earlier run whose sorting this run shows; null when it sorted itself. */
+            from_run: null | {
+                /** Format: uuid */
+                id: string;
+                /** Format: date-time */
+                created_at: string;
+            };
+        };
+        AIBacktestSortedItem: {
+            /** Format: uuid */
+            conversation_id: string;
+            number: number | null;
+            subject: string;
+            /** @enum {string} */
+            state: "queued" | "sorted" | "failed";
+            /** @description Null before it is sorted. */
+            automated: boolean | null;
+            /**
+             * @description Null for automated mail and before it is sorted.
+             * @enum {string|null}
+             */
+            need: "code_change" | "lookup" | "knowledge" | "operation" | null;
+            /** @description The type the team set. */
+            type_expected: string | null;
+            /** @description The type the model picked; null when none fitted. */
+            type_guess: string | null;
+            /** @description The model's reason; erased 90 days after the run ended (text_cleared). */
+            reason: string | null;
+            error_code: string | null;
+            text_cleared: boolean;
+        };
+        AIBacktestSortedPage: {
+            items: components["schemas"]["AIBacktestSortedItem"][];
+            total: number;
+            next_before: number | null;
+        };
+        AIBacktestRow: {
+            /** Format: uuid */
+            conversation_id: string;
+            number: number | null;
+            subject: string;
+            tags: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            }[];
+            /** @enum {string} */
+            state: "queued" | "drafted" | "scored" | "failed" | "no_procedure";
+            /** @description The procedure the row was written under, in a trial and in a backtest run while procedures were live; null when it followed none. */
+            procedure: null | {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                version: number;
+            };
+            /** @description The procedure said a person has to take this over. */
+            handed_off: boolean;
+            /** @enum {string|null} */
+            score: "close" | "partly" | "off" | null;
+            /** @enum {string|null} */
+            cause: "needed_image" | "needed_lookup" | "needed_fix_status" | "missing_knowledge" | "other" | null;
+            /** @description Word match of the draft to the reply, 0 to 1 (the measure of a draft sent unchanged): a second number, not the grade. */
+            similarity: number | null;
+            /**
+             * Format: date-time
+             * @description When the agent's reply was sent: the draft read nothing written from then on.
+             */
+            replay_at: string;
+            error_code: string | null;
+        };
+        AIBacktestRowPage: {
+            items: components["schemas"]["AIBacktestRow"][];
+            /** @description The rows the filters keep. */
+            total: number;
+            next_before: number | null;
+        };
+        AIBacktestRowDetail: components["schemas"]["AIBacktestRow"] & {
+            /** @enum {string} */
+            knowledge: "as_of_reply" | "current";
+            /** @description Null before the draft, and 90 days after the run ended (text_cleared). */
+            draft_text: string | null;
+            /** @description What the agent sent, read from the message. */
+            real_reply_text: string | null;
+            /** @description The agent who sent the reply. */
+            agent: null | components["schemas"]["AIBacktestPerson"];
+            /** @description The judge's one sentence; erased with the draft. */
+            reason: string | null;
+            missing_info: string | null;
+            reply_needed: boolean | null;
+            warnings: {
+                kind: string;
+                value: string;
+            }[];
+            sources: components["schemas"]["AISource"][];
+            cost_micro_usd: number | null;
+            /** @description What the customer wrote before the reply, oldest first. */
+            customer_messages: {
+                text: string;
+                /** Format: date-time */
+                created_at: string;
+            }[];
+            /** @description The draft's text and reason were erased 90 days after the run ended; its score stays. */
+            text_cleared: boolean;
+            /** @description Where the row sits among those the filters keep. */
+            position: {
+                index: number;
+                total: number;
+                /** Format: uuid */
+                prev_id: string | null;
+                /** Format: uuid */
+                next_id: string | null;
+            };
         };
         AIDraft: {
             /** Format: uuid */
@@ -6562,22 +10099,39 @@ export interface components {
             missing_info: string | null;
             /** @description The articles and solved conversations the draft used, named from the database. */
             sources: components["schemas"]["AISource"][];
-            /** @description An email address, a number, another customer's name, a word in an alphabet the conversation does not use, a masked detail ([email], [number], [company]) copied from a past conversation, or a link (with or without https://) that neither this conversation nor a knowledge base article the draft was given holds, in the draft but not in this conversation. Check before sending. */
+            /** @description The procedure this draft followed; null for a draft that followed none. */
+            procedure: null | components["schemas"]["AIDraftProcedure"];
+            /**
+             * @description How the choice of a procedure came out: picked; none (none fits, or a person chose to follow none; nothing was looked up); failed (AI could not choose: nothing was looked up, and it is never sent by itself). Null while nothing was chosen, when a person named a procedure, or when no procedure is live.
+             * @enum {string|null}
+             */
+            procedure_pick: "picked" | "none" | "failed" | null;
+            /**
+             * @description Who chose the procedure, or to follow none. Null while nothing was chosen or no procedure is live.
+             * @enum {string|null}
+             */
+            procedure_chosen_by: "ai" | "person" | null;
+            /** @description What AI read from the workspace's MCP servers while writing this draft: the lookups the last writing used, and the ones that failed, oldest first; empty when none. A draft with lookups is never sent by itself (`auto_send_excluded` looked_up). In a list, `result` is cut at 300 characters (`result_cut`); GET one draft for the whole stored result. The lines are written by the server, never by the model, and input and result are erased with the draft's text. */
+            lookups: components["schemas"]["AIDraftLookup"][];
+            /** @description An email address, a number, another customer's name, a word in an alphabet the conversation does not use, a masked detail ([email], [number], [company]) copied from a past conversation, or a link (with or without https://) that neither this conversation nor a knowledge base article the draft was given holds, in the draft but not in this conversation. unverified_customer: a lookup about the contact ran, but it is not proven that the contact wrote the latest message (the address that did is the value). Check before sending. */
             warnings: {
                 /** @enum {string} */
-                kind: "email" | "number" | "name" | "script" | "placeholder" | "link";
+                kind: "email" | "number" | "name" | "script" | "placeholder" | "link" | "unverified_customer";
                 value: string;
             }[];
             model: string | null;
-            /** @enum {string|null} */
-            outcome: "sent_unchanged" | "sent_edited" | "discarded" | "superseded" | "expired" | null;
+            /**
+             * @description auto_sent: AI sent it by itself after its hold (drafts at auto); its reply is sent_message_id.
+             * @enum {string|null}
+             */
+            outcome: "sent_unchanged" | "sent_edited" | "discarded" | "superseded" | "expired" | "auto_sent" | null;
             /** @description How close the sent reply stayed to the draft, 0 to 1 by words; 0.9 and above is sent_unchanged. */
             similarity: number | null;
             /** Format: uuid */
             sent_message_id: string | null;
             /** Format: uuid */
             requested_by_agent_id: string | null;
-            /** @description Written by itself when a customer wrote (the draft feature's automatic mode), not asked for by a person; the whole team sees it. Never sent by itself. */
+            /** @description Written by itself when a customer wrote (the draft feature's automatic mode), not asked for by a person; the whole team sees it. AI sends by itself only when an admin turned on Auto and every article it cites has earned it; otherwise a person presses Send. */
             automatic: boolean;
             /**
              * Format: uuid
@@ -6599,6 +10153,645 @@ export interface components {
              * @description When an earlier written draft was last brought back (POST …/restore).
              */
             restored_at: string | null;
+            /** @description Shadow auto-answer: whether this automatic draft was a send candidate when it was written: a reply was needed, the message came by email, nothing was missing or flagged, it cited only published knowledge base articles in a shown language, the conversation was open and the email came from the contact. Null until the draft was decided or ended (showing it earlier would sway the person deciding), for a person's draft, and for drafts written before shadow mode. */
+            auto_send_candidate: boolean | null;
+            /** @description Whether AI would have sent it by itself: a candidate whose every cited article had earned its gate when it was written (GET /api/v1/ai/draft/readiness). Null as auto_send_candidate is. */
+            would_auto_send: boolean | null;
+            /**
+             * @description Why AI would not have sent it: the first rule it failed. workspace_not_ready and article_not_ready are a candidate the gate kept back. Null when it would have sent it, and as auto_send_candidate is.
+             * @enum {string|null}
+             */
+            auto_send_excluded: "no_reply_needed" | "not_email" | "looked_up" | "procedure" | "procedure_pick_failed" | "missing_info" | "warnings" | "no_article" | "not_public" | "not_open" | "sender_unverified" | "workspace_not_ready" | "article_not_ready" | null;
+            /** @description The gate as it stood when a candidate was written; it never changes afterwards. Null for a draft that was no candidate, and as auto_send_candidate is. */
+            gate_snapshot: null | {
+                /** Format: date-time */
+                at: string;
+                workspace: components["schemas"]["AutoAnswerWorkspaceGate"];
+                articles: components["schemas"]["AutoAnswerArticleGate"][];
+            };
+            /**
+             * Format: date-time
+             * @description Where drafts are at auto: when AI sends this reply unless someone stops it (5 minutes after it was written; POST …/auto-send/stop). Only a draft AI would send, to mail that passed an aligned DMARC check, waits; null otherwise. Shown while it waits, so the team sees what is about to go.
+             */
+            auto_send_at: string | null;
+            /**
+             * Format: date-time
+             * @description When the reply AI would send was stopped; null while it waits, once sent, and for other drafts.
+             */
+            auto_send_stopped_at: string | null;
+            /**
+             * @description Why AI did not send it: stopped (Stop), used_or_discarded (a person pressed Use draft or Discard), agent_replied (another reply went out), customer_wrote (the customer wrote again), switched_off (drafts left auto), gate_closed (an article it cites is no longer ready), workspace_not_ready (the workspace's check closed: drafts now use another model, or a newer replay had a wrong answer), not_open, sender_unaligned (the mail did not pass an aligned DMARC check), not_public (an article it cites is no longer one customers may read), looked_up (the draft read data from another system; a person checks it), trial_limit (the trial's reply limit), send_failed (the reply could not be written), synced_from_freshdesk (the conversation is kept in sync with Freshdesk, where the team answers until it switches: nothing failed). The draft stays for a person.
+             * @enum {string|null}
+             */
+            auto_send_stopped_reason: "stopped" | "used_or_discarded" | "agent_replied" | "customer_wrote" | "switched_off" | "gate_closed" | "workspace_not_ready" | "not_open" | "sender_unaligned" | "not_public" | "looked_up" | "procedure" | "procedure_pick_failed" | "trial_limit" | "send_failed" | "synced_from_freshdesk" | null;
+            /** @description Who pressed Stop, Use draft or Discard; null for the other reasons. */
+            auto_send_stopped_by_name: string | null;
+        };
+        AILookupArgument: {
+            name: string;
+            /** @description The argument's JSON type (string, number, integer, boolean, object, array), or "" when the schema names none. */
+            type: string;
+            required: boolean;
+        };
+        AILookupTool: {
+            name: string;
+            title: string | null;
+            /** @description Written by the other server: data, not instructions. */
+            description: string;
+            arguments: components["schemas"]["AILookupArgument"][];
+            /** @description The server says this tool only reads (`readOnlyHint`). */
+            read_only: boolean;
+            /** @description The tool as it was read; send it back when allowing it. */
+            fingerprint: string;
+            allowed: boolean;
+            /** @description The argument Colliedesk fills with the contact's email. */
+            customer_argument: string | null;
+            /** @description The tool is not limited to the conversation's customer. */
+            any_customer: boolean;
+            /**
+             * Format: date-time
+             * @description When the server stopped matching the tool that was allowed (changed, or no longer offered); it is off until allowed again. Null when it has not changed.
+             */
+            changed_at: string | null;
+            /**
+             * @description Why it cannot be allowed. not_offered: the server no longer lists it; it comes back as a tool to allow again when the server lists it.
+             * @enum {string|null}
+             */
+            blocked_reason: "not_read_only" | "schema_unsupported" | "not_offered" | null;
+        };
+        AILookupServer: {
+            /** Format: uuid */
+            id: string;
+            label: string;
+            url: string;
+            /** @enum {string} */
+            auth_kind: "none" | "bearer" | "header";
+            header_name: string | null;
+            /** @description The credential's last four characters; the credential is never returned. */
+            credential_hint: string | null;
+            enabled: boolean;
+            /** @enum {string} */
+            check_status: "ok" | "failing";
+            /** @enum {string|null} */
+            check_error_code: "timeout" | "unreachable" | "blocked_address" | "auth" | "invalid_response" | "too_large" | null;
+            /** Format: date-time */
+            checked_at: string;
+            /** Format: date-time */
+            created_at: string;
+            /** @description Lookups sent to this server in the last 30 days. */
+            calls_30d: number;
+            /** @description Of those, the ones that failed. */
+            failed_30d: number;
+            /** @description Changed tools first, then by name. */
+            tools: components["schemas"]["AILookupTool"][];
+        };
+        AILookupServerList: {
+            servers: components["schemas"]["AILookupServer"][];
+            server_limit: number;
+            /** @description Allowed tools in the workspace at most. */
+            tool_limit: number;
+            allowed_tools: number;
+            can_store_credentials: boolean;
+        };
+        AILookupServerInput: {
+            label: string;
+            url: string;
+            /** @enum {string} */
+            auth_kind: "none" | "bearer" | "header";
+            /** @description For auth_kind header: the header that carries the credential (not Host, Cookie, Connection, Transfer-Encoding, Content-* or Mcp-*). */
+            header_name?: string;
+            /** @description For auth_kind bearer and header. Sealed and never returned. */
+            credential?: string;
+        };
+        AILookupServerChange: {
+            label?: string;
+            enabled?: boolean;
+            /** @description The whole list of allowed tools. */
+            tools?: {
+                name: string;
+                fingerprint: string;
+                customer_argument?: string | null;
+                any_customer?: boolean;
+            }[];
+            /** @description The changed tools (`changed_at` set) the person saw, each with the `fingerprint` it showed: their warning is cleared (`changed_at` null), and one the server no longer offers and is not allowed is removed. A fingerprint that no longer matches answers 409 `lookup_tool_changed` and nothing changes. Left out, no warning is cleared except on a tool `tools` allows. */
+            reviewed?: {
+                name: string;
+                fingerprint: string;
+            }[];
+        };
+        AIProcedureToolRef: {
+            /** Format: uuid */
+            server_id: string;
+            tool: string;
+        };
+        AIProcedureTool: {
+            /** Format: uuid */
+            server_id: string;
+            /** @description Empty once the server was removed. */
+            server_label: string;
+            tool: string;
+            title: string | null;
+            /** @description A draft under the procedure can call it now. */
+            available: boolean;
+            /**
+             * @description tool_off: an admin has not allowed it (or it changed, which turns it off); tool_gone: the server no longer offers it.
+             * @enum {string|null}
+             */
+            unavailable_reason: "server_removed" | "server_off" | "tool_off" | "tool_gone" | null;
+        };
+        AIProcedureInput: {
+            name: string;
+            /** @description The kind of request it is for; AI picks the procedure by the name and this. */
+            use_when: string;
+            /** @description What to check and do, in plain words. */
+            steps: string;
+            /** @description When a person has to take over; the draft then says so. */
+            hand_off_when?: string;
+            /** @description The read tools a draft under it may call; others are never offered to it. */
+            tools?: components["schemas"]["AIProcedureToolRef"][];
+        };
+        AIProcedureChange: {
+            version: number;
+            /**
+             * @description restore: an earlier version made newest again; undelete: taken out of the trash.
+             * @enum {string}
+             */
+            kind: "create" | "edit" | "delete" | "restore" | "undelete";
+            restored_from_version: number | null;
+            changed_by: null | components["schemas"]["SavedReplyPerson"];
+            /** @description The agent token that made the change; null when a person made it in the web app. */
+            token: null | {
+                /** Format: uuid */
+                id: string | null;
+                label: string;
+            };
+            /** Format: date-time */
+            created_at: string;
+        };
+        AIProcedureVersion: components["schemas"]["AIProcedureChange"] & {
+            name: string;
+            use_when: string;
+            steps: string;
+            hand_off_when: string;
+            /** @description The tools of the version, as they stand now. */
+            tools: components["schemas"]["AIProcedureTool"][];
+        };
+        /** @description The last 30 days, counted by when the draft was ready. Drafts written for someone to send; the built-in AI never sends one by itself under a procedure. */
+        AIProcedureNumbers: {
+            /** @description Drafts written under the procedure. */
+            drafts: number;
+            /** @description Sent nearly as written. */
+            sent: number;
+            /** @description Sent after editing, or a person discarded it or wrote their own reply. */
+            corrected: number;
+            /** @description Drafts that said the procedure hands the conversation to a person. */
+            handed_off: number;
+            /** @description Drafts that were sent and whose conversation is now resolved or closed. */
+            resolved: number;
+            /** @description What those drafts cost on the server's provider; null on a workspace's own key. */
+            cost_micro_usd: number | null;
+        };
+        /** @description A conversation a suggested procedure was written from. */
+        AIProcedureSource: {
+            /** Format: uuid */
+            conversation_id: string;
+            number: number;
+            /** @description The customer's words; null for a caller without conversations:read. */
+            subject: string | null;
+            /**
+             * Format: date-time
+             * @description When it was last asked or answered.
+             */
+            resolved_at: string;
+        };
+        AIProcedureSuggestionEstimate: {
+            /** @description What would be read: the newest solved conversations, at most 200. */
+            conversations: number;
+            /** @description Resolved or closed conversations with a reply from your team. */
+            available: number;
+            min_conversations: number;
+            /** @description false below min_conversations: nothing would be sent. */
+            enough: boolean;
+            /** @description The most procedures one run writes. */
+            max_suggestions: number;
+            /** @description One that groups the conversations and at most one per suggestion. */
+            calls: number;
+            /** @description About what it would cost for this history on the server's provider, in millionths of a US dollar: long conversations can cost more (each call is still held to the included AI left). null when a workspace's own provider bills it. */
+            estimate_micro_usd: number | null;
+            /** @enum {string} */
+            billed_to: "server" | "workspace";
+            /** @description Where the history would be sent. */
+            provider_label: string;
+            model: string;
+            /** @description What is left of this month's included AI; null when billed to the workspace or the plan has no limit. */
+            allowance_left_micro_usd: number | null;
+            /** @description The included AI left cannot pay for it: a start is refused (402). */
+            allowance_short: boolean;
+            /** @description About how long it takes. */
+            minutes: number;
+        };
+        AIProcedureSuggestionRun: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description too_few: fewer than 20 solved conversations; nothing was sent.
+             * @enum {string}
+             */
+            state: "queued" | "running" | "finished" | "failed" | "cancelled" | "too_few";
+            /**
+             * @description import: it started by itself after an import, on the server's provider only.
+             * @enum {string}
+             */
+            trigger: "import" | "manual";
+            /** @description What it reads (at most 200); in a too_few run, what there is. */
+            conversations: number;
+            /** @description 0 while they are being grouped, then conversations. */
+            conversations_read: number;
+            /** @description Kinds of request found (at most 8); 0 until they are read. */
+            kinds: number;
+            /** @description Procedures it added, so far. */
+            written: number;
+            /** @description Why it failed: ai_allowance_reached, ai_failed, ai_feature_off, procedure_limit, internal or a provider's code. */
+            error_code: string | null;
+            estimate_micro_usd: number | null;
+            /** @description What it cost on the server's provider so far; null on a workspace's own key. */
+            cost_micro_usd: number | null;
+            /** @description About how long is left; null once ended. */
+            minutes_left: number | null;
+            requested_by: null | components["schemas"]["SavedReplyPerson"];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            finished_at: string | null;
+        };
+        AIProcedure: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description history: AI suggested it from past conversations.
+             * @enum {string}
+             */
+            origin: "person" | "history";
+            /** @description A suggestion never made live yet: live true needs confirm_live true. */
+            needs_confirmation: boolean;
+            /** @description Addresses, links and numbers a suggestion repeats from past conversations, while its text still holds them: check each before it goes live. */
+            warnings: {
+                /** @enum {string} */
+                kind: "email" | "number" | "name" | "link" | "placeholder" | "script";
+                value: string;
+            }[];
+            /** @description The conversations a suggestion was written from, newest first; empty for one a person wrote. */
+            source_conversations: components["schemas"]["AIProcedureSource"][];
+            name: string;
+            use_when: string;
+            steps: string;
+            hand_off_when: string;
+            tools: components["schemas"]["AIProcedureTool"][];
+            /** @description The newest version of the text. */
+            version: number;
+            /** @description The version AI follows; null while it is not live. Differs from version after an edit that was not made live. */
+            live_version: number | null;
+            numbers_30d: components["schemas"]["AIProcedureNumbers"];
+            /** @description The latest finished replay of past conversations that tried it (docs/user/ai-backtest.md); null before one. */
+            last_replay: null | {
+                /** Format: uuid */
+                run_id: string;
+                version: number;
+                /** Format: date-time */
+                at: string;
+                /** @description Conversations of that replay AI chose this procedure for. */
+                used_for: number;
+                /** @description Those of them that were written and scored; the same two numbers are chosen and scored in the run's by_procedure. */
+                scored: number;
+            };
+            last_change: null | components["schemas"]["AIProcedureChange"];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** Format: date-time */
+            deleted_at: string | null;
+            /**
+             * Format: date-time
+             * @description When a procedure in the trash is deleted for good.
+             */
+            purges_at: string | null;
+        };
+        AIProcedureList: {
+            items: components["schemas"]["AIProcedure"][];
+            limit: number;
+            live_limit: number;
+            /** @description The newest run of suggestions from history; null before one. */
+            suggestion: null | components["schemas"]["AIProcedureSuggestionRun"];
+        };
+        AIProcedureDraft: {
+            /** Format: uuid */
+            draft_id: string;
+            /** Format: uuid */
+            conversation_id: string;
+            number: number | null;
+            subject: string;
+            version: number;
+            /**
+             * @description waiting: nobody decided on it yet; unused: discarded by resolving, replaced or expired, which says nothing about it.
+             * @enum {string}
+             */
+            result: "sent" | "corrected" | "waiting" | "unused";
+            handed_off: boolean;
+            resolved: boolean;
+            /** Format: date-time */
+            ready_at: string;
+        };
+        AIProcedureDraftPage: {
+            items: components["schemas"]["AIProcedureDraft"][];
+            /** Format: uuid */
+            next_before: string | null;
+        };
+        AIDraftProcedure: {
+            /**
+             * Format: uuid
+             * @description Null once the procedure was deleted for good.
+             */
+            id: string | null;
+            /** @description Its name when the draft was written. */
+            name: string;
+            version: number;
+            /** @enum {string} */
+            chosen_by: "ai" | "person";
+            /** @description The procedure says a person has to take this over. */
+            handed_off: boolean;
+            /** @description Why, in the model's words; erased with the draft's text. */
+            handoff_reason: string | null;
+        };
+        AILookupCall: {
+            /** Format: uuid */
+            id: string;
+            /** @description Empty for the entry that says the AI provider refused the lookup tools. */
+            server_label: string;
+            tool: string;
+            /** @enum {string} */
+            status: "started" | "ok" | "error";
+            /** @enum {string|null} */
+            error_code: "timeout" | "unreachable" | "blocked_address" | "auth" | "invalid_response" | "too_large" | "tool_error" | "changed" | "other_customer" | "budget_reached" | "limit_reached" | "tools_refused" | null;
+            /** @description The server was called; false when Colliedesk refused the call itself. */
+            sent: boolean;
+            /** @description For a draft written by itself. */
+            automatic: boolean;
+            /** Format: uuid */
+            conversation_id: string | null;
+            /** @description The code people know the conversation by ("CHD-2026-0008", "#12"). */
+            conversation_ref: string | null;
+            /** Format: date-time */
+            started_at: string;
+            latency_ms: number | null;
+        };
+        AILookupCallList: {
+            items: components["schemas"]["AILookupCall"][];
+            /** Format: uuid */
+            next_before: string | null;
+        };
+        AIDraftLookup: {
+            /** Format: uuid */
+            id: string;
+            /** @description Empty for the entry that says the AI provider refused the lookup tools. */
+            server_label: string;
+            tool: string;
+            title: string | null;
+            /** @description The tool was not limited to this customer. */
+            any_customer: boolean;
+            /** @description The argument Colliedesk filled with the contact's email. */
+            filled_by_colliedesk: string | null;
+            /** @description The arguments the model chose. */
+            chosen_by_ai: string[];
+            /** @description What was sent; null once erased. */
+            input: {
+                [key: string]: unknown;
+            } | null;
+            /** @enum {string} */
+            status: "started" | "ok" | "error";
+            /** @enum {string|null} */
+            error_code: "timeout" | "unreachable" | "blocked_address" | "auth" | "invalid_response" | "too_large" | "tool_error" | "changed" | "other_customer" | "budget_reached" | "limit_reached" | "tools_refused" | null;
+            /** @description What the server answered: data from another system, plain text. Null for a failed call and once erased. */
+            result: string | null;
+            /** @description The result shown here is shorter than what the server answered. */
+            result_cut: boolean;
+            /** Format: date-time */
+            started_at: string;
+        };
+        /** @description A person's check of a reply AI sent by itself. */
+        AutoAnswerCheck: {
+            /** Format: uuid */
+            draft_id: string;
+            /** @enum {string} */
+            verdict: "right" | "wrong";
+            checked_by_name: string | null;
+            /** Format: date-time */
+            checked_at: string;
+        };
+        AutoAnswerCheckInput: {
+            /** @enum {string} */
+            verdict: "right" | "wrong";
+        };
+        AutoSendStopInput: {
+            /**
+             * @description stopped (the default): Stop. used_or_discarded: a person took the draft to edit it (Use draft).
+             * @enum {string}
+             */
+            reason?: "stopped" | "used_or_discarded";
+        };
+        AutoAnswerFeedbackItem: {
+            /** Format: uuid */
+            conversation_id: string;
+            subject: string;
+            contact_name: string;
+            /** Format: uuid */
+            draft_id: string;
+            /** @enum {string} */
+            verdict: "helped" | "didnt";
+            /**
+             * @description helped when the customer first said it helped, then that it did not.
+             * @enum {string|null}
+             */
+            changed_from: "helped" | null;
+            /** Format: date-time */
+            voted_at: string;
+            /** Format: date-time */
+            sent_at: string;
+            articles: {
+                /** Format: uuid */
+                id: string;
+                number: number;
+                title: string;
+            }[];
+        };
+        /** @description On a reply AI sent by itself. */
+        MessageAutoAnswer: {
+            /**
+             * @description The customer's answer under the reply: helped (a confirmed resolution) or didnt (the conversation went back to a person, open and unassigned, and the reply counts as wrong); null until they pressed one.
+             * @enum {string|null}
+             */
+            feedback: "helped" | "didnt" | null;
+            /** Format: date-time */
+            feedback_at: string | null;
+            /**
+             * @description helped when the customer first said it helped, then that it did not.
+             * @enum {string|null}
+             */
+            feedback_changed_from: "helped" | null;
+            /** @description didnt took the conversation from the person it was assigned to. */
+            feedback_unassigned: boolean;
+            /**
+             * @description How AI's answer was confirmed: the customer said it helped, or 7 quiet days after it resolved the conversation (silent); null while it is not.
+             * @enum {string|null}
+             */
+            resolution: "helped" | "silent" | null;
+            /**
+             * Format: date-time
+             * @description When the resolution was confirmed; for silent, when the conversation was set to resolved.
+             */
+            resolved_at: string | null;
+            /** Format: uuid */
+            draft_id: string;
+            /**
+             * @description needed: a person is asked to check it (every reply until each cited article has 10 replies AI sent since its last reset and the workspace 300 checked, then one in ten); not_needed: not picked, it can be checked anyway.
+             * @enum {string}
+             */
+            check: "needed" | "not_needed";
+            /**
+             * @description The check; null until someone checks it. A wrong one starts the articles it cited over.
+             * @enum {string|null}
+             */
+            verdict: "right" | "wrong" | null;
+            checked_by_name: string | null;
+            /** Format: date-time */
+            checked_at: string | null;
+            /** @description The knowledge base articles the reply cited. */
+            articles: {
+                /** Format: uuid */
+                id: string;
+                number: number;
+                title: string;
+            }[];
+        };
+        /** @description The workspace's part of the auto-answer gate (owner decision 29/11/2026). A workspace with at least 300 imported conversations a person answered (has_import) earns it from a check: a replay "Run the replay" started (purpose auto_answer_gate). The newest finished one on the model drafts use now decides; it passes with at least 300 questions drafted and none wrong. A backtest people start themselves never decides it. A workspace without that history needs no check (source none, open): its articles earn it one by one. When the checks that did not pass leave fewer than 300 conversations to check again, history_used_up is true and the gate stays closed (auto-answer is switched on only after a check of at least 300 drafted with none wrong): replay is the newest check that answered one wrong (missing replay_wrong), else the last check (replay_too_few, replay_model, or replay with none), so its answers can be read; resolved_to_recheck says how many more resolved conversations another check needs. */
+        AutoAnswerWorkspaceGate: {
+            /** @enum {string} */
+            source: "replay" | "none";
+            has_import: boolean;
+            /** @description Questions the check must draft with none wrong (300). */
+            needed: number;
+            /** @description The check the gate reads: the newest on the model drafts use now, else the newest on another model (missing replay_model); null while there is none. */
+            replay: null | components["schemas"]["AutoAnswerReplayProof"];
+            /** @description The model drafts use now (to say "Checked on A; drafts now use B"). */
+            drafts_model: string | null;
+            /** @description Too little history is left for another check: the gate stays closed until resolved_to_recheck more conversations are resolved. */
+            history_used_up: boolean;
+            /** @description With history_used_up: how many more conversations must be resolved before another check can run ("Check again when N more conversations are resolved"). 0 otherwise. */
+            resolved_to_recheck: number;
+            /** @enum {string} */
+            gate: "open" | "closed";
+            /** @description What keeps the gate closed: replay (no check yet: run one), replay_model (the check ran on another model: run one for drafts_model), replay_wrong (the newest check answered one wrong: run another; it replays other conversations), replay_too_few (it drafted fewer than 300: run another). */
+            missing: ("replay" | "replay_model" | "replay_wrong" | "replay_too_few")[];
+        };
+        /** @description A replay's four numbers on the questions that needed a reply and were graded: drafted = handed + sendable + wrong; each lists its conversations with GET /api/v1/ai/backtests/{id}/rows?auto_answer=. */
+        AutoAnswerReplayProof: {
+            /** Format: uuid */
+            run_id: string;
+            model: string;
+            /** @description The model that graded the drafts against the team's replies (a check always uses the drafts' own judge). */
+            judge_model: string;
+            /**
+             * Format: date-time
+             * @description Null while the run has not ended.
+             */
+            finished_at: string | null;
+            drafted: number;
+            /** @description Sendable as written: a send candidate the judge found close. */
+            sendable: number;
+            /** @description Handed to a person: no send candidate. */
+            handed: number;
+            /** @description A send candidate the judge found partly right or off. */
+            wrong: number;
+            /** @description Drafted questions that needed a lookup or an action in another system. */
+            needs_action: number;
+            /** @description needs_action is more than a fifth of drafted: auto-answer cannot reach its target without actions (#104). */
+            needs_actions: boolean;
+        };
+        AutoAnswerReplay: components["schemas"]["AutoAnswerReplayProof"] & {
+            /** @description Questions a check must draft with none wrong (300). */
+            needed: number;
+            /**
+             * @description Why this run can never decide the gate: backtest (people started it, not "Run the replay"), knowledge (it read today's articles), not_finished; empty for a check.
+             * @enum {string}
+             */
+            not_a_gate: "" | "backtest" | "knowledge" | "not_finished";
+            /** @description The workspace's gate reads this run now. */
+            decides: boolean;
+            /** @description This run passed and opens the workspace's gate. */
+            opens: boolean;
+            workspace: components["schemas"]["AutoAnswerWorkspaceGate"];
+        };
+        /** @description One knowledge base article's part of the gate: drafts AI wrote citing it that a person sent nearly as written, since its last reset (a published edit; later a person's Wrong on a reply AI sent, or a customer's "It didn't"). It needs 10. A reply AI sent by itself never counts; a draft sent edited or discarded neither counts nor resets it. */
+        AutoAnswerArticleGate: {
+            /** Format: uuid */
+            id: string;
+            number: number;
+            title: string;
+            sent_as_written: number;
+            /** @description Drafts sent as written the article needs (10). */
+            needed: number;
+            /**
+             * Format: date-time
+             * @description Its last reset; the count starts there. Null when it never started over.
+             */
+            since: string | null;
+            /**
+             * @description edited: a published edit, or the first published version of a translation; check_wrong: a person marked a reply AI sent from it wrong; didnt: a customer said one did not help.
+             * @enum {string|null}
+             */
+            since_reason: "edited" | "check_wrong" | "didnt" | null;
+            /**
+             * @description Open needs the workspace open too for AI to send.
+             * @enum {string}
+             */
+            gate: "open" | "closed";
+            /** @description What keeps the gate closed. */
+            missing: "sent_as_written"[];
+            /** @description The article fixed a knowledge gap: AI drafts from it at once, and sends by itself only once 10 drafts from it are sent as written. */
+            from_gap: boolean;
+            /** @description AI may send from it: the AI chat may tell customers it (published, for everyone or the help chat, not excluded from AI). False for a team-only article: AI never sends from it, whatever it earned. */
+            public: boolean;
+        };
+        AutoAnswerReadiness: {
+            sender_check: {
+                /** @description The server can prove who sent an email: it trusts a receiving server's Authentication-Results (email.trusted_authserv_id), or the workspace reads a connected Gmail inbox. */
+                on: boolean;
+                /**
+                 * @description not_configured: no mail can pass the aligned DMARC check, so AI sends nothing and drafts cannot reach auto; the server operator sets email.trusted_authserv_id (docs/self-host/email.md), or the workspace connects a Gmail inbox.
+                 * @enum {string|null}
+                 */
+                reason: "not_configured" | null;
+            };
+            auto_send: {
+                /** @description Drafts are at auto on an email channel (its own level or the workspace's): AI sends the replies its articles earned. */
+                level_anywhere: boolean;
+                /**
+                 * @description Why drafts cannot be raised to auto now, the first an admin fixes: sender_check (the server cannot verify senders), feedback_link (the server has no public address for the customer's "It didn't" link: APP_ORIGIN unset, localhost or private), workspace_not_ready (the workspace has not passed its check: see workspace), gate_closed (no article earned it yet). Null when they can.
+                 * @enum {string|null}
+                 */
+                locked_reason: "sender_check" | "feedback_link" | "workspace_not_ready" | "gate_closed" | null;
+                /** @description Replies AI sent by itself today in the workspace's timezone. */
+                sent_today: number;
+                /** @description Replies AI sent that a person is asked to check and nobody checked yet (GET /api/v1/conversations?ai_to_check=true&status=). */
+                to_check: number;
+            };
+            /** @description Whether drafts write themselves on the workspace or on a channel now, so new drafts are measured. */
+            measuring: boolean;
+            /** @description The most articles listed (200). */
+            articles_max: number;
+            workspace: components["schemas"]["AutoAnswerWorkspaceGate"];
+            /** @description Every article a draft AI wrote cited, most sent as written first. */
+            articles: components["schemas"]["AutoAnswerArticleGate"][];
         };
         AIDraftFile: {
             /** Format: uuid */
@@ -6797,6 +10990,8 @@ export interface components {
             auto_parts?: ("tags" | "priority" | "assignee")[];
             /** @description AI chat only. Left out: kept; null removes the limit. */
             monthly_cap_micro_usd?: number | null;
+            /** @description Drafts only: true says yes to default_level auto, where AI emails customers by itself the replies every cited article earned. Raising drafts to auto without it is 400 confirm_needed and changes nothing. */
+            confirm_auto_send?: boolean;
         };
         ExportLink: {
             /** @description Path on this server, for example /api/v1/export/download/<token>. */
@@ -6821,8 +11016,11 @@ export interface components {
             status: "applied" | "duplicate" | "stale" | "ignored";
         };
         MigrationRequest: {
-            /** @description The Freshdesk host name as stored, for example yourcompany.freshdesk.com */
-            freshdesk_address: string;
+            tool: components["schemas"]["MigrationTool"];
+            /** @description The help desk named for tool other; null otherwise. */
+            tool_name: string | null;
+            /** @description The Freshdesk host name as stored, for example yourcompany.freshdesk.com; null for another tool. */
+            freshdesk_address: string | null;
             /** @description The times the admin gave; empty when none */
             times: string;
             /** Format: date-time */
@@ -6906,11 +11104,58 @@ export interface components {
                 pending_invites: number;
             };
         };
+        SandboxStatus: {
+            /** @description The workspace's one sandbox (in a sandbox, this one); null until it is created. */
+            sandbox: components["schemas"]["SandboxWorkspace"] | null;
+            /** @description True when this call is made inside the sandbox. */
+            in_sandbox: boolean;
+            /** @description In a sandbox, the workspace it came from; null otherwise. */
+            parent: components["schemas"]["SandboxParent"] | null;
+            /** @description True in a sandbox when POST /api/v1/sandbox/open leads back without signing in again. */
+            can_return: boolean;
+        };
+        SandboxWorkspace: {
+            slug: string;
+            name: string;
+            /** @description The address its web app runs on. */
+            url: string;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description When the sample data was last written; null when a seed did not finish (reset it).
+             */
+            seeded_at: string | null;
+            conversations: number;
+        };
+        SandboxParent: {
+            name: string;
+            /** @description The address the workspace's web app runs on. */
+            url: string;
+        };
+        SandboxLink: {
+            url: string;
+            /**
+             * Format: date-time
+             * @description When the one-time link stops working; null for a bare address that holds no token.
+             */
+            expires_at: string | null;
+            /** @enum {string} */
+            opens: "sandbox" | "workspace";
+        };
         WorkspaceChoice: {
             slug: string;
             name: string;
+            /** @description The host name the workspace's desk runs on (`<slug>.<domain>`); null on a server without workspace hosts, where every desk runs on APP_ORIGIN. */
+            host: string | null;
+            /** @description The names of the person's roles in that workspace, Admin first, then Agent, then by name. */
+            roles: string[];
+            /** @description True for the sandbox of another workspace (docs/user/sandbox.md); a sign-in without a workspace never picks it. */
+            sandbox: boolean;
         };
         CloudWorkspaceChoices: {
+            /** @description The verified email the workspaces were found for, so the chooser can say who is signed in. */
+            email: string;
             workspaces: components["schemas"]["WorkspaceChoice"][];
         };
         CloudWorkspaces: {
@@ -7030,7 +11275,7 @@ export interface components {
         SettableConversationStatus: "open" | "pending" | "resolved" | "closed";
         /** @enum {string} */
         Priority: "low" | "normal" | "high" | "urgent";
-        /** @description How the conversation started: a channel type this server runs, or an origin that comes through no channel. Values: email, web_form, help_chat, zalo, imported, agent, problem_report. A test build may run another type (the loopback chat stand-in), so a client names a value it does not know by itself. email: a customer's mail. web_form: the public web form. help_chat: an end user handed a chat with the help center's AI to the team (the address was typed, never verified). zalo: a customer wrote to a Zalo Official Account, alone or in a group it is in. imported: brought over from another helpdesk (its original channel is in origin.source). agent: a team member started it in Colliedesk; an older image that does not know this field also writes agent. problem_report: an agent's Report a problem. */
+        /** @description How the conversation started: a channel type this server runs, or an origin that comes through no channel. Values: email, web_form, help_chat, help_center_request, zalo, imported, agent, problem_report, article_feedback. A test build may run another type (the loopback chat stand-in), so a client names a value it does not know by itself. email: a customer's mail. web_form: the public web form. help_chat: an end user handed a chat with the help center's AI to the team (the address was typed, never verified). help_center_request: a visitor sent the help center's Submit a request form and confirmed it from the email sent to the address they typed (proven: the message is `email.via = help_center`, authentication `pass`). zalo: a customer wrote to a Zalo Official Account, alone or in a group it is in. imported: brought over from another helpdesk (its original channel is in origin.source). agent: a team member started it in Colliedesk; an older image that does not know this field also writes agent. problem_report: an agent's Report a problem. article_feedback: a reader's "No" on a help center article that left a line and an email address (never verified), when the workspace turns on `feedback_conversations`. */
         ConversationChannel: string;
         /**
          * @default updated_desc
@@ -7052,6 +11297,7 @@ export interface components {
             awaiting?: "team" | "customer";
             has_pending_draft?: boolean;
             delivery_failed?: boolean;
+            ai_to_check?: boolean;
             /** @enum {string} */
             source?: "imported" | "native";
             channel?: components["schemas"]["ConversationChannel"][];
@@ -7067,15 +11313,61 @@ export interface components {
             updated_before?: string;
             sort?: components["schemas"]["ConversationSort"];
             search?: string;
+            /** @description Conditions on field values, each as the `field` query of GET /api/v1/conversations writes them. */
+            field?: string[];
             /** @description overdue (a running response target is past), due_soon (one is within warn_before_minutes of its target). */
             sla?: ("overdue" | "due_soon")[];
+            satisfaction?: components["schemas"]["SatisfactionFilter"][];
+            /** Format: date-time */
+            rated_after?: string;
+            /** Format: date-time */
+            rated_before?: string;
         };
+        /** @enum {string} */
+        SatisfactionFilter: "good" | "bad" | "unrated" | "asked" | "none";
+        /** @description The filters of `GET /api/v1/kb/articles` as one object, under the same names and checked as that list checks them; a list holds the values the query string repeats (tag) or separates with commas (author). Tags are kept cleaned (lowercase). A date is midnight in the workspace's timezone when the view is opened. An empty object is every article outside the trash. */
+        KBArticleFilters: {
+            q?: string;
+            /** @enum {string} */
+            status?: "draft" | "published";
+            /** Format: uuid */
+            collection_id?: string;
+            /** @description true needs collection_id. */
+            include_subcollections?: boolean;
+            author?: string[];
+            tag?: string[];
+            /** @enum {string} */
+            tag_match?: "any" | "all";
+            /** @description An RFC 3339 time or a date, as the created_after query of GET /api/v1/kb/articles. */
+            created_after?: string;
+            created_before?: string;
+            updated_after?: string;
+            updated_before?: string;
+            /** @enum {string} */
+            translation?: "missing" | "outdated";
+            locale?: string;
+            has_draft?: boolean;
+            visibility?: components["schemas"]["KBVisibility"];
+            /** @enum {string} */
+            state?: "in_review" | "approved";
+            /** @enum {string} */
+            sort?: "recent" | "manual";
+        };
+        /**
+         * @description inbox: conversation filters. kb: knowledge base article list filters.
+         * @default inbox
+         * @enum {string}
+         */
+        SavedViewArea: "inbox" | "kb";
+        /** @description The view's filters, as its area takes them. */
+        SavedViewFilters: components["schemas"]["ConversationFilters"] | components["schemas"]["KBArticleFilters"];
         /** @enum {string} */
         SavedViewScope: "personal" | "shared";
         SavedViewInput: {
             name: string;
+            area?: components["schemas"]["SavedViewArea"];
             scope: components["schemas"]["SavedViewScope"];
-            filters: components["schemas"]["ConversationFilters"];
+            filters: components["schemas"]["SavedViewFilters"];
         };
         SavedViewChange: {
             /**
@@ -7085,14 +11377,15 @@ export interface components {
             updated_at: string;
             name?: string;
             scope?: components["schemas"]["SavedViewScope"];
-            filters?: components["schemas"]["ConversationFilters"];
+            filters?: components["schemas"]["SavedViewFilters"];
         };
         SavedView: {
             /** Format: uuid */
             id: string;
             name: string;
+            area: components["schemas"]["SavedViewArea"];
             scope: components["schemas"]["SavedViewScope"];
-            filters: components["schemas"]["ConversationFilters"];
+            filters: components["schemas"]["SavedViewFilters"];
             /**
              * Format: uuid
              * @description The person a personal view belongs to; null for a shared view.
@@ -7110,6 +11403,195 @@ export interface components {
              */
             purges_at: string | null;
         };
+        /**
+         * @description all: every condition must match; any: one is enough. A rule after a wait is always all.
+         * @default all
+         * @enum {string}
+         */
+        ArrivalRuleMatch: "all" | "any";
+        /**
+         * @description arrival: runs when a customer's message opens a new conversation. time: runs on a conversation that waited longer than its wait.
+         * @enum {string}
+         */
+        RuleTrigger: "arrival" | "time";
+        /**
+         * @description waiting_on_team: open, and the customer wrote last. pending: status pending. open_unassigned: open and assigned to no one, counted from when it was last unassigned.
+         * @enum {string}
+         */
+        RuleWaitState: "waiting_on_team" | "pending" | "open_unassigned";
+        /** @description When a rule after a wait acts: once the conversation has been in state for more than hours clock hours (nights and weekends count). A reply, a new customer message or a status change starts a new wait. */
+        RuleWait: {
+            state: components["schemas"]["RuleWaitState"];
+            hours: number;
+        };
+        ArrivalRuleCondition: {
+            /**
+             * @description from: the sender's address, equal ignoring case. from_domain: the sender's domain or one under it (example.com matches eu.example.com, not badexample.com). to: an address the message was sent to, the channel's support address, To and Cc included; only email has one, and a rule after a wait cannot use it. subject, body: contains the value, ignoring case (the first 64 KB of the text of the opening message). A rule after a wait reads the contact's address, the conversation's subject and the customer's first message, once, when it is due.
+             * @enum {string}
+             */
+            field: "from" | "from_domain" | "to" | "subject" | "body";
+            value: string;
+        };
+        /** @description What a matching rule does; at least one. The rule runs after the channel's defaults and its own commands, so what it sets wins. */
+        ArrivalRuleActionsInput: {
+            /**
+             * Format: uuid
+             * @description A team member of the workspace to assign; null assigns no one.
+             */
+            assignee_id?: string | null;
+            /** @description Tags to add. */
+            tag_ids?: string[];
+            priority?: components["schemas"]["Priority"] | null;
+            /** @description Set without telling the customer: no notice, no rating request. */
+            status?: components["schemas"]["ConversationStatus"] | null;
+        };
+        ArrivalRuleInput: {
+            name: string;
+            /** @default true */
+            enabled: boolean;
+            /** @default arrival */
+            trigger: components["schemas"]["RuleTrigger"];
+            /** @description Required with trigger time; not sent with arrival. */
+            wait?: components["schemas"]["RuleWait"];
+            match?: components["schemas"]["ArrivalRuleMatch"];
+            /** @description An arrival rule needs 1 to 10; a rule after a wait takes 0 to 9, all must match, no to. */
+            conditions: components["schemas"]["ArrivalRuleCondition"][];
+            actions: components["schemas"]["ArrivalRuleActionsInput"];
+            /** @description Where it goes in the order, 1 first; past the end or missing is last. */
+            position?: number;
+        };
+        /** @description Only what is sent changes. Under actions too: only the actions named change, null or an empty tag_ids clears one, and the others stay; the rule must keep at least one action. */
+        ArrivalRuleChange: {
+            /**
+             * Format: date-time
+             * @description The updated_at of the rule as the caller last read it. If someone saved it since, nothing changes (409 changed_elsewhere).
+             */
+            updated_at: string;
+            name?: string;
+            enabled?: boolean;
+            match?: components["schemas"]["ArrivalRuleMatch"];
+            /** @description An arrival rule needs 1 to 10; a rule after a wait takes 0 to 9. */
+            conditions?: components["schemas"]["ArrivalRuleCondition"][];
+            actions?: components["schemas"]["ArrivalRuleActionsInput"];
+            /** @description Only on a rule after a wait: the whole wait. */
+            wait?: components["schemas"]["RuleWait"];
+            /** @description Its new place in the order, 1 first; past the end is last. */
+            position?: number;
+        };
+        ArrivalRuleActions: {
+            assignee: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                /** @description false: the person is deactivated, so the rule skips assigning (warning agent_inactive). */
+                active: boolean;
+            } | null;
+            /** @description The tags it adds. A tag deleted from the workspace leaves the rule. */
+            tags: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            }[];
+            priority: components["schemas"]["Priority"] | null;
+            status: components["schemas"]["ConversationStatus"] | null;
+        };
+        ArrivalRule: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            enabled: boolean;
+            trigger: components["schemas"]["RuleTrigger"];
+            /** @description When a rule after a wait acts; null on an arrival rule. */
+            wait: null | components["schemas"]["RuleWait"];
+            /**
+             * Format: date-time
+             * @description A rule after a wait counts hours from here at the earliest: when it was created on, turned on again or restored. null on an arrival rule and while it never was on.
+             */
+            active_since: string | null;
+            /** @description Its place in the order, 1 first; in the trash, the place it returns to. */
+            position: number;
+            match: components["schemas"]["ArrivalRuleMatch"];
+            conditions: components["schemas"]["ArrivalRuleCondition"][];
+            actions: components["schemas"]["ArrivalRuleActions"];
+            /** @description Conversations it acted on in the last 30 days. */
+            matched_count: number;
+            /** Format: date-time */
+            last_matched_at: string | null;
+            /** @description Why its newest run in the last 30 days failed, when it did; the message was kept and the next rule tried. */
+            last_error: string | null;
+            /** Format: date-time */
+            last_error_at: string | null;
+            /** @description agent_inactive: the person it assigns is deactivated, so it skips assigning. no_actions: its tags were deleted and it does nothing left; give it an action or delete it. */
+            warnings: ("agent_inactive" | "no_actions")[];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** Format: date-time */
+            deleted_at: string | null;
+            /** @description Who moved the rule to the trash; null when it is not in the trash. */
+            deleted_by: null | components["schemas"]["SavedReplyPerson"];
+            /**
+             * Format: date-time
+             * @description When a deleted rule is removed for good.
+             */
+            purges_at: string | null;
+        };
+        /** @description One rule that ran on the conversation, named as it was then. */
+        ArrivalRuleRun: {
+            /** @description Only on a rule after a wait, as it was when it ran; since is when the wait began. */
+            wait?: {
+                state: components["schemas"]["RuleWaitState"];
+                hours: number;
+                /** Format: date-time */
+                since: string;
+            };
+            /**
+             * Format: uuid
+             * @description null once the rule is removed for good.
+             */
+            rule_id: string | null;
+            name: string;
+            /** Format: date-time */
+            at: string;
+            /**
+             * @description failed: the rule could not run and was skipped; the next rule was tried. applied with nothing in applied: it matched and changed nothing.
+             * @enum {string}
+             */
+            outcome: "applied" | "failed";
+            applied: {
+                /** @enum {string} */
+                action: "assign" | "add_tags" | "priority" | "status";
+                /** @description With assign. */
+                agent?: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                };
+                /** @description With add_tags. */
+                tags?: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                }[];
+                priority?: components["schemas"]["Priority"];
+                status?: components["schemas"]["ConversationStatus"];
+            }[];
+            skipped: {
+                /** @enum {string} */
+                action: "assign";
+                /**
+                 * @description agent_inactive: the person is deactivated.
+                 * @enum {string}
+                 */
+                reason: "agent_inactive";
+                agent?: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                };
+            }[];
+        };
         Workspace: {
             /** Format: uuid */
             id: string;
@@ -7117,16 +11599,240 @@ export interface components {
             name: string;
             /** @default UTC */
             timezone: string;
+            /** @description True for a sandbox workspace, where replies look sent and reach nobody. */
+            sandbox: boolean;
+        };
+        /** @enum {string|null} */
+        OnboardingCurrentToolOrNull: "freshdesk" | "helpscout" | "zendesk" | "email_only" | "other" | null;
+        /** @enum {string|null} */
+        OnboardingTicketsPerMonthOrNull: "under_100" | "100_500" | "500_2000" | "over_2000" | null;
+        /** @enum {string|null} */
+        OnboardingPainOrNull: "cost" | "slow_replies" | "too_complex" | "missing_features" | "switching_effort" | "other" | null;
+        /** @description What the team said on the About your team screens; null is a question not answered. */
+        OnboardingAnswers: {
+            agent_count: number | null;
+            current_tool: components["schemas"]["OnboardingCurrentToolOrNull"];
+            tickets_per_month: components["schemas"]["OnboardingTicketsPerMonthOrNull"];
+            /** @description YYYY-MM */
+            renewal_month: string | null;
+            pain: components["schemas"]["OnboardingPainOrNull"];
+            /**
+             * Format: date-time
+             * @description When the team last answered or skipped the questions; null when it never did.
+             */
+            answered_at: string | null;
+        };
+        /** @enum {string} */
+        SetupStepKey: "email" | "import" | "ai_drafts" | "reply_targets" | "agent" | "invite" | "saved_replies" | "tags" | "first_reply";
+        /** @enum {string} */
+        SetupStepStatus: "not_started" | "running" | "done" | "needs_attention" | "dismissed";
+        SetupMigrationRequest: {
+            tool: components["schemas"]["MigrationTool"];
+            /** @description The help desk named for tool other. */
+            tool_name: string | null;
+            /** Format: date-time */
+            requested_at: string;
+        };
+        /** @enum {string} */
+        MigrationTool: "freshdesk" | "helpscout" | "zendesk" | "other";
+        /**
+         * @description E0 to E9 are the trial email sequence; P1, P3 and P7 the setup plan reminders on days 1, 3 and 7; paid_d14 the one email 14 days after the first payment.
+         * @enum {string}
+         */
+        LifecycleEmailKey: "E0" | "E1" | "E2" | "E3" | "E4" | "E5" | "E6" | "E7" | "E8" | "E9" | "P1" | "P3" | "P7" | "paid_d14";
+        /**
+         * @description drafted waits for an operator (E3 only); sent went out; rejected was refused for good by the relay; discarded was a draft an operator dropped.
+         * @enum {string}
+         */
+        LifecycleEmailStatus: "drafted" | "sent" | "rejected" | "discarded";
+        LifecycleEmail: {
+            /** Format: uuid */
+            workspace_id: string;
+            workspace_name: string;
+            /** @description The person it goes or went to, for a draft and a sent draft only; null when they gave no name. */
+            to_name: string | null;
+            /** @description Their address, for a draft and a sent draft only, so the operator who sends it sees who gets it. */
+            to_email: string | null;
+            workspace_slug: string;
+            key: components["schemas"]["LifecycleEmailKey"];
+            status: components["schemas"]["LifecycleEmailStatus"];
+            /** @description Kept for a draft and for a sent draft only. */
+            subject: string | null;
+            /** @description Plain text; kept for a draft and for a sent draft only. */
+            body: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            sent_at: string | null;
+        };
+        OperatorTrialWorkspace: {
+            /** Format: uuid */
+            workspace_id: string;
+            name: string;
+            slug: string;
+            /** Format: date-time */
+            signed_up_at: string;
+            plan: string;
+            /** Format: date-time */
+            trial_ends_at: string | null;
+            /** @description An internal sign-up (a team address or network), left out of every count. */
+            internal: boolean;
+            /** Format: date-time */
+            activated_at: string | null;
+            /** Format: date-time */
+            paused_until: string | null;
+            emails: {
+                key: components["schemas"]["LifecycleEmailKey"];
+                status: components["schemas"]["LifecycleEmailStatus"];
+                /**
+                 * Format: date-time
+                 * @description When it was sent, or drafted.
+                 */
+                at: string;
+            }[];
+        };
+        TrialEmailPause: {
+            /** Format: uuid */
+            workspace_id: string;
+            /** Format: date-time */
+            paused_until: string | null;
+        };
+        TrialActivationReport: {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            weeks: {
+                /** Format: date */
+                week_start: string;
+                signups: number;
+                activated_within_7_days: number;
+                /** @description activated_within_7_days / signups; null with no sign-ups. */
+                share_within_7_days: number | null;
+                /** @description Of the sign-ups activated so far; null when none was. */
+                median_hours_to_activation: number | null;
+            }[];
+        };
+        /** @description Whether the workspace asks customers for a rating after the team resolves (docs/user/satisfaction.md). Always on GET /api/v1/auth/me. */
+        SatisfactionSettings: {
+            /** @description Turned on (PATCH /api/v1/workspace/satisfaction). A new workspace starts on; one that existed before ratings shipped starts off. */
+            enabled: boolean;
+            /** @description True when enabled and a request can go out now; false while off or blocked. */
+            sends: boolean;
+            /**
+             * @description Why an enabled workspace sends no request: no_public_address (this server has no address a customer can open, so the links would not work: whoever runs it sets APP_ORIGIN), no_email_channel (no email channel is connected and on: add or turn one on in Settings → Email). Null otherwise.
+             * @enum {string|null}
+             */
+            blocked_reason: "no_public_address" | "no_email_channel" | null;
+            /** @description How long after the resolve the request goes (60). Reopening before cancels it. */
+            delay_minutes: number;
+            /** @description How long the customer can rate and change the rating (30). */
+            link_days: number;
+            /** @description A conversation asked in the last repeat_days (7) is not asked again. */
+            repeat_days: number;
+            /** @description Only in the answer of PATCH /api/v1/workspace/satisfaction: how many waiting requests turning ratings off cancelled. */
+            cancelled?: number;
+        };
+        /** @description One rating request: scheduled (waits to be sent at due_at), sent (no answer yet), rated (the customer answered good or bad; they may change it until expires_at), cancelled (reopened before it went, ratings turned off, or no longer asked: cancel_reason). */
+        Satisfaction: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            state: "scheduled" | "sent" | "rated" | "cancelled";
+            /**
+             * @description The customer's last answer.
+             * @enum {string|null}
+             */
+            rating: "good" | "bad" | null;
+            /** @description What the customer wrote with it, line breaks kept; null without one. */
+            comment: string | null;
+            /** @description True when the customer changed their rating after they first gave one. */
+            changed: boolean;
+            /**
+             * Format: date-time
+             * @description When it was asked for: the resolve.
+             */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description When it goes (or went) out.
+             */
+            due_at: string;
+            /** Format: date-time */
+            sent_at: string | null;
+            /**
+             * Format: date-time
+             * @description When the customer last answered.
+             */
+            rated_at: string | null;
+            /**
+             * Format: date-time
+             * @description Until when the links work; null until sent.
+             */
+            expires_at: string | null;
+            /**
+             * @description reopened: set back to open or pending before it went; turned_off: ratings were turned off; not_asked: when it was due the conversation no longer qualified (asked in the last 7 days, no email, spam).
+             * @enum {string|null}
+             */
+            cancel_reason: "reopened" | "turned_off" | "not_asked" | null;
+            /** Format: date-time */
+            cancelled_at: string | null;
+            /** @description The team member the conversation was assigned to when it was resolved, whom the rating counts for; null when it was unassigned. */
+            agent: null | components["schemas"]["SatisfactionAgent"];
+            /**
+             * Format: uuid
+             * @description The request's message on the timeline; null until sent.
+             */
+            message_id: string | null;
+        };
+        SatisfactionAgent: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        ResultsSatisfaction: {
+            /** @description Rating requests sent in the window (metric satisfaction_asked). */
+            asked: number;
+            /** @description Of them, the ones the customer answered (satisfaction_rated). */
+            rated: number;
+            /** @description Answered good (satisfaction_good). */
+            good: number;
+            /** @description Answered bad (satisfaction_bad). */
+            bad: number;
+            /** @description good of rated, 0 to 1; null below 5 answers. */
+            rate: number | null;
+            /** @description rated of asked, 0 to 1; null below 5 requests. */
+            response_rate: number | null;
+            /** @description Per team member the conversation was assigned to when it was resolved (null agent: unassigned), most requests first, unassigned last. Every role reads it. Empty on a share link. A team member's numbers open with the metric and `.<agent id>` (or `.unassigned`), for example `satisfaction_bad.<agent id>`. */
+            by_agent: components["schemas"]["ResultsSatisfactionAgent"][];
+        };
+        ResultsSatisfactionAgent: {
+            /** @description False for a team member deactivated or removed since (their name stays). */
+            active: boolean;
+            agent: null | components["schemas"]["SatisfactionAgent"];
+            asked: number;
+            rated: number;
+            good: number;
+            bad: number;
+            /** @description good of rated; null below 5 answers. */
+            rate: number | null;
         };
         SetupProgress: {
             steps: components["schemas"]["SetupStep"][];
-            /** @description True when the four core steps are done: email working, import done, invite joined and first_reply sent. ai_drafts and reply_targets are offers: they never hold setup back. */
+            /** @description The setup plan, in order: the core steps the team's answers call for. email, then import (left out when the team answers email only), invite (left out for a team of one), saved_replies, tags and first_reply. ai_drafts, reply_targets and agent are offers outside the plan. */
+            plan: components["schemas"]["SetupStepKey"][];
+            /** @description The answers said back in one line, for example "5 agents, moving from Freshdesk, renewal in December"; null with no answer. */
+            summary: string | null;
+            answers: components["schemas"]["OnboardingAnswers"];
+            /** @description The latest request to Colliedesk to move the team's data (Move my data for me); null when none was sent. */
+            migration_request: null | components["schemas"]["SetupMigrationRequest"];
+            /** @description True when every step of plan is done or dismissed. ai_drafts, reply_targets and agent are offers: they never hold setup back. */
             complete: boolean;
             /**
              * @description The step the sign-up goal puts first while it is not done; null for a goal without one.
              * @enum {string|null}
              */
-            recommended: "email" | "import" | "invite" | null;
+            recommended: "email" | "import" | "invite" | "agent" | null;
             /** @description The reply targets the reply_targets step offers, fastest first. Targets are business minutes; a day is reply_target_hours.day_minutes, the open hours of one business day of the hours a preset applies with. Apply one with PUT /api/v1/response-targets and those hours. */
             reply_target_presets: components["schemas"]["ReplyTargetPreset"][];
             reply_target_hours: components["schemas"]["ReplyTargetHours"];
@@ -7134,15 +11840,21 @@ export interface components {
             reply_target_suggestion: null | components["schemas"]["ReplyTargetSuggestion"];
         };
         SetupStep: {
-            /** @enum {string} */
-            key: "email" | "import" | "ai_drafts" | "reply_targets" | "invite" | "first_reply";
-            /** @description The step as the setup guide names it, for example "Turn on AI drafts". */
+            key: components["schemas"]["SetupStepKey"];
+            /** @description The step as the setup guide names it, for example "Turn on AI drafts" or "Import from Help Scout". */
             name: string;
+            /** @description Where the step stands, for every step alike: not_started, running (begun: an import or a data move requested, an invite sent, an address waiting for its first email, fewer tags than three), done, needs_attention (an email channel that is off or broken; detail says why) or dismissed (the team set it aside while it was not done). */
+            status: components["schemas"]["SetupStepStatus"];
+            /** @description How far a counted step is: invite (teammates joined of those the team said it has) and tags (of 3); null for the others. */
+            progress: null | {
+                done: number;
+                total: number;
+            };
             /**
-             * @description email none, waiting, working or needs_attention; import none, running or done; ai_drafts none, on (reply drafts on, writing a draft for each new customer message), nothing_to_read (off, with no import done and no published help center article to draft from) or unavailable (off, with no built-in AI on this server and no provider of the workspace's own); reply_targets none or on; invite alone, invited or joined; first_reply none or sent.
+             * @description email none, waiting, working or needs_attention; import none, running or done; ai_drafts none, on (reply drafts on, writing a draft for each new customer message), nothing_to_read (off, with no import done and no published help center article to draft from) or unavailable (off, with no built-in AI on this server and no provider of the workspace's own); reply_targets none or on; agent none or connected (a live agent token, or an AI app connected with OAuth); invite alone, invited or joined; saved_replies none or added (a shared saved reply exists); tags none or added (a tag exists); first_reply none or sent.
              * @enum {string}
              */
-            state: "none" | "waiting" | "working" | "needs_attention" | "running" | "done" | "on" | "nothing_to_read" | "unavailable" | "alone" | "invited" | "joined" | "sent";
+            state: "none" | "waiting" | "working" | "needs_attention" | "running" | "done" | "on" | "nothing_to_read" | "unavailable" | "connected" | "alone" | "invited" | "joined" | "sent" | "added";
             /** @description A reason code for needs_attention; null otherwise. */
             detail: string | null;
         };
@@ -7181,9 +11893,14 @@ export interface components {
             /** @description The roles the person holds: Admin first, then Agent, then by name. */
             roles: components["schemas"]["RoleRef"][];
             timezone_override: string | null;
+            public_name: components["schemas"]["PublicName"];
         };
         /** @description Leading and trailing spaces are removed; the rest may be at most 80 characters and may not hold control characters or text-direction overrides. An empty string clears the name. */
         DisplayNameInput: string;
+        /** @description The name customers see on the help center articles the member wrote, when a help center shows authors (`show_author`). Null: the display name is shown, unless it is empty or looks like an email address, and then no author is shown. An email address is never shown. */
+        PublicName: string | null;
+        /** @description The name customers see on the help center articles the member wrote. Leading and trailing spaces are removed; the rest may be at most 80 characters, may not hold control characters or text-direction overrides, and may not hold `@` (400: write a name, not an email address). Null or an empty string clears it, and the display name is shown. */
+        PublicNameInput: string | null;
         TeamMember: {
             /** Format: uuid */
             id: string;
@@ -7191,7 +11908,7 @@ export interface components {
             email: string;
             display_name: string;
             roles: components["schemas"]["RoleRef"][];
-            /** @description The caller may change this member (roles, name, active): holds team:manage_roles and every permission the member holds. */
+            /** @description The caller may change this member (roles, names, active): holds team:manage_roles and every permission the member holds. */
             manageable: boolean;
             timezone_override: string | null;
             /**
@@ -7206,6 +11923,7 @@ export interface components {
             last_active_at: string | null;
             /** @description Open and pending conversations assigned to the agent; a deactivation moves them. */
             open_conversations: number;
+            public_name: components["schemas"]["PublicName"];
         };
         Redeemed: {
             token?: string;
@@ -7241,7 +11959,7 @@ export interface components {
          * @enum {string}
          */
         OnboardingSource: "x" | "email" | "search" | "ai_chatgpt" | "ai_claude" | "ai_gemini" | "ai_perplexity" | "ai_other" | "tiktok" | "youtube" | "reddit" | "github" | "referral" | "other";
-        /** @description The post or ad a sign-up came from, as the sign-in page read it from its address: the `utm_*` keys and the click IDs TikTok (`ttclid`) and Meta (`fbclid`) add to ad links. A value is kept only when it matches `[A-Za-z0-9._-]{1,300}`; any other key or value is dropped, never refused. `referrer` is the host name of the site whose link first brought the browser to the sign-in page (an AI assistant's link often has no `utm_*` keys). Stored with the onboarding answers and counted with the trial and the first payment. */
+        /** @description The post or ad a sign-up came from, as the sign-in page read it from its address: the `utm_*` keys and the click IDs TikTok (`ttclid`) and Meta (`fbclid`) add to ad links. A value is kept only when it matches `[A-Za-z0-9._-]{1,300}`; any other key or value is dropped, never refused. `referrer` is the host name of the site whose link first brought the browser to the sign-in page (an AI assistant's link often has no `utm_*` keys). `landing_path` is the path of the first colliedesk.com page of that visit. Stored with the onboarding answers and counted with the trial and the first payment. */
         SignupAttribution: {
             utm_source?: string;
             utm_medium?: string;
@@ -7252,6 +11970,8 @@ export interface components {
             fbclid?: string;
             /** @description Lowercase host name only, such as `claude.ai`; a URL, a path or a name without a dot is dropped. */
             referrer?: string;
+            /** @description Path of the first colliedesk.com page opened in that visit, such as `/vs/zendesk`; kept only when it matches `^/[a-z0-9/._-]{0,200}$`, so a query, a host or an uppercase spelling is dropped, never refused. */
+            landing_path?: string;
             /**
              * Format: date-time
              * @description When the browser first saw `ttclid` or `fbclid`. Missing, in the future or older than 7 days, the sign-up time stands in.
@@ -7263,6 +11983,14 @@ export interface components {
         Me: {
             /** @description True when this agent hid the setup guide in the inbox. */
             setup_guide_hidden: boolean;
+            /** @description False when this agent turned off the emails from Chinh about the trial (PUT /api/v1/agents/me/trial-emails). */
+            trial_emails: boolean;
+            kb_list_columns: components["schemas"]["KBListColumns"];
+            /**
+             * @description The article editor this agent chose; null until they choose, and the web app then opens the visual one.
+             * @enum {string|null}
+             */
+            kb_editor: "visual" | "markdown" | null;
             /** @description Which AI features can run now in the workspace (on, with a working provider); the web app offers only those. */
             ai_features: {
                 triage: boolean;
@@ -7272,6 +12000,7 @@ export interface components {
             };
             agent: components["schemas"]["Agent"];
             workspace: components["schemas"]["Workspace"];
+            satisfaction?: components["schemas"]["SatisfactionSettings"];
             timezone: string;
             /** @description The goal given at cloud sign-up; the empty inbox starts with the matching step. Null when none was given and on self-hosted instances. */
             onboarding_goal: null | components["schemas"]["OnboardingGoal"];
@@ -7283,6 +12012,8 @@ export interface components {
             plan: null | {
                 /** @enum {string} */
                 plan: "trial" | "solo" | "small" | "team" | "team25" | "founding" | "none";
+                /** @description True when the signed-in person's address is on this server's team list (`internal_signup.emails`), so the web app asks them no trial survey. */
+                internal: boolean;
                 /** @description How many active agents the workspace has beyond its plan's agent cap; 0 when it fits. */
                 agents_over: number;
                 /** @description True when this agent is beyond the cap and paused (requests answer 402 `seat_paused`). */
@@ -7357,6 +12088,53 @@ export interface components {
             /** @description The client ID metadata document is on a known AI vendor's host (claude.ai, anthropic.com, chatgpt.com, openai.com, cursor.com, or a subdomain), so the name is theirs. False for a registration and any other host: the app named itself. */
             verified: boolean;
         };
+        /**
+         * @description `email`: the server emails each person their link. `link`: nothing is sent; the answer holds the link to send yourself, shown once.
+         * @enum {string}
+         */
+        InviteDelivery: "email" | "link";
+        /** @description Agent seats not taken by a member or a pending invite; null when the plan has no limit (every self-hosted server). */
+        SeatsLeft: number | null;
+        InviteBatch: {
+            delivery: components["schemas"]["InviteDelivery"];
+            items: components["schemas"]["InviteBatchItem"][];
+            seats_left: components["schemas"]["SeatsLeft"];
+        };
+        InviteBatchItem: {
+            /** @description The address as it was sent. */
+            input: string;
+            /** @description The address read from it, lower case; null when it is not one. */
+            email: string | null;
+            /**
+             * @description `invited`; `already_invited` (a working invite exists; nothing was sent); `already_member`; `deactivated` (reactivate them instead); `invalid_email` (also a domain without a dot, such as `name@host`); `no_seat` (the plan's agents are all used); `email_limit` (this address cannot be emailed right now: make a link and send it yourself).
+             * @enum {string}
+             */
+            outcome: "invited" | "already_invited" | "already_member" | "deactivated" | "invalid_email" | "no_seat" | "email_limit";
+            /** @description What happened and what to do next, in words. */
+            message: string;
+            /** @description The invite made, or the working one for `already_invited`; null otherwise. */
+            invite: components["schemas"]["Invite"] | null;
+            /**
+             * Format: uri
+             * @description The one-time link, only for `delivery` `link` and only in the first answer.
+             */
+            url: string | null;
+            /** @description For `already_member`, who they are; null otherwise. A sign-in link for them is `POST /api/v1/auth/invites` with their email and these role_ids (it needs `team:manage_roles` and every permission they hold), and works 15 minutes. */
+            member: {
+                /** Format: uuid */
+                id: string;
+                /** @description The roles they hold; null without `team:read`. */
+                role_ids: string[] | null;
+            } | null;
+        };
+        InviteResent: {
+            invite: components["schemas"]["Invite"];
+            /**
+             * Format: uri
+             * @description The new one-time link, only for `delivery` `link` and only in the first answer.
+             */
+            url: string | null;
+        };
         Invite: {
             /** Format: uuid */
             id: string;
@@ -7364,7 +12142,10 @@ export interface components {
             email: string;
             /** @description The roles the invited person gets on joining, added to any they already hold. */
             roles: components["schemas"]["RoleRef"][];
-            /** Format: email */
+            /**
+             * Format: email
+             * @description The person responsible for the invite: who made it, or who last sent it again.
+             */
             created_by_email: string;
             /** Format: date-time */
             created_at: string;
@@ -7374,16 +12155,36 @@ export interface components {
             used_at: string | null;
             /** Format: date-time */
             revoked_at: string | null;
+            /**
+             * @description In this order: `joined`; `revoked`; `expired`; `opened` (a person opened the invite page, and no email was asked for since); then the latest email of the invite: `sending` (waiting or being retried), `sent` (the mail relay took it; delivery is not known) or `not_sent` (`send_error` says why); `link_made` when no email was asked for.
+             * @enum {string}
+             */
+            state: "sending" | "sent" | "not_sent" | "link_made" | "opened" | "joined" | "expired" | "revoked";
+            /**
+             * Format: date-time
+             * @description When the mail relay last took an email of the invite.
+             */
+            sent_at: string | null;
+            /**
+             * Format: date-time
+             * @description When a person first opened the invite page.
+             */
+            opened_at: string | null;
+            /**
+             * @description Why the latest email did not go: `refused` (the relay refused the address or the message for good), `gave_up` (it kept failing for 24 hours) or `inviter_changed` (the person responsible for the invite could no longer give its roles; send it again yourself).
+             * @enum {string|null}
+             */
+            send_error: "refused" | "gave_up" | "inviter_changed" | null;
         };
         InvitePreview: {
             /**
-             * @description `pending` still signs in; `used` already signed someone in (sign in instead); `revoked` was cancelled by the workspace; `expired` passed `expires_at` unused. A used link stays `used`, and a revoked one `revoked`, after it expires.
+             * @description `pending` still signs in; `used` already signed someone in (sign in instead); `revoked` was cancelled by the workspace, or the person responsible for it can no longer give its roles; `expired` passed `expires_at` unused. A used link stays `used`, and a revoked one `revoked`, after it expires.
              * @enum {string}
              */
             state: "pending" | "expired" | "revoked" | "used";
             workspace_name: string;
-            /** @description The inviter's display name, or their email when they have none. */
-            invited_by: string;
+            /** @description The inviter's display name, or their email when they have none. Null when they are deactivated or can no longer give the invite's roles: an admin has to invite again. */
+            invited_by: string | null;
             /**
              * Format: email
              * @description The address the invite was made for; the person signs in with it next time.
@@ -7438,6 +12239,12 @@ export interface components {
             conversation_ids: string[];
             /** Format: uuid */
             merged_by_agent_id: string | null;
+            /** @description The channel that merged by itself: a help chat visitor gave an address another contact has (`POST /chat/live/email`). Null for a person's merge. */
+            merged_by_channel?: null | {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            };
             /** Format: date-time */
             merged_at: string;
             /** Format: date-time */
@@ -7448,16 +12255,144 @@ export interface components {
             id: string;
             name: string;
             color: string;
+            /** @description Only in GET /api/v1/tags with counts=true. How many conversations of the workspace carry the tag, in any status. */
+            conversation_count?: number;
         };
         SavedReplyInput: {
             title: string;
             body: string;
+            actions?: components["schemas"]["SavedReplyActionsInput"];
+        };
+        /** @description What applying the saved reply changes on a conversation; every part is optional, and an empty object (the default) makes it a plain saved reply. A tag may not be both added and removed. */
+        SavedReplyActionsInput: {
+            status?: components["schemas"]["SettableConversationStatus"];
+            priority?: components["schemas"]["Priority"];
+            assignee?: components["schemas"]["SavedReplyAssigneeInput"];
+            add_tag_ids?: string[];
+            remove_tag_ids?: string[];
+        };
+        /** @description `me`: whoever applies it; `nobody`: unassign; or a teammate who can be assigned. */
+        SavedReplyAssigneeInput: ("me" | "nobody") | {
+            /** Format: uuid */
+            agent_id: string;
+        };
+        SavedReplyNamedTag: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        SavedReplyNamedAgent: {
+            /** Format: uuid */
+            agent_id: string;
+            /** @description Null once the teammate was removed from the workspace. */
+            name: string | null;
+        };
+        /** @description The actions with names. A tag deleted since is left out of the lists (applying skips it). All null and empty: a plain saved reply. */
+        SavedReplyActions: {
+            status: components["schemas"]["SettableConversationStatus"] | null;
+            priority: components["schemas"]["Priority"] | null;
+            /** @description `me`, `nobody`, a teammate, or null when it leaves the assignee as it is. */
+            assignee: null | ("me" | "nobody") | components["schemas"]["SavedReplyNamedAgent"];
+            add_tags: components["schemas"]["SavedReplyNamedTag"][];
+            remove_tags: components["schemas"]["SavedReplyNamedTag"][];
+        };
+        /** @description Send `reply` or `message_id`, not both; with neither only the actions are applied. */
+        SavedReplyApplyInput: {
+            /** @description Send this reply first, then apply the actions. */
+            reply?: {
+                /** @description The text to send; left out, the saved reply's text filled in for this conversation. */
+                body?: string;
+                /** @description As POST /api/v1/conversations/{id}/messages takes it. */
+                cc?: string[];
+                /** @description As POST /api/v1/conversations/{id}/messages takes it. */
+                seen_reply_number?: number;
+            };
+            /**
+             * Format: uuid
+             * @description A reply already sent in this conversation (the web app sends it first), recorded with the actions.
+             */
+            message_id?: string;
+        };
+        SavedReplyValueChange: {
+            from: string | null;
+            to: string | null;
+        };
+        SavedReplyAssigneeChange: {
+            from: null | components["schemas"]["SavedReplyNamedAgent"];
+            to: null | components["schemas"]["SavedReplyNamedAgent"];
+        };
+        /** @description What applying changed; null and empty for what it left as it was. */
+        SavedReplyApplied: {
+            status: null | components["schemas"]["SavedReplyValueChange"];
+            priority: null | components["schemas"]["SavedReplyValueChange"];
+            assignee: null | components["schemas"]["SavedReplyAssigneeChange"];
+            added_tags: components["schemas"]["SavedReplyNamedTag"][];
+            removed_tags: components["schemas"]["SavedReplyNamedTag"][];
+        };
+        SavedReplyPartNote: {
+            /** @enum {string} */
+            part: "status" | "priority" | "assignee" | "add_tag" | "remove_tag";
+            /** @description The value it is about: the status, the priority, the teammate's or the tag's name; "a deleted tag" for a tag deleted since (its name went with it). */
+            name: string;
+            /**
+             * @description already_set: the conversation had that value; tag_deleted: the tag was deleted; agent_unavailable: the teammate was removed or cannot be assigned; changed_since (in kept): someone changed it after the saved reply was applied, so the undo left it, and name is its value now.
+             * @enum {string}
+             */
+            reason: "already_set" | "tag_deleted" | "agent_unavailable" | "changed_since";
+        };
+        /** @description The conversation after the application (or after the undo). */
+        SavedReplyApplicationConversation: {
+            status: string;
+            priority: components["schemas"]["Priority"];
+            assignee: null | components["schemas"]["SavedReplyNamedAgent"];
+            tags: components["schemas"]["SavedReplyNamedTag"][];
+        };
+        SavedReplyApplication: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            conversation_id: string;
+            saved_reply: {
+                /**
+                 * Format: uuid
+                 * @description Null once the saved reply was deleted for good; the title stays.
+                 */
+                id: string | null;
+                title: string;
+            };
+            /** @description The saved reply's text filled in for this conversation, as it was when applied. */
+            reply_text: string;
+            /**
+             * Format: uuid
+             * @description The reply sent with it; null when only the actions were applied.
+             */
+            message_id: string | null;
+            /** @description The reply this call sent; null in a list, on an undo, and when no reply was sent. */
+            message: null | components["schemas"]["Message"];
+            applied: components["schemas"]["SavedReplyApplied"];
+            skipped: components["schemas"]["SavedReplyPartNote"][];
+            applied_by: null | components["schemas"]["SavedReplyPerson"];
+            /** @description The agent token it was applied through; null when a person applied it in the web app. */
+            token: null | {
+                /** Format: uuid */
+                id: string | null;
+                label: string;
+            };
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            undone_at: string | null;
+            undone_by: null | components["schemas"]["SavedReplyPerson"];
+            /** @description What the undo left because someone changed it since; empty until undone. */
+            kept: components["schemas"]["SavedReplyPartNote"][];
+            conversation: components["schemas"]["SavedReplyApplicationConversation"];
         };
         SavedReply: {
             /** Format: uuid */
             id: string;
             title: string;
             body: string;
+            actions: components["schemas"]["SavedReplyActions"];
             /** Format: uuid */
             created_by_agent_id: string | null;
             /** Format: date-time */
@@ -7472,6 +12407,7 @@ export interface components {
             id: string;
             title: string;
             body: string;
+            actions: components["schemas"]["SavedReplyActions"];
             /** Format: uuid */
             created_by_agent_id: string | null;
             /** Format: date-time */
@@ -7487,6 +12423,88 @@ export interface components {
              * @description When the reply and its history are deleted for good (30 days after deleted_at).
              */
             purges_at: string;
+        };
+        KBReviewer: {
+            /** Format: uuid */
+            agent_id: string;
+            name: string;
+            /**
+             * Format: date-time
+             * @description When they first opened the review; null until then.
+             */
+            seen_at: string | null;
+        };
+        /** @description The agent token it was done through; null when a person did it in the web app. The label outlives the token. */
+        KBReviewToken: null | {
+            /** Format: uuid */
+            id: string | null;
+            label: string;
+        };
+        /** @description One review of one unpublished text: the article's own (locale null) or a translation's. An approval holds only for the exact text it was given (content_hash over the title, slug, body, collections and SEO fields): an edit after it makes the text unapproved again, and an edit while it is open supersedes it with a new review of the new text. */
+        KBReview: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            article_id: string;
+            /** @description The title of the article, or of the translation for a translation's review. */
+            article_title: string;
+            /** @description The translation's language; null for the article's own text. */
+            locale: string | null;
+            /** @enum {string} */
+            state: "open" | "approved" | "changes_requested" | "withdrawn" | "superseded";
+            /** @description The one line the author wrote to the reviewers. */
+            note: string;
+            content_hash: string;
+            /** @description Whether the text is still the one reviewed: an approved review that is current lets the text be published. */
+            current: boolean;
+            reviewers: components["schemas"]["KBReviewer"][];
+            /** @description The person who sent the text for review; null once they were removed. */
+            requested_by: null | components["schemas"]["SavedReplyPerson"];
+            requested_by_token: components["schemas"]["KBReviewToken"];
+            /** @description The person who decided or withdrew it; null while it is open. */
+            decided_by: null | components["schemas"]["SavedReplyPerson"];
+            decided_by_token: components["schemas"]["KBReviewToken"];
+            /** Format: date-time */
+            decided_at: string | null;
+            /** @description The one line the reviewer wrote: what to change, for changes_requested. */
+            decision_note: string;
+            /**
+             * Format: uuid
+             * @description The review an edit closed when it opened this one.
+             */
+            supersedes_review_id: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        KBReviewList: {
+            reviews: components["schemas"]["KBReview"][];
+        };
+        /** @description A text as the help center shows it: the fields an approval covers, the files it lists among them (a change of the list after an approval needs a new one). */
+        KBReviewContent: {
+            title: string;
+            slug: string;
+            body_md: string;
+            seo_title: string;
+            seo_description: string;
+            collection_ids: string[];
+            /** @description The files the text lists, in order; a translation's own list (empty while it shows the article's files). */
+            attachments: components["schemas"]["KBAttachment"][];
+            /** @description The article's tags, sorted; a change of them after an approval needs a new one. Left out when it has none, and for a translation, which shares the article's. */
+            tags?: string[];
+        };
+        KBDiffLine: {
+            /**
+             * @description In a changed run the removed lines come first, then the added ones.
+             * @enum {string}
+             */
+            change: "same" | "removed" | "added";
+            text: string;
+        };
+        KBReviewDetail: components["schemas"]["KBReview"] & {
+            /** @description What the help center shows now; null while the article is not published. */
+            live: null | components["schemas"]["KBReviewContent"];
+            proposed: components["schemas"]["KBReviewContent"];
+            diff: components["schemas"]["KBDiffLine"][];
         };
         SavedReplyPerson: {
             /** Format: uuid */
@@ -7537,6 +12555,73 @@ export interface components {
             title: string;
             /** @description The text after this change. */
             body: string;
+            actions: components["schemas"]["SavedReplyActions"];
+        };
+        KBTemplateInput: {
+            name: string;
+            /** @description One line that says when to use it; shown in the New article menu. */
+            description?: string;
+            /** @description The Markdown a new article starts with. */
+            body: string;
+        };
+        KBTemplate: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            description: string;
+            /** @description The Markdown a new article starts with. */
+            body: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** @description The latest version of the template. */
+            last_change: null | components["schemas"]["SavedReplyChange"];
+        };
+        TrashedKBTemplate: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            description: string;
+            body: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            last_change: null | components["schemas"]["SavedReplyChange"];
+            /** Format: date-time */
+            deleted_at: string;
+            deleted_by: null | components["schemas"]["SavedReplyPerson"];
+            /**
+             * Format: date-time
+             * @description When the template and its history are deleted for good (30 days after deleted_at).
+             */
+            purges_at: string;
+        };
+        KBTemplateVersion: {
+            version: number;
+            /** @enum {string} */
+            kind: "create" | "edit" | "delete" | "restore" | "undelete";
+            restored_from_version: number | null;
+            changed_by: null | components["schemas"]["SavedReplyPerson"];
+            token: null | {
+                /** Format: uuid */
+                id: string | null;
+                label: string;
+            };
+            /**
+             * Format: uuid
+             * @description Always null for a template.
+             */
+            agent_request_id: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** @description The name after this change. */
+            name: string;
+            /** @description The description after this change. */
+            description: string;
+            /** @description The text after this change. */
+            body: string;
         };
         KBCollectionInput: {
             name: string;
@@ -7547,10 +12632,43 @@ export interface components {
             parent_id?: string | null;
             /** @description Its place among its siblings. Left out or 0: after the last sibling once they were ordered by hand, else 0 (by name). */
             position?: number;
+            /**
+             * Format: uuid
+             * @description The template every new article in this collection starts from; null for none. A template in the trash is 409 template_in_trash; trashing the template sets this to null.
+             */
+            default_template_id?: string | null;
+            /** @description Who can see the collection and every article in it, its collections included. Left out, everyone. */
+            visibility?: components["schemas"]["KBVisibility"];
+            /** @description Top-level only: the help centers whose home shows it (GET /api/v1/help-centers). Left out, the primary on create and as it is on PATCH. A collection under another one is shown where its top-level collection is (400 when sent with a parent). A help center that is not this workspace's is 400. On a help center other than the primary whose home was ordered by hand, a collection newly shown there goes last; until then it falls in by name. */
+            help_center_ids?: string[];
         };
+        /**
+         * @description Who can see it. everyone: the help center, help chat and the team. signed_in: customers signed in to My requests on the help center see its page, lists and search, and the team; help chat never uses it, and sitemap.xml, llms.txt, .md copies and structured data leave it out; to anyone else its address is 404. It needs Customer requests on (HelpCenter.request_form). help_chat: help chat may quote it without linking it; the help center never shows it, its search, sitemap.xml and llms.txt leave it out, and its address is 404. agents: only the team (reply suggestions and AI drafts, which never link it). An article is as restricted as the most restrictive of itself and every collection it is in, their parents included (effective_visibility); signed_in with help_chat is agents.
+         * @enum {string}
+         */
+        KBVisibility: "everyone" | "signed_in" | "help_chat" | "agents";
+        /** @description The collection that keeps the article more restricted than its own visibility. */
+        KBVisibilityFrom: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            visibility: components["schemas"]["KBVisibility"];
+        };
+        /**
+         * @description Whether an article listed in the collection is published only once a teammate approved its exact text: inherit (the workspace setting require_approval of the help center), on or off. An article needs approval when any of its collections does.
+         * @enum {string}
+         */
+        KBApprovalMode: "inherit" | "on" | "off";
+        /**
+         * @description How the collection lists its articles, in the help center, the app and the API (sort=manual): manual by the position set with PUT /api/v1/kb/order, title A to Z, newest by first publication (a draft by when it was written), updated the most recently changed first. Positions stay stored under every order, so setting manual again brings the hand order back.
+         * @enum {string}
+         */
+        KBArticleOrder: "manual" | "title" | "newest" | "updated";
         KBCollection: {
             /** @description Its name and description in the help center's other languages. */
             translations: components["schemas"]["KBCollectionTranslation"][];
+            /** @description The help centers it is shown on: its own for a top-level collection, its top-level collection's for one under it. */
+            help_center_ids: string[];
             /** Format: uuid */
             id: string;
             /** Format: uuid */
@@ -7559,6 +12677,23 @@ export interface components {
             slug: string;
             description: string;
             position: number;
+            /**
+             * Format: uuid
+             * @description The template every new article in it starts from; null for none.
+             */
+            default_template_id: string | null;
+            require_approval: components["schemas"]["KBApprovalMode"];
+            article_order: components["schemas"]["KBArticleOrder"];
+            visibility: components["schemas"]["KBVisibility"];
+            /** @description The most restrictive of its own visibility and that of its parents: who can see what is in it (signed_in with help_chat is agents). */
+            effective_visibility: components["schemas"]["KBVisibility"];
+            /** @description For signed_in: when none of the help centers it is shown on has Customer requests on, why nobody can read what is in it, with the next step. null otherwise. */
+            visibility_warning: string | null;
+            /**
+             * Format: uuid
+             * @description With visibility_warning, the one help center it is shown on, whose settings turn Customer requests on; null without a warning or when it is shown on several or none.
+             */
+            visibility_warning_help_center_id: string | null;
             /** @description Articles directly in this collection and outside the trash, drafts included. */
             article_count: number;
             /** Format: date-time */
@@ -7576,6 +12711,10 @@ export interface components {
             slug: string;
             description: string;
             position: number;
+            /** Format: uuid */
+            default_template_id?: string | null;
+            visibility?: components["schemas"]["KBVisibility"];
+            effective_visibility?: components["schemas"]["KBVisibility"];
             article_count: number;
             /** Format: date-time */
             created_at: string;
@@ -7590,7 +12729,9 @@ export interface components {
              */
             purges_at: string;
         };
-        /** @description Send collection_id (its one collection), or collection_ids (several, the home first); with both, collection_id is the first of collection_ids. */
+        /** @description The article's tags, shared by its translations and separate from conversation tags. The server trims each, writes it in lower case with one space between words, drops repeats and sorts them; an empty tag, one over 40 characters or a 21st is 400 invalid_request. An empty list removes every tag. */
+        KBArticleTags: string[];
+        /** @description Send collection_id (its one collection), or collection_ids (several, the home first); with both, collection_id is the first of collection_ids. Send body_md or template_id, not both; with neither the text is empty. */
         KBArticleInput: {
             /**
              * Format: uuid
@@ -7602,8 +12743,13 @@ export interface components {
             title: string;
             /** @description Lowercase letters, digits and hyphens in any script; made from the title when left out. */
             slug?: string;
-            /** @description The text in Markdown. Of raw HTML the help center shows only a YouTube or Vimeo player, an <iframe> whose src is https://www.youtube.com/embed/<id>, https://www.youtube-nocookie.com/embed/<id> or https://player.vimeo.com/video/<id>; anything else is left out when shown and kept as written. */
-            body_md: string;
+            /** @description The text in Markdown. Of raw HTML the help center shows only a YouTube or Vimeo player, an <iframe> whose src is https://www.youtube.com/embed/<id>, https://www.youtube-nocookie.com/embed/<id> or https://player.vimeo.com/video/<id>, and formatting: <u>, <mark>, <span data-color> (accent, success, warning, danger, muted), a <p> or <hN> wrapper around a paragraph or heading with data-align (center, right) and data-indent (1-4), and a <table> of <tr>, <th> and <td> with colspan and rowspan (2-20), data-align and data-bg (a colour name). Formatting tags are saved lowercase with only those attributes, in that order; anything else is left out when shown and kept as written. */
+            body_md?: string;
+            /**
+             * Format: uuid
+             * @description A template of the workspace whose text the article starts with, copied once: editing the template later never changes the article. A template in the trash is 409 template_in_trash; one of another workspace is 404.
+             */
+            template_id?: string;
             /**
              * @default draft
              * @enum {string}
@@ -7613,6 +12759,19 @@ export interface components {
             seo_title?: string;
             /** @description The meta description search engines show; empty uses the start of the text (160 characters). */
             seo_description?: string;
+            /** @description Left out, it is on. The help center lists its H2 and H3 headings as On this page when it has 3 or more; false turns the list off for the article in every language. A version restore leaves it as it is. */
+            show_contents?: boolean;
+            /** @description Who can see the article; a collection it is in can restrict it further. Left out, everyone. */
+            visibility?: components["schemas"]["KBVisibility"];
+            tags?: components["schemas"]["KBArticleTags"];
+        };
+        KBArticleAuthor: {
+            /** Format: uuid */
+            agent_id: string;
+            /** @description The display name, else the email. */
+            name: string;
+            /** @description True once they left the team: the article still names them, and another active member can be credited instead. */
+            left: boolean;
         };
         /**
          * @description published: on the public help center while it is on. draft: only agents see it.
@@ -7622,10 +12781,10 @@ export interface components {
         KBArticleChange: {
             version: number;
             /**
-             * @description restore: an earlier version made current again; undelete: taken out of the trash; import: written by an import from another help desk; media_replace: a library item was replaced in the text, or the replacement undone; ai_exclude, ai_include: AI was kept away from the article, or let read it again (the text did not change).
+             * @description restore: an earlier version made current again; undelete: taken out of the trash; import: written by an import from another help desk; media_replace: a library item was replaced in the text, or the replacement undone; ai_exclude, ai_include: AI was kept away from the article, or let read it again (the text did not change); draft: unpublished changes to a published article were saved (the help center did not change); review_request, review_approve, review_changes, review_withdraw: the unpublished text was sent for review, approved, sent back with changes to make, or the review was withdrawn (the text did not change); author_change: the article was credited to another team member (the text did not change).
              * @enum {string}
              */
-            kind: "create" | "edit" | "delete" | "restore" | "undelete" | "import" | "media_replace" | "ai_exclude" | "ai_include";
+            kind: "create" | "edit" | "delete" | "restore" | "undelete" | "import" | "media_replace" | "ai_exclude" | "ai_include" | "draft" | "review_request" | "review_approve" | "review_changes" | "review_withdraw" | "author_change";
             /** @description The version a restore copied. */
             restored_from_version: number | null;
             /** @description The person who made the change (or, before agent requests were removed, approved the request that made it); null for an import or a removed person. */
@@ -7650,12 +12809,33 @@ export interface components {
              * @description The collection whose children these are; null for the top.
              */
             parent_id: string | null;
+            /**
+             * Format: uuid
+             * @description With parent_id null: the help center whose home order this is, listing the top-level collections shown on it, as GET /api/v1/kb/collections with this help_center_id lists them; the order of one help center leaves the others as they are. Left out or null, the order of the collections themselves, which the primary's home follows. With a parent_id it is 400; another workspace's help center is 404.
+             */
+            help_center_id?: string | null;
             /** @description Its collections outside the trash, first to last. */
             collection_ids: string[];
             /** @description Its articles outside the trash, drafts included, first to last; empty at the top. */
             article_ids: string[];
         };
         KBArticleSummary: {
+            /** @description Sent replies the workspace's small model found to contradict the article, not cleared yet. Above 0 the article may be out of date: GET /api/v1/kb/articles/{id}/conflicts lists them. */
+            open_conflicts: number;
+            /** @description What readers answered to "Was this article helpful?", imported votes included, as GET /api/v1/kb/articles/{id}/votes counts them. */
+            votes: components["schemas"]["KBVoteTally"];
+            /**
+             * @description in_review: its own unpublished text waits for a reviewer; approved: a reviewer approved that text as it is now, ready to publish (POST /api/v1/kb/articles/publish). Null without either.
+             * @enum {string|null}
+             */
+            review_state: "in_review" | "approved" | null;
+            /** @description Its published tags, sorted; a published article's unpublished tags are in draft.tags. */
+            tags: components["schemas"]["KBArticleTags"];
+            /** @description Its translations outside the trash, by locale; outdated is set when the article changed after the translation was last brought up to date. A language of the help center that is not here is missing. */
+            languages: {
+                locale: string;
+                outdated: boolean;
+            }[];
             /** Format: uuid */
             id: string;
             /** @description Never changes and is never reused in the workspace; the help center address is /a/<number>-<slug>. */
@@ -7679,9 +12859,14 @@ export interface components {
             published_at: string | null;
             /** Format: uuid */
             author_agent_id: string | null;
+            /** @description Who the article is credited to, with left true once they left the team; null without an author. */
+            author: null | components["schemas"]["KBArticleAuthor"];
             /** Format: date-time */
             created_at: string;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description Send it back to change the article or its unpublished changes; saving them moves it too.
+             */
             updated_at: string;
             last_change: null | components["schemas"]["KBArticleChange"];
             /**
@@ -7689,6 +12874,14 @@ export interface components {
              * @description The public address of the article, `<help center url>/a/<number>-<slug>` (see HelpCenter.url). It is the one to put in a reply. The help center shows the article there only while the article is published and the help center is on; a new slug is a new address, and the old one still leads to the article.
              */
             url: string;
+            /** @description The article is published and has unpublished changes (GET /api/v1/kb/articles/{id} returns them as draft). */
+            has_draft: boolean;
+            /** @description Its own visibility, as set on the article. */
+            visibility: components["schemas"]["KBVisibility"];
+            /** @description Who can see it now: the most restrictive of its own visibility and that of every collection it is in, their parents included (signed_in with help_chat is agents). Only everyone and signed_in are on the help center, signed_in only for signed-in customers; a help_chat or agents article is never linked in a reply or a chat. */
+            effective_visibility: components["schemas"]["KBVisibility"];
+            /** @description Why nobody outside the team can read it although it is not agents only, with the next step: for signed_in, when no help center it is on has Customer requests on, so nobody can sign in. null otherwise. */
+            visibility_warning: string | null;
         };
         KBArticleAIExclusion: {
             /** Format: date-time */
@@ -7699,10 +12892,10 @@ export interface components {
         KBTranslationChange: {
             version: number;
             /**
-             * @description mark_current, mark_outdated: the translation was marked up to date with its article, or outdated, without other change.
+             * @description mark_current, mark_outdated: the translation was marked up to date with its article, or outdated, without other change. draft: its unpublished changes were saved; the help center keeps the published text.
              * @enum {string}
              */
-            kind: "create" | "edit" | "delete" | "restore" | "undelete" | "import" | "media_replace" | "mark_current" | "mark_outdated";
+            kind: "create" | "edit" | "delete" | "restore" | "undelete" | "import" | "media_replace" | "mark_current" | "mark_outdated" | "draft" | "review_request" | "review_approve" | "review_changes" | "review_withdraw";
             restored_from_version: number | null;
             changed_by: null | components["schemas"]["SavedReplyPerson"];
             token: null | {
@@ -7733,6 +12926,8 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
             in_trash: boolean;
+            /** @description The translation is published and has unpublished changes (GET /api/v1/kb/articles/{id}/translations/{locale} returns them as draft). */
+            has_draft: boolean;
             last_change: null | components["schemas"]["KBTranslationChange"];
             /** @description Its page in its language while customers see the language (it opens once it and its article are published); in a hidden language, the article's own page in the primary language, never an address that answers 404. */
             url: string;
@@ -7752,7 +12947,7 @@ export interface components {
             /** Format: uuid */
             collection_id: string;
             collection_name: string;
-            /** @description The article's newest version. */
+            /** @description The version of the article's live text; a save of its unpublished changes does not count. */
             version: number;
             /** Format: date-time */
             updated_at: string;
@@ -7775,6 +12970,8 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
             in_trash: boolean;
+            /** @description The translation is published and has unpublished changes (GET /api/v1/kb/articles/{id}/translations/{locale} returns them as draft). */
+            has_draft: boolean;
             last_change: null | components["schemas"]["KBTranslationChange"];
             /** @description Its page in its language while customers see the language (it opens once it and its article are published); in a hidden language, the article's own page in the primary language, never an address that answers 404. */
             url: string;
@@ -7787,7 +12984,30 @@ export interface components {
             /** @description Whether the help center shows this language to customers. */
             language_visible: boolean;
             original: components["schemas"]["KBTranslationOriginal"];
+            /** @description The files it lists under its text for download, in order. */
+            attachments: components["schemas"]["KBAttachment"][];
+            /** @description Its unpublished changes while it is published and has some (has_draft); null otherwise. The help center shows the fields above until they are published. */
+            draft: null | components["schemas"]["KBTranslationDraft"];
             missing_media?: string[];
+        };
+        /** @description The unpublished changes of a published translation: every field as it will be once published. */
+        KBTranslationDraft: {
+            title: string;
+            slug: string;
+            body_md: string;
+            seo_title: string;
+            seo_description: string;
+            /** @description The files it will list once published, in order; empty shows the article's. */
+            attachments: components["schemas"]["KBAttachment"][];
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description When the draft was saved last. To save, publish or discard it, send the translation's updated_at.
+             */
+            updated_at: string;
+            /** @description Who saved it last; null when that person was removed. */
+            updated_by: null | components["schemas"]["SavedReplyPerson"];
         };
         TrashedKBTranslation: {
             /** Format: uuid */
@@ -7807,6 +13027,8 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
             in_trash: boolean;
+            /** @description The translation is published and has unpublished changes (GET /api/v1/kb/articles/{id}/translations/{locale} returns them as draft). */
+            has_draft: boolean;
             last_change: null | components["schemas"]["KBTranslationChange"];
             /** @description Its page in its language while customers see the language (it opens once it and its article are published); in a hidden language, the article's own page in the primary language, never an address that answers 404. */
             url: string;
@@ -7821,7 +13043,7 @@ export interface components {
         KBTranslationVersion: {
             version: number;
             /** @enum {string} */
-            kind: "create" | "edit" | "delete" | "restore" | "undelete" | "import" | "media_replace" | "mark_current" | "mark_outdated";
+            kind: "create" | "edit" | "delete" | "restore" | "undelete" | "import" | "media_replace" | "mark_current" | "mark_outdated" | "draft" | "review_request" | "review_approve" | "review_changes" | "review_withdraw";
             restored_from_version: number | null;
             changed_by: null | components["schemas"]["SavedReplyPerson"];
             token: null | {
@@ -7864,8 +13086,18 @@ export interface components {
             updated_at: string;
         };
         KBArticle: {
+            /** @description Its published tags, as in KBArticleSummary. */
+            tags: components["schemas"]["KBArticleTags"];
+            /** @description As in KBArticleSummary: above 0 the article may be out of date (GET /api/v1/kb/articles/{id}/conflicts). */
+            open_conflicts: number;
             /** @description Only when one article is read (GET): the AI reply drafts this UTC month that used it as a source. */
             ai_drafts_this_month?: number;
+            /** @description Only when one article is read (GET): its help center views in the last 30 days, today included (GET /api/v1/kb/articles/{id}/stats has them per day). */
+            views_30d?: number;
+            /** @description Only when one article is read (GET): the sent replies in the last 30 days that linked it or were an AI draft quoting it. */
+            uses_30d?: number;
+            /** @description Only when one article is read (GET): the conversations opened from it in the last 30 days (a help chat handed off about it, or an email from its Still need help? link). */
+            requests_30d?: number;
             /** Format: uuid */
             id: string;
             number: number;
@@ -7881,6 +13113,8 @@ export interface components {
             published_at: string | null;
             /** Format: uuid */
             author_agent_id: string | null;
+            /** @description Who the article is credited to, with left true once they left the team; null without an author. */
+            author: null | components["schemas"]["KBArticleAuthor"];
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -7891,15 +13125,38 @@ export interface components {
              * @description The public address of the article, as in KBArticleSummary.
              */
             url: string;
+            /** @description The article is published and has unpublished changes, in draft. */
+            has_draft: boolean;
+            /** @description Its own visibility, as set on the article. */
+            visibility: components["schemas"]["KBVisibility"];
+            /** @description Who can see it now, as in KBArticleSummary. */
+            effective_visibility: components["schemas"]["KBVisibility"];
+            /** @description As in KBArticleSummary: why nobody outside the team can read it yet, with the next step; null otherwise. */
+            visibility_warning: string | null;
+            /**
+             * Format: uuid
+             * @description With visibility_warning, the one help center it is on, whose settings turn Customer requests on (GET /api/v1/help-centers); null without a warning or when it is on several or none.
+             */
+            visibility_warning_help_center_id: string | null;
+            /** @description The collection (or a parent of one) that makes it more restricted than its own visibility, shown as "Agents only because of <name>"; null when its own visibility decides. When a signed_in and a help_chat one meet, it names the one the article's own visibility did not already have; when two collections make it agents only together, the signed_in one (visibility_from_also names the help_chat one). */
+            visibility_from: null | components["schemas"]["KBVisibilityFrom"];
+            /** @description When no one collection makes it as restricted as it is and two do together (a signed_in one and a help_chat one, so agents only): the help_chat one, shown as "Agents only: Signed-in customers on <visibility_from> and Help chat only on <this>". null otherwise. */
+            visibility_from_also: null | components["schemas"]["KBVisibilityFrom"];
+            /** @description The unpublished changes of a published article; null when it has none. The help center shows the published fields until they are published. */
+            draft: null | components["schemas"]["KBArticleDraft"];
             body_md: string;
             /** @description The page title search engines show; empty uses the article title. */
             seo_title: string;
             /** @description The meta description search engines show; empty uses the start of the text (160 characters). */
             seo_description: string;
+            /** @description The help center lists its H2 and H3 headings as On this page when it has 3 or more; false turns the list off for the article in every language. A version restore leaves it as it is. */
+            show_contents: boolean;
             /** @description An import kept the original HTML; it is in the workspace export and is never shown on the help center. */
             has_source_html: boolean;
             /** @description Its versions in the help center's other languages (also those in the trash), without their text. */
             translations: components["schemas"]["KBTranslationSummary"][];
+            /** @description The files the help center lists under its text for download, in order (PUT /api/v1/kb/articles/{id}/attachments). */
+            attachments: components["schemas"]["KBAttachment"][];
             /**
              * Format: date-time
              * @description Set while the article is in the trash.
@@ -7909,8 +13166,92 @@ export interface components {
             ai_exclusion: null | components["schemas"]["KBArticleAIExclusion"];
             /** @description Only in the answer to a save: ids the text names that no item of the media library has (it was purged, or never existed), shown as "Media no longer exists". The save went through. */
             missing_media?: string[];
+            gap_source?: components["schemas"]["KBArticleGapSource"];
+            reply_source?: components["schemas"]["KBArticleReplySource"];
+            email_source?: components["schemas"]["KBArticleEmailSource"];
+        };
+        /** @description Only on an article made from mail forwarded to the knowledge base address: the original sender and date from the forwarded-header block, which the draft body leaves out. from_name and from_address are empty for a caller without conversations:read; the date stays. */
+        KBArticleEmailSource: {
+            /** @description The original sender's name; empty when the block had none. */
+            from_name: string;
+            /** @description The original sender's address; empty when the block had none. */
+            from_address: string;
+            /** @description The date as the forwarding mail program wrote it, not converted (it often has no time zone); empty when the block had none. */
+            date: string;
+        };
+        /** @description Only on an article made from a sent reply (POST /api/v1/conversations/{id}/messages/{messageId}/article): the conversation and the customer question the reply answered, masked. Left out for a caller without conversations:read. */
+        KBArticleReplySource: {
+            /** Format: uuid */
+            conversation_id: string;
+            /** @description The conversation's number as the team sees it, such as #42. */
+            display_ref: string;
+            subject: string;
+            /** Format: uuid */
+            message_id: string;
+            /** @description The customer message just before the reply, masked; empty when there was none. */
+            question: string;
+        };
+        /** @description Only on an article drafted from a knowledge gap: by the AI (POST /api/v1/kb/gaps/{id}/draft), with the resolved conversations it was written from, or started by a person (POST /api/v1/kb/gaps/{id}/article), with the conversations it was asked from; at most 8. conversations is empty for a caller without conversations:read. */
+        KBArticleGapSource: {
+            /** Format: uuid */
+            gap_id: string;
+            /** @description True when the conversations asked for the article; false when the AI read them. */
+            requested: boolean;
+            conversations: {
+                /** Format: uuid */
+                conversation_id: string;
+                /** @description The conversation's number as the team sees it, such as #42. */
+                display_ref: string;
+                subject: string;
+            }[];
+        };
+        /** @description The unpublished changes of a published article: every field as it will be once published. */
+        KBArticleDraft: {
+            /** @description The tags it will have once published. */
+            tags: components["schemas"]["KBArticleTags"];
+            title: string;
+            slug: string;
+            body_md: string;
+            seo_title: string;
+            seo_description: string;
+            /**
+             * Format: uuid
+             * @description Its home collection once published.
+             */
+            collection_id: string;
+            /** @description Every collection it will be listed in, its home first. */
+            collection_ids: string[];
+            /** @description Whether the help center will list its headings as On this page once published. */
+            show_contents: boolean;
+            /** @description The files it will list once published, in order. */
+            attachments: components["schemas"]["KBAttachment"][];
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description When the draft was saved last. To save, publish or discard it, send the article's updated_at.
+             */
+            updated_at: string;
+            /** @description Who saved it last; null when that person was removed. */
+            updated_by: null | components["schemas"]["SavedReplyPerson"];
+        };
+        /** @description A file of the media library an article or translation lists for download. */
+        KBAttachment: {
+            /**
+             * Format: uuid
+             * @description The media library item.
+             */
+            id: string;
+            /** @description The name it downloads as, with its extension. */
+            name: string;
+            content_type: string;
+            /** @description Bytes. */
+            size: number;
+            /** @description /api/v1/kb/media/<id> for the team; the help center serves it at /files/<id>/<name> while a published article lists it. */
+            url: string;
         };
         TrashedKBArticle: {
+            tags: components["schemas"]["KBArticleTags"];
             /** Format: uuid */
             id: string;
             number: number;
@@ -7926,6 +13267,8 @@ export interface components {
             published_at: string | null;
             /** Format: uuid */
             author_agent_id: string | null;
+            /** @description Who the article is credited to, with left true once they left the team; null without an author. */
+            author: null | components["schemas"]["KBArticleAuthor"];
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -7936,6 +13279,8 @@ export interface components {
              * @description The public address of the article, as in KBArticleSummary.
              */
             url: string;
+            /** @description It has unpublished changes, which come back with it. */
+            has_draft: boolean;
             /** Format: date-time */
             deleted_at: string;
             deleted_by: null | components["schemas"]["SavedReplyPerson"];
@@ -7947,8 +13292,16 @@ export interface components {
         };
         KBArticleVersion: {
             version: number;
-            /** @enum {string} */
-            kind: "create" | "edit" | "delete" | "restore" | "undelete" | "import" | "media_replace" | "ai_exclude" | "ai_include";
+            /**
+             * @description review_request, review_approve, review_changes and review_withdraw record a review of the unpublished text they hold; they change no text. author_change credits the article to another team member (author_change says who before and after); it changes no text.
+             * @enum {string}
+             */
+            kind: "create" | "edit" | "delete" | "restore" | "undelete" | "import" | "media_replace" | "ai_exclude" | "ai_include" | "draft" | "review_request" | "review_approve" | "review_changes" | "review_withdraw" | "author_change";
+            /** @description Only on a version of kind author_change: the author before and after. Either is null when that person was deleted for good, or when the article had no author. */
+            author_change?: {
+                from: null | components["schemas"]["KBArticleAuthor"];
+                to: null | components["schemas"]["KBArticleAuthor"];
+            };
             restored_from_version: number | null;
             changed_by: null | components["schemas"]["SavedReplyPerson"];
             token: null | {
@@ -7965,6 +13318,7 @@ export interface components {
             body_md: string;
             seo_title: string;
             seo_description: string;
+            show_contents: boolean;
             status: components["schemas"]["KBArticleStatus"];
             /**
              * Format: uuid
@@ -7972,17 +13326,391 @@ export interface components {
              */
             collection_id: string | null;
         };
+        /** @enum {string} */
+        KBListColumn: "status" | "collection" | "author" | "tags" | "languages" | "created" | "updated" | "votes";
+        /** @description The columns of the knowledge base article list this agent sees after Article, in order (PUT /api/v1/agents/me/kb-list-columns). */
+        KBListColumns: {
+            columns: components["schemas"]["KBListColumn"][];
+            /** @description True while the agent has not chosen: columns is then status, author, updated. */
+            default: boolean;
+        };
+        KBVoteTally: {
+            helpful: number;
+            not_helpful: number;
+        };
+        KBArticleStats: {
+            /** Format: uuid */
+            article_id: string;
+            /** @description The workspace's timezone (IANA); every day is a calendar day there. */
+            timezone: string;
+            /**
+             * Format: date-time
+             * @description The first day's start.
+             */
+            from: string;
+            /**
+             * Format: date-time
+             * @description The end of the last day, excluded.
+             */
+            to: string;
+            /** Format: date */
+            first_day: string;
+            /** Format: date */
+            last_day: string;
+            /** @description Help center views of the article in the days. */
+            views: number;
+            /** @description Sent replies that linked the article or were an AI draft quoting it. */
+            uses: number;
+            /** @description Every day of the range, oldest first, days without views included. */
+            days: {
+                /** Format: date */
+                day: string;
+                views: number;
+                uses: number;
+                /** @description Conversations opened from the article that day. */
+                requests: number;
+                /** @description Requests avoided with the article that day. */
+                requests_avoided: number;
+            }[];
+            /** @description The newest 50 replies that used the article, newest first. */
+            replies: {
+                /** Format: uuid */
+                conversation_id: string;
+                /** @description The conversation's code, as the inbox shows it. */
+                display_ref: string;
+                subject: string;
+                /** Format: uuid */
+                message_id: string;
+                /** @description `link`: the reply linked the article; `ai_source`: it was sent from an AI draft that quoted it. */
+                kinds: ("ai_source" | "link")[];
+                /** Format: date-time */
+                at: string;
+            }[];
+            /** @description All the replies that used it in the days; equals uses. */
+            replies_total: number;
+            /** @description The newest 50 conversations opened from the article in the days, newest first, spam left out. The customer sent the article with the request (the help chat's article, the email's "About this article" line), so a customer could name another article; a customer who deletes the line is not counted. */
+            requests: components["schemas"]["KBArticleRequestOpened"][];
+            /** @description All the conversations opened from it in the days, spam left out. */
+            requests_total: number;
+            /** @description Requests avoided with it in the days: customers writing a request who were shown it and pressed "This answered my question" instead of sending (taken back when they sent it after all). What customers said, not a sure count. */
+            requests_avoided: number;
+        };
+        KBArticleRequestOpened: {
+            /** Format: uuid */
+            conversation_id: string;
+            /** @description The conversation's code, as the inbox shows it. */
+            display_ref: string;
+            subject: string;
+            /**
+             * @description `help_chat`: a help chat about the article was handed off to the team; `email`: the first email of the conversation carried the "About this article" line of the article's Still need help? link.
+             * @enum {string}
+             */
+            via: "email" | "help_chat";
+            /**
+             * Format: date-time
+             * @description When the conversation was opened from the article.
+             */
+            at: string;
+        };
+        KBArticleVotes: {
+            /** Format: uuid */
+            article_id: string;
+            /** @description Readers who answered Yes; the page says "helpful out of helpful + not_helpful found this helpful". */
+            helpful: number;
+            not_helpful: number;
+            /** @description The part of the counts an import brought in (Freshdesk thumbs); zero after the first reset. */
+            imported: components["schemas"]["KBVoteTally"];
+            /** @description The newest 200 votes since the last reset, newest change first. */
+            votes: components["schemas"]["KBArticleVote"][];
+            /** @description Every reset, newest first. */
+            resets: components["schemas"]["KBArticleVoteReset"][];
+        };
+        KBSearchReport: {
+            /**
+             * Format: date-time
+             * @description The start of the window: 7 days before `to`.
+             */
+            from: string;
+            /**
+             * Format: date-time
+             * @description When the report was read.
+             */
+            to: string;
+            /** @description Every search kept in the window. */
+            searches: number;
+            /** @description The most searched words. */
+            top: components["schemas"]["KBSearchTerm"][];
+            /** @description The most searched words that listed no article. */
+            no_results: components["schemas"]["KBSearchTerm"][];
+            /** @description The most searched words that listed articles of which the reader opened none. */
+            nothing_opened: components["schemas"]["KBSearchTerm"][];
+        };
+        /**
+         * @description draft_missing_info: an automatic AI draft found information missing (text) and a person answered in their own words (note: "{name}: " and the first 140 characters of their reply). auto_answer_handoff: a customer said a reply AI sent by itself did not help (text: the conversation's subject; note: the title of the article it cited).
+         * @enum {string}
+         */
+        KBGapSignalKind: "search_no_result" | "vote_no" | "chat_handoff" | "chat_unanswered" | "recurring_topic" | "requested" | "draft_missing_info" | "auto_answer_handoff";
+        /** @description What readers asked for and did not find, grouped by their words. */
+        KBGap: {
+            /** Format: uuid */
+            id: string;
+            /** @description The most common words of its signals, the newest on a tie, masked: "[email removed]" and "[number removed]" replace an email address and a run of 6 or more digits. */
+            title: string;
+            /** @enum {string} */
+            status: "open" | "fixed" | "dismissed";
+            /** @description The kinds of the gap's signals. */
+            kinds: components["schemas"]["KBGapSignalKind"][];
+            /** @description Distinct askers since the first signal. */
+            askers: number;
+            /** @description Distinct askers in the last 30 days; the rank. */
+            recent_askers: number;
+            /** @description The conversations it was asked from: a team member's request or a recurring topic. */
+            conversation_count: number;
+            /** Format: date-time */
+            first_seen: string;
+            /** Format: date-time */
+            last_seen: string;
+            /** @description The article that answers the gap; null unless it is fixed by one. */
+            fixed_by_article: null | {
+                /** Format: uuid */
+                id: string;
+                title: string;
+            };
+            /** @description True when a matching article was published and no person changed the gap since. */
+            fixed_automatically: boolean;
+            /** @description The team member who last changed the status; null when it never changed, changed by itself or they were removed. */
+            status_changed_by: null | components["schemas"]["SavedReplyPerson"];
+            /** Format: date-time */
+            status_changed_at: string | null;
+        };
+        KBGapDetail: components["schemas"]["KBGap"] & {
+            /** @description Every signal of the gap; `signals` lists the newest 100. */
+            signal_count: number;
+            /** @description The newest 100 conversations it was asked from, newest first; empty for a caller without conversations:read. */
+            conversations: components["schemas"]["KBConversationRef"][];
+            signals: components["schemas"]["KBGapSignal"][];
+        };
+        /** @description One thing a reader could not find. Which reader is never shown. */
+        KBGapSignal: {
+            kind: components["schemas"]["KBGapSignalKind"];
+            /** @description What the reader searched, wrote or asked, masked. */
+            text: string;
+            /** @description The one line a team member wrote with a request; for draft_missing_info the person's reply that answered what AI found missing; for auto_answer_handoff the article AI's reply cited. Masked; null on every other signal. */
+            note: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @description A conversation's request for an article and the gap it is in. */
+        KBArticleRequest: {
+            gap: components["schemas"]["KBGap"];
+            /** @description False when the conversation asked for this already and nothing changed; only a created request is worth an undo. */
+            created: boolean;
+            /** @description True when the request joined a gap that was there before. */
+            added_to_existing: boolean;
+        };
+        /** @description What drafting the topics costs: one reply-draft call each. */
+        KBImportDraftsEstimate: {
+            /** @description The topics left to draft (pending or failed); what cost_micro_usd prices. */
+            drafts: number;
+            /** @description drafts times per_draft_micro_usd, in millionths of a US dollar; null when the workspace's own provider bills the calls. */
+            cost_micro_usd: number | null;
+            /** @description One draft at most; a start with fewer topics sends this times their number. Null on the workspace's own provider. */
+            per_draft_micro_usd: number | null;
+            /** @description Tokens one draft reads at most. */
+            input_tokens: number;
+            /** @description Tokens one draft writes at most. */
+            output_tokens: number;
+            /**
+             * @description server: this month's included AI pays; workspace: the workspace's own provider bills it.
+             * @enum {string}
+             */
+            billed_to: "server" | "workspace";
+            /** @description What is left of this month's included AI; null when billed to the workspace or the plan has no limit. */
+            allowance_left_micro_usd: number | null;
+            /** @description How many drafts what is left pays for; null when nothing limits it. */
+            fits: number | null;
+        };
+        KBImportDraftsTopic: {
+            rank: number;
+            /** Format: uuid */
+            gap_id: string;
+            /** @description The gap's title: customers' words, masked ("[email removed]", "[number removed]"). */
+            title: string;
+            /** @description The import's solved conversations of the 90 days in the topic. */
+            conversations: number;
+            /** @description The distinct contacts who asked them; the rank. */
+            askers: number;
+            /**
+             * @description skipped_covered: a published article's title covers it by now; skipped_closed: its gap was fixed or dismissed. Neither is drafted or priced.
+             * @enum {string}
+             */
+            status: "pending" | "queued" | "drafted" | "skipped_covered" | "skipped_closed" | "failed";
+            /** @description The draft written for it; null until then, and while it is in the trash or deleted. */
+            article: null | {
+                /** Format: uuid */
+                id: string;
+                title: string;
+                /** @enum {string} */
+                status: "draft" | "published";
+            };
+            /** @description Why a failed topic failed: ai_allowance_reached, ai_failed, feature_off, no_collection, internal or a provider's code. */
+            error_code: string | null;
+        };
+        /** @description After a full Freshdesk or Help Scout import, Colliedesk groups the import's conversations resolved or closed in the 90 days before it finished by their subjects (no AI, within a minute of the import) and offers drafts for the 10 topics asked by the most people that no published article's title matches. A person or agent reads the cost and starts it; nothing is published. A topic that was drafted or offered once is never offered again by a later import. */
+        KBImportDrafts: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            source_name: "freshdesk" | "helpscout";
+            /** Format: date-time */
+            import_finished_at: string;
+            /**
+             * @description waiting: the topics are being read; too_few: fewer than min_conversations solved conversations, so no topic; ready: topics to start; running; done: every chosen topic ended; stopped: by a person, or when the included AI ran out (stop_reason).
+             * @enum {string}
+             */
+            status: "waiting" | "too_few" | "ready" | "running" | "done" | "stopped";
+            /** @enum {string|null} */
+            stop_reason: "stopped" | "ai_allowance_reached" | null;
+            /** @description The team member who stopped it; null when nobody did, the included AI ran out, or they were removed. */
+            stopped_by: null | components["schemas"]["SavedReplyPerson"];
+            /** @description How many topics the last start drafted; 0 before a start. */
+            chosen: number;
+            /** @description How many of the last start's topics ended (drafted, skipped or failed); 0 before a start. */
+            ended: number;
+            /** @description Folded to one line by a person (PATCH hidden). */
+            hidden: boolean;
+            /** @description The import's solved conversations of the 90 days grouped so far: it grows while the offer waits (a large import is read a share at a time) and is their number after. */
+            conversations_read: number;
+            /** @description How many solved conversations a topic list needs (20). */
+            min_conversations: number;
+            topics: components["schemas"]["KBImportDraftsTopic"][];
+            estimate: components["schemas"]["KBImportDraftsEstimate"];
+            ai: {
+                /** @description false when no model writes reply drafts: a start is refused with ai_feature_off until an admin picks one in Settings → Built-in AI. */
+                on: boolean;
+            };
+            /**
+             * Format: uuid
+             * @description Where the drafts go: the collection the run started with; null before.
+             */
+            collection_id: string | null;
+            /** Format: date-time */
+            started_at: string | null;
+            /** Format: date-time */
+            finished_at: string | null;
+        };
+        KBConversationRef: {
+            /** Format: uuid */
+            conversation_id: string;
+            /** @description The conversation's number as the team sees it, such as #42. */
+            display_ref: string;
+            subject: string;
+        };
+        /** @description The searches of the window whose words are the same once case and accents are ignored. */
+        KBSearchTerm: {
+            /** @description The newest words of the group, masked: "[email removed]" and "[number removed]" replace an email address and a run of 6 or more digits. */
+            query: string;
+            searches: number;
+            /** @description The searches of the group from which the reader opened an article. */
+            opened: number;
+            /** @description How many articles the newest search of the group listed. */
+            results: number;
+            /** Format: date-time */
+            last_searched_at: string;
+            /** @description The searches of the group from which the reader clicked the contact link under no results (counted once a search, within 24 hours). */
+            contacted: number;
+        };
+        /** @description One anonymous reader's current vote. */
+        KBArticleVote: {
+            helpful: boolean;
+            /** @description The reader's "What was missing?" line after a No, masked; null when they left none. */
+            missing: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description When the reader last changed their vote.
+             */
+            updated_at: string;
+        };
+        KBArticleConflicts: {
+            /** Format: uuid */
+            article_id: string;
+            /** @description Conflicts not cleared; the article shows "May be out of date" while above 0. */
+            open: number;
+            /** @description Open ones first, then cleared ones, newest first. */
+            conflicts: components["schemas"]["KBArticleConflict"][];
+        };
+        KBArticleConflict: {
+            /** Format: uuid */
+            id: string;
+            /** @description The small model's sentence quoting the reply and the article where they disagree, masked: no email address, no run of 6 or more digits. Model output, not a person's finding. */
+            reason: string;
+            /**
+             * Format: date-time
+             * @description When the model found the conflict.
+             */
+            created_at: string;
+            reply: {
+                /** Format: uuid */
+                message_id: string;
+                /** @description The start of the reply on one line, masked like reason. */
+                excerpt: string;
+                /** @description The team member who sent it; null once they were removed. */
+                author: null | components["schemas"]["SavedReplyPerson"];
+                /** Format: date-time */
+                sent_at: string;
+                /** @description Where the reply was sent; null for a caller without conversations:read. */
+                conversation: null | {
+                    /** Format: uuid */
+                    id: string;
+                    /** @description The conversation's number as the inbox shows it; empty without one. */
+                    display_ref: string;
+                    subject: string;
+                };
+            };
+            /**
+             * Format: date-time
+             * @description When an editor cleared it; null while open.
+             */
+            cleared_at: string | null;
+            /** @description The person who cleared it, or whose agent token did; null while open or once they were removed. */
+            cleared_by: null | components["schemas"]["SavedReplyPerson"];
+            /** @description The agent token that cleared it; null when a person did it in the web app, or while open. */
+            cleared_with_token: null | {
+                /** Format: uuid */
+                id: string | null;
+                label: string;
+            };
+        };
+        KBArticleVoteReset: {
+            /** Format: uuid */
+            id: string;
+            /** @description What the page counted just before the reset. */
+            helpful: number;
+            not_helpful: number;
+            /** @description The person who reset the votes; null once they were removed. */
+            reset_by: null | components["schemas"]["SavedReplyPerson"];
+            /** @description The agent token that reset them; null when a person did it in the web app. */
+            token: null | {
+                /** Format: uuid */
+                id: string | null;
+                label: string;
+            };
+            /** Format: date-time */
+            created_at: string;
+        };
         KBMedia: {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "image" | "video";
+            kind: "image" | "video" | "file";
             /** @enum {string} */
-            content_type: "image/png" | "image/jpeg" | "image/gif" | "image/webp" | "video/mp4" | "video/webm";
+            content_type: "image/png" | "image/jpeg" | "image/gif" | "image/webp" | "video/mp4" | "video/webm" | "application/pdf" | "application/msword" | "application/vnd.ms-excel" | "application/vnd.ms-powerpoint" | "application/vnd.openxmlformats-officedocument.wordprocessingml.document" | "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" | "application/vnd.openxmlformats-officedocument.presentationml.presentation" | "application/vnd.oasis.opendocument.text" | "application/vnd.oasis.opendocument.spreadsheet" | "application/vnd.oasis.opendocument.presentation" | "text/csv" | "text/plain" | "application/rtf" | "application/zip" | "application/x-7z-compressed" | "application/gzip";
             /** @description Bytes of the original. */
             size: number;
             sha256: string;
-            /** @description The path to put in an article: /api/v1/kb/images/<id> for an image, /api/v1/kb/media/<id> for a video. */
+            /** @description The path to put in an article: /api/v1/kb/images/<id> for an image, /api/v1/kb/media/<id> for a video or file. An article lists a file with PUT /api/v1/kb/articles/{id}/attachments, not in its text. */
             url: string;
             /** @description What the library shows; empty when nobody named it. */
             name: string;
@@ -8013,7 +13741,7 @@ export interface components {
             usage?: components["schemas"]["KBMediaUsage"];
             /**
              * Format: date-time
-             * @description When the purge deletes it: set only for an item nobody kept, no article ever saved and the help center does not show; in the trash, for an item no live article and not the help center names.
+             * @description When the purge deletes it: set only for an item nobody kept, no article ever saved and the help center does not show; in the trash, for an item no live article, not the help center and no replacement not undone keeps.
              */
             purge_at?: string;
         };
@@ -8038,6 +13766,22 @@ export interface components {
                 in_trash: boolean;
                 /** @description False when only an older version names the item. */
                 current: boolean;
+            }[];
+            /** @description The items replacements put this one in the place of (by replacements not undone, newest first), each an earlier version the articles showed. Undoing the replacement puts it back. Empty when there are none. */
+            earlier_versions: {
+                /**
+                 * Format: uuid
+                 * @description Undo with POST /api/v1/kb/media-replacements/{replacement_id}/undo.
+                 */
+                replacement_id: string;
+                /** Format: uuid */
+                media_id: string;
+                name: string;
+                url: string;
+                /** @description The articles the replacement changed. */
+                article_ids: string[];
+                /** Format: date-time */
+                replaced_at: string;
             }[];
         };
         KBMediaResult: {
@@ -8074,12 +13818,14 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             undone_at: string | null;
+            /** @description A file's replacement: from_media_id kept its id and took the new bytes; to_media_id holds the earlier version in the trash. Undo moves them back. */
+            in_place: boolean;
         };
         KBMediaUpload: {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "video";
+            kind: "video" | "file";
             name: string;
             /** @description The bytes announced. */
             size: number;
@@ -8109,17 +13855,124 @@ export interface components {
             kept_count: number;
             kept_bytes: number;
         };
+        HelpCenterSummary: {
+            /** Format: uuid */
+            id: string;
+            /** @description What the team calls it in the app; readers see the title. Empty: the app shows the title. */
+            name: string;
+            /** @description Its address below the primary's, `/<handle>`; null for the primary. */
+            handle: string | null;
+            /** @description The help center the settings routes act on without `help_center_id`; it cannot be deleted. */
+            primary: boolean;
+            enabled: boolean;
+            title: string;
+            locale: string;
+            /** @description The workspace setting (PUT /api/v1/help-center); the same on every help center. */
+            require_approval: boolean;
+            show_tags: boolean;
+            content_version: number;
+            /** Format: date-time */
+            updated_at: string | null;
+            /**
+             * Format: uri
+             * @description Its public address: its active custom domain, else the primary's address followed by `/<handle>`.
+             */
+            url: string;
+            show_author: components["schemas"]["HelpCenterShowAuthor"];
+            request_form: components["schemas"]["HelpCenterRequestForm"];
+            request_suggestions: components["schemas"]["HelpCenterRequestSuggestions"];
+        };
+        /** @description The help center takes requests (docs/user/help-center-requests.md): every page links Submit a request (`<url>/requests/new`: email, subject, description and up to 5 files) and My requests (`<url>/requests`, where a customer signs in with a one-time email link and sees the requests of their address, their status and the replies). A request waits until the visitor confirms it from the email sent to the address they typed, then opens a conversation on the help center's request channel (channel `help_center_request`); one not confirmed in 7 days is deleted. It is the help center's request channel being on (Settings → Channels shows it too). Off by default. */
+        HelpCenterRequestForm: boolean;
+        /** @description While Submit a request is on (`request_form`), a request with no files whose words match articles first shows up to 3 of them ("Before you send", docs/user/help-center-requests.md), only articles the visitor may read there, ranked like related articles. "This answered my question" counts a request avoided for that article (Results) and sends nothing; "Send my request" sends it. On by default. */
+        HelpCenterRequestSuggestions: boolean;
+        HelpCenterPendingRequests: {
+            /** @description Requests of the help center waiting for their confirmation. */
+            count: number;
+            /** @description The newest waiting requests, newest first (at most 50). */
+            requests: components["schemas"]["HelpCenterPendingRequest"][];
+        };
+        HelpCenterPendingRequest: {
+            /** Format: uuid */
+            id: string;
+            /** @description The address the visitor typed; not proven until they confirm. */
+            email: string;
+            subject: string;
+            /**
+             * Format: date-time
+             * @description When the visitor sent the form.
+             */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description When it is deleted unless confirmed (7 days after it was sent).
+             */
+            expires_at: string;
+            file_count: number;
+        };
+        /** @description An article page shows its author's public name (the member's `public_name`, else their display name; never an email address) in its meta line and in its JSON-LD `author`. Off by default. */
+        HelpCenterShowAuthor: boolean;
+        HelpCenterList: {
+            help_centers: components["schemas"]["HelpCenterSummary"][];
+            /** @description How many help centers the workspace may have, the primary included. */
+            limit: number;
+        };
+        HelpCenterCreate: {
+            name: string;
+            /** @description Lowercase letters, digits and hyphens; its address is the primary's followed by `/<handle>`. `primary` is refused: inbox search reads `help_center:primary` as the primary. */
+            handle: string;
+            /** @description Shown at the top of every page; empty uses the workspace name. */
+            title?: string;
+            locale: string;
+            /** @description Left out, off: nothing of it is public until it is turned on. */
+            enabled?: boolean;
+            show_tags?: boolean;
+            /** @description Left out, off. */
+            show_author?: boolean;
+        };
+        HelpCenterPatch: {
+            name?: string;
+            handle?: string;
+            title?: string;
+            locale?: string;
+            enabled?: boolean;
+            show_tags?: boolean;
+            /** @description Whether an article page shows its author's public name. Left out, it stays as it is. */
+            show_author?: boolean;
+            /** @description Turn the help center's Submit a request and My requests pages on or off (HelpCenterRequestForm); left out, it stays as it is. The first time it adds the help center's request channel. Sending it needs `channels:update` too (403 `permission_missing`, nothing changes), since it opens a way for anyone to write in. Turning it on needs a server that sends email (SMTP and MAIL_FROM_DOMAIN set, docs/self-host/email.md): otherwise 409 `request_form_needs_email`, nothing changes. */
+            request_form?: boolean;
+            /** @description Show articles before a request is sent (HelpCenterRequestSuggestions); left out, it stays as it is. */
+            request_suggestions?: boolean;
+        };
         HelpCenterInput: {
             enabled: boolean;
             /** @description Shown at the top of every page; empty uses the workspace name. */
             title: string;
             /** @description BCP 47 language tag of the pages, such as en or pt-BR. */
             locale: string;
+            /** @description Whether an article needs a teammate's approval of its exact text before it is published, in every collection whose `require_approval` is `inherit`. Left out, it stays as it is. Sending it needs kb_articles:publish too. */
+            require_approval?: boolean;
+            /** @description Whether an article page shows the article's tags to readers. Left out, it stays as it is. */
+            show_tags?: boolean;
+            /** @description Whether a "No" vote asks for an email address and opens a conversation when the reader leaves one with their line. Left out, it stays as it is. Sending it needs channels:update too. */
+            feedback_conversations?: boolean;
+            /** @description Whether an article page shows its author's public name. Left out, it stays as it is. */
+            show_author?: boolean;
+            /** @description Turn the primary help center's Submit a request and My requests pages on or off (HelpCenterRequestForm); left out, it stays as it is. Sending it needs `channels:update` too (403 `permission_missing`, nothing changes); turning it on needs a server that sends email (409 `request_form_needs_email`). */
+            request_form?: boolean;
+            /** @description Show articles before a request of the primary help center is sent (HelpCenterRequestSuggestions); left out, it stays as it is. */
+            request_suggestions?: boolean;
         };
         HelpCenter: {
             enabled: boolean;
             title: string;
             locale: string;
+            /** @description Articles in collections that inherit the setting need an approved version to be published (POST /api/v1/kb/articles/{id}/reviews). */
+            require_approval: boolean;
+            /** @description Article pages show the article's published tags. Help center search finds an article by its tags either way. */
+            show_tags: boolean;
+            /** @description A "No" vote asks for an email address (optional for the reader); a line left with an address opens a conversation (channel article_feedback, tag article-feedback) on which the article's author is mentioned. Off by default. */
+            feedback_conversations: boolean;
             content_version: number;
             /**
              * Format: date-time
@@ -8131,6 +13984,9 @@ export interface components {
              * @description The public address of the help center, also while it is off: `https://<custom domain>` once the workspace's custom domain is active (GET /api/v1/help-center/domain), else `<APP_ORIGIN>/help/<slug>` on a self-hosted server, or `https://<slug>.<HELP_CENTER_DOMAIN>/help` when the server sets that variable and the slug can be a host name (the root of that host leads to the workspace's desk). The older addresses redirect to the custom domain while it is active. Changing the workspace slug changes the slug addresses, and links to the old slug stop working.
              */
             url: string;
+            show_author: components["schemas"]["HelpCenterShowAuthor"];
+            request_form: components["schemas"]["HelpCenterRequestForm"];
+            request_suggestions: components["schemas"]["HelpCenterRequestSuggestions"];
         };
         HelpCenterLanguage: {
             locale: string;
@@ -8200,7 +14056,7 @@ export interface components {
              * @description When a check last opened `address_url` as a visitor would, after DNS proved the domain while the help center serves there (the button and the daily re-check). Behind TLS the first one also gets the domain its certificate. Null while no check opened it: pending, a check DNS did not prove, the help center off, or `awaiting_payment`.
              */
             address_checked_at: string | null;
-            /** @description Why `address_url` did not open with this help center at `address_checked_at`, and what to do: no valid certificate yet, another server answers on the name, no answer in time, or not reachable. Null when it opened (the answer proved it came from this workspace's help center) or was not opened. */
+            /** @description Why `address_url` did not open with this help center at `address_checked_at`, and what to do: no valid certificate yet, another server answers on the name, no answer in time, or not reachable. Its first sentence, up to the first `: ` or `. `, says what a visitor sees on the address (the web app shows it as the domain's status); the rest says what to do. Null when it opened (the answer proved it came from this workspace's help center) or was not opened. */
             address_error: string | null;
         };
         HelpCenterDomainRecord: {
@@ -8261,6 +14117,56 @@ export interface components {
                 embedded: boolean;
             } | null;
         };
+        HelpCenterAnalyticsInput: {
+            /**
+             * @description Google Analytics 4 or Plausible.
+             * @enum {string}
+             */
+            provider: "ga4" | "plausible";
+            /** @description True sends every reader page view to the provider. */
+            enabled: boolean;
+            /** @description The GA4 web stream's measurement ID, for example G-ABC123XYZ9. */
+            ga4_measurement_id?: string | null;
+            /** @description A Measurement Protocol API secret of that stream. Left out or null: unchanged. Empty: removed. Never returned. */
+            ga4_api_secret?: string | null;
+            /** @description The site domain exactly as in Plausible, for example help.example.com. */
+            plausible_domain?: string | null;
+            /** @description A self-hosted Plausible's public https address; empty or null is https://plausible.io. */
+            plausible_base_url?: string | null;
+        };
+        HelpCenterAnalytics: {
+            /**
+             * @description Null until first saved.
+             * @enum {string|null}
+             */
+            provider: "ga4" | "plausible" | null;
+            enabled: boolean;
+            ga4_measurement_id: string | null;
+            /** @description Whether an API secret is stored; the secret itself is never returned. */
+            ga4_api_secret_set: boolean;
+            plausible_domain: string | null;
+            /** @description https://plausible.io unless a self-hosted address is saved. */
+            plausible_base_url: string;
+            /**
+             * Format: date-time
+             * @description The last page view the service accepted since the last save.
+             */
+            last_sent_at: string | null;
+            /** @description Why the last page view was refused after its retries, since the last save. */
+            last_error: string | null;
+            /** Format: date-time */
+            last_error_at: string | null;
+            /** Format: date-time */
+            updated_at: string | null;
+            /** @description Who saved the settings last. */
+            updated_by_name: string | null;
+        };
+        HelpCenterAnalyticsTest: {
+            /** @description True when the service accepted the test page view. */
+            ok: boolean;
+            /** @description What the service answered and where to look for the event. */
+            message: string;
+        };
         HelpCenterSearchConsoleInput: {
             /** @description The content of Google Search Console's `google-site-verification` meta tag. Left out: unchanged. Null or empty: removed. */
             google_site_verification?: string | null;
@@ -8299,10 +14205,24 @@ export interface components {
             colors?: components["schemas"]["HelpCenterThemeColors"];
             body_font?: components["schemas"]["ThemeFont"];
             heading_font?: components["schemas"]["ThemeFont"];
+            /** @description Left out: unchanged. True: no page shows a contact link (footer, Still need help?, a search that found nothing), whatever contact_url says; the phone number still shows. False or null: the pages link contact_url, else contact_default. */
+            contact_off?: boolean | null;
             /** @description CSS served after the theme's colors and fonts on every public page, for details the other fields do not cover; empty or null is none. At most 32,768 bytes of UTF-8, counted by the server (a character outside ASCII takes 2 to 4 bytes; a JSON schema can only count characters, so the limit is not a maxLength here). Refused (422 `custom_css_refused`, with the line and column) when it could load anything or leave its style sheet: `url()` and the image functions (`image()`, `image-set()`, `cross-fade()`, `element()`, `src()`, `paint()`), `expression()`, the properties `behavior` and `-moz-binding` (a class such as `.behavior` is fine), at-rules other than `@media`, `@supports`, `@keyframes`, `@layer` and `@container`, a backslash outside quotes, `</`, `<!--`, a control character other than tab, newline, carriage return and form feed, an unbalanced bracket, an unclosed string or comment, and `url(`, `@import`, `image-set(`, `image(`, `cross-fade(`, `element(`, `src(`, `paint(`, `expression(`, `javascript:` or `vbscript:` anywhere once escapes are read. It is stored and served exactly as sent. The contrast checks do not cover it. */
             custom_css?: string | null;
+            /** @description The header's Home, 1 to 40 characters after trimming, no control characters (422 `validation_failed`, `fields.home_label`). Left out: unchanged. Null or empty: the translated Home (`tab_defaults.home`). Shown on the pages of the help center's primary language, in the header, the breadcrumb and the structured data; other languages keep their translation. */
+            home_label?: string | null;
+            /** @description The header's Solutions, also the title of the page of every collection (`/c/`); the same rules as `home_label`. */
+            solutions_label?: string | null;
+            /** @description Links in the header after Home and Solutions, in this order. Left out: unchanged. Null or []: none. */
+            header_links?: components["schemas"]["ThemeLink"][] | null;
+            /** @description Links in the footer row, in this order. Left out: unchanged. Null or []: none. */
+            footer_links?: components["schemas"]["ThemeLink"][] | null;
+            /** @description Social accounts shown as icons in the footer. Left out: unchanged. Null: none; inside it, a network left out, null or empty has no icon. */
+            social_links?: components["schemas"]["ThemeSocialLinks"] | null;
+            /** @description Left out: unchanged. True: home cards and the Solutions page show the number of published articles beside each topic and section, and every home card ends with View all N. False or null: no number shows. */
+            show_article_counts?: boolean | null;
         };
-        /** @description The body of a save: the theme with `custom_css` required (null or an empty string for none), so a body that leaves it out cannot remove it by accident. */
+        /** @description The body of a save: the theme with `custom_css` required (null or an empty string for none), so a body that leaves it out cannot remove it by accident. Fields added after it (`home_label`, `solutions_label`, `show_article_counts`) are optional: left out, they keep what is saved. */
         HelpCenterThemeSave: WithRequired<components["schemas"]["HelpCenterThemeInput"], "custom_css">;
         HelpCenterTheme: {
             /** Format: uuid */
@@ -8318,6 +14238,24 @@ export interface components {
             heading_font: components["schemas"]["ThemeFont"];
             /** @description The custom CSS, empty for none. */
             custom_css: string;
+            /** @description The header's Home on the primary language's pages; null shows tab_defaults.home. */
+            home_label: string | null;
+            /** @description The header's Solutions on the primary language's pages; null shows tab_defaults.solutions. */
+            solutions_label: string | null;
+            /** @description The help center's own Home and Solutions in its primary language, which its pages show where a label is null. */
+            tab_defaults: {
+                home: string;
+                solutions: string;
+            };
+            /** @description True when no page shows a contact link. */
+            contact_off: boolean;
+            /** @description Read only: mailto: and the support address of the default email channel (on, not removed), the link the pages show while contact_url is null and contact_off is false; null when there is none. */
+            contact_default: string | null;
+            /** @description Links in the header after Home and Solutions, in order; empty for none. */
+            header_links: components["schemas"]["ThemeLink"][];
+            /** @description Links in the footer row, in order; empty for none. */
+            footer_links: components["schemas"]["ThemeLink"][];
+            social_links: WithRequired<components["schemas"]["ThemeSocialLinks"], "x" | "linkedin" | "facebook" | "youtube" | "github" | "instagram">;
             content_version: number;
             /**
              * Format: date-time
@@ -8326,6 +14264,29 @@ export interface components {
             updated_at: string | null;
             /** @description The contrast of every color pair the pages show, with defaults filled in. */
             checks: components["schemas"]["ThemeContrastCheck"][];
+            /** @description True when home cards and the Solutions page show each topic's and section's number of published articles and every home card ends with View all N. */
+            show_article_counts: boolean;
+        };
+        ThemeLink: {
+            /** @description What the link says, shown as written in every language: 1 to 40 characters once trimmed, no control characters. */
+            label: string;
+            /** @description An absolute https address with a host name and no user name. */
+            url: string;
+        };
+        /** @description One https address per network, on that network's host or a subdomain of it; null is no icon. Icons show in this order. */
+        ThemeSocialLinks: {
+            /** @description On x.com or twitter.com. */
+            x?: string | null;
+            /** @description On linkedin.com. */
+            linkedin?: string | null;
+            /** @description On facebook.com or fb.com. */
+            facebook?: string | null;
+            /** @description On youtube.com or youtu.be. */
+            youtube?: string | null;
+            /** @description On github.com. */
+            github?: string | null;
+            /** @description On instagram.com. */
+            instagram?: string | null;
         };
         HelpCenterThemeChecks: {
             /** @description True when every pair passes and the theme can be saved. */
@@ -8502,10 +14463,25 @@ export interface components {
             latest_reply_number: number;
             /** @description The newest change of its status and who made it; null when it never changed in Colliedesk or an import. */
             last_status_change?: components["schemas"]["StatusChange"] | null;
-            /** @description The statuses that, set by the team now, would tell its customer: the ones its live chat channel has a notice for, other than its status. Only on GET /conversations/{id}; missing in lists and for a conversation of no chat. */
+            /** @description The statuses that, set by the team now, would tell its customer: the ones its live chat channel has a notice for, other than its status, and resolved and closed when they would ask the customer for a rating by email (an open or pending conversation the workspace asks ratings for). Only on GET /conversations/{id}; missing in lists and for a conversation neither tells. */
             status_notices?: components["schemas"]["SettableConversationStatus"][];
-            /** @description true when a status the team sets now may tell its customer: the chat it is in (a chat message moved into it included) has a channel live and on with a notice for a status other than its own. In lists too, so a bulk change can offer to tell; status_notices on the detail names which statuses. */
+            /**
+             * @description freshdesk while an import kept in sync with Freshdesk brought it and the team has not switched: Freshdesk changes its status, priority, assignee and subject and adds its messages, and replies to the customer are refused (409 `synced_from_freshdesk`); notes and drafts work. Only on GET /conversations/{id}; missing in lists and on a conversation no sync holds.
+             * @enum {string|null}
+             */
+            synced_from?: "freshdesk" | null;
+            /** @description The arrival rules that ran when the customer's message opened it, oldest first: the one that matched, after any that failed and were skipped. Only on GET /conversations/{id}; missing when none ran. */
+            arrival_rules?: components["schemas"]["ArrivalRuleRun"][];
+            /** @description The rules after a wait that ran on it, oldest first, each with its wait. Only on GET /conversations/{id}; missing when none ran. */
+            time_rules?: components["schemas"]["ArrivalRuleRun"][];
+            /** @description The statuses of status_notices that would tell its customer in its chat (its live chat channel has a notice for them). Only on GET /conversations/{id}; missing when none would. */
+            chat_notices?: components["schemas"]["SettableConversationStatus"][];
+            /** @description The statuses that, set by the team now, would ask its customer for a rating by email an hour later (resolved and closed, for an open or pending conversation the workspace asks ratings for); the rest of status_notices tell it in its chat. Only on GET /conversations/{id}; missing when none would ask. */
+            rating_on?: components["schemas"]["SettableConversationStatus"][];
+            /** @description true when a status the team sets now may tell its customer: the chat it is in (a chat message moved into it included) has a channel live and on with a notice for a status other than its own, or resolving it would ask the customer for a rating by email. In lists too, so a bulk change can offer to tell; status_notices on the detail names which statuses. */
             may_tell_customer?: boolean;
+            /** @description The newest rating request of the conversation and the customer's answer; null when none was ever asked. In lists too. Each request sent also sits on its message (`satisfaction` on the message). */
+            satisfaction?: null | components["schemas"]["Satisfaction"];
             /** @description Its number in number_series, which counts on and never restarts. */
             number?: number;
             /** @description The series it is numbered in: default, or the one its channel names (settings.number_series). */
@@ -8532,12 +14508,23 @@ export interface components {
             channel_ref?: null | components["schemas"]["ChannelRef"];
             /** @description Where an imported conversation came from; null for conversations created in Colliedesk. */
             origin: null | components["schemas"]["ConversationOrigin"];
+            /** @description The help center it came in through: the one its web form or help chat served when it opened (a help chat's Talk to a person included). It stays when the channel later serves another one. Null for one that came through none: email, a chat app, started by the team, imported. Find them with help_center:<handle> in search (help_center:primary for the primary). */
+            help_center: null | components["schemas"]["ConversationHelpCenter"];
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
             updated_at: string;
             /** @description What its customer wrote last (never the team's replies or notes), on one line: what an inbox row shows under the subject. Only in GET /conversations; missing on a single conversation and when the customer never wrote (a conversation the team started and nobody answered yet). */
             latest_customer_message?: components["schemas"]["CustomerMessageExcerpt"];
+        };
+        ConversationHelpCenter: {
+            /** Format: uuid */
+            id: string;
+            /** @description What the team calls it: its name (GET /api/v1/help-centers), else its title, its handle or the workspace name. */
+            name: string;
+            /** @description Its handle; "" for the primary, which has none and is searched as help_center:primary. */
+            handle: string;
+            primary: boolean;
         };
         CustomerMessageExcerpt: {
             /** @description The start of the message, spaces and line breaks folded into one space, at most 140 characters; a longer one is cut at a word and ends with "…". */
@@ -8553,11 +14540,11 @@ export interface components {
             /** Format: date-time */
             at: string;
             /**
-             * @description agent: a team member; token: an AI agent's token (a request of it a person approved included); customer: the customer writing again; command: the customer's reopen command; auto_close: the channel closing it by itself (auto_close_hours); import: an import.
+             * @description agent: a team member; token: an AI agent's token (a request of it a person approved included); customer: the customer writing again; command: the customer's reopen command; auto_close: the channel closing it by itself (auto_close_hours); import: an import; auto_answer: AI sent its answer by itself (to pending); auto_answer_silent: 7 quiet days after AI's answer (to resolved); customer_feedback: the customer said AI's answer did not help (to open); rule: an arrival rule as the conversation opened.
              * @enum {string}
              */
-            by: "agent" | "token" | "customer" | "command" | "auto_close" | "import";
-            /** @description The team member's name, or the token's label; for a token's request approved by a person other than its owner, "<label> · approved by <name>". Missing for the others. */
+            by: "agent" | "token" | "customer" | "command" | "auto_close" | "import" | "auto_answer" | "auto_answer_silent" | "customer_feedback" | "rule";
+            /** @description The team member's name, or the token's label; for a token's request approved by a person other than its owner, "<label> · approved by <name>"; the arrival rule's name as it ran. Missing for the others. */
             name?: string;
         };
         ConversationOrigin: {
@@ -8577,6 +14564,14 @@ export interface components {
             first_response_due_at: string | null;
             cc: string[];
             forwarded_to: string[];
+            /** @description The values of the source's ticket fields that no Colliedesk field holds (a type that cannot be mapped, or a value that does not fit it), as the source gave them. Missing when there are none, and from the rows of the conversation list: read the conversation to get them. */
+            custom_fields?: {
+                /** @description The source's name of the field */
+                name: string;
+                label: string;
+                /** @description The value as the source gave it: text, a number, true or false, or a list */
+                value: unknown;
+            }[];
             /** @description The addresses the conversation was sent to at the source, most trusted first; its replies leave from the email channel of the first one the workspace has, else the default. */
             mailboxes?: string[];
             /** @description What the source helpdesk reported about the ticket (Freshdesk `include=stats`), read once: a later import keeps the first values it read and only fills a ticket that has none. Missing on imports that predate it, on archived Freshdesk tickets and on other sources. The results page reads `resolved_at` for the imported baseline (docs/user/results.md). */
@@ -8594,6 +14589,160 @@ export interface components {
                 closed_at: string | null;
             };
         };
+        /** @enum {string} */
+        ConversationFieldType: "text" | "number" | "dropdown" | "date";
+        ConversationFieldOption: {
+            /** Format: uuid */
+            id: string;
+            label: string;
+            archived: boolean;
+        };
+        ConversationField: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            type: components["schemas"]["ConversationFieldType"];
+            required_on_close: boolean;
+            /** @description Its place among the fields, the first is 0. */
+            position: number;
+            /** Format: date-time */
+            archived_at: string | null;
+            /** @description The options of a dropdown in order, archived ones included; empty for other types. */
+            options: components["schemas"]["ConversationFieldOption"][];
+            /** @description With counts=true: the conversations holding a value of it. */
+            conversations: number | null;
+            /**
+             * @description The import that created it
+             * @enum {string|null}
+             */
+            imported_from: "freshdesk" | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        ConversationFieldList: {
+            items: components["schemas"]["ConversationField"][];
+            /** @description The most fields a workspace keeps in use */
+            limit: number;
+        };
+        ConversationFieldInput: {
+            name: string;
+            type: components["schemas"]["ConversationFieldType"];
+            required_on_close?: boolean;
+            /** @description Only for a dropdown */
+            options?: string[];
+        };
+        ConversationFieldChange: {
+            /** Format: date-time */
+            updated_at: string;
+            name?: string;
+            required_on_close?: boolean;
+            /** @description Move it to this place among the fields; the others shift. */
+            position?: number;
+            archived?: boolean;
+            options?: {
+                /** Format: uuid */
+                id?: string;
+                label: string;
+                archived?: boolean;
+            }[];
+        };
+        ConversationFieldName: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            type: components["schemas"]["ConversationFieldType"];
+        };
+        ConversationFieldValue: {
+            field: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                type: components["schemas"]["ConversationFieldType"];
+                required_on_close: boolean;
+                /** @description An archived field: its value can only be cleared. */
+                archived: boolean;
+            };
+            /** @description The text, the number in decimal digits, the date as YYYY-MM-DD, or the label of the option. */
+            value: string | null;
+            /**
+             * Format: uuid
+             * @description The option of a dropdown value
+             */
+            option_id: string | null;
+            /**
+             * @description Who wrote it last
+             * @enum {string|null}
+             */
+            source: "person" | "token" | "import" | null;
+            /** Format: date-time */
+            updated_at: string | null;
+            updated_by_name: string | null;
+        };
+        ConversationFieldValues: {
+            items: components["schemas"]["ConversationFieldValue"][];
+            missing_to_close: components["schemas"]["ConversationFieldName"][];
+        };
+        ConversationFieldSet: {
+            /**
+             * Format: uuid
+             * @description The field
+             */
+            id: string;
+            /** @description Text (at most 10,000 characters), a decimal number, YYYY-MM-DD, or the label or id of a dropdown option; null clears it. */
+            value: string | null;
+        };
+        RequiredFieldsMissing: {
+            /** Format: uuid */
+            conversation_id: string;
+            /** @description The conversation's code, "#12". */
+            ref: string;
+            fields: components["schemas"]["ConversationFieldName"][];
+        };
+        ImportTicketFieldPreview: {
+            label: string;
+            /** @description For a level of a dependent field, the first level's label (each level is its own field); empty otherwise. */
+            group: string;
+            /** @description Freshdesk's type, for example custom_dropdown */
+            type: string;
+            /**
+             * @description null when it cannot be mapped
+             * @enum {string|null}
+             */
+            becomes: "text" | "number" | "dropdown" | "date" | null;
+            required_on_close: boolean;
+        };
+        ImportTicketFieldsReport: {
+            fields: {
+                /** @description Freshdesk's name of the field */
+                name: string;
+                label: string;
+                /** @description For a level of a dependent field, the first level's label; empty otherwise. */
+                group: string;
+                /** @description Freshdesk's type */
+                type: string;
+                /** Format: uuid */
+                field_id: string | null;
+                becomes: components["schemas"]["ConversationFieldType"];
+                /** @description This import created the field */
+                created: boolean;
+                required_on_close: boolean;
+                /** @description Tickets with a value at Freshdesk */
+                source: number;
+                imported: number;
+                kept_changed_here: number;
+                /** @description What differs from Freshdesk, or empty */
+                note: string;
+            }[];
+            not_mapped: {
+                name: string;
+                label: string;
+                type: string;
+                /** @description Tickets whose value is only on the conversation */
+                tickets: number;
+                /** @description Why no field holds it, in a few words ("not a number", "longer than a field holds"); empty when not known. */
+                reason: string;
+            }[];
+        };
         BulkConversationUpdate: {
             ids: string[];
             changes: {
@@ -8602,19 +14751,21 @@ export interface components {
                 assignee_id?: string | null;
                 add_tag_ids?: string[];
                 remove_tag_ids?: string[];
-                /** @description false sets the status without telling the customers (the channels' status notices); a caller without messages:send is refused when one would be told. true by default. */
+                /** @description false sets the status without telling the customers (the channels' status notices) and without asking them for a rating; a caller without messages:send is refused when one would be told or asked. true by default. */
                 notify?: boolean;
             };
         };
         BulkConversationUpdateResult: {
             updated: number;
-            /** @description How many customers its status change tells in their chats, a few seconds after it commits; 0 for a quiet change or no status. */
+            /** @description How many customers its status change tells in their chats, a few seconds after it commits, or asks for a rating by email an hour later; 0 for a quiet change or no status. */
             told?: number;
         };
         ConversationPage: {
             items: components["schemas"]["Conversation"][];
             page: number;
             page_size: number;
+            /** @description The order the rows are in: the sort asked for, except due while the workspace's reply targets are off, which is waiting_longest. */
+            sort?: components["schemas"]["ConversationSort"];
             /** @description Only with counts=true. How many conversations each status holds under every filter but the status. */
             status_counts?: {
                 open: number;
@@ -8682,6 +14833,8 @@ export interface components {
         InboxActivity: {
             /** Format: date-time */
             now: string;
+            /** @description A help chat channel that is on answers live: the inbox then holds one `GET /api/v1/live-chats?wait=` to hear of visitors at once. */
+            live_chat: boolean;
             /** @description Who else has a conversation open right now, on every call (the first one included), so the inbox list can mark those conversations: the same viewers `PUT /api/v1/conversations/{id}/presence` answers, per conversation. The caller's own tabs are left out; conversations nobody else has open are not listed. */
             viewing: {
                 /** Format: uuid */
@@ -8733,8 +14886,10 @@ export interface components {
              * @description A customer message moved into a conversation of another contact: the contact whose conversation it came from. A reply suggests no copy to them, and replies never go to them.
              */
             other_contact_id?: string | null;
-            /** @description A reply the channel sent by itself, which counts as no reply of the team: it does not make the conversation answered, nor its first reply in Results. received, unmatched, ask_confirm, cancelled, ask_description and expired come with chat intake; reopened, reopen_noted, reopen_not_found and reopen_legacy answer a reopen command (reopened also tells a status the team set to open); help answers the help command; status_pending, status_resolved and status_closed tell a status the team set (status_closed also when the channel closes it by itself). Null for a reply of the team. */
+            /** @description A reply the channel sent by itself, which counts as no reply of the team: it does not make the conversation answered, nor its first reply in Results. received, unmatched, ask_confirm, cancelled, ask_description and expired come with chat intake; reopened, reopen_noted, reopen_not_found and reopen_legacy answer a reopen command (reopened also tells a status the team set to open); help answers the help command; status_pending, status_resolved and status_closed tell a status the team set (status_closed also when the channel closes it by itself); satisfaction_survey asks the customer by email for a rating an hour after the team resolved (`satisfaction` on the message). Null for a reply of the team. */
             notice_kind?: string | null;
+            /** @description On a rating request (notice_kind satisfaction_survey), the request and the customer's answer; null or absent on every other message. */
+            satisfaction?: null | components["schemas"]["Satisfaction"];
             /**
              * @description What intake said a chat customer's message added to the conversation it joined: acknowledgement (a thank-you, an "ok") kept a resolved conversation resolved and asked for no automatic draft. Null when intake did not say.
              * @enum {string|null}
@@ -8742,20 +14897,26 @@ export interface components {
             intake_reply_kind?: "substantive" | "acknowledgement" | null;
             /** @description The message's id on its channel, prefixed by the type ("email:<Message-ID>"). */
             external_id?: string | null;
-            /** @description What the channel knows of the message beyond the email envelope (for example files that could not be fetched, files_failed). */
-            channel_meta?: {
+            /** @description What the channel knows of the message beyond the email envelope (for example files that could not be fetched, files_failed; a help chat hand-off's AI chat, handoff; a live chat line, live: true). */
+            channel_meta?: ({
+                handoff?: components["schemas"]["HelpChatHandoffMeta"];
+                /** @description A line the visitor wrote in a live chat. */
+                live?: boolean;
+            } & {
                 [key: string]: unknown;
-            } | null;
+            }) | null;
             /**
              * Format: uuid
              * @description The AI draft the reply was written from.
              */
             ai_draft_id: string | null;
             /**
-             * @description Whether the reply kept the draft's words (sent_unchanged, 90 % or more) or was edited; null without a draft.
+             * @description Whether the reply kept the draft's words (sent_unchanged, 90 % or more) or was edited; auto_sent when AI sent it by itself (no author); null without a draft.
              * @enum {string|null}
              */
-            ai_draft_outcome: "sent_unchanged" | "sent_edited" | null;
+            ai_draft_outcome: "sent_unchanged" | "sent_edited" | "auto_sent" | null;
+            /** @description On a reply AI sent by itself; null or absent on every other message. */
+            auto_answer?: null | components["schemas"]["MessageAutoAnswer"];
             /**
              * @description Who wrote the draft the reply came from: ai (built-in AI) or written (an agent token, through POST /conversations/{id}/reply-drafts); null without a draft.
              * @enum {string|null}
@@ -8891,6 +15052,40 @@ export interface components {
             billable: boolean;
             /** Format: date-time */
             executed_at: string;
+            /**
+             * Format: date-time
+             * @description When a person last changed it here; null when nobody did.
+             */
+            updated_at: string | null;
+            /** @description The label of the agent token it was logged with; null when a person logged it in the app or an import brought it. */
+            token_label: string | null;
+            /** @description True when an import brought the entry. */
+            imported: boolean;
+            /** @description True when the caller may change, delete and restore it. */
+            editable: boolean;
+        };
+        TimeTotals: {
+            minutes: number;
+            billable_minutes: number;
+            entries: number;
+            conversations: number;
+        };
+        TimeCompany: components["schemas"]["TimeTotals"] & {
+            /** @description The organization of the customers; null for customers without one. */
+            company: string | null;
+        };
+        TimeReport: {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            /** @description The workspace's IANA timezone the days are cut in. */
+            timezone: string;
+            total: components["schemas"]["TimeTotals"];
+            /** @description Most minutes first; customers without a company last. At most 500 named companies, those with the most minutes, plus the entry without a company; the total and companies_total count every one. */
+            companies: components["schemas"]["TimeCompany"][];
+            /** @description How many companies (the row without one included) have time in the period. */
+            companies_total: number;
         };
         Attachment: {
             /** Format: uuid */
@@ -8910,7 +15105,9 @@ export interface components {
         DeliveryStatus: "queued" | "sent" | "failed";
         MessageDelivery: {
             status: components["schemas"]["DeliveryStatus"];
-            /** @description Whether a person's retry may succeed: true for a failed delivery that would not fail the same way again. False while it is not failed, for channel_removed and no_recipient, and for a failure the same reply meets every time (a file its channel cannot carry, such as zalo_no_files or zalo_file_too_large); POST .../messages/{messageId}/retry answers 409 delivery_final then. */
+            /** @description True for a reply in a sandbox. It looks sent and reached nobody. */
+            simulated: boolean;
+            /** @description Whether a person's retry may succeed: true for a failed delivery that would not fail the same way again. False while it is not failed, for channel_removed and no_recipient (except a help chat reply whose visitor gave an email since: it can go by email now), and for a failure the same reply meets every time (a file its channel cannot carry, such as zalo_no_files or zalo_file_too_large); POST .../messages/{messageId}/retry answers 409 delivery_final then. */
             retryable?: boolean;
             /** @description A fixed code beside last_error: channel_off (the channel was off; retry once it is on), channel_not_connected (no channel of the type that carries the reply was connected, a web form without email; retry once it is), channel_removed, no_recipient (the customer has no address on the channel), bounced, gave_up, mailbox_server_config (a queued reply waits because Microsoft refused this server's own app credentials; the operator must update microsoft.client_secret in the operator console, and reconnecting does not help), mailbox_switched_off (a queued reply waits because the operator switched Gmail or Microsoft 365 off; it is sent once it is on again), mailbox_not_configured (a queued reply waits because the server lost a setting its connected provider needs; it is sent once the setting is back; on a server that runs no email outbox at all, no SMTP relay and no provider set up, the reply fails at once with this code and Retry sends it once the setting is back). Null for most email failures, whose words are in last_error. */
             reason_code?: string | null;
@@ -8919,6 +15116,16 @@ export interface components {
             last_error: string | null;
             /** Format: date-time */
             sent_at: string | null;
+            /**
+             * @description A reply on a help chat conversation: `chat` went into the visitor's open chat (status `queued` until the chat shows it, then `sent`: seen in the chat), `email` left by email instead (`via_reason` says why). Null on every other conversation.
+             * @enum {string|null}
+             */
+            via?: "chat" | "email" | null;
+            /**
+             * @description Why a help chat reply went by email: not_live (the channel does not answer live, or the visitor never chatted live), visitor_left (the chat was not open), files and cc (a chat carries neither), not_seen (the open chat did not show it in 2 minutes). Null otherwise.
+             * @enum {string|null}
+             */
+            via_reason?: "not_live" | "visitor_left" | "files" | "cc" | "not_seen" | null;
         };
         /**
          * @description Upstream SPF/DKIM/DMARC verdict from Authentication-Results; `none` when no verdict was present.
@@ -8928,11 +15135,18 @@ export interface components {
         IncomingEmail: {
             from: string;
             authentication: components["schemas"]["EmailAuthentication"];
+            /** @description The receiving server vouched for the From domain itself (DMARC passed for it, or a DKIM signature of exactly that domain). AI sends by itself only to such mail. Absent on mail stored before it was kept, and when false. */
+            sender_aligned?: boolean;
             /**
-             * @description Door the message came through; absent on mail stored before this was recorded. `web_form` is text typed into the public web form: the address is unverified (authentication `none`). Trial replies need `platform`.
+             * @description Door the message came through; absent on mail stored before this was recorded. `web_form` is text typed into the public web form: the address is unverified (authentication `none`). `help_center` is a line left with a "No" on a help center article, also unverified (authentication `none`), or a request sent from the help center's Submit a request form and confirmed from the email sent to its address: authentication `pass`, the address is proven, and a trial may reply to it. Only the server sets it, when the visitor confirms; no route takes it. `gmail` was read from the channel's connected Gmail inbox; authentication is Gmail's verdict. Trial replies need `platform`.
              * @enum {string}
              */
-            via?: "platform" | "workspace" | "web_form";
+            via?: "platform" | "workspace" | "gmail" | "web_form" | "help_center";
+            /**
+             * Format: date-time
+             * @description Only on a request sent from a help center's Submit a request form: when the visitor sent the form. The message and its conversation are dated when the visitor confirmed it (up to 7 days later).
+             */
+            submitted_at?: string;
             /** @description Other addresses on the Cc line of the email (not the sender, not our own addresses), as the reply box offers them to copy. Absent on mail stored before Cc was kept. */
             cc?: string[];
             /**
@@ -8982,7 +15196,7 @@ export interface components {
             channel_id?: string;
             /** Format: email */
             support_address: string;
-            /** @description The name customers see in the From line of every reply this channel sends (with " via Colliedesk" while the domain is not verified) and in Reply-To. Renaming the workspace does not change it. */
+            /** @description The name customers see in the From line of every reply this channel sends and in Reply-To. Renaming the workspace does not change it. */
             sender_name: string;
             secret_set: boolean;
             /** @description Records to publish when the server verifies domains through its email provider (`domain_verification` is `provider`), with the provider's last reported status for each. Empty when it uses the TXT record above, or before the provider has created the domain. */
@@ -9034,7 +15248,7 @@ export interface components {
         };
         EmailChannelSettings: {
             mail_switch: components["schemas"]["EmailMailSwitch"];
-            /** @description Whether customer mail has arrived on this channel through its support mailbox (forwarded here under the current support address). Until it has, new customer mail may still arrive in the team's old help desk, and the inbox says so. A test message, Gmail's forwarding confirmation, an answer to a `reply+…@` address, dropped mail and mail under an earlier support address do not count. False without a channel. */
+            /** @description Whether customer mail has arrived on this channel through its support mailbox (forwarded here, or read from its connected Gmail inbox, under the current support address). Until it has, new customer mail may still arrive in the team's old help desk, and the inbox says so. A test message, Gmail's forwarding confirmation, an answer to a `reply+…@` address, dropped mail and mail under an earlier support address do not count. False without a channel. */
             mail_through_mailbox: boolean;
             /**
              * @description Where a customer's answer to a reply goes while `mail_through_mailbox` is false. `colliedesk`: replies carry `Reply-To: reply+<token>@<server's sending domain>`, which this server receives, so the answer joins the conversation. `support_mailbox`: this server does not receive mail on its sending domain, so the answer goes to the support address and reaches Colliedesk only once that mailbox forwards here.
@@ -9052,6 +15266,10 @@ export interface components {
             domain_verification: "txt" | "provider";
             /** @description Forwarding address of this email channel on the hosted cloud, `<local>@<slug>.<HOSTED_MAIL_DOMAIN>`: `support@` for the workspace's first channel (and while none is connected), a local part of its own for a channel added beside it. Null when the server has no HOSTED_MAIL_DOMAIN (self-host) or the slug cannot be a mail subdomain; change the slug with `PATCH /api/v1/workspace/slug`. */
             hosted_address: string | null;
+            /** @description The workspace's knowledge base address on the hosted cloud, `kb@<slug>.<HOSTED_MAIL_DOMAIN>`, the same on every email channel's settings and present without one. Mail a member whose roles hold `kb_articles:create` forwards or copies there becomes a draft article in the first collection: the subject (without Fwd:/Re:) is its title, the body its Markdown without the forwarded-header block of a Gmail, Outlook or Apple Mail forward (its sender and date become the article's `email_source`), attachments its files. Only mail whose From domain the receiving server vouched for (DMARC pass, or a DKIM pass signed by that domain) counts; anything else is dropped. Null on a server without HOSTED_MAIL_DOMAIN or a trusted receiving server, when the slug cannot be a mail subdomain, or while an email channel of the workspace still forwards to kb@. */
+            kb_address: string | null;
+            /** @description Mail to the knowledge base address dropped in the last 7 days because a member, or the whole workspace, sent more in an hour than the server takes (kb_email.max_per_sender_per_hour, 20 by default; kb_email.max_per_workspace_per_hour, 100 by default; an operator can raise them). One row per sender, reason and hour, newest first, at most 20; nothing is sent back to the sender. Empty when nothing was dropped; null when `kb_address` is null. */
+            kb_address_drops: components["schemas"]["KBAddressDrop"][] | null;
             /**
              * @description `verified`: send as the support address only after domain verification. `any`: always (operator owns the relay).
              * @enum {string}
@@ -9063,6 +15281,29 @@ export interface components {
             /** Format: uri */
             inbound_url: string;
             smtp: components["schemas"]["SMTPStatus"];
+        };
+        /** @description Mail to the knowledge base address dropped over an hourly cap, counted per sender, reason and hour (UTC). */
+        KBAddressDrop: {
+            /**
+             * @description `sender_hourly_cap`: this member's mail made as many drafts in the last hour as one sender may. `workspace_hourly_cap`: the workspace's mail did.
+             * @enum {string}
+             */
+            reason: "sender_hourly_cap" | "workspace_hourly_cap";
+            /** @description The member whose mail was dropped; null once that member's account is gone. */
+            sender: null | {
+                /** Format: uuid */
+                id: string;
+                /** @description The member's display name, or their email address when they have none. */
+                name: string;
+            };
+            /** @description The cap of that reason, mail per hour, when the last of these mails was dropped. */
+            limit: number;
+            /** @description How many mails were dropped. */
+            count: number;
+            /** Format: date-time */
+            first_at: string;
+            /** Format: date-time */
+            last_at: string;
         };
         /** @description The workspace's support mailboxes whose customer mail does not arrive here yet, the same on every email channel's settings. The inbox shows one line while `mailboxes` is not empty. */
         EmailMailSwitch: {
@@ -9082,6 +15323,10 @@ export interface components {
             old_help_desk: boolean;
         };
         GmailSettings: {
+            /** @description Whether this server reads connected Gmail inboxes for new mail (its operator turned on google.read_mailbox). When true, connecting Gmail also asks Google for permission to read email (gmail.readonly); when false, the consent only asks to send and mail comes in by forwarding. */
+            reads_inbox: boolean;
+            /** @description Whether new mail of the connected inbox comes in by itself; null without a Gmail connection. */
+            inbox: null | components["schemas"]["GmailInbox"];
             /** @description Whether this server can connect Gmail (its operator set the Google OAuth client and token keys, and has not switched Gmail off). */
             available: boolean;
             /**
@@ -9099,6 +15344,20 @@ export interface components {
             connection: null | components["schemas"]["MailboxConnection"];
             /** @description Only with a connection: whether its account is the channel's support address mailbox. A connection made before Gmail had to match keeps sending; connect it again with the support address to fix it. */
             address_matches?: boolean;
+        };
+        GmailInbox: {
+            /**
+             * @description reading: new inbox mail comes in by itself, beside forwarding (only mail that arrived after the connection; a message that also arrives by forwarding is kept once). not_granted: the connection only sends; connect Gmail again and allow reading email. refused: Google stopped letting Colliedesk read the inbox (permission withdrawn); connect Gmail again. off: this server does not read inboxes. Sending is the same in every state.
+             * @enum {string}
+             */
+            state: "reading" | "not_granted" | "refused" | "off";
+            /**
+             * Format: date-time
+             * @description When the inbox was last read; null before the first read.
+             */
+            read_at: string | null;
+            /** @description What the state means and the next step, in words. */
+            message: string;
         };
         MicrosoftSettings: {
             /** @description Whether this server can connect Microsoft 365 (its operator registered an app in Microsoft Entra and set the token keys, and has not switched it off). */
@@ -9157,7 +15416,7 @@ export interface components {
             /** Format: date-time */
             connected_at: string;
         };
-        /** @description A channel type this server runs, by the name its registry gives it. Shipped types: email, web_form, help_chat, zalo. A test build may run another (the loopback chat stand-in), so a client shows a type it does not know by its name. A new type adds its value to the shipped types here and its configuration to ChannelConfig. */
+        /** @description A channel type this server runs, by the name its registry gives it. Shipped types: email, web_form, help_chat, help_center_request, zalo. A help_center_request channel is a help center's Submit a request and My requests pages: it is added and turned on with `request_form` on PATCH /api/v1/help-centers/{id}, never with POST /api/v1/channels (400). A test build may run another (the loopback chat stand-in), so a client shows a type it does not know by its name. A new type adds its value to the shipped types here and its configuration to ChannelConfig. */
         ChannelType: string;
         ChannelState: {
             /**
@@ -9165,8 +15424,9 @@ export interface components {
              * @enum {string}
              */
             state: "working" | "waiting" | "off" | "needs_attention" | "not_connected" | "removed";
-            /** @description Why a channel needs attention, a fixed code the web app explains: email `sending_paused`, `cannot_send`, `gmail_broken`, `microsoft_broken`, `domain_unverified`, `no_inbound_secret`; web form `no_origins`; help chat `ai_chat_off`. A waiting channel has `no_message_yet`. */
+            /** @description Why a channel needs attention, a fixed code the web app explains: email `sending_paused`, `cannot_send`, `gmail_broken`, `microsoft_broken`, `domain_unverified`, `no_inbound_secret`; web form `no_origins`; help chat `ai_chat_off` (neither the AI nor live answers are on), `live_no_email` (it answers live, but no email channel can send, so replies to a visitor who left cannot go out). A waiting channel has `no_message_yet`. Email `no_recent_mail`: an address that received email on at least 5 of 7 days (and on the same stretch of the week before) has had none for 24 hours; the next email clears it by itself, and the people who can change channels are emailed once per silence. */
             reason_code: string | null;
+            /** @description The reason in words when the server words it. For `no_recent_mail`: the address, the time of its last email in the workspace's timezone, and the forwarding address to check (or, on a server without one, that its mail must still be forwarded to Colliedesk). */
             message: string | null;
         };
         Channel: {
@@ -9195,6 +15455,13 @@ export interface components {
             processing_paused_at?: string | null;
             /** @description Messages kept while the channel's processing is paused, waiting to be processed (0 while it runs). */
             paused_count?: number;
+            /**
+             * Format: uuid
+             * @description The help center a help chat, web form or help center request channel serves: its articles are the ones the chat answers from, and a conversation it opens is marked with it. null serves the workspace's primary help center, and is always null for another type. A help center request channel always names its help center, the primary's too, and cannot move to another one.
+             */
+            help_center_id?: string | null;
+            /** @description The name of the help center the channel serves (the primary's when help_center_id is null); null for a type that serves none. */
+            help_center_name?: string | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -9209,6 +15476,123 @@ export interface components {
         EmailChannelConfig: components["schemas"]["EmailChannel"];
         /** @description The web form's configuration, as `GET /api/v1/channels/web-form` shows it. */
         WebFormChannelConfig: components["schemas"]["WebFormSettings"];
+        /** @description What Settings → Help chat shows of one help chat channel (GET /api/v1/help-chat). */
+        HelpChatSetup: {
+            /** @description Customers can chat now: the channel is on, its help center is on, and AI chat answers or the channel answers live. */
+            live: boolean;
+            /** @description The help chat channel shown; null while the workspace has none (turning the chat on adds it). */
+            channel: components["schemas"]["ChannelDetail"] | null;
+            /** @description Every live help chat channel of the workspace, oldest first, to pick one. */
+            channels: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                enabled: boolean;
+                is_default: boolean;
+                help_center_name: string;
+            }[];
+            /** @description The help center the chat answers on (the channel's, else the primary). */
+            help_center: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                /** @description Off: turning the chat on publishes it. */
+                enabled: boolean;
+                /** @description Its address; the chat page is <url>/chat. */
+                url: string;
+                /** @description Its primary language. */
+                locale: string;
+                /** @description Every language it shows, the primary first: the locales the test chat takes. */
+                languages: string[];
+            };
+            /** @description Published articles the chat answers from (those kept for help chat included, those kept away from AI left out). */
+            articles: number;
+            /** @description Which AI answers: AI chat as it is now, or, while it is off, the AI turning the chat on would use. */
+            ai: {
+                /** @description AI chat is on and can answer now. */
+                active: boolean;
+                /**
+                 * @description none: no AI can answer (blockers has no_ai_model).
+                 * @enum {string}
+                 */
+                source: "server" | "provider" | "none";
+                /** @description The provider's name. */
+                label: string | null;
+                model: string | null;
+                /** @description Why AI chat cannot run while on (AISlot off_reason); null otherwise. */
+                off_reason: string | null;
+                /** @description Where the AI chat's provider is chosen in the app: /settings/ai#ai-chat-provider. */
+                settings_url: string;
+            };
+            /** @description A greeting and two suggested questions written from the articles: what a help chat added by turning the chat on starts with. A channel that already has its own keeps them. */
+            defaults: {
+                greeting: string;
+                /** @description The titles of the two articles read most in the last 30 days, else the newest. */
+                suggestions: string[];
+            };
+            /** @description What keeps the chat from going live, each with what fixes it; empty when PUT /api/v1/help-chat/live can turn it on. */
+            blockers: {
+                /**
+                 * @description no_articles: no published article the chat may answer from. no_ai_model: no AI can answer and the channel does not answer live.
+                 * @enum {string}
+                 */
+                code: "no_articles" | "no_ai_model";
+                message: string;
+                /**
+                 * @description write_article: publish an article (Knowledge base). provider: choose the AI chat's provider (ai.settings_url). operator: this server has no AI; whoever runs it sets one (docs/self-host). server_off: the server's operator turned its AI off.
+                 * @enum {string|null}
+                 */
+                fix: "write_article" | "provider" | "operator" | "server_off" | null;
+            }[];
+        };
+        HelpChatLiveInput: {
+            /** @description true: customers can chat. false: pause (only the channel goes off). */
+            live: boolean;
+            /**
+             * Format: uuid
+             * @description The help chat to turn on or pause; left out, the default one (live true adds one when there is none).
+             */
+            channel_id?: string;
+            /** @description With live false only: the changed of the live true being undone, sent back whole. Its channel_id is the help chat acted on when channel_id is left out; channel_created or channel_turned_on turns that help chat back off, ai_chat_turned_on AI chat, help_center_turned_on the help center; the other flags change nothing. */
+            restore?: {
+                /** Format: uuid */
+                channel_id?: string | null;
+                channel_created?: boolean;
+                channel_turned_on?: boolean;
+                channel_turned_off?: boolean;
+                ai_chat_turned_on?: boolean;
+                ai_chat_turned_off?: boolean;
+                help_center_turned_on?: boolean;
+                help_center_turned_off?: boolean;
+            };
+        };
+        HelpChatLiveResult: {
+            setup: components["schemas"]["HelpChatSetup"];
+            /** @description What this call changed; all false when it found everything as asked. Undo sends live false with restore set to it, whole: its channel_id names the help chat to turn back off. */
+            changed: {
+                /**
+                 * Format: uuid
+                 * @description The help chat the call turned on or off (or found as asked); null when the workspace has none.
+                 */
+                channel_id: string | null;
+                channel_created: boolean;
+                channel_turned_on: boolean;
+                channel_turned_off: boolean;
+                ai_chat_turned_on: boolean;
+                ai_chat_turned_off: boolean;
+                help_center_turned_on: boolean;
+                help_center_turned_off: boolean;
+            };
+        };
+        /** @description A help center's request channel (docs/user/help-center-requests.md): its Submit a request page (`form_url`) and My requests (`requests_url`), on the help center's address. It has nothing to set: turn it on or off with `request_form` on PATCH /api/v1/help-centers/{id}, or its `enabled` here. */
+        HelpCenterRequestChannelConfig: {
+            /** Format: uuid */
+            help_center_id: string;
+            /** Format: uri */
+            form_url: string;
+            /** Format: uri */
+            requests_url: string;
+        };
         /** @description The help chat's surface (docs/user/help-chat.md): what the chat says first, the questions it offers, what is added to the AI's instructions, and the sites whose pages may embed the chat. The chat answers on the help center's own address (`<help center>/chat`); a site embeds it with `<script src="<help center>/chat/widget.js" data-channel="<channel_id>" async></script>`. */
         HelpChatChannelConfig: {
             /** Format: uuid */
@@ -9220,6 +15604,8 @@ export interface components {
             instructions: string;
             /** @description Exact origins (scheme://host[:port]) whose pages may embed the chat. */
             widget_origins: string[];
+            /** @description Answer live: after Talk to a person the visitor chats with whoever of the team has Colliedesk open, and replies continue by email when they leave. Works with the AI off too. */
+            live: boolean;
         };
         /** @description A Zalo Official Account channel (docs/user/zalo.md). Its secrets (app_secret, oa_secret_key, access_token, refresh_token) go through PUT /api/v1/channels/{id}/credentials and are never shown. */
         ZaloChannelConfig: {
@@ -9253,7 +15639,7 @@ export interface components {
             }[];
         };
         /** @description A channel's configuration, by its type. A type this document does not describe yet (a test build's loopback chat stand-in, a chat type before its schema is written here) answers its own object, which a client shows nothing of. */
-        ChannelConfig: components["schemas"]["EmailChannelConfig"] | components["schemas"]["WebFormChannelConfig"] | components["schemas"]["HelpChatChannelConfig"] | components["schemas"]["ZaloChannelConfig"] | {
+        ChannelConfig: components["schemas"]["EmailChannelConfig"] | components["schemas"]["WebFormChannelConfig"] | components["schemas"]["HelpChatChannelConfig"] | components["schemas"]["ZaloChannelConfig"] | components["schemas"]["HelpCenterRequestChannelConfig"] | {
             [key: string]: unknown;
         };
         ChannelDetail: components["schemas"]["Channel"] & {
@@ -9290,6 +15676,8 @@ export interface components {
         };
         WebFormChannelConfigInput: {
             allowed_origins?: string[];
+            /** @description Whether the form suggests articles while a visitor writes (WebFormSettings); left out, it stays as it is. */
+            request_suggestions?: boolean;
         };
         /** @description A field left out is kept. */
         HelpChatChannelConfigInput: {
@@ -9297,6 +15685,8 @@ export interface components {
             suggestions?: string[];
             instructions?: string;
             widget_origins?: string[];
+            /** @description Answer live in the chat. */
+            live?: boolean;
         };
         /** @description oa_id and app_id are needed to add the channel; a field left out is kept. */
         ZaloChannelConfigInput: {
@@ -9311,7 +15701,7 @@ export interface components {
         };
         /** @description A channel's configuration as its type takes it. */
         ChannelConfigInput: components["schemas"]["EmailChannelConfigInput"] | components["schemas"]["WebFormChannelConfigInput"] | components["schemas"]["ZaloChannelConfigInput"] | components["schemas"]["HelpChatChannelConfigInput"];
-        /** @description The channel's rules, over its type's defaults: `join_policy` {kind: always_reopen, within_days (days), never, open_only (joins only an open or pending conversation: a resolved or closed one is never added to by a reply, the place's thread or AI intake, and a new one starts; only a reopen command reopens it; Zalo's default)}, `default_tags`, `default_priority`, `default_assignee_id`, `number_series` (the series its conversations are numbered in), `rate_limits` {window_seconds, per_sender, new_conversations, scope: workspace or channel}, `commands` (name to {action: open, cancel, reopen, confirm or help (answers with notices.help, opens nothing); match: fuzzy (the default), words or exact; phrases; tags; priority; ask_description}), `review`, `scopes` (keys the type declares; each {mode: all or commands, join_policy, review, gather {quiet_seconds, max_seconds, pre_command_seconds, confirm_seconds, expire_seconds}, cut_on_command, unmatched: join_open or notice}), `notices` {received, unmatched, ask_confirm, cancelled, expired, reopen_not_found, reopen_legacy, reopened, reopen_noted, help, status_pending, status_resolved, status_closed (what the team setting that status tells the customer; reopened for open), help_every_seconds (0 to 86400, default 300: the least time between two help notices of one chat), unmatched_every_seconds (0 to 86400, default 300: the least time between two unmatched notices of one chat); a placeholder the channel does not fill is refused: received fills {ref}, the conversation's display_ref; reopen_not_found {ref}, the code typed; reopen_legacy {ref} and {old_ref}; reopened and reopen_noted {ref}; status_pending, status_resolved and status_closed {ref} and {subject}}, `auto_close_hours` (0 to 720, none by default: a conversation resolved after it was turned on closes by itself that long after its resolve and the customer's last message, telling the customer with status_closed, quietly for one resolved quietly; one imported resolved and untouched since closes that long after its resolve in the source, quietly, whenever it was turned on; any other resolved before it was turned on never closes by itself, and changing the hours keeps when it was turned on). Never a secret. */
+        /** @description The channel's rules, over its type's defaults: `join_policy` {kind: always_reopen, within_days (days), never, open_only (joins only an open or pending conversation: a resolved or closed one is never added to by a reply, the place's thread or AI intake, and a new one starts; only a reopen command reopens it; Zalo's default)}, `default_tags`, `default_priority`, `default_assignee_id`, `number_series` (the series its conversations are numbered in), `rate_limits` {window_seconds, per_sender, new_conversations, scope: workspace or channel}, `commands` (name to {action: open, cancel, reopen, confirm or help (answers with notices.help, opens nothing); match: fuzzy (the default), words or exact; phrases; tags; priority; ask_description}), `review`, `scopes` (keys the type declares; each {mode: all or commands, join_policy, review, gather {quiet_seconds, max_seconds, pre_command_seconds, confirm_seconds, expire_seconds}, cut_on_command, unmatched: join_open or notice, rate_limits {window_seconds, per_sender}: the scope's own per-sender limit, help chat's live lines 120 in 600 seconds per chat}), `notices` {received, unmatched, ask_confirm, cancelled, expired, reopen_not_found, reopen_legacy, reopened, reopen_noted, help, status_pending, status_resolved, status_closed (what the team setting that status tells the customer; reopened for open), help_every_seconds (0 to 86400, default 300: the least time between two help notices of one chat), unmatched_every_seconds (0 to 86400, default 300: the least time between two unmatched notices of one chat); a placeholder the channel does not fill is refused: received fills {ref}, the conversation's display_ref; reopen_not_found {ref}, the code typed; reopen_legacy {ref} and {old_ref}; reopened and reopen_noted {ref}; status_pending, status_resolved and status_closed {ref} and {subject}}, `auto_close_hours` (0 to 720, none by default: a conversation resolved after it was turned on closes by itself that long after its resolve and the customer's last message, telling the customer with status_closed, quietly for one resolved quietly; one imported resolved and untouched since closes that long after its resolve in the source, quietly, whenever it was turned on; any other resolved before it was turned on never closes by itself, and changing the hours keeps when it was turned on). Never a secret. */
         ChannelSettings: {
             [key: string]: unknown;
         };
@@ -9323,6 +15713,8 @@ export interface components {
             is_default?: boolean;
             config?: components["schemas"]["ChannelConfigInput"];
             settings?: components["schemas"]["ChannelSettings"];
+            /** @description Only for a help chat or a web form: the help center it serves (GET /api/v1/help-centers lists them). Left out or null serves the primary. Another type, or an id that is not a help center of this workspace, is refused (400, fields.help_center_id). */
+            help_center_id?: string | null;
         };
         ChannelChange: {
             name?: string;
@@ -9333,6 +15725,8 @@ export interface components {
             settings?: components["schemas"]["ChannelSettings"];
             /** @description true pauses the channel's processing (recorded as paused), false resumes it (resumed). Only a channel whose messages wait in a journal (Zalo) can be paused; another answers 400. */
             processing_paused?: boolean;
+            /** @description Only for a help chat or a web form: the help center it serves from now on (recorded as config_changed); null, or the primary's id, serves the primary. Conversations it opened keep the help center they were opened on. Another type, or an id that is not a help center of this workspace, is refused (400, fields.help_center_id). */
+            help_center_id?: string | null;
         };
         ChannelCredentialInput: {
             name: string;
@@ -9362,7 +15756,7 @@ export interface components {
             };
             /** @description config_changed: the names of the settings that changed (email support_address, sender_name; web_form allowed_origins; settings for its rules). credential_changed: the name of the secret replaced (email inbound_secret). ai_changed: the AI feature whose level changed (triage, draft, intake); the levels are in the AI history. Never a value. Empty for other kinds. */
             fields?: string[];
-            /** @description held_replayed and held_discarded: how many messages were opened or discarded. */
+            /** @description held_replayed and held_discarded: how many messages were opened or discarded. config_changed of a Zalo channel that added staff_user_ids: how many conversations only those people wrote in were closed. */
             count?: number | null;
         };
         ChannelEventPage: {
@@ -9421,17 +15815,45 @@ export interface components {
         };
         InboundEmailResult: {
             /**
-             * @description `held`: the email channel is off. The message is kept in the channel (its original is stored) until an admin opens it as a conversation or discards it; nothing is opened meanwhile.
+             * @description `held`: the email channel is off. The message is kept in the channel (its original is stored) until an admin opens it as a conversation or discards it; nothing is opened meanwhile. For mail to the knowledge base address, `created` made the draft `article_id` and `duplicate` means that Message-ID made it before.
              * @enum {string}
              */
             status: "created" | "threaded" | "duplicate" | "dropped" | "held";
-            /** @description Why a message was dropped: auto_submitted, bulk, mailer_daemon, own_message, own_address, channel_removed, unknown_recipient (no conversation for a reply+<token>@MAIL_FROM_DOMAIN recipient); why it was held: channel_off. */
+            /** @description Why a message was dropped: auto_submitted, bulk, mailer_daemon, own_message, own_address, channel_removed, unknown_recipient (no conversation for a reply+<token>@MAIL_FROM_DOMAIN recipient); for the knowledge base address: sender_not_verified (the trusted receiving server did not vouch for the From domain), sender_not_member, sender_not_permitted (the member's roles lack kb_articles:create), no_collection, invalid_content (the body is too long for an article), plan_limit (the plan's articles or storage are used up), sender_hourly_cap (the member's mail made as many drafts in the last hour as the server's kb_email.max_per_sender_per_hour), workspace_hourly_cap (the workspace's mail made as many drafts in the last hour as kb_email.max_per_workspace_per_hour). A drop over a cap is listed in `kb_address_drops` of the email settings. Why it was held: channel_off. */
             reason: string | null;
+            /**
+             * Format: uuid
+             * @description The draft article mail to the knowledge base address made; absent otherwise.
+             */
+            article_id?: string | null;
             /** Format: uuid */
             conversation_id: string | null;
             /** Format: uuid */
             message_id: string | null;
             authentication: components["schemas"]["EmailAuthentication"];
+        };
+        WebFormSuggestions: {
+            /** @description Best first; empty when nothing matches. */
+            articles: {
+                number: number;
+                title: string;
+                /** @description The name of its collection on the help center; empty for none. */
+                collection: string;
+                /** @description The start of the article, at most 120 characters. */
+                excerpt: string;
+                /**
+                 * Format: uri
+                 * @description Its page on the help center; open it in a new tab.
+                 */
+                url: string;
+            }[];
+            /** @description Send it with "This answered my question" (`.../avoided`) and with the request (`suggestion_token`); valid 2 hours. Null without articles. */
+            token: string | null;
+            /**
+             * Format: uri
+             * @description The help center's help chat page while its help chat is on: offer it as "Ask our assistant". Null otherwise.
+             */
+            help_chat_url: string | null;
         };
         WebFormSettings: {
             /**
@@ -9444,6 +15866,8 @@ export interface components {
             allowed_origins: string[];
             /** @description Whether the workspace's older address /api/v1/public/forms/<slug> posts to this form: the form the workspace had first keeps it. */
             legacy_slug?: boolean;
+            /** @description Whether `POST /api/v1/public/web-forms/{channel_id}/suggestions` answers articles of the primary help center while a visitor writes (on by default); off, it answers an empty list. The page shows them with the code of Settings → Channels → the form → Embed. */
+            request_suggestions: boolean;
             /** @description Path a website posts to; the host is this instance: the older `/api/v1/public/forms/<workspace slug>` for the form that has it (`legacy_slug`), else the form's own `/api/v1/public/web-forms/<channel id>`, which every form also answers. */
             submit_path: string;
         };
@@ -9664,7 +16088,7 @@ export interface components {
         };
         OperatorFeature: {
             /** @enum {string} */
-            name: "gmail" | "microsoft" | "autofix" | "ai_server" | "hosted_mail" | "cloud_sign_in" | "billing" | "signup";
+            name: "gmail" | "microsoft" | "autofix" | "ai_server" | "hosted_mail" | "cloud_sign_in" | "billing" | "signup" | "trial_emails";
             label: string;
             switch_key: string;
             /** @enum {string} */
@@ -9704,7 +16128,7 @@ export interface components {
          * @description The code of a message the operator console shows from the server, beside its English text: the console translates by code and params, and falls back to the text (docs/internals/operator-console.md › Message codes). A code is stable.
          * @enum {string}
          */
-        OperatorMessageCode: "ai_allow_private_invalid" | "ai_server_allowance_format" | "ai_server_allowance_not_number" | "ai_server_allowance_unknown" | "ai_server_allowance_unpriced" | "ai_server_base_url_invalid" | "ai_server_half_configured" | "ai_server_label_too_long" | "ai_server_models_bad_model" | "ai_server_models_format" | "ai_server_models_twice" | "ai_server_prices_format" | "ai_server_prices_not_number" | "ai_server_prices_twice" | "ai_server_provider_invalid" | "audit_unreadable" | "authenticator_needs_key_ring" | "billing_alert_email_invalid" | "body_invalid" | "body_not_a_change" | "body_not_a_product" | "body_not_json" | "body_unreadable" | "change_empty" | "change_unsaved" | "cloud_sign_in_not_configured" | "code_unchecked" | "config_changed" | "config_unreadable" | "config_unsaved" | "confirm_mismatch" | "confirm_mismatch_request" | "csrf_rejected" | "email_from_policy_invalid" | "feature_incomplete_refused" | "feature_needs_settings" | "feature_switch_invalid" | "field_choose_period" | "field_choose_plan" | "field_enter_it" | "field_no_key_ring" | "field_not_a_secret" | "field_product_id" | "field_reenter" | "field_secret_goes_in_secrets" | "field_totp_cli_only" | "field_type_phrase" | "field_type_the_phrase" | "field_unknown_setting" | "github_private_key_invalid" | "guard_ai_server_off" | "guard_ai_server_uncountable" | "guard_autofix_off" | "guard_billing_off" | "guard_billing_on" | "guard_billing_on_again" | "guard_billing_switch_off" | "guard_billing_uncountable" | "guard_cloud_auth" | "guard_cloud_sign_in_off" | "guard_from_policy_any" | "guard_help_center_back" | "guard_help_center_moves" | "guard_help_center_no_wildcard" | "guard_hosted_mail_off" | "guard_kb_video" | "guard_mail_domain_moves" | "guard_mailbox_off" | "guard_mailbox_uncountable" | "guard_no_workspace" | "guard_private_addresses" | "guard_problem_reports" | "guard_proxies_none" | "guard_proxies_read" | "guard_refused_nothing_saved" | "guard_retention_billing_off" | "guard_retention_on" | "guard_retention_uncountable" | "guard_signup_off" | "guard_workspace_unlooked" | "help_center_domain_invalid" | "history_unreadable" | "hosted_mail_domain_invalid" | "hosted_mail_needs_inbound_secret" | "idempotency_key_reused" | "internal_signup_email_invalid" | "invalid_limit" | "invalid_since" | "kb_video_max_invalid" | "link_expired" | "link_invalid" | "link_used" | "mail_from_domain_invalid" | "mail_from_domain_slug" | "mail_from_inbound_secret_needs" | "mail_image_cache_invalid" | "microsoft_tenant_invalid" | "network_entry_invalid" | "no_such_operator" | "no_such_product" | "no_such_request" | "no_such_session" | "no_such_version" | "no_trial" | "not_a_secret_setting" | "nothing_added" | "nothing_changes" | "operator_locked" | "operator_session_required" | "operator_unrevoked" | "operators_unreadable" | "person_only" | "polar_api_url_invalid" | "polar_partly_configured" | "product_exists" | "product_unchanged" | "products_unreadable" | "reauth_code_invalid" | "reauth_needs_new_link" | "reauth_required" | "reenter_secret" | "request_decided" | "request_in_progress" | "request_uncancelled" | "request_unreadable" | "request_unstored" | "requests_unreadable" | "resend_webhook_needs_mail_from" | "restore_not_changeable" | "retention_delete_invalid" | "retention_max_invalid" | "retention_max_range" | "secret_in_request" | "secret_in_request_example" | "secret_in_set" | "secret_keys_missing" | "secret_missing" | "secret_not_asked" | "secret_not_valid" | "send_base_version" | "send_link_token" | "send_on_sale" | "send_operator_email" | "send_trial_version" | "session_unended" | "sessions_unreadable" | "setting_not_changeable" | "sign_in_failed" | "sign_in_refused" | "smtp_port_implicit_tls" | "smtp_port_invalid" | "smtp_port_range" | "smtp_starttls_invalid" | "status_unreadable" | "test_ai_models_failed" | "test_ai_models_needs_base_url" | "test_ai_models_needs_key" | "test_ai_models_needs_provider" | "test_ai_models_ok" | "test_ai_models_refused" | "test_ai_needs_settings" | "test_ai_ok" | "test_ai_refused" | "test_jwks_failed" | "test_jwks_needs_settings" | "test_jwks_no_rsa" | "test_jwks_ok" | "test_needs_a_person" | "test_polar_archived" | "test_polar_needs_settings" | "test_polar_ok" | "test_polar_refused" | "test_reenter_secret" | "test_smtp_needs_host" | "test_smtp_ok" | "test_smtp_refused" | "test_smtp_unwritable" | "token_needs_name" | "too_many_tries" | "trial_pending" | "trial_pending_first" | "unknown_setting" | "version_runs_already" | "version_unreadable";
+        OperatorMessageCode: "ai_allow_private_invalid" | "ai_server_allowance_format" | "ai_server_allowance_not_number" | "ai_server_allowance_unknown" | "ai_server_allowance_unpriced" | "ai_server_base_url_invalid" | "ai_server_half_configured" | "ai_server_label_too_long" | "ai_server_models_bad_model" | "ai_server_models_format" | "ai_server_models_twice" | "ai_server_prices_format" | "ai_server_prices_not_number" | "ai_server_prices_twice" | "ai_server_provider_invalid" | "audit_unreadable" | "authenticator_needs_key_ring" | "billing_alert_email_invalid" | "body_invalid" | "body_not_a_change" | "body_not_a_product" | "body_not_json" | "body_unreadable" | "change_empty" | "change_unsaved" | "cloud_sign_in_not_configured" | "code_unchecked" | "config_changed" | "config_unreadable" | "config_unsaved" | "confirm_mismatch" | "confirm_mismatch_request" | "csrf_rejected" | "email_from_policy_invalid" | "feature_incomplete_refused" | "feature_needs_settings" | "feature_switch_invalid" | "field_choose_period" | "field_choose_plan" | "field_enter_it" | "field_no_key_ring" | "field_not_a_secret" | "field_product_id" | "field_reenter" | "field_secret_goes_in_secrets" | "field_totp_cli_only" | "field_type_phrase" | "field_type_the_phrase" | "field_unknown_setting" | "github_private_key_invalid" | "guard_ai_server_off" | "guard_ai_server_uncountable" | "guard_autofix_off" | "guard_billing_off" | "guard_billing_on" | "guard_billing_on_again" | "guard_billing_switch_off" | "guard_billing_uncountable" | "guard_cloud_auth" | "guard_cloud_sign_in_off" | "guard_from_policy_any" | "guard_help_center_back" | "guard_help_center_moves" | "guard_help_center_no_wildcard" | "guard_hosted_mail_off" | "guard_kb_video" | "guard_mail_domain_moves" | "guard_mailbox_off" | "guard_mailbox_uncountable" | "guard_no_workspace" | "guard_private_addresses" | "guard_problem_reports" | "guard_proxies_none" | "guard_proxies_read" | "guard_refused_nothing_saved" | "guard_retention_billing_off" | "guard_retention_on" | "guard_retention_uncountable" | "guard_signup_off" | "guard_workspace_unlooked" | "help_center_domain_invalid" | "history_unreadable" | "hosted_mail_domain_invalid" | "hosted_mail_needs_inbound_secret" | "idempotency_key_reused" | "internal_signup_email_invalid" | "invalid_limit" | "invalid_since" | "kb_email_cap_invalid" | "kb_search_retention_invalid" | "kb_video_max_invalid" | "link_expired" | "link_invalid" | "link_used" | "mail_from_domain_invalid" | "mail_from_domain_slug" | "mail_from_inbound_secret_needs" | "mail_image_cache_invalid" | "microsoft_tenant_invalid" | "network_entry_invalid" | "no_such_operator" | "no_such_product" | "no_such_request" | "no_such_session" | "no_such_version" | "no_trial" | "not_a_secret_setting" | "nothing_added" | "nothing_changes" | "operator_locked" | "operator_session_required" | "operator_unrevoked" | "operators_unreadable" | "person_only" | "polar_api_url_invalid" | "polar_partly_configured" | "product_exists" | "product_unchanged" | "products_unreadable" | "reauth_code_invalid" | "reauth_needs_new_link" | "reauth_required" | "reenter_secret" | "request_decided" | "request_in_progress" | "request_uncancelled" | "request_unreadable" | "request_unstored" | "requests_unreadable" | "resend_webhook_needs_mail_from" | "restore_not_changeable" | "retention_delete_invalid" | "retention_max_invalid" | "retention_max_range" | "secret_in_request" | "secret_in_request_example" | "secret_in_set" | "secret_keys_missing" | "secret_missing" | "secret_not_asked" | "secret_not_valid" | "send_base_version" | "send_link_token" | "send_on_sale" | "send_operator_email" | "send_trial_version" | "session_unended" | "sessions_unreadable" | "setting_not_changeable" | "sign_in_failed" | "sign_in_refused" | "smtp_port_implicit_tls" | "smtp_port_invalid" | "smtp_port_range" | "smtp_starttls_invalid" | "status_unreadable" | "test_ai_models_failed" | "test_ai_models_needs_base_url" | "test_ai_models_needs_key" | "test_ai_models_needs_provider" | "test_ai_models_ok" | "test_ai_models_refused" | "test_ai_needs_settings" | "test_ai_ok" | "test_ai_refused" | "test_jwks_failed" | "test_jwks_needs_settings" | "test_jwks_no_rsa" | "test_jwks_ok" | "test_needs_a_person" | "test_polar_archived" | "test_polar_needs_settings" | "test_polar_ok" | "test_polar_refused" | "test_reenter_secret" | "test_smtp_needs_host" | "test_smtp_ok" | "test_smtp_refused" | "test_smtp_unwritable" | "token_needs_name" | "too_many_tries" | "trial_pending" | "trial_pending_first" | "unknown_setting" | "version_runs_already" | "version_unreadable";
         /** @description What the message names (a setting, a model, a count). Never a secret's value. */
         OperatorMessageParams: {
             [key: string]: string | number;
@@ -9926,6 +16350,84 @@ export interface components {
             /** @description False when the trial already ended later than 14 days from now and was kept. */
             extended: boolean;
         };
+        /** @description One action and its articles, by ids or by filter (exactly one of them), with what the action needs. */
+        KBBulkInput: {
+            /** @enum {string} */
+            action: "move" | "visibility" | "author" | "tags_add" | "tags_remove" | "send_for_review" | "approve" | "publish" | "unpublish" | "trash";
+            ids?: string[];
+            filter?: components["schemas"]["KBArticleFilters"];
+            /**
+             * Format: uuid
+             * @description move: the collection to move the articles to.
+             */
+            collection_id?: string;
+            visibility?: components["schemas"]["KBVisibility"];
+            /**
+             * Format: uuid
+             * @description author: the team member to credit the articles to.
+             */
+            author_agent_id?: string;
+            /** @description tags_add, tags_remove: the tags. */
+            tags?: string[];
+            /** @description send_for_review: teammates who may publish. */
+            reviewer_ids?: string[];
+            /** @description send_for_review, approve: a note for the review. */
+            note?: string;
+        };
+        KBBulkResult: {
+            /** @description The undo record; null when nothing can be put back. */
+            operation: null | {
+                /** Format: uuid */
+                id: string;
+                action: string;
+                /** Format: date-time */
+                undo_until: string;
+            };
+            counts: {
+                done: number;
+                unchanged: number;
+                refused: number;
+            };
+            results: {
+                id: string;
+                /** Format: int64 */
+                number?: number;
+                /** @description Absent for an id this workspace does not have. */
+                title?: string;
+                /** @enum {string} */
+                outcome: "done" | "unchanged" | "refused";
+                /** @description true when undo can put this article back. */
+                undoable: boolean;
+                error?: components["schemas"]["BulkItemError"];
+            }[];
+        };
+        KBBulkUndoResult: {
+            operation: {
+                /** Format: uuid */
+                id: string;
+                action: string;
+                /** Format: date-time */
+                undone_at: string;
+            };
+            counts: {
+                undone: number;
+                not_undone: number;
+            };
+            results: {
+                id: string;
+                /** Format: int64 */
+                number?: number;
+                title?: string;
+                /** @enum {string} */
+                outcome: "undone" | "not_undone";
+                error?: components["schemas"]["BulkItemError"];
+            }[];
+        };
+        /** @description Why one item of a bulk request was not done; the same code and message a call for that item alone answers. */
+        BulkItemError: {
+            code: string;
+            message: string;
+        };
         Error: {
             error: {
                 code: string;
@@ -9944,6 +16446,8 @@ export interface components {
                 field_errors?: {
                     [key: string]: components["schemas"]["OperatorCodedMessage"];
                 };
+                /** @description Only on required_fields_missing: each conversation that cannot be resolved or closed yet, with its empty required fields. */
+                missing?: components["schemas"]["RequiredFieldsMissing"][];
                 /** @description Only on trial_outbound_limit: seconds until a reply can be sent. */
                 retry_after_seconds?: number;
                 /** @description Only on permission_missing, role_exceeds_yours and member_outranks_you: what the caller lacks. For an agent token that is stopped (it follows a role its person no longer holds all of), the permissions of that role the person lacks. */
@@ -9962,6 +16466,11 @@ export interface components {
                 trial_ends_at?: string;
                 /** @description Only on person_only: the page of the web app where a person does it, for example /settings#agents-heading. */
                 where?: string;
+                /**
+                 * Format: uuid
+                 * @description Only on synced_from_freshdesk: the import that keeps the conversation in sync; POST /api/v1/imports/{id}/switch with it once the team answers here.
+                 */
+                import_id?: string;
                 /** @description Only on role_in_use: what still uses the role. */
                 in_use?: {
                     members: string[];
@@ -9970,8 +16479,10 @@ export interface components {
                 };
                 /** @description Only on role_changed: who changed the role last. */
                 updated_by?: string | null;
-                /** @description Only on ai_check_failed: why the provider check failed (auth, permission, model_not_found, blocked_address, quota_exhausted, timeout, unavailable…). */
+                /** @description Only on ai_check_failed (auth, permission, model_not_found, blocked_address, quota_exhausted, timeout, unavailable…) and lookup_check_failed (timeout, unreachable, blocked_address, auth, invalid_response, too_large): why the check failed. */
                 check_error_code?: string;
+                /** @description Only on lookup_tool_changed and on a refused tool of PATCH …/ai/lookup-servers/{id}: the tool it is about. */
+                tool?: string;
                 /** @description Only on upload_offset_mismatch: where the upload stands; send the part that starts there. */
                 offset?: number;
                 /** @description Only on channel_has_held: how many messages the channel holds; open or discard them before removing it. */
@@ -9986,6 +16497,12 @@ export interface components {
                     channel_id: string;
                     channel_name: string;
                 };
+                /** @description Only on help_center_in_use: the live channels that serve the help center; move each to another help center (PATCH /api/v1/channels/{id}, help_center_id) or remove it first. */
+                channels?: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                }[];
                 /** @description Only on media_in_use: the live articles whose current text names the item. */
                 articles?: {
                     /** Format: uuid */
@@ -9995,10 +16512,31 @@ export interface components {
                     /** @enum {string} */
                     status: "draft" | "published";
                 }[];
+                /** @description Only on media_kept: each item asked for that a replacement not undone keeps as its earlier version. */
+                kept_by?: {
+                    /** Format: uuid */
+                    media_id: string;
+                    /**
+                     * Format: uuid
+                     * @description Undo it (POST /api/v1/kb/media-replacements/{id}/undo) to let the item go.
+                     */
+                    replacement_id: string;
+                    /**
+                     * Format: uuid
+                     * @description The item shown in its place.
+                     */
+                    to_media_id: string;
+                    articles: {
+                        /** Format: uuid */
+                        id: string;
+                        number: number;
+                        title: string;
+                    }[];
+                }[];
                 /** @description Only on trial_outbound_restricted caused by Cc: exactly the addresses the trial refused to copy. */
                 refused_cc?: string[];
                 /**
-                 * @description Only on trial_outbound_restricted when the customer did write, but the trial cannot count the mail. `contact_address_differs`: the customer wrote from another address than the contact's (a contact merged into this one), and the reply would go to `reply_to`, which never wrote. `mail_not_via_hosted_address`: the mail was posted to the workspace's own inbound URL, not received at its hosted forwarding address, so nothing proves who sent it. `sender_authentication_failed`: the mail arrived at the forwarding address but failed sender verification (SPF, DKIM or DMARC).
+                 * @description Only on trial_outbound_restricted when the customer did write, but the trial cannot count the mail. `contact_address_differs`: the customer wrote from another address than the contact's (a contact merged into this one), and the reply would go to `reply_to`, which never wrote. `mail_not_via_hosted_address`: the mail was posted to the workspace's own inbound URL, or read from its connected Gmail inbox (where the account can add any message), not received at its hosted forwarding address, so nothing proves who sent it. `sender_authentication_failed`: the mail arrived at the forwarding address but failed sender verification (SPF, DKIM or DMARC).
                  * @enum {string}
                  */
                 reason?: "contact_address_differs" | "mail_not_via_hosted_address" | "sender_authentication_failed";
@@ -10499,8 +17037,17 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description The feature cannot run at that level there: ai_level_not_allowed (drafts never reach auto; intake reaches auto only on a channel's scope), or intake_not_supported (the scope has no intake; available_slots lists what it has). */
+        /** @description The feature cannot run at that level there: ai_level_not_allowed (drafts reach auto only on an email channel or the workspace; intake reaches auto only on a channel's scope), or intake_not_supported (the scope has no intake; available_slots lists what it has). */
         AILevelNotAllowed: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description The lookup server could not be read; nothing was saved or changed. `check_error_code` says why. Also `idempotency_key_reused`. */
+        AILookupCheckFailed: {
             headers: {
                 [name: string]: unknown;
             };
@@ -10664,7 +17211,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description Permission or CSRF check failed. A caller without the operation's permission gets error code `permission_missing` with `missing_permissions`, `missing_from` (`token` or `person`) and `ask` (who in the workspace holds them); an agent token on an action only a person makes gets `person_only` with `where`. On `POST /conversations/{id}/messages` a trial workspace gets error code `trial_outbound_restricted` for a reply to a conversation the customer did not start (unless it verified its sending domain), or for a `cc` address the customer never wrote from or copied (then `refused_cc` lists them), or when the customer wrote from another address than the contact's after a merge (then `reason` is `contact_address_differs` and `reply_to` names the contact's address). When the customer wrote but the mail does not count, `reason` says why: `mail_not_via_hosted_address` (posted to the workspace's own inbound URL) or `sender_authentication_failed` (sender verification failed). Nothing was stored. */
+        /** @description Permission or CSRF check failed. A caller without the operation's permission gets error code `permission_missing` with `missing_permissions`, `missing_from` (`token` or `person`) and `ask` (who in the workspace holds them); an agent token on an action only a person makes gets `person_only` with `where`. On `POST /conversations/{id}/messages` a trial workspace gets error code `trial_outbound_restricted` for a reply to a conversation the customer did not start (unless it verified its sending domain), or for a `cc` address the customer never wrote from or copied (then `refused_cc` lists them), or when the customer wrote from another address than the contact's after a merge (then `reason` is `contact_address_differs` and `reply_to` names the contact's address). When the customer wrote but the mail does not count, `reason` says why: `mail_not_via_hosted_address` (posted to the workspace's own inbound URL, or read from its Gmail inbox) or `sender_authentication_failed` (sender verification failed). Nothing was stored. */
         Error403: {
             headers: {
                 [name: string]: unknown;
@@ -10684,6 +17231,57 @@ export interface components {
         };
     };
     parameters: {
+        /** @description Accepted by every operation that takes a session or a token, so it is not repeated on each. Another workspace's id, or anything else than the credential's workspace id, is 409 `workspace_changed`. */
+        XWorkspaceId: string;
+        /** @description The period's first day (YYYY-MM-DD) in the workspace's timezone, included. Left out with `to`: the last 30 days, today included. from is on or before to, and the period is at most 366 days. */
+        ResultsReportFrom: string;
+        /** @description The period's last day (YYYY-MM-DD) in the workspace's timezone, included; no later than today there. Left out, today. */
+        ResultsReportTo: string;
+        TimeEntryID: string;
+        /** @description The period's first day (YYYY-MM-DD) in the workspace's timezone, included. Left out with `to`: the last 30 days, today included. At most 366 days. */
+        TimeReportFrom: string;
+        /** @description The period's last day (YYYY-MM-DD) in the workspace's timezone, included; no later than today there. Left out, today. */
+        TimeReportTo: string;
+        /** @description One company, whatever its case. Present but empty: only customers without a company. Left out: everyone. */
+        TimeReportCompany: string;
+        /** @description true counts billable entries only, false the others; left out, both. */
+        TimeReportBillable: boolean;
+        /** @description The help center to act on (GET /api/v1/help-centers). Left out, the primary help center, as before a workspace could have several. Not a uuid is 400; a help center that is not this workspace's, or was deleted, is 404 and nothing changes. */
+        HelpCenterIDQuery: string;
+        KBListQ: string;
+        KBListStatus: "draft" | "published";
+        /** @description Only the articles directly in this collection (their home, collection_id). Another workspace's or an unknown collection gives no articles. */
+        KBListCollectionId: string;
+        /** @description true with collection_id: also the articles in its collections, at every depth, and the ones listed in any of them (collection_ids). Collections in the trash are left out. The order is `recent` unless `sort` is given. */
+        KBListIncludeSubcollections: boolean;
+        /** @description Only the articles credited to one of these team members (author_agent_id), comma-separated, at most 50. Another workspace's or an unknown id gives no articles. */
+        KBListAuthor: string;
+        /** @description Only the articles with these published tags; repeat it for each tag (tags may hold commas). Cleaned as tags are (lowercase, spaces collapsed), at most 20. */
+        KBListTag: string[];
+        /** @description any (the default): the articles with at least one of the tag values. all: only the ones with every one. */
+        KBListTagMatch: "any" | "all";
+        /** @description A date range, half-open: `_after` keeps the articles at or after it, `_before` the ones strictly before it. Either an RFC 3339 time with an offset (2026-10-01T00:00:00Z) or a date (2026-10-01), which is midnight starting that day in the workspace's timezone. For the days 1 to 31 October: created_after=2026-10-01&created_before=2026-11-01. */
+        KBListCreatedAfter: string;
+        /** @description The end of the created_at range, excluded; a time or a date, as created_after. */
+        KBListCreatedBefore: string;
+        /** @description The start of the updated_at range (which unpublished changes move too), included; a time or a date, as created_after. */
+        KBListUpdatedAfter: string;
+        /** @description The end of the updated_at range, excluded; a time or a date, as created_after. */
+        KBListUpdatedBefore: string;
+        /** @description missing: only the articles without a translation (outside the trash) in `locale`, or without one in at least one of the help center's languages when `locale` is not given. outdated: only the ones with an outdated translation in `locale`, or in any language. */
+        KBListTranslation: "missing" | "outdated";
+        /** @description The language translation looks at; it must be a language of the help center. */
+        KBListLocale: string;
+        /** @description true: only the published articles with unpublished changes (has_draft). */
+        KBListHasDraft: boolean;
+        /** @description Only the articles with this effective_visibility. */
+        KBListVisibility: components["schemas"]["KBVisibility"];
+        /** @description in_review: only the articles whose unpublished text waits for a reviewer. approved: only the ones whose unpublished text a reviewer approved as it is now, ready to publish (POST /api/v1/kb/articles/publish). Translations are left out. */
+        KBListState: "in_review" | "approved";
+        /** @description The order without `q`; ignored with `q`. */
+        KBListSort: "recent" | "manual";
+        /** @description inbox (the default): the inbox views. kb: the knowledge base article list views. */
+        SavedViewAreaQuery: components["schemas"]["SavedViewArea"];
         /** @description The role's id, or its name (matched without regard to case). A key shaped like a uuid is always read as an id. */
         RoleKey: string;
         ID: string;
@@ -10752,6 +17350,81 @@ export interface operations {
             };
         };
     };
+    getHelpCenterSuggestions: {
+        parameters: {
+            query?: {
+                /** @description The words typed so far. Fewer than 2 characters (after folding spaces) give no suggestions; text beyond 200 characters is cut. */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The suggestions (an empty list for fewer than 2 characters or no match) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HelpCenterSuggestions"];
+                };
+            };
+            /** @description Not modified */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The help center does not exist or is off: its own 404 page. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Too many requests from this address; wait `Retry-After` seconds. The page's form still works. */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getHelpCenterSuggestScript: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The hash of the script, in its name: another hash is a 404. */
+                hash: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The script */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/javascript": string;
+                };
+            };
+            /** @description Another hash. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     getHelpChatSession: {
         parameters: {
             query?: {
@@ -10800,6 +17473,8 @@ export interface operations {
                 t?: string;
                 /** @description The language the reader reads: one the help center shows (any case) gives the page, its words and its home link in it; any other value, or none, is the primary language. Kept through the 303 of t. */
                 lang?: string;
+                /** @description The number of the article whose Still need help? opened the page: a published article the AI may read starts the chat about it (the end user can stop that), and a hand-off names it. Any other value, and embed=1, are ignored. */
+                article?: string;
             };
             header?: never;
             path?: never;
@@ -11024,14 +17699,19 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    email: string;
+                    email?: string;
                     name?: string;
                     note?: string;
+                    /**
+                     * Format: int64
+                     * @description The article the chat is about (the chat page opened from its Still need help?): its title and address start the message. An article that is not published or is kept away from AI is not named.
+                     */
+                    article_number?: number;
                 };
             };
         };
         responses: {
-            /** @description Sent: a reference the end user may quote (the start of the conversation's id) and whether the workspace is on a trial (it cannot reply by email then). */
+            /** @description Sent: a reference the end user may quote (the start of the conversation's id), whether the workspace is on a trial (it cannot reply by email then), and `live`: `waiting` when someone of the team is around to answer in the chat (poll `GET /chat/live`), `email` when nobody is and replies come by email, null when the channel does not answer live. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -11040,6 +17720,8 @@ export interface operations {
                     "application/json": {
                         reference: string;
                         trial: boolean;
+                        /** @enum {string|null} */
+                        live: "waiting" | "email" | null;
                     };
                 };
             };
@@ -11158,7 +17840,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `chat_full`: 50 questions; start a new chat. */
+            /** @description `chat_full`: 50 questions; start a new chat. `live_chat`: a person of the team is answering this chat live, so the AI does not; write to them with `POST /chat/live/messages`. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -11328,6 +18010,352 @@ export interface operations {
             };
             403: components["responses"]["Forbidden"];
             /** @description The chat is off (the help center's own 404 page). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getHelpChatLive: {
+        parameters: {
+            query?: {
+                /** @description The help chat channel; its type's default when left out. */
+                channel?: string;
+                /** @description The `cursor` of the previous answer: only messages from shortly before it on (a 30-second lookback; the client drops repeats by id). Left out, every message since the hand-off, at most 200. */
+                since?: string;
+                /** @description The `at` of the newest team message the open, visible chat shows: what it shows counts as seen, and a reply not seen within 2 minutes is emailed. Send it only while the chat is visible. */
+                seen?: string;
+                /** @description Hold the answer up to 25 seconds until something changes (a team reply, typing, the state); without it the answer is at once. */
+                wait?: "1";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The live chat */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HelpChatLive"];
+                };
+            };
+            /** @description No live chat on this browser: it never asked for a person on a live channel. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The chat is off (the help center's own 404 page). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `rate_limited`: too many waits at once from this chat or address. */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `busy`: the server holds as many waits as it can; ask again after Retry-After. */
+            503: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    sendHelpChatLiveLine: {
+        parameters: {
+            query?: {
+                /** @description The help chat channel; its type's default when left out. */
+                channel?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    text: string;
+                    /** @description A new random name for each press of Send, the same on a retry of it. */
+                    press?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Stored */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HelpChatLiveMessage"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            /** @description The chat is off (the help center's own 404 page). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `not_live`: this browser has no live chat (it ended, or never asked for a person on a live channel). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not JSON. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `validation_failed`, with `fields.text`. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `rate_limited`: too many lines from this chat or address. */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    setHelpChatLiveTyping: {
+        parameters: {
+            query?: {
+                /** @description The help chat channel; its type's default when left out. */
+                channel?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Noted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Forbidden"];
+            /** @description The chat is off (the help center's own 404 page). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `not_live`: this browser has no live chat. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    setHelpChatLiveEmail: {
+        parameters: {
+            query?: {
+                /** @description The help chat channel; its type's default when left out. */
+                channel?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    email: string;
+                    name?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        email: string;
+                    };
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            /** @description The chat is off (the help center's own 404 page). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `not_live`: this browser has no live chat. `email_set`: the chat's contact has an address already; only the team changes it. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not JSON. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `validation_failed`, with `fields.email` or `fields.name`. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `rate_limited`: too many requests from this address. */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    searchHelpChatArticles: {
+        parameters: {
+            query?: {
+                /** @description The help chat channel; its type's default when left out. */
+                channel?: string;
+                /** @description The language the reader reads: one the help center shows (any case); else the primary language. */
+                lang?: string;
+                /** @description The words; fewer than 2 characters find nothing. */
+                q?: string;
+                /** @description The reader pressed Enter: a reader's search is kept as the help center's results page keeps it. */
+                log?: "1";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The articles found */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HelpChatSearch"];
+                };
+            };
+            /** @description The chat is off (the help center's own 404 page). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Too many searches from this address; wait `Retry-After` seconds. */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getHelpChatArticle: {
+        parameters: {
+            query?: {
+                /** @description The help chat channel; its type's default when left out. */
+                channel?: string;
+                /** @description The language the reader reads: one the help center shows; else the primary language. */
+                lang?: string;
+                embed?: "1";
+                /** @description A kept search the link came from: counted, then 302 to the address without it. */
+                s?: string;
+                /** @description A signed search the link came from: kept once, then 302 to the address without it. */
+                sq?: string;
+            };
+            header?: never;
+            path: {
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The article */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+            /** @description Opened from a search (`s` or `sq`): counted, then the address without it. */
+            302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The chat is off, or no article anyone may read has that number (the help center's own 404 page). */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -11533,6 +18561,41 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             /** @description Error code `rate_limited`. This client address tried 30 tokens that no link has in the last minute (redeem and invite preview count together; a real link never counts, even one that no longer works); `Retry-After` says when to try again. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    markInviteOpened: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    token: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Recorded */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            /** @description Error code `rate_limited`. This client address tried 30 tokens that no link has in the last minute (redeem, invite preview and this call count together); `Retry-After` says when to try again. */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -11775,6 +18838,9 @@ export interface operations {
                 content: {
                     "application/json": {
                         items: components["schemas"]["Invite"][];
+                        /** @description This server can email invite links (a mail relay and a sender domain are set up). Without it, each link is copied and sent by hand. */
+                        can_email: boolean;
+                        seats_left: components["schemas"]["SeatsLeft"];
                     };
                 };
             };
@@ -11842,6 +18908,61 @@ export interface operations {
             422: components["responses"]["IdempotencyKeyReused"];
         };
     };
+    createInvites: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    emails: string[];
+                    role_ids?: components["schemas"]["RoleIDs"];
+                    roles?: components["schemas"]["RoleNames"];
+                    delivery?: components["schemas"]["InviteDelivery"];
+                };
+            };
+        };
+        responses: {
+            /** @description The answer an earlier request with the same Idempotency-Key got, without the links (shown once); nothing new was created or sent */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteBatch"];
+                };
+            };
+            /** @description What happened to each address */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteBatch"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            402: components["responses"]["PlanLimitReached"];
+            403: components["responses"]["Forbidden"];
+            /** @description Error code `email_not_available`. `delivery` is `email` and this server cannot send mail; nothing was created. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
     revokeInvite: {
         parameters: {
             query?: never;
@@ -11863,6 +18984,79 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            /** @description Error code `invite_joined`: the person joined with it. Deactivate them to end their access. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    resendInvite: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    delivery?: components["schemas"]["InviteDelivery"];
+                };
+            };
+        };
+        responses: {
+            /** @description The answer an earlier request with the same Idempotency-Key got, without the link (shown once); nothing new was sent */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteResent"];
+                };
+            };
+            /** @description The invite, with its new link when `delivery` is `link` */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteResent"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            402: components["responses"]["PlanLimitReached"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Error codes `invite_joined` (the person joined), `invite_revoked` (make a new invite), `email_not_available` (this server cannot send mail, or the invite's address cannot be emailed; send `delivery` `link`), `agent_deactivated` or `already_a_member`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            422: components["responses"]["IdempotencyKeyReused"];
+            /** @description Error code `resend_too_soon` (less than 60 seconds since the last email of this invite) or `email_limit` (the daily cap of invite emails); `Retry-After` says when to try again. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     redeemOperatorLink: {
@@ -12693,6 +19887,251 @@ export interface operations {
             423: components["responses"]["OperatorLocked"];
         };
     };
+    listOperatorTrials: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The trials */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["OperatorTrialWorkspace"][];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    getOperatorTrialActivation: {
+        parameters: {
+            query?: {
+                from?: string;
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One row per sign-up week, oldest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrialActivationReport"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    pauseOperatorTrialEmails: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @default 48 */
+                    hours?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description The pause */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrialEmailPause"];
+                };
+            };
+            202: components["responses"]["OperatorRequestAccepted"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    resumeOperatorTrialEmails: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No pause any more */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrialEmailPause"];
+                };
+            };
+            202: components["responses"]["OperatorRequestAccepted"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listOperatorLifecycleEmails: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["LifecycleEmailStatus"];
+                workspace_id?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The emails */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["LifecycleEmail"][];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    sendOperatorLifecycleEmail: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                workspace_id: string;
+                key: components["schemas"]["LifecycleEmailKey"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    subject?: string;
+                    body?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The email as sent */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LifecycleEmail"];
+                };
+            };
+            202: components["responses"]["OperatorRequestAccepted"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            /** @description `idempotency_key_reused`: the key was used for another email. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `mail_failed`: the relay refused the mail; it stays a draft. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `mail_unavailable`: trial emails cannot be sent from this server. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    discardOperatorLifecycleEmail: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                workspace_id: string;
+                key: components["schemas"]["LifecycleEmailKey"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The email, discarded */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LifecycleEmail"];
+                };
+            };
+            202: components["responses"]["OperatorRequestAccepted"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            /** @description `idempotency_key_reused`: the key was used for another email. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     listConversations: {
         parameters: {
             query?: {
@@ -12720,24 +20159,36 @@ export interface operations {
                 has_pending_draft?: boolean;
                 /** @description true: a reply of the conversation could not be delivered by email and was not retried since. false: none. */
                 delivery_failed?: boolean;
+                /** @description true: AI sent a reply by itself that a person is asked to check, and nobody checked it yet (check it with PUT /api/v1/conversations/{id}/ai-drafts/{draftId}/check). false: none waits. A conversation AI answered is pending, so pair it with status= (every status) or status=pending. */
+                ai_to_check?: boolean;
                 /** @description imported (from another helpdesk) or native (created in Colliedesk). */
                 source?: "imported" | "native";
                 /** @description One channel type or several, comma-separated (see `ConversationChannel`). */
                 channel?: string;
                 /** @description One channel or several by id, comma-separated (`GET /api/v1/channels`, `include_removed=true` for removed ones): a conversation that came through one of them or whose replies leave from one of them. An id of another workspace matches nothing. */
                 channel_id?: string;
+                /** @description Conversations by the values of their fields (`GET /api/v1/conversation-fields`): up to 20 conditions, comma-separated. `<field id>.<option id>`: that option of a dropdown. `<field id>.none` / `<field id>.any`: empty / holds a value. `<field id>.is.<text>`: the value is exactly this text, ignoring case and surrounding spaces (percent-encode commas, `%` and dots of the text). `<field id>.min.<value>` / `<field id>.max.<value>`: a number or a date (YYYY-MM-DD) at least / at most this, included; refused on text and dropdown fields. Conditions on one field match any of them (a `min` and a `max` together make a range); conditions on different fields all apply. An unknown field or option is 400, one of another workspace included; an archived field or option still filters. */
+                field?: string;
                 created_after?: string;
                 created_before?: string;
                 updated_after?: string;
                 updated_before?: string;
-                /** @description updated_desc (default), updated_asc, created_desc, created_asc, priority (urgent first, then the most recently updated), waiting_longest (conversations awaiting the team, the oldest customer message first, then every other conversation by last update), due (the earliest running response target first, then the rest by last update; while the workspace's reply targets are off, the same as waiting_longest). The web inbox asks for due unless the person picks another order. */
+                /** @description updated_desc (default), updated_asc, created_desc, created_asc, priority (urgent first, then the most recently updated), waiting_longest (open conversations whose customer wrote last, the oldest customer message first, then every other conversation, pending, resolved or closed included, by last update), due (the earliest running response target first, then the rest by last update; while the workspace's reply targets are off, the same as waiting_longest, and the answer's sort says so). The web inbox asks for due unless the person picks another order. */
                 sort?: components["schemas"]["ConversationSort"];
                 /** @description true adds status_counts: how many conversations each status holds under every other filter given (the inbox's status tabs). Leave it out when only the page is needed. */
                 counts?: boolean;
-                /** @description Words to find in the subject, in any message text, or in the name or email of the contact. */
+                /** @description Words to find in the subject, in any message text, or in the name or email of the contact. A word `help_center:<handle>` is not text to find: it keeps the conversations that came through that help center (`help_center:primary` for the primary; several such words keep any of them), and the other words still match. A handle no live help center has matches nothing; one that cannot be a handle is 400. */
                 search?: string;
-                /** @description Only the conversations one number of the results page counts: `<snapshot id>:<window>.<metric>`, as `GET /results` names them (for example `…:30d.first_response`). Send it without a status filter: a number counts conversations in any status. A snapshot that is no longer kept (numbers are worked out again every hour or so; a replaced one stays 24 hours) answers 410 `results_refreshed`. */
+                /** @description What the customer said when the team last asked for a rating (`satisfaction` on the conversation), one value or several, comma-separated: good, bad, unrated (asked and no answer yet), asked (asked, whatever the answer), none (never asked). A request still waiting to be sent is not asked yet. */
+                satisfaction?: string;
+                /** @description Rated after this time (the last answer, see satisfaction.rated_at). */
+                rated_after?: string;
+                /** @description Rated before this time. */
+                rated_before?: string;
+                /** @description Only the conversations one number of the results page counts: `<snapshot id>:<window>.<metric>`, as `GET /results` names them (for example `…:30d.first_response`; a number of one team member adds `.<agent id>` or `.unassigned`, for example `…:30d.satisfaction_bad.unassigned`). The counts of `GET /results/history` are `<snapshot id>:history.<metric>`, one question's `…:history.question.<question id>`. Send it without a status filter: a number counts conversations in any status. A snapshot that is no longer kept (numbers are worked out again every hour or so; a replaced one stays 24 hours) answers 410 `results_refreshed`. */
                 result?: string;
+                /** @description Only the conversations one count of the team report counts (`GET /results/report`): `<metric>:<from>:<to>` with metric created, answered, waiting or resolved and the period's days, then optionally `:agent:<agent id>`, `:unassigned`, `:tag:<tag id>` or `:untagged` for one row. Send it without a status filter: a count holds conversations in any status. An id of another workspace matches nothing. Not a saved view filter. */
+                report?: string;
                 page?: number;
                 page_size?: number;
             };
@@ -12758,6 +20209,15 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            /** @description report_not_ready, a report filter while the team report's first count of the workspace's history is still running (a few minutes); try again shortly */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             /** @description The results snapshot the `result` filter names is no longer kept (`results_refreshed`) */
             410: {
                 headers: {
@@ -12902,7 +20362,9 @@ export interface operations {
                     /** Format: uuid */
                     assignee_id?: string | null;
                     tag_ids?: string[];
-                    /** @description false sets the status without telling the customer (the channel's status notice). true by default. */
+                    /** @description Field values to set, written before the status in the same transaction, so one call can fill the required fields and resolve. A field left out keeps its value. */
+                    fields?: components["schemas"]["ConversationFieldSet"][];
+                    /** @description false sets the status without telling the customer (the channel's status notice) and, for resolved or closed, without asking them for a rating. true by default. */
                     notify?: boolean;
                 };
             };
@@ -12914,6 +20376,151 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    listConversationFields: {
+        parameters: {
+            query?: {
+                archived?: boolean;
+                counts?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The fields */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationFieldList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    createConversationField: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConversationFieldInput"];
+            };
+        };
+        responses: {
+            /** @description The field an earlier request with the same Idempotency-Key created; nothing new was stored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationField"];
+                };
+            };
+            /** @description The field */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationField"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    deleteConversationField: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    updateConversationField: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConversationFieldChange"];
+            };
+        };
+        responses: {
+            /** @description The field */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationField"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listConversationFieldValues: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The field values */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationFieldValues"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
         };
     };
     markConversationsSpam: {
@@ -13016,6 +20623,10 @@ export interface operations {
                 content: {
                     "application/json": {
                         items: components["schemas"]["Message"][];
+                        /** @description The arrival rules that ran when the customer's message opened it, oldest first; empty when none ran. Missing with `idempotency_key`. */
+                        arrival_rules?: components["schemas"]["ArrivalRuleRun"][];
+                        /** @description The rules after a wait that ran on it, oldest first, each with its wait; empty when none ran. Missing with `idempotency_key`. */
+                        time_rules?: components["schemas"]["ArrivalRuleRun"][];
                     };
                 };
             };
@@ -13096,13 +20707,13 @@ export interface operations {
             402: components["responses"]["WorkspaceLocked"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            /** @description A reply with `seen_reply_number` older than the conversation's latest reply (`reply_conflict`); nothing was stored or sent */
+            /** @description A reply with `seen_reply_number` older than the conversation's latest reply (`reply_conflict`); or a reply on a conversation kept in sync with Freshdesk (`synced_from_freshdesk`: reply in Freshdesk until an admin chooses I have switched, `POST /api/v1/imports/{id}/switch`; a note works). Nothing was stored or sent. */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ReplyConflict"];
+                    "application/json": components["schemas"]["ReplyConflict"] | components["schemas"]["Error"];
                 };
             };
             413: components["responses"]["AttachmentsTooLarge"];
@@ -13218,6 +20829,69 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    getHelpChat: {
+        parameters: {
+            query?: {
+                channel_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The help chat's setup */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HelpChatSetup"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    setHelpChatLive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HelpChatLiveInput"];
+            };
+        };
+        responses: {
+            /** @description The help chat's setup after the change, and what the call changed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HelpChatLiveResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description `no_articles` or `no_ai_model`: the chat cannot go live yet and nothing changed; the message says what to fix. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     listChannelEvents: {
@@ -13915,6 +21589,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             422: components["responses"]["AILevelNotAllowed"];
         };
     };
@@ -14709,7 +22384,10 @@ export interface operations {
     };
     listTimeEntries: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description true lists only the deleted entries. */
+                deleted?: boolean;
+            };
             header?: never;
             path: {
                 id: components["parameters"]["ID"];
@@ -14726,11 +22404,223 @@ export interface operations {
                 content: {
                     "application/json": {
                         items: components["schemas"]["TimeEntry"][];
+                        /** @description How many entries of the conversation are deleted and can be restored. */
+                        deleted_count: number;
                     };
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    createTimeEntry: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Whole minutes. */
+                    minutes: number;
+                    /** @default  */
+                    note?: string;
+                    /** @default true */
+                    billable?: boolean;
+                    /**
+                     * Format: date-time
+                     * @description When the work was done; left out, now. From 1970 on, at most 24 hours ahead.
+                     */
+                    executed_at?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The entry an earlier request with the same Idempotency-Key logged; nothing new was stored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeEntry"];
+                };
+            };
+            /** @description The logged entry */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeEntry"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    deleteTimeEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+                entryId: components["parameters"]["TimeEntryID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The deleted entry */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeEntry"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateTimeEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+                entryId: components["parameters"]["TimeEntryID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    minutes?: number;
+                    note?: string;
+                    billable?: boolean;
+                    /** Format: date-time */
+                    executed_at?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The changed entry */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeEntry"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    restoreTimeEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+                entryId: components["parameters"]["TimeEntryID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The restored entry */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeEntry"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getTimeReport: {
+        parameters: {
+            query?: {
+                /** @description The period's first day (YYYY-MM-DD) in the workspace's timezone, included. Left out with `to`: the last 30 days, today included. At most 366 days. */
+                from?: components["parameters"]["TimeReportFrom"];
+                /** @description The period's last day (YYYY-MM-DD) in the workspace's timezone, included; no later than today there. Left out, today. */
+                to?: components["parameters"]["TimeReportTo"];
+                /** @description One company, whatever its case. Present but empty: only customers without a company. Left out: everyone. */
+                company?: components["parameters"]["TimeReportCompany"];
+                /** @description true counts billable entries only, false the others; left out, both. */
+                billable?: components["parameters"]["TimeReportBillable"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The totals of the period */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeReport"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    exportTimeEntries: {
+        parameters: {
+            query?: {
+                /** @description The period's first day (YYYY-MM-DD) in the workspace's timezone, included. Left out with `to`: the last 30 days, today included. At most 366 days. */
+                from?: components["parameters"]["TimeReportFrom"];
+                /** @description The period's last day (YYYY-MM-DD) in the workspace's timezone, included; no later than today there. Left out, today. */
+                to?: components["parameters"]["TimeReportTo"];
+                /** @description One company, whatever its case. Present but empty: only customers without a company. Left out: everyone. */
+                company?: components["parameters"]["TimeReportCompany"];
+                /** @description true counts billable entries only, false the others; left out, both. */
+                billable?: components["parameters"]["TimeReportBillable"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The entries as CSV, sent as an attachment named time-<from>-<to>.csv */
+            200: {
+                headers: {
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     putConversationPresence: {
@@ -14821,6 +22711,53 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+        };
+    };
+    listLiveChats: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                /** @description Seconds to hold the answer for a change; 0 or none answers at once. Over 25 answers 422. */
+                wait?: number;
+                /** @description The calling tab, as in presence: one person's tabs count once each. */
+                client_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Live chats */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveChatList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            /** @description `invalid_wait`: wait is 0 to 25 seconds. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `busy`: the server holds as many waits as it can; ask again after Retry-After. */
+            503: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     downloadAttachment: {
@@ -15123,12 +23060,13 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    name: string;
+                    name?: string;
+                    organization?: string | null;
                 };
             };
         };
         responses: {
-            /** @description Renamed contact */
+            /** @description Changed contact */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -15244,6 +23182,7 @@ export interface operations {
                 "application/json": {
                     display_name?: components["schemas"]["DisplayNameInput"];
                     active?: boolean;
+                    public_name?: components["schemas"]["PublicNameInput"];
                     /**
                      * Format: uuid
                      * @description Only with `active: false`. An active agent of this workspace other than the one being deactivated; an invalid target is `invalid_reassign_target` and nothing changes.
@@ -15335,6 +23274,35 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             422: components["responses"]["NameNotAllowed"];
+        };
+    };
+    updateWorkspaceSatisfaction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    enabled: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description The workspace's rating settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SatisfactionSettings"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     listConversationNumberSeries: {
@@ -15563,7 +23531,8 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    display_name: components["schemas"]["DisplayNameInput"];
+                    display_name?: components["schemas"]["DisplayNameInput"];
+                    public_name?: components["schemas"]["PublicNameInput"];
                 };
             };
         };
@@ -15584,7 +23553,10 @@ export interface operations {
     };
     listTags: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description true adds conversation_count to each tag: how many conversations of the workspace carry it, in any status (Settings → Tags shows it before a rename or delete). Leave it out when only the names are needed. */
+                counts?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -15703,11 +23675,23 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            /** @description tag_name_taken, another tag of the workspace has the name; nothing was changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     listSavedViews: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description inbox (the default): the inbox views. kb: the knowledge base article list views. */
+                area?: components["parameters"]["SavedViewAreaQuery"];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -15725,6 +23709,7 @@ export interface operations {
                     };
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
         };
     };
@@ -15771,7 +23756,10 @@ export interface operations {
     };
     listDeletedSavedViews: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description inbox (the default): the inbox views. kb: the knowledge base article list views. */
+                area?: components["parameters"]["SavedViewAreaQuery"];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -15789,6 +23777,7 @@ export interface operations {
                     };
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
         };
     };
@@ -15872,6 +23861,207 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    listArrivalRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Arrival rules */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["ArrivalRule"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createArrivalRule: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArrivalRuleInput"];
+            };
+        };
+        responses: {
+            /** @description The rule an earlier request with the same Idempotency-Key created; nothing new was stored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArrivalRule"];
+                };
+            };
+            /** @description Arrival rule */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArrivalRule"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            /** @description `validation_failed`, with `fields` naming each bad field (as `conditions.1.value` or `actions.assignee_id`) and how to fix it; or `idempotency_key_reused`. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listDeletedArrivalRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted arrival rules */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["ArrivalRule"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    deleteArrivalRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The deleted rule, with deleted_at and purges_at set */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArrivalRule"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateArrivalRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArrivalRuleChange"];
+            };
+        };
+        responses: {
+            /** @description Changed rule */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArrivalRule"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            /** @description `validation_failed`, with `fields` naming each bad field and how to fix it. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    restoreArrivalRule: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Restored rule, or what an earlier request with the same Idempotency-Key answered */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArrivalRule"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            /** @description `idempotency_key_reused` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     listSavedReplies: {
@@ -16011,6 +24201,7 @@ export interface operations {
                     updated_at: string;
                     title?: string;
                     body?: string;
+                    actions?: components["schemas"]["SavedReplyActionsInput"];
                 };
             };
         };
@@ -16133,6 +24324,117 @@ export interface operations {
             409: components["responses"]["Conflict"];
         };
     };
+    applySavedReply: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+                replyId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["SavedReplyApplyInput"];
+            };
+        };
+        responses: {
+            /** @description What was sent and applied */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedReplyApplication"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            402: components["responses"]["WorkspaceLocked"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description The reply was refused as POST /api/v1/conversations/{id}/messages refuses it (`reply_conflict`, `synced_from_freshdesk`), or a key still running (`request_in_progress`). Nothing was sent or applied. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplyConflict"] | components["schemas"]["Error"];
+                };
+            };
+            /** @description saved_reply_trashed: the saved reply is in the trash (restore it first); not_a_reply: message_id names a private note or a customer message, not a reply; or idempotency_key_reused: the Idempotency-Key already names another application, and nothing was sent or applied */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            429: components["responses"]["TrialOutboundLimit"];
+        };
+    };
+    listSavedReplyApplications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The applications */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["SavedReplyApplication"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    undoSavedReplyApplication: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The application, undone */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedReplyApplication"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
     getBilling: {
         parameters: {
             query?: never;
@@ -16168,6 +24470,12 @@ export interface operations {
             content: {
                 "application/json": {
                     plan: components["schemas"]["CheckoutPlan"];
+                    /**
+                     * @description The page of this server the payment comes back to.
+                     * @default billing
+                     * @enum {string}
+                     */
+                    return_to?: "billing" | "results";
                 };
             };
         };
@@ -16204,8 +24512,11 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /** @description For example yourcompany.freshdesk.com */
-                    freshdesk_address: string;
+                    tool?: components["schemas"]["MigrationTool"];
+                    /** @description The help desk the data is in, for tool other (required then). */
+                    tool_name?: string;
+                    /** @description For example yourcompany.freshdesk.com; required for tool freshdesk, ignored for the others. */
+                    freshdesk_address?: string;
                     /** @description Times that suit the admin for a call, with a time zone; free text. Optional. */
                     times?: string;
                 };
@@ -16226,7 +24537,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
-            /** @description `validation_failed`, with `fields.freshdesk_address` or `fields.times`; or `idempotency_key_reused`. */
+            /** @description `validation_failed`, with `fields.freshdesk_address`, `fields.tool_name` or `fields.times`; or `idempotency_key_reused`. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -16681,6 +24992,107 @@ export interface operations {
             409: components["responses"]["Conflict"];
         };
     };
+    setImportSyncPaused: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    paused: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description The import */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportJob"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    syncImportNow: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The import. A repeat with the same Idempotency-Key answers the import as the first request left it and asks for no other pass; read it now with `GET /api/v1/imports/{id}`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportJob"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    switchImport: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description End a switch whose reconcile found something missing, with that report. */
+                    accept_incomplete?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description The import. A repeat with the same Idempotency-Key (a double click) answers the import as the first request left it and switches nothing again; read it now with `GET /api/v1/imports/{id}`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportJob"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
     getImportReport: {
         parameters: {
             query?: {
@@ -16701,6 +25113,8 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        ticket_fields?: components["schemas"]["ImportTicketFieldsReport"];
+                    } & {
                         [key: string]: unknown;
                     };
                     "text/markdown": string;
@@ -17043,6 +25457,637 @@ export interface operations {
             429: components["responses"]["AIChecksRateLimited"];
         };
     };
+    listAILookupServers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The lookup servers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AILookupServerList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    addAILookupServer: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AILookupServerInput"];
+            };
+        };
+        responses: {
+            /** @description The server an earlier request with the same Idempotency-Key added; nothing new was stored or checked */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AILookupServer"];
+                };
+            };
+            /** @description The server, checked, with its tools */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AILookupServer"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["AILookupCheckFailed"];
+            429: components["responses"]["AIChecksRateLimited"];
+        };
+    };
+    removeAILookupServer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateAILookupServer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AILookupServerChange"];
+            };
+        };
+        responses: {
+            /** @description The server */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AILookupServer"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    setAILookupServerCredential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    credential: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The server with its new credential's last four characters */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AILookupServer"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["AILookupCheckFailed"];
+            429: components["responses"]["AIChecksRateLimited"];
+        };
+    };
+    checkAILookupServer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The server with the check's result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AILookupServer"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["AIChecksRateLimited"];
+        };
+    };
+    listAILookupCalls: {
+        parameters: {
+            query?: {
+                /** @description The next_before of the page read before. */
+                before?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of lookups */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AILookupCallList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listAIProcedures: {
+        parameters: {
+            query?: {
+                trash?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The procedures */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIProcedureList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createAIProcedure: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AIProcedureInput"];
+            };
+        };
+        responses: {
+            /** @description The procedure an earlier request with the same Idempotency-Key created; nothing new was stored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIProcedure"];
+                };
+            };
+            /** @description The procedure, version 1, not live */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIProcedure"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    estimateAIProcedureSuggestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The estimate */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIProcedureSuggestionEstimate"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    startAIProcedureSuggestions: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Required true: the person confirmed the estimate. */
+                    confirm: boolean;
+                    /** @description The estimate as read; null when it had no price. */
+                    estimate_micro_usd: number | null;
+                };
+            };
+        };
+        responses: {
+            /** @description The run an earlier request with the same Idempotency-Key started; nothing new was started */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIProcedureSuggestionRun"];
+                };
+            };
+            /** @description The run, started (or ended at once as too_few) */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIProcedureSuggestionRun"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            /** @description This month's included AI cannot pay for it (`ai_allowance_reached`) */
+            402: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            /** @description A run is live (`already_running`), there is no room for a procedure (`procedure_limit`), reply drafts have no model (`ai_feature_off`), or the estimate changed (`estimate_changed`, with `estimate`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"] & {
+                        estimate?: components["schemas"]["AIProcedureSuggestionEstimate"];
+                    };
+                };
+            };
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    stopAIProcedureSuggestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    state: "cancelled";
+                };
+            };
+        };
+        responses: {
+            /** @description The run, stopped */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIProcedureSuggestionRun"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getAIProcedure: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The procedure */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIProcedure"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteAIProcedure: {
+        parameters: {
+            query: {
+                updated_at: string;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description In the trash */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    updateAIProcedure: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: date-time */
+                    updated_at: string;
+                    name?: string;
+                    use_when?: string;
+                    steps?: string;
+                    hand_off_when?: string;
+                    tools?: components["schemas"]["AIProcedureToolRef"][];
+                    live?: boolean;
+                    /** @description With live true on a procedure that needs_confirmation: a person read it and it is how the team works. Ignored otherwise. */
+                    confirm_live?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description The procedure */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIProcedure"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    restoreAIProcedure: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: date-time */
+                    updated_at: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The restored procedure */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIProcedure"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    listAIProcedureVersions: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description Only versions older than this one (the next_before_version of the previous page). */
+                before_version?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Versions of the procedure */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["AIProcedureVersion"][];
+                        /** @description Null on the last page. */
+                        next_before_version: number | null;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    restoreAIProcedureVersion: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: date-time */
+                    updated_at: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The procedure with the restored text */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIProcedure"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    listAIProcedureDrafts: {
+        parameters: {
+            query?: {
+                outcome?: "all" | "sent" | "corrected" | "handed_off" | "resolved";
+                /** @description The next_before of the page read before. */
+                before?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of drafts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIProcedureDraftPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     setAISlot: {
         parameters: {
             query?: never;
@@ -17129,7 +26174,10 @@ export interface operations {
     };
     getResults: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Reads the help center section for one help center (`GET /help-centers` lists them): the conversations that came in through it, the articles it shows and their views. Without it the section reads the whole workspace. The other numbers stay the workspace's. Not a uuid is 400; a help center that is not this workspace's, or was deleted, is 404. */
+                help_center_id?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -17145,7 +26193,144 @@ export interface operations {
                     "application/json": components["schemas"]["Results"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getResultsHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The history of the imported tickets */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResultsHistory"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    updateResultsHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Minutes one reply takes the team, to one decimal; null uses the time entries again. */
+                    minutes_per_reply?: number | null;
+                    /**
+                     * Format: date
+                     * @description The day Freshdesk (or the old help desk) renews, today or later in the workspace's timezone; null clears it.
+                     */
+                    old_desk_renews_on?: string | null;
+                    /** @description True once the old help desk is cancelled; false takes it back. */
+                    old_desk_cancelled?: boolean;
+                    switch_step?: {
+                        /** @enum {string} */
+                        key: "answers" | "invite" | "domain" | "cancel";
+                        /** @description False brings the step back. */
+                        skipped: boolean;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description The history after the change */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResultsHistory"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getResultsReport: {
+        parameters: {
+            query?: {
+                /** @description The period's first day (YYYY-MM-DD) in the workspace's timezone, included. Left out with `to`: the last 30 days, today included. from is on or before to, and the period is at most 366 days. */
+                from?: components["parameters"]["ResultsReportFrom"];
+                /** @description The period's last day (YYYY-MM-DD) in the workspace's timezone, included; no later than today there. Left out, today. */
+                to?: components["parameters"]["ResultsReportTo"];
+                /** @description agent (default) answers total and by_agent; tag answers by_tag and tags_total. */
+                group?: "agent" | "tag";
+                /** @description With group=tag only (refused otherwise), the most tag rows, those with the most conversations created first (left out and at most 200); `tags_total` counts them all and the CSV holds every one. */
+                tag_limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The team report of the period */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResultsReport"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    exportResultsReport: {
+        parameters: {
+            query?: {
+                /** @description The period's first day (YYYY-MM-DD) in the workspace's timezone, included. Left out with `to`: the last 30 days, today included. from is on or before to, and the period is at most 366 days. */
+                from?: components["parameters"]["ResultsReportFrom"];
+                /** @description The period's last day (YYYY-MM-DD) in the workspace's timezone, included; no later than today there. Left out, today. */
+                to?: components["parameters"]["ResultsReportTo"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The report as CSV, sent as an attachment named colliedesk-report-<from>-<to>.csv */
+            200: {
+                headers: {
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description report_not_ready, the first count of the workspace's history is still running (a few minutes); try again shortly */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     getResultsShareLink: {
@@ -17283,6 +26468,130 @@ export interface operations {
             402: components["responses"]["WorkspaceLocked"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    requestKBArticle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description What the article should answer; the conversation subject when left out. */
+                    title?: string;
+                    /** @description One line for the writer. */
+                    note?: string;
+                    /**
+                     * Format: uuid
+                     * @description An open gap of the workspace to add this conversation to, from GET /api/v1/kb/gaps?similar=.
+                     */
+                    gap_id?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The conversation asked for this already; nothing changed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBArticleRequest"];
+                };
+            };
+            /** @description The request was filed */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBArticleRequest"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            402: components["responses"]["WorkspaceLocked"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    withdrawKBArticleRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request was taken back */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            402: components["responses"]["WorkspaceLocked"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    makeKBArticleFromReply: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+                messageId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /**
+                     * Format: uuid
+                     * @description A live collection of the workspace; the first collection when left out.
+                     */
+                    collection_id?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The article an earlier request with the same Idempotency-Key wrote */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBArticle"];
+                };
+            };
+            /** @description The draft article */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBArticle"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["IdempotencyKeyReused"];
         };
     };
     listMentions: {
@@ -17470,6 +26779,192 @@ export interface operations {
             403: components["responses"]["Forbidden"];
         };
     };
+    setOnboardingAnswers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    agent_count?: number | null;
+                    current_tool?: components["schemas"]["OnboardingCurrentToolOrNull"];
+                    tickets_per_month?: components["schemas"]["OnboardingTicketsPerMonthOrNull"];
+                    /** @description YYYY-MM */
+                    renewal_month?: string | null;
+                    pain?: components["schemas"]["OnboardingPainOrNull"];
+                };
+            };
+        };
+        responses: {
+            /** @description The answers as stored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingAnswers"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `validation_failed`, with `fields` naming each answer that is not one of its values. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    dismissSetupStep: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                step: components["schemas"]["SetupStepKey"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The setup progress */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupProgress"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    restoreSetupStep: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                step: components["schemas"]["SetupStepKey"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The setup progress */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupProgress"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    setTrialEmails: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    subscribed: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description The caller's choice */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        subscribed: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    setKBListColumns: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    columns: components["schemas"]["KBListColumn"][] | null;
+                };
+            };
+        };
+        responses: {
+            /** @description The caller's columns */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBListColumns"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    setKBEditor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    editor: "visual" | "markdown";
+                };
+            };
+        };
+        responses: {
+            /** @description The caller's choice */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        editor: "visual" | "markdown";
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
     getAIUsage: {
         parameters: {
             query?: {
@@ -17492,6 +26987,28 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getAutoAnswerReadiness: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The workspace's readiness */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutoAnswerReadiness"];
+                };
+            };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
         };
@@ -17616,6 +27133,8 @@ export interface operations {
                     question: string;
                     /** Format: uuid */
                     channel_id?: string;
+                    /** @description A language of the help center (GET /api/v1/help-chat, help_center.languages); another is 400 naming them. */
+                    locale?: string;
                 };
             };
         };
@@ -17671,6 +27190,8 @@ export interface operations {
                     draft_per_day?: number;
                     /** @description Intake decisions a UTC day, inside per_day; 300 by default. Kept when left out. */
                     intake_per_day?: number;
+                    /** @description Lookups (calls to the workspace's MCP servers while drafting) a UTC day; 200 by default, 0 turns lookups off. Kept when left out. */
+                    lookup_per_day?: number;
                 };
             };
         };
@@ -17687,6 +27208,352 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    listAIBacktests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The runs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["AIBacktest"][];
+                        /** @description Set while the workspace has a finished import and no backtest: why the first one did not start by itself. drafts_off: reply drafts were off, so nobody agreed to send ticket data yet; own_key: drafts run on the workspace's own key, which bills it, so an admin confirms the estimate first; allowance_short: this month's included AI cannot pay for a backtest. Null otherwise. */
+                        first_run: null | {
+                            /** @enum {string} */
+                            reason: "drafts_off" | "own_key" | "allowance_short";
+                            /** Format: date-time */
+                            import_finished_at: string;
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    startAIBacktest: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AIBacktestInput"];
+            };
+        };
+        responses: {
+            /** @description The run an earlier request with the same Idempotency-Key started; nothing new was started */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIBacktest"];
+                };
+            };
+            /** @description The run, started (or ended at once as not_enough_replies) */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIBacktest"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            /** @description This month's included AI cannot pay for the replays a score needs (`ai_allowance_reached`) */
+            402: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description A run is live (`backtest_running`), reply drafts have no model (`ai_feature_off`), or the estimate changed (`backtest_estimate_changed`, with `estimate`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"] & {
+                        estimate?: components["schemas"]["AIBacktestEstimate"];
+                    };
+                };
+            };
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    estimateAIBacktest: {
+        parameters: {
+            query?: {
+                sample_size?: number;
+                knowledge?: "as_of_reply" | "current";
+                /** @description Grade on another model: server or provider (with judge_provider_id) and judge_model. Left out, the drafts' model grades. */
+                judge_source?: "server" | "provider";
+                judge_provider_id?: string;
+                judge_model?: string;
+                /** @description A model to draft with, as source:provider_id:model (server::model for the server's provider); 1 to 3 of them compare models on one sample. Left out, the reply drafts feature's model. */
+                draft?: string[];
+                /** @description Run again on the conversations of this ended backtest, with its judge (knowledge current by default). */
+                sample_of?: string;
+                /** @description With purpose procedures: the procedures to try (all not in the trash when left out). */
+                procedures?: string[];
+                /** @description procedures: try procedures on past conversations (the estimate counts the pick of each). backtest (the default), or auto_answer_gate: a check of the workspace for AI sending replies by itself ("Run the replay"). It replays 400 past conversations as of each reply with the model drafts use, leaving out those an earlier check that did not pass replayed (skipped_checked); graded by the drafts' own judge; sample_size, knowledge, judge, drafts and sample_of are left out. Only such a run opens auto-answer. */
+                purpose?: "backtest" | "auto_answer_gate" | "procedures";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The estimate */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIBacktestEstimate"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getAIBacktest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The report */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIBacktest"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteAIBacktest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    stopAIBacktest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    state: "cancelled";
+                };
+            };
+        };
+        responses: {
+            /** @description The run, stopped */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIBacktest"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listAIBacktestRows: {
+        parameters: {
+            query?: {
+                score?: "close" | "partly" | "off";
+                cause?: "needed_image" | "needed_lookup" | "needed_fix_status" | "missing_knowledge" | "other";
+                tag?: string;
+                /** @description How auto-answer reads the question (GET /api/v1/ai/backtests/{id}/auto-answer): sendable as written, handed to a person, or wrong. */
+                auto_answer?: "sendable" | "handed" | "wrong";
+                /** @description A run that used procedures: the rows of one procedure (its id); in a trial also `none` for those no procedure fitted, or `failed` for those AI could not choose one for. */
+                procedure?: string;
+                /** @description true: only the rows whose draft said the procedure hands the conversation to a person. */
+                handed_off?: boolean;
+                before?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of rows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIBacktestRowPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getAIBacktestRow: {
+        parameters: {
+            query?: {
+                score?: "close" | "partly" | "off";
+                cause?: "needed_image" | "needed_lookup" | "needed_fix_status" | "missing_knowledge" | "other";
+                tag?: string;
+                /** @description How auto-answer reads the question (GET /api/v1/ai/backtests/{id}/auto-answer): sendable as written, handed to a person, or wrong. */
+                auto_answer?: "sendable" | "handed" | "wrong";
+                /** @description A run that used procedures: the rows of one procedure (its id); in a trial also `none` for those no procedure fitted, or `failed` for those AI could not choose one for. */
+                procedure?: string;
+                /** @description true: only the rows whose draft said the procedure hands the conversation to a person. */
+                handed_off?: boolean;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+                conversationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The row */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIBacktestRowDetail"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getAIBacktestAutoAnswer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run as auto-answer reads it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutoAnswerReplay"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listAIBacktestSorted: {
+        parameters: {
+            query?: {
+                automated?: "true" | "false";
+                need?: "code_change" | "lookup" | "knowledge" | "operation";
+                match?: "matched" | "missed" | "unlabelled";
+                before?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of sorted conversations */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIBacktestSortedPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     listAIDrafts: {
@@ -17739,6 +27606,8 @@ export interface operations {
             content: {
                 "application/json": {
                     prompt?: string;
+                    /** @description A live procedure to follow (its id), or `none` to write without one. Left out, AI picks. 404 for no such procedure in this workspace, 409 `procedure_not_live` for one that is not live. */
+                    procedure_id?: string;
                 };
             };
         };
@@ -17815,6 +27684,295 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    stopAIDraftAutoSend: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+                draftId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AutoSendStopInput"];
+            };
+        };
+        responses: {
+            /** @description The draft, with auto_send_stopped_reason */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIDraft"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    setAIDraftCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+                draftId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutoAnswerCheckInput"];
+            };
+        };
+        responses: {
+            /** @description The check */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutoAnswerCheck"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    removeAIDraftCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+                draftId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listAutoAnswerFeedback: {
+        parameters: {
+            query?: {
+                verdict?: "helped" | "didnt";
+                /** @description At most this many, 50 when left out. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The answers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["AutoAnswerFeedbackItem"][];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getAutoAnswerFeedback: {
+        parameters: {
+            query?: {
+                v?: "helped" | "didnt";
+                done?: string;
+            };
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+            /** @description The link no longer works */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+        };
+    };
+    postAutoAnswerFeedback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    /** @enum {string} */
+                    v: "helped" | "didnt";
+                };
+            };
+        };
+        responses: {
+            /** @description Recorded; see the page */
+            303: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description v is neither helped nor didnt */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description The link no longer works */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+        };
+    };
+    getSatisfactionPage: {
+        parameters: {
+            query?: {
+                v?: "good" | "bad";
+                done?: string;
+                saved?: string;
+                edit?: string;
+            };
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+            /** @description The link no longer works */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+        };
+    };
+    postSatisfactionPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    /** @enum {string} */
+                    v: "good" | "bad";
+                    comment?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Recorded; see the page */
+            303: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description v is neither good nor bad (text), or the comment is longer than 1000 characters (the page, saying so) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                    "text/html": string;
+                };
+            };
+            /** @description A team member of the workspace is signed in; nothing was recorded */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+            /** @description The link no longer works */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
         };
     };
     restoreAIDraft: {
@@ -18098,6 +28256,8 @@ export interface operations {
                 "application/json": {
                     enabled: boolean;
                     allowed_origins: string[];
+                    /** @description Whether the form's page may show articles before the request is sent (WebFormSettings); left out, it stays as it is. */
+                    request_suggestions?: boolean;
                 };
             };
         };
@@ -18131,6 +28291,8 @@ export interface operations {
                     source?: string;
                     /** @description Honeypot; leave empty */
                     website?: string;
+                    /** @description The `token` of the suggestions the visitor saw before sending (`POST /api/v1/public/web-forms/{channel_id}/suggestions`). A request sent after "This answered my question" was counted takes that count back, so a request is never also counted as avoided. A token that is not this form's, or expired, is ignored: the request is stored all the same. */
+                    suggestion_token?: string;
                 };
             };
         };
@@ -18228,6 +28390,8 @@ export interface operations {
                     source?: string;
                     /** @description Honeypot; leave empty */
                     website?: string;
+                    /** @description The `token` of the suggestions the visitor saw before sending (`POST /api/v1/public/web-forms/{channel_id}/suggestions`). A request sent after "This answered my question" was counted takes that count back, so a request is never also counted as avoided. A token that is not this form's, or expired, is ignored: the request is stored all the same. */
+                    suggestion_token?: string;
                 };
             };
         };
@@ -18296,6 +28460,166 @@ export interface operations {
                     "Access-Control-Allow-Methods"?: string;
                     "Access-Control-Allow-Headers"?: string;
                     "Access-Control-Max-Age"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    suggestWebFormArticles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description What the visitor typed as the subject, if the form has one. */
+                    subject?: string;
+                    message?: string;
+                    /** @description The page's language; an article is shown in it when the help center has it, else in the help center's own. */
+                    locale?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The suggestions; `Cache-Control` no-store */
+            200: {
+                headers: {
+                    /** @description Set only for an allowed origin */
+                    "Access-Control-Allow-Origin"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFormSuggestions"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            /** @description The body is not application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Too many requests; retry after the `Retry-After` seconds */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            500: components["responses"]["InternalError"];
+        };
+    };
+    preflightWebFormSuggestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Preflight accepted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    avoidWebFormRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The `token` of the suggestions. */
+                    token: string;
+                    /** @description The `number` of the suggested article that answered. */
+                    article: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Counted, counted already for this token, or not counted (a bot or the team) */
+            204: {
+                headers: {
+                    /** @description Set only for an allowed origin */
+                    "Access-Control-Allow-Origin"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            /** @description The body is not application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `invalid_suggestion_token`: ask for suggestions again and send the token of that answer. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Too many requests; retry after the `Retry-After` seconds */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            500: components["responses"]["InternalError"];
+        };
+    };
+    preflightWebFormAvoided: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Preflight accepted */
+            204: {
+                headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -18886,9 +29210,304 @@ export interface operations {
             500: components["responses"]["InternalError"];
         };
     };
-    listKBCollections: {
+    listKBTemplates: {
         parameters: {
             query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Article templates */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["KBTemplate"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    createKBTemplate: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KBTemplateInput"];
+            };
+        };
+        responses: {
+            /** @description The template an earlier request with the same Idempotency-Key created; nothing new was stored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBTemplate"];
+                };
+            };
+            /** @description Created template */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBTemplate"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    listTrashedKBTemplates: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description The next_cursor of the previous page. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Templates in the trash */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["TrashedKBTemplate"][];
+                        /** @description Null on the last page. */
+                        next_cursor: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    getKBTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The template */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBTemplate"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteKBTemplate: {
+        parameters: {
+            query: {
+                updated_at: string;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Template moved to the trash */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    updateKBTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: date-time */
+                    updated_at: string;
+                    name?: string;
+                    description?: string;
+                    body?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Updated template */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBTemplate"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    restoreKBTemplate: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: date-time */
+                    updated_at: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Restored template */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBTemplate"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    listKBTemplateVersions: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description Only versions older than this one (the next_before_version of the previous page). */
+                before_version?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Versions of the template */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["KBTemplateVersion"][];
+                        /** @description Null on the last page. */
+                        next_before_version: number | null;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    restoreKBTemplateVersion: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: date-time */
+                    updated_at: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Template with the restored text */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBTemplate"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    listKBCollections: {
+        parameters: {
+            query?: {
+                /** @description Lists the home of this help center (GET /api/v1/help-centers lists them), the primary's included. Left out, every collection, as before. Not a uuid is 400; a help center that is not this workspace's, or was deleted, is 404. */
+                help_center_id?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -18906,7 +29525,9 @@ export interface operations {
                     };
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
         };
     };
     createKBCollection: {
@@ -19020,6 +29641,18 @@ export interface operations {
                     /** Format: uuid */
                     parent_id?: string | null;
                     position?: number;
+                    /**
+                     * Format: uuid
+                     * @description The template every new article in it starts from; null clears it. A template in the trash is 409 template_in_trash.
+                     */
+                    default_template_id?: string | null;
+                    /** @description Whether its articles need an approved version before they are published. Changing it also needs help_center:update. */
+                    require_approval?: components["schemas"]["KBApprovalMode"];
+                    article_order?: components["schemas"]["KBArticleOrder"];
+                    /** @description Top-level only: the help centers whose home shows it; left out, as it is. Needs kb_articles:publish, as it changes what the help centers show. On a help center other than the primary whose home was ordered by hand, a collection newly shown there goes last; until then it falls in by name. */
+                    help_center_ids?: string[];
+                    /** @description Who can see the collection and every article in it. Keeping it from more people, sent alone, needs only kb_articles:update and applies at once. Letting more people see it, like every other change here, needs kb_articles:publish; it is 409 approval_required, naming each article, when a published article it would show to more people is in a collection that needs approval and no review approved its published text. Between signed_in and help_chat, either way lets someone new see it. */
+                    visibility?: components["schemas"]["KBVisibility"];
                 };
             };
         };
@@ -19163,15 +29796,146 @@ export interface operations {
             409: components["responses"]["Conflict"];
         };
     };
+    publishKBArticles: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    article_ids: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description One result per article id */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        results: {
+                            id: string;
+                            article?: components["schemas"]["KBArticle"];
+                            error?: components["schemas"]["BulkItemError"];
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    bulkKBArticles: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KBBulkInput"];
+            };
+        };
+        responses: {
+            /** @description One result per article, and the undo record */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBBulkResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    undoKBBulkOperation: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description One result per article the bulk action changed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBBulkUndoResult"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
     listKBArticles: {
         parameters: {
             query?: {
-                q?: string;
-                status?: "draft" | "published";
-                /** @description Only the articles directly in this collection. */
-                collection_id?: string;
+                q?: components["parameters"]["KBListQ"];
+                status?: components["parameters"]["KBListStatus"];
+                /** @description Only the articles directly in this collection (their home, collection_id). Another workspace's or an unknown collection gives no articles. */
+                collection_id?: components["parameters"]["KBListCollectionId"];
+                /** @description true with collection_id: also the articles in its collections, at every depth, and the ones listed in any of them (collection_ids). Collections in the trash are left out. The order is `recent` unless `sort` is given. */
+                include_subcollections?: components["parameters"]["KBListIncludeSubcollections"];
+                /** @description Only the articles credited to one of these team members (author_agent_id), comma-separated, at most 50. Another workspace's or an unknown id gives no articles. */
+                author?: components["parameters"]["KBListAuthor"];
+                /** @description Only the articles with these published tags; repeat it for each tag (tags may hold commas). Cleaned as tags are (lowercase, spaces collapsed), at most 20. */
+                tag?: components["parameters"]["KBListTag"];
+                /** @description any (the default): the articles with at least one of the tag values. all: only the ones with every one. */
+                tag_match?: components["parameters"]["KBListTagMatch"];
+                /** @description A date range, half-open: `_after` keeps the articles at or after it, `_before` the ones strictly before it. Either an RFC 3339 time with an offset (2026-10-01T00:00:00Z) or a date (2026-10-01), which is midnight starting that day in the workspace's timezone. For the days 1 to 31 October: created_after=2026-10-01&created_before=2026-11-01. */
+                created_after?: components["parameters"]["KBListCreatedAfter"];
+                /** @description The end of the created_at range, excluded; a time or a date, as created_after. */
+                created_before?: components["parameters"]["KBListCreatedBefore"];
+                /** @description The start of the updated_at range (which unpublished changes move too), included; a time or a date, as created_after. */
+                updated_after?: components["parameters"]["KBListUpdatedAfter"];
+                /** @description The end of the updated_at range, excluded; a time or a date, as created_after. */
+                updated_before?: components["parameters"]["KBListUpdatedBefore"];
+                /** @description missing: only the articles without a translation (outside the trash) in `locale`, or without one in at least one of the help center's languages when `locale` is not given. outdated: only the ones with an outdated translation in `locale`, or in any language. */
+                translation?: components["parameters"]["KBListTranslation"];
+                /** @description The language translation looks at; it must be a language of the help center. */
+                locale?: components["parameters"]["KBListLocale"];
+                /** @description true: only the published articles with unpublished changes (has_draft). */
+                has_draft?: components["parameters"]["KBListHasDraft"];
+                /** @description Only the articles with this effective_visibility. */
+                visibility?: components["parameters"]["KBListVisibility"];
+                /** @description in_review: only the articles whose unpublished text waits for a reviewer. approved: only the ones whose unpublished text a reviewer approved as it is now, ready to publish (POST /api/v1/kb/articles/publish). Translations are left out. */
+                state?: components["parameters"]["KBListState"];
                 /** @description The order without `q`; ignored with `q`. */
-                sort?: "recent" | "manual";
+                sort?: components["parameters"]["KBListSort"];
                 limit?: number;
                 /** @description The next_cursor of the previous page. */
                 cursor?: string;
@@ -19236,7 +30000,419 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    exportKBArticles: {
+        parameters: {
+            query?: {
+                q?: components["parameters"]["KBListQ"];
+                status?: components["parameters"]["KBListStatus"];
+                /** @description Only the articles directly in this collection (their home, collection_id). Another workspace's or an unknown collection gives no articles. */
+                collection_id?: components["parameters"]["KBListCollectionId"];
+                /** @description true with collection_id: also the articles in its collections, at every depth, and the ones listed in any of them (collection_ids). Collections in the trash are left out. The order is `recent` unless `sort` is given. */
+                include_subcollections?: components["parameters"]["KBListIncludeSubcollections"];
+                /** @description Only the articles credited to one of these team members (author_agent_id), comma-separated, at most 50. Another workspace's or an unknown id gives no articles. */
+                author?: components["parameters"]["KBListAuthor"];
+                /** @description Only the articles with these published tags; repeat it for each tag (tags may hold commas). Cleaned as tags are (lowercase, spaces collapsed), at most 20. */
+                tag?: components["parameters"]["KBListTag"];
+                /** @description any (the default): the articles with at least one of the tag values. all: only the ones with every one. */
+                tag_match?: components["parameters"]["KBListTagMatch"];
+                /** @description A date range, half-open: `_after` keeps the articles at or after it, `_before` the ones strictly before it. Either an RFC 3339 time with an offset (2026-10-01T00:00:00Z) or a date (2026-10-01), which is midnight starting that day in the workspace's timezone. For the days 1 to 31 October: created_after=2026-10-01&created_before=2026-11-01. */
+                created_after?: components["parameters"]["KBListCreatedAfter"];
+                /** @description The end of the created_at range, excluded; a time or a date, as created_after. */
+                created_before?: components["parameters"]["KBListCreatedBefore"];
+                /** @description The start of the updated_at range (which unpublished changes move too), included; a time or a date, as created_after. */
+                updated_after?: components["parameters"]["KBListUpdatedAfter"];
+                /** @description The end of the updated_at range, excluded; a time or a date, as created_after. */
+                updated_before?: components["parameters"]["KBListUpdatedBefore"];
+                /** @description missing: only the articles without a translation (outside the trash) in `locale`, or without one in at least one of the help center's languages when `locale` is not given. outdated: only the ones with an outdated translation in `locale`, or in any language. */
+                translation?: components["parameters"]["KBListTranslation"];
+                /** @description The language translation looks at; it must be a language of the help center. */
+                locale?: components["parameters"]["KBListLocale"];
+                /** @description true: only the published articles with unpublished changes (has_draft). */
+                has_draft?: components["parameters"]["KBListHasDraft"];
+                /** @description Only the articles with this effective_visibility. */
+                visibility?: components["parameters"]["KBListVisibility"];
+                /** @description in_review: only the articles whose unpublished text waits for a reviewer. approved: only the ones whose unpublished text a reviewer approved as it is now, ready to publish (POST /api/v1/kb/articles/publish). Translations are left out. */
+                state?: components["parameters"]["KBListState"];
+                /** @description The order without `q`; ignored with `q`. */
+                sort?: components["parameters"]["KBListSort"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The articles as CSV, sent as an attachment named knowledge-base-articles.csv */
+            200: {
+                headers: {
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listKBTags: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The knowledge base tags */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            tag: string;
+                            article_count: number;
+                        }[];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    getKBSearchReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The search report */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBSearchReport"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listKBGaps: {
+        parameters: {
+            query?: {
+                status?: "open" | "fixed" | "dismissed";
+                /** @description Only the gaps with a signal of this kind. */
+                kind?: components["schemas"]["KBGapSignalKind"];
+                /** @description Only the open gaps whose title is close to these words, closest first; status must be open or left out. */
+                similar?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The gaps, highest rank first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["KBGap"][];
+                        /** @description The newest import's offer of drafts, while it is worth showing; null otherwise, and always null with status other than open, kind or similar. */
+                        import_drafts: null | components["schemas"]["KBImportDrafts"];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    startKBImportDrafts: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The topics to draft, by gap id; every pending or failed topic when left out. */
+                    gap_ids?: string[];
+                    /**
+                     * Format: uuid
+                     * @description A live collection of the workspace; the offer's, else the first collection, when left out.
+                     */
+                    collection_id?: string;
+                    /** @description The estimate for the chosen topics, as read; null when the estimate has no price. */
+                    cost_micro_usd: number | null;
+                };
+            };
+        };
+        responses: {
+            /** @description The offer an earlier request with the same Idempotency-Key started; nothing new was started */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBImportDrafts"];
+                };
+            };
+            /** @description The offer, running */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBImportDrafts"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            /** @description This month's included AI cannot pay for every chosen draft (`ai_allowance_reached`); `fits` says how many it pays for */
+            402: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"] & {
+                        fits: number;
+                        estimate: components["schemas"]["KBImportDraftsEstimate"];
+                    };
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Reply drafts have no model (`ai_feature_off`), the offer is running (`already_running`), or the estimate changed (`estimate_changed`, with `estimate`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"] & {
+                        estimate?: components["schemas"]["KBImportDraftsEstimate"];
+                    };
+                };
+            };
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    updateKBImportDrafts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    status?: "stopped";
+                    hidden?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description The offer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBImportDrafts"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getKBGap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The gap */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBGapDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateKBGap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    status?: "open" | "fixed" | "dismissed";
+                    /** Format: uuid */
+                    fixed_by_article_id?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The changed gap */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBGap"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    draftKBGapArticle: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /**
+                     * Format: uuid
+                     * @description A live collection of the workspace; the first collection when left out.
+                     */
+                    collection_id?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The article an earlier request with the same Idempotency-Key wrote; the model was not called again */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBArticle"];
+                };
+            };
+            /** @description The draft article */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBArticle"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            402: components["responses"]["PlanLimitReached"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+            429: components["responses"]["AIChecksRateLimited"];
+            502: components["responses"]["BadGateway"];
+        };
+    };
+    startKBGapArticle: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /**
+                     * Format: uuid
+                     * @description A live collection of the workspace; the first collection when left out.
+                     */
+                    collection_id?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The article an earlier request with the same Idempotency-Key wrote */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBArticle"];
+                };
+            };
+            /** @description The draft article */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBArticle"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             422: components["responses"]["IdempotencyKeyReused"];
         };
     };
@@ -19272,7 +30448,10 @@ export interface operations {
     };
     getKBArticle: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description draft: the title, slug, text, SEO fields and collections of the unpublished changes in place of the published ones. */
+                version?: "draft";
+            };
             header?: never;
             path: {
                 id: components["parameters"]["ID"];
@@ -19337,6 +30516,7 @@ export interface operations {
                     updated_at: string;
                     title?: string;
                     slug?: string;
+                    /** @description The text in Markdown, with the HTML that KBArticleInput body_md names; formatting tags come back respelled lowercase. */
                     body_md?: string;
                     /**
                      * Format: uuid
@@ -19351,6 +30531,19 @@ export interface operations {
                     seo_title?: string;
                     /** @description The meta description search engines show; empty uses the start of the text (160 characters). */
                     seo_description?: string;
+                    /** @description The help center lists its H2 and H3 headings as On this page when it has 3 or more; false turns the list off for the article in every language. A version restore leaves it as it is. */
+                    show_contents?: boolean;
+                    /** @description Who can see the article. It applies at once, also on a published article, and adds no version. Letting more people see a published article needs kb_articles:publish, and is 409 approval_required when a collection it is in needs approval and no review approved its published text; keeping it from more people needs only kb_articles:update. Between signed_in and help_chat, either way lets someone new see it, so both need kb_articles:publish. */
+                    visibility?: components["schemas"]["KBVisibility"];
+                    /** @description Replaces every tag. On a published article the new tags wait in its unpublished changes (draft.tags), like its text; the help center and its search keep the published tags until they are published. */
+                    tags?: components["schemas"]["KBArticleTags"];
+                    /**
+                     * Format: uuid
+                     * @description Credits the article to another active member of the team (GET /api/v1/agents). It applies at once, also on a published article, and adds a version of kind author_change that names the author before and after, and moves updated_at; the same author again changes nothing. Anyone else is 400 invalid_request.
+                     */
+                    author_agent_id?: string;
+                    /** @description An editor saving while the person types: only title and body_md may change, and no version is added. A draft article is changed in place; a published one keeps the text in its unpublished changes, so the help center never changes. The next save without autosave adds the version. Any other field with autosave is 400. */
+                    autosave?: boolean;
                 };
             };
         };
@@ -19455,6 +30648,555 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    setKBArticleAttachments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Every file in the order the page lists them; an empty list removes them all (the files stay in the library). */
+                    media_ids: string[];
+                    /**
+                     * Format: date-time
+                     * @description The updated_at you last read; when sent, a later change by someone else is 409 `changed_elsewhere`.
+                     */
+                    updated_at?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The article with its files (in `draft.attachments` while a draft holds them) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBArticle"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            /** @description Error code `too_large`: one file is over 25 MiB, or the files come to more than 100 MiB; nothing changed. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getKBArticleVotes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The article's votes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBArticleVotes"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    resetKBArticleVotes: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The article's votes after the reset */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBArticleVotes"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    getKBArticleConflicts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The article's conflicts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBArticleConflicts"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    clearKBArticleConflicts: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The article's conflicts after the clear */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBArticleConflicts"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    getKBArticleStats: {
+        parameters: {
+            query?: {
+                /** @description First day (YYYY-MM-DD, workspace timezone). Give from and to together. */
+                from?: string;
+                /** @description The day after the last one (YYYY-MM-DD), at most 366 days after from. */
+                to?: string;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The article's views and uses */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBArticleStats"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listKBArticleReviews: {
+        parameters: {
+            query?: {
+                state?: "open" | "approved" | "changes_requested" | "withdrawn" | "superseded";
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The article's reviews */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBReviewList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    requestKBReview: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reviewer_ids: string[];
+                    /** @description One line to the reviewers. */
+                    note?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The review a repeat of the same request opened */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBReview"];
+                };
+            };
+            /** @description The open review */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBReview"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    listKBTranslationReviews: {
+        parameters: {
+            query?: {
+                state?: "open" | "approved" | "changes_requested" | "withdrawn" | "superseded";
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+                locale: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The translation's reviews */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBReviewList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    requestKBTranslationReview: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+                locale: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reviewer_ids: string[];
+                    /** @description One line to the reviewers. */
+                    note?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The review a repeat of the same request opened */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBReview"];
+                };
+            };
+            /** @description The open review */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBReview"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    approveKBReviews: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    review_ids: string[];
+                    /** @description An optional line to each author. */
+                    note?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description One result per review id */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        results: {
+                            id: string;
+                            review?: components["schemas"]["KBReview"];
+                            error?: components["schemas"]["BulkItemError"];
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    approveKBReview: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description An optional line to the author. */
+                    note?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The decided review */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBReview"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    listKBReviews: {
+        parameters: {
+            query?: {
+                state?: "open" | "approved" | "changes_requested" | "withdrawn" | "superseded";
+                /** @description me, or the agent id of a reviewer. */
+                reviewer?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Reviews */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBReviewList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getKBReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The review and its text */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBReviewDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    requestKBReviewChanges: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description What to change. */
+                    note: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The decided review */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBReview"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    withdrawKBReview: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description An optional line saying why. */
+                    note?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The withdrawn review */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBReview"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
     listKBArticleVersions: {
         parameters: {
             query?: {
@@ -19521,6 +31263,73 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    discardKBArticleDraft: {
+        parameters: {
+            query: {
+                updated_at: string;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The published article, without unpublished changes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBArticle"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    publishKBArticleDraft: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: date-time */
+                    updated_at: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The published article */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBArticle"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
         };
     };
     listKBLanguage: {
@@ -19709,6 +31518,8 @@ export interface operations {
                     seo_title?: string;
                     seo_description?: string;
                     outdated?: boolean;
+                    /** @description An editor saving while the person types: only title and body_md may change, and no version is added. A translation that is not published is changed in place; a published one keeps the text in its draft, so the help center never changes. The next save without autosave adds the version. Any other field with autosave is 400. */
+                    autosave?: boolean;
                 };
             };
         };
@@ -19727,6 +31538,124 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    discardKBTranslationDraft: {
+        parameters: {
+            query: {
+                updated_at: string;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+                locale: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The published translation, without unpublished changes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBArticleTranslation"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    publishKBTranslationDraft: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+                locale: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: date-time */
+                    updated_at: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The published translation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBArticleTranslation"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    setKBTranslationAttachments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+                locale: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Every file in the order the page lists them; an empty list removes them all (the files stay in the library). */
+                    media_ids: string[];
+                    /**
+                     * Format: date-time
+                     * @description The updated_at you last read; when sent, a later change by someone else is 409 `changed_elsewhere`.
+                     */
+                    updated_at?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The translation with its files */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBArticleTranslation"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            /** @description Error code `too_large`: one file is over 25 MiB, or the files come to more than 100 MiB; nothing changed. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     restoreKBTranslation: {
@@ -19917,12 +31846,107 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    importKBImage: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The image's full http or https address. */
+                    url: string;
+                    /** @description The name the library shows; the last part of the address without its extension when left out. */
+                    name?: string;
+                    /** @description Alt text the editor offers when it inserts the image. */
+                    alt?: string;
+                    /** @description true keeps the image from the purge of unused items. */
+                    keep?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description The image an earlier request with the same Idempotency-Key imported; nothing was fetched or stored again */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBMedia"];
+                };
+            };
+            /** @description The stored image, or the item that already held the same bytes */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBMedia"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            /** @description Error code `address_refused`: the address is private, internal or not on a web port. Also a missing permission, or `storage_limit_reached`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            409: components["responses"]["Conflict"];
+            /** @description The image is over 5 MiB; nothing was stored. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The address answered with something that is not a PNG, JPEG, GIF or WebP image; nothing was stored. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            422: components["responses"]["IdempotencyKeyReused"];
+            /** @description The address could not be reached or answered with an error; nothing was stored. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Too many images are being fetched (`busy`, with Retry-After), or file storage is not configured. */
+            503: {
+                headers: {
+                    "Retry-After"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     listKBMedia: {
         parameters: {
             query?: {
-                kind?: "image" | "video";
+                kind?: "image" | "video" | "file";
                 q?: string;
-                /** @description in_use: a live article shows it, or the help center as its logo or favicon; unused: neither. */
+                /** @description in_use: a live article shows it or lists it as a file, or the help center as its logo or favicon; unused: neither. */
                 usage?: "in_use" | "unused" | "missing_alt";
                 sort?: "newest" | "oldest" | "name" | "largest";
                 /** @description The next_cursor of the previous page. */
@@ -20122,6 +32146,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
         };
     };
     getKBMediaFile: {
@@ -20140,8 +32165,9 @@ export interface operations {
             /** @description The bytes */
             200: {
                 headers: {
-                    /** @description private, max-age=31536000, immutable */
+                    /** @description private, max-age=31536000, immutable; a file: private, no-cache */
                     "Cache-Control"?: string;
+                    "Content-Disposition"?: string;
                     ETag?: string;
                     "Accept-Ranges"?: string;
                     [name: string]: unknown;
@@ -20153,6 +32179,22 @@ export interface operations {
                     "image/jpeg": string;
                     "image/gif": string;
                     "image/webp": string;
+                    "application/pdf": string;
+                    "application/msword": string;
+                    "application/vnd.ms-excel": string;
+                    "application/vnd.ms-powerpoint": string;
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": string;
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                    "application/vnd.openxmlformats-officedocument.presentationml.presentation": string;
+                    "application/vnd.oasis.opendocument.text": string;
+                    "application/vnd.oasis.opendocument.spreadsheet": string;
+                    "application/vnd.oasis.opendocument.presentation": string;
+                    "text/csv": string;
+                    "text/plain": string;
+                    "application/rtf": string;
+                    "application/zip": string;
+                    "application/x-7z-compressed": string;
+                    "application/gzip": string;
                 };
             };
             /** @description The range asked for */
@@ -20167,6 +32209,22 @@ export interface operations {
                     "image/jpeg": string;
                     "image/gif": string;
                     "image/webp": string;
+                    "application/pdf": string;
+                    "application/msword": string;
+                    "application/vnd.ms-excel": string;
+                    "application/vnd.ms-powerpoint": string;
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": string;
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                    "application/vnd.openxmlformats-officedocument.presentationml.presentation": string;
+                    "application/vnd.oasis.opendocument.text": string;
+                    "application/vnd.oasis.opendocument.spreadsheet": string;
+                    "application/vnd.oasis.opendocument.presentation": string;
+                    "text/csv": string;
+                    "text/plain": string;
+                    "application/rtf": string;
+                    "application/zip": string;
+                    "application/x-7z-compressed": string;
+                    "application/gzip": string;
                 };
             };
             /** @description Not modified (If-None-Match) */
@@ -20289,6 +32347,11 @@ export interface operations {
                 "application/json": {
                     /** Format: uuid */
                     with_media_id: string;
+                    /**
+                     * Format: uuid
+                     * @description Replace in this article only; leave out to replace in every live article.
+                     */
+                    article_id?: string;
                 };
             };
         };
@@ -20306,6 +32369,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     undoKBMediaReplacement: {
@@ -20367,11 +32431,17 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    /**
+                     * @default video
+                     * @enum {string}
+                     */
+                    kind?: "video" | "file";
                     size: number;
+                    /** @description What the library shows; a file needs it, with its extension (Warranty form.pdf). */
                     name?: string;
                     /** @description The video's title for screen readers. */
                     alt?: string;
-                    /** @description true keeps the video from the purge of unused items, as an upload in the library does. */
+                    /** @description true keeps the item from the purge of unused items, as an upload in the library does. */
                     keep?: boolean;
                 };
             };
@@ -20390,7 +32460,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
-            /** @description The video is larger than the server takes; nothing was stored. */
+            /** @description The video or file is larger than the server takes; nothing was stored. */
             413: {
                 headers: {
                     [name: string]: unknown;
@@ -20537,7 +32607,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The video in the library */
+            /** @description The video or file in the library */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -21573,9 +33643,178 @@ export interface operations {
             413: components["responses"]["WebhookTooLarge"];
         };
     };
-    getHelpCenterLanguages: {
+    listHelpCenters: {
         parameters: {
             query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The help centers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HelpCenterList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    createHelpCenter: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HelpCenterCreate"];
+            };
+        };
+        responses: {
+            /** @description The help center an earlier request with the same Idempotency-Key created; nothing new was stored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HelpCenterSummary"];
+                };
+            };
+            /** @description The new help center */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HelpCenterSummary"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    getHelpCenterByID: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The help center */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HelpCenterSummary"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteHelpCenter: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The help center is deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    updateHelpCenter: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HelpCenterPatch"];
+            };
+        };
+        responses: {
+            /** @description The help center */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HelpCenterSummary"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listHelpCenterPendingRequests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The waiting requests */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HelpCenterPendingRequests"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getHelpCenterLanguages: {
+        parameters: {
+            query?: {
+                /** @description The help center to act on (GET /api/v1/help-centers). Left out, the primary help center, as before a workspace could have several. Not a uuid is 400; a help center that is not this workspace's, or was deleted, is 404 and nothing changes. */
+                help_center_id?: components["parameters"]["HelpCenterIDQuery"];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -21591,12 +33830,17 @@ export interface operations {
                     "application/json": components["schemas"]["HelpCenterLanguages"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
         };
     };
     putHelpCenterLanguages: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The help center to act on (GET /api/v1/help-centers). Left out, the primary help center, as before a workspace could have several. Not a uuid is 400; a help center that is not this workspace's, or was deleted, is 404 and nothing changes. */
+                help_center_id?: components["parameters"]["HelpCenterIDQuery"];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -21624,12 +33868,16 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
         };
     };
     getHelpCenterTheme: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The help center to act on (GET /api/v1/help-centers). Left out, the primary help center, as before a workspace could have several. Not a uuid is 400; a help center that is not this workspace's, or was deleted, is 404 and nothing changes. */
+                help_center_id?: components["parameters"]["HelpCenterIDQuery"];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -21645,12 +33893,17 @@ export interface operations {
                     "application/json": components["schemas"]["HelpCenterTheme"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
         };
     };
     putHelpCenterTheme: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The help center to act on (GET /api/v1/help-centers). Left out, the primary help center, as before a workspace could have several. Not a uuid is 400; a help center that is not this workspace's, or was deleted, is 404 and nothing changes. */
+                help_center_id?: components["parameters"]["HelpCenterIDQuery"];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -21673,12 +33926,16 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             422: components["responses"]["ThemeInvalid"];
         };
     };
     getHelpCenterSearchConsole: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The help center to act on (GET /api/v1/help-centers). Left out, the primary help center, as before a workspace could have several. Not a uuid is 400; a help center that is not this workspace's, or was deleted, is 404 and nothing changes. */
+                help_center_id?: components["parameters"]["HelpCenterIDQuery"];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -21694,12 +33951,17 @@ export interface operations {
                     "application/json": components["schemas"]["HelpCenterSearchConsole"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
         };
     };
     putHelpCenterSearchConsole: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The help center to act on (GET /api/v1/help-centers). Left out, the primary help center, as before a workspace could have several. Not a uuid is 400; a help center that is not this workspace's, or was deleted, is 404 and nothing changes. */
+                help_center_id?: components["parameters"]["HelpCenterIDQuery"];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -21722,7 +33984,99 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             422: components["responses"]["ThemeInvalid"];
+        };
+    };
+    getHelpCenterAnalytics: {
+        parameters: {
+            query?: {
+                /** @description The help center to act on (GET /api/v1/help-centers). Left out, the primary help center, as before a workspace could have several. Not a uuid is 400; a help center that is not this workspace's, or was deleted, is 404 and nothing changes. */
+                help_center_id?: components["parameters"]["HelpCenterIDQuery"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The analytics settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HelpCenterAnalytics"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    putHelpCenterAnalytics: {
+        parameters: {
+            query?: {
+                /** @description The help center to act on (GET /api/v1/help-centers). Left out, the primary help center, as before a workspace could have several. Not a uuid is 400; a help center that is not this workspace's, or was deleted, is 404 and nothing changes. */
+                help_center_id?: components["parameters"]["HelpCenterIDQuery"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HelpCenterAnalyticsInput"];
+            };
+        };
+        responses: {
+            /** @description The saved settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HelpCenterAnalytics"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ThemeInvalid"];
+        };
+    };
+    testHelpCenterAnalytics: {
+        parameters: {
+            query?: {
+                /** @description The help center to act on (GET /api/v1/help-centers). Left out, the primary help center, as before a workspace could have several. Not a uuid is 400; a help center that is not this workspace's, or was deleted, is 404 and nothing changes. */
+                help_center_id?: components["parameters"]["HelpCenterIDQuery"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the service answered */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HelpCenterAnalyticsTest"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            /** @description This server does not send help center page views (`analytics_unavailable`). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     getFreshdeskRedirect: {
@@ -21752,7 +34106,10 @@ export interface operations {
     };
     checkHelpCenterTheme: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The help center to act on (GET /api/v1/help-centers). Left out, the primary help center, as before a workspace could have several. Not a uuid is 400; a help center that is not this workspace's, or was deleted, is 404 and nothing changes. */
+                help_center_id?: components["parameters"]["HelpCenterIDQuery"];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -21775,12 +34132,16 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             422: components["responses"]["ThemeInvalid"];
         };
     };
     previewHelpCenterTheme: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The help center to act on (GET /api/v1/help-centers). Left out, the primary help center, as before a workspace could have several. Not a uuid is 400; a help center that is not this workspace's, or was deleted, is 404 and nothing changes. */
+                help_center_id?: components["parameters"]["HelpCenterIDQuery"];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -21818,7 +34179,10 @@ export interface operations {
     };
     getHelpCenterDomain: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The help center to act on (GET /api/v1/help-centers). Left out, the primary help center, as before a workspace could have several. Not a uuid is 400; a help center that is not this workspace's, or was deleted, is 404 and nothing changes. */
+                help_center_id?: components["parameters"]["HelpCenterIDQuery"];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -21834,12 +34198,17 @@ export interface operations {
                     "application/json": components["schemas"]["HelpCenterDomain"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
         };
     };
     putHelpCenterDomain: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The help center to act on (GET /api/v1/help-centers). Left out, the primary help center, as before a workspace could have several. Not a uuid is 400; a help center that is not this workspace's, or was deleted, is 404 and nothing changes. */
+                help_center_id?: components["parameters"]["HelpCenterIDQuery"];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -21862,6 +34231,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             /** @description The host name cannot be a custom domain; `error.fields.hostname` says why */
             422: {
@@ -21876,7 +34246,10 @@ export interface operations {
     };
     deleteHelpCenterDomain: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The help center to act on (GET /api/v1/help-centers). Left out, the primary help center, as before a workspace could have several. Not a uuid is 400; a help center that is not this workspace's, or was deleted, is 404 and nothing changes. */
+                help_center_id?: components["parameters"]["HelpCenterIDQuery"];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -21894,11 +34267,15 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     checkHelpCenterDomain: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The help center to act on (GET /api/v1/help-centers). Left out, the primary help center, as before a workspace could have several. Not a uuid is 400; a help center that is not this workspace's, or was deleted, is 404 and nothing changes. */
+                help_center_id?: components["parameters"]["HelpCenterIDQuery"];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -21922,6 +34299,147 @@ export interface operations {
             429: {
                 headers: {
                     "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getSandbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The sandbox, or that there is none */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SandboxStatus"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createSandbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The sandbox that was there already */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SandboxStatus"];
+                };
+            };
+            /** @description The sandbox as created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SandboxStatus"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            402: components["responses"]["PlanLimitReached"];
+            403: components["responses"]["Forbidden"];
+            /** @description Error code `sandbox_refused`. A sandbox has no sandbox of its own. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    deleteSandbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The workspace has no sandbox */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            402: components["responses"]["PlanLimitReached"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    resetSandbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The sandbox as it is after the reset */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SandboxStatus"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            402: components["responses"]["PlanLimitReached"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    openSandbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The link */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SandboxLink"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            402: components["responses"]["PlanLimitReached"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Error code `no_way_back`. In a sandbox whose session cannot lead back to the workspace: the message gives the workspace's address to sign in at. */
+            409: {
+                headers: {
                     [name: string]: unknown;
                 };
                 content: {

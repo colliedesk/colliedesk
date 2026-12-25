@@ -4,6 +4,7 @@ package freshdesk
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -28,16 +29,21 @@ type ticketRef struct {
 	// an archived ticket.
 	stats  *fdStats
 	status int
+	// customFields are the listed custom fields, nil for a ticket not listed.
+	customFields map[string]json.RawMessage
 }
 
 type run struct {
-	opts         Options
-	db           *database.DB
-	client       *client
-	ledger       ledger
-	workspaceID  string
-	agents       map[int64]fdAgent
-	agentTargets map[int64]string
+	// signedInFolders are the Freshdesk ids of the folders for logged-in users this run imported
+	// (warnSignedInFolders).
+	signedInFolders []string
+	opts            Options
+	db              *database.DB
+	client          *client
+	ledger          ledger
+	workspaceID     string
+	agents          map[int64]fdAgent
+	agentTargets    map[int64]string
 	// emailConfigs are the account's mailboxes by id, read once when a ticket names one (nil before).
 	emailConfigs map[int64][]string
 	// deactivatedAgents are the Freshdesk agents matched to a deactivated Colliedesk agent.
@@ -64,6 +70,15 @@ type run struct {
 	unclassified    []string
 	unchanged       []string
 	pendingStats    []pendingStats
+	// fields are the account's custom ticket fields by name, in fieldOrder; fieldsListed once the list
+	// was asked for, fieldsRefused when Freshdesk would not give it (ticket-fields.go).
+	fields        map[string]*ticketField
+	fieldOrder    []string
+	fieldsListed  bool
+	fieldsRefused bool
+	pendingFields []pendingFields
+	// keptValues are the values kept as imported text, by conversation; nil until first needed.
+	keptValues map[string]map[string]json.RawMessage
 	// statsFrozen: this source's first full run has finished (the results anchor), so the stats it
 	// read stay and a run only fills tickets without them.
 	statsFrozen        bool
@@ -95,6 +110,16 @@ type run struct {
 	links         *LinksReport
 	// searchConsole is the report of the old portal's Search Console tokens (search-console.go).
 	searchConsole *SearchConsoleReport
+	// portalHome is the report of the old portal's home page: its tabs and links (portal-home.go).
+	portalHome *PortalHomeReport
+
+	// listedUpTo, changed and more are what Report.ListedUpTo, Changed and More say.
+	listedUpTo *time.Time
+	changed    int
+	more       bool
+	// companiesByID: companies are read one at a time (ModeSync), not listed; companyRead marks those asked.
+	companiesByID bool
+	companyRead   map[int64]bool
 }
 
 // Run imports (or, with DryRun, only counts) a Freshdesk account. Item-level
@@ -105,7 +130,7 @@ func Run(ctx context.Context, pool *pgxpool.Pool, options Options) (*Report, err
 	if err != nil {
 		return nil, err
 	}
-	report := &Report{Domain: r.client.base.Host, Workspace: options.WorkspaceSlug, DryRun: options.DryRun, Interim: options.Mode == ModeRecent,
+	report := &Report{Domain: r.client.base.Host, Workspace: options.WorkspaceSlug, DryRun: options.DryRun, Interim: options.Mode != ModeFull,
 		Since: options.Since, StartedAt: time.Now().UTC(), NotImported: notImported}
 	if r.ledger.source, err = r.accountSource(ctx); err != nil {
 		return nil, err
@@ -126,6 +151,12 @@ func Run(ctx context.Context, pool *pgxpool.Pool, options Options) (*Report, err
 		}
 		return r.finish(ctx, report)
 	}
+	if options.Mode == ModeSync {
+		if err := r.importSync(ctx); err != nil {
+			return nil, err
+		}
+		return r.finish(ctx, report)
+	}
 	// The knowledge base is listed in full before anything is written, so its limits and its images'
 	// bytes are checked for the whole import first. --since applies to tickets only.
 	r.progress.phase("listing knowledge base")
@@ -133,9 +164,6 @@ func Run(ctx context.Context, pool *pgxpool.Pool, options Options) (*Report, err
 		return nil, err
 	}
 	if err := r.client.fatalErr(); err != nil {
-		return nil, err
-	}
-	if err := r.kb.checkPortal(options.HelpCenterPortal); err != nil {
 		return nil, err
 	}
 	if r.kbRefused, err = r.kbLimitProblems(ctx); err != nil {
@@ -156,9 +184,14 @@ func Run(ctx context.Context, pool *pgxpool.Pool, options Options) (*Report, err
 	steps := []step{{"loading agents", r.loadAgents}, {"loading companies", r.loadCompanies}, {"importing contacts", r.importContacts}, {"importing saved replies", r.importSavedReplies},
 		{"listing tickets", r.listTickets}, {"checking ticket ids", r.classifyTickets}, {"verifying totals", r.verifyTotals}}
 	if !options.DryRun {
-		// Links are pointed at the new help center once every article and saved reply they may name is written.
-		steps = append(steps, step{"importing knowledge base", r.importKnowledgeBase}, step{"rewriting help center links", r.rewriteFreshdeskLinks}, step{"reading Search Console tokens", r.carryOverSearchConsole},
-			step{"importing tickets", r.importTickets})
+		// Links are pointed at the new help center once every article and saved reply they may name is
+		// written, and once the old home page turned on the request form a link to the old ticket form
+		// may lead to.
+		steps = append(steps, step{"importing knowledge base", r.importKnowledgeBase}, step{"reading the old help center's home page", r.carryOverPortal},
+			step{"checking who can sign in", r.warnSignedInFolders}, step{"rewriting help center links", r.rewriteFreshdeskLinks},
+			step{"importing ticket fields", r.loadTicketFields}, step{"importing tickets", r.importTickets})
+	} else {
+		steps = append(steps, step{"planning the knowledge base", r.planPrimaryPlacements}, step{"planning the ticket fields", r.loadTicketFields})
 	}
 	for _, step := range steps {
 		r.progress.phase(step.name)
@@ -179,7 +212,7 @@ func (r *run) importRecent(ctx context.Context) error {
 	for _, step := range []struct {
 		name string
 		run  func(context.Context) error
-	}{{"loading agents", r.loadAgents}, {"loading companies", r.loadCompanies}, {"listing tickets", r.listTickets}} {
+	}{{"loading agents", r.loadAgents}, {"loading companies", r.loadCompanies}, {"listing tickets", r.listTickets}, {"importing ticket fields", r.loadTicketFields}} {
 		r.progress.phase(step.name)
 		if err := step.run(ctx); err != nil {
 			return err
@@ -214,7 +247,7 @@ func (r *run) finish(ctx context.Context, report *Report) (*Report, error) {
 	// this fails. An OK run is also the workspace's import_finished milestone. The in-app job writes that with
 	// the end of its own record (MilestoneByCaller); from the command line the failure is returned, with the
 	// report, because the operator can run it again.
-	if options.Mode != ModeRecent {
+	if options.Mode == ModeFull {
 		if err := r.markResults(ctx, report.Status, report.UnverifiedCause()); err != nil {
 			log.Printf("freshdesk import: results baseline not marked for workspace %s: %v", options.WorkspaceSlug, err)
 		}
@@ -223,6 +256,11 @@ func (r *run) finish(ctx context.Context, report *Report) (*Report, error) {
 				return report, fmt.Errorf("record the finished import: %w", err)
 			}
 		}
+	}
+	report.ListedUpTo, report.Changed, report.More = r.listedUpTo, r.changed, r.more
+	if options.Mode == ModeSync {
+		// A sync pass every few minutes is not an import of the account: it leaves the trial alone.
+		return report, nil
 	}
 	// The import is already committed; a failed extension must not hide its report. A rerun retries.
 	extendedTo, err := r.extendTrial(ctx)
@@ -258,8 +296,14 @@ func newRun(ctx context.Context, db *database.DB, options Options) (*run, error)
 	if err != nil {
 		return nil, err
 	}
-	if options.Mode == ModeRecent && (options.Since == nil || options.DryRun) {
-		return nil, errors.New("a recent-tickets run needs a since date and is never a dry run")
+	if (options.Mode == ModeRecent || options.Mode == ModeSync) && (options.Since == nil || options.DryRun) {
+		return nil, errors.New("a recent-tickets or sync run needs a since date and is never a dry run")
+	}
+	if options.SyncMaxTickets <= 0 {
+		options.SyncMaxTickets = DefaultSyncMaxTickets
+	}
+	if options.SyncMaxDuration <= 0 {
+		options.SyncMaxDuration = DefaultSyncMaxDuration
 	}
 	if options.Storage == nil && !options.DryRun {
 		return nil, errors.New("attachment storage is required")

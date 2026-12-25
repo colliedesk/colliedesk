@@ -46,7 +46,7 @@ func TestFixToolsReadOnlyTheirWorkspaceAndMarkWhatWasSentAsUntrusted(t *testing.
 	}{
 		{"colliedesk_fix_get", map[string]any{"fix_id": fixID}},
 		{"colliedesk_fixes_list", map[string]any{"group": "running"}},
-		{"colliedesk_conversation_fixes_list", map[string]any{"conversation_id": conversation}},
+		{"colliedesk_fixes_list", map[string]any{"conversation_id": conversation}},
 	} {
 		result := e.ok(session, c.tool, c.args)
 		seen := 0
@@ -76,7 +76,7 @@ func TestFixToolsReadOnlyTheirWorkspaceAndMarkWhatWasSentAsUntrusted(t *testing.
 	if result := e.call(other, "colliedesk_fix_get", map[string]any{"fix_id": fixID}); !result.IsError || !strings.Contains(text(result), "No fix") {
 		t.Errorf("B reads A's fix: %s", text(result))
 	}
-	if result := e.call(other, "colliedesk_conversation_fixes_list", map[string]any{"conversation_id": conversation}); !result.IsError {
+	if result := e.call(other, "colliedesk_fixes_list", map[string]any{"conversation_id": conversation}); !result.IsError {
 		t.Errorf("B lists A's conversation's fixes: %s", text(result))
 	}
 	if fixes := e.ok(other, "colliedesk_fixes_list", nil)["fixes"].([]any); len(fixes) != 0 {

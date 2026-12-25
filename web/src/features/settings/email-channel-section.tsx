@@ -10,6 +10,7 @@ import { PartUnavailable } from '../../ui/lazy-part';
 import type { MailboxProvider, MailboxReturn } from './gmail-return';
 import { CopyButton } from './copy-button';
 import { QuietNote } from './quiet-note';
+import { KBAddressDrops } from './kb-address-drops';
 import { InboundURLGuide } from './inbound-url-guide';
 import { ServerDetails } from './server-details';
 import { NameForm } from './name-form';
@@ -37,7 +38,7 @@ interface EmailChannelSectionProps {
   onSaveSlug?: (slug: string) => void;
   onRotate?: () => void;
   // rotatePending: the new inbound secret is being made; the button says so and takes no second press.
-  rotatePending?: boolean;
+  rotatePending?: 'create' | 'rotate';
   onDisconnect?: () => void;
   onVerifyDomain?: () => void;
   // Why the last domain check did not verify; the server's own wording.
@@ -125,6 +126,8 @@ export function EmailChannelSection({ settings, timezone, canManage, workspaceSl
           <QuietNote note={settingsMessages.forwardingHelp} label={settingsMessages.forwardingAddress} tip={settingsMessages.forwardingWhy} />
           <QuietNote note={settingsMessages.forwardingSteps} label={settingsMessages.forwardingStepsLabel} tip={settingsMessages.forwardingStepsWhy}
             link={{ href: settingsMessages.emailGuideURL, label: settingsMessages.learnMore }} />
+          {settings?.kb_address && <QuietNote note={settingsMessages.kbAddressHelp(settings.kb_address)} label={settingsMessages.kbAddressLabel} tip={settingsMessages.kbAddressWhy} />}
+          {settings?.kb_address && <KBAddressDrops drops={settings.kb_address_drops} timezone={timezone} />}
           {canManage && onSaveSlug && <form className="form-row" onSubmit={(event) => { event.preventDefault(); if (!slugFeedback.pending) onSaveSlug(slug.trim()); }}>
             <label className="field"><span>{settingsMessages.workspaceAddressName}</span><input value={slug} onChange={(event) => { slugFeedback.touch(); setSlug(event.target.value); }} required /></label>
             <button type="submit" disabled={slugFeedback.pending}>{slugFeedback.saveLabel(settingsMessages.saveAddressName)}</button>
@@ -141,9 +144,9 @@ export function EmailChannelSection({ settings, timezone, canManage, workspaceSl
           {' '}<HelpTip label={settingsMessages.inboundSecret} text={channelSetupMessages.inboundSecretWhy} /></p>}
         {canManage && channel && settings && !hostedAddress && <InboundURLGuide inboundURL={settings.inbound_url} supportAddress={channel.support_address} secret={createdSecret} />}
         {canManage && channel && <span className="button-row">
-          {!hostedAddress && <button type="button" disabled={rotatePending} onClick={() => onRotate?.()}>{channel.secret_set
-            ? (rotatePending ? settingsMessages.rotatingInboundSecret : settingsMessages.rotateInboundSecret)
-            : (rotatePending ? settingsMessages.creatingInboundSecret : settingsMessages.createInboundSecret)}</button>}
+          {!hostedAddress && <button type="button" disabled={Boolean(rotatePending)} onClick={() => onRotate?.()}>{rotatePending
+            ? (rotatePending === 'create' ? settingsMessages.creatingInboundSecret : settingsMessages.rotatingInboundSecret)
+            : (channel.secret_set ? settingsMessages.rotateInboundSecret : settingsMessages.createInboundSecret)}</button>}
           {!confirmingDisconnect && onDisconnect && <button type="button" className="danger-action" ref={disconnectButton} onClick={() => setConfirmingDisconnect(true)}>{settingsMessages.disconnectEmail}</button>}
         </span>}
         {/* Below the button that made it, so nothing moves under the pointer when it appears. */}

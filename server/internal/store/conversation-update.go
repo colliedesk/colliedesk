@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/colliedesk/colliedesk/server/internal/domain"
@@ -19,22 +20,37 @@ type ConversationUpdate struct {
 	TokenID string
 	// Quiet changes the status without telling the customer (the channel's status notices).
 	Quiet bool
+	// Fields are conversation field values to set, written before the status.
+	Fields []FieldValueChange
+	// FieldsMayBeMissing resolves or closes with required fields empty. Only what is not a person or an
+	// agent deciding sets it: the Zalo team-only close and a saved reply's undo, which gives back
+	// the status from before.
+	FieldsMayBeMissing bool
 }
 
 // UpdateConversation changes a conversation; a status the team sets is told to its customer in its chat
-// when the channel has words for it, unless the change is quiet.
+// when the channel has words for it, unless the change is quiet. A resolve may also ask the customer for a
+// rating by email an hour later (scheduleSurveys).
 func (s *Store) UpdateConversation(ctx context.Context, workspaceID, id string, update ConversationUpdate) (domain.Conversation, error) {
 	return scoped(ctx, s, workspaceID, func(tx pgx.Tx) (domain.Conversation, error) {
 		var before map[string]string
+		var asked []surveyAsked
 		if update.Status != nil && !update.Quiet {
 			var err error
 			if before, err = statusesBefore(ctx, tx, workspaceID, []string{id}); err != nil {
+				return domain.Conversation{}, err
+			}
+			// Who the resolve asks for a rating is read before it, while the conversation is still open or pending.
+			if asked, err = s.surveysAsked(ctx, tx, workspaceID, []string{id}, *update.Status); err != nil {
 				return domain.Conversation{}, err
 			}
 		}
 		item, err := updateConversation(ctx, tx, workspaceID, id, update)
 		if err == nil && before != nil {
 			if err := s.sendStatusNotices(ctx, tx, workspaceID, before, *update.Status); err != nil {
+				return domain.Conversation{}, err
+			}
+			if err := s.scheduleSurveys(ctx, tx, workspaceID, asked); err != nil {
 				return domain.Conversation{}, err
 			}
 			item, err = getConversation(ctx, tx, workspaceID, id)
@@ -70,9 +86,31 @@ func updateConversation(ctx context.Context, tx pgx.Tx, workspaceID, id string, 
 			return domain.Conversation{}, err
 		}
 	}
+	closing := update.Status != nil && !update.FieldsMayBeMissing && (*update.Status == "resolved" || *update.Status == "closed")
+	if closing || len(update.Fields) > 0 {
+		// Held until the commit: two changes at once see each other's values and status.
+		var found bool
+		err := tx.QueryRow(ctx, `SELECT true FROM conversations WHERE workspace_id=$1 AND id=$2 FOR NO KEY UPDATE`, workspaceID, id).Scan(&found)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.Conversation{}, fmt.Errorf("update conversation: not found")
+		}
+		if err != nil {
+			return domain.Conversation{}, fmt.Errorf("lock conversation: %w", err)
+		}
+	}
+	if len(update.Fields) > 0 {
+		if _, err := SetConversationFields(ctx, tx, workspaceID, id, update.Fields, Actor{AgentID: update.ActorID, TokenID: update.TokenID}); err != nil {
+			return domain.Conversation{}, err
+		}
+	}
 	if update.Status != nil {
 		if err := refuseSpamStatus(ctx, tx, workspaceID, []string{id}); err != nil {
 			return domain.Conversation{}, err
+		}
+		if closing {
+			if err := refuseMissingFields(ctx, tx, workspaceID, []string{id}, *update.Status); err != nil {
+				return domain.Conversation{}, err
+			}
 		}
 		if err := setStatusCause(ctx, tx, statusChange{ActorID: update.ActorID, TokenID: update.TokenID, Cause: tokenCause(update.TokenID), Quiet: update.Quiet}); err != nil {
 			return domain.Conversation{}, err
