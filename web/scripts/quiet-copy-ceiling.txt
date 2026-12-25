@@ -1,0 +1,9 @@
+# Helper lines longer than 60 characters that were on screen when the quiet-copy gate came in
+# (scripts/quiet-copy.test.mjs; the rule: docs/internals/design.md, Quiet by default). One line per helper: its key,
+# a tab and its length in characters. The key is the message entry (file:object.key, several joined by " + " when a
+# line shows more than one), or text:<sha1> for words written in the TSX itself.
+#
+# This list only shrinks. Never add a line or raise a length: move the how, why or definition into a HelpTip and keep
+# one line of 60 characters or less. The test also pins how many lines the list may hold. When a line gets shorter,
+# the gate asks you to write its new length here; when it gets short enough or goes away, to delete it.
+features/settings/gmail-messages.ts:gmailMessages.gmailGoogleData + features/settings/gmail-messages.ts:gmailMessages.gmailPrivacyPolicy	205

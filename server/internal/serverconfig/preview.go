@@ -23,7 +23,7 @@ func (p *Preview) LockedWithBilling(ctx context.Context, now time.Time) (int, er
 	var count int
 	err := p.db.Privileged(ctx, database.PrivilegeOperatorPreview, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `SELECT count(*) FROM workspaces w
-			WHERE w.trial_ends_at <= $1
+			WHERE w.trial_ends_at <= $1 AND w.sandbox_of IS NULL
 			  AND NOT EXISTS (SELECT 1 FROM workspace_billing b WHERE b.workspace_id = w.id
 			      AND (b.ended_at IS NULL OR b.ended_at > $1)
 			      AND (b.status IN ('active','trialing','past_due') OR (b.status = 'canceled' AND b.current_period_end > $1)))
@@ -53,7 +53,7 @@ func (p *Preview) WorkspaceExists(ctx context.Context, slug string) (bool, error
 func (p *Preview) AnyOpenHelpCenter(ctx context.Context) (string, error) {
 	var slug string
 	err := p.db.Privileged(ctx, database.PrivilegeOperatorPreview, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, `SELECT w.slug FROM workspaces w JOIN help_centers h ON h.workspace_id = w.id
+		err := tx.QueryRow(ctx, `SELECT w.slug FROM workspaces w JOIN help_centers h ON h.workspace_id = w.id AND h.primary_help_center
 			WHERE h.enabled ORDER BY w.created_at, w.id LIMIT 1`).Scan(&slug)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
@@ -78,11 +78,34 @@ func (p *Preview) MailboxConnections(ctx context.Context, provider string) (chan
 	return channels, workspaces, nil
 }
 
+// ServerAIOutOfCredit counts the calls of the server's AI provider its account refused for want of credit
+// (quota_exhausted) since the last one that answered, in the last day, and when the first of them was:
+// the console warns while there are any, until a call answers again.
+func (p *Preview) ServerAIOutOfCredit(ctx context.Context) (failures int, since time.Time, err error) {
+	var first *time.Time
+	err = p.db.Privileged(ctx, database.PrivilegeOperatorPreview, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `WITH recent AS (
+				SELECT finished_at, status, error_code FROM ai_usage
+				WHERE billed_to = 'server' AND status IN ('ok', 'error') AND finished_at > now() - interval '1 day'),
+			answered AS (SELECT max(finished_at) AS at FROM recent WHERE status = 'ok')
+			SELECT count(*), min(finished_at) FROM recent, answered
+			WHERE status = 'error' AND error_code = 'quota_exhausted' AND finished_at > COALESCE(answered.at, '-infinity')`).Scan(&failures, &first)
+	})
+	if err != nil {
+		return 0, time.Time{}, fmt.Errorf("count the server AI provider's refusals for credit: %w", err)
+	}
+	if first != nil {
+		since = first.UTC()
+	}
+	return failures, since, nil
+}
+
 // ServerAIWorkspaces counts the workspaces with an AI feature on that runs on the server's provider.
 func (p *Preview) ServerAIWorkspaces(ctx context.Context) (int, error) {
 	var count int
 	err := p.db.Privileged(ctx, database.PrivilegeOperatorPreview, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT count(DISTINCT workspace_id) FROM ai_slots WHERE uses_server AND enabled`).Scan(&count)
+		return tx.QueryRow(ctx, `SELECT count(DISTINCT s.workspace_id) FROM ai_slots s
+			JOIN workspaces w ON w.id=s.workspace_id AND w.sandbox_of IS NULL WHERE s.uses_server AND s.enabled`).Scan(&count)
 	})
 	if err != nil {
 		return 0, fmt.Errorf("count the workspaces using the server's AI provider: %w", err)

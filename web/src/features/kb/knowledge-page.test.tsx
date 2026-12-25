@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { KnowledgeRoute } from './knowledge-page';
+import { PermissionsContext } from '../../lib/permissions-context';
 import type { KnowledgeSearch } from './knowledge-page';
-import { collection, collections, ids, json, me, refusal, serve, summary } from './kb.test.fixture';
+import { collection, collections, ids, json, me, refusal, serve, summary, withoutVotes } from './kb.test.fixture';
 
 const navigate = vi.hoisted(() => vi.fn());
 vi.mock('@tanstack/react-router', () => ({ useNavigate: () => navigate }));
@@ -21,7 +22,7 @@ const base = {
   'GET /api/v1/kb/articles': () => json(200, { items: [summary(1, 'Reset your password', 'published'), summary(2, 'Add a teammate')], next_cursor: null }),
 };
 
-test('collections nest three levels, and choosing one lists only its articles', async () => {
+test('collections nest, and choosing one lists only its articles', async () => {
   const calls = serve(base);
   const show = open();
   const tree = await screen.findByRole('navigation', { name: 'Collections' });
@@ -36,8 +37,19 @@ test('collections nest three levels, and choosing one lists only its articles', 
   expect(within(tree).getByRole('link', { name: 'Setup, 2 articles' })).toHaveAttribute('aria-current', 'page');
   expect(screen.getByRole('button', { name: 'Add a collection inside Setup' })).toBeInTheDocument();
   show({ collection: ids.deep });
-  expect(await screen.findByText('Collections go three levels deep.')).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Add a collection inside Email' })).not.toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: 'Add a collection inside Email' })).toBeInTheDocument();
+});
+
+test('a collection six levels deep takes no collection inside it', async () => {
+  const levels = ['44444444-0000-4000-8000-000000000004', '55555555-0000-4000-8000-000000000005', '66666666-0000-4000-8000-000000000006'];
+  const deeper = [collection(levels[0], 'Gmail', ids.deep), collection(levels[1], 'Filters', levels[0]), collection(levels[2], 'Labels', levels[1])];
+  serve({ ...base, 'GET /api/v1/kb/collections': () => json(200, { items: [...collections, ...deeper] }) });
+  open({ collection: levels[1] });
+  expect(await screen.findByRole('button', { name: 'Add a collection inside Filters' })).toBeInTheDocument();
+  cleanup();
+  open({ collection: levels[2] });
+  expect(await screen.findByText('Collections go six levels deep.')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Add a collection inside Labels' })).not.toBeInTheDocument();
 });
 
 test('the search goes to the address a moment after typing stops, and asks the server with it', async () => {
@@ -80,7 +92,7 @@ test('a new collection in a workspace with collections can go inside one of them
   open();
   fireEvent.click((await screen.findAllByRole('button', { name: 'New collection' }))[0]);
   const form = screen.getByRole('form', { name: 'New collection' });
-  expect(within(within(form).getByRole('combobox', { name: 'Inside' })).getAllByRole('option').map((option) => option.textContent)).toEqual(['Top level', 'Guides', '\u2003Setup', 'Billing']);
+  expect(within(within(form).getByRole('combobox', { name: 'Inside' })).getAllByRole('option').map((option) => option.textContent)).toEqual(['Top level', 'Guides', '\u2003Setup', '\u2003\u2003Email', 'Billing']);
 });
 
 test('changing a collection\'s address name warns that its old help center addresses stop working', async () => {
@@ -91,7 +103,7 @@ test('changing a collection\'s address name warns that its old help center addre
   expect(within(form).queryByRole('note')).not.toBeInTheDocument();
   fireEvent.change(within(form).getByRole('textbox', { name: 'Address name' }), { target: { value: 'getting-started' } });
   expect(within(form).getByRole('note')).toHaveTextContent('Old addresses are not redirected');
-  // Setup holds a collection, so it can only move to the top or stay where it is: not into itself or a third level.
+  // Setup may move to the top or into another collection, never into itself or a collection inside it.
   expect(within(within(form).getByRole('combobox', { name: 'Inside' })).getAllByRole('option').map((option) => option.textContent)).toEqual(['Top level', 'Guides', 'Billing']);
   fireEvent.click(within(form).getByRole('button', { name: 'Save collection' }));
   await waitFor(() => expect(calls.find((call) => call.method === 'PATCH')?.body).toEqual({ updated_at: collections[1].updated_at, slug: 'getting-started' }));
@@ -107,7 +119,7 @@ test('a collection that still holds articles is not deleted, and the reason is s
 });
 
 test('the trash restores an article with the version it shows', async () => {
-  const trashed = { ...summary(9, 'Old pricing'), deleted_at: '2026-10-10T00:00:00Z', deleted_by: { agent_id: null, name: 'Ada' }, purges_at: '2026-11-09T00:00:00Z' };
+  const trashed = { ...withoutVotes(summary(9, 'Old pricing')), deleted_at: '2026-10-10T00:00:00Z', deleted_by: { agent_id: null, name: 'Ada' }, purges_at: '2026-11-09T00:00:00Z' };
   const calls = serve({ ...base,
     'GET /api/v1/kb/articles/trash': () => json(200, { items: [trashed], next_cursor: null }),
     'GET /api/v1/kb/collections/trash': () => json(200, { items: [] }),
@@ -121,10 +133,10 @@ test('the trash restores an article with the version it shows', async () => {
 });
 
 test('while the help center is off, the page says published articles are not public, and how to turn it on', async () => {
-  serve({ ...base, 'GET /api/v1/help-center': () => json(200, { enabled: false, title: '', locale: 'en', content_version: 1, updated_at: null, url: 'https://desk.example.com/help/acme' }) });
+  serve({ ...base, 'GET /api/v1/help-center': () => json(200, { enabled: false, title: '', locale: 'en', require_approval: false, content_version: 1, updated_at: null, show_tags: false, show_author: false, request_form: false, request_suggestions: true, feedback_conversations: false, url: 'https://desk.example.com/help/acme' }) });
   open();
   expect((await screen.findByText('The help center is off.')).closest('[role="status"]')).toHaveTextContent('only agents can read them');
-  expect(screen.getByRole('link', { name: 'Turn on in Settings' })).toHaveAttribute('href', '/settings#help-center-heading');
+  expect(screen.getByRole('link', { name: 'Turn on in Settings' })).toHaveAttribute('href', '/knowledge/settings#help-center-heading');
   const row = (await screen.findByRole('link', { name: /Reset your password/ })).closest('li')!;
   expect(row).toHaveTextContent('not public: help center off');
   expect(within(row).queryByRole('link', { name: 'Open Reset your password on the help center' })).not.toBeInTheDocument();
@@ -132,10 +144,14 @@ test('while the help center is off, the page says published articles are not pub
 });
 
 test('while the help center is on, a published article opens on its public page', async () => {
-  serve({ ...base, 'GET /api/v1/help-center': () => json(200, { enabled: true, title: '', locale: 'en', content_version: 1, updated_at: null, url: 'https://desk.example.com/help/acme' }) });
+  serve({ ...base, 'GET /api/v1/help-center': () => json(200, { enabled: true, title: '', locale: 'en', require_approval: false, content_version: 1, updated_at: null, show_tags: false, show_author: false, request_form: false, request_suggestions: true, feedback_conversations: false, url: 'https://desk.example.com/help/acme' }) });
   open();
   const link = await screen.findByRole('link', { name: 'Open Reset your password on the help center' });
-  expect(link).toHaveAttribute('href', summary(1, 'Reset your password', 'published').url);
+  // Opened from the app, the help center knows it is the team's preview and does not count it as a view.
+  const url = new URL(summary(1, 'Reset your password', 'published').url);
+  url.searchParams.set('colliedesk_team', '1');
+  expect(link).toHaveAttribute('href', url.toString());
+  expect(link).toHaveAttribute('rel', 'noopener');
   expect(screen.queryByText('The help center is off.')).not.toBeInTheDocument();
 });
 
@@ -232,4 +248,98 @@ test('the Knowledge page shows its title, not only to screen readers', async () 
   const title = await screen.findByRole('heading', { level: 1, name: 'Knowledge base' });
   expect(title).not.toHaveClass('sr-only');
   expect(title).toHaveClass('kb-page-title');
+});
+
+// A role that may read articles and nothing else is offered no way to make one, no Media tab, and the page
+// does not ask about the help center it may not read.
+test('a role that only reads articles sees them, with nothing to create and no Media tab', async () => {
+  const calls = serve(base);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><PermissionsContext.Provider value={['kb_articles:read']}><KnowledgeRoute search={{}} /></PermissionsContext.Provider></QueryClientProvider>);
+  await screen.findByRole('navigation', { name: 'Collections' });
+  expect(screen.queryByRole('link', { name: /New article/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'New collection' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Media' })).not.toBeInTheDocument();
+  expect(calls.map((call) => call.path)).not.toContain('/api/v1/help-center');
+});
+
+// Each row keeps one short line; the how and why sit in the tip next to it.
+test('a workspace without collections is asked for one in one line, with examples in a tip', async () => {
+  serve({ ...base, 'GET /api/v1/kb/collections': () => json(200, { items: [] }) });
+  open();
+  const line = (await screen.findByText(/^Start with a collection\./)).closest('p') as HTMLElement;
+  expect(line).toHaveTextContent('Start with a collection. Every article belongs to one.');
+  expect(within(line).getByRole('button', { name: 'About Collections' })).toHaveAccessibleDescription('For example "Getting started" or "Billing".');
+});
+
+test('a collection\'s address name asks for its shape in one line, and where it comes from in a tip', async () => {
+  serve(base);
+  open({ collection: ids.setup });
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit Setup' }));
+  const field = within(screen.getByRole('form', { name: 'Edit Setup' })).getByRole('textbox', { name: 'Address name' }).closest('.field') as HTMLElement;
+  expect(field).toHaveTextContent('Lowercase letters, digits and hyphens.');
+  expect(within(field).getByRole('button', { name: 'About Address name' })).toHaveAccessibleDescription('Made from the name when left empty.');
+});
+
+test('the trash says when an item goes for good in one line and keeps the rest in a tip; each list says how long it holds its items', async () => {
+  serve({ ...base,
+    'GET /api/v1/kb/articles/trash': () => json(200, { items: [], next_cursor: null }),
+    'GET /api/v1/kb/collections/trash': () => json(200, { items: [] }),
+    'GET /api/v1/kb/translations/trash': () => json(200, { items: [], next_cursor: null }) });
+  open();
+  fireEvent.click(await screen.findByRole('button', { name: 'Trash' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Trash' });
+  expect(dialog).toHaveTextContent('After 30 days an item is deleted for good.');
+  expect(within(dialog).getByRole('button', { name: 'About the trash' })).toHaveAccessibleDescription(
+    'It goes with its history. Deleted articles count toward the 2,000 articles of a workspace until then. Restore a collection before the articles that were in it. A translation is restored with its history.');
+  expect(within(dialog).getByRole('region', { name: 'Deleted articles' })).toHaveTextContent('Deleted articles stay here for 30 days.');
+  expect(within(dialog).getByRole('region', { name: 'Deleted collections' })).toHaveTextContent('Deleted collections stay here for 30 days.');
+  expect(within(dialog).getByRole('region', { name: 'Translations' })).toHaveTextContent('Deleted translations stay here for 30 days.');
+});
+
+test('restoring an article whose collection is in the trash shows the server\'s reason, not a general failure', async () => {
+  const trashed = { ...withoutVotes(summary(9, 'Old pricing')), deleted_at: '2026-10-10T00:00:00Z', deleted_by: { agent_id: null, name: 'Ada' }, purges_at: '2026-11-09T00:00:00Z' };
+  serve({ ...base,
+    'GET /api/v1/kb/articles/trash': () => json(200, { items: [trashed], next_cursor: null }),
+    'GET /api/v1/kb/collections/trash': () => json(200, { items: [] }),
+    'GET /api/v1/kb/translations/trash': () => json(200, { items: [], next_cursor: null }),
+    'POST /api/v1/kb/articles/00000000-0000-4000-8000-000000000009/restore': () => refusal(409, 'collection_in_trash', 'The article\'s collection is in the trash; restore it first.') });
+  open();
+  fireEvent.click(await screen.findByRole('button', { name: 'Trash' }));
+  const panel = await screen.findByRole('region', { name: 'Deleted articles' });
+  fireEvent.click(await within(panel).findByRole('button', { name: 'Restore Old pricing' }));
+  expect(await within(panel).findByRole('alert')).toHaveTextContent('The article\'s collection is in the trash; restore it first.');
+});
+
+test('restoring a collection whose parent is in the trash shows the server\'s reason, not a general failure', async () => {
+  const trashed = { ...collection(ids.billing, 'Billing', ids.guides), deleted_at: '2026-10-10T00:00:00Z', deleted_by: { agent_id: null, name: 'Ada' }, purges_at: '2026-11-09T00:00:00Z' };
+  serve({ ...base,
+    'GET /api/v1/kb/articles/trash': () => json(200, { items: [], next_cursor: null }),
+    'GET /api/v1/kb/collections/trash': () => json(200, { items: [trashed] }),
+    'GET /api/v1/kb/translations/trash': () => json(200, { items: [], next_cursor: null }),
+    [`POST /api/v1/kb/collections/${ids.billing}/restore`]: () => refusal(409, 'parent_in_trash', 'The parent collection is in the trash; restore it first.') });
+  open();
+  fireEvent.click(await screen.findByRole('button', { name: 'Trash' }));
+  const panel = await screen.findByRole('region', { name: 'Deleted collections' });
+  fireEvent.click(await within(panel).findByRole('button', { name: 'Restore Billing' }));
+  expect(await within(panel).findByRole('alert')).toHaveTextContent('The parent collection is in the trash; restore it first.');
+});
+
+test('a published article with unpublished changes says so in the list, and the list can keep only those', async () => {
+  const changed = { ...summary(1, 'Reset your password', 'published'), has_draft: true };
+  const calls = serve({ ...base, 'GET /api/v1/kb/articles': () => json(200, { items: [changed, summary(2, 'Add a teammate', 'published')], next_cursor: null }) });
+  const show = open({ collection: ids.setup });
+  expect(await screen.findByRole('link', { name: /Reset your password/ })).toHaveTextContent('Unpublished changes');
+  expect(screen.getByRole('link', { name: /Add a teammate/ })).not.toHaveTextContent('Unpublished changes');
+  const filter = screen.getByRole('group', { name: 'Status' });
+  fireEvent.click(within(filter).getByRole('radio', { name: 'Unpublished changes' }));
+  expect(navigate).toHaveBeenLastCalledWith({ to: '/knowledge', search: { collection: ids.setup, status: undefined, has_draft: 'true' }, replace: false });
+  show({ collection: ids.setup, has_draft: 'true' });
+  await waitFor(() => expect(calls.some((call) => call.path === '/api/v1/kb/articles' && call.search.get('has_draft') === 'true')).toBe(true));
+  expect(within(filter).getByRole('radio', { name: 'Unpublished changes' })).toBeChecked();
+  expect(within(filter).getByRole('radio', { name: 'Published' })).not.toBeChecked();
+  // A filtered list is not the whole order: no buttons to move rows.
+  expect(screen.queryByRole('button', { name: /^Move Reset your password/ })).not.toBeInTheDocument();
+  fireEvent.click(within(filter).getByRole('radio', { name: 'Published' }));
+  expect(navigate).toHaveBeenLastCalledWith({ to: '/knowledge', search: { collection: ids.setup, status: 'published', has_draft: undefined }, replace: false });
 });

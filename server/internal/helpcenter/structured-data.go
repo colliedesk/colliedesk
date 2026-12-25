@@ -1,7 +1,10 @@
 package helpcenter
 
 import (
+	"bufio"
+	"bytes"
 	"encoding/json"
+	"html"
 	"html/template"
 	"net/url"
 	"strings"
@@ -10,6 +13,7 @@ import (
 
 	"github.com/colliedesk/colliedesk/server/internal/domain"
 	"github.com/yuin/goldmark/ast"
+	goldhtml "github.com/yuin/goldmark/renderer/html"
 )
 
 // Structured data (schema.org JSON-LD) for search engines and AI assistants: a BreadcrumbList on every
@@ -64,13 +68,18 @@ func (v view) articleData(article domain.PublicKBArticle, canonical, description
 	if utf8.RuneCountInString(headline) > headlineChars {
 		headline = string([]rune(headline)[:headlineChars-1]) + "…"
 	}
-	fields := map[string]any{"headline": headline, "url": canonical, "mainEntityOfPage": canonical, "inLanguage": v.site.Locale,
+	fields := map[string]any{"headline": headline, "url": canonical, "mainEntityOfPage": canonical, "inLanguage": v.locale(),
 		"dateModified": article.UpdatedAt.UTC().Format(time.RFC3339), "publisher": map[string]any{"@type": "Organization", "name": v.title()}}
 	if description != "" {
 		fields["description"] = description
 	}
 	if article.PublishedAt != nil {
 		fields["datePublished"] = article.PublishedAt.UTC().Format(time.RFC3339)
+	}
+	// The author only while the help center shows authors, by the name the page shows: no address,
+	// no email, no link to a profile.
+	if v.site.ShowAuthor && article.Author != "" {
+		fields["author"] = map[string]any{"@type": "Person", "name": article.Author}
 	}
 	return ldBlock("Article", fields)
 }
@@ -137,7 +146,9 @@ func questionList(document ast.Node, source []byte) []faqItem {
 	return items
 }
 
-// plainText is the words of a block as excerpt reads them: code and raw HTML left out.
+// plainText is the words of a block as a reader sees them: entities and backslash escapes resolved
+// as goldmark renders the text ("&amp;" is "&", "\\*" is "*"), code spans as written, code blocks and
+// raw HTML left out.
 func plainText(block ast.Node, source []byte) string {
 	var words strings.Builder
 	_ = ast.Walk(block, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
@@ -149,7 +160,12 @@ func plainText(block ast.Node, source []byte) string {
 		}
 		switch node := node.(type) {
 		case *ast.Text:
-			words.Write(node.Segment.Value(source))
+			value := node.Segment.Value(source)
+			if _, code := node.Parent().(*ast.CodeSpan); code || !bytes.ContainsAny(value, `&\`) {
+				words.Write(value)
+			} else {
+				words.WriteString(resolvedText(value))
+			}
 			if node.SoftLineBreak() || node.HardLineBreak() {
 				words.WriteByte(' ')
 			}
@@ -159,4 +175,14 @@ func plainText(block ast.Node, source []byte) string {
 		return ast.WalkContinue, nil
 	})
 	return words.String()
+}
+
+// resolvedText is text with its entities and backslash escapes resolved once, as goldmark's HTML
+// writer resolves them ("\\&amp;" stays "&amp;"), and not escaped for HTML.
+func resolvedText(value []byte) string {
+	var escaped bytes.Buffer
+	out := bufio.NewWriterSize(&escaped, 64)
+	goldhtml.DefaultWriter.Write(out, value)
+	_ = out.Flush()
+	return html.UnescapeString(escaped.String())
 }

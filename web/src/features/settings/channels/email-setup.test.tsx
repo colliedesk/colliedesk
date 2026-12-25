@@ -2,13 +2,14 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { ChannelsRoute } from './channels-route';
+import { permissionsOf, rolesOf } from '../../../test-roles';
 import type { ChannelsSearch } from './channels-route';
 
 // Settings → Email: the status table of the workspace's support addresses and the four-step setup.
 const mocks = vi.hoisted(() => {
   class InvalidRequestError extends Error {}
   class ConflictError extends InvalidRequestError { detail?: Record<string, unknown>; }
-  const api = { me: vi.fn(), config: vi.fn(), updateWorkspaceSlug: vi.fn(), messages: vi.fn() };
+  const api = { me: vi.fn(), config: vi.fn(), updateWorkspaceSlug: vi.fn(), messages: vi.fn(), emailChannel: vi.fn() };
   const channelsApi = { list: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn(), events: vi.fn(), email: vi.fn(), emailSecret: vi.fn(),
     emailVerifyDomain: vi.fn(), emailConnectGmail: vi.fn(), emailDisconnectGmail: vi.fn(), emailConnectMicrosoft: vi.fn(), emailDisconnectMicrosoft: vi.fn(),
     emailTestMessage: vi.fn(), emailForwardingConfirmation: vi.fn(), replayHeld: vi.fn(), discardHeld: vi.fn() };
@@ -22,7 +23,7 @@ const MAIN = '44444444-4444-4444-8444-444444444444';
 const BILLING = '66666666-6666-4666-8666-666666666666';
 const CONVERSATION = '77777777-7777-4777-8777-777777777777';
 const me = (role: 'admin' | 'agent' = 'admin') => ({
-  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: '', role, timezone_override: null },
+  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: '', roles: rolesOf(role), timezone_override: null, public_name: null }, permissions: permissionsOf(role),
   workspace: { id: '22222222-2222-4222-8222-222222222222', slug: 'acme', name: 'Acme', timezone: 'UTC' }, timezone: 'UTC', plan: null,
 });
 const waiting = { state: 'waiting', reason_code: 'no_message_yet', message: null };
@@ -64,6 +65,7 @@ beforeEach(() => {
   api.messages.mockResolvedValue({ items: [] });
   channelsApi.events.mockResolvedValue({ items: [], next_cursor: null });
   channelsApi.emailForwardingConfirmation.mockRejectedValue(new Error('API 404'));
+  api.emailChannel.mockResolvedValue(settings(null, { kb_address: null, kb_address_drops: null }));
 });
 
 // waitingChannel is a channel whose support address is saved and that has received nothing yet.
@@ -92,6 +94,27 @@ test('the Email home of a workspace without an email address is the setup, at st
   expect(first).toHaveTextContent('Step 1 of 4');
   expect(within(first).getByRole('textbox', { name: 'Support address' })).toBeInTheDocument();
   for (const later of [/Forward its mail to Colliedesk/, /Send replies from/, /Try it with a test message/]) expect(step(later)).toHaveAttribute('aria-disabled', 'true');
+});
+
+test('a workspace without an email address still sees its knowledge base address and the mail it dropped, in a card under the setup', async () => {
+  channelsApi.list.mockResolvedValue({ items: [], types: types(0) });
+  api.emailChannel.mockResolvedValue(settings(null, { kb_address: 'kb@acme.colliedesk.test', kb_address_drops: [{
+    reason: 'sender_hourly_cap', sender: { id: '11111111-1111-4111-8111-111111111111', name: 'Linh Trần' }, limit: 20, count: 3,
+    first_at: '2026-12-10T14:05:00Z', last_at: '2026-12-10T14:58:00Z' }] }));
+  show('type/email');
+  const card = await screen.findByRole('region', { name: 'Knowledge base address' });
+  expect(within(card).getByText('Forward or BCC a mail to kb@acme.colliedesk.test to save it as a draft article.')).toBeInTheDocument();
+  const drops = within(card).getByRole('region', { name: 'Mail to this address that was not kept' });
+  expect(within(drops).getByRole('listitem')).toHaveTextContent('Linh Trần: 3 messages, over 20 an hour from one sender');
+  expect(screen.getByRole('heading', { name: 'Connect your support email' })).toBeInTheDocument();
+});
+
+test('a server without a knowledge base address shows no card under the setup', async () => {
+  channelsApi.list.mockResolvedValue({ items: [], types: types(0) });
+  show('type/email');
+  expect(await screen.findByRole('heading', { name: 'Connect your support email' })).toBeInTheDocument();
+  await waitFor(() => expect(api.emailChannel).toHaveBeenCalled());
+  expect(screen.queryByRole('region', { name: 'Knowledge base address' })).not.toBeInTheDocument();
 });
 
 test('saving the support address of a new workspace creates the channel and continues its setup at step 2', async () => {
@@ -202,6 +225,38 @@ test('step 2 gives the forwarding address to copy first, then provider tabs with
   expect(within(forward).getByRole('button', { name: 'Skip for now' })).toBeEnabled();
 });
 
+test('the inbox\'s Move your mail opens step 2 even after a test message marked it received', async () => {
+  // A test message makes the channel working, yet customer mail still goes to the old help desk.
+  waitingChannel({ status: working, last_inbound_at: '2026-10-29T00:33:00Z' });
+  show(`${MAIN}/setup`, { step: 'forward' });
+  const forward = await screen.findByRole('group', { name: /Forward its mail to Colliedesk/ });
+  expect(within(forward).getByRole('textbox', { name: 'Forward to this address' })).toHaveValue('support@acme.colliedesk.test');
+  expect(screen.queryByRole('textbox', { name: 'Support address' })).not.toBeInTheDocument();
+});
+
+test('after mail that is not customer mail, step 2 says no customer mail came through the mailbox yet, and turns to First email received when it does, without a reload', async () => {
+  // A test message, Gmail's forwarding confirmation, dropped spam or an answer to a reply+ address made the
+  // channel working; the server says no customer mail came through the mailbox. The words fit each of them.
+  const detail = waitingChannel({ status: working, last_inbound_at: '2026-10-29T00:33:00Z' });
+  channelsApi.email.mockResolvedValue(settings('support@acme.com', { mail_through_mailbox: false }));
+  const { client } = show(`${MAIN}/setup`, { step: 'forward' });
+  const forward = await screen.findByRole('group', { name: /Forward its mail to Colliedesk/ });
+  await waitFor(() => expect(within(forward).getByRole('status')).toHaveTextContent('Mail arrived, but no customer mail through your mailbox yet.'));
+  expect(forward).not.toHaveTextContent('First email received');
+  channelsApi.get.mockResolvedValue({ ...detail, last_inbound_at: '2026-10-29T00:40:00Z' });
+  channelsApi.email.mockResolvedValue(settings('support@acme.com', { mail_through_mailbox: true }));
+  act(() => { client.setQueryData(['inbox-activity'], { now: '2026-10-29T00:40:05Z', new_conversations: [{ id: CONVERSATION, created_at: '2026-10-29T00:40:00Z' }], assigned_to_me: [], updated: [], viewing: [] }); });
+  await waitFor(() => expect(within(forward).getByRole('status')).toHaveTextContent('First email received 12:40 AM'));
+});
+
+test('folded, step 2 after mail that is not customer mail says no customer mail came through the mailbox yet', async () => {
+  waitingChannel({ status: working, last_inbound_at: '2026-10-29T00:33:00Z' });
+  channelsApi.email.mockResolvedValue(settings('support@acme.com', { mail_through_mailbox: false }));
+  show(`${MAIN}/setup`);
+  expect(await screen.findByRole('group', { name: /Send replies from/ })).toHaveTextContent('Step 3 of 4');
+  expect(step(/Forward its mail to Colliedesk/)).toHaveTextContent('Mail arrived, but no customer mail through your mailbox yet.');
+});
+
 test('step 2 flips to First email received when inbox activity brings a conversation, without a reload, and Continue opens step 3', async () => {
   const detail = waitingChannel();
   const { client } = show(`${MAIN}/setup`);
@@ -223,6 +278,51 @@ test('Skip for now leaves step 2 for step 3 and is remembered; the skipped step 
   expect(JSON.parse(localStorage.getItem(`colliedesk.email-setup.${MAIN}`) ?? '{}')).toMatchObject({ skipped: ['forward'] });
   fireEvent.click(within(step(/Forward its mail to Colliedesk/)).getByRole('button', { name: 'Set up' }));
   expect(step(/Forward its mail to Colliedesk/)).toHaveTextContent('Step 2 of 4');
+});
+
+test('step 2 offers the test message before any forwarding, and remembers its conversation', async () => {
+  waitingChannel();
+  channelsApi.emailTestMessage.mockResolvedValue({ conversation_id: CONVERSATION, message_id: '88888888-8888-4888-8888-888888888888', sent_to: 'sam@example.com' });
+  const { navigate } = show(`${MAIN}/setup`);
+  const forward = await screen.findByRole('group', { name: /Forward its mail to Colliedesk/ });
+  expect(forward).toHaveTextContent('Try it first. You can forward your mail later.');
+  // Copy the forwarding address stays the step's own filled button.
+  const send = within(forward).getByRole('button', { name: 'Send yourself a test message' });
+  expect(send).not.toHaveClass('primary-action');
+  fireEvent.click(send);
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith(`/conversations/${CONVERSATION}`));
+  expect(channelsApi.emailTestMessage).toHaveBeenCalledWith(MAIN, expect.any(String));
+  expect(JSON.parse(localStorage.getItem(`colliedesk.email-setup.${MAIN}`) ?? '{}')).toMatchObject({ testConversation: CONVERSATION });
+});
+
+test('step 2 no longer offers the test message once mail arrived', async () => {
+  waitingChannel({ status: working, last_inbound_at: '2026-10-29T00:33:00Z' });
+  show(`${MAIN}/setup`, { step: 'forward' });
+  const forward = await screen.findByRole('group', { name: /Forward its mail to Colliedesk/ });
+  expect(within(forward).queryByRole('button', { name: 'Send yourself a test message' })).not.toBeInTheDocument();
+});
+
+test('back after a test message answered before forwarding, the setup opens forwarding and does not claim that customer email arrives', async () => {
+  waitingChannel({ status: working, last_inbound_at: '2026-10-29T00:33:00Z' });
+  channelsApi.email.mockResolvedValue(settings('support@acme.com', { sending_from: 'support@acme.com', mail_through_mailbox: false }));
+  localStorage.setItem(`colliedesk.email-setup.${MAIN}`, JSON.stringify({ testConversation: CONVERSATION }));
+  api.messages.mockResolvedValue({ items: [{ kind: 'outgoing', delivery: { status: 'sent' } }] });
+  show(`${MAIN}/setup`);
+  expect(await screen.findByRole('textbox', { name: 'Forward to this address' })).toBeInTheDocument();
+  await waitFor(() => expect(step(/Try it with a test message/)).toHaveTextContent('Reply delivered'));
+  expect(screen.queryByRole('status', { name: 'Email is set up' })).not.toBeInTheDocument();
+});
+
+test('back after an answered test message, forwarding opens before the replies still sent from the shared address; Continue then opens the replies', async () => {
+  // Colliedesk Cloud before a mailbox is connected: replies leave from the server's own address, so step 3 is to do too.
+  waitingChannel({ status: working, last_inbound_at: '2026-10-29T00:33:00Z' });
+  channelsApi.email.mockResolvedValue(settings('support@acme.com', { mail_through_mailbox: false }));
+  localStorage.setItem(`colliedesk.email-setup.${MAIN}`, JSON.stringify({ testConversation: CONVERSATION }));
+  api.messages.mockResolvedValue({ items: [{ kind: 'outgoing', delivery: { status: 'sent' } }] });
+  show(`${MAIN}/setup`);
+  await waitFor(() => expect(screen.getByRole('group', { name: /Forward its mail to Colliedesk/ })).toHaveTextContent('Step 2 of 4'));
+  fireEvent.click(within(step(/Forward its mail to Colliedesk/)).getByRole('button', { name: 'Continue' }));
+  expect(step(/Send replies from/)).toHaveTextContent('Step 3 of 4');
 });
 
 test('step 3 recommends the reply choice that matches the provider tab picked in step 2', async () => {
@@ -319,6 +419,13 @@ test('back from Google during the setup, the channel page sends the browser back
   await waitFor(() => expect(navigate).toHaveBeenCalledWith(`/settings/channels/${MAIN}/setup?gmail=connected`, true));
 });
 
+test('back from Google during the setup flow, the channel page sends the browser back to the flow\'s email step with the outcome', async () => {
+  waitingChannel();
+  sessionStorage.setItem('colliedesk.email-setup.return', JSON.stringify({ channel: MAIN, to: '/setup/email' }));
+  const { navigate } = show(MAIN, { tab: 'replies', gmail: 'connected' });
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith('/setup/email?gmail=connected', true));
+});
+
 test('step 2 waits for Gmail\'s confirmation email, then shows its code, the confirm link in a new tab and its conversation', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
@@ -360,4 +467,78 @@ test('the confirmation is asked for only while step 2 is open: never on another 
   show(`${MAIN}/setup`);
   await screen.findByRole('group', { name: /Send replies from/ });
   expect(channelsApi.emailForwardingConfirmation).not.toHaveBeenCalled();
+});
+
+// Quiet by default: a step keeps one short line; the how and why wait in a help tip, the description of its button.
+const ownText = (element: Element) => Array.from(element.childNodes).filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => node.textContent).join('').trim();
+
+test('the setup says in one short line what it does and, for a teammate, who to ask', async () => {
+  channelsApi.list.mockResolvedValue({ items: [], types: types(0) });
+  api.me.mockResolvedValue(me('agent'));
+  show('type/email');
+  const heading = await screen.findByRole('heading', { name: 'Connect your support email' });
+  const lines = Array.from(heading.parentElement?.querySelectorAll('p') ?? []).map((line) => line.textContent);
+  expect(lines).toContain('Each email becomes a conversation. About 5 minutes.');
+  expect(lines).toContain('Only an admin can connect email. Ask one to continue.');
+  for (const line of lines) expect(line?.length).toBeLessThanOrEqual(60);
+});
+
+test('step 2 on a server without a hosted address names the forwarder in one line; why one is needed is in its tip', async () => {
+  waitingChannel();
+  channelsApi.email.mockResolvedValue(settings('support@acme.com', { hosted_address: null }));
+  show(`${MAIN}/setup`, { step: 'forward' });
+  const forward = await screen.findByRole('group', { name: /Forward its mail to Colliedesk/ });
+  fireEvent.click(within(forward).getByRole('tab', { name: 'Gmail' }));
+  const panel = within(forward).getByRole('tabpanel');
+  expect(ownText(panel.querySelector('p') as Element)).toBe('Gmail needs a forwarder.');
+  expect(within(panel).getByRole('button', { name: 'Set it up under Other / own server' })).toBeInTheDocument();
+  expect(within(panel).getByRole('button', { name: 'About Forwarder' }))
+    .toHaveAccessibleDescription('Gmail forwards to an email address. This server receives mail at an inbound URL instead, so a forwarder sits between them.');
+});
+
+test('Gmail\'s confirmation waits in one short line', async () => {
+  waitingChannel();
+  show(`${MAIN}/setup`, { step: 'forward' });
+  expect(await screen.findByText('Its code and link show here when it arrives.')).toBeInTheDocument();
+});
+
+test('step 3 asks to pick one in a line, and where the mailbox keeps the replies is in its tip', async () => {
+  waitingChannel({ status: working, last_inbound_at: '2026-10-29T00:33:00Z' });
+  show(`${MAIN}/setup`, { step: 'replies' });
+  const replies = await screen.findByRole('group', { name: /Send replies from/ });
+  expect(within(replies).getByText('Pick one. Customers see replies from your own address.')).toBeInTheDocument();
+  expect(within(replies).getByRole('button', { name: 'About How replies leave' })).toHaveAccessibleDescription('Your mailbox keeps a copy of each reply in its Sent folder.');
+});
+
+test('the test message button has a tip that says what the message does, and no sentence under it', async () => {
+  waitingChannel({ status: working, last_inbound_at: '2026-10-29T00:33:00Z' });
+  show(`${MAIN}/setup`, { step: 'test' });
+  const test4 = await screen.findByRole('group', { name: /Try it with a test message/ });
+  expect(within(test4).getByRole('button', { name: 'About Send yourself a test message' }))
+    .toHaveAccessibleDescription(/It arrives from your own address like a customer's email and opens a conversation\. Answer it: the reply is emailed to you/);
+  expect(Array.from(test4.querySelectorAll('.muted-copy')).map((line) => line.textContent)).not.toContain(expect.stringContaining('It arrives from your own address'));
+});
+
+test('how to disconnect an address is in the tip of the list heading, not on the page and not folded, with no second Manage link', async () => {
+  const main = { ...channel(MAIN, 'support@acme.com'), config: emailConfig('support@acme.com') };
+  channelsApi.list.mockResolvedValue({ items: [main], types: types(1) });
+  channelsApi.get.mockResolvedValue(main);
+  channelsApi.email.mockResolvedValue(settings('support@acme.com', { hosted_address: null }));
+  show('type/email');
+  await screen.findByRole('table', { name: 'Support addresses' });
+  expect(screen.getByRole('button', { name: 'About Support addresses' }))
+    .toHaveAccessibleDescription('To disconnect an address, select Manage on its row, then Disconnect email. Its conversations stay.');
+  expect(screen.getByRole('button', { name: 'About Support addresses' }).closest('details')).toBeNull();
+});
+
+test('the help tips of one setup page are named after their labels and none shares a name with another', async () => {
+  waitingChannel();
+  channelsApi.email.mockResolvedValue(settings('support@acme.com', { hosted_address: null }));
+  show(`${MAIN}/setup`, { step: 'forward' });
+  const forward = await screen.findByRole('group', { name: /Forward its mail to Colliedesk/ });
+  fireEvent.click(within(forward).getByRole('tab', { name: 'Gmail' }));
+  const names = screen.getAllByRole('button').map((button) => button.getAttribute('aria-label')).filter((name): name is string => Boolean(name?.startsWith('About ')));
+  expect(names.length).toBeGreaterThan(0);
+  expect(new Set(names).size).toBe(names.length);
+  expect(names).toContain('About Forwarder');
 });

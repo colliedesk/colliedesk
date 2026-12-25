@@ -9,11 +9,12 @@ customer alone, quoting the message they answer.
 
 An admin, in this order:
 
-1. **A provider for AI**, unless the server's provider will do: **Settings → Built-in AI → Providers →
+1. **A provider for AI**, unless the server's provider will do: **Settings → AI & agents → Providers →
    Add provider** ([Add your own provider](ai.md#add-your-own-provider)).
-2. **The OA**: [connect it](#connect-an-oa), paste the **Webhook URL** in the Zalo app, and set the OA
-   secret key before deliveries arrive; then add the tokens, so replies can be sent.
-3. **Chat intake**: its row in **Settings → Built-in AI → Features** shows once the workspace has a chat
+2. **The OA**: [connect it](#connect-an-oa), [verify the webhook address](#verify-the-webhook-address)
+   in the Zalo app, paste the **Webhook URL** there, and set the OA secret key before deliveries arrive;
+   then add the tokens, so replies can be sent.
+3. **Chat intake**: its row in **Settings → AI & agents → Features** shows once the workspace has a chat
    channel such as the OA. Pick its provider and model and turn it on: that is your consent to send it the
    chats. **Images customers sent** and **The customer's profile**, under it, are each a consent of their own
    ([Every feature starts off](ai.md#every-feature-starts-off)).
@@ -21,13 +22,16 @@ An admin, in this order:
    **Intake settings**, among them the words that mark a secret in your customers' language ("mật khẩu",
    "OTP") ([What AI does by itself, per channel](ai.md#what-ai-does-by-itself-per-channel)). Intake runs on
    groups only: one-to-one messages follow the channel's rules.
-5. **Groups** and **Staff**: link each group to its customer's organization, and add your team's Zalo
+5. **Groups** and **Staff**: link each group to its customer's company, and add your team's Zalo
    accounts, so what they write in a group is never a request.
 6. **Messages**: the commands customers type, what the OA says, the words for each status and when a
    resolved conversation closes ([The Messages tab](#the-messages-tab)).
-7. **Review**: decide the cards in [Review](review.md). A card decided as AI suggested, or otherwise, is
+7. **Resolved means done**: a message never joins a resolved or closed conversation, whether the rules,
+   AI intake (Suggest or Auto) or a reply to an old message would have put it there: it starts a new
+   conversation. Only the customer's **Reopen** command reopens one.
+8. **Review**: decide the cards in [Review](review.md). A card decided as AI suggested, or otherwise, is
    what tells whether AI is ready.
-8. **Auto**: raise Intake for Groups to Auto. The dialog says which actions are ready, and **Let it … alone
+9. **Auto**: raise Intake for Groups to Auto. The dialog says which actions are ready, and **Let it … alone
    anyway** opens one before its labels do ([When AI acts on its own](ai.md#when-ai-acts-on-its-own)).
 
 ## Connect an OA
@@ -44,60 +48,83 @@ An admin opens **Settings → Channels → Add channel → Connect Zalo OA** and
 
 The channel's page then has four tabs of its own, before AI and History:
 
-1. **Connection**: the **Webhook URL** to paste in the Zalo app's webhook settings (the server's address
-   followed by `/api/v1/channels/zalo/webhook`; one app may serve several OAs, and a delivery of an OA no
-   channel is answers 200 and is dropped), the OA and app ids, and the **Secrets**. Each secret shows
+1. **Connection**: the **Webhook URL** to paste in the Zalo app's webhook settings (one app may serve
+   several OAs, and a delivery for an OA that no channel has is dropped), the OA and app ids, and the
+   **Secrets**. Each secret shows
    whether it is set, its last four characters and when it was last written; **Replace** or **Add**
    stores a new one, and the current one keeps working until then. **Add tokens** / **Replace tokens**
    takes the access and the refresh token together and saves the refresh token first: if only it got in,
    the dialog asks for the access token alone. The tokens show no last four characters, since they
    change each time they are renewed.
+   **Domain verification** takes the code Zalo gives to verify the webhook's address; see
+   [Verify the webhook address](#verify-the-webhook-address).
    **References** picks the [number series](inbox.md#conversation-numbers) the OA's conversations are
-   numbered in and shows the code the next one gets (`CHD-2026-0143`); the series themselves are changed in
-   Settings → Conversation numbers.
+   numbered in and shows the code the next one gets (`CHD-2026-0143`). A pick saves at once and the page says
+   **Saved** with **Undo**; the series themselves are changed in Settings → General → Conversation numbers.
 2. **Groups**: every group that wrote to the OA (and every group linked before it did). **Link…** files the
-   group under an organization, written as your contacts' organization is: a conversation of that group
-   then names it. **Unlink** stops that for new conversations; earlier ones keep their organization.
+   group under a company, written as your contacts' company is: a conversation of that group
+   then names it. **Unlink** stops that for new conversations; earlier ones keep their company.
 3. **Staff**: the Zalo accounts of your team. What they write in a group is the team's, never a customer's
    request. **Add staff account** picks one of the people who wrote to the OA lately, or takes a pasted
    Zalo user id; **Remove** asks first, then their new messages count as a customer's.
+   A team member who wrote in a group before you added them opened conversations that are nobody's
+   request. Adding them closes each open or pending group conversation that only your team wrote in and
+   nobody took on yet, without a word to the group. A conversation stays open when a customer also
+   wrote in it, when it is assigned or answered, or when it is a one-to-one chat with the OA. Add only
+   your team: a customer added by mistake loses their unanswered group conversations to Closed (reopen
+   them from the inbox, then remove them from Staff). The channel's history counts how
+   many closed, and each can be reopened.
 4. **Messages**: the commands customers type and what the OA says by itself; see
    [The Messages tab](#the-messages-tab).
 
-Agents see the same tabs and change nothing.
+Everyone with `channels:read` sees the same tabs; changing them needs `channels:update`.
+
+Each row of these tabs shows its name and one short line. Where a row needs more, an ⓘ holds the longer
+explanation: what the OA does with the setting, and why. The ⓘ sits beside the row's name, or, for a section
+(Domain verification, Webhook URL, Secrets, References, Processing, Groups, Staff, the status notices),
+at the end of the section's first line. Open it with a hover, a tap or the keyboard; Escape closes it.
 
 **Pause processing**, at the top of the channel's page (admins), asks first, then keeps every message
 Zalo delivers and opens nothing, adds nothing and sends nothing until **Resume processing**: what arrived
 is then handled in order by the channel's rules. While paused the channel reads **Processing paused**,
 here and in **Channels**, with since when and how many messages wait (counted again every 20 seconds
-while the page is open). Agents see the same and are told an admin resumes it.
+while the page is open). Everyone with `channels:read` sees the same and is told an admin resumes it.
 
 Pausing is not turning the channel off: a channel turned off keeps its messages for an admin to open
 or discard ([Turn a channel off](channels.md#turn-a-channel-off)). A channel paused and off says to turn it on first, and stays paused when
 you do.
 
-With the API instead:
+Set the **OA secret key** and the **App ID** before deliveries arrive: a delivery whose signature does not
+match is dropped (answered as one for an OA that no channel has, so nobody learns which OAs are here), and
+Zalo does not send it again. The channel then says **Needs attention** for a day, or until a delivery is
+signed right again. It also says **Needs attention** without the OA secret key, and without the tokens or
+the app's secret (deliveries are taken, replies cannot be sent). The **Connection** tab says which. The
+channel's line in **Channels** reads "OA 1234…5678 · 2 groups linked".
 
-1. `POST /api/v1/channels` with `{"type": "zalo", "config": {"oa_id": "<the OA's id>", "app_id": "<the Zalo app's id>"}}`.
-2. Its four secrets, one at a time, with `PUT /api/v1/channels/{id}/credentials` (`name`, `value`):
-   `oa_secret_key` (the OA secret key of the app's webhook settings), `app_secret` (the app's secret
-   key), `access_token` and `refresh_token` (the OA's tokens). The channel's `config.credentials` says for
-   each whether it is set, its last four characters and when it was last written (a token refresh too).
-3. `config` also takes `staff_user_ids` and `groups` (a group's id to its organization).
-   `PATCH /api/v1/channels/{id}` changes them; a field left out is kept. Its `settings` (commands,
-   notices, scopes) are replaced whole by a change: read `settings` from the channel, change it, send it
-   back.
+## Verify the webhook address
 
-Set `oa_secret_key` and `app_id` before deliveries arrive: a delivery whose signature does not match is
-dropped (answered as one of an OA no channel is, so nobody learns which OAs are here), and Zalo does not
-send it again. The channel then says **Needs attention** (`zalo_signature_failed`) for a day, or until a
-delivery is signed right again. Without the key it says `zalo_secret_missing`; without the tokens
-or the app's secret, `zalo_token_missing` (deliveries are taken, replies cannot be sent). The channel's
-line in **Channels** reads "OA 1234…5678 · 2 groups linked".
+Zalo takes a Webhook URL only on an address the app has verified ("Đường dẫn webhook chưa được xác thực
+domain"). You do not need to change your DNS or upload a file: Colliedesk serves Zalo's verification file
+for you, also on Colliedesk Cloud's address. An admin, in this order:
+
+1. In the Zalo app (Zalo for Developers → your app → **Xác thực domain**), choose **URL prefix**
+   (Tiền tố URL) and paste the **URL prefix** the channel's **Connection** tab shows, with its **Copy**
+   button. It covers the webhook.
+2. Choose the **HTML file** method (Tải tệp HTML). Zalo shows a file named `zalo_verifier<code>.html`.
+3. Paste the code, or the file's name, or the meta tag Zalo shows, in **Verification code** on the
+   **Connection** tab, and press **Save code**.
+4. Back in Zalo, press **Verify** (Xác thực). Zalo fetches the file at the URL prefix and the address is
+   verified; then paste the **Webhook URL** in the app's webhook settings.
+
+The file is served while the channel holds the code: **Remove code** stops it, and so does removing the
+channel. Keep it after Zalo verified the prefix, as Zalo may check the file again: turning the channel off
+keeps serving it, and so does another channel that holds the same code. Several Zalo apps can each verify the same address with their own code, one per channel. Any
+other name below the prefix answers as an address the server does not have.
 
 ## The Messages tab
 
-**Save messages** saves the whole tab at once. Agents read it and change nothing.
+Typing in any field here shows the **Save** bar at the foot of the page; **Save** keeps the whole tab at once,
+and **Discard** puts every field back. Agents read it and change nothing.
 
 ### Commands
 
@@ -118,7 +145,8 @@ alike).
 Each of these is sent by the OA itself, never counts as your team's first reply, and is left unsent
 while empty:
 
-1. **When a conversation opens**: `{ref}` becomes its code.
+1. **When a conversation opens**: `{ref}` becomes its code. In a group, where Zalo shows no quote, it
+   starts with a tag of the customer who opened it (Zalo's mention), so they see the request is theirs.
 2. **When a customer asks for help**: the answer to Help, in a chat or a group; it opens nothing. A chat
    gets it at most once in the time set in **Answer help in one chat at most every** (300 seconds unless
    you change it; 0 answers every time).
@@ -144,7 +172,9 @@ and for a chat moved into another conversation, without a quote. `{ref}` is the
 conversation's code and `{subject}` its subject; an empty box sets that status quietly:
 
 1. **When set to Pending**.
-2. **When set to Resolved**: also sent by **Send and resolve**.
+2. **When set to Resolved**: also sent by **Send and resolve**. In a group it starts with a tag of the
+   conversation's customer, as the notice of a conversation that opens does. A mention the customer wrote
+   in the subject tags no one there.
 3. **When set to Closed**: also sent when a conversation closes by itself.
 
 Reopening is told with **When a resolved or closed conversation is reopened** above. To change a status
@@ -176,16 +206,15 @@ written: without it the OA asks nothing). Then:
 Off, nothing is asked. The same quiet wait comes before asking for a description; its field shows while
 either is used.
 
-These apply where one-to-one messages open a conversation on a command (`settings.scopes.direct.mode:
-commands`). The page does not change that mode: set it with the API (`PATCH /api/v1/channels/{id}` with
-the whole `settings`). Where every one-to-one message opens a conversation, the tab says nothing is
+These apply where one-to-one messages open a conversation only on a command. This mode cannot be
+changed in the app yet. Where every one-to-one message opens a conversation, the tab says nothing is
 asked.
 
 ## How messages come in
 
-1. One to one (scope `direct`): every message is the customer's, and opens or joins their conversation
+1. One to one: every message is the customer's, and opens or joins their conversation
    as the channel's rules say.
-2. In a group (scope `group`): by default a conversation opens on a command only (`settings.commands`);
+2. In a group: by default a conversation opens on a command only;
    what the members say in between is collected and decided by the rules, or by
    [AI intake](ai.md) where it is on.
 3. Pictures, files and videos are fetched and kept with the message. A sticker, a location or another
@@ -207,7 +236,53 @@ tokens; only one sender refreshes at a time, because a refresh token is used onc
 
 A reply carries pictures (JPEG or PNG, read from the file itself, 1 MB at most each; not GIF yet): each goes up to Zalo and is sent as a
 message of its own after the text. Another file, or a larger picture, fails the reply before anything is
-sent and says why and what to send instead (`zalo_no_files`, `zalo_file_too_large`). Such a reply offers no
-Retry (`delivery.retryable` is false; a retry answers 409 `delivery_final`): write it again without the file.
+sent and says why and what to send instead. Such a reply offers no **Retry**: write it again without the
+file.
 
 Not yet: other files in a reply, connecting an OA from Zalo's own consent page.
+
+## For developers and AI agents
+
+An AI agent does what its token's [permissions](roles-and-permissions.md) allow, at once. Connecting and
+changing an OA needs `channels:update`. The MCP tools are listed in [MCP](mcp.md).
+
+Connect an OA with the API:
+
+1. `POST /api/v1/channels` with `{"type": "zalo", "config": {"oa_id": "<the OA's id>", "app_id": "<the Zalo app's id>"}}`.
+2. Store its four secrets, one at a time, with `PUT /api/v1/channels/{id}/credentials` (`name`, `value`):
+   `oa_secret_key` (the OA secret key of the app's webhook settings), `app_secret` (the app's secret
+   key), `access_token` and `refresh_token` (the OA's tokens). The channel's `config.credentials` says for
+   each whether it is set, its last four characters and when it was last written (a token refresh too).
+3. `config` also takes `staff_user_ids`, `groups` (a group's id to its organization) and
+   `site_verification` (Zalo's verification code; the TXT value, the meta tag or the file's name may be
+   sent instead, and `""` clears it). `PATCH /api/v1/channels/{id}` changes them; a field left out is kept.
+   Adding ids to `staff_user_ids` quietly closes the group conversations only the team wrote in (see **Staff** above);
+   `GET /api/v1/channels/events` gives how many as the `count` of that `config_changed` entry.
+
+Addresses:
+
+- The Webhook URL is the server's address followed by `/api/v1/channels/zalo/webhook`. A delivery for an
+  OA that no channel has is answered `200` and dropped.
+- The URL prefix to verify in Zalo is the server's address followed by `/api/v1/channels/zalo/`. The
+  channel's `config.verification_prefix_path` holds that path.
+- On MCP, the channel's configuration (`colliedesk_channels_get`, or the answer of
+  `colliedesk_channels_save`) has `verification_prefix_url`, the URL
+  prefix to give the person for Zalo, and `webhook_url`, the Webhook URL for after.
+- The agent sets the code the person reads in Zalo with `colliedesk_channels_save`
+  (`config.site_verification`). Until anything arrives on a channel with no code, its state
+  (`colliedesk_channels_check`) says so.
+
+Chat rules:
+
+- The channel's `settings` (commands, notices, scopes) are replaced whole by a change. Read `settings` from
+  the channel, change it, and send it back with `PATCH /api/v1/channels/{id}`.
+- One-to-one chats are scope `direct`; groups are scope `group`. Commands are `settings.commands`.
+- One-to-one messages open a conversation only on a command with `settings.scopes.direct.mode: commands`.
+  Asking before opening applies only in that mode.
+
+States and errors:
+
+- **Needs attention** reasons: `zalo_signature_failed` (a delivery's signature did not match),
+  `zalo_secret_missing` (no OA secret key) and `zalo_token_missing` (no tokens or no app secret).
+- A reply with a file Zalo cannot take fails with `zalo_no_files` or `zalo_file_too_large`. It has
+  `delivery.retryable` false, and a retry answers 409 `delivery_final`.

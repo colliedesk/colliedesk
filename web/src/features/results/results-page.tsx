@@ -1,15 +1,25 @@
 import type { ReactNode } from 'react';
-import type { Results, ResultsSnapshot, ResultsWindow, WindowKey } from '../../api/results';
+import type { Results, WindowKey } from '../../api/results';
 import { formatMinutes } from '../../lib/format-minutes';
+import { HelpTip } from '../../ui/help-tip';
+import { panelID, tabID } from '../../ui/tabs';
 import { resultsMessages as m } from './results-messages';
-import { formatDuration, perWeek, timeChange, volumeChange, weeks } from './results-format';
+import { ago, day, range } from './results-dates';
 import type { Change } from './results-format';
+import { resultsRows } from './results-rows';
+import { ResultsShadow } from './results-shadow';
+import { autoAnswerOf, ResultsAuto } from './results-auto';
+import { ResultsSatisfaction } from './results-satisfaction';
+import type { ResultsSatisfactionProps } from './results-satisfaction';
+import type { NumberLink, Side } from './results-rows';
 
-// NumberLink opens the conversations a number counts: `result` is `<snapshot id>:<window>.<metric>`.
-export type NumberLink = (props: { result: string; className?: string; children: ReactNode }) => ReactNode;
+export type { NumberLink };
+
+// The share page has no help center block: it is the team's own reading, not a comparison.
+export type PageResults = Omit<Results, 'help_center'>;
 
 export interface ResultsPageProps {
-  results?: Results;
+  results?: PageResults;
   loading: boolean;
   failed: boolean;
   onRetry: () => void;
@@ -24,31 +34,21 @@ export interface ResultsPageProps {
   admin?: ReactNode;
   // shared is the public page of a share link: the team's name, third person, no notices for the team.
   shared?: { workspace: string };
-}
-
-const dayFormat = (timezone: string, withYear: boolean) => {
-  try {
-    return new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', ...(withYear ? { year: 'numeric' } : {}), timeZone: timezone });
-  } catch {
-    return new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', ...(withYear ? { year: 'numeric' } : {}), timeZone: 'UTC' });
-  }
-};
-
-function day(value: string, timezone: string, withYear = false): string {
-  return dayFormat(timezone, withYear).format(new Date(value));
-}
-
-// range writes a window's days; the year only once, at the end.
-function range(from: string, to: string, timezone: string, withYear = false): string {
-  return `${day(from, timezone)} – ${day(to, timezone, withYear)}`;
-}
-
-function ago(value: string, now: Date): string {
-  const minutes = Math.max(0, Math.round((now.getTime() - new Date(value).getTime()) / 60000));
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes} min ago`;
-  const hours = Math.round(minutes / 60);
-  return hours < 24 ? `${hours} h ago` : `${Math.round(hours / 24)} d ago`;
+  // helpCenter is the help center section (the team's page only).
+  helpCenter?: ReactNode;
+  // tabs switches between the numbers and "In your history" (the team's page only).
+  tabs?: ReactNode;
+  // sharedHistory is the share page's card of what the team's history adds up to.
+  sharedHistory?: ReactNode;
+  // team is the Team report card at the top (the team's page only, never a share link: it names people).
+  team?: ReactNode;
+  // backtest is the AI backtest's card after the AI drafts (the team's page only, never a share link's).
+  backtest?: ReactNode;
+  // turnOnDrafts opens Settings → AI & agents, for an admin with no automatic drafts yet.
+  turnOnDrafts?: ReactNode;
+  // The workspace's rating settings and the way to them (the team's page only).
+  ratings?: ResultsSatisfactionProps['settings'];
+  ratingsLink?: ResultsSatisfactionProps['settingsLink'];
 }
 
 function ChangeCell({ change }: { change?: Change }) {
@@ -60,45 +60,50 @@ function ChangeCell({ change }: { change?: Change }) {
   </div>;
 }
 
-interface Side {
-  label: string;
-  window?: ResultsWindow;
-  snapshot?: ResultsSnapshot;
-  key: WindowKey;
-  // blocked replaces every number of the side (a failed import).
-  blocked?: string;
-  badge?: string;
-}
-
-interface Row {
-  name: string;
-  how: string;
-  before: ReactNode;
-  after: ReactNode;
-  change?: Change;
-}
-
 export function ResultsPage(props: ResultsPageProps) {
-  const { results, loading, failed, onRetry, window: key, onWindow, timezone, isAdmin, now, link, importLink, admin, shared } = props;
-  const header = <header className="results-header">
+  const { results, loading, failed, onRetry, window: key, onWindow, timezone, isAdmin, now, link, importLink, admin, shared, helpCenter, backtest, turnOnDrafts, ratings, ratingsLink, team, tabs, sharedHistory } = props;
+  const updated = results?.current && <span>{shared ? m.share.updated(day(results.current.computed_at, timezone, true)) : m.updated(ago(results.current.computed_at, now))}</span>;
+  const windows = <div className="results-windows" role="group" aria-label={m.windows}>
+    {(['30d', '7d'] as const).map((value) => <button key={value} type="button" aria-pressed={key === value} onClick={() => onWindow(value)}>
+      {value === '30d' ? m.last30 : m.last7}</button>)}
+  </div>;
+  // The share page keeps one header. The team's page opens with the Team report, so the header above it only names the
+  // page; the updated line, the timezone and the rolling 30 / 7 day buttons go under a "Results" heading over the cards they drive.
+  const header = shared ? <header className="results-header">
     <div className="results-title">
-      <h1>{shared ? m.share.title(shared.workspace) : m.heading}</h1>
-      <p>{shared ? m.share.about(shared.workspace) : m.description}</p>
-      <p className="results-muted">{results?.current && <span>{shared ? m.share.updated(day(results.current.computed_at, timezone, true)) : m.updated(ago(results.current.computed_at, now))}</span>}
-        <span>{shared ? m.share.timezone : m.timezone(timezone)}</span></p>
+      <h1>{m.share.title(shared.workspace)}</h1>
+      <p>{m.share.about(shared.workspace)}</p>
+      <p className="results-muted">{updated}<span>{m.share.timezone}</span></p>
     </div>
-    <div className="results-windows" role="group" aria-label={m.windows}>
-      {(['30d', '7d'] as const).map((value) => <button key={value} type="button" aria-pressed={key === value} onClick={() => onWindow(value)}>
-        {value === '30d' ? m.last30 : m.last7}</button>)}
+    {windows}
+  </header> : <>
+    {team}
+    <header className="results-header results-rolling-head">
+      <div className="results-title">
+        <div className="heading-with-tip"><h2 className="results-rolling-title">{m.rolling.heading}</h2>
+          <HelpTip label={m.rolling.heading} text={m.rolling.how(results?.baseline_state === 'none' ? null : results?.baseline?.source?.startsWith('helpscout:') ? 'Help Scout' : 'Freshdesk')} /></div>
+        {results && results.baseline_state !== 'none' && <p>{results.baseline?.source?.startsWith('helpscout:') ? m.rolling.leadHelpScout : m.rolling.lead}</p>}
+        <p className="results-muted">{updated}<span>{m.timezone(timezone)}</span></p>
+      </div>
+      {windows}
+    </header>
+  </>;
+  // The team's page: the name, the switch to "In your history" when there is one, then this view's panel.
+  const teamPage = (content: ReactNode) => <main className="settings-page results-page">
+    <header className="results-header"><div className="results-title"><h1>{m.heading}</h1><p>{m.descriptionAlone}</p></div></header>
+    {tabs}
+    <div className="results-panel" {...(tabs ? { role: 'tabpanel', id: panelID('results-view', 'numbers'), 'aria-labelledby': tabID('results-view', 'numbers') } : {})}>
+      {header}{content}
     </div>
-  </header>;
+  </main>;
   if (failed) {
-    return <main className="settings-page results-page">{header}
-      <section className="results-card results-state" role="alert"><h2>{m.loadFailed}</h2><p>{m.loadFailedBody}</p>
-        <button type="button" onClick={onRetry}>{m.tryAgain}</button></section></main>;
+    const alert = <section className="results-card results-state" role="alert"><h2>{m.loadFailed}</h2><p>{m.loadFailedBody}</p>
+      <button type="button" onClick={onRetry}>{m.tryAgain}</button></section>;
+    return shared ? <main className="settings-page results-page">{header}{alert}</main> : teamPage(alert);
   }
   if (loading || !results) {
-    return <main className="settings-page results-page" aria-busy="true">{header}<p role="status" className="results-muted">{m.loading}</p></main>;
+    const waiting = <p role="status" className="results-muted">{m.loading}</p>;
+    return shared ? <main className="settings-page results-page">{header}{waiting}</main> : teamPage(waiting);
   }
   const current = results.current ?? undefined;
   const baseline = results.baseline ?? undefined;
@@ -115,97 +120,20 @@ export function ResultsPage(props: ResultsPageProps) {
   const available = after.window?.available_on ?? undefined;
   const oldImport = withBaseline && !helpScout && (baseline.stats_read ?? 0) === 0 && status !== 'FAILED';
 
-  const number = (side: Side, metric: string, value: ReactNode) => side.snapshot
-    ? link({ result: `${side.snapshot.id}:${side.key}.${metric}`, className: 'results-number', children: value }) : <span className="results-number">{value}</span>;
-  const count = (side: Side, metric: string, text: string) => side.snapshot
-    ? link({ result: `${side.snapshot.id}:${side.key}.${metric}`, className: 'results-sublink', children: text }) : text;
-  const windowLine = (side: Side, resolved: boolean) => {
-    const window = side.window;
-    if (!window) return null;
-    const span = resolved ? window.resolved_created : window.created;
-    // The window everything is created in heads its column; a card on a narrow screen repeats it.
-    return <p className={resolved ? 'results-muted' : 'results-muted results-narrow'}>{m.created(range(span.from, span.to, timezone, !resolved))}</p>;
+  // The window is in the label because the column heads are hidden on a phone; a resolve row counts another window.
+  const cellLabel = (side: Side, resolved: boolean) => {
+    const span = resolved ? side.window?.resolved_created : side.window?.created;
+    return <p className="results-cell-label">{side === before ? sourceName : 'Colliedesk'}
+      {side.badge && <span className="results-badge">{side.badge}</span>}
+      {span && <span className="results-muted results-narrow">{m.created(range(span.from, span.to, timezone))}</span>}</p>;
   };
-  const tooFew = (n: number, what: string) => <><p className="results-value">{m.tooFew(n)}</p><p className="results-muted">{m.tooFewWhy(what, n)}</p></>;
-  const blocked = (side: Side) => side.blocked ? <p className="results-muted">{side.blocked}</p> : null;
-  const cellLabel = (side: Side) => <p className="results-cell-label">{side === before ? sourceName : 'Colliedesk'}
-    {side.badge && <span className="results-badge">{side.badge}</span>}</p>;
-
-  const firstResponse = (side: Side) => {
-    const value = side.window?.first_response;
-    if (blocked(side)) return blocked(side);
-    if (!value) return null;
-    return <>
-      {windowLine(side, false)}
-      {value.median_seconds === null ? tooFew(value.answered, m.firstResponse.what) : <>
-        {number(side, 'first_response', formatDuration(value.median_seconds))}
-        {value.p90_seconds !== null && <p className="results-muted">{m.firstResponse.p90(formatDuration(value.p90_seconds))}</p>}</>}
-      <p className="results-muted">{count(side, 'first_response', m.firstResponse.answered(value.answered))} · {count(side, 'first_response_waiting', m.firstResponse.waiting(value.waiting))}</p>
-    </>;
-  };
-  const availableCell = () => available && current?.history_since ? <>
-    <p className="results-value">{m.availableOn(day(available, timezone))}</p>
-    <p className="results-muted">{m.availableWhy(day(current.history_since, timezone, true), day(after.window!.resolved_created.from, timezone))}</p></> : null;
-  const resolution = (side: Side) => {
-    if (blocked(side)) return blocked(side);
-    if (side === after && available) return availableCell();
-    if (side === before && helpScout) return <>{windowLine(side, true)}<p className="results-muted">{m.resolution.helpScout}</p></>;
-    if (side === before && oldImport) return <>{windowLine(side, true)}<p className="results-muted">{m.resolution.oldImport}</p></>;
-    const value = side.window?.resolution;
-    if (!value) return null;
-    return <>
-      {windowLine(side, true)}
-      {value.median_seconds === null ? tooFew(value.resolved, m.resolution.what) : number(side, 'resolution', formatDuration(value.median_seconds))}
-      <p className="results-muted">{count(side, 'resolution', m.resolution.resolved(value.resolved))} · {count(side, 'unresolved', m.resolution.unresolved(value.unresolved))}</p>
-      {value.without_resolve_time > 0 && <p className="results-muted">{count(side, 'without_resolve_time', m.resolution.without(value.without_resolve_time, sourceName))}</p>}
-    </>;
-  };
-  const reopened = (side: Side) => {
-    if (side === before) return blocked(side) ?? <>{windowLine(side, true)}<p className="results-muted">{m.reopened.baseline(sourceName)}</p></>;
-    if (available) return availableCell();
-    const value = side.window?.reopened;
-    if (!value) return null;
-    return <>
-      {windowLine(side, true)}
-      {value.rate === null ? tooFew(value.resolutions, m.reopened.what) : number(side, 'reopened', `${Math.round(value.rate * 100)}%`)}
-      <p className="results-muted">{count(side, 'reopened', m.reopened.of(value.reopened, value.resolutions))}</p>
-    </>;
-  };
-  const volume = (side: Side) => {
-    if (blocked(side)) return blocked(side);
-    const value = side.window?.volume;
-    if (!value) return null;
-    return <>
-      {value.per_week === null ? <><p className="results-value">{value.count}</p><p className="results-muted">{value.count === 0 ? m.volume.none : m.volume.tooShort}</p></>
-        : number(side, 'volume', m.volume.value(perWeek(value.per_week)))}
-      {value.per_week !== null && <p className="results-muted">{m.volume.detail(value.count, weeks(value.days), range(value.from, side.window!.created.to, timezone))}</p>}
-    </>;
-  };
-  const handle = (side: Side) => {
-    if (side === after) return <>{windowLine(side, true)}<p className="results-muted">{m.handle.live}</p></>;
-    if (blocked(side)) return blocked(side);
-    const value = side.window?.handle;
-    if (!value) return null;
-    return <>
-      {windowLine(side, true)}
-      {value.median_minutes === null ? tooFew(value.conversations, m.handle.what) : number(side, 'handle', formatMinutes(value.median_minutes))}
-      {value.median_minutes !== null && <p className="results-muted">{count(side, 'handle', m.handle.logged(value.conversations))}</p>}
-    </>;
-  };
-
+  const showBaseline = results.baseline_state !== 'none';
+  const number = (metric: string, value: string) => after.snapshot
+    ? link({ result: `${after.snapshot.id}:${after.key}.${metric}`, className: 'results-number', children: value }) : <span className="results-number">{value}</span>;
   const comparable = withBaseline && status !== 'FAILED';
   const b = before.window;
   const a = after.window;
-  const rows: Row[] = [
-    { name: m.firstResponse.name, how: m.firstResponse.how, before: firstResponse(before), after: firstResponse(after),
-      change: comparable && b?.first_response.median_seconds != null && a?.first_response.median_seconds != null ? timeChange(b.first_response.median_seconds, a.first_response.median_seconds) : undefined },
-    { name: m.resolution.name, how: m.resolution.how, before: resolution(before), after: resolution(after),
-      change: comparable && !available && !oldImport && b?.resolution?.median_seconds != null && a?.resolution?.median_seconds != null ? timeChange(b.resolution.median_seconds, a.resolution.median_seconds) : undefined },
-    { name: m.reopened.name, how: m.reopened.how, before: reopened(before), after: reopened(after) },
-    { name: m.volume.name, how: m.volume.how, before: volume(before), after: volume(after),
-      change: comparable && b?.volume.per_week != null && a?.volume.per_week != null ? volumeChange(b.volume.per_week, a.volume.per_week) : undefined },
-    { name: m.handle.name, how: m.handle.how, before: handle(before), after: handle(after) },
-  ];
+  const rows = resultsRows({ before, after, timezone, link, sourceName, helpScout, oldImport, available, withBaseline, comparable });
 
   // The share page speaks of the team in the third person and says nothing the team must act on.
   const how = (text: string) => (shared ? text.replace(/your team/g, 'the team').replace(/Your team/g, 'The team') : text);
@@ -218,12 +146,12 @@ export function ResultsPage(props: ResultsPageProps) {
     : <div key="unverified" className="results-notice results-notice-warn"><p>{m.unverified}</p>{importLink}</div>);
   if (withBaseline && status === 'FAILED') notices.push(<div key="failed" className="results-notice results-notice-danger"><p>{m.failed}</p>{importLink}</div>);
   if (oldImport) notices.push(<div key="old" className="results-notice"><p>{m.oldImport}</p>{importLink}</div>);
-  if (available && key === '30d' && current?.history_since) {
+  // Without an import there is no comparison to wait for: each row says its own state.
+  if (showBaseline && available && key === '30d' && current?.history_since) {
     notices.push(<div key="available" className="results-notice"><p>{m.availableNotice(day(available, timezone), day(current.history_since, timezone, true))}</p>
       {!current.windows['7d'].available_on && <button type="button" onClick={() => onWindow('7d')}>{m.showLast7}</button>}</div>);
   }
 
-  const showBaseline = results.baseline_state !== 'none';
   const aiWindow = a?.ai;
   const saved = results.hours_saved[key];
   const savedCell = (() => {
@@ -237,8 +165,7 @@ export function ResultsPage(props: ResultsPageProps) {
     return <p className="results-muted">{m.ai.tooFew(key)}</p>;
   })();
 
-  return <main className="settings-page results-page">
-    {header}
+  const body = <>
     {notices.length > 0 && !shared && <div className="results-notices">{notices}</div>}
     {shared && withBaseline && status === 'UNVERIFIED' && <p className="results-notice results-notice-warn">{m.share.unverified}</p>}
     {!showBaseline && !shared && <section className="results-card results-empty" aria-labelledby="results-no-import">
@@ -254,26 +181,31 @@ export function ResultsPage(props: ResultsPageProps) {
         {showBaseline && <div><p className="results-head-title">{m.change}</p></div>}
       </div>
       {rows.map((row) => <section key={row.name} className="results-row" aria-label={row.name}>
-        <div className="results-metric"><h2>{row.name}</h2><p><strong>{m.howWeCount}</strong> {how(row.how)}</p></div>
-        {showBaseline && <div className="results-cell">{cellLabel(before)}{withBaseline ? row.before : <p className="results-muted">{m.ai.needsBaseline}</p>}</div>}
-        <div className="results-cell">{cellLabel(after)}{current ? row.after : <p className="results-muted">{m.calculating}</p>}</div>
+        <div className="results-metric heading-with-tip"><h2>{row.name}</h2><HelpTip label={row.name} text={`${how(row.how)} ${row.note}`.trim()} /></div>
+        {showBaseline && <div className="results-cell">{cellLabel(before, row.resolved)}{withBaseline ? row.before : <p className="results-muted">{m.ai.needsBaseline}</p>}</div>}
+        <div className="results-cell">{cellLabel(after, row.resolved)}{current ? row.after : <p className="results-muted">{m.calculating}</p>}</div>
         {showBaseline && <div className="results-cell results-change-cell"><p className="results-cell-label">{m.change}</p>
           {current ? <ChangeCell change={row.change} /> : <p className="results-change-none">{m.waitingForNumbers}</p>}</div>}
       </section>)}
     </section>
+    <ResultsSatisfaction snapshot={current} window={key} timezone={timezone} link={link} settings={ratings} settingsLink={ratingsLink} shared={Boolean(shared)} />
     <section className="results-card results-ai" aria-labelledby="results-ai">
-      <header><h2 id="results-ai">{m.ai.heading}</h2>{a && <p className="results-muted">{m.decided(range(a.created.from, a.created.to, timezone, true))}</p>}</header>
-      <p className="results-ai-how"><strong>{m.howWeCount}</strong> {m.ai.how}</p>
+      <header><div className="heading-with-tip"><h2 id="results-ai">{m.ai.heading}</h2><HelpTip label={m.ai.heading} text={m.ai.how} /></div>{a && <p className="results-muted">{m.decided(range(a.created.from, a.created.to, timezone, true))}</p>}</header>
       <div className="results-ai-grid">
-        <div><p className="results-cell-title">{m.ai.unchanged}</p>{aiWindow ? <>{number(after, 'ai_sent_unchanged', String(aiWindow.sent_unchanged))}
+        <div><p className="results-cell-title">{m.ai.unchanged}</p>{aiWindow ? <>{number('ai_sent_unchanged', String(aiWindow.sent_unchanged))}
           <p className="results-muted">{m.ai.unchangedDetail(aiWindow.conversations_sent_unchanged)}</p></> : <p className="results-muted">{m.calculating}</p>}</div>
-        <div><p className="results-cell-title">{m.ai.edited}</p>{aiWindow && number(after, 'ai_sent_edited', String(aiWindow.sent_edited))}</div>
-        <div><p className="results-cell-title">{m.ai.discarded}</p>{aiWindow && number(after, 'ai_discarded', String(aiWindow.discarded))}</div>
+        <div><p className="results-cell-title">{m.ai.edited}</p>{aiWindow && number('ai_sent_edited', String(aiWindow.sent_edited))}</div>
+        <div><p className="results-cell-title">{m.ai.discarded}</p>{aiWindow && number('ai_discarded', String(aiWindow.discarded))}</div>
         <div className="results-saved"><p className="results-cell-title">{m.ai.hoursSaved}</p>{savedCell}</div>
       </div>
+      {!shared && <ResultsAuto snapshot={current} window={key} link={link} />}
+      {!shared && <ResultsShadow snapshot={current} window={key} link={link} isAdmin={isAdmin} turnOn={turnOnDrafts} live={autoAnswerOf(current, key) !== undefined} />}
     </section>
+    {!shared && backtest}
+    {!shared && helpCenter}
     {!shared && (admin ?? (!isAdmin && <p className="results-muted results-agent-note">{m.agentNote}</p>))}
     <footer className="results-footer"><a href={m.definitionsURL} target="_blank" rel="noreferrer">{shared ? m.share.definitions : m.fullDefinitions}</a>
       <span className="results-muted">{shared ? m.share.madeWith : m.footer}</span></footer>
-  </main>;
+  </>;
+  return shared ? <main className="settings-page results-page results-shared">{header}{sharedHistory}{body}</main> : teamPage(body);
 }

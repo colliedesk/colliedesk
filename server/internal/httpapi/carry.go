@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"github.com/colliedesk/colliedesk/server/internal/livechat"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -15,6 +16,10 @@ import (
 // never resets a rate limit, breaks an export link, loses a video upload's place or forgets an alert, and
 // shutdown waits for every GitHub send of every configuration. One Carry serves every API of a process.
 type Carry struct {
+	// liveHub wakes the long-polls of live chat; one per process, listening once (Server.RunLive).
+	liveHub *livechat.Hub
+	// live bounds the visitors' live chat requests per address and chat.
+	live                                *liveChatLimiters
 	exports                             *exportLimiter
 	exportLinks                         *exportLinks
 	webForms, webFormClients            *webFormLimiter
@@ -22,9 +27,15 @@ type Carry struct {
 	cursorCalls, problemReports         *webFormLimiter
 	testMessages, migrationRequests     *webFormLimiter
 	helpCenterPages, helpCenterSearches *webFormLimiter
+	helpCenterVotes                     *webFormLimiter
+	helpCenterRequests                  *webFormLimiter
+	helpCenterSuggestions               *webFormLimiter
+	requestSuggestions, requestsAvoided *webFormLimiter
 	helpCenterHostLookups               *webFormLimiter
+	channelFileLookups                  *webFormLimiter
 	certificateNotes                    *webFormLimiter
 	operatorSignIns, operatorSignInIPs  *webFormLimiter
+	refusedLinks                        *webFormLimiter
 	mailImageLimits                     *mailImageLimiter
 	liveChecks                          *helpcenter.LiveChecks
 	alerted                             *alertedSubscriptions
@@ -35,6 +46,7 @@ type Carry struct {
 	trial                               *trialEvidence
 	helpChat                            *helpChatLimiters
 	chatGate                            *ai.ChatGate
+	oauth                               *oauthState
 	// Hot holds the settings read at each use; Store applies a change at once.
 	Hot *Hot
 }
@@ -46,6 +58,10 @@ const (
 	operatorSignInsPerMinute           = 5
 	operatorSignInsPerAddressPerMinute = 60
 )
+
+// channelFileLookupsPerAddress bounds the channel types' public files (a provider's site verification
+// file) one client address may ask for per minute; each name that looks like one is a privileged lookup.
+const channelFileLookupsPerAddress = 30
 
 // NewCarry makes the state a process's APIs share, sized by config as New would.
 func NewCarry(config Config) *Carry {
@@ -63,13 +79,21 @@ func NewCarry(config Config) *Carry {
 		testMessages:      newWindowLimiter(testMessagesPerHour, webFormMaxKeys, time.Hour),
 		migrationRequests: newWindowLimiter(migrationRequestsPerHour, webFormMaxKeys, time.Hour),
 		helpCenterPages:   newWebFormLimiter(helpCenterPagesPerAddress, webFormMaxKeys), helpCenterSearches: newWebFormLimiter(helpCenterSearchesPerAddress, webFormMaxKeys),
+		helpCenterVotes:       newWebFormLimiter(helpCenterVotesPerAddress, webFormMaxKeys),
+		helpCenterRequests:    newWebFormLimiter(webFormMaxPerWorkspace, webFormMaxKeys),
+		helpCenterSuggestions: newWebFormLimiter(helpCenterSuggestionsPerAddress, webFormMaxKeys),
+		requestSuggestions:    newWindowLimiter(requestSuggestionsPerMinute, webFormMaxKeys, time.Minute),
+		requestsAvoided:       newWindowLimiter(requestsAvoidedPerHour, webFormMaxKeys, time.Hour),
 		helpCenterHostLookups: newWebFormLimiter(helpCenterHostLookupsPerAddress, webFormMaxKeys), certificateNotes: newWindowLimiter(1, webFormMaxKeys, time.Hour),
-		operatorSignIns:   newWindowLimiter(operatorSignInsPerMinute, webFormMaxKeys, time.Minute),
-		operatorSignInIPs: newWindowLimiter(operatorSignInsPerAddressPerMinute, webFormMaxKeys, time.Minute),
-		mailImageLimits:   newMailImageLimiter(config.MailImageConcurrency, config.MailImageWorkspaceConcurrency, config.MailImageQueueWait),
-		liveChecks:        helpcenter.NewLiveChecks(helpCenterLiveChecks, helpCenterLiveCheckBackoff, helpCenterLiveCheckHosts, clock),
-		alerted:           &alertedSubscriptions{}, kbUploads: &kbUploadGate{}, kbUploadStart: &sync.Mutex{}, dispatches: &sync.WaitGroup{},
+		channelFileLookups: newWebFormLimiter(channelFileLookupsPerAddress, webFormMaxKeys),
+		operatorSignIns:    newWindowLimiter(operatorSignInsPerMinute, webFormMaxKeys, time.Minute),
+		operatorSignInIPs:  newWindowLimiter(operatorSignInsPerAddressPerMinute, webFormMaxKeys, time.Minute),
+		refusedLinks:       newWindowLimiter(refusedLinksPerAddressPerMinute, webFormMaxKeys, time.Minute),
+		mailImageLimits:    newMailImageLimiter(config.MailImageConcurrency, config.MailImageWorkspaceConcurrency, config.MailImageQueueWait),
+		liveChecks:         helpcenter.NewLiveChecks(helpCenterLiveChecks, helpCenterLiveCheckBackoff, helpCenterLiveCheckHosts, clock),
+		alerted:            &alertedSubscriptions{}, kbUploads: &kbUploadGate{}, kbUploadStart: &sync.Mutex{}, dispatches: &sync.WaitGroup{},
 		founding: &foundingState{}, trial: &trialEvidence{}, helpChat: &helpChatLimiters{}, chatGate: ai.NewChatGate(),
+		oauth: newOAuthState(), live: newLiveChatLimiters(),
 	}
 }
 
@@ -83,6 +107,11 @@ type HotSettings struct {
 	ProblemReportWorkspace string
 	KBVideoMaxBytes        int64
 	MailImageCacheBytes    int64
+	// KBSearchRetention is kb_searches.retention_days: the daily job deletes help center searches older.
+	KBSearchRetention time.Duration
+	// KBEmailPerSender and KBEmailPerWorkspace are kb_email.max_per_sender_per_hour and
+	// kb_email.max_per_workspace_per_hour; 0 is the default (domain.KBEmailCaps).
+	KBEmailPerSender, KBEmailPerWorkspace int
 	// RequireTOTP is operator.require_totp: an operator must set up an authenticator to sign in.
 	RequireTOTP bool
 }

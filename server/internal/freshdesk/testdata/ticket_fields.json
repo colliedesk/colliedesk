@@ -1,0 +1,10 @@
+[
+  {"id": 1, "name": "requester", "label": "Search a requester", "type": "default_requester", "default": true, "required_for_closure": false},
+  {"id": 2, "name": "status", "label": "Status", "type": "default_status", "default": true, "required_for_closure": true,
+   "choices": {"2": ["Open", "Being processed"], "5": ["Closed", "Closed"]}},
+  {"id": 10, "name": "cf_order_number", "label": "Order number", "type": "custom_text", "default": false, "required_for_closure": false},
+  {"id": 11, "name": "cf_plan", "label": "Plan", "type": "custom_dropdown", "default": false, "required_for_closure": true,
+   "choices": ["Free", "Pro", "Enterprise"]},
+  {"id": 12, "name": "cf_region", "label": "Region", "type": "custom_dropdown", "default": false, "required_for_closure": false,
+   "choices": ["EU", "US"]}
+]

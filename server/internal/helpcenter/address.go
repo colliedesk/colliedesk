@@ -1,12 +1,13 @@
 package helpcenter
 
 import (
-	"fmt"
 	"net"
 	"net/url"
 	"strconv"
 	"strings"
 
+	"github.com/colliedesk/colliedesk/server/internal/configerr"
+	"github.com/colliedesk/colliedesk/server/internal/domain"
 	"github.com/colliedesk/colliedesk/server/internal/email"
 	"github.com/colliedesk/colliedesk/server/internal/workspacehost"
 )
@@ -38,6 +39,17 @@ func SiteURL(origin, domain, slug, custom string) string {
 	return scheme + "://" + host + port + base
 }
 
+// HelpCenterAddress is the public address of help center site, without a trailing slash: its custom
+// domain once one is active (CustomHost); else, for a help center other than the primary, /<handle>
+// below the primary's address (on the primary's custom domain, PrimaryHost, when it has one); else the
+// primary's own address (SiteURL). The site pages and the Freshdesk import's links both use it.
+func HelpCenterAddress(origin, hostDomain string, site domain.HelpCenterSite) string {
+	if site.Handle == "" || site.CustomHost != "" {
+		return SiteURL(origin, hostDomain, site.Slug, site.CustomHost)
+	}
+	return SiteURL(origin, hostDomain, site.Slug, site.PrimaryHost) + "/" + site.Handle
+}
+
 // URL is SiteURL for a workspace without a custom domain.
 func URL(origin, domain, slug string) string { return SiteURL(origin, domain, slug, "") }
 
@@ -50,6 +62,12 @@ func ArticleURL(origin, domain, slug, custom string, number int64, articleSlug s
 // ArticlePath is an article's path below its help center's address.
 func ArticlePath(number int64, articleSlug string) string {
 	return "/a/" + strconv.FormatInt(number, 10) + "-" + url.PathEscape(articleSlug)
+}
+
+// TranslationPath is the address of an article's version in another language below its help
+// center's address: the language, then the article's path with the translation's own slug.
+func TranslationPath(locale string, number int64, translationSlug string) string {
+	return "/" + url.PathEscape(locale) + ArticlePath(number, translationSlug)
 }
 
 // CollectionPath is a collection's path below its help center's address: /c/ and the slugs of the
@@ -100,7 +118,7 @@ func DomainClaim(name, domain string) (string, bool) {
 func DomainFromEnv(getenv func(string) string) (string, error) {
 	domain := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(getenv("HELP_CENTER_DOMAIN"))), ".")
 	if domain != "" && (!email.ValidHostname(domain) || !strings.Contains(domain, ".")) {
-		return "", fmt.Errorf("HELP_CENTER_DOMAIN must be a domain name such as example.com, got %q", domain)
+		return "", configerr.Say("help_center_domain_invalid", configerr.Params{"domain": domain})
 	}
 	return domain, nil
 }

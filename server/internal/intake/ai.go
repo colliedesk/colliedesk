@@ -42,8 +42,8 @@ func (openGate) Open(context.Context, GateQuery) bool { return true }
 // OpenGate opens every gate: for tests and evaluation, never a default.
 var OpenGate Gate = openGate{}
 
-// readinessGate opens an action's gate when the scope's readiness for the model and the prompt's
-// Version does (people's explicit labels and offline evaluations), or an admin opened it by hand.
+// readinessGate opens an action's gate when the scope's readiness for the prompt's Version (labels and
+// evaluations of any model) does (people's explicit labels and offline evaluations), or an admin opened it by hand.
 type readinessGate struct {
 	store *store.Store
 	now   func() time.Time
@@ -90,7 +90,8 @@ func (s *Service) runAI(ctx context.Context, run *ai.Run) error {
 	if g.State != store.GatheringDeciding && g.State != store.GatheringReview && g.State != store.GatheringApplied {
 		return run.Record(ctx, func(pgx.Tx) error { return nil })
 	}
-	// Turned off since the card was queued: nothing reaches the model, and the card is the rules' now.
+	// Turned off since the card was queued: nothing reaches the model, and the sweep gives the card back to
+	// the rules.
 	if snap.Level != levelAuto && snap.Level != levelSuggest {
 		return &ai.TaskError{Code: ai.CodeAutomationOff, Cancelled: true}
 	}
@@ -165,6 +166,9 @@ func (s *Service) runAI(ctx context.Context, run *ai.Run) error {
 	if reason == "" {
 		applied, err := s.applyAI(ctx, workspaceID, gatheringID, decision, detail)
 		switch {
+		case errors.Is(err, store.ErrGatheringChanged):
+			// The customer added to the card while AI read it: the task was let go, a new one reads all of it.
+			return run.Record(ctx, func(pgx.Tx) error { return nil })
 		case errors.Is(err, store.ErrNotACandidate):
 			// The conversation it named stopped being one the card may join (closed, merged, gone).
 			reason = "target_changed"
@@ -190,12 +194,12 @@ func (s *Service) runAI(ctx context.Context, run *ai.Run) error {
 		waiting, err = store.RecordAIDecision(ctx, tx, workspaceID, gatheringID, input, s.now().UTC())
 		return err
 	})
-	if err != nil || !waiting || snap.Level != levelAuto {
+	if err != nil || !waiting {
 		return err
 	}
-	// At auto the card waited for AI; what it did not do, the rules do now.
-	err = s.applyRules(ctx, store.DueGathering{WorkspaceID: workspaceID, ID: gatheringID, RulesAction: g.Rules.Action, RulesTarget: deref(g.Rules.TargetConversationID)},
-		store.IntakeApply{Decider: store.DecidedByRules, Fallback: code != ""}, reviewReasonFor(reason))
+	// At auto the card waited for AI; what it did not do on its own, a person decides.
+	err = s.store.SetGatheringState(ctx, workspaceID, gatheringID, Review, reviewReasonFor(reason),
+		store.IntakeApply{Decider: store.DecidedByRules, Fallback: code != "", Seen: snap.EventIDs}, s.now().UTC())
 	if errors.Is(err, store.ErrGatheringDecided) {
 		return nil
 	}
@@ -209,7 +213,8 @@ const (
 
 // notApplied is why AI's decision is not applied on its own, "" when it is: only at auto, on a card that
 // waits for it, through an open gate, sure enough, about what it could read without a credential, soon
-// enough, and for attach the one conversation of the customer it could mean. Whether that conversation is
+// enough, and for attach, when the scope asks for it (attach_requires_single_candidate), while the customer has
+// at most one unresolved conversation among the candidates, however sure AI is. Whether that conversation is
 // still one the card may join is checked when the decision is applied (store.ErrNotACandidate).
 func (s *Service) notApplied(ctx context.Context, workspaceID, model string, snap store.IntakeSnapshot, options ai.IntakeOptions, built prompt.Context, d Decision, code string) string {
 	g := snap.Gathering
@@ -232,14 +237,49 @@ func (s *Service) notApplied(ctx context.Context, workspaceID, model string, sna
 		return "below_threshold"
 	case d.Action == prompt.ActionAttach && *options.AttachRequiresSingleCandidate && customersConversations(snap) > 1:
 		return "several_candidates"
+	case d.Action == prompt.ActionIgnore && otherCustomersWrote(snap):
+		return "other_customers"
 	}
 	return ""
+}
+
+// otherCustomersWrote says whether a customer other than the card's wrote in what AI read (the messages
+// before the card, or a message one of them quotes): their words may ask AI to set this customer aside,
+// so an ignore waits for a person.
+func otherCustomersWrote(snap store.IntakeSnapshot) bool {
+	if len(snap.Items) == 0 {
+		return false
+	}
+	sender := personOf(snap.Items[0].ChatItem)
+	other := func(item store.ChatItem) bool {
+		person := personOf(item)
+		return !person.Team && person.Key != sender.Key
+	}
+	for _, item := range snap.Before {
+		if other(item.ChatItem) {
+			return true
+		}
+	}
+	for _, item := range snap.Items {
+		if other(item.ChatItem) {
+			return true
+		}
+	}
+	for _, item := range snap.Quoted {
+		if other(item.ChatItem) {
+			return true
+		}
+	}
+	return false
 }
 
 // applyAI applies AI's decision through Decide; false when someone decided the card first.
 func (s *Service) applyAI(ctx context.Context, workspaceID, gatheringID string, d Decision, detail store.AIDecisionDetail) (bool, error) {
 	d.Detail = detail
 	_, err := s.Decide(ctx, workspaceID, gatheringID, d, store.DecidedByAI, store.ChannelActor{})
+	if errors.Is(err, store.ErrGatheringChanged) {
+		return false, err
+	}
 	var conflict *ConflictError
 	if errors.As(err, &conflict) {
 		return false, nil
@@ -258,6 +298,10 @@ func reviewReasonFor(notApplied string) string {
 		return "too_old"
 	case "error":
 		return store.ReviewAIUnavailable
+	case "level_suggest":
+		return store.ReviewAISuggests
+	case "target_changed":
+		return store.ReviewTargetChanged
 	}
 	return "ai_unsure"
 }
@@ -336,7 +380,7 @@ func snapshotFor(snap store.IntakeSnapshot, options ai.IntakeOptions, images []a
 	}
 	for _, c := range snap.Candidates {
 		out.Candidates = append(out.Candidates, prompt.Candidate{ConversationID: c.ConversationID, Status: c.Status, UpdatedAt: c.UpdatedAt, Subject: c.Subject,
-			LastMessage: c.LastMessage, Reporter: prompt.Person{Key: "contact:" + c.ContactID, Name: c.ContactName}})
+			LastMessage: c.LastMessage, Reporter: prompt.Person{Key: "contact:" + c.ContactID, Name: c.ContactName}, Ref: c.DisplayRef})
 	}
 	if snap.Contact != nil {
 		if consented("contact_profile") {

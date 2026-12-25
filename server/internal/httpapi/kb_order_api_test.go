@@ -129,7 +129,9 @@ func TestKnowledgeBaseOrderIsTheOrderOfTheHelpCenterTheCollectionListAndTheReply
 	// After an order by hand, a new or moved article goes last instead of jumping to the top.
 	echo := kbArticle(t, api, admin, map[string]any{"collection_id": billing.ID, "title": "Aaa newest", "body_md": "e", "status": "published"})
 	moved := kbArticle(t, api, admin, map[string]any{"collection_id": accounts.ID, "title": "Aab moved", "body_md": "m", "status": "published"})
-	kbCall(t, api, http.MethodPatch, "/api/v1/kb/articles/"+moved.ID, map[string]any{"updated_at": moved.UpdatedAt, "collection_id": billing.ID}, admin, http.StatusOK, nil)
+	var move kbDraftedArticle
+	kbCall(t, api, http.MethodPatch, "/api/v1/kb/articles/"+moved.ID, map[string]any{"updated_at": moved.UpdatedAt, "collection_id": billing.ID}, admin, http.StatusOK, &move)
+	kbPublishDraft(t, api, admin, moved.ID, move.Draft.UpdatedAt, nil)
 	if got := kbSearch(t, api, admin, "collection_id="+billing.ID); !slices.Equal(got, []string{"Charlie taxes", "Delta draft", "Alpha invoices", "Bravo refunds", echo.Title, "Aab moved"}) {
 		t.Fatalf("collection list after a new and a moved article = %v", got)
 	}
@@ -218,15 +220,9 @@ func TestKnowledgeBaseOrderTokenTiers(t *testing.T) {
 	first := kbArticle(t, api, admin, map[string]any{"collection_id": collection.ID, "title": "First", "body_md": "1"})
 	second := kbArticle(t, api, admin, map[string]any{"collection_id": collection.ID, "title": "Second", "body_md": "2"})
 
-	filed := accepted(t, api, http.MethodPut, "/api/v1/kb/order", kbOrderBody(collection.ID, []string{}, []string{second.ID, first.ID}), read)
+	refused(t, api, http.MethodPut, "/api/v1/kb/order", kbOrderBody(collection.ID, []string{}, []string{second.ID, first.ID}), read, "kb_articles:update")
 	if got := kbSearch(t, api, admin, "collection_id="+collection.ID); !slices.Equal(got, []string{"First", "Second"}) {
-		t.Fatalf("a proposal reordered before approval: %v", got)
-	}
-	if response := approve(t, api, admin, filed.RequestID, nil); response.Code != http.StatusOK {
-		t.Fatalf("approve order status=%d body=%s", response.Code, response.Body.String())
-	}
-	if got := kbSearch(t, api, admin, "collection_id="+collection.ID); !slices.Equal(got, []string{"Second", "First"}) {
-		t.Fatalf("order after approval = %v", got)
+		t.Fatalf("a refused call reordered: %v", got)
 	}
 	kbCall(t, api, http.MethodPut, "/api/v1/kb/order", kbOrderBody(collection.ID, []string{}, []string{first.ID, second.ID}), send, http.StatusOK, nil)
 	if got := kbSearch(t, api, admin, "collection_id="+collection.ID); !slices.Equal(got, []string{"First", "Second"}) {

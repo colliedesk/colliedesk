@@ -6,10 +6,13 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/autofixworker"
 	"github.com/colliedesk/colliedesk/server/internal/channels"
 	"github.com/colliedesk/colliedesk/server/internal/channels/channelemail"
+	"github.com/colliedesk/colliedesk/server/internal/channels/hcrequest"
 	"github.com/colliedesk/colliedesk/server/internal/channels/helpchat"
 	"github.com/colliedesk/colliedesk/server/internal/channels/pipeline"
 	"github.com/colliedesk/colliedesk/server/internal/channels/registry"
 	"github.com/colliedesk/colliedesk/server/internal/channels/zalo"
+	"github.com/colliedesk/colliedesk/server/internal/livechat"
+	"github.com/colliedesk/colliedesk/server/internal/netguard"
 	"io"
 	"log/slog"
 	"net"
@@ -28,11 +31,16 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/email"
 	"github.com/colliedesk/colliedesk/server/internal/github"
 	"github.com/colliedesk/colliedesk/server/internal/google"
+	"github.com/colliedesk/colliedesk/server/internal/hcanalytics"
 	"github.com/colliedesk/colliedesk/server/internal/helpcenter"
 	"github.com/colliedesk/colliedesk/server/internal/importjobs"
 	"github.com/colliedesk/colliedesk/server/internal/intake"
+	"github.com/colliedesk/colliedesk/server/internal/lifecycle"
+	"github.com/colliedesk/colliedesk/server/internal/mailgate"
 	"github.com/colliedesk/colliedesk/server/internal/mailimage"
+	"github.com/colliedesk/colliedesk/server/internal/metaconversions"
 	"github.com/colliedesk/colliedesk/server/internal/microsoft"
+	"github.com/colliedesk/colliedesk/server/internal/pageview"
 	"github.com/colliedesk/colliedesk/server/internal/polar"
 	"github.com/colliedesk/colliedesk/server/internal/resend"
 	"github.com/colliedesk/colliedesk/server/internal/serverconfig"
@@ -43,10 +51,8 @@ import (
 
 const sessionCookie = "colliedesk_session"
 
-// Mailer hands one composed message to the mail relay (the shape of email.SMTPSender).
-type Mailer interface {
-	Send(ctx context.Context, from string, to []string, message []byte) error
-}
+// Mailer hands one composed message of a workspace to the mail relay; a sandbox sends none.
+type Mailer = mailgate.Mailer
 
 type Config struct {
 	Origin string
@@ -111,6 +117,9 @@ type Config struct {
 	// LookupCNAME returns the end of a host name's CNAME chain, for the help center's custom domain
 	// check; nil uses the system resolver.
 	LookupCNAME func(ctx context.Context, host string) (string, error)
+	// OAuthMetadataClient fetches the client ID metadata documents of AI apps; nil is the guarded client
+	// (oauth-clients.go). Tests set one that reaches their local server.
+	OAuthMetadataClient *http.Client
 	// HelpCenterAddressTransport opens a custom domain's help center address after a DNS check proved
 	// the claim; nil dials public addresses only and checks certificates (helpcenter.NewAddressTransport).
 	HelpCenterAddressTransport http.RoundTripper
@@ -141,6 +150,12 @@ type Config struct {
 	// Funnel receives the cloud's trial, activation (email channel, reply, teammate) and payment
 	// events; nil records nothing.
 	Funnel FunnelRecorder
+	// Lifecycle is the trial email sequence of cloud sign-ups (#242): the operator console's Trials screen
+	// reads it and sends its drafts through it. Nil reads only, and sends nothing.
+	Lifecycle *lifecycle.Service
+	// MetaConversions reports trials and first payments of sign-ups from Meta ads to Meta's Conversions API
+	// (queued here, sent by metaconversions.Worker). Zero on a self-hosted server: it reports nothing.
+	MetaConversions metaconversions.Config
 	// ProductAnalytics is the PostHog project the web app reports to; nil (telemetry turned off
 	// with DISABLE_TELEMETRY or DO_NOT_TRACK, or a development build) keeps it from loading.
 	ProductAnalytics *ProductAnalytics
@@ -157,6 +172,13 @@ type Config struct {
 	// settings and what they hold stay: the app hides them, the routes that use them answer 409 feature_off,
 	// and what keeps their data whole (webhooks, inbound mail, keep-alive) runs on (feature-switches.go).
 	SwitchedOff map[string]bool
+	// PageViews receives an event for each public help center page a reader is served (the view counter,
+	// kbviews); nil sends none. The process owns it, so it outlives a configuration reload.
+	PageViews pageview.Consumer
+	// Analytics sends the page views of workspaces that turned on help center analytics to their GA4 or
+	// Plausible; the process owns it, and it is also in PageViews. nil leaves the settings editable but
+	// sends nothing and refuses a test send.
+	Analytics *hcanalytics.Sender
 	// Carry is the state the APIs of one process share across configurations (re-serve); nil makes a new one.
 	Carry *Carry
 	// OperatorOrigin is OPERATOR_ORIGIN: the operator console's own host. Empty serves it at Origin/operator.
@@ -201,7 +223,10 @@ type API struct {
 	limits bool
 	// helpChat bounds the help center's AI chat per client address.
 	helpChat *helpChatLimiters
-	config   Config
+	// liveHub wakes live chat long-polls; live bounds the visitors' live chat requests.
+	liveHub *livechat.Hub
+	live    *liveChatLimiters
+	config  Config
 	// db and preview count, across workspaces, what an operator's change would do (numbers only).
 	db      *database.DB
 	preview *serverconfig.Preview
@@ -226,17 +251,30 @@ type API struct {
 	// webForms limits the public web form per client address and workspace.
 	webForms       *webFormLimiter
 	webFormClients *webFormLimiter
-	// helpCenterPages and helpCenterSearches count each client address's help center pages and searches.
+	// helpCenterPages, helpCenterSearches and helpCenterVotes count each client address's help center
+	// pages, searches and votes.
 	helpCenterPages, helpCenterSearches *webFormLimiter
-	helpCenter                          *helpcenter.Site
+	helpCenterVotes                     *webFormLimiter
+	helpCenterSuggestions               *webFormLimiter
+	// requestSuggestions and requestsAvoided count each client address's articles asked for while
+	// writing a request (a web form's), and its presses of "This answered my question" (both forms).
+	requestSuggestions, requestsAvoided *webFormLimiter
+	// helpCenterRequests counts each client address's posts to the request pages (a request, a sign-in
+	// link), as the web form counts its submissions.
+	helpCenterRequests *webFormLimiter
+	helpCenter         *helpcenter.Site
 	// liveChecks bounds the DNS checks the reverse proxy's certificate question starts.
 	liveChecks *helpcenter.LiveChecks
 	// certificateNotes lets the certificate question record a certificate once an hour per host name.
 	certificateNotes *webFormLimiter
 	// operatorSignIns limits the tries of operator links, tickets and client addresses.
 	operatorSignIns, operatorSignInIPs *webFormLimiter
+	// refusedLinks counts, per client address, the one-time links redeem and the invite preview refused.
+	refusedLinks *webFormLimiter
 	// helpCenterHostLookups counts each client address's lookups of host names the server does not know.
 	helpCenterHostLookups *webFormLimiter
+	// channelFileLookups counts each client address's requests for a channel type's public file.
+	channelFileLookups *webFormLimiter
 	// domainChecks limits how often agent tokens make the server look up DNS for one workspace.
 	domainChecks *webFormLimiter
 	// providerChecks limits the domain checks of one workspace that reach the email provider.
@@ -246,6 +284,8 @@ type API struct {
 	cursorCalls *webFormLimiter
 	// problemReports limits the problem reports one agent may file per hour.
 	problemReports *webFormLimiter
+	// oauth limits client registrations and remembers client ID metadata documents.
+	oauth *oauthState
 	// testMessages limits the test messages a workspace sends itself per hour.
 	testMessages *webFormLimiter
 	// migrationRequests limits the Freshdesk migration requests a workspace sends per hour.
@@ -287,8 +327,26 @@ type Server struct {
 // Operators signs in the operators of the server, for the operator MCP endpoint.
 func (s *Server) Operators() *auth.OperatorService { return s.api.config.Operators }
 
+// RunLive listens for live chat writes and wakes the waiting requests, until ctx ends. Every server
+// generation of the process runs it; they share one hub, and a wake-up twice is harmless.
+func (s *Server) RunLive(ctx context.Context) { s.api.liveHub.Run(ctx) }
+
+// LiveHub is the hub of the live chat long-polls.
+func (s *Server) LiveHub() *livechat.Hub { return s.api.liveHub }
+
 // AI is the service of the workspaces' AI settings and task queue, which the worker of the process shares.
 func (s *Server) AI() *ai.Service { return s.api.ai }
+
+// Store is the API's store, which the AI worker sends the replies AI sends by itself through (#281).
+func (s *Server) Store() *store.Store { return s.api.store }
+
+// FoundingLeft is how many Founding places are left and whether that is known, for the trial emails.
+func (s *Server) FoundingLeft() (int, bool) { return s.api.FoundingLeft() }
+
+// TellOperatorOfMissedSubscriptions sends the new-subscription notices the webhook could not.
+func (s *Server) TellOperatorOfMissedSubscriptions(ctx context.Context) {
+	s.api.TellOperatorOfMissedSubscriptions(ctx)
+}
 
 // GitHubSync is Autofix's GitHub side (the reconcile pass, the repository check), nil while the server's
 // GitHub App is not set up.
@@ -328,7 +386,17 @@ func Channels(config Config, outbound store.OutboundPolicy, helpChat helpchat.Co
 	if len(revoke) > 0 {
 		email.RevokeGrant = revoke[0]
 	}
-	registered := registry.New(registry.Config{Email: email, HelpChat: helpChat, Zalo: config.Zalo})
+	zaloConfig := config.Zalo
+	zaloConfig.Origin, zaloConfig.HostDomain = config.Origin, config.HelpCenterDomain
+	// A help center's request channel shows the addresses of its pages, as the help center builds them.
+	requests := hcrequest.Config{Address: func(ctx context.Context, tx pgx.Tx, workspaceID, helpCenterID string) (string, error) {
+		site, found, err := store.HelpCenterSiteIn(ctx, tx, workspaceID, helpCenterID)
+		if err != nil || !found {
+			return "", err
+		}
+		return helpcenter.HelpCenterAddress(config.Origin, config.HelpCenterDomain, site), nil
+	}}
+	registered := registry.New(registry.Config{Email: email, HelpChat: helpChat, HelpCenterRequest: requests, Zalo: zaloConfig})
 	if len(config.ExtraChannelTypes) == 0 {
 		return registered
 	}
@@ -372,18 +440,24 @@ func New(pool *pgxpool.Pool, config Config) *Server {
 		carry = NewCarry(config)
 	}
 	api := &API{config: config, now: clock, limits: limits, exports: carry.exports, exportLinks: carry.exportLinks, webForms: carry.webForms, webFormClients: carry.webFormClients,
-		domainChecks: carry.domainChecks, providerChecks: carry.providerChecks, cursorCalls: carry.cursorCalls, problemReports: carry.problemReports,
-		testMessages: carry.testMessages, migrationRequests: carry.migrationRequests, helpCenterPages: carry.helpCenterPages, helpCenterSearches: carry.helpCenterSearches,
-		helpCenterHostLookups: carry.helpCenterHostLookups, certificateNotes: carry.certificateNotes, operatorSignIns: carry.operatorSignIns, operatorSignInIPs: carry.operatorSignInIPs, mailImageLimits: carry.mailImageLimits, liveChecks: carry.liveChecks,
+		domainChecks: carry.domainChecks, providerChecks: carry.providerChecks, cursorCalls: carry.cursorCalls, problemReports: carry.problemReports, oauth: carry.oauth,
+		testMessages: carry.testMessages, migrationRequests: carry.migrationRequests, helpCenterPages: carry.helpCenterPages, helpCenterSearches: carry.helpCenterSearches, helpCenterVotes: carry.helpCenterVotes, helpCenterSuggestions: carry.helpCenterSuggestions, helpCenterRequests: carry.helpCenterRequests,
+		requestSuggestions: carry.requestSuggestions, requestsAvoided: carry.requestsAvoided,
+		helpCenterHostLookups: carry.helpCenterHostLookups, channelFileLookups: carry.channelFileLookups, certificateNotes: carry.certificateNotes, operatorSignIns: carry.operatorSignIns, operatorSignInIPs: carry.operatorSignInIPs, refusedLinks: carry.refusedLinks, mailImageLimits: carry.mailImageLimits, liveChecks: carry.liveChecks,
 		alerted: carry.alerted, kbUploads: carry.kbUploads, kbUploadStart: carry.kbUploadStart, dispatches: carry.dispatches, founding: carry.founding, helpChat: carry.helpChat,
 		auth: auth.NewWithDB(db, config.Origin).WithWorkspaceHosts(config.HelpCenterDomain).WithClock(clock).WithPlanLimits(limits).WithPlansOnSale(config.Billing.PlansOnSale()),
 		store: store.NewWithDB(db).WithObjects(config.Attachments).WithOutbound(outbound).WithClock(clock).WithPlanLimits(limits).WithPlansOnSale(config.Billing.PlansOnSale()).
-			WithSealKeys(config.Google.Keys)}
+			WithSealKeys(config.Google.Keys).WithHelpCenterHosts(config.Origin, config.HelpCenterDomain).WithArticleAboutLines(helpcenter.AboutLines()).
+			WithSurveyLinks(netguard.LinkableOrigin(config.Origin, config.AI.AllowPrivateBaseURLs))}
 	api.store = api.store.WithChannels(Channels(config, outbound, helpchat.Config{HelpCenterRoutes: api.helpChatRoutes(), HelpCenterAdditions: api.helpChatAdditions,
 		ChatActive: func(ctx context.Context, tx pgx.Tx, workspaceID string) (bool, error) {
 			return api.ai.ChatActiveIn(ctx, tx, workspaceID)
 		}}, api.revokeSealed))
 	api.pipeline = pipeline.New(api.store, clock)
+	if carry.liveHub == nil {
+		carry.liveHub = livechat.New(db)
+	}
+	api.liveHub, api.live = carry.liveHub, carry.live
 	api.auth = api.auth.WithSignupKey(config.SignupHashKey)
 	importKeys := config.ImportKeys
 	if importKeys == nil {
@@ -406,7 +480,13 @@ func New(pool *pgxpool.Pool, config Config) *Server {
 		aiConfig.Keys = config.Google.Keys
 	}
 	aiConfig.PlanLimits = limits
+	// Drafts reach auto only where something proves who sent an email (#281 Q3).
+	aiConfig.ChecksSenders = config.Email.TrustedAuthServID != ""
+	aiConfig.FeedbackLinks = netguard.LinkableOrigin(config.Origin, aiConfig.AllowPrivateBaseURLs)
 	if config.SwitchedOff[serverconfig.FeatureAIServer] {
+		if aiConfig.Server != nil {
+			aiConfig.ServerOffLabel = aiConfig.Server.Label
+		}
 		aiConfig.Server, aiConfig.ServerOff = nil, true
 	}
 	if aiConfig.ChatGate == nil {
@@ -485,7 +565,10 @@ func New(pool *pgxpool.Pool, config Config) *Server {
 	// The CORS preflight of the public web form is sent by the browser, never by an agent.
 	mux.HandleFunc("OPTIONS "+webFormSubmitPattern, api.preflightWebForm)
 	mux.HandleFunc("OPTIONS "+webFormChannelPattern, api.preflightWebForm)
-	return &Server{Handler: withRequestID(api.observeTrial(mux)), api: api}
+	mux.HandleFunc("OPTIONS "+webFormSuggestPattern, api.preflightWebForm)
+	mux.HandleFunc("OPTIONS "+webFormAvoidedPattern, api.preflightWebForm)
+	api.mountOAuth(mux)
+	return &Server{Handler: WithRequestID(api.observeTrial(api.channelFiles(mux))), api: api}
 }
 
 // observeTrial counts, while a trial change runs, the distinct client addresses this process sees, so the
@@ -506,8 +589,11 @@ func Routes() []Route {
 	return []Route{
 		{http.MethodGet, "/api/v1/config", auth.PermissionPublic},
 		{http.MethodPost, "/api/v1/auth/cloud/exchange", auth.PermissionPublic},
+		{http.MethodGet, cloudWorkspacesPath, auth.PermissionPublic},
 		{http.MethodPost, cloudSignupPath, auth.PermissionPublic},
 		{http.MethodPost, "/api/v1/auth/redeem", auth.PermissionPublic},
+		{http.MethodGet, "/api/v1/auth/invite-preview", auth.PermissionPublic},
+		{http.MethodPut, "/api/v1/auth/invite-opened", auth.PermissionPublic},
 		{http.MethodPost, "/api/v1/operator/auth/redeem", auth.PermissionPublic},
 		{http.MethodPost, "/api/v1/operator/auth/totp", auth.PermissionPublic},
 		{http.MethodPost, "/api/v1/operator/auth/cloud", auth.PermissionPublic},
@@ -533,279 +619,481 @@ func Routes() []Route {
 		{http.MethodPost, "/api/v1/operator/operators", auth.PermissionOperator},
 		{http.MethodDelete, "/api/v1/operator/operators/{id}", auth.PermissionOperator},
 		{http.MethodDelete, "/api/v1/operator/sessions/{id}", auth.PermissionOperator},
-		{http.MethodPost, "/api/v1/auth/logout", auth.PermissionAuthenticated},
-		{http.MethodGet, "/api/v1/auth/me", auth.PermissionAuthenticated},
-		{http.MethodGet, "/api/v1/auth/sessions", auth.PermissionAccessRead},
-		{http.MethodDelete, "/api/v1/auth/sessions/{id}", auth.PermissionAccessRead},
-		{http.MethodPost, "/api/v1/auth/tokens", auth.PermissionAuthenticated},
-		{http.MethodPost, "/api/v1/auth/invites", auth.PermissionAccessWrite},
-		{http.MethodGet, "/api/v1/auth/invites", auth.PermissionAccessRead},
-		{http.MethodDelete, "/api/v1/auth/invites/{id}", auth.PermissionAccessWrite},
-		{http.MethodGet, "/api/v1/conversations", auth.PermissionConversationsRead},
-		{http.MethodPost, "/api/v1/conversations", auth.PermissionConversationsWrite},
-		{http.MethodPatch, "/api/v1/conversations", auth.PermissionConversationsWrite},
-		{http.MethodGet, "/api/v1/conversations/{id}", auth.PermissionConversationsRead},
-		{http.MethodPatch, "/api/v1/conversations/{id}", auth.PermissionConversationsWrite},
-		{http.MethodPut, "/api/v1/conversations/{id}/tags/{tagId}", auth.PermissionConversationsWrite},
-		{http.MethodDelete, "/api/v1/conversations/{id}/tags/{tagId}", auth.PermissionConversationsWrite},
-		{http.MethodGet, "/api/v1/conversations/{id}/messages", auth.PermissionConversationsRead},
-		{http.MethodPost, "/api/v1/conversations/{id}/messages", auth.PermissionConversationsWrite},
-		{http.MethodGet, "/api/v1/conversations/{id}/time-entries", auth.PermissionConversationsRead},
-		{http.MethodPut, "/api/v1/conversations/{id}/presence", auth.PermissionConversationsRead},
-		{http.MethodDelete, "/api/v1/conversations/{id}/presence/{clientId}", auth.PermissionConversationsRead},
-		{http.MethodGet, "/api/v1/inbox/activity", auth.PermissionConversationsRead},
-		{http.MethodGet, "/api/v1/attachments/{id}", auth.PermissionConversationsRead},
-		{http.MethodGet, mailimage.ProxyPath, auth.PermissionConversationsRead},
-		{http.MethodGet, "/api/v1/contacts", auth.PermissionContactsRead},
-		{http.MethodPost, "/api/v1/contacts", auth.PermissionContactsWrite},
-		{http.MethodGet, "/api/v1/contacts/{id}", auth.PermissionContactsRead},
-		{http.MethodPatch, "/api/v1/contacts/{id}", auth.PermissionContactsWrite},
-		{http.MethodPost, "/api/v1/contacts/{id}/merges", auth.PermissionContactsWrite},
-		{http.MethodDelete, "/api/v1/contacts/{id}/merges/{mergeId}", auth.PermissionContactsWrite},
-		{http.MethodGet, "/api/v1/agents", auth.PermissionAccessRead},
-		{http.MethodPatch, "/api/v1/workspace/timezone", auth.PermissionAccessWrite},
-		{http.MethodPatch, "/api/v1/workspace/slug", auth.PermissionAccessWrite},
-		{http.MethodGet, "/api/v1/conversation-number-series", auth.PermissionConversationsRead},
-		{http.MethodPut, "/api/v1/conversation-number-series/{series}", auth.PermissionAccessWrite},
-		{http.MethodGet, "/api/v1/response-targets", auth.PermissionConversationsRead},
-		{http.MethodPut, "/api/v1/response-targets", auth.PermissionAccessWrite},
-		{http.MethodPatch, "/api/v1/workspace/name", auth.PermissionAccessWrite},
-		{http.MethodPatch, "/api/v1/agents/me/timezone", auth.PermissionAuthenticated},
-		{http.MethodPatch, "/api/v1/agents/me/sla-alerts", auth.PermissionAuthenticated},
-		{http.MethodPatch, "/api/v1/agents/me/display-name", auth.PermissionAuthenticated},
-		{http.MethodPatch, "/api/v1/agents/{id}", auth.PermissionAccessWrite},
-		{http.MethodGet, "/api/v1/tags", auth.PermissionConversationsRead},
-		{http.MethodPost, "/api/v1/tags", auth.PermissionConversationsWrite},
-		{http.MethodPatch, "/api/v1/tags/{id}", auth.PermissionConversationsWrite},
-		{http.MethodDelete, "/api/v1/tags/{id}", auth.PermissionConversationsWrite},
-		{http.MethodGet, "/api/v1/saved-replies", auth.PermissionConversationsRead},
-		{http.MethodPost, "/api/v1/saved-replies", auth.PermissionConversationsWrite},
-		{http.MethodPatch, "/api/v1/saved-replies/{id}", auth.PermissionConversationsWrite},
-		{http.MethodDelete, "/api/v1/saved-replies/{id}", auth.PermissionConversationsWrite},
-		{http.MethodGet, "/api/v1/saved-replies/trash", auth.PermissionConversationsRead},
-		{http.MethodPost, "/api/v1/saved-replies/{id}/restore", auth.PermissionConversationsWrite},
-		{http.MethodGet, "/api/v1/saved-replies/{id}/versions", auth.PermissionConversationsRead},
-		{http.MethodPost, "/api/v1/saved-replies/{id}/versions/{version}/restore", auth.PermissionConversationsWrite},
-		{http.MethodGet, "/api/v1/saved-views", auth.PermissionConversationsRead},
-		{http.MethodPost, "/api/v1/saved-views", auth.PermissionConversationsWrite},
-		{http.MethodGet, "/api/v1/saved-views/trash", auth.PermissionConversationsRead},
-		{http.MethodPatch, "/api/v1/saved-views/{id}", auth.PermissionConversationsWrite},
-		{http.MethodDelete, "/api/v1/saved-views/{id}", auth.PermissionConversationsWrite},
-		{http.MethodPost, "/api/v1/saved-views/{id}/restore", auth.PermissionConversationsWrite},
-		{http.MethodGet, "/api/v1/kb/collections", auth.PermissionConversationsRead},
-		{http.MethodPost, "/api/v1/kb/collections", auth.PermissionConversationsWrite},
-		{http.MethodGet, "/api/v1/kb/collections/trash", auth.PermissionConversationsRead},
-		{http.MethodPatch, "/api/v1/kb/collections/{id}", auth.PermissionConversationsWrite},
-		{http.MethodDelete, "/api/v1/kb/collections/{id}", auth.PermissionConversationsWrite},
-		{http.MethodPost, "/api/v1/kb/collections/{id}/restore", auth.PermissionConversationsWrite},
-		{http.MethodPut, "/api/v1/kb/order", auth.PermissionConversationsWrite},
-		{http.MethodGet, "/api/v1/kb/articles", auth.PermissionConversationsRead},
-		{http.MethodPost, "/api/v1/kb/articles", auth.PermissionConversationsWrite},
-		{http.MethodGet, "/api/v1/kb/articles/trash", auth.PermissionConversationsRead},
-		{http.MethodGet, "/api/v1/kb/articles/{id}", auth.PermissionConversationsRead},
-		{http.MethodPatch, "/api/v1/kb/articles/{id}", auth.PermissionConversationsWrite},
-		{http.MethodDelete, "/api/v1/kb/articles/{id}", auth.PermissionConversationsWrite},
-		{http.MethodPost, "/api/v1/kb/articles/{id}/restore", auth.PermissionConversationsWrite},
-		{http.MethodGet, "/api/v1/kb/articles/{id}/versions", auth.PermissionConversationsRead},
-		{http.MethodPost, "/api/v1/kb/articles/{id}/versions/{version}/restore", auth.PermissionConversationsWrite},
-		{http.MethodPost, "/api/v1/kb/articles/{id}/ai-exclusion", auth.PermissionConversationsWrite},
-		{http.MethodDelete, "/api/v1/kb/articles/{id}/ai-exclusion", auth.PermissionConversationsWrite},
-		{http.MethodPost, "/api/v1/kb/images", auth.PermissionConversationsWrite},
-		{http.MethodGet, "/api/v1/kb/images/{id}", auth.PermissionConversationsRead},
-		{http.MethodGet, "/api/v1/kb/media", auth.PermissionConversationsRead},
-		{http.MethodPatch, "/api/v1/kb/media/{id}", auth.PermissionConversationsWrite},
-		{http.MethodGet, "/api/v1/kb/media/trash", auth.PermissionConversationsRead},
-		{http.MethodPost, "/api/v1/kb/media/trash", auth.PermissionConversationsWrite},
-		{http.MethodPost, "/api/v1/kb/media/trash-unused", auth.PermissionConversationsWrite},
-		{http.MethodPost, "/api/v1/kb/media/restore", auth.PermissionConversationsWrite},
-		{http.MethodPost, "/api/v1/kb/media/purge", auth.PermissionAccessWrite},
-		{http.MethodDelete, "/api/v1/kb/media/{id}", auth.PermissionConversationsWrite},
-		{http.MethodPost, "/api/v1/kb/media/{id}/restore", auth.PermissionConversationsWrite},
-		{http.MethodPost, "/api/v1/kb/media/{id}/replace", auth.PermissionConversationsWrite},
-		{http.MethodPost, "/api/v1/kb/media-replacements/{id}/undo", auth.PermissionConversationsWrite},
-		{http.MethodPost, "/api/v1/kb/media-uploads", auth.PermissionConversationsWrite},
-		{http.MethodGet, "/api/v1/kb/media-uploads", auth.PermissionConversationsRead},
-		{http.MethodGet, "/api/v1/kb/media-uploads/{id}", auth.PermissionConversationsRead},
-		{http.MethodPut, "/api/v1/kb/media-uploads/{id}", auth.PermissionConversationsWrite},
-		{http.MethodDelete, "/api/v1/kb/media-uploads/{id}", auth.PermissionConversationsWrite},
-		{http.MethodPost, "/api/v1/kb/media-uploads/{id}/complete", auth.PermissionConversationsWrite},
-		{http.MethodGet, "/api/v1/kb/media/{id}", auth.PermissionConversationsRead},
-		{http.MethodPut, "/api/v1/kb/media/{id}/poster", auth.PermissionConversationsWrite},
-		{http.MethodGet, "/api/v1/kb/media/{id}/poster/{version}", auth.PermissionConversationsRead},
-		{http.MethodGet, "/api/v1/kb/media/{id}/details", auth.PermissionConversationsRead},
-		{http.MethodGet, "/api/v1/kb/media/{id}/thumbnail", auth.PermissionConversationsRead},
-		{http.MethodGet, "/api/v1/help-center", auth.PermissionConversationsRead},
-		{http.MethodPut, "/api/v1/help-center", auth.PermissionAccessWrite},
-		{http.MethodGet, "/api/v1/help-center/theme", auth.PermissionConversationsRead},
-		{http.MethodPut, "/api/v1/help-center/theme", auth.PermissionAccessWrite},
-		{http.MethodGet, "/api/v1/help-center/search-console", auth.PermissionConversationsRead},
-		{http.MethodPut, "/api/v1/help-center/search-console", auth.PermissionAccessWrite},
-		{http.MethodGet, "/api/v1/help-center/freshdesk-redirect", auth.PermissionConversationsRead},
-		{http.MethodPost, "/api/v1/help-center/theme/check", auth.PermissionConversationsRead},
-		{http.MethodGet, "/api/v1/help-center/domain", auth.PermissionConversationsRead},
-		{http.MethodPut, "/api/v1/help-center/domain", auth.PermissionAccessWrite},
-		{http.MethodDelete, "/api/v1/help-center/domain", auth.PermissionAccessWrite},
-		{http.MethodPost, "/api/v1/help-center/domain/check", auth.PermissionAccessWrite},
-		{http.MethodPost, "/api/v1/help-center/theme/preview", auth.PermissionConversationsRead},
+		{http.MethodGet, "/api/v1/operator/trials", auth.PermissionOperator},
+		{http.MethodGet, "/api/v1/operator/trials/activation", auth.PermissionOperator},
+		{http.MethodPut, "/api/v1/operator/trials/{workspace_id}/pause", auth.PermissionOperator},
+		{http.MethodDelete, "/api/v1/operator/trials/{workspace_id}/pause", auth.PermissionOperator},
+		{http.MethodGet, "/api/v1/operator/lifecycle-emails", auth.PermissionOperator},
+		{http.MethodPost, "/api/v1/operator/lifecycle-emails/{workspace_id}/{key}/send", auth.PermissionOperator},
+		{http.MethodPost, "/api/v1/operator/lifecycle-emails/{workspace_id}/{key}/discard", auth.PermissionOperator},
+		{http.MethodPost, "/api/v1/auth/logout", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/auth/me", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/auth/sessions", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/auth/sessions/{id}", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/auth/tokens", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/auth/invites", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/auth/invites", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/auth/invites/{id}", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/auth/invites/bulk", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/auth/invites/{id}/resend", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/conversations", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/conversations", auth.PermissionSession},
+		{http.MethodPatch, "/api/v1/conversations", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/conversations/{id}", auth.PermissionSession},
+		{http.MethodPatch, "/api/v1/conversations/{id}", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/conversations/spam", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/conversations/{id}/tags/{tagId}", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/conversations/{id}/tags/{tagId}", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/conversations/{id}/messages", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/conversations/{id}/messages", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/conversations/{id}/time-entries", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/conversations/{id}/time-entries", auth.PermissionSession},
+		{http.MethodPatch, "/api/v1/conversations/{id}/time-entries/{entryId}", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/conversations/{id}/time-entries/{entryId}", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/conversations/{id}/time-entries/{entryId}/restore", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/time-entries/report", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/time-entries/export.csv", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/conversations/{id}/presence", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/conversations/{id}/presence/{clientId}", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/inbox/activity", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/live-chats", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/attachments/{id}", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/attachments/{id}/thumbnail", auth.PermissionSession},
+		{http.MethodGet, mailimage.ProxyPath, auth.PermissionSession},
+		{http.MethodGet, "/api/v1/contacts", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/contacts", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/contacts/{id}", auth.PermissionSession},
+		{http.MethodPatch, "/api/v1/contacts/{id}", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/contacts/{id}/merges", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/contacts/{id}/merges/{mergeId}", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/agents", auth.PermissionSession},
+		{http.MethodPatch, "/api/v1/workspace/timezone", auth.PermissionSession},
+		{http.MethodPatch, "/api/v1/workspace/slug", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/conversation-number-series", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/conversation-number-series/{series}", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/response-targets", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/response-targets", auth.PermissionSession},
+		{http.MethodPatch, "/api/v1/workspace/name", auth.PermissionSession},
+		{http.MethodPatch, "/api/v1/agents/me/timezone", auth.PermissionSession},
+		{http.MethodPatch, "/api/v1/agents/me/sla-alerts", auth.PermissionSession},
+		{http.MethodPatch, "/api/v1/agents/me/display-name", auth.PermissionSession},
+		{http.MethodPatch, "/api/v1/agents/{id}", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/tags", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/tags", auth.PermissionSession},
+		{http.MethodPatch, "/api/v1/tags/{id}", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/tags/{id}", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/saved-replies", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/saved-replies", auth.PermissionSession},
+		{http.MethodPatch, "/api/v1/saved-replies/{id}", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/saved-replies/{id}", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/saved-replies/trash", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/saved-replies/{id}/restore", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/saved-replies/{id}/versions", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/saved-replies/{id}/versions/{version}/restore", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/conversations/{id}/saved-replies/{replyId}/apply", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/conversations/{id}/saved-reply-applications", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/saved-reply-applications/{id}/undo", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/saved-views", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/saved-views", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/saved-views/trash", auth.PermissionSession},
+		{http.MethodPatch, "/api/v1/saved-views/{id}", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/saved-views/{id}", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/saved-views/{id}/restore", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/conversation-fields", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/conversation-fields", auth.PermissionSession},
+		{http.MethodPatch, "/api/v1/conversation-fields/{id}", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/conversation-fields/{id}", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/conversations/{id}/fields", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/groups", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/groups", auth.PermissionSession},
+		{http.MethodPatch, "/api/v1/groups/{id}", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/groups/{id}", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/rules", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/rules", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/rules/trash", auth.PermissionSession},
+		{http.MethodPatch, "/api/v1/rules/{id}", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/rules/{id}", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/rules/{id}/restore", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/kb/collections", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/kb/collections", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/kb/collections/trash", auth.PermissionSession},
+		{http.MethodPatch, "/api/v1/kb/collections/{id}", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/kb/collections/{id}", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/kb/collections/{id}/restore", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/kb/order", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/kb/articles", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/kb/articles", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/kb/articles/trash", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/kb/articles/export.csv", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/kb/articles/{id}", auth.PermissionSession},
+		{http.MethodPatch, "/api/v1/kb/articles/{id}", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/kb/articles/{id}", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/kb/articles/{id}/restore", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/kb/articles/{id}/versions", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/kb/articles/{id}/versions/{version}/restore", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/kb/articles/{id}/ai-exclusion", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/kb/articles/{id}/ai-exclusion", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/kb/articles/{id}/draft/publish", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/kb/articles/{id}/draft", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/kb/articles/{id}/votes", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/kb/articles/{id}/votes/reset", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/kb/articles/{id}/conflicts", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/kb/articles/{id}/conflicts/clear", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/kb/articles/{id}/stats", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/kb/articles/{id}/reviews", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/kb/reviews/{id}/approve", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/kb/articles/{id}/reviews", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/kb/reviews", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/kb/tags", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/kb/reviews/{id}", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/kb/reviews/{id}/request-changes", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/kb/reviews/{id}/withdraw", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/kb/reviews/approve", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/kb/articles/publish", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/kb/articles/bulk", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/kb/bulk-operations/{id}/undo", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/kb/articles/{id}/translations/{locale}/reviews", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/kb/articles/{id}/translations/{locale}/reviews", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/kb/images", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/kb/images/{id}", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/kb/images/import", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/kb/media", auth.PermissionSession},
+		{http.MethodPatch, "/api/v1/kb/media/{id}", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/kb/media/trash", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/kb/media/trash", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/kb/media/trash-unused", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/kb/media/restore", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/kb/media/purge", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/kb/media/{id}", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/kb/media/{id}/restore", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/kb/media/{id}/replace", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/kb/media-replacements/{id}/undo", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/kb/media-uploads", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/kb/media-uploads", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/kb/media-uploads/{id}", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/kb/media-uploads/{id}", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/kb/media-uploads/{id}", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/kb/media-uploads/{id}/complete", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/kb/media/{id}", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/kb/media/{id}/poster", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/kb/media/{id}/poster/{version}", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/kb/media/{id}/details", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/kb/media/{id}/thumbnail", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/help-center", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/help-center", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/help-center/theme", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/help-center/theme", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/help-center/search-console", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/help-center/search-console", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/help-center/analytics", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/help-center/analytics", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/help-center/analytics/test", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/help-center/freshdesk-redirect", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/help-center/theme/check", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/help-center/domain", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/help-center/domain", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/help-center/domain", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/help-center/domain/check", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/help-center/theme/preview", auth.PermissionSession},
 		{http.MethodGet, helpCenterTLSAskPath, auth.PermissionPublic},
-		{http.MethodPost, "/api/v1/conversations/{id}/messages/{messageId}/retry", auth.PermissionConversationsWrite},
-		{http.MethodGet, "/api/v1/channels/email", auth.PermissionAccessRead},
-		{http.MethodPut, "/api/v1/channels/email", auth.PermissionAccessWrite},
-		{http.MethodDelete, "/api/v1/channels/email", auth.PermissionAccessWrite},
-		{http.MethodPost, "/api/v1/channels/email/domain-verification", auth.PermissionAccessWrite},
+		{http.MethodPost, "/api/v1/conversations/{id}/messages/{messageId}/retry", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/channels/email", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/channels/email", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/channels/email", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/channels/email/domain-verification", auth.PermissionSession},
 		{http.MethodPost, "/api/v1/channels/email/inbound", auth.PermissionChannelInbound},
 		{http.MethodPost, "/api/v1/channels/email/inbound/recipient", auth.PermissionChannelInbound},
-		{http.MethodPost, "/api/v1/channels/email/secret", auth.PermissionAccessWrite},
-		{http.MethodPost, gmailPath, auth.PermissionAccessWrite},
-		{http.MethodDelete, gmailPath, auth.PermissionAccessWrite},
+		{http.MethodPost, "/api/v1/channels/email/secret", auth.PermissionSession},
+		{http.MethodPost, gmailPath, auth.PermissionSession},
+		{http.MethodDelete, gmailPath, auth.PermissionSession},
 		{http.MethodGet, gmailCallbackPath, auth.PermissionPublic},
-		{http.MethodGet, "/api/v1/billing", auth.PermissionBillingManage},
-		{http.MethodPost, "/api/v1/billing/checkout", auth.PermissionBillingManage},
-		{http.MethodPost, "/api/v1/billing/portal", auth.PermissionBillingManage},
-		{http.MethodPost, "/api/v1/billing/migration-request", auth.PermissionBillingManage},
+		{http.MethodGet, "/api/v1/billing", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/billing/checkout", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/billing/portal", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/billing/migration-request", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/trial-offer", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/trial-offer/accept", auth.PermissionSession},
 		{http.MethodPost, polarWebhookPath, auth.PermissionPublic},
 		{http.MethodPost, resendWebhookPath, auth.PermissionPublic},
 		{http.MethodGet, foundingPath, auth.PermissionPublic},
-		{http.MethodGet, "/api/v1/export", auth.PermissionWorkspaceExport},
-		{http.MethodGet, "/api/v1/channels/web-form", auth.PermissionAccessRead},
-		{http.MethodPut, "/api/v1/channels/web-form", auth.PermissionAccessWrite},
+		{http.MethodGet, "/api/v1/export", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/channels/web-form", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/channels/web-form", auth.PermissionSession},
 		{http.MethodPost, webFormSubmitPattern, auth.PermissionPublic},
-		{http.MethodPost, "/api/v1/export/link", auth.PermissionWorkspaceExport},
+		{http.MethodPost, "/api/v1/export/link", auth.PermissionSession},
 		{http.MethodGet, exportLinkPath + "{token}", auth.PermissionPublic},
-		{http.MethodGet, "/api/v1/agent-requests", auth.PermissionAuthenticated},
-		{http.MethodGet, "/api/v1/agent-requests/{id}", auth.PermissionAuthenticated},
-		{http.MethodPost, "/api/v1/agent-requests/{id}/approve", auth.PermissionAuthenticated},
-		{http.MethodPost, "/api/v1/agent-requests/{id}/reject", auth.PermissionAuthenticated},
-		{http.MethodPost, "/api/v1/agent-requests/{id}/cancel", auth.PermissionAuthenticated},
-		{http.MethodPost, problemReportPath, auth.PermissionAuthenticated},
+		{http.MethodPost, "/api/v1/agent-requests/{id}/approve", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/agent-requests/{id}/reject", auth.PermissionSession},
+		{http.MethodPost, problemReportPath, auth.PermissionSession},
 		// The order is the contract fixture's: each case finds its job in the state it needs.
-		{http.MethodGet, "/api/v1/imports", auth.PermissionWorkspaceImport},
-		{http.MethodGet, "/api/v1/imports/{id}", auth.PermissionWorkspaceImport},
-		{http.MethodPut, "/api/v1/imports/{id}/key", auth.PermissionWorkspaceImport},
-		{http.MethodPost, "/api/v1/imports/{id}/cancel", auth.PermissionWorkspaceImport},
-		{http.MethodPost, "/api/v1/imports/{id}/start", auth.PermissionWorkspaceImport},
-		{http.MethodPost, "/api/v1/imports", auth.PermissionWorkspaceImport},
-		{http.MethodGet, "/api/v1/imports/{id}/report", auth.PermissionWorkspaceImport},
-		{http.MethodPost, "/api/v1/imports/{id}/undo", auth.PermissionWorkspaceImport},
-		{http.MethodGet, "/api/v1/imports/{id}/people", auth.PermissionWorkspaceImport},
-		{http.MethodPut, "/api/v1/imports/{id}/people/{externalId}/link", auth.PermissionWorkspaceImport},
-		{http.MethodDelete, "/api/v1/imports/{id}/people/{externalId}/link", auth.PermissionWorkspaceImport},
-		{http.MethodGet, "/api/v1/ai", auth.PermissionAccessRead},
-		{http.MethodPost, "/api/v1/ai/providers", auth.PermissionAccessWrite},
-		{http.MethodPost, "/api/v1/ai/models", auth.PermissionAccessWrite},
-		{http.MethodPatch, "/api/v1/ai/providers/{id}", auth.PermissionAccessWrite},
-		{http.MethodPut, "/api/v1/ai/providers/{id}/key", auth.PermissionAccessWrite},
-		{http.MethodPost, "/api/v1/ai/providers/{id}/check", auth.PermissionAccessWrite},
-		{http.MethodPut, "/api/v1/ai/slots/{slot}", auth.PermissionAccessWrite},
-		{http.MethodDelete, "/api/v1/ai/providers/{id}", auth.PermissionAccessWrite},
-		{http.MethodGet, "/api/v1/ai/usage", auth.PermissionBillingManage},
-		{http.MethodGet, "/api/v1/ai/chat/usage", auth.PermissionBillingManage},
-		{http.MethodGet, "/api/v1/ai/chat/sessions", auth.PermissionConversationsRead},
-		{http.MethodGet, "/api/v1/ai/chat/sessions/{id}", auth.PermissionConversationsRead},
-		{http.MethodDelete, "/api/v1/ai/chat/sessions/{id}", auth.PermissionAccessWrite},
-		{http.MethodPost, "/api/v1/ai/chat/preview", auth.PermissionConversationsWrite},
-		{http.MethodPut, "/api/v1/ai/automatic-limits", auth.PermissionAccessWrite},
-		{http.MethodPost, "/api/v1/conversations/{id}/ai-drafts", auth.PermissionConversationsWrite},
-		{http.MethodGet, "/api/v1/conversations/{id}/ai-drafts", auth.PermissionConversationsRead},
-		{http.MethodGet, "/api/v1/conversations/{id}/ai-drafts/{draftId}", auth.PermissionConversationsRead},
-		{http.MethodPost, "/api/v1/conversations/{id}/ai-drafts/{draftId}/discard", auth.PermissionConversationsWrite},
-		{http.MethodGet, "/api/v1/conversations/{id}/ai-triage", auth.PermissionConversationsRead},
-		{http.MethodPost, "/api/v1/conversations/{id}/ai-triage", auth.PermissionConversationsWrite},
-		{http.MethodPost, "/api/v1/conversations/{id}/ai-triage/{suggestionId}/accept", auth.PermissionConversationsWrite},
-		{http.MethodPost, "/api/v1/conversations/{id}/ai-triage/{suggestionId}/dismiss", auth.PermissionConversationsWrite},
-		{http.MethodPost, "/api/v1/conversations/{id}/ai-triage/{suggestionId}/undo", auth.PermissionConversationsWrite},
-		{http.MethodGet, "/api/v1/results", auth.PermissionConversationsRead},
-		{http.MethodGet, "/api/v1/results/share-link", auth.PermissionAccessWrite},
-		{http.MethodPost, "/api/v1/results/share-link", auth.PermissionAccessWrite},
-		{http.MethodDelete, "/api/v1/results/share-link", auth.PermissionAccessWrite},
+		{http.MethodGet, "/api/v1/imports", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/imports/{id}", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/imports/{id}/key", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/imports/{id}/cancel", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/imports/{id}/start", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/imports", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/imports/{id}/report", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/imports/{id}/undo", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/imports/{id}/people", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/imports/{id}/people/{externalId}/link", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/imports/{id}/people/{externalId}/link", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/imports/{id}/sync", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/imports/{id}/sync", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/imports/{id}/switch", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/ai", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/ai/providers", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/ai/models", auth.PermissionSession},
+		{http.MethodPatch, "/api/v1/ai/providers/{id}", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/ai/providers/{id}/key", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/ai/providers/{id}/check", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/ai/slots/{slot}", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/ai/providers/{id}", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/ai/usage", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/ai/lookup-servers", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/ai/lookup-servers", auth.PermissionSession},
+		{http.MethodPatch, "/api/v1/ai/lookup-servers/{id}", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/ai/lookup-servers/{id}/credential", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/ai/lookup-servers/{id}/check", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/ai/lookup-servers/{id}", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/ai/lookup-calls", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/ai/procedures", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/ai/procedures", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/ai/procedures/{id}", auth.PermissionSession},
+		{http.MethodPatch, "/api/v1/ai/procedures/{id}", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/ai/procedures/{id}", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/ai/procedures/{id}/restore", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/ai/procedures/{id}/versions", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/ai/procedures/{id}/versions/{version}/restore", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/ai/procedures/{id}/drafts", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/ai/procedures/suggestions/estimate", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/ai/procedures/suggestions", auth.PermissionSession},
+		{http.MethodPatch, "/api/v1/ai/procedures/suggestions/{id}", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/ai/chat/usage", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/ai/chat/sessions", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/ai/chat/sessions/{id}", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/ai/chat/sessions/{id}", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/ai/chat/preview", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/help-chat", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/help-chat/live", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/ai/automatic-limits", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/ai/backtests", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/ai/backtests", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/ai/backtests/estimate", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/ai/backtests/{id}", auth.PermissionSession},
+		{http.MethodPatch, "/api/v1/ai/backtests/{id}", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/ai/backtests/{id}", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/ai/backtests/{id}/rows", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/ai/backtests/{id}/rows/{conversationId}", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/ai/backtests/{id}/sorted", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/conversations/{id}/ai-drafts", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/conversations/{id}/ai-drafts", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/conversations/{id}/ai-drafts/{draftId}", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/conversations/{id}/ai-drafts/{draftId}/discard", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/conversations/{id}/ai-triage", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/conversations/{id}/ai-triage", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/conversations/{id}/ai-triage/{suggestionId}/accept", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/conversations/{id}/ai-triage/{suggestionId}/dismiss", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/conversations/{id}/ai-triage/{suggestionId}/undo", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/results", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/results/report", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/results/report/export.csv", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/results/history", auth.PermissionSession},
+		{http.MethodPatch, "/api/v1/results/history", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/results/share-link", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/results/share-link", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/results/share-link", auth.PermissionSession},
 		{http.MethodPost, "/api/v1/results/shared", auth.PermissionPublic},
-		{http.MethodPatch, "/api/v1/agents/me/results-email", auth.PermissionAuthenticated},
-		{http.MethodGet, "/api/v1/workspace/setup", auth.PermissionAuthenticated},
-		{http.MethodPut, "/api/v1/agents/me/setup-guide", auth.PermissionAuthenticated},
-		{http.MethodGet, "/api/v1/channels", auth.PermissionAccessRead},
-		{http.MethodPost, "/api/v1/channels", auth.PermissionAccessWrite},
-		{http.MethodGet, "/api/v1/channels/events", auth.PermissionAccessRead},
-		{http.MethodGet, "/api/v1/channels/{id}", auth.PermissionAccessRead},
-		{http.MethodPatch, "/api/v1/channels/{id}", auth.PermissionAccessWrite},
-		{http.MethodDelete, "/api/v1/channels/{id}", auth.PermissionAccessWrite},
-		{http.MethodPut, "/api/v1/channels/{id}/credentials", auth.PermissionAccessWrite},
-		{http.MethodPost, "/api/v1/channels/{id}/check", auth.PermissionAccessWrite},
-		{http.MethodPost, "/api/v1/channels/{id}/held/replay", auth.PermissionAccessWrite},
-		{http.MethodPost, "/api/v1/channels/{id}/held/discard", auth.PermissionAccessWrite},
-		{http.MethodGet, "/api/v1/channels/{id}/ai", auth.PermissionAccessRead},
+		{http.MethodPatch, "/api/v1/agents/me/results-email", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/workspace/setup", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/agents/me/setup-guide", auth.PermissionSession},
+		{http.MethodPatch, "/api/v1/workspace/onboarding", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/workspace/setup/steps/{step}/dismissal", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/workspace/setup/steps/{step}/dismissal", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/agents/me/trial-emails", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/agents/me/kb-list-columns", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/agents/me/kb-editor", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/channels", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/channels", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/channels/events", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/channels/{id}", auth.PermissionSession},
+		{http.MethodPatch, "/api/v1/channels/{id}", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/channels/{id}", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/channels/{id}/credentials", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/channels/{id}/check", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/channels/{id}/held/replay", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/channels/{id}/held/discard", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/channels/{id}/ai", auth.PermissionSession},
 		// The handler decides by the body: a token below its tier, or a raise, files a request.
-		{http.MethodPut, channelAIRoute, auth.PermissionAccessRead},
-		{http.MethodPut, "/api/v1/ai/source-consents/{class}", auth.PermissionAccessWrite},
-		{http.MethodDelete, "/api/v1/ai/source-consents/{class}", auth.PermissionAccessWrite},
-		{http.MethodGet, "/api/v1/channels/{id}/ai/intake/readiness", auth.PermissionAccessRead},
-		{http.MethodPost, "/api/v1/channels/{id}/ai/intake/evaluations", auth.PermissionAccessWrite},
-		{http.MethodGet, "/api/v1/channels/{id}/ai/intake/evaluations", auth.PermissionAccessRead},
-		{http.MethodGet, "/api/v1/conversations/{id}/chat", auth.PermissionConversationsRead},
-		{http.MethodGet, "/api/v1/channels/{id}/threads", auth.PermissionConversationsRead},
-		{http.MethodGet, "/api/v1/channels/{id}/threads/{threadId}/items", auth.PermissionConversationsRead},
-		{http.MethodGet, "/api/v1/channels/{id}/senders", auth.PermissionConversationsRead},
-		{http.MethodGet, "/api/v1/channel-thread-items", auth.PermissionConversationsRead},
-		{http.MethodGet, "/api/v1/intake/gatherings", auth.PermissionConversationsRead},
-		{http.MethodGet, "/api/v1/intake/gatherings/{id}", auth.PermissionConversationsRead},
-		{http.MethodPost, intakeDecideRoute, auth.PermissionConversationsWrite},
-		{http.MethodPost, "/api/v1/intake/gatherings/{id}/requeue", auth.PermissionConversationsWrite},
-		{http.MethodGet, "/api/v1/intake/summary", auth.PermissionConversationsRead},
-		{http.MethodGet, "/api/v1/intake/stats", auth.PermissionConversationsRead},
-		{http.MethodGet, "/api/v1/conversations/{id}/intake", auth.PermissionConversationsRead},
-		{http.MethodPost, "/api/v1/conversations/{id}/messages/move", auth.PermissionConversationsWrite},
-		{http.MethodGet, "/api/v1/conversations/{id}/message-moves", auth.PermissionConversationsRead},
-		{http.MethodPost, "/api/v1/message-moves/{id}/undo", auth.PermissionConversationsWrite},
+		{http.MethodPut, channelAIRoute, auth.PermissionSession},
+		{http.MethodPut, "/api/v1/ai/source-consents/{class}", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/ai/source-consents/{class}", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/channels/{id}/ai/intake/readiness", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/channels/{id}/ai/intake/evaluations", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/channels/{id}/ai/intake/evaluations", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/conversations/{id}/chat", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/channels/{id}/threads", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/channels/{id}/threads/{threadId}/items", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/channels/{id}/senders", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/channel-thread-items", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/intake/gatherings", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/intake/gatherings/{id}", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/intake/gatherings/{id}/items/{itemId}/files/{index}", auth.PermissionSession},
+		{http.MethodPost, intakeDecideRoute, auth.PermissionSession},
+		{http.MethodPost, "/api/v1/intake/gatherings/{id}/requeue", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/intake/summary", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/intake/stats", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/conversations/{id}/intake", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/conversations/{id}/messages/move", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/conversations/{id}/message-moves", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/message-moves/{id}/undo", auth.PermissionSession},
 		// One email channel or web form of several; the routes above without an id act on the default one.
-		{http.MethodGet, "/api/v1/channels/{id}/email", auth.PermissionAccessRead},
-		{http.MethodPost, "/api/v1/channels/{id}/email/domain-verification", auth.PermissionAccessWrite},
-		{http.MethodPost, "/api/v1/channels/{id}/email/secret", auth.PermissionAccessWrite},
-		{http.MethodPost, channelGmailPath, auth.PermissionAccessWrite},
-		{http.MethodDelete, channelGmailPath, auth.PermissionAccessWrite},
+		{http.MethodGet, "/api/v1/channels/{id}/email", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/channels/{id}/email/domain-verification", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/channels/{id}/email/secret", auth.PermissionSession},
+		{http.MethodPost, channelGmailPath, auth.PermissionSession},
+		{http.MethodDelete, channelGmailPath, auth.PermissionSession},
 		{http.MethodPost, webFormChannelPattern, auth.PermissionPublic},
+		// A web form's page while a visitor writes: the articles that may answer, and "This answered my question".
+		{http.MethodPost, webFormSuggestPattern, auth.PermissionPublic},
+		{http.MethodPost, webFormAvoidedPattern, auth.PermissionPublic},
 		// Microsoft 365, beside Gmail: the default email channel, the callbacks, then one channel of several.
-		{http.MethodPost, microsoftPath, auth.PermissionAccessWrite},
-		{http.MethodDelete, microsoftPath, auth.PermissionAccessWrite},
+		{http.MethodPost, microsoftPath, auth.PermissionSession},
+		{http.MethodDelete, microsoftPath, auth.PermissionSession},
 		{http.MethodGet, microsoftCallbackPath, auth.PermissionPublic},
 		{http.MethodGet, microsoftAdminConsentPath, auth.PermissionPublic},
-		{http.MethodPost, channelMicrosoftPath, auth.PermissionAccessWrite},
-		{http.MethodDelete, channelMicrosoftPath, auth.PermissionAccessWrite},
+		{http.MethodPost, channelMicrosoftPath, auth.PermissionSession},
+		{http.MethodDelete, channelMicrosoftPath, auth.PermissionSession},
 		// Autofix: what was sent to coding agents and where each fix is.
-		{http.MethodGet, "/api/v1/autofix/status", auth.PermissionConversationsRead},
-		{http.MethodGet, "/api/v1/autofix/fixes", auth.PermissionConversationsRead},
-		{http.MethodGet, "/api/v1/autofix/fixes/{id}", auth.PermissionConversationsRead},
-		{http.MethodGet, "/api/v1/conversations/{id}/fixes", auth.PermissionConversationsRead},
+		{http.MethodGet, "/api/v1/autofix/status", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/autofix/fixes", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/autofix/fixes/{id}", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/conversations/{id}/fixes", auth.PermissionSession},
 		// Autofix settings: the GitHub App's installations and the connected repositories.
-		{http.MethodGet, "/api/v1/autofix/settings", auth.PermissionAccessRead},
-		{http.MethodPost, "/api/v1/autofix/github/installations", auth.PermissionAccessWrite},
-		{http.MethodDelete, "/api/v1/autofix/github/installations/{id}", auth.PermissionAccessWrite},
-		{http.MethodGet, "/api/v1/autofix/github/installations/{id}/repositories", auth.PermissionAccessRead},
+		{http.MethodGet, "/api/v1/autofix/settings", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/autofix/github/installations", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/autofix/github/installations/{id}", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/autofix/github/installations/{id}/repositories", auth.PermissionSession},
 		{http.MethodGet, autofixCallbackPath, auth.PermissionPublic},
-		{http.MethodPost, "/api/v1/autofix/repos", auth.PermissionAccessWrite},
-		{http.MethodPatch, "/api/v1/autofix/repos/{id}", auth.PermissionAccessWrite},
-		{http.MethodDelete, "/api/v1/autofix/repos/{id}", auth.PermissionAccessWrite},
-		{http.MethodPut, "/api/v1/autofix/repos/{id}/include-notes", auth.PermissionAccessWrite},
-		{http.MethodDelete, "/api/v1/autofix/repos/{id}/include-notes", auth.PermissionAccessWrite},
+		{http.MethodPost, "/api/v1/autofix/repos", auth.PermissionSession},
+		{http.MethodPatch, "/api/v1/autofix/repos/{id}", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/autofix/repos/{id}", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/autofix/repos/{id}/include-notes", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/autofix/repos/{id}/include-notes", auth.PermissionSession},
 		{http.MethodPost, githubWebhookPath, auth.PermissionPublic},
 		// Autofix: sending a conversation to a coding agent and a person's changes to its fix.
-		{http.MethodPost, "/api/v1/conversations/{id}/fixes/preview", auth.PermissionConversationsRead},
-		{http.MethodPost, "/api/v1/conversations/{id}/fixes", auth.PermissionConversationsWrite},
-		{http.MethodPost, "/api/v1/autofix/fixes/{id}/retry", auth.PermissionConversationsWrite},
-		{http.MethodPost, "/api/v1/autofix/fixes/{id}/cancel", auth.PermissionConversationsWrite},
-		{http.MethodPut, "/api/v1/autofix/fixes/{id}/deployed", auth.PermissionConversationsWrite},
-		{http.MethodDelete, "/api/v1/autofix/fixes/{id}/deployed", auth.PermissionConversationsWrite},
-		{http.MethodPut, "/api/v1/autofix/fixes/{id}/pull-request", auth.PermissionConversationsWrite},
-		{http.MethodDelete, "/api/v1/autofix/fixes/{id}/pull-request", auth.PermissionConversationsWrite},
+		{http.MethodPost, "/api/v1/conversations/{id}/fixes/preview", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/conversations/{id}/fixes", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/autofix/fixes/{id}/retry", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/autofix/fixes/{id}/cancel", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/autofix/fixes/{id}/deployed", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/autofix/fixes/{id}/deployed", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/autofix/fixes/{id}/pull-request", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/autofix/fixes/{id}/pull-request", auth.PermissionSession},
 		// Autofix's coding agents: turned on with the admin's data consent, checked, and Cursor's key.
-		{http.MethodPut, "/api/v1/autofix/connectors/{kind}", auth.PermissionAccessWrite},
-		{http.MethodDelete, "/api/v1/autofix/connectors/{kind}", auth.PermissionAccessWrite},
-		{http.MethodPost, "/api/v1/autofix/connectors/{kind}/check", auth.PermissionAccessRead},
-		{http.MethodPut, "/api/v1/autofix/connectors/cursor_api/key", auth.PermissionAccessWrite},
-		{http.MethodDelete, "/api/v1/autofix/connectors/cursor_api/key", auth.PermissionAccessWrite},
+		{http.MethodPut, "/api/v1/autofix/connectors/{kind}", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/autofix/connectors/{kind}", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/autofix/connectors/{kind}/check", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/autofix/connectors/cursor_api/key", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/autofix/connectors/cursor_api/key", auth.PermissionSession},
 		// A test message from the signed-in agent, on the default email channel or one of several.
-		{http.MethodPost, "/api/v1/channels/email/test-message", auth.PermissionConversationsWrite},
-		{http.MethodPost, "/api/v1/channels/{id}/email/test-message", auth.PermissionConversationsWrite},
+		{http.MethodPost, "/api/v1/channels/email/test-message", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/channels/{id}/email/test-message", auth.PermissionSession},
 		// What Gmail sent to confirm a new forwarding address, shown in the email setup.
-		{http.MethodGet, "/api/v1/channels/{id}/email/forwarding-confirmation", auth.PermissionAccessRead},
+		{http.MethodGet, "/api/v1/channels/{id}/email/forwarding-confirmation", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/roles", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/roles", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/roles/{id}", auth.PermissionSession},
+		{http.MethodPatch, "/api/v1/roles/{id}", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/roles/{id}", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/roles/{id}/reset", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/roles/{id}/restore", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/agents/{id}/roles", auth.PermissionSession},
+		{http.MethodPost, replyDraftsPath, auth.PermissionSession},
+		{http.MethodPost, "/api/v1/conversations/{id}/ai-drafts/{draftId}/restore", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/conversations/{id}/ai-drafts/{draftId}/files/{fileId}", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/help-center/languages", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/help-center/languages", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/kb/translations", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/kb/translations/trash", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/kb/articles/{id}/translations", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/kb/articles/{id}/translations/{locale}", auth.PermissionSession},
+		{http.MethodPatch, "/api/v1/kb/articles/{id}/translations/{locale}", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/kb/articles/{id}/translations/{locale}", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/kb/articles/{id}/translations/{locale}/restore", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/kb/articles/{id}/translations/{locale}/versions", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/kb/articles/{id}/translations/{locale}/versions/{version}/restore", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/kb/collections/{id}/translations/{locale}", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/kb/collections/{id}/translations/{locale}", auth.PermissionSession},
+		// OAuth for AI apps: the consent page reads the app, then the person allows it.
+		{http.MethodGet, oauthClientRoutePath, auth.PermissionPublic},
+		{http.MethodPost, oauthAllowRoutePath, auth.PermissionSession},
+		// Mentions: a note asks teammates; each reads their own list and marks it read.
+		{http.MethodPut, "/api/v1/conversations/{id}/messages/{messageId}/mentions", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/mentions", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/mentions/read", auth.PermissionSession},
+		{http.MethodPatch, "/api/v1/agents/me/mention-email", auth.PermissionSession},
+		// Files an article or translation lists for download under its text.
+		{http.MethodPut, "/api/v1/kb/articles/{id}/attachments", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/kb/articles/{id}/translations/{locale}/attachments", auth.PermissionSession},
+		// Knowledge base article templates: never public; a new article copies one once.
+		{http.MethodGet, "/api/v1/kb/templates", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/kb/templates", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/kb/templates/trash", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/kb/templates/{id}", auth.PermissionSession},
+		{http.MethodPatch, "/api/v1/kb/templates/{id}", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/kb/templates/{id}", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/kb/templates/{id}/restore", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/kb/templates/{id}/versions", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/kb/templates/{id}/versions/{version}/restore", auth.PermissionSession},
+		// The unpublished changes of a published translation.
+		{http.MethodPost, "/api/v1/kb/articles/{id}/translations/{locale}/draft/publish", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/kb/articles/{id}/translations/{locale}/draft", auth.PermissionSession},
+		// What readers searched for on the help center.
+		{http.MethodGet, "/api/v1/kb/searches/report", auth.PermissionSession},
+		// The workspace's help centers: the primary one and those below it or on their own domain.
+		{http.MethodGet, "/api/v1/help-centers", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/help-centers", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/help-centers/{id}", auth.PermissionSession},
+		{http.MethodPatch, "/api/v1/help-centers/{id}", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/help-centers/{id}", auth.PermissionSession},
+		// Knowledge gaps: what readers asked for and did not find.
+		{http.MethodGet, "/api/v1/kb/gaps", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/kb/gaps/{id}", auth.PermissionSession},
+		{http.MethodPatch, "/api/v1/kb/gaps/{id}", auth.PermissionSession},
+		// A draft article written by the AI from a gap and the resolved conversations that match it.
+		{http.MethodPost, "/api/v1/kb/gaps/{id}/draft", auth.PermissionSession},
+		// An import's offer of drafts for its most frequent questions: started once its cost is read, stopped, folded.
+		{http.MethodPost, "/api/v1/kb/gaps/import-drafts/{id}/start", auth.PermissionSession},
+		{http.MethodPatch, "/api/v1/kb/gaps/import-drafts/{id}", auth.PermissionSession},
+		// A conversation's request for an article, filed as a knowledge gap, and taking it back.
+		{http.MethodPost, "/api/v1/conversations/{id}/article-request", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/conversations/{id}/article-request", auth.PermissionSession},
+		// A draft started from a gap beside the conversations that asked for it, and one made from a sent reply.
+		{http.MethodPost, "/api/v1/kb/gaps/{id}/article", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/conversations/{id}/messages/{messageId}/article", auth.PermissionSession},
+		// Shadow auto-answer (#281): which articles AI would answer by itself.
+		{http.MethodGet, "/api/v1/ai/draft/readiness", auth.PermissionSession},
+		// AI sends by itself (#281): Stop a reply on hold, and a person's check of a reply AI sent.
+		{http.MethodPost, "/api/v1/conversations/{id}/ai-drafts/{draftId}/auto-send/stop", auth.PermissionSession},
+		{http.MethodPut, "/api/v1/conversations/{id}/ai-drafts/{draftId}/check", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/conversations/{id}/ai-drafts/{draftId}/check", auth.PermissionSession},
+		// The customer's one-tap answer under a reply AI sent (#281), and the team's list of them.
+		{http.MethodGet, feedbackPagePath, auth.PermissionPublic},
+		{http.MethodPost, feedbackPagePath, auth.PermissionPublic},
+		{http.MethodGet, "/api/v1/ai/auto-answer/feedback", auth.PermissionSession},
+		// A replay of past conversations as auto-answer reads it (#281): its four numbers and whether it opens.
+		{http.MethodGet, "/api/v1/ai/backtests/{id}/auto-answer", auth.PermissionSession},
+		// Customer ratings after a resolve (#120): on or off, and the customer's page behind the two links.
+		{http.MethodPatch, "/api/v1/workspace/satisfaction", auth.PermissionSession},
+		{http.MethodGet, satisfactionPagePath, auth.PermissionPublic},
+		{http.MethodPost, satisfactionPagePath, auth.PermissionPublic},
+		{http.MethodGet, "/api/v1/help-centers/{id}/pending-requests", auth.PermissionSession},
+		// The workspace's sandbox (docs/user/sandbox.md): sample conversations that send nothing.
+		{http.MethodGet, sandboxPath, auth.PermissionSession},
+		{http.MethodPut, sandboxPath, auth.PermissionSession},
+		{http.MethodPost, sandboxResetPath, auth.PermissionSession},
+		{http.MethodPost, sandboxOpenPath, auth.PermissionSession},
+		{http.MethodDelete, sandboxPath, auth.PermissionSession},
 	}
 }
 
@@ -817,45 +1105,35 @@ func (a *API) authorize(route Route, next http.HandlerFunc) http.HandlerFunc {
 			next(response, request)
 			return
 		}
-		// An approved agent request replays its call in process as the approving person, who was
-		// authenticated (and checked for CSRF) on the approve call itself.
-		replay, replaying := approvalOf(request.Context())
-		var raw string
-		var viaCookie bool
-		var principal auth.Principal
-		if replaying {
-			principal = replay.approver
-		} else {
-			var ok bool
-			raw, viaCookie, ok = credential(request)
-			if !ok {
-				writeError(response, http.StatusUnauthorized, "unauthorized", "A valid session is required.")
-				return
-			}
-			var err error
-			principal, err = a.auth.Authenticate(request.Context(), raw, viaCookie)
-			if err != nil {
-				// A cookie that no longer signs in here (revoked, expired, or another workspace's on a
-				// workspace host) is dropped, so the browser stops sending it.
-				if viaCookie && errors.Is(err, auth.ErrInvalidCredential) {
-					clearSessionCookie(response)
-				}
-				writeError(response, http.StatusUnauthorized, "unauthorized", "A valid session is required.")
-				return
-			}
-			if a.gateToken(response, request, route, principal) {
-				return
-			}
+		raw, viaCookie, ok := credential(request)
+		if !ok {
+			writeError(response, http.StatusUnauthorized, "unauthorized", "A valid session is required.")
+			return
 		}
-		if !auth.HasPermission(principal.Agent.Role, permission) {
-			writeError(response, http.StatusForbidden, "forbidden", "This session does not have permission.")
+		principal, err := a.auth.Authenticate(request.Context(), raw, viaCookie)
+		if err != nil {
+			// A cookie that no longer signs in here (revoked, expired, or another workspace's on a
+			// workspace host) is dropped, so the browser stops sending it.
+			if viaCookie && errors.Is(err, auth.ErrInvalidCredential) {
+				clearSessionCookie(response)
+			}
+			// Only the browser holding the cookie learns that its own session was revoked; the web app then
+			// ends the sign-in provider's session too, as on Sign out.
+			if errors.Is(err, auth.ErrSessionRevoked) {
+				writeError(response, http.StatusUnauthorized, "session_revoked", "This session was signed out from another device or by an admin. Sign in again.")
+				return
+			}
+			writeError(response, http.StatusUnauthorized, "unauthorized", "A valid session is required.")
+			return
+		}
+		if refuseAnotherWorkspace(response, request, route, principal) || a.refuseByAccess(response, request, route, principal) {
 			return
 		}
 		if viaCookie && writes(request.Method) && request.Header.Get("Origin") != a.requestOrigin(request) {
 			writeError(response, http.StatusForbidden, "csrf_rejected", "Origin does not match this Colliedesk instance.")
 			return
 		}
-		if a.refuseIfLocked(response, route, principal) || a.refuseIfSeatPaused(response, route, principal) {
+		if a.refuseIfLocked(response, route, principal) || a.refuseIfSeatPaused(response, route, principal) || refuseInSandbox(response, route, principal) {
 			return
 		}
 		if viaCookie && request.URL.Path != "/api/v1/auth/logout" {
@@ -864,6 +1142,23 @@ func (a *API) authorize(route Route, next http.HandlerFunc) http.HandlerFunc {
 		ctx := context.WithValue(request.Context(), principalKey{}, principal)
 		next(response, request.WithContext(ctx))
 	}
+}
+
+// workspaceHeader names the workspace the caller believes it acts in: the web app sends the one its tab
+// shows. A sandbox opened on the workspace's own address takes over the cookie in every tab, so without
+// it a tab left there would write to real customers.
+const workspaceHeader = "X-Workspace-Id"
+
+// refuseAnotherWorkspace refuses a call that names another workspace than its credential's, before the
+// handler reads or writes anything. A call without the header is served as before, and signing out works
+// from any tab.
+func refuseAnotherWorkspace(response http.ResponseWriter, request *http.Request, route Route, principal auth.Principal) bool {
+	named := request.Header.Values(workspaceHeader)
+	if len(named) == 0 || route.Pattern == "/api/v1/auth/logout" || len(named) == 1 && named[0] == principal.Workspace.ID {
+		return false
+	}
+	writeError(response, http.StatusConflict, "workspace_changed", "This tab was opened in another workspace. Reload the page.")
+	return true
 }
 
 func credential(request *http.Request) (string, bool, bool) {

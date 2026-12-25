@@ -1,12 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import type { Message } from '../../api/schemas';
 import { MessageItem } from './message-item';
 
 const base: Message = { reply_number: null,
   id: '22222222-2222-4222-8222-222222222222', conversation_id: '11111111-1111-4111-8111-111111111111', author_agent_id: null, author_name: 'Vic Customer',
-  agent_token: null, ai_draft_id: null, ai_draft_outcome: null, agent_request_id: null, kind: 'incoming', body: 'Plain version of the newsletter', body_html: null, origin: null,
+  agent_token: null, ai_draft_id: null, ai_draft_outcome: null, ai_draft_source: null, drafted_by: null, agent_request_id: null, kind: 'incoming', body: 'Plain version of the newsletter', body_html: null, origin: null,
   attachments: [], cc: [], created_at: '2026-10-14T00:00:00Z', delivery: null,
   email: { from: 'vic@customer.example', authentication: 'pass', attachments: [], original_attachment_id: null, cc: [] },
 };
@@ -91,6 +91,49 @@ test('the stored raw email stays out of the file list as before', () => {
   expect(names).toEqual(['invoice.pdf']);
 });
 
+// Pictures, videos and voice clips show in the timeline: the stored media type decides, never the name (a chat
+// app names a photo "image-1"). Other files and types a browser must not draw (SVG) stay a row to download.
+test('an image shows as a lazy thumbnail by its media type, and a row still downloads the original', () => {
+  const onOpenMedia = vi.fn();
+  const item = { ...base, attachments: [file('a1', 'image-1', 'image/jpeg'), file('a2', 'invoice.pdf', 'application/pdf'), file('a3', 'logo.svg', 'image/svg+xml')] };
+  render(<MessageItem item={item} timezone="UTC" onOpenMedia={onOpenMedia} />);
+  const thumb = screen.getByRole('button', { name: 'Open image-1' });
+  const img = thumb.querySelector('img')!;
+  // The timeline shows the server's thumbnail, a few kilobytes, not the original.
+  expect(img).toHaveAttribute('src', '/api/v1/attachments/a1/thumbnail');
+  expect(img).toHaveAttribute('loading', 'lazy');
+  fireEvent.click(thumb);
+  expect(onOpenMedia).toHaveBeenCalledWith('a1');
+  expect(screen.getByRole('link', { name: 'image-1' })).toHaveAttribute('download', 'image-1');
+  expect(screen.queryByRole('button', { name: 'Open invoice.pdf' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Open logo.svg' })).toBeNull();
+  expect(screen.getByRole('link', { name: 'logo.svg' })).toHaveAttribute('href', '/api/v1/attachments/a3');
+});
+
+test('a picture without a thumbnail shows the original, and one that cannot be drawn falls back to its download row', () => {
+  render(<MessageItem item={{ ...base, attachments: [file('a1', 'scan.webp', 'image/webp')] }} timezone="UTC" onOpenMedia={vi.fn()} />);
+  const img = screen.getByRole('button', { name: 'Open scan.webp' }).querySelector('img')!;
+  fireEvent.error(img);
+  expect(screen.getByRole('button', { name: 'Open scan.webp' }).querySelector('img')).toHaveAttribute('src', '/api/v1/attachments/a1');
+  fireEvent.error(screen.getByRole('button', { name: 'Open scan.webp' }).querySelector('img')!);
+  expect(screen.queryByRole('button', { name: 'Open scan.webp' })).toBeNull();
+  expect(screen.getByRole('link', { name: 'scan.webp' })).toBeInTheDocument();
+});
+
+test('a video and a voice clip get a player, not the browser controls, and never load the whole file up front', async () => {
+  const item = { ...base, attachments: [file('v1', 'video-1', 'video/mp4'), file('s1', 'voice', 'audio/mpeg')] };
+  const { container } = render(<MessageItem item={item} timezone="UTC" onOpenMedia={vi.fn()} />);
+  const video = await waitFor(() => { const found = container.querySelector('video'); if (!found) throw new Error('no video yet'); return found; });
+  const audio = container.querySelector('audio')!;
+  for (const media of [video, audio]) {
+    expect(media.controls).toBe(false);
+    expect(['none', 'metadata']).toContain(media.getAttribute('preload'));
+  }
+  expect(video).toHaveAttribute('src', '/api/v1/attachments/v1');
+  expect(screen.getAllByRole('button', { name: 'Play' })).toHaveLength(2);
+  expect(screen.getByRole('link', { name: 'video-1' })).toHaveAttribute('download', 'video-1');
+});
+
 // A messenger or bot acknowledgement flagged by the source is an event, not a conversation turn: one line
 // with a chevron, open on demand.
 const automated = { ...base, body: 'We received your message and will reply soon.', body_html: '<p>We received your message</p>',
@@ -120,7 +163,7 @@ test('an ordinary incoming message with the same body is not folded', () => {
 
 test('a failed delivery says why in text, not only on hover', () => {
   const reason = 'Google no longer accepts the Gmail connection. Reconnect Gmail in Settings, then retry the reply.';
-  render(<MessageItem item={{ ...base, kind: 'outgoing', email: null, delivery: { status: 'failed', attempts: 1, last_error: reason, sent_at: null } }} timezone="UTC" />);
+  render(<MessageItem item={{ ...base, kind: 'outgoing', email: null, delivery: { status: 'failed', simulated: false, attempts: 1, last_error: reason, sent_at: null } }} timezone="UTC" />);
   expect(screen.getByText(reason)).toBeVisible();
   expect(screen.getByRole('button', { name: 'Retry delivery' })).toBeInTheDocument();
 });
@@ -168,7 +211,7 @@ test('a reply or note written as a Markdown list keeps its numbers and bullets o
 });
 
 test('a reply saved while its channel was off reads as not sent yet, not as a failure, and can be retried', () => {
-  render(<MessageItem item={{ ...base, kind: 'outgoing', email: null, delivery: { status: 'failed', attempts: 0, last_error: 'Email is off.', sent_at: null, reason_code: 'channel_off' } }} timezone="UTC" />);
+  render(<MessageItem item={{ ...base, kind: 'outgoing', email: null, delivery: { status: 'failed', simulated: false, attempts: 0, last_error: 'Email is off.', sent_at: null, reason_code: 'channel_off' } }} timezone="UTC" />);
   expect(screen.getByText('Saved, not sent')).toHaveClass('badge-delivery-queued');
   expect(screen.queryByText('Delivery failed')).toBeNull();
   expect(screen.getByRole('button', { name: 'Retry delivery' })).toBeInTheDocument();
@@ -176,7 +219,7 @@ test('a reply saved while its channel was off reads as not sent yet, not as a fa
 
 test('a reply whose channel was removed, or whose customer has no address on it, offers no retry', () => {
   for (const code of ['channel_removed', 'no_recipient']) {
-    const { unmount } = render(<MessageItem item={{ ...base, kind: 'outgoing', email: null, delivery: { status: 'failed', attempts: 0, last_error: 'Cannot be sent.', sent_at: null, reason_code: code } }} timezone="UTC" />);
+    const { unmount } = render(<MessageItem item={{ ...base, kind: 'outgoing', email: null, delivery: { status: 'failed', simulated: false, attempts: 0, last_error: 'Cannot be sent.', sent_at: null, reason_code: code } }} timezone="UTC" />);
     expect(screen.getByText('Not sent')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Retry delivery' })).toBeNull();
     unmount();
@@ -184,13 +227,13 @@ test('a reply whose channel was removed, or whose customer has no address on it,
 });
 
 test('a reply that would fail the same way again shows why and offers no retry', () => {
-  render(<MessageItem item={{ ...base, kind: 'outgoing', email: null, delivery: { status: 'failed', attempts: 1, last_error: "moving.gif: GIF isn't supported yet. Send a JPEG or PNG picture instead.", sent_at: null, reason_code: 'zalo_no_files', retryable: false } }} timezone="UTC" />);
+  render(<MessageItem item={{ ...base, kind: 'outgoing', email: null, delivery: { status: 'failed', simulated: false, attempts: 1, last_error: "moving.gif: GIF isn't supported yet. Send a JPEG or PNG picture instead.", sent_at: null, reason_code: 'zalo_no_files', retryable: false } }} timezone="UTC" />);
   expect(screen.getByText('Delivery failed')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Retry delivery' })).toBeNull();
 });
 
 test('a reply saved before any channel could carry it reads as not sent yet, with Retry for once it is connected', () => {
-  render(<MessageItem item={{ ...base, kind: 'outgoing', email: null, delivery: { status: 'failed', attempts: 0, last_error: 'Email is not connected: this reply is saved but not sent. Connect it, then retry.', sent_at: null, reason_code: 'channel_not_connected' } }} timezone="UTC" />);
+  render(<MessageItem item={{ ...base, kind: 'outgoing', email: null, delivery: { status: 'failed', simulated: false, attempts: 0, last_error: 'Email is not connected: this reply is saved but not sent. Connect it, then retry.', sent_at: null, reason_code: 'channel_not_connected' } }} timezone="UTC" />);
   expect(screen.getByText('Saved, not sent')).toHaveClass('badge-delivery-queued');
   expect(screen.getByText(/Connect it, then retry/)).toBeVisible();
   expect(screen.getByRole('button', { name: 'Retry delivery' })).toBeInTheDocument();
@@ -198,19 +241,19 @@ test('a reply saved before any channel could carry it reads as not sent yet, wit
 
 test('a reply waiting because the server\'s Microsoft credentials were refused says why on the timeline, not only in a tooltip', () => {
   const waiting = 'Waiting: Microsoft refused this server\'s app credentials, so whoever runs this server must replace its Microsoft app secret; the reply is sent once it works. Reconnecting does not help.';
-  render(<MessageItem item={{ ...base, kind: 'outgoing', email: null, delivery: { status: 'queued', attempts: 0, last_error: waiting, sent_at: null, reason_code: 'mailbox_server_config' } }} timezone="UTC" />);
+  render(<MessageItem item={{ ...base, kind: 'outgoing', email: null, delivery: { status: 'queued', simulated: false, attempts: 0, last_error: waiting, sent_at: null, reason_code: 'mailbox_server_config' } }} timezone="UTC" />);
   expect(screen.getByText(waiting)).toBeVisible();
 });
 
 test('a reply waiting because Gmail is switched off on the server says why on the timeline', () => {
   const waiting = 'Gmail sending is turned off on this server: this reply waits and is sent once it is on again.';
-  render(<MessageItem item={{ ...base, kind: 'outgoing', email: null, delivery: { status: 'queued', attempts: 0, last_error: waiting, sent_at: null, reason_code: 'mailbox_switched_off' } }} timezone="UTC" />);
+  render(<MessageItem item={{ ...base, kind: 'outgoing', email: null, delivery: { status: 'queued', simulated: false, attempts: 0, last_error: waiting, sent_at: null, reason_code: 'mailbox_switched_off' } }} timezone="UTC" />);
   expect(screen.getByText(waiting)).toBeVisible();
 });
 
 test('a reply waiting because the server lost a Gmail setting says why on the timeline', () => {
   const waiting = 'Gmail sending is not set up on this server: this reply waits and is sent once whoever runs it sets it up again.';
-  render(<MessageItem item={{ ...base, kind: 'outgoing', email: null, delivery: { status: 'queued', attempts: 0, last_error: waiting, sent_at: null, reason_code: 'mailbox_not_configured' } }} timezone="UTC" />);
+  render(<MessageItem item={{ ...base, kind: 'outgoing', email: null, delivery: { status: 'queued', simulated: false, attempts: 0, last_error: waiting, sent_at: null, reason_code: 'mailbox_not_configured' } }} timezone="UTC" />);
   expect(screen.getByText(waiting)).toBeVisible();
 });
 
@@ -227,4 +270,27 @@ test('a notice the channel sent by itself says so and is not shown as a reply of
   expect(screen.queryByText('Reply')).toBeNull();
   expect(screen.queryByText('Someone')).toBeNull();
   expect(screen.getByText('Đã nhận yêu cầu của anh/chị.')).toBeInTheDocument();
+});
+
+test('a chat message keeps every line break the customer typed, however long the line; mail still joins its client\'s wraps', () => {
+  const lines = ['Chào shop, app bên mình từ sáng không in được hoá đơn, bấm in thì báo lỗi kết nối máy in',
+    'Máy in vẫn bật đèn xanh bình thường, mình đã tắt mở lại máy in và cả máy tính rồi mà vẫn bị',
+    'Khách đang đợi lấy hoá đơn nên shop xem giúp mình sớm với nhé'];
+  const { container, rerender } = render(<MessageItem item={{ ...base, email: null, body: lines.join('\n') }} timezone="UTC" />);
+  expect(container.querySelector('.plain-text-body')?.textContent).toBe(lines.join('\n'));
+  rerender(<MessageItem item={{ ...base, body: lines.join('\n') }} timezone="UTC" />);
+  expect(container.querySelector('.plain-text-body')?.textContent).toBe(lines.join(' '));
+});
+
+test('mail and imported messages still join a client\'s hard wraps and keep short lines; chat keeps every break', () => {
+  // A paragraph wrapped near 72 characters, then a short line and a list the sender typed.
+  const wrapped = ['Thanks for the quick answer, the export works again since this morning but the', 'totals are still off by one day.', '', 'Regards,', '- Vic'];
+  const joined = 'Thanks for the quick answer, the export works again since this morning but the totals are still off by one day.\n\nRegards,\n- Vic';
+  const imported = { system: 'freshdesk', external_id: '42', kind: 'incoming' as const, from: 'vic@customer.example', to: [], cc: [], bcc: [] };
+  const { container, rerender } = render(<MessageItem item={{ ...base, body: wrapped.join('\n') }} timezone="UTC" />);
+  expect(container.querySelector('.plain-text-body')?.textContent).toBe(joined);
+  rerender(<MessageItem item={{ ...base, email: null, origin: imported, body: wrapped.join('\n') }} timezone="UTC" />);
+  expect(container.querySelector('.plain-text-body')?.textContent).toBe(joined);
+  rerender(<MessageItem item={{ ...base, email: null, body: wrapped.join('\n') }} timezone="UTC" />);
+  expect(container.querySelector('.plain-text-body')?.textContent).toBe(wrapped.join('\n'));
 });

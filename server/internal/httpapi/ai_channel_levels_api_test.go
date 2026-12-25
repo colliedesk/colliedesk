@@ -32,7 +32,7 @@ type levelDesk struct {
 
 const levelChat channels.Type = "levelchat"
 
-func newLevelDesk(t *testing.T) levelDesk {
+func newLevelDesk(t *testing.T, mutate ...func(*httpapi.Config)) levelDesk {
 	t.Helper()
 	loop := channeltest.NewLoopback(levelChat, channels.Async)
 	loop.Defaults.Scopes = map[string]channels.Scope{"group": {Gather: &channels.Gather{QuietSeconds: 300, MaxSeconds: 1200}}}
@@ -47,6 +47,9 @@ func newLevelDesk(t *testing.T) levelDesk {
 		config.Google = google.Config{Keys: keys}
 		config.AI = fakeAIConfig(fake)
 		config.ExtraChannelTypes = []channels.Adapter{loop}
+		for _, change := range mutate {
+			change(config)
+		}
 	})
 	d := levelDesk{api: api, pool: pool, service: service}
 	d.adminA = createSession(t, api, service, "Level Desk A", "admin@level-a.example.com")
@@ -224,7 +227,7 @@ func TestIntakeLevelOnlyOnDeclaredScopes(t *testing.T) {
 		t.Fatalf("intake on the group scope: %+v", response)
 	}
 	item, _ := effective(d.levels(t, d.adminA, d.chatA), "group", "intake")
-	if item.EffectiveLevel != "auto" || item.Options == nil || *item.Options.AttachThreshold != 0.92 || *item.Options.CreateThreshold != 0.85 || !*item.Options.AttachRequiresSingleCandidate {
+	if item.EffectiveLevel != "auto" || item.Options == nil || *item.Options.AttachThreshold != 0.92 || *item.Options.CreateThreshold != 0.85 || *item.Options.AttachRequiresSingleCandidate {
 		t.Fatalf("group intake = %+v options %+v", item, item.Options)
 	}
 	for _, refused := range []map[string]any{
@@ -240,69 +243,59 @@ func TestIntakeLevelOnlyOnDeclaredScopes(t *testing.T) {
 }
 
 // Drafts are never sent by AI and intake runs by itself only where a channel's scope says so.
-func TestDraftsNeverReachAutoAndIntakeNotAsAWorkspaceDefault(t *testing.T) {
+func TestDraftsReachAutoOnlyConfirmedOnEmailAndIntakeNotAsAWorkspaceDefault(t *testing.T) {
 	d := newLevelDesk(t)
-	if response := d.setLevel(t, d.adminA, d.formA, "draft", map[string]any{"scope": "", "level": "auto"}); response.Code != http.StatusUnprocessableEntity || !strings.Contains(response.Body, "ai_level_not_allowed") {
-		t.Fatalf("draft auto on a channel: %+v", response)
+	// A web form never sends by itself: drafts reach auto only on an email channel (#281).
+	if response := d.setLevel(t, d.adminA, d.formA, "draft", map[string]any{"scope": "", "level": "auto", "confirm_auto_send": true}); response.Code != http.StatusUnprocessableEntity || !strings.Contains(response.Body, "ai_level_not_allowed") {
+		t.Fatalf("draft auto on a web form: %+v", response)
 	}
-	for _, slot := range []string{"draft", "intake"} {
-		response := request(t, d.api, http.MethodPut, "/api/v1/ai/slots/"+slot, map[string]any{"source": "provider", "provider_id": d.providerA, "enabled": true, "default_level": "auto"}, d.adminA, nil)
-		if response.Code != http.StatusUnprocessableEntity || !strings.Contains(response.Body.String(), "ai_level_not_allowed") {
-			t.Fatalf("%s default auto: %d %s", slot, response.Code, response.Body.String())
-		}
+	// Drafts at auto email customers: without the yes in the same call nothing changes.
+	response := request(t, d.api, http.MethodPut, "/api/v1/ai/slots/draft", map[string]any{"source": "provider", "provider_id": d.providerA, "enabled": true, "default_level": "auto"}, d.adminA, nil)
+	if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "confirm_needed") {
+		t.Fatalf("draft default auto without confirm_auto_send: %d %s", response.Code, response.Body.String())
+	}
+	response = request(t, d.api, http.MethodPut, "/api/v1/ai/slots/intake", map[string]any{"source": "provider", "provider_id": d.providerA, "enabled": true, "default_level": "auto"}, d.adminA, nil)
+	if response.Code != http.StatusUnprocessableEntity || !strings.Contains(response.Body.String(), "ai_level_not_allowed") {
+		t.Fatalf("intake default auto: %d %s", response.Code, response.Body.String())
 	}
 	if got := queryString(t, d.pool, `SELECT count(*)::text FROM ai_slots WHERE default_level='auto'`); got != "0" {
 		t.Fatalf("auto slots: %s", got)
 	}
 }
 
-// A level that lets AI do more by itself waits for a person, whatever the token holds; lowering it is
-// the admin tier's, and a lower tier's lowering waits too. Approving it applies it as the approver.
+// A token holding ai_settings:update raises and lowers a channel's level at once, as its person would;
+// one without it is refused and nothing changes.
 func TestARaiseFromAnAgentTokenWaitsForAPersonAndALowerDoesNot(t *testing.T) {
 	d := newLevelDesk(t)
 	admin := issueToken(t, d.api, d.adminA, "levels admin", "admin").Token
 	draft := issueToken(t, d.api, d.adminA, "levels draft", "draft").Token
 	raise := map[string]any{"scope": "group", "level": "auto"}
-	response := d.setLevel(t, admin, d.chatA, "intake", raise)
-	if response.Code != http.StatusAccepted {
-		t.Fatalf("admin token raises intake: %+v", response)
-	}
-	var filed struct {
-		RequestID string `json:"request_id"`
-		Summary   string `json:"summary"`
-	}
-	if err := json.Unmarshal([]byte(response.Body), &filed); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(filed.Summary, "intake") || !strings.Contains(filed.Summary, "group") || !strings.Contains(filed.Summary, "→ auto") {
-		t.Fatalf("summary = %q", filed.Summary)
+	if response := d.setLevel(t, draft, d.chatA, "intake", raise); response.Code != http.StatusForbidden || !strings.Contains(response.Body, "permission_missing") {
+		t.Fatalf("draft token raises intake: %+v", response)
 	}
 	if got := queryString(t, d.pool, `SELECT count(*)::text FROM channel_ai_levels`); got != "0" {
-		t.Fatalf("a filed raise wrote %s rows", got)
+		t.Fatalf("a refused raise wrote %s rows", got)
 	}
-	if approved := approve(t, d.api, d.adminA, filed.RequestID, nil); approved.Code != http.StatusOK {
-		t.Fatalf("approve: %d %s", approved.Code, approved.Body.String())
+	if response := d.setLevel(t, admin, d.chatA, "intake", raise); response.Code != http.StatusOK {
+		t.Fatalf("admin token raises intake: %+v", response)
 	}
 	if item, _ := effective(d.levels(t, d.adminA, d.chatA), "group", "intake"); item.EffectiveLevel != "auto" {
-		t.Fatalf("after approval: %+v", item)
+		t.Fatalf("after the raise: %+v", item)
 	}
-	// Lowering runs at once for the admin tier; a draft token's waits.
-	if response := d.setLevel(t, draft, d.chatA, "intake", map[string]any{"scope": "group", "level": "suggest"}); response.Code != http.StatusAccepted {
+	if response := d.setLevel(t, draft, d.chatA, "intake", map[string]any{"scope": "group", "level": "suggest"}); response.Code != http.StatusForbidden {
 		t.Fatalf("draft token lowers: %+v", response)
 	}
 	if response := d.setLevel(t, admin, d.chatA, "intake", map[string]any{"scope": "group", "level": "suggest"}); response.Code != http.StatusOK {
 		t.Fatalf("admin token lowers: %+v", response)
 	}
-	// Removing a scope's own level raises when what it then follows is higher.
 	d.setLevel(t, d.adminA, d.formA, "triage", map[string]any{"scope": "", "level": "off"})
-	if response := d.setLevel(t, admin, d.formA, "triage", map[string]any{"scope": "", "level": nil}); response.Code != http.StatusAccepted {
+	if response := d.setLevel(t, admin, d.formA, "triage", map[string]any{"scope": "", "level": nil}); response.Code != http.StatusOK {
 		t.Fatalf("follow a higher workspace default: %+v", response)
 	}
-	// Loosening intake's options is a raise; tightening is not.
 	if response := d.setLevel(t, admin, d.chatA, "intake", map[string]any{"scope": "group", "level": "suggest", "options": map[string]any{"attach_threshold": 0.95}}); response.Code != http.StatusOK {
 		t.Fatalf("tighten: %+v", response)
 	}
-	if response := d.setLevel(t, admin, d.chatA, "intake", map[string]any{"scope": "group", "level": "suggest", "options": map[string]any{"attach_threshold": 0.8}}); response.Code != http.StatusAccepted {
+	if response := d.setLevel(t, admin, d.chatA, "intake", map[string]any{"scope": "group", "level": "suggest", "options": map[string]any{"attach_threshold": 0.8}}); response.Code != http.StatusOK {
 		t.Fatalf("loosen: %+v", response)
 	}
 	// Masking more is a tightening; masking less a raise; a label is a word, not a sentence.
@@ -311,7 +304,7 @@ func TestARaiseFromAnAgentTokenWaitsForAPersonAndALowerDoesNot(t *testing.T) {
 		t.Fatalf("mask more: %+v", response)
 	}
 	fewer := map[string]any{"attach_threshold": 0.95, "contact_labels": map[string]any{"account": []string{"stk"}, "id": []string{"cccd"}}}
-	if response := d.setLevel(t, admin, d.chatA, "intake", map[string]any{"scope": "group", "level": "suggest", "options": fewer}); response.Code != http.StatusAccepted {
+	if response := d.setLevel(t, admin, d.chatA, "intake", map[string]any{"scope": "group", "level": "suggest", "options": fewer}); response.Code != http.StatusOK {
 		t.Fatalf("mask less: %+v", response)
 	}
 	// A channel's own patterns: adding one tightens, taking one out is a raise, a pattern that would mask
@@ -322,7 +315,7 @@ func TestARaiseFromAnAgentTokenWaitsForAPersonAndALowerDoesNot(t *testing.T) {
 		t.Fatalf("add patterns: %+v", response)
 	}
 	if response := d.setLevel(t, admin, d.chatA, "intake", map[string]any{"scope": "group", "level": "suggest",
-		"options": map[string]any{"attach_threshold": 0.95, "contact_labels": labels["contact_labels"], "redact_patterns": patterns[:1]}}); response.Code != http.StatusAccepted {
+		"options": map[string]any{"attach_threshold": 0.95, "contact_labels": labels["contact_labels"], "redact_patterns": patterns[:1]}}); response.Code != http.StatusOK {
 		t.Fatalf("take a pattern out: %+v", response)
 	}
 	for _, pattern := range []string{`\d*`, `\b`, `\b\d*`, `(?:\b)`, `\d*\b`, `(`, `[a-z]{999}[a-z]{999}[a-z]{999}`, strings.Repeat("a", 201)} {
@@ -500,12 +493,14 @@ func TestChannelLevelsAndSourceConsentsStayInTheirWorkspace(t *testing.T) {
 	}
 }
 
-// A source consent is data leaving, so a token asks for it; taking it back is the admin tier's.
-// Both are in the AI history.
-func TestASourceConsentWaitsForAPersonAndIsTakenBackAtOnce(t *testing.T) {
+// A source consent is data leaving: it takes ai_settings:update, for a token as for a person, and so
+// does taking it back. Both are in the AI history.
+func TestASourceConsentNeedsTheSettingsPermissionAndIsTakenBackAtOnce(t *testing.T) {
 	d := newLevelDesk(t)
+	send := issueToken(t, d.api, d.adminA, "consent send", "send").Token
+	refused(t, d.api, http.MethodPut, "/api/v1/ai/source-consents/images", nil, send, "ai_settings:update")
 	admin := issueToken(t, d.api, d.adminA, "consent admin", "admin").Token
-	if response := request(t, d.api, http.MethodPut, "/api/v1/ai/source-consents/images", nil, admin, nil); response.Code != http.StatusAccepted {
+	if response := request(t, d.api, http.MethodPut, "/api/v1/ai/source-consents/images", nil, admin, nil); response.Code != http.StatusOK {
 		t.Fatalf("token consent: %d %s", response.Code, response.Body.String())
 	}
 	if response := request(t, d.api, http.MethodPut, "/api/v1/ai/source-consents/passwords", nil, d.adminA, nil); response.Code != http.StatusNotFound {
@@ -523,7 +518,7 @@ func TestASourceConsentWaitsForAPersonAndIsTakenBackAtOnce(t *testing.T) {
 	if !removed.Removed {
 		t.Fatal("not removed")
 	}
-	if got := queryString(t, d.pool, `SELECT count(*)::text FROM ai_settings_events WHERE workspace_id=$1 AND kind='source_consent_changed'`, d.workspaceA); got != "2" {
+	if got := queryString(t, d.pool, `SELECT count(*)::text FROM ai_settings_events WHERE workspace_id=$1 AND kind='source_consent_changed'`, d.workspaceA); got != "3" {
 		t.Fatalf("consent events = %s", got)
 	}
 }
@@ -603,10 +598,9 @@ func TestALevelThatCannotRunIsRefusedBeforeItIsFiled(t *testing.T) {
 	}
 }
 
-// Intake's gate is passed with one model's decisions, so another model of the same provider takes its
-// channels back to suggest; triage and drafts keep their level on another model, as before levels, and
-// so does every feature when only the effort changes.
-func TestAnotherModelLowersIntakeOnly(t *testing.T) {
+// Another model of the same provider changes nothing else: every feature keeps its channels' levels,
+// intake included (its gate counts labels of any model), and so does an effort change.
+func TestAnotherModelKeepsEveryLevel(t *testing.T) {
 	d := newLevelDesk(t)
 	two := create(t, d.api, d.adminA, "/api/v1/ai/providers", map[string]any{"kind": "anthropic", "label": "Two models", "api_key": "sk-level-0004",
 		"models": []string{"claude-haiku-5-5", "claude-sonnet-5-5"}})
@@ -628,30 +622,13 @@ func TestAnotherModelLowersIntakeOnly(t *testing.T) {
 		d.setSlot(t, d.adminA, slot, map[string]any{"source": "provider", "provider_id": two, "model": "claude-sonnet-5-5", "enabled": true}, http.StatusOK)
 	}
 	levels = d.levels(t, d.adminA, d.chatA)
-	if item, _ := effective(levels, "group", "triage"); item.EffectiveLevel != "auto" {
-		t.Fatalf("triage after another model = %+v", item)
+	for _, slot := range []string{"triage", "intake"} {
+		if item, _ := effective(levels, "group", slot); item.EffectiveLevel != "auto" || item.Lowered != nil {
+			t.Fatalf("%s after another model = %+v", slot, item)
+		}
 	}
-	if item, _ := effective(levels, "group", "intake"); item.Level == nil || *item.Level != "suggest" {
-		t.Fatalf("intake after another model = %+v", item)
-	}
-	if got := queryString(t, d.pool, `SELECT count(*)::text FROM ai_settings_events WHERE workspace_id=$1 AND kind='channel_level_changed' AND detail->>'reason'='model_changed'`, d.workspaceA); got != "1" {
-		t.Fatalf("model_changed events = %s", got)
-	}
-	if got := queryString(t, d.pool, `SELECT count(*)::text FROM channel_events WHERE workspace_id=$1 AND kind='ai_changed' AND detail->>'reason'='model_changed'`, d.workspaceA); got != "1" {
-		t.Fatalf("channel model_changed events = %s", got)
-	}
-	// The channel says when and why the server lowered it, until a person changes the level again.
-	if item, _ := effective(levels, "group", "intake"); item.Lowered == nil || item.Lowered.Reason != "model_changed" {
-		t.Fatalf("intake lowered = %+v", item.Lowered)
-	}
-	if item, _ := effective(levels, "group", "triage"); item.Lowered != nil {
-		t.Fatalf("triage lowered = %+v", item.Lowered)
-	}
-	if response := d.setLevel(t, d.adminA, d.chatA, "intake", map[string]any{"scope": "group", "level": "off"}); response.Code != http.StatusOK {
-		t.Fatalf("a person turns intake off: %+v", response)
-	}
-	if item, _ := effective(d.levels(t, d.adminA, d.chatA), "group", "intake"); item.Lowered != nil {
-		t.Fatalf("lowered after a person's change = %+v", item.Lowered)
+	if got := queryString(t, d.pool, `SELECT count(*)::text FROM ai_settings_events WHERE workspace_id=$1 AND kind='channel_level_changed' AND detail->>'reason' IS NOT NULL`, d.workspaceA); got != "0" {
+		t.Fatalf("the server changed %s levels", got)
 	}
 }
 

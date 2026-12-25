@@ -3,6 +3,7 @@ package mcpserver_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"strings"
 	"sync"
@@ -31,7 +32,7 @@ func (b *syncBuffer) String() string {
 }
 
 // bridged opens an MCP session the way Claude Desktop does with `collie mcp`: a stdio client whose
-// lines the bridge carries to /mcp. It returns the session and what the bridge wrote to stderr.
+// lines the bridge carries to /mcp?toolsets=all. It returns the session and what the bridge wrote to stderr.
 func (e *env) bridged(token, version string) (*mcp.ClientSession, *syncBuffer) {
 	e.t.Helper()
 	hostToBridge, bridgeIn := io.Pipe()
@@ -40,7 +41,7 @@ func (e *env) bridged(token, version string) (*mcp.ClientSession, *syncBuffer) {
 	ctx, stop := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		cfg := mcpbridge.Config{Endpoint: e.mcpURL(), Token: token, Timeout: 30 * time.Second, Version: "test", Stderr: stderr}
+		cfg := mcpbridge.Config{Endpoint: e.mcpURL() + "?toolsets=all", Token: token, Timeout: 30 * time.Second, Version: "test", Stderr: stderr}
 		done <- mcpbridge.Run(ctx, cfg, hostToBridge, bridgeOut)
 		_ = bridgeOut.Close()
 	}()
@@ -91,8 +92,8 @@ func TestBridgeCarriesEveryProtocolVersionToTheServer(t *testing.T) {
 				t.Errorf("listed %d tools through the bridge, the catalog has %d", len(names), want)
 			}
 			me := e.ok(session, "colliedesk_whoami", map[string]any{})
-			if me["token_tier"] != "draft" {
-				t.Errorf("whoami token_tier = %v", me["token_tier"])
+			if at(t, me, "token", "kind") != "custom" {
+				t.Errorf("whoami token = %v", me["token"])
 			}
 			if strings.Contains(stderr.String(), w.draft) {
 				t.Errorf("the token is in stderr: %s", stderr.String())
@@ -137,7 +138,9 @@ func TestBridgeExplainsARevokedToken(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	if got := out.String(); strings.Count(got, "Create a new agent token in Settings → Sessions") != 2 || !strings.Contains(got, `"id":1`) || !strings.Contains(got, `"id":2`) {
+	// The answers are JSON, which writes & as \u0026.
+	explained, _ := json.Marshal("Create a new agent token in Settings → AI & agents")
+	if got := out.String(); strings.Count(got, strings.Trim(string(explained), `"`)) != 2 || !strings.Contains(got, `"id":1`) || !strings.Contains(got, `"id":2`) {
 		t.Errorf("want an explained error for each request: %s", got)
 	}
 }

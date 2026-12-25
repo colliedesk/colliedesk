@@ -40,7 +40,7 @@ func (s *Service) withKey(job Job) Job {
 	if !job.HasKey && s.keys.held(job.ID) {
 		job.HasKey = true
 	}
-	return job
+	return job.withSync()
 }
 
 // known refuses an id that is not a UUID as not found, before it reaches a query.
@@ -111,8 +111,8 @@ func (s *Service) Preview(ctx context.Context, workspaceID, agentID, domain, api
 			return fmt.Errorf("seal the Freshdesk API key: %w", err)
 		}
 		job, err = scanJob(tx.QueryRow(ctx, `INSERT INTO import_jobs(id,workspace_id,kind,source,domain,state,phase,options,sealed_key,sealed_key_id,owner_instance,
-				created_by,created_at,updated_at,next_run_at)
-			VALUES($1,$2,'import','freshdesk',$3,'previewing','preview',$4,$5,$6,$7,$8,$9,$9,$9) RETURNING `+jobColumns,
+				created_by,created_at,updated_at,next_run_at,key_saved_at)
+			VALUES($1,$2,'import','freshdesk',$3,'previewing','preview',$4,$5,$6,$7,$8,$9,$9,$9,$9) RETURNING `+jobColumns,
 			id, workspaceID, host, encoded, sealed, keyID, s.keys.instance, nullable(agentID), now))
 		return err
 	})
@@ -167,7 +167,7 @@ func (s *Service) Active(ctx context.Context, workspaceID string) (*Job, error) 
 	var job *Job
 	err := s.inWorkspace(ctx, workspaceID, func(tx pgx.Tx) error {
 		found, err := scanJob(tx.QueryRow(ctx, `SELECT `+jobColumns+` FROM import_jobs
-			WHERE workspace_id=$1 AND state IN ('queued','running','retry_wait','waiting_key')`, workspaceID))
+			WHERE workspace_id=$1 AND state IN ('queued','running','retry_wait','waiting_key','syncing','sync_paused')`, workspaceID))
 		if errors.Is(err, ErrNotFound) {
 			return nil
 		}
@@ -216,11 +216,16 @@ func (s *Service) Start(ctx context.Context, workspaceID, id string) (Job, error
 }
 
 // Cancel stops a job. A preview is discarded, a job not running ends at once, a running one is asked
-// to stop and ends within one heartbeat. Imported data stays; undo removes it.
+// to stop and ends within one heartbeat. Imported data stays; undo removes it. A sync (or its switch)
+// stops at once, without a last reconcile: finished with sync_stopped_at, the key erased.
 func (s *Service) Cancel(ctx context.Context, workspaceID, id string) (Job, error) {
 	now := s.now().UTC()
-	job, err := s.transition(ctx, workspaceID, id, func(tx pgx.Tx) (pgx.Row, error) {
-		return tx.QueryRow(ctx, `UPDATE import_jobs SET
+	job, err := s.change(ctx, workspaceID, id, func(tx pgx.Tx) (Job, error) {
+		stopped, err := scanJob(tx.QueryRow(ctx, stopSyncSQL+` RETURNING `+jobColumns, workspaceID, id, now))
+		if !errors.Is(err, ErrNotFound) {
+			return stopped, err
+		}
+		return scanJob(tx.QueryRow(ctx, `UPDATE import_jobs SET
 				state=CASE WHEN state IN ('previewing','previewed') THEN 'discarded' WHEN state='running' THEN 'running' ELSE 'cancelled' END,
 				cancel_requested_at=CASE WHEN state='running' THEN $3::timestamptz END,
 				finished_at=CASE WHEN state='running' THEN NULL ELSE $3::timestamptz END,
@@ -228,7 +233,7 @@ func (s *Service) Cancel(ctx context.Context, workspaceID, id string) (Job, erro
 				claim_token=CASE WHEN state='running' THEN claim_token END, lease_until=CASE WHEN state='running' THEN lease_until END,
 				updated_at=$3
 			WHERE workspace_id=$1 AND id=$2 AND state IN ('previewing','previewed','queued','running','retry_wait','waiting_key') RETURNING `+jobColumns,
-			workspaceID, id, now), nil
+			workspaceID, id, now))
 	})
 	if err == nil && job.State != StateRunning {
 		s.keys.forget(id)
@@ -253,7 +258,9 @@ func (s *Service) SetKey(ctx context.Context, workspaceID, id, apiKey string) (J
 	}
 	now := s.now().UTC()
 	job, err := s.transition(ctx, workspaceID, id, func(tx pgx.Tx) (pgx.Row, error) {
-		return tx.QueryRow(ctx, `UPDATE import_jobs SET state='queued', sealed_key=$3, sealed_key_id=$4, owner_instance=$5, error_code=NULL, error_message=NULL,
+		return tx.QueryRow(ctx, `UPDATE import_jobs SET state=CASE WHEN phase='sync' THEN 'syncing' ELSE 'queued' END,
+				sealed_key=$3, sealed_key_id=$4, owner_instance=$5, error_code=NULL, error_message=NULL, key_saved_at=$6,
+				sync_error_code=NULL, sync_error_message=NULL, sync_error_at=NULL, sync_error_since=NULL, sync_error_notified_at=NULL,
 				attempts_without_progress=0, next_run_at=$6, updated_at=$6
 			WHERE workspace_id=$1 AND id=$2 AND state='waiting_key' RETURNING `+jobColumns, workspaceID, id, sealed, keyID, s.keys.instance, now), nil
 	})
@@ -266,30 +273,49 @@ func (s *Service) SetKey(ctx context.Context, workspaceID, id, apiKey string) (J
 }
 
 // Undo queues an undo of an import that has ended: it removes what that Freshdesk account brought in,
-// as `collie import undo` does.
+// as `collie import undo` does. An import kept in sync stops syncing first, in the same transaction; a
+// pass running then loses its lease, and the undo waits for the workspace's import lock it still holds.
 func (s *Service) Undo(ctx context.Context, workspaceID, agentID, id string) (Job, error) {
 	now := s.now().UTC()
-	return s.transition(ctx, workspaceID, id, func(tx pgx.Tx) (pgx.Row, error) {
+	stopped := false
+	job, err := s.transition(ctx, workspaceID, id, func(tx pgx.Tx) (pgx.Row, error) {
+		tag, err := tx.Exec(ctx, stopSyncSQL, workspaceID, id, now)
+		if err != nil {
+			return nil, err
+		}
+		stopped = tag.RowsAffected() > 0
 		return tx.QueryRow(ctx, `INSERT INTO import_jobs(workspace_id,kind,source,domain,account_source,undo_of,state,phase,created_by,created_at,updated_at,next_run_at,started_at)
 			SELECT workspace_id,'undo',source,domain,account_source,id,'queued','undo',$3,$4,$4,$4,$4 FROM import_jobs
 			WHERE workspace_id=$1 AND id=$2 AND kind='import' AND account_source IS NOT NULL AND state IN ('finished','failed','cancelled')
 			RETURNING `+jobColumns, workspaceID, id, nullable(agentID), now), nil
 	})
+	if err == nil && stopped {
+		s.keys.forget(id)
+	}
+	return job, err
 }
 
 // transition runs one state change; no row means the job is missing (ErrNotFound) or in another state
 // (ErrState), and the unique index means another job is active (ErrActive).
 func (s *Service) transition(ctx context.Context, workspaceID, id string, query func(pgx.Tx) (pgx.Row, error)) (Job, error) {
+	return s.change(ctx, workspaceID, id, func(tx pgx.Tx) (Job, error) {
+		row, err := query(tx)
+		if err != nil {
+			return Job{}, err
+		}
+		return scanJob(row)
+	})
+}
+
+// change is transition for a change that reads its job itself (ErrNotFound when no row changed).
+func (s *Service) change(ctx context.Context, workspaceID, id string, fn func(pgx.Tx) (Job, error)) (Job, error) {
 	if err := known(id); err != nil {
 		return Job{}, err
 	}
 	var job Job
 	err := s.inWorkspace(ctx, workspaceID, func(tx pgx.Tx) error {
-		row, err := query(tx)
-		if err != nil {
-			return err
-		}
-		job, err = scanJob(row)
+		var err error
+		job, err = fn(tx)
 		if !errors.Is(err, ErrNotFound) {
 			return err
 		}

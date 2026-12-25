@@ -3,7 +3,6 @@ package httpapi
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"regexp"
 	"slices"
@@ -11,7 +10,6 @@ import (
 
 	"github.com/colliedesk/colliedesk/server/internal/auth"
 	"github.com/colliedesk/colliedesk/server/internal/channels/pipeline"
-	"github.com/colliedesk/colliedesk/server/internal/domain"
 	"github.com/colliedesk/colliedesk/server/internal/intake"
 	"github.com/colliedesk/colliedesk/server/internal/store"
 )
@@ -32,6 +30,10 @@ func writeIntakeError(response http.ResponseWriter, err error) {
 	case errors.As(err, &conflict):
 		body := map[string]any{"code": "gathering_decided", "message": "This card was decided otherwise meanwhile; nothing changed.",
 			"state": conflict.Outcome.State, "decided_by": nil, "decided_by_agent_id": nil, "conversation_id": nil}
+		if conflict.Changed {
+			body["code"], body["message"] = "gathering_changed",
+				"The customer added messages to this card since you read it; nothing was decided. Read the card again (its item_count) and decide."
+		}
 		if conflict.Outcome.DecidedBy != "" {
 			body["decided_by"] = conflict.Outcome.DecidedBy
 		}
@@ -119,39 +121,56 @@ func (a *API) getIntakeGathering(response http.ResponseWriter, request *http.Req
 	writeJSON(response, http.StatusOK, detail)
 }
 
+// getIntakeGatheringFile streams one file of an item on a card, so a person sees the picture or video a
+// customer sent before deciding the card. Like an attachment it is a download, never a page; a file the
+// channel could not fetch, or not yet, is 404.
+func (a *API) getIntakeGatheringFile(response http.ResponseWriter, request *http.Request) {
+	workspaceID := principal(request).Workspace.ID
+	index, err := strconv.Atoi(request.PathValue("index"))
+	if err != nil || index < 0 || index > 999 {
+		writeIntakeError(response, store.ErrGatheringNotFound)
+		return
+	}
+	file, err := a.store.IntakeGatheringFile(request.Context(), workspaceID, request.PathValue("id"), request.PathValue("itemId"), index)
+	if err != nil && !errors.Is(err, store.ErrGatheringNotFound) {
+		writeIntakeError(response, err)
+		return
+	}
+	a.streamDownload(response, request, err == nil && file.Status == "stored" && file.Key != "", workspaceID, request.PathValue("itemId"), file.Name, file.Size, file.SHA256, file.Key)
+}
+
 func (a *API) decideIntakeGathering(response http.ResponseWriter, request *http.Request) {
 	id := request.PathValue("id")
 	if !uuidShape.MatchString(id) {
 		writeIntakeError(response, store.ErrGatheringNotFound)
 		return
 	}
-	body, input, ok := readIntakeDecision(response, request)
+	_, input, ok := readIntakeDecision(response, request)
 	if !ok {
 		return
 	}
 	who := principal(request)
-	// Opening a conversation may tell the customer it was received: a token needs messages:send for it.
+	// Opening a conversation may tell the customer it was received: that needs messages:send.
 	needs := auth.PermConversationsUpdate
 	if input.Action == intake.Create {
 		needs = auth.PermMessagesSend
 	}
-	if who.IsToken() && !who.Allows(needs) {
-		card, err := a.store.IntakeGatheringByID(request.Context(), who.Workspace.ID, id, a.now())
-		if err != nil {
-			writeIntakeError(response, err)
-			return
-		}
-		a.fileAgentRequest(response, request, Route{Method: http.MethodPost, Pattern: intakeDecideRoute}, who, domain.AgentRequestAction, body,
-			intakeSummary(card.IntakeGathering, input))
+	if !who.Can(needs) {
+		a.writePermissionMissing(response, request, who, needs)
 		return
 	}
 	actor := store.ChannelActor{AgentID: who.Agent.ID}
 	if who.IsToken() {
 		actor.TokenID = who.SessionID
 	}
-	a.decideOnce(response, request, decideIntakeOperation, []string{input.Action, input.ConversationID, input.Command, input.Subject, input.IgnoreReason, input.FollowsDecisionID}, func(ctx context.Context) error {
+	fingerprint := []string{input.Action, input.ConversationID, input.Command, input.Subject, input.IgnoreReason, input.FollowsDecisionID}
+	if input.ItemCount != nil {
+		fingerprint = append(fingerprint, strconv.Itoa(*input.ItemCount))
+	}
+	a.decideOnce(response, request, decideIntakeOperation, fingerprint, func(ctx context.Context) error {
 		_, err := a.intakeService().Decide(ctx, who.Workspace.ID, id, intake.Decision{Action: input.Action, ConversationID: input.ConversationID,
-			Command: input.Command, Subject: input.Subject, IgnoreReason: input.IgnoreReason, FollowsDecisionID: input.FollowsDecisionID}, store.DecidedByAgent, actor)
+			Command: input.Command, Subject: input.Subject, IgnoreReason: input.IgnoreReason, FollowsDecisionID: input.FollowsDecisionID, ItemCount: input.ItemCount},
+			store.DecidedByAgent, actor)
 		return err
 	})
 }
@@ -162,7 +181,7 @@ func (a *API) decideIntakeGathering(response http.ResponseWriter, request *http.
 // would refuse it; which of the two it gets is part of the input, so a repeat never shows more.
 func (a *API) decideOnce(response http.ResponseWriter, request *http.Request, operation string, input []string, decide func(context.Context) error) {
 	who := principal(request)
-	hidden := who.IsToken() && !who.Allows(auth.PermMessagesRead)
+	hidden := !who.Can(auth.PermMessagesRead)
 	a.runOnce(response, request, http.StatusOK, operation, append([]string{request.PathValue("id"), strconv.FormatBool(hidden)}, input...), func(ctx context.Context) (any, error) {
 		if err := decide(ctx); err != nil {
 			writeIntakeError(response, err)
@@ -193,6 +212,11 @@ func withoutCustomerText(detail store.IntakeGatheringDetail) store.IntakeGatheri
 		suggestion.Subject, suggestion.Reason, suggestion.TargetSubject, suggestion.RunnerUpSubject = nil, nil, nil, nil
 		detail.Suggestion = &suggestion
 	}
+	if detail.AIDecision != nil {
+		decision := *detail.AIDecision
+		decision.Reason = nil
+		detail.AIDecision = &decision
+	}
 	decisions := make([]store.IntakeDecisionView, len(detail.Decisions))
 	for i, decision := range detail.Decisions {
 		decision.Subject, decision.Reason = nil, nil
@@ -210,6 +234,8 @@ type intakeDecisionInput struct {
 	IgnoreReason   string `json:"ignore_reason"`
 	// FollowsDecisionID is the AI suggestion of the card the decision follows.
 	FollowsDecisionID string `json:"follows_decision_id"`
+	// ItemCount is how many messages of the card the decider read.
+	ItemCount *int `json:"item_count"`
 }
 
 // ignoreReasons are why a person may say a card is set aside.
@@ -226,6 +252,9 @@ func readIntakeDecision(response http.ResponseWriter, request *http.Request) ([]
 	case input.Action != intake.Create && (input.Command != "" || input.Subject != ""):
 	case input.IgnoreReason != "" && (input.Action != intake.Ignore || !slices.Contains(ignoreReasons, input.IgnoreReason)):
 	case len([]rune(input.Subject)) > 200 || len(input.Command) > 40:
+	case input.ItemCount != nil && *input.ItemCount < 1:
+		writeError(response, http.StatusBadRequest, "invalid_request", "item_count is how many messages of the card you read: 1 or more.")
+		return nil, input, false
 	case input.FollowsDecisionID != "" && !uuidShape.MatchString(input.FollowsDecisionID):
 		writeError(response, http.StatusBadRequest, "invalid_request", "follows_decision_id is not an AI suggestion of this card.")
 		return nil, input, false
@@ -303,20 +332,3 @@ func (a *API) getConversationIntake(response http.ResponseWriter, request *http.
 
 // scopeShape is a scope's name as types declare them.
 var scopeShape = regexp.MustCompile(`^[a-z_]{1,40}$`)
-
-// intakeSummary is what a person reads before approving a decision of a card. It names the card, not
-// what the customer wrote: the agent that filed it reads the summary back, and a customer's words reach
-// an agent only as untrusted content.
-func intakeSummary(card store.IntakeGathering, input intakeDecisionInput) string {
-	messages := fmt.Sprintf("%d messages", card.ItemCount)
-	if card.ItemCount == 1 {
-		messages = "1 message"
-	}
-	switch input.Action {
-	case intake.Create:
-		return "Open a conversation from intake card " + card.ID + " (" + messages + " from a customer)"
-	case intake.Attach:
-		return "Add intake card " + card.ID + " (" + messages + " from a customer) to conversation " + input.ConversationID
-	}
-	return "Set aside intake card " + card.ID + " (" + messages + " from a customer)"
-}

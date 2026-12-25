@@ -27,6 +27,24 @@ type kbState struct {
 	changedInBoth []string
 	unpublished   []string
 	gone          []string
+	// translationsChangedInBoth are translations ("<article>:<language>") a person changed in Colliedesk
+	// since the import; the run left them as they are.
+	translationsChangedInBoth []string
+	// languagesAdded are the help center languages this run added.
+	languagesAdded []string
+	// portalHelpCenters maps a portal to the help center its categories are on; helpCenters is the
+	// mapping for the report.
+	primaryHelpCenter string
+	portalHelpCenters map[int64]string
+	helpCenters       []KBPortalHelpCenter
+	// takenOffPrimary, keptOnPrimary, backOnPrimary and keptOffPrimary are the collections whose place on
+	// the primary help center this run changed or kept (placeOnPrimary); dryPlan is the portal mapping a
+	// dry run reads instead of making it.
+	takenOffPrimary, keptOnPrimary, backOnPrimary, keptOffPrimary []KBPrimaryPlacement
+	dryPlan                                                       *kbState
+	// plannedNames, in a dry run's plan, names the help centers a run would make for portals, by a
+	// stand-in id (dryPortalPlan).
+	plannedNames map[string]string
 }
 
 func (r *run) kbWriteState() *kbState {
@@ -44,15 +62,29 @@ func (r *run) importKnowledgeBase(ctx context.Context) error {
 		return nil
 	}
 	state := r.kbWriteState()
+	if !r.opts.DryRun {
+		if err := r.importKBLanguages(ctx); err != nil {
+			return err
+		}
+		if err := r.ensurePortalHelpCenters(ctx); err != nil {
+			return err
+		}
+	}
 	for _, category := range kb.categories {
 		key := strconv.FormatInt(category.ID, 10)
 		meta := map[string]any{"freshdesk_id": category.ID, "kind": "category", "visible_in_portals": category.VisibleInPortals}
-		id, err := r.ensureCollection(ctx, entityKBCategory, key, nil, category.Name, deref(category.Description), meta, category.CreatedAt, category.UpdatedAt)
+		helpCenters := state.categoryHelpCenters(category)
+		id, err := r.ensureCollection(ctx, entityKBCategory, key, nil, category.Name, deref(category.Description), domain.KBVisibleEveryone, meta,
+			category.CreatedAt, category.UpdatedAt, helpCenters)
 		if err != nil {
 			return err
 		}
-		if id != "" {
-			state.collections["c"+key] = id
+		if id == "" {
+			continue
+		}
+		state.collections["c"+key] = id
+		if err := r.placeOnPrimary(ctx, category, id, helpCenters, nil); err != nil {
+			return err
 		}
 	}
 	for _, folderID := range kb.order {
@@ -72,18 +104,31 @@ func (r *run) importKnowledgeBase(ctx context.Context) error {
 			r.itemFailed(ctx, entityKBFolder, key, "", errors.New("the collection it belongs in was not imported; see its failure"))
 			continue
 		}
+		if own, _ := folderVisibility(folder.Visibility); own == domain.KBVisibleSignedIn {
+			r.signedInFolders = append(r.signedInFolders, key)
+		}
+		if _, limited := folderVisibility(folder.Visibility); limited {
+			r.warn("kb_folder_limited_to_some_customers", "This folder is limited to some customers in Freshdesk; kept for agents only until that limit exists here. "+
+				"Freshdesk limits a folder to selected companies or segments.", key)
+		}
 		if flattened {
-			r.warn("kb_folder_flattened", "Colliedesk collections nest three levels deep. This Freshdesk folder sits deeper, so it became a collection named after the folders from the third level down (\"Advanced / Deep\") beside them.", key)
+			r.warn("kb_folder_flattened", "The Freshdesk import places folders three levels deep (category, folder, subfolder), as earlier imports did. This Freshdesk folder sits deeper, so it became a collection named after the folders from the third level down (\"Advanced / Deep\") beside them.", key)
 		}
 		meta := map[string]any{"freshdesk_id": folder.ID, "kind": "folder", "category_id": folder.categoryID, "parent_folder_id": folder.ParentFolderID,
 			"visibility": folder.Visibility, "company_ids": folder.CompanyIDs, "contact_segment_ids": folder.ContactSegmentIDs, "company_segment_ids": folder.CompanySegmentIDs,
 			"name": folder.Name, "path": kb.pathNames(folder)}
-		id, err := r.ensureCollection(ctx, entityKBFolder, key, &parentID, name, deref(folder.Description), meta, folder.CreatedAt, folder.UpdatedAt)
+		id, err := r.ensureCollection(ctx, entityKBFolder, key, &parentID, name, deref(folder.Description), kb.collectionVisibility(folder), meta,
+			folder.CreatedAt, folder.UpdatedAt, nil)
 		if err != nil {
 			return err
 		}
 		if id != "" {
 			state.collections["f"+key] = id
+		}
+	}
+	if !r.opts.DryRun {
+		if err := r.importKBCollectionNames(ctx); err != nil {
+			return err
 		}
 	}
 	for index, article := range kb.articles {
@@ -115,15 +160,20 @@ func fitName(name string) string {
 	return name
 }
 
-// ensureCollection returns the collection of a category or folder, creating it on the first run. An
-// imported collection is never renamed again, so an agent's change survives a rerun. It returns ""
-// when the collection could not be created (recorded in the ledger).
-func (r *run) ensureCollection(ctx context.Context, entity, key string, parentID *string, name, description string, meta map[string]any, created, updated time.Time) (string, error) {
-	target, done, err := r.ledger.done(ctx, entity, key)
+// ensureCollection returns the collection of a category or folder, creating it on the first run with
+// visibility. An imported collection is never renamed again, so an agent's change survives a rerun; it is
+// only restricted when Freshdesk shows the folder to fewer people. It returns "" when the collection
+// could not be created (recorded in the ledger). A top-level collection is shown on helpCenters (nil: the
+// primary); one an earlier run made is added to the portals' own help centers among them that no run
+// added it to yet, never to the primary, so a team that took it off a help center keeps that.
+func (r *run) ensureCollection(ctx context.Context, entity, key string, parentID *string, name, description, visibility string, meta map[string]any,
+	created, updated time.Time, helpCenters []string) (string, error) {
+	entry, found, err := r.ledger.get(ctx, entity, key)
 	if err != nil {
 		return "", err
 	}
-	if done {
+	if found && entry.Status == ledgerDone && entry.TargetID != nil {
+		target := *entry.TargetID
 		var exists bool
 		if err := r.db.InWorkspace(ctx, r.workspaceID, func(tx pgx.Tx) error {
 			return tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM kb_collections WHERE workspace_id=$1 AND id=$2)`, r.workspaceID, target).Scan(&exists)
@@ -131,7 +181,10 @@ func (r *run) ensureCollection(ctx context.Context, entity, key string, parentID
 			return "", fmt.Errorf("read knowledge base collection: %w", err)
 		}
 		if exists {
-			return target, nil
+			if err := r.addCollectionHelpCenters(ctx, entity, key, target, entry.Meta, r.kbWriteState().portalOwn(helpCenters)); err != nil {
+				return "", err
+			}
+			return target, r.restrictKBCollection(ctx, key, target, visibility)
 		}
 	}
 	if r.opts.DryRun {
@@ -147,19 +200,49 @@ func (r *run) ensureCollection(ctx context.Context, entity, key string, parentID
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
 	id, err := store.ImportKBCollection(ctx, tx, r.workspaceID, store.KBImportCollection{ParentID: parentID, Name: name, Description: description,
-		SlugSuffix: key, SourceMeta: encoded, CreatedAt: created.UTC(), UpdatedAt: updated.UTC()})
+		Visibility: visibility, SlugSuffix: key, SourceMeta: encoded, CreatedAt: created.UTC(), UpdatedAt: updated.UTC(), HelpCenterIDs: helpCenters})
 	if err != nil {
 		_ = tx.Rollback(ctx)
 		r.itemFailed(ctx, entity, key, "", err)
 		return "", r.internalErr
 	}
-	if err := r.ledger.mark(ctx, tx, ledgerMark{entity: entity, sourceID: key, targetID: &id, status: ledgerDone}); err != nil {
+	// Always a new list, even an empty one: a row whose collection the trash purged keeps the list of the
+	// old collection otherwise, and the new one would never reach those help centers.
+	placed := &ticketMeta{HelpCenters: helpCenters}
+	if err := r.ledger.mark(ctx, tx, ledgerMark{entity: entity, sourceID: key, targetID: &id, status: ledgerDone, meta: placed}); err != nil {
 		return "", err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return "", fmt.Errorf("commit collection import: %w", err)
 	}
 	return id, nil
+}
+
+// addCollectionHelpCenters also shows an imported top-level collection on the help centers ids names that
+// its ledger row does not list yet, and lists them there in the same transaction.
+func (r *run) addCollectionHelpCenters(ctx context.Context, entity, key, collectionID string, placed ticketMeta, ids []string) error {
+	var pending []string
+	for _, id := range ids {
+		if !slices.Contains(placed.HelpCenters, id) {
+			pending = append(pending, id)
+		}
+	}
+	if len(pending) == 0 || r.opts.DryRun {
+		return nil
+	}
+	tx, err := r.begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin collection placement: %w", err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	if _, err := store.AddImportedKBCollectionHelpCenters(ctx, tx, r.workspaceID, collectionID, pending); err != nil {
+		return fmt.Errorf("place collection: %w", err)
+	}
+	placed.HelpCenters = append(slices.Clone(placed.HelpCenters), pending...)
+	if err := r.ledger.mark(ctx, tx, ledgerMark{entity: entity, sourceID: key, targetID: &collectionID, status: ledgerDone, meta: &placed}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // kbPendingImage is an image stored in this run whose row is written with its article.
@@ -194,6 +277,12 @@ func (r *run) kbImageNames(markup string) map[string][2]string {
 		names[key] = [2]string{fitText(name, domain.MaxKBMediaName), fitText(alt, domain.MaxKBMediaAlt)}
 	}
 	return names
+}
+
+// seoField reads one of Freshdesk's search fields (seo_data), "" when it has none.
+func seoField(data map[string]any, key string) string {
+	value, _ := data[key].(string)
+	return value
 }
 
 // fitText makes text one line of at most limit characters, as the media library takes it.
@@ -301,7 +390,7 @@ func (r *run) articleMeta(article kbArticle, draftReason string, dropped []strin
 func (r *run) importKBArticle(ctx context.Context, article kbArticle) error {
 	state := r.kbWriteState()
 	key := strconv.FormatInt(article.ID, 10)
-	reason := r.kb.draftReason(article, r.opts.HelpCenterPortal)
+	reason := r.kb.draftReason(article)
 	entry, found, err := r.ledger.get(ctx, entityKBArticle, key)
 	if err != nil {
 		return err
@@ -309,10 +398,14 @@ func (r *run) importKBArticle(ctx context.Context, article kbArticle) error {
 	updated := article.UpdatedAt.UTC()
 	if found && entry.Status == ledgerDone && entry.SourceUpdatedAt != nil && !updated.After(*entry.SourceUpdatedAt) {
 		if reason != "" && entry.TargetID != nil {
-			// A folder's visibility or a category's portal can change without changing the article.
+			// A category's portal can change without changing the article.
 			return r.unpublishKBArticle(ctx, key, *entry.TargetID, reason)
 		}
-		return nil
+		if republish, err := r.keptForAnotherPortal(ctx, entry.TargetID); err != nil || !republish {
+			return err
+		}
+		// An earlier import kept it a draft only because its category was in another portal: import it again,
+		// published, unless someone changed it in Colliedesk since.
 	}
 	collectionID, ok := state.collections["f"+strconv.FormatInt(article.folder.ID, 10)]
 	if !ok {
@@ -337,10 +430,11 @@ func (r *run) importKBArticle(ctx context.Context, article kbArticle) error {
 			return r.keepKBArticle(ctx, key, existing)
 		}
 	}
-	if len(article.Attachments) > 0 {
-		r.warn("kb_article_attachments_not_imported", "This Freshdesk article has files attached. Knowledge base articles hold text and images only, so the files were not imported; download them from Freshdesk if they are still needed.", key)
-	}
 	images, pending, failed, err := r.fetchKBImages(ctx, key, article.Description)
+	if err != nil {
+		return err
+	}
+	files, failedFiles, err := r.fetchKBFiles(ctx, key, article.Attachments)
 	if err != nil {
 		return err
 	}
@@ -399,9 +493,12 @@ func (r *run) importKBArticle(ctx context.Context, article kbArticle) error {
 	if err != nil {
 		return fail(err)
 	}
-	ledgerStatus, errText := ledgerDone, ""
-	if failed > 0 {
-		ledgerStatus, errText = ledgerFailed, fmt.Sprintf("%d image(s) of this article failed; see their entries. The article keeps their Freshdesk links until a rerun brings them over", failed)
+	if err := r.saveKBFiles(ctx, tx, target, nil, files); err != nil {
+		return fail(fmt.Errorf("list the article's files: %w", err))
+	}
+	ledgerStatus, errText := ledgerDone, kbPartsFailed("article", failed, failedFiles)
+	if errText != "" {
+		ledgerStatus = ledgerFailed
 	}
 	if err := r.ledger.mark(ctx, tx, ledgerMark{entity: entityKBArticle, sourceID: key, targetID: &target, status: ledgerStatus, errText: errText, sourceUpdatedAt: &updated}); err != nil {
 		return err
@@ -412,9 +509,26 @@ func (r *run) importKBArticle(ctx context.Context, article kbArticle) error {
 	return nil
 }
 
+// keptForAnotherPortal reports whether an earlier import left the article a draft only because its
+// category was in a portal other than the one it published.
+func (r *run) keptForAnotherPortal(ctx context.Context, target *string) (bool, error) {
+	if target == nil {
+		return false, nil
+	}
+	var kept bool
+	if err := r.db.InWorkspace(ctx, r.workspaceID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM kb_articles WHERE workspace_id=$1 AND id=$2 AND deleted_at IS NULL AND status='draft'
+			AND source_meta->>'draft_reason'=$3)`, r.workspaceID, *target, draftSeveralPortals).Scan(&kept)
+	}); err != nil {
+		return false, fmt.Errorf("read knowledge base article: %w", err)
+	}
+	return kept, nil
+}
+
 // unpublishKBArticle makes an imported article a draft again when Freshdesk no longer shows it
-// publicly. Publishing is never done this way: an article that became public in Freshdesk stays a
-// draft until someone publishes it. An article changed in Colliedesk since is left alone, with a warning.
+// publicly. An article that became public in Freshdesk stays a draft until someone publishes it; the
+// one exception is a draft the importer made only because its category was in another portal
+// (keptForAnotherPortal). An article changed in Colliedesk since is left alone, with a warning.
 func (r *run) unpublishKBArticle(ctx context.Context, key, target, reason string) error {
 	state := r.kbWriteState()
 	var outcome string
@@ -428,9 +542,9 @@ func (r *run) unpublishKBArticle(ctx context.Context, key, target, reason string
 		return r.internalErr
 	case outcome == store.KBReimported:
 		state.unpublished = append(state.unpublished, key)
-		r.warn("kb_article_unpublished", "This article is no longer public in Freshdesk (its folder's visibility or its category's portal changed), so it is a draft again in Colliedesk.", key)
+		r.warn("kb_article_unpublished", "This article is no longer public in Freshdesk (its category's portal changed), so it is a draft again in Colliedesk.", key)
 	case outcome == store.KBKept:
-		r.warn("kb_article_published_but_not_public", "This article is published in Colliedesk, but Freshdesk no longer shows it to everyone (a folder's visibility or a category's portal changed). Someone changed it in Colliedesk since the import, so it was left published; check whether it should be public.", key)
+		r.warn("kb_article_published_but_not_public", "This article is published in Colliedesk, but Freshdesk no longer shows it to everyone (its category's portal changed). Someone changed it in Colliedesk since the import, so it was left published; check whether it should be public.", key)
 	case outcome == store.KBGone:
 		state.gone = append(state.gone, key)
 	}
@@ -452,8 +566,124 @@ func (r *run) keepKBArticle(ctx context.Context, key, target string) error {
 	})
 }
 
-// importKBTranslation stores one language of an imported article. Translations are kept and exported,
-// not shown yet; nobody edits them in Colliedesk, so a newer Freshdesk version always replaces them.
+// importKBLanguages makes the account's primary language the help center's when that is safe
+// (store.AdoptImportedPrimaryLanguage), and adds every other language it supports, shown to customers
+// when Freshdesk shows it on the portal (portal_languages). A language the help center already lists
+// keeps what an admin set.
+func (r *run) importKBLanguages(ctx context.Context) error {
+	settings := r.kb.settings
+	if settings == nil {
+		return nil
+	}
+	state := r.kbWriteState()
+	visible := map[string]bool{}
+	for _, language := range settings.PortalLanguages {
+		visible[language] = true
+	}
+	return r.db.InWorkspace(ctx, r.workspaceID, func(tx pgx.Tx) error {
+		adopted, previous, err := store.AdoptImportedPrimaryLanguage(ctx, tx, r.workspaceID, settings.PrimaryLanguage)
+		if err != nil {
+			return err
+		}
+		// Only a run that changed it records what it replaced: a later run that finds it set keeps the record.
+		if previous != "" {
+			if err := r.ledger.mark(ctx, tx, ledgerMark{entity: entityKBPrimaryLanguage, sourceID: settings.PrimaryLanguage, status: ledgerDone,
+				meta: &ticketMeta{Previous: previous}}); err != nil {
+				return err
+			}
+		}
+		if !adopted && settings.PrimaryLanguage != "" {
+			r.warn("kb_primary_language_differs", "Freshdesk's primary language is "+settings.PrimaryLanguage+", but the help center already has articles or languages of its own, so its primary language was left as it is. "+
+				"Check it in Knowledge base → Languages; translations in the help center's own primary language are listed there as not shown.", settings.PrimaryLanguage)
+		}
+		added, err := store.ImportHelpCenterLanguages(ctx, tx, r.workspaceID, r.kb.languages, visible)
+		if err != nil {
+			return err
+		}
+		for _, locale := range added {
+			if err := r.ledger.mark(ctx, tx, ledgerMark{entity: entityKBLanguage, sourceID: locale, status: ledgerDone, meta: &ticketMeta{Created: true}}); err != nil {
+				return err
+			}
+		}
+		state.languagesAdded = append(state.languagesAdded, added...)
+		return nil
+	})
+}
+
+// importKBCollectionNames writes the names and descriptions Freshdesk has in other languages for the
+// categories and folders this run placed. A folder flattened into "Advanced / Deep" gets the same name
+// from the names of its path in that language, each falling back to its primary name.
+func (r *run) importKBCollectionNames(ctx context.Context) error {
+	kb, state := r.kb, r.kbWriteState()
+	type pending struct {
+		key, collection, language, name, description string
+	}
+	var items []pending
+	for _, category := range kb.categories {
+		key := "c" + strconv.FormatInt(category.ID, 10)
+		for language, name := range kb.names[key] {
+			if id, ok := state.collections[key]; ok {
+				items = append(items, pending{key, id, language, name.Name, deref(name.Description)})
+			}
+		}
+	}
+	for _, folderID := range kb.order {
+		key := "f" + strconv.FormatInt(folderID, 10)
+		id, ok := state.collections[key]
+		if !ok {
+			continue
+		}
+		folder := kb.folders[folderID]
+		_, _, flattened := kb.collectionPlacement(folder)
+		for _, language := range kb.languages {
+			own, translated := kb.names[key][language]
+			if !flattened {
+				if translated {
+					items = append(items, pending{key, id, language, own.Name, deref(own.Description)})
+				}
+				continue
+			}
+			chain := kb.path(folder)[1:]
+			names, any := make([]string, 0, len(chain)), false
+			for _, step := range chain {
+				name := step.Name
+				if found, ok := kb.names["f"+strconv.FormatInt(step.ID, 10)][language]; ok {
+					name, any = found.Name, true
+				}
+				names = append(names, strings.TrimSpace(name))
+			}
+			if any {
+				items = append(items, pending{key, id, language, fitName(strings.Join(names, folderSeparator)), deref(own.Description)})
+			}
+		}
+	}
+	slices.SortFunc(items, func(a, b pending) int { return strings.Compare(a.key+":"+a.language, b.key+":"+b.language) })
+	for _, item := range items {
+		ledgerKey := item.key + ":" + item.language
+		meta, err := json.Marshal(map[string]any{"freshdesk": item.key, "language": item.language})
+		if err != nil {
+			return err
+		}
+		err = r.db.InWorkspace(ctx, r.workspaceID, func(tx pgx.Tx) error {
+			if _, err := store.ImportKBCollectionTranslation(ctx, tx, r.workspaceID, item.collection, item.language, item.name, item.description, meta); err != nil {
+				return err
+			}
+			collection := item.collection
+			return r.ledger.mark(ctx, tx, ledgerMark{entity: entityKBCollectionName, sourceID: ledgerKey, targetID: &collection, status: ledgerDone})
+		})
+		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			r.itemFailed(ctx, entityKBCollectionName, ledgerKey, "", err)
+		}
+	}
+	return nil
+}
+
+// importKBTranslation stores one language of an imported article with Freshdesk's status (2 is
+// published) and search fields. A newer Freshdesk version replaces it only while nobody changed it in
+// Colliedesk since the import; otherwise Colliedesk's version stays and it is listed.
 func (r *run) importKBTranslation(ctx context.Context, translation kbTranslation) error {
 	articleKey := strconv.FormatInt(translation.ID, 10)
 	key := articleKey + ":" + translation.language
@@ -480,7 +710,29 @@ func (r *run) importKBTranslation(ctx context.Context, translation kbTranslation
 		r.itemFailed(ctx, entityKBTranslation, key, "", errors.New("its article was not imported; see its failure"))
 		return r.internalErr
 	}
+	keep := func() error {
+		state := r.kbWriteState()
+		state.translationsChangedInBoth = append(state.translationsChangedInBoth, key)
+		r.warn("kb_translation_changed_in_both", "This translation changed in Freshdesk and was also changed in Colliedesk after the import (an edit, a restore or a delete). The Colliedesk version was kept; compare it with Freshdesk by hand.", key)
+		return r.ledger.mark(ctx, nil, ledgerMark{entity: entityKBTranslation, sourceID: key, targetID: &articleID, status: ledgerDone})
+	}
+	// Checked before any image is fetched, and again under the article's lock when writing.
+	var exists, imported bool
+	if err := r.db.InWorkspace(ctx, r.workspaceID, func(tx pgx.Tx) error {
+		var err error
+		exists, imported, err = store.KBTranslationImportedLast(ctx, tx, r.workspaceID, articleID, translation.language)
+		return err
+	}); err != nil {
+		return fmt.Errorf("read knowledge base translation: %w", err)
+	}
+	if exists && !imported {
+		return keep()
+	}
 	images, pending, failed, err := r.fetchKBImages(ctx, key, translation.Description)
+	if err != nil {
+		return err
+	}
+	files, failedFiles, err := r.fetchKBFiles(ctx, key, translation.Attachments)
 	if err != nil {
 		return err
 	}
@@ -510,13 +762,28 @@ func (r *run) importKBTranslation(ctx context.Context, translation kbTranslation
 	if err != nil {
 		return fail(err)
 	}
-	if err := store.PutKBArticleTranslation(ctx, tx, r.workspaceID, articleID, store.KBImportTranslation{Locale: translation.language, Title: translation.Title,
-		BodyMD: body, SourceMeta: meta, SourceHTML: translation.Description, CreatedAt: translation.CreatedAt.UTC(), UpdatedAt: updated}); err != nil {
+	status := domain.KBDraft
+	if translation.Status == 2 {
+		status = domain.KBPublished
+	}
+	seoTitle, seoDescription := seoField(translation.SEOData, "meta_title"), seoField(translation.SEOData, "meta_description")
+	outcome, err := store.PutKBArticleTranslation(ctx, tx, r.workspaceID, articleID, store.KBImportTranslation{Locale: translation.language, Title: translation.Title,
+		BodyMD: body, Status: status, SEOTitle: seoTitle, SEODescription: seoDescription, SourceMeta: meta, SourceHTML: translation.Description,
+		CreatedAt: translation.CreatedAt.UTC(), UpdatedAt: updated})
+	if err != nil {
 		return fail(err)
 	}
-	ledgerStatus, errText := ledgerDone, ""
-	if failed > 0 {
-		ledgerStatus, errText = ledgerFailed, fmt.Sprintf("%d image(s) of this translation failed; see their entries", failed)
+	if outcome == store.KBKept {
+		_ = tx.Rollback(ctx)
+		return keep()
+	}
+	locale := translation.language
+	if err := r.saveKBFiles(ctx, tx, articleID, &locale, files); err != nil {
+		return fail(fmt.Errorf("list the translation's files: %w", err))
+	}
+	ledgerStatus, errText := ledgerDone, kbPartsFailed("translation", failed, failedFiles)
+	if errText != "" {
+		ledgerStatus = ledgerFailed
 	}
 	if err := r.ledger.mark(ctx, tx, ledgerMark{entity: entityKBTranslation, sourceID: key, targetID: &articleID, status: ledgerStatus, errText: errText, sourceUpdatedAt: &updated}); err != nil {
 		return err

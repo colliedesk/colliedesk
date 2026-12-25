@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/colliedesk/colliedesk/server/internal/domain"
@@ -25,7 +26,7 @@ func lockKB(ctx context.Context, tx pgx.Tx, workspaceID string) error {
 // row (off) on the first write, so a help center page cached under an older version is stale.
 func bumpKB(ctx context.Context, tx pgx.Tx, workspaceID string) error {
 	if _, err := tx.Exec(ctx, `INSERT INTO help_centers(workspace_id,content_version,updated_at) VALUES($1,1,clock_timestamp())
-		ON CONFLICT (workspace_id) DO UPDATE SET content_version=help_centers.content_version+1, updated_at=clock_timestamp()`, workspaceID); err != nil {
+		ON CONFLICT (workspace_id) WHERE primary_help_center DO UPDATE SET content_version=help_centers.content_version+1, updated_at=clock_timestamp()`, workspaceID); err != nil {
 		return fmt.Errorf("bump knowledge base version: %w", err)
 	}
 	return nil
@@ -55,17 +56,27 @@ func kbSavepoint[T any](ctx context.Context, tx pgx.Tx, write func(pgx.Tx) (T, e
 }
 
 const kbCollectionColumns = `c.id::text,c.parent_id::text,c.name,c.slug,c.description,c.position,
-	(SELECT count(*) FROM kb_articles a WHERE a.workspace_id=c.workspace_id AND a.collection_id=c.id AND a.deleted_at IS NULL),c.created_at,c.updated_at`
+	(SELECT count(*) FROM kb_articles a WHERE a.workspace_id=c.workspace_id AND a.collection_id=c.id AND a.deleted_at IS NULL),c.default_template_id::text,c.require_approval,c.article_order,c.created_at,c.updated_at,
+	COALESCE((SELECT jsonb_agg(jsonb_build_object('locale',t.locale,'name',t.name,'description',t.description,'imported',t.source_meta IS NOT NULL,
+		'updated_at',to_char(t.updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')) ORDER BY t.locale)
+		FROM kb_collection_translations t WHERE t.workspace_id=c.workspace_id AND t.collection_id=c.id),'[]'::jsonb),` + kbCollectionVisibilityColumns +
+	`,` + kbCollectionHelpCenters + `,` + kbRequestHelpCenters + `,` + kbHelpCenterNames
 
-func kbCollectionTargets(collection *domain.KBCollection) []any {
+// kbCollectionTargets are the scan targets of kbCollectionColumns; requestHelpCenters gets the help
+// centers that take requests, for kbCollectionWarning.
+func kbCollectionTargets(collection *domain.KBCollection, requestHelpCenters *[]string, names *map[string]string) []any {
 	return []any{&collection.ID, &collection.ParentID, &collection.Name, &collection.Slug, &collection.Description, &collection.Position,
-		&collection.ArticleCount, &collection.CreatedAt, &collection.UpdatedAt}
+		&collection.ArticleCount, &collection.DefaultTemplateID, &collection.RequireApproval, &collection.ArticleOrder, &collection.CreatedAt, &collection.UpdatedAt, &collection.Translations,
+		&collection.Visibility, &collection.EffectiveVisibility, &collection.HelpCenterIDs, requestHelpCenters, names}
 }
 
 func scanKBCollection(row pgx.Row) (domain.KBCollection, error) {
 	var collection domain.KBCollection
-	err := row.Scan(kbCollectionTargets(&collection)...)
+	var requestHelpCenters []string
+	var names map[string]string
+	err := row.Scan(kbCollectionTargets(&collection, &requestHelpCenters, &names)...)
 	collection.CreatedAt, collection.UpdatedAt = domain.UTC(collection.CreatedAt), domain.UTC(collection.UpdatedAt)
+	kbCollectionWarning(&collection, requestHelpCenters, names)
 	return collection, err
 }
 
@@ -75,9 +86,26 @@ func readKBCollection(ctx context.Context, tx pgx.Tx, workspaceID, id string) (d
 
 // ListKBCollections returns the live collections of the workspace by parent, position and name.
 func (s *Store) ListKBCollections(ctx context.Context, workspaceID string) ([]domain.KBCollection, error) {
+	return s.ListKBCollectionsOn(ctx, workspaceID, "")
+}
+
+// ListKBCollectionsOn is ListKBCollections, or with helpCenterID the live top-level collections shown on
+// that help center in its home order (agents-only ones included, as PUT /api/v1/kb/order names them
+// all). A help center that is not the workspace's, or was deleted, is domain.ErrHelpCenterNotFound.
+func (s *Store) ListKBCollectionsOn(ctx context.Context, workspaceID, helpCenterID string) ([]domain.KBCollection, error) {
 	items, err := scoped(ctx, s, workspaceID, func(tx pgx.Tx) ([]domain.KBCollection, error) {
-		rows, err := tx.Query(ctx, `SELECT `+kbCollectionColumns+` FROM kb_collections c WHERE c.workspace_id=$1 AND c.deleted_at IS NULL
-			ORDER BY c.parent_id NULLS FIRST, c.position, lower(c.name), c.id`, workspaceID)
+		var rows pgx.Rows
+		var err error
+		if helpCenterID == "" {
+			rows, err = tx.Query(ctx, `SELECT `+kbCollectionColumns+` FROM kb_collections c WHERE c.workspace_id=$1 AND c.deleted_at IS NULL
+				ORDER BY c.parent_id NULLS FIRST, c.position, lower(c.name), c.id`, workspaceID)
+		} else {
+			id, resolveErr := resolveHelpCenter(ctx, tx, workspaceID, helpCenterID, false)
+			if resolveErr != nil {
+				return nil, resolveErr
+			}
+			rows, err = tx.Query(ctx, `SELECT `+kbCollectionColumns+helpCenterHome, workspaceID, id)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -102,9 +130,12 @@ func (s *Store) ListTrashedKBCollections(ctx context.Context, workspaceID string
 		return pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.TrashedKBCollection, error) {
 			var item domain.TrashedKBCollection
 			var deleterID, deleterName *string
-			if err := row.Scan(append(kbCollectionTargets(&item.KBCollection), &item.DeletedAt, &deleterID, &deleterName)...); err != nil {
+			var requestHelpCenters []string
+			var names map[string]string
+			if err := row.Scan(append(kbCollectionTargets(&item.KBCollection, &requestHelpCenters, &names), &item.DeletedAt, &deleterID, &deleterName)...); err != nil {
 				return item, err
 			}
+			kbCollectionWarning(&item.KBCollection, requestHelpCenters, names)
 			item.CreatedAt, item.UpdatedAt, item.DeletedAt = domain.UTC(item.CreatedAt), domain.UTC(item.UpdatedAt), domain.UTC(item.DeletedAt)
 			item.DeletedBy = savedReplyPerson(deleterID, deleterName)
 			item.PurgesAt = item.DeletedAt.Add(domain.KBTrashRetention)
@@ -122,9 +153,22 @@ type KBCollectionInput struct {
 	Name, Slug, Description string
 	ParentID                *string
 	Position                int
+	// DefaultTemplateID is the template new articles in it start from; nil for none.
+	DefaultTemplateID *string
+	// Visibility is who may see the collection and its articles; empty is everyone.
+	Visibility string
+	// HelpCenterIDs, when set, are the help centers a top-level collection is shown on; nil is the
+	// primary one.
+	HelpCenterIDs *[]string
 }
 
 func cleanKBCollection(input *KBCollectionInput) error {
+	if input.Visibility == "" {
+		input.Visibility = domain.KBVisibleEveryone
+	}
+	if err := domain.CheckKBVisibility(input.Visibility); err != nil {
+		return err
+	}
 	name, err := domain.CleanKBText("name", input.Name, domain.MaxKBCollectionName)
 	if err != nil {
 		return err
@@ -136,6 +180,9 @@ func cleanKBCollection(input *KBCollectionInput) error {
 		return err
 	}
 	if err := domain.CheckKBDescription(input.Description); err != nil {
+		return err
+	}
+	if err := cleanKBHelpCenterIDs(input.HelpCenterIDs); err != nil {
 		return err
 	}
 	return domain.CheckKBPosition(input.Position)
@@ -204,13 +251,21 @@ func (s *Store) CreateKBCollection(ctx context.Context, workspaceID string, acto
 		if err := admitKBCollection(ctx, tx, workspaceID, input.ParentID); err != nil {
 			return domain.KBCollection{}, err
 		}
+		if err := checkKBDefaultTemplate(ctx, tx, workspaceID, input.DefaultTemplateID); err != nil {
+			return domain.KBCollection{}, err
+		}
 		collection, err := kbSavepoint(ctx, tx, func(sub pgx.Tx) (domain.KBCollection, error) {
 			var id string
 			// Without a position it goes after its siblings once they were ordered by hand.
-			if err := sub.QueryRow(ctx, `INSERT INTO kb_collections(workspace_id,parent_id,name,slug,description,position)
-				VALUES($1,$2,$3,$4,$5,COALESCE(NULLIF($6,0),`+kbCollectionEnd(`$2::uuid`, `NULL::uuid`)+`)) RETURNING id::text`,
-				workspaceID, input.ParentID, input.Name, input.Slug, input.Description, input.Position).Scan(&id); err != nil {
+			if err := sub.QueryRow(ctx, `INSERT INTO kb_collections(workspace_id,parent_id,name,slug,description,position,default_template_id,visibility)
+				VALUES($1,$2,$3,$4,$5,COALESCE(NULLIF($6,0),`+kbCollectionEnd(`$2::uuid`, `NULL::uuid`)+`),$7,$8) RETURNING id::text`,
+				workspaceID, input.ParentID, input.Name, input.Slug, input.Description, input.Position, input.DefaultTemplateID, input.Visibility).Scan(&id); err != nil {
 				return domain.KBCollection{}, err
+			}
+			if input.HelpCenterIDs != nil {
+				if err := placeKBCollection(ctx, sub, workspaceID, id, *input.HelpCenterIDs); err != nil {
+					return domain.KBCollection{}, err
+				}
 			}
 			return readKBCollection(ctx, sub, workspaceID, id)
 		})
@@ -254,6 +309,17 @@ type KBCollectionChange struct {
 	Position                *int
 	MoveParent              bool
 	Parent                  *string
+	// SetDefaultTemplate set changes the default template to DefaultTemplateID (nil: none).
+	SetDefaultTemplate bool
+	DefaultTemplateID  *string
+	// RequireApproval, when set, is inherit, on or off (domain.KBApprovalModes).
+	RequireApproval *string
+	// ArticleOrder, when set, is how it lists its articles (domain.KBArticleOrders).
+	ArticleOrder *string
+	// Visibility, when set, is who may see the collection and its articles (domain.KBVisibilities).
+	Visibility *string
+	// HelpCenterIDs, when set, are the help centers a top-level collection is shown on, all of them.
+	HelpCenterIDs *[]string
 }
 
 // UpdateKBCollection changes a live collection. seen is the updated_at the client read.
@@ -283,12 +349,31 @@ func (s *Store) UpdateKBCollection(ctx context.Context, workspaceID string, acto
 			return domain.KBCollection{}, err
 		}
 	}
+	if change.RequireApproval != nil && !slices.Contains(domain.KBApprovalModes, *change.RequireApproval) {
+		return domain.KBCollection{}, &domain.InvalidKBError{Message: "require_approval is inherit (the workspace setting), on or off."}
+	}
+	if change.ArticleOrder != nil && !slices.Contains(domain.KBArticleOrders, *change.ArticleOrder) {
+		return domain.KBCollection{}, &domain.InvalidKBError{Message: "article_order is manual (the order set by hand), title, newest or updated."}
+	}
+	if change.Visibility != nil {
+		if err := domain.CheckKBVisibility(*change.Visibility); err != nil {
+			return domain.KBCollection{}, err
+		}
+	}
+	if err := cleanKBHelpCenterIDs(change.HelpCenterIDs); err != nil {
+		return domain.KBCollection{}, err
+	}
 	collection, err := scoped(ctx, s, workspaceID, func(tx pgx.Tx) (domain.KBCollection, error) {
 		if err := lockKB(ctx, tx, workspaceID); err != nil {
 			return domain.KBCollection{}, err
 		}
 		if err := kbLiveAndCurrent(ctx, tx, `kb_collections`, workspaceID, id, seen, domain.ErrKBCollectionNotFound); err != nil {
 			return domain.KBCollection{}, err
+		}
+		if change.SetDefaultTemplate {
+			if err := checkKBDefaultTemplate(ctx, tx, workspaceID, change.DefaultTemplateID); err != nil {
+				return domain.KBCollection{}, err
+			}
 		}
 		if change.MoveParent && change.Parent != nil {
 			subtree, height, err := kbSubtree(ctx, tx, workspaceID, id)
@@ -306,16 +391,35 @@ func (s *Store) UpdateKBCollection(ctx context.Context, workspaceID string, acto
 				return domain.KBCollection{}, tooDeep()
 			}
 		}
+		// A new visibility or parent may show published articles to more people.
+		var before map[string]int
+		if change.Visibility != nil || change.MoveParent {
+			var err error
+			if before, err = kbVisibilitySnapshot(ctx, tx, workspaceID, nil); err != nil {
+				return domain.KBCollection{}, err
+			}
+		}
 		collection, err := kbSavepoint(ctx, tx, func(sub pgx.Tx) (domain.KBCollection, error) {
 			if _, err := sub.Exec(ctx, `UPDATE kb_collections SET name=COALESCE($3,name), slug=COALESCE($4,slug), description=COALESCE($5,description),
 				position=CASE WHEN $6::int IS NOT NULL THEN $6 WHEN $7 AND $8::uuid IS DISTINCT FROM parent_id THEN `+kbCollectionEnd(`$8::uuid`, `$2::uuid`)+` ELSE position END,
-				parent_id=CASE WHEN $7 THEN $8::uuid ELSE parent_id END, updated_at=clock_timestamp()
-				WHERE workspace_id=$1 AND id=$2`, workspaceID, id, change.Name, change.Slug, change.Description, change.Position, change.MoveParent, change.Parent); err != nil {
+				parent_id=CASE WHEN $7 THEN $8::uuid ELSE parent_id END,
+				default_template_id=CASE WHEN $9 THEN $10::uuid ELSE default_template_id END, require_approval=COALESCE($11,require_approval),
+				visibility=COALESCE($12,visibility), article_order=COALESCE($13,article_order), updated_at=clock_timestamp()
+				WHERE workspace_id=$1 AND id=$2`, workspaceID, id, change.Name, change.Slug, change.Description, change.Position, change.MoveParent, change.Parent,
+				change.SetDefaultTemplate, change.DefaultTemplateID, change.RequireApproval, change.Visibility, change.ArticleOrder); err != nil {
 				return domain.KBCollection{}, err
+			}
+			if change.HelpCenterIDs != nil {
+				if err := placeKBCollection(ctx, sub, workspaceID, id, *change.HelpCenterIDs); err != nil {
+					return domain.KBCollection{}, err
+				}
 			}
 			return readKBCollection(ctx, sub, workspaceID, id)
 		})
 		if err != nil {
+			return domain.KBCollection{}, err
+		}
+		if err := guardKBVisibilityRaise(ctx, tx, workspaceID, before); err != nil {
 			return domain.KBCollection{}, err
 		}
 		return collection, bumpKB(ctx, tx, workspaceID)
@@ -377,8 +481,16 @@ func (s *Store) DeleteKBCollection(ctx context.Context, workspaceID string, acto
 		if full {
 			return struct{}{}, domain.ErrKBCollectionNotEmpty
 		}
+		// Articles also listed in a restricted collection are seen more widely once it is in the trash.
+		before, err := kbVisibilitySnapshot(ctx, tx, workspaceID, nil)
+		if err != nil {
+			return struct{}{}, err
+		}
 		if _, err := tx.Exec(ctx, `UPDATE kb_collections SET deleted_at=$3, deleted_by_agent_id=$4, updated_at=clock_timestamp() WHERE workspace_id=$1 AND id=$2`,
 			workspaceID, id, s.now(), optionalID(actor.AgentID)); err != nil {
+			return struct{}{}, err
+		}
+		if err := guardKBVisibilityRaise(ctx, tx, workspaceID, before); err != nil {
 			return struct{}{}, err
 		}
 		return struct{}{}, bumpKB(ctx, tx, workspaceID)
@@ -433,14 +545,20 @@ func (s *Store) UndeleteKBCollection(ctx context.Context, workspaceID string, ac
 // kbErrors are the refusals the API maps; anything else is wrapped as a store failure.
 var kbErrors = []error{domain.ErrKBArticleNotFound, domain.ErrKBArticleVersionNotFound, domain.ErrKBCollectionNotFound, domain.ErrKBImageNotFound, domain.ErrKBMediaNotFound, domain.ErrKBMediaBatchNotFound, domain.ErrKBMediaUploadNotFound, domain.ErrKBMediaUploadLimit, domain.ErrKBMediaUploadIncomplete,
 	domain.ErrKBChanged, domain.ErrKBDuplicateSlug, domain.ErrKBCollectionNotEmpty, domain.ErrKBParentInTrash, domain.ErrKBCollectionInTrash,
-	domain.ErrKBArticleLimit, domain.ErrKBCollectionLimit, domain.ErrKBMediaLimit}
+	domain.ErrKBArticleLimit, domain.ErrKBCollectionLimit, domain.ErrKBMediaLimit,
+	domain.ErrKBTranslationNotFound, domain.ErrKBTranslationExists, domain.ErrKBTranslationVersionNotFound, domain.ErrKBLanguageNotListed, domain.ErrKBDraftNotFound,
+	domain.ErrKBTemplateNotFound, domain.ErrKBTemplateInTrash,
+	domain.ErrKBApprovalRequired, domain.ErrKBTranslationApprovalRequired, domain.ErrKBReviewNotFound, domain.ErrKBNothingToReview, domain.ErrKBReviewClosed, domain.ErrKBReviewOpen, domain.ErrKBNotAReviewer, domain.ErrKBOwnReview,
+	domain.ErrKBBulkOperationNotFound, domain.ErrKBBulkUndone, domain.ErrKBBulkExpired, domain.ErrKBGapNotFound,
+	domain.ErrKBArticleRequestNotFound, domain.ErrKBSourceConversationNotFound, domain.ErrKBSourceMessageNotFound}
 
 func kbError(what string, err error) error {
 	if err == nil {
 		return nil
 	}
 	var invalid *domain.InvalidKBError
-	if errors.As(err, &invalid) {
+	var raise *domain.KBVisibilityRaiseError
+	if errors.As(err, &invalid) || errors.As(err, &raise) {
 		return err
 	}
 	for _, known := range kbErrors {

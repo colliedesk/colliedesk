@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import type { ReactElement } from 'react';
 import { beforeEach, expect, test, vi } from 'vitest';
 import type { Conversation, Message } from '../../api/schemas';
-import { MessageIntakeLabel, MessageMoveMenu, MessageMovesLog } from './message-moves';
+import { MessageIntakeLabel, MessageIntakeWhy, MessageMoveMenu, MessageMovesLog } from './message-moves';
 
 const { api, ConflictError, InvalidRequestError } = vi.hoisted(() => {
   class InvalidRequestError extends Error {}
@@ -25,12 +25,12 @@ const REPLY = '66666666-6666-4666-8666-666666666663';
 const MOVE = '77777777-7777-4777-8777-777777777777';
 
 const conversation = (overrides: Partial<Conversation> = {}): Conversation => ({
-  latest_reply_number: 0, id: HERE, contact_id: CONTACT, contact_name: 'Mai Linh', subject: 'Printer jams', status: 'open', priority: 'normal',
+  latest_reply_number: 0, help_center: null, id: HERE, contact_id: CONTACT, contact_name: 'Mai Linh', subject: 'Printer jams', status: 'open', priority: 'normal',
   assignee_id: null, tags: [], channel: 'email', origin: null, created_at: '2026-10-25T08:00:00Z', updated_at: '2026-10-25T09:00:00Z', ...overrides,
 });
 const message = (id: string, body: string, kind: Message['kind'] = 'incoming'): Message => ({
   id, conversation_id: HERE, author_agent_id: null, author_name: 'Mai Linh', agent_token: null, agent_request_id: null, ai_draft_id: null,
-  ai_draft_outcome: null, kind, body, body_html: null, origin: null, attachments: [], cc: [], created_at: '2026-10-25T08:00:00Z', delivery: null,
+  ai_draft_outcome: null, ai_draft_source: null, drafted_by: null, kind, body, body_html: null, origin: null, attachments: [], cc: [], created_at: '2026-10-25T08:00:00Z', delivery: null,
   email: null, reply_number: null,
 });
 const timeline = [message(FIRST, 'The printer jams\non every page'), message(SECOND, 'Also the invoice is wrong'), message(REPLY, 'On it', 'outgoing')];
@@ -39,8 +39,8 @@ const move = (overrides = {}) => ({
   gathering_id: null, decision_id: null, moved_by_agent_id: ANN, via_token: false, moved_at: '2026-10-25T10:00:00Z', undone_at: null,
   undone_by_agent_id: null, undoable: true, ...overrides,
 });
-const intake = (gathering: string | null, rule: string | null = 'thread_reference', basis: string | null = 'match') =>
-  ({ messages: [FIRST, SECOND].map((id) => ({ message_id: id, decision_basis: basis, decision_rule: rule, gathering_id: gathering })) });
+const intake = (gathering: string | null, rule: string | null = 'thread_reference', basis: string | null = 'match', cards: unknown[] = []) =>
+  ({ messages: [FIRST, SECOND].map((id) => ({ message_id: id, decision_basis: basis, decision_rule: rule, gathering_id: gathering })), gatherings: cards });
 
 let client: QueryClient;
 const view = (ui: ReactElement) => render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
@@ -78,8 +78,9 @@ test('an email message moves to another conversation of its customer, never to i
 });
 
 test('moving every customer message can close the conversation; a refusal stays in the dialog', async () => {
-  moves.move.mockRejectedValue(new ConflictError('Someone replied in this conversation, so it cannot close; move the messages alone.', { code: 'source_has_activity' }));
-  view(<MessageMoveMenu conversation={conversation()} message={timeline[0]} timeline={timeline} timezone="UTC" />);
+  // Only the server knows a conversation was assigned by a person, so that refusal still arrives after the move is sent.
+  moves.move.mockRejectedValue(new ConflictError('Someone assigned this conversation, so it cannot close; move the messages alone.', { code: 'source_has_activity' }));
+  view(<MessageMoveMenu conversation={conversation()} message={timeline[0]} timeline={timeline.slice(0, 2)} timezone="UTC" />);
   fireEvent.click(screen.getByLabelText('Move this message', { selector: 'summary' }));
   fireEvent.click(screen.getByRole('button', { name: 'Move to another conversation…' }));
   const dialog = screen.getByRole('dialog');
@@ -142,7 +143,7 @@ test('a move made here keeps its warnings in its line', async () => {
   view(<MessageMovesLog conversation={conversation()} timeline={timeline} timezone="UTC" />);
   const log = await screen.findByRole('region', { name: 'Moves' });
   expect(log).toHaveTextContent('A teammate moved 1 message here from');
-  expect(log).toHaveTextContent('belongs to another customer');
+  expect(log).toHaveTextContent('Moved from another customer; replies reach only this one.');
 });
 
 test('a chat conversation nobody worked on offers to move all of it as no new request; a worked one does not', async () => {
@@ -195,4 +196,75 @@ test('the move dialog takes the focus when it opens, and Escape closes it', asyn
   expect(dialog.contains(document.activeElement)).toBe(true);
   fireEvent.keyDown(document.activeElement as Element, { key: 'Escape' });
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+});
+
+test('a message AI added says how sure it was, why, which model answered and when', async () => {
+  const card = '88888888-8888-4888-8888-888888888888';
+  moves.intake.mockResolvedValue(intake(card, 'intake_attach', 'model', [{ id: card, ai_decision: {
+    decision_id: '99999999-0000-4000-8000-000000000001', action: 'attach', target_conversation_id: HERE, confidence: 0.97, runner_up_confidence: 0.02,
+    reason: 'Same printer problem, more detail', model: 'z-ai/glm-5.3-flash', fallback_model: 'google/gemini-3.8-flash', created_at: '2026-10-25T08:01:00Z' } }]));
+  view(<><MessageIntakeLabel conversation={conversation({ channel: 'loopback' })} message={timeline[0]} />
+    <MessageIntakeWhy conversation={conversation({ channel: 'loopback' })} message={timeline[0]} timezone="Asia/Ho_Chi_Minh" /></>);
+  expect(await screen.findByText('Added by AI')).toBeInTheDocument();
+  const why = await screen.findByRole('note', { name: 'Why AI added it' });
+  expect(why).toHaveTextContent('97% sure');
+  expect(why).toHaveTextContent('google/gemini-3.8-flash (fallback for z-ai/glm-5.3-flash)');
+  expect(why).toHaveTextContent('Same printer problem, more detail');
+  expect(within(why).getByText(/3:01/)).toHaveAttribute('datetime', '2026-10-25T08:01:00Z');
+});
+
+test('a message the rules added says nothing of AI', async () => {
+  moves.intake.mockResolvedValue(intake('88888888-8888-4888-8888-888888888888', 'new_thread', 'default', [{ id: '88888888-8888-4888-8888-888888888888', ai_decision: null }]));
+  view(<><MessageIntakeLabel conversation={conversation({ channel: 'loopback' })} message={timeline[0]} />
+    <MessageIntakeWhy conversation={conversation({ channel: 'loopback' })} message={timeline[0]} timezone="UTC" /></>);
+  expect(await screen.findByText('Opened: a new chat')).toBeInTheDocument();
+  expect(screen.queryByRole('note', { name: 'Why AI added it' })).not.toBeInTheDocument();
+});
+
+test('the move dialog keeps each helper to one line; the tip of the messages sits beside the group name, not in it', async () => {
+  view(<MessageMoveMenu conversation={conversation()} message={timeline[1]} timeline={timeline} timezone="UTC" />);
+  await waitFor(() => expect(moves.intake).toHaveBeenCalledWith(HERE));
+  fireEvent.click(screen.getByLabelText('Move this message', { selector: 'summary' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Move to another conversation…' }));
+  const dialog = screen.getByRole('dialog', { name: 'Move to another conversation' });
+  expect(dialog).toHaveTextContent('Only customer messages move, with their files.');
+  expect(within(dialog).getByText('Subject, customer or text. Blank: this customer’s others.')).toBeInTheDocument();
+  // The group keeps its name whether or not the tip is open.
+  const tip = within(dialog).getByRole('button', { name: 'About the messages to move' });
+  expect(tip).toHaveAccessibleDescription('The team’s replies and notes stay here. Nothing is sent to the customer.');
+  expect(within(dialog).getByRole('group', { name: 'Messages to move' })).toBeInTheDocument();
+  fireEvent.click(tip);
+  expect(within(dialog).getByRole('tooltip')).toBeInTheDocument();
+  expect(within(dialog).getByRole('group', { name: 'Messages to move' })).toBeInTheDocument();
+  expect(within(dialog).queryByRole('group', { name: /About the messages to move/ })).not.toBeInTheDocument();
+});
+
+test('closing the conversation says its condition in the open, and is offered only when every customer message goes and nobody worked on it', async () => {
+  view(<MessageMoveMenu conversation={conversation()} message={timeline[1]} timeline={[timeline[0], timeline[1]]} timezone="UTC" />);
+  await waitFor(() => expect(moves.intake).toHaveBeenCalledWith(HERE));
+  fireEvent.click(screen.getByLabelText('Move this message', { selector: 'summary' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Move to another conversation…' }));
+  const dialog = screen.getByRole('dialog', { name: 'Move to another conversation' });
+  expect(within(dialog).queryByRole('checkbox', { name: /Close this conversation/ })).not.toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole('checkbox', { name: /The printer jams/ }));
+  expect(within(dialog).getByRole('checkbox', { name: /Close this conversation/ })).toBeInTheDocument();
+  expect(within(dialog).getByText('Closes it if no one replied, wrote a note or assigned it.')).toBeInTheDocument();
+  expect(within(dialog).getByRole('button', { name: 'About closing this conversation' })).toHaveAccessibleDescription('It closes and points to where its messages went.');
+});
+
+test('a conversation someone already replied in does not offer to close it, since the move would be refused', async () => {
+  view(<MessageMoveMenu conversation={conversation()} message={timeline[1]} timeline={timeline} timezone="UTC" />);
+  await waitFor(() => expect(moves.intake).toHaveBeenCalledWith(HERE));
+  fireEvent.click(screen.getByLabelText('Move this message', { selector: 'summary' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Move to another conversation…' }));
+  const dialog = screen.getByRole('dialog', { name: 'Move to another conversation' });
+  fireEvent.click(within(dialog).getByRole('checkbox', { name: /The printer jams/ }));
+  expect(within(dialog).queryByRole('checkbox', { name: /Close this conversation/ })).not.toBeInTheDocument();
+});
+
+test('a move from another channel says in one line where replies go', async () => {
+  client.setQueryData(['message-move-warnings', MOVE], ['other_channel']);
+  moves.list.mockResolvedValue({ items: [move({ from_conversation_id: THERE, to_conversation_id: HERE })] });
+  view(<MessageMovesLog conversation={conversation()} timeline={timeline} timezone="UTC" />);
+  expect(await screen.findByRole('region', { name: 'Moves' })).toHaveTextContent('Moved from another channel; replies use this channel.');
 });

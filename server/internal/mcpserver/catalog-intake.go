@@ -18,13 +18,20 @@ const (
 		`"contact_id":{"type":["string","null"]},"state":{"type":"string","enum":["deciding","review","created","attached","ignored","applied","cancelled"]},` +
 		`"review_reason":{"type":["string","null"],"description":"Why it waits for a person: no_command, ai_unavailable, lane_blocked (behind an earlier card of the same sender), requeued…"},` +
 		`"rules":{"type":"object","description":"What the channel's rules decided: what applies when AI does not decide in time."},` +
-		`"conversation_id":{"type":["string","null"]},"decided_by":{"type":["string","null"],"enum":["rules","ai","agent",null]},"decided_at":{"type":["string","null"]},` +
+		`"conversation_id":{"type":["string","null"]},"conversation_ref":{"type":["string","null"],"description":"The code people know the conversation by (CHD-2026-0008, #12)."},"decided_by":{"type":["string","null"],"enum":["rules","ai","agent",null]},"decided_at":{"type":["string","null"]},` +
 		`"decided_by_agent_id":{"type":["string","null"]},"ignore_reason":{"type":["string","null"],"enum":["chat","handled_in_chat","duplicate","other",null]},` +
 		`"fallback":{"type":"boolean"},"opened_at":{"type":"string"},"closed_at":{"type":"string"},"decide_by":{"type":["string","null"]},"item_count":{"type":"integer"},` +
 		`"place_kind":{"type":["string","null"],"enum":["direct","group",null],"description":"A one-to-one chat or a group."},` +
 		`"suggestion":{"type":["object","null"],"description":"What AI suggested and did not do (not_applied_reason says why), unless a person decided since: ` +
 		`action, target_conversation_id, target_status, runner_up_conversation_id, runner_up_confidence, confidence, command, reply_kind, ignore_reason; its subject, reason and the ` +
 		`conversations' subjects under untrusted_customer_content. Follow it with colliedesk_intake_decide and follows_decision_id = its decision_id."},` +
+		`"ai_decision":{"type":["object","null"],"description":"On a card AI decided by itself (decided_by ai): decision_id, action, target_conversation_id, confidence, ` +
+		`runner_up_confidence, model (the one the channel asked), fallback_model (the model that answered instead when the channel's model did not, else null), created_at; ` +
+		`its reason under untrusted_customer_content. Null for a card the rules or a person decided."},` +
+		`"files":{"type":"array","description":"The card's first files (at most 8): read one with colliedesk_attachment_get and gathering_id, item_id, file_index. ` +
+		`status stored can be read; failed says why in error (for example larger than the channel accepts).","items":{"type":"object","required":["item_id","file_index","content_type","status","untrusted_customer_content"],` +
+		`"properties":{"item_id":{"type":"string"},"file_index":{"type":"integer"},"content_type":{"type":"string"},"status":{"type":"string"},"size":{"type":["integer","null"]},` +
+		`"error":{"type":["string","null"]},"untrusted_customer_content":{"type":"object","properties":{"name":{"type":"string"}}}}}},` +
 		`"untrusted_customer_content":{"type":"object","properties":{"sender_name":{"type":"string"},"sender":{"type":"string"},"preview":{"type":"string"},` +
 		`"place_name":{"type":"string","description":"The group's name on the channel."}}}}}`
 	intakeCandidateSchema = `{"type":"object","required":["conversation_id","status","resolved","untrusted_customer_content"],"properties":{"conversation_id":{"type":"string"},` +
@@ -43,8 +50,7 @@ func intakeListSpec() Spec {
 		Name: "colliedesk_intake_list", Title: "List the intake queue",
 		Description: `List the cards of the intake queue of chat channels: what a customer said in one go on a scope that collects messages. ` +
 			`state review (default): what waits for a person, oldest first; deciding: what waits for AI; ignored: what was set aside; decided: what was opened, joined or set aside, newest first. ` +
-			`channel_id and scope narrow it; decided_by (rules, ai, agent) keeps who decided (ignored with ai: what AI set aside). Decide a card with colliedesk_intake_decide. Email and web forms have no cards. ` + untrustedNotice + "\n\nTier: read.",
-		Tier: "read", ReadOnly: true,
+			`channel_id and scope narrow it; decided_by (rules, ai, agent) keeps who decided (ignored with ai: what AI set aside). Decide a card with colliedesk_intake_decide. Email and web forms have no cards. ` + untrustedNotice,
 		REST: []string{"GET /api/v1/intake/gatherings"},
 		Input: `{"type":"object","additionalProperties":false,"properties":{"state":{"type":"string","enum":["review","deciding","ignored","decided"]},` +
 			`"channel_id":{"type":"string",` + uuid + `},"scope":{"type":"string","pattern":"^[a-z_]{1,40}$"},"decided_by":{"type":"string","enum":["rules","ai","agent"]},` +
@@ -59,8 +65,7 @@ func intakeGetSpec() Spec {
 		Name: "colliedesk_intake_get", Title: "Read an intake card",
 		Description: `Read a card of the intake queue: everything its customer said, oldest first, every decision made on it (by AI or a person), newest first, ` +
 			`and while it is to be decided the conversations it may join (candidates) and the channel's commands that open a request. ` +
-			untrustedNotice + "\n\nTier: read.",
-		Tier: "read", ReadOnly: true,
+			untrustedNotice,
 		REST:   []string{"GET /api/v1/intake/gatherings/{id}"},
 		Input:  `{"type":"object","additionalProperties":false,"required":["gathering_id"],"properties":{` + intakeIDInput + `}}`,
 		Output: intakeDetailSchema,
@@ -75,18 +80,20 @@ func intakeDecideSpec() Spec {
 			`(optional command: one of the channel's commands that opens a request, for its tags and priority; optional subject); attach adds it to conversation_id ` +
 			`(one of the card's candidates, so the reply goes to the same customer); ignore sets it aside, with an optional ignore_reason (colliedesk_intake_requeue takes it back). ` +
 			`To decide as AI suggested, send its action and conversation with follows_decision_id. The same decision again changes nothing; another one once the card is decided ` +
-			`fails with gathering_decided and how it stands. Opening a conversation may tell the customer it was received, so create needs the send tier; ` +
-			`a token below it files a request a person approves.` + "\n\nTier: draft (create: send).",
-		Tier: "draft",
+			`fails with gathering_decided and how it stands. Send item_count (the card's, as you read it): at auto a customer who writes again joins their waiting card, ` +
+			`and a decision of fewer messages than it holds fails with gathering_changed: nothing is decided, AI reads the whole card again (state deciding), ` +
+			`and it is back in the queue with every message (state review) when AI is not sure: read it then. ` +
+			`Opening a conversation may tell the customer it was received, so create needs messages:send.`,
+
 		REST: []string{"POST /api/v1/intake/gatherings/{id}/decide"},
 		Input: `{"type":"object","additionalProperties":false,"required":["gathering_id","action"],"properties":{` + intakeIDInput + `,` +
 			`"action":{"type":"string","enum":["create","attach","ignore"]},"conversation_id":{"type":"string",` + uuid + `,"description":"With attach."},` +
 			`"command":{"type":"string","minLength":1,"maxLength":40},"subject":{"type":"string","minLength":1,"maxLength":200},` +
 			`"ignore_reason":{"type":"string","enum":["chat","handled_in_chat","duplicate","other"],"description":"With ignore: not a request, answered in the chat, said already, or another reason."},` +
-			`"follows_decision_id":{"type":"string",` + uuid + `,"description":"The card's suggestion.decision_id when deciding as AI suggested; its reply_kind comes with it."}}}`,
-		Output: `{"type":"object","properties":{"card":` + intakeCardSchema + `,"items":{"type":"array"},"decisions":{"type":"array"},"agent_request":` + filedRequestSchema +
-			`,"next":{"type":"string"}},"anyOf":[{"required":["card"]},{"required":["agent_request","next"]}]}`,
-		run: intakeDecide,
+			`"follows_decision_id":{"type":"string",` + uuid + `,"description":"The card's suggestion.decision_id when deciding as AI suggested; its reply_kind comes with it."},` +
+			`"item_count":{"type":"integer","minimum":1,"description":"The card's item_count as you read it; the decision is refused (gathering_changed) when the customer added messages since."}}}`,
+		Output: `{"type":"object","properties":{"card":` + intakeCardSchema + `,"items":{"type":"array"},"decisions":{"type":"array"}},"required":["card"]}`,
+		run:    intakeDecide,
 	}
 }
 
@@ -94,12 +101,12 @@ func intakeRequeueSpec() Spec {
 	return Spec{
 		Name: "colliedesk_intake_requeue", Title: "Put an intake card back",
 		Description: `Take a card that was set aside (by a person, AI or the rules) back to the queue; its decisions stay in its history. ` +
-			`A card in the queue already is left as it is; one opened or joined fails with gathering_decided.` + "\n\nTier: draft.",
-		Tier: "draft", Idempotent: true,
-		REST:   []string{"POST /api/v1/intake/gatherings/{id}/requeue"},
-		Input:  `{"type":"object","additionalProperties":false,"required":["gathering_id"],"properties":{` + intakeIDInput + `}}`,
-		Output: intakeDetailSchema,
-		run:    intakeRequeue,
+			`A card in the queue already is left as it is; one opened or joined fails with gathering_decided.`,
+		Idempotent: true,
+		REST:       []string{"POST /api/v1/intake/gatherings/{id}/requeue"},
+		Input:      `{"type":"object","additionalProperties":false,"required":["gathering_id"],"properties":{` + intakeIDInput + `}}`,
+		Output:     intakeDetailSchema,
+		run:        intakeRequeue,
 	}
 }
 
@@ -107,8 +114,7 @@ func intakeSummarySpec() Spec {
 	return Spec{
 		Name: "colliedesk_intake_summary", Title: "Summarize the intake queue",
 		Description: `Say at a glance what the intake queue holds: whether the workspace has a chat channel with intake (available), how many cards wait ` +
-			`for a person (waiting) and for AI (deciding), and every channel and scope a card can come from. Counts and names only.` + "\n\nTier: read.",
-		Tier: "read", ReadOnly: true,
+			`for a person (waiting) and for AI (deciding), and every channel and scope a card can come from. Counts and names only.`,
 		REST:  []string{"GET /api/v1/intake/summary"},
 		Input: `{"type":"object","additionalProperties":false,"properties":{}}`,
 		Output: `{"type":"object","required":["available","waiting","deciding","scopes"],"properties":{"available":{"type":"boolean"},"waiting":{"type":"integer"},` +
@@ -121,8 +127,7 @@ func intakeStatsSpec() Spec {
 	return Spec{
 		Name: "colliedesk_intake_stats", Title: "Count the intake",
 		Description: `Count the cards that closed in the last days (one channel, or all): by state, by who decided (rules, AI, a person), ` +
-			`how many fell back on the rules, and how many of AI's decisions a person changed.` + "\n\nTier: read.",
-		Tier: "read", ReadOnly: true,
+			`how many fell back on the rules, and how many of AI's decisions a person changed.`,
 		REST: []string{"GET /api/v1/intake/stats"},
 		Input: `{"type":"object","additionalProperties":false,"properties":{"channel_id":{"type":"string",` + uuid + `},` +
 			`"days":{"type":"integer","minimum":1,"maximum":90,"default":7}}}`,
@@ -135,8 +140,7 @@ func conversationIntakeGetSpec() Spec {
 	return Spec{
 		Name: "colliedesk_conversation_intake_get", Title: "Why messages are in a conversation",
 		Description: `Read why each message from a channel is in a conversation: what decided it (the rules by match or by default, a person, or AI, ` +
-			`from decision_basis and decision_rule) and the chat cards it came in, with their decisions. ` + untrustedNotice + "\n\nTier: read.",
-		Tier: "read", ReadOnly: true,
+			`from decision_basis and decision_rule) and the chat cards it came in, with their decisions. ` + untrustedNotice,
 		REST:   []string{"GET /api/v1/conversations/{id}/intake"},
 		Input:  `{"type":"object","additionalProperties":false,"required":["conversation_id"],"properties":{"conversation_id":{"type":"string",` + uuid + `}}}`,
 		Output: `{"type":"object","required":["messages","gatherings"],"properties":{"messages":{"type":"array","items":{"type":"object"}},"gatherings":{"type":"array","items":` + intakeDetailSchema + `}}}`,
@@ -145,25 +149,26 @@ func conversationIntakeGetSpec() Spec {
 }
 
 type intakeCardJSON struct {
-	ID             string          `json:"id"`
-	ChannelID      string          `json:"channel_id"`
-	Scope          string          `json:"scope"`
-	ThreadID       *string         `json:"thread_id"`
-	ContactID      *string         `json:"contact_id"`
-	State          string          `json:"state"`
-	ReviewReason   *string         `json:"review_reason"`
-	Rules          json.RawMessage `json:"rules"`
-	ConversationID *string         `json:"conversation_id"`
-	DecidedBy      *string         `json:"decided_by"`
-	DecidedAt      *string         `json:"decided_at"`
-	DecidedByAgent *string         `json:"decided_by_agent_id"`
-	IgnoreReason   *string         `json:"ignore_reason"`
-	Fallback       bool            `json:"fallback"`
-	OpenedAt       string          `json:"opened_at"`
-	ClosedAt       string          `json:"closed_at"`
-	DecideBy       *string         `json:"decide_by"`
-	ItemCount      int             `json:"item_count"`
-	Sender         struct {
+	ID              string          `json:"id"`
+	ChannelID       string          `json:"channel_id"`
+	Scope           string          `json:"scope"`
+	ThreadID        *string         `json:"thread_id"`
+	ContactID       *string         `json:"contact_id"`
+	State           string          `json:"state"`
+	ReviewReason    *string         `json:"review_reason"`
+	Rules           json.RawMessage `json:"rules"`
+	ConversationID  *string         `json:"conversation_id"`
+	ConversationRef *string         `json:"conversation_ref"`
+	DecidedBy       *string         `json:"decided_by"`
+	DecidedAt       *string         `json:"decided_at"`
+	DecidedByAgent  *string         `json:"decided_by_agent_id"`
+	IgnoreReason    *string         `json:"ignore_reason"`
+	Fallback        bool            `json:"fallback"`
+	OpenedAt        string          `json:"opened_at"`
+	ClosedAt        string          `json:"closed_at"`
+	DecideBy        *string         `json:"decide_by"`
+	ItemCount       int             `json:"item_count"`
+	Sender          struct {
 		Value *string `json:"value"`
 		Name  *string `json:"name"`
 	} `json:"sender"`
@@ -173,6 +178,16 @@ type intakeCardJSON struct {
 	} `json:"place"`
 	Preview    string         `json:"preview"`
 	Suggestion map[string]any `json:"suggestion"`
+	AIDecision map[string]any `json:"ai_decision"`
+	Files      []struct {
+		ItemID      string  `json:"item_id"`
+		Index       int     `json:"index"`
+		Name        string  `json:"name"`
+		ContentType string  `json:"content_type"`
+		Status      string  `json:"status"`
+		Size        *int64  `json:"size"`
+		Error       *string `json:"error"`
+	} `json:"files"`
 }
 
 type intakeCandidateJSON struct {
@@ -209,14 +224,20 @@ func intakeCardOut(card intakeCardJSON) map[string]any {
 			untrusted["place_name"] = *card.Place.Name
 		}
 	}
-	return map[string]any{"id": card.ID, "channel_id": card.ChannelID, "scope": card.Scope, "thread_id": card.ThreadID,
-		"contact_id": card.ContactID, "state": card.State, "review_reason": card.ReviewReason, "rules": card.Rules, "conversation_id": card.ConversationID,
+	files := make([]map[string]any, 0, len(card.Files))
+	for _, file := range card.Files {
+		files = append(files, map[string]any{"item_id": file.ItemID, "file_index": file.Index, "content_type": file.ContentType, "status": file.Status,
+			"size": file.Size, "error": file.Error, "untrusted_customer_content": map[string]any{"name": file.Name}})
+	}
+	return map[string]any{"files": files, "id": card.ID, "channel_id": card.ChannelID, "scope": card.Scope, "thread_id": card.ThreadID,
+		"contact_id": card.ContactID, "state": card.State, "review_reason": card.ReviewReason, "rules": card.Rules, "conversation_id": card.ConversationID, "conversation_ref": card.ConversationRef,
 		"decided_by": card.DecidedBy, "decided_at": card.DecidedAt, "decided_by_agent_id": card.DecidedByAgent, "ignore_reason": card.IgnoreReason,
 		"fallback": card.Fallback, "opened_at": card.OpenedAt, "closed_at": card.ClosedAt, "decide_by": card.DecideBy, "item_count": card.ItemCount,
-		"place_kind": placeKind, "suggestion": suggestionOut(card.Suggestion), "untrusted_customer_content": untrusted}
+		"place_kind": placeKind, "suggestion": suggestionOut(card.Suggestion), "ai_decision": suggestionOut(card.AIDecision), "untrusted_customer_content": untrusted}
 }
 
-// suggestionOut keeps what AI wrote from the customer's words, and the conversations' subjects, apart.
+// suggestionOut keeps what AI wrote from the customer's words, and the conversations' subjects, apart: of a
+// suggestion, or of the decision AI took by itself.
 func suggestionOut(suggestion map[string]any) map[string]any {
 	if suggestion == nil {
 		return nil

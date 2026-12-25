@@ -13,7 +13,7 @@ func TestContactUpdateRenamesAndNeedsTheSendTier(t *testing.T) {
 	grace := conversation["contact_id"].(string)
 	args := map[string]any{"contact_id": grace, "name": "Grace Hopper"}
 
-	requestedForTier(t, e, f.w.draft, "colliedesk_contact_update", args)
+	refusedWithoutPermission(t, e, f.w.draft, "colliedesk_contact_update", args)
 	out := e.ok(e.connect(f.w.send, ""), "colliedesk_contact_update", args)
 	if at(t, out, "contact", "untrusted_customer_content", "name") != "Grace Hopper" {
 		t.Fatalf("rename = %v", out)
@@ -32,7 +32,7 @@ func TestContactMergeMovesConversationsAndUnmergeMovesThemBack(t *testing.T) {
 	grace, alan := first["contact_id"].(string), second["contact_id"].(string)
 	args := map[string]any{"contact_id": grace, "duplicate_contact_id": alan}
 
-	requestedForTier(t, e, f.w.draft, "colliedesk_contact_merge", args)
+	refusedWithoutPermission(t, e, f.w.draft, "colliedesk_contact_merge", args)
 	send := e.connect(f.w.send, "")
 	merged := e.ok(send, "colliedesk_contact_merge", args)
 	mergeID, _ := at(t, merged, "merge", "merge_id").(string)
@@ -49,14 +49,18 @@ func TestContactMergeMovesConversationsAndUnmergeMovesThemBack(t *testing.T) {
 		t.Fatalf("merged contact = %v, want merged_into_id %s", gone, grace)
 	}
 
-	undone := e.ok(send, "colliedesk_contact_unmerge", map[string]any{"contact_id": grace, "merge_id": mergeID})
+	if message := e.fails(send, "colliedesk_contact_merge", map[string]any{"contact_id": grace, "merge_id": mergeID, "duplicate_contact_id": grace}); !strings.Contains(message, "merge_id") {
+		t.Errorf("merge and undo in one call: %q", message)
+	}
+	undone := e.ok(send, "colliedesk_contact_merge", map[string]any{"contact_id": grace, "merge_id": mergeID})
+	e.requireMatchesOutputSchema(send, "colliedesk_contact_merge", undone)
 	if at(t, undone, "merge", "undone_at") == nil {
 		t.Fatalf("unmerge = %v", undone)
 	}
 	if back := e.ok(read, "colliedesk_contact_get", map[string]any{"contact_id": alan}); back["merged_into_id"] != nil || at(t, back, "conversations_total") != float64(1) {
 		t.Fatalf("after unmerge = %v", back)
 	}
-	if message := e.fails(send, "colliedesk_contact_unmerge", map[string]any{"contact_id": grace, "merge_id": mergeID}); !strings.Contains(message, "undone") {
+	if message := e.fails(send, "colliedesk_contact_merge", map[string]any{"contact_id": grace, "merge_id": mergeID}); !strings.Contains(message, "undone") {
 		t.Errorf("a second unmerge: %q", message)
 	}
 	_, other := e.rest(http.MethodGet, "/api/v1/conversations/"+f.otherConvID, nil, f.other.admin)
@@ -79,10 +83,7 @@ func TestConversationStartEmailsTheCustomerInOneStep(t *testing.T) {
 	if status, body := e.rest(http.MethodPut, "/api/v1/channels/email", map[string]any{"support_address": "support@inbox.example.com"}, f.w.admin); status != http.StatusOK {
 		t.Fatalf("connect email: %d %v", status, body)
 	}
-	filed := requestedForTier(t, e, f.w.draft, "colliedesk_conversation_start", args)
-	if summary, _ := at(t, filed, "agent_request", "summary").(string); !strings.Contains(summary, "grace@cust.example.com") || !strings.Contains(summary, "It renews next week.") {
-		t.Errorf("the approver must see who is emailed and what: summary %q", summary)
-	}
+	refusedWithoutPermission(t, e, f.w.draft, "colliedesk_conversation_start", args)
 	out := e.ok(send, "colliedesk_conversation_start", args)
 	id := at(t, out, "conversation", "id").(string)
 	if at(t, out, "message", "delivery") == nil {

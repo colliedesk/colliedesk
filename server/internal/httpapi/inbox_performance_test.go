@@ -19,6 +19,10 @@ func TestInboxListLatencyBudget(t *testing.T) {
 	_ = createSession(t, api, service, "Performance Workspace B", "admin-b@performance.example.com")
 	seedInboxBudget(t, pool, "Performance Workspace A", "budget-needle")
 	seedInboxBudget(t, pool, "Performance Workspace B", "other-workspace")
+	fields := seedInboxFields(t, pool, "Performance Workspace A")
+	seedInboxFields(t, pool, "Performance Workspace B")
+	group := seedInboxGroups(t, pool, "Performance Workspace A")
+	seedInboxGroups(t, pool, "Performance Workspace B")
 
 	// The chats are there, and the inbox reads them: a page has rows that may tell their customer.
 	var page struct {
@@ -36,7 +40,8 @@ func TestInboxListLatencyBudget(t *testing.T) {
 	if telling == 0 || telling == len(page.Items) {
 		t.Fatalf("rows that may tell = %d of %d, want some", telling, len(page.Items))
 	}
-	statusP95 := inboxP95(t, api, tokenA, "/api/v1/conversations?status=open&page_size=100")
+	// The inbox asks for the status tabs' counts with every page but a search's (counts=true), so the budget covers them.
+	statusP95 := inboxP95(t, api, tokenA, "/api/v1/conversations?status=open&page_size=100&counts=true")
 	searchP95 := inboxP95(t, api, tokenA, "/api/v1/conversations?search=budget-needle&page_size=100")
 	t.Logf("inbox p95: status=%s search=%s", statusP95, searchP95)
 	if statusP95 > inboxLatencyBudget || searchP95 > inboxLatencyBudget {
@@ -61,6 +66,18 @@ func TestInboxListLatencyBudget(t *testing.T) {
 		"delivery_failed=true",
 		"channel=email,web_form&source=native&assignee=unassigned",
 		"created_after=2020-01-01T00:00:00Z&updated_before=2100-01-01T00:00:00Z&organization=Nobody",
+		// Custom fields: a dropdown choice, a range of dates, "no value" of a field every conversation
+		// holds (matches nothing, so it reads every row) and of one none holds, and the three together.
+		"field=" + fields.plan + "." + fields.option,
+		"field=" + fields.due + ".min.2026-03-01," + fields.due + ".max.2026-03-07",
+		"field=" + fields.plan + ".none",
+		"field=" + fields.unused + ".none&counts=true",
+		"status=open&counts=true&field=" + fields.plan + "." + fields.option + "," + fields.due + ".min.2026-03-01," + fields.unused + ".none",
+		// Groups: the person's own (20 of 100), none, both, and one.
+		"group=mine&counts=true",
+		"group=none&counts=true",
+		"status=open&counts=true&group=mine,none",
+		"group=" + group,
 	} {
 		p95 := inboxP95(t, api, tokenA, "/api/v1/conversations?page_size=100&"+query)
 		t.Logf("inbox p95: %s=%s", query, p95)
@@ -125,6 +142,88 @@ func seedInboxBudget(t *testing.T, pool *pgxpool.Pool, workspaceName, messageBod
 		SELECT $1::uuid,p.conversation_id,i.id,'opened' FROM items i JOIN placed p ON p.n=split_part(i.body,' ',2)::int`, workspaceID); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// seedInboxGroups gives a workspace 100 groups, the first 20 with its admin, and spreads its
+// conversations over them and over no group. It returns one of the admin's groups.
+func seedInboxGroups(t *testing.T, pool *pgxpool.Pool, workspaceName string) string {
+	t.Helper()
+	ctx := context.Background()
+	var workspaceID string
+	if err := pool.QueryRow(ctx, `SELECT id::text FROM workspaces WHERE name=$1`, workspaceName).Scan(&workspaceID); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []string{
+		`INSERT INTO agent_groups(workspace_id,name,created_at) SELECT $1,'Load group '||n,now()+(n||' milliseconds')::interval FROM generate_series(1,100) n`,
+		`INSERT INTO agent_group_members(workspace_id,group_id,agent_id,source)
+			SELECT $1,g.id,a.id,'person' FROM (SELECT id FROM agent_groups WHERE workspace_id=$1 ORDER BY created_at LIMIT 20) g
+			CROSS JOIN agents a WHERE a.workspace_id=$1`,
+		`WITH placed AS (SELECT id,row_number() OVER (ORDER BY id) AS n FROM conversations WHERE workspace_id=$1),
+			held AS (SELECT id,row_number() OVER (ORDER BY created_at)-1 AS n FROM agent_groups WHERE workspace_id=$1)
+			UPDATE conversations c SET group_id=held.id,group_source='person' FROM placed JOIN held ON held.n=placed.n%101
+			WHERE c.workspace_id=$1 AND c.id=placed.id`,
+	} {
+		if _, err := pool.Exec(ctx, step, workspaceID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := pool.Exec(ctx, `ANALYZE conversations, agent_groups, agent_group_members`); err != nil {
+		t.Fatal(err)
+	}
+	var group string
+	if err := pool.QueryRow(ctx, `SELECT id::text FROM agent_groups WHERE workspace_id=$1 ORDER BY created_at LIMIT 1`, workspaceID).Scan(&group); err != nil {
+		t.Fatal(err)
+	}
+	return group
+}
+
+type inboxFields struct{ plan, option, due, unused string }
+
+// seedInboxFields gives a workspace 20 fields and every conversation five values: a dropdown, a date
+// and three of the 17 texts; the twentieth field has none.
+func seedInboxFields(t *testing.T, pool *pgxpool.Pool, workspaceName string) inboxFields {
+	t.Helper()
+	ctx := context.Background()
+	var workspaceID string
+	var fields inboxFields
+	if err := pool.QueryRow(ctx, `SELECT id::text FROM workspaces WHERE name=$1`, workspaceName).Scan(&workspaceID); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []string{
+		`INSERT INTO conversation_fields(workspace_id,name,type,position)
+			SELECT $1,'Load field '||n,CASE n WHEN 1 THEN 'dropdown' WHEN 2 THEN 'date' ELSE 'text' END,n-1 FROM generate_series(1,20) n`,
+		`INSERT INTO conversation_field_options(workspace_id,field_id,label,position)
+			SELECT $1,f.id,'Choice '||n,n-1 FROM conversation_fields f CROSS JOIN generate_series(1,8) n WHERE f.workspace_id=$1 AND f.type='dropdown'`,
+		`WITH placed AS (SELECT id,row_number() OVER (ORDER BY id) AS n FROM conversations WHERE workspace_id=$1),
+			field AS (SELECT id,type,position FROM conversation_fields WHERE workspace_id=$1),
+			choice AS (SELECT id,position FROM conversation_field_options WHERE workspace_id=$1)
+			INSERT INTO conversation_field_values(workspace_id,conversation_id,field_id,type,value_text,value_date,option_id,source)
+			SELECT $1,p.id,f.id,f.type,CASE WHEN f.type='text' THEN 'value '||p.n END,
+				CASE WHEN f.type='date' THEN DATE '2026-01-01'+(p.n%365)::int END,c.id,'person'
+			FROM placed p JOIN field f ON f.position<2 OR (f.position BETWEEN 2 AND 18 AND (f.position-2+p.n)%17<3)
+			LEFT JOIN choice c ON f.type='dropdown' AND c.position=p.n%8`,
+	} {
+		if _, err := pool.Exec(ctx, step, workspaceID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := pool.Exec(ctx, `ANALYZE conversations, conversation_fields, conversation_field_options, conversation_field_values`); err != nil {
+		t.Fatal(err)
+	}
+	var values, conversations int
+	if err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM conversation_field_values WHERE workspace_id=$1),
+		(SELECT count(*) FROM conversations WHERE workspace_id=$1)`, workspaceID).Scan(&values, &conversations); err != nil || values != 5*conversations {
+		t.Fatalf("seeded %d values on %d conversations: %v", values, conversations, err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT
+		(SELECT id::text FROM conversation_fields WHERE workspace_id=$1 AND position=0),
+		(SELECT id::text FROM conversation_field_options WHERE workspace_id=$1 AND position=3),
+		(SELECT id::text FROM conversation_fields WHERE workspace_id=$1 AND position=1),
+		(SELECT id::text FROM conversation_fields WHERE workspace_id=$1 AND position=19)`, workspaceID).
+		Scan(&fields.plan, &fields.option, &fields.due, &fields.unused); err != nil {
+		t.Fatal(err)
+	}
+	return fields
 }
 
 func inboxP95(t *testing.T, api http.Handler, token, path string) time.Duration {

@@ -9,14 +9,26 @@ What one customer writes in one go on such a scope is a **card** (see [Intake qu
 for how cards are collected and what the rules decide by themselves). A card waits in Review when:
 
 - a group message has no command (**No command**);
-- AI intake was not sure, did not answer in time, or may not decide this yet;
+- intake is at Suggest: every card waits here with AI's suggestion (**AI suggests, a person decides**);
+- at Auto, AI was not sure, did not answer in time, or may not decide this yet;
+- at Auto, AI would set a group card aside while another customer wrote in what it read: their words
+  may ask for that, so a person decides (under AI's suggestion: **Another customer wrote here; a person
+  decides what to set aside**);
 - it is too old to decide alone, or its conversation changed meanwhile;
 - it holds a password or a one-time code, hidden from AI (the card shows it to people): ask the customer to
   change it;
 - a person put it back.
 
-A card of a customer who has an earlier card still waiting in the same place sits right under that card
-(**Waiting for the card above**). Decide the upper one first, so their messages stay in order.
+At Auto, what a customer writes while their card waits joins that card, and AI reads the whole card again:
+it may decide it alone then, and otherwise it comes back here with every message in it. At Suggest, a card of
+a customer who has an earlier card still waiting in the same place sits right under that card (**Waiting for
+the card above**). Decide the upper one first, so their messages stay in order.
+
+A picture, a video or a file a customer sent shows on the card itself, as in a conversation: a picture to
+look at, a video or a voice clip to play, any other file to download, and the gallery opens at the one you
+press. A file the channel could not fetch says why, for example when it is larger than the channel accepts
+(25 MB a file on Zalo). The card shows its first 8 files; **Decide** shows every file under the message that
+carried it.
 
 ## Decide a card
 
@@ -42,7 +54,9 @@ it reopens it. The decide form also starts from the suggestion. Whether a person
 AI suggested is kept with the card's decisions, to measure how often AI is right.
 
 Each decision is one press and is saved once: when a teammate (or AI) decided the card first, the card
-leaves Waiting and the page says who decided it, with the conversation it opened or joined.
+leaves Waiting and the page says who decided it, with the conversation it opened or joined. When the
+customer wrote again while you read the card, nothing is decided and the page says so: at Auto AI reads the
+whole card again and it comes back to Waiting, with every message, if AI is not sure.
 
 ## A customer who writes after it was resolved
 
@@ -57,12 +71,21 @@ with a new question reopens it.
 **AI dismissed** lists the cards AI intake set aside as not a request. **Decided** lists every card
 that was decided, newest first, with what happened and **who decided**: **Rules · match** (a command, a
 reply to a message, a known thread), **Rules · default** (what the scope does when nothing matched),
-**AI**, or the person. **Fallback** means AI did not decide in time and the rules did. A card set aside,
+**AI**, or the person. A card AI decided by itself also says how sure it was, the model it asked (or the
+fallback model that answered when that one failed), when, and the reason it gave (kept 90
+days). **Fallback** on an older card means AI did not decide in time and the rules did; since intake
+sends such cards to Review instead, new cards no longer have it. A card set aside,
 by a person or AI, has **Put back in queue**: it returns to Waiting, and its earlier decisions stay in its
-history. A card that opened or joined a conversation links to it.
+history. A card that opened or joined a conversation links to it, with the code customers know it by (`CHD-2026-0008`, `#12`). AI's reason names the conversations it weighed by that code too.
 
 The line at the top counts the last 7 days: the cards, how many became conversations, and how many of
 AI's decisions (what it did and what it suggested) a person decided otherwise. Pick a channel and scope above the list to see only its
 cards.
 
-For AI agents and the API, the same cards and decisions are in [Intake queue](channels.md#intake-queue).
+## For developers and AI agents
+
+- Cards and decisions: the same cards and decisions are in [Intake queue](channels.md#intake-queue).
+- Files on a card: an AI agent reads a file a customer sent with the MCP tool `colliedesk_attachment_get`
+  (`gathering_id`, `item_id`, `file_index`) or with
+  `GET /api/v1/intake/gatherings/{id}/items/{itemId}/files/{index}`. Both need the `messages:read`
+  permission.

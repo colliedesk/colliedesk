@@ -1,8 +1,11 @@
 // Package rules is how a channel's own rules decide what a message is, as a pure function of what the
 // store read (docs/internals/channels.md "Rules decide first"): the frame's intake reads its decision,
-// and an AI decider may stand in only where the rules decided by default, never where they matched.
+// and an AI decider stands in for them on what a customer wrote (AIDecides), never where the message
+// named a command or a person decided.
 // Nothing here names a channel type.
 package rules
+
+import "time"
 
 // Actions a decision takes.
 const (
@@ -48,6 +51,12 @@ const (
 	UnmatchedKept     = "unmatched_kept"
 	UnmatchedNotice   = "unmatched_notice"
 )
+
+// IdleGap is how long a conversation of a chat's place (a one-to-one chat, a group) stays the one its
+// thread key continues: a customer message sent this long after the conversation's last customer
+// message or reply is another request, and a new conversation opens (rule JoinPolicy). Fixed, not a
+// setting; a reply quoting its message and a reopen command still join it, and AI intake is not bound by it.
+const IdleGap = 2 * time.Hour
 
 // Thread is what looking up the conversation a message continues found.
 type Thread struct {
@@ -98,6 +107,13 @@ type Decision struct {
 	Action, Basis, Rule string
 	// ConversationID is the conversation an Attach adds the message to.
 	ConversationID string
+}
+
+// AIDecides says AI intake decides in the rules' place: every message a customer wrote, whatever
+// conversation its place or the message it replies to found, except one that names a command (a cancel
+// too) and one a person put in a conversation.
+func AIDecides(f Facts, d Decision) bool {
+	return !f.Commanded && !f.Cancel && d.Basis != Person
 }
 
 // Decide applies the rules in their order: a cancel, a person's choice, a scope's chatter, a review,

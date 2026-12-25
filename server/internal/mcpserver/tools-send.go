@@ -3,20 +3,30 @@ package mcpserver
 import (
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/colliedesk/colliedesk/server/internal/auth"
 )
 
 type replyOut struct {
 	ConversationID string `json:"conversation_id"`
 	// Warning says a person had a reply to this customer open and not sent yet.
 	Warning string `json:"warning,omitempty"`
-	Message struct {
+	// Status is the conversation's status once the status asked for is set; StatusNotSet says why it
+	// was not, after the reply went.
+	Status       string `json:"status,omitempty"`
+	StatusNotSet string `json:"status_not_set,omitempty"`
+	Message      struct {
 		ID                  string             `json:"id"`
 		Kind                string             `json:"kind"`
 		CreatedAt           string             `json:"created_at"`
 		Author              string             `json:"author,omitempty"`
 		Delivery            string             `json:"delivery,omitempty"`
+		Simulated           bool               `json:"simulated,omitempty"`
+		DeliveryVia         *string            `json:"delivery_via,omitempty"`
+		DeliveryViaReason   *string            `json:"delivery_via_reason,omitempty"`
 		CC                  []string           `json:"cc,omitempty"`
 		WrittenByAgentToken *tokenOut          `json:"written_by_agent_token,omitempty"`
 		Attachments         []attachmentRowOut `json:"attachments,omitempty"`
@@ -30,7 +40,9 @@ func replySend(c *call, arguments map[string]any) (any, error) {
 		CC              []string        `json:"cc"`
 		SeenReplyNumber *int            `json:"seen_reply_number"`
 		AIDraftID       string          `json:"ai_draft_id"`
+		AIDraftFileIDs  *[]string       `json:"ai_draft_file_ids"`
 		Files           []inlineFileArg `json:"files"`
+		Status          string          `json:"status"`
 	}](arguments)
 	if err != nil {
 		return nil, err
@@ -41,11 +53,36 @@ func replySend(c *call, arguments map[string]any) (any, error) {
 	if args.SeenReplyNumber == nil {
 		return nil, &toolError{"Pass seen_reply_number: the latest_reply_number of colliedesk_conversation_get for this conversation. Nothing was sent."}
 	}
+	if args.AIDraftFileIDs != nil && args.AIDraftID == "" {
+		return nil, &toolError{"ai_draft_file_ids goes with ai_draft_id, the draft whose files the reply carries. Nothing was sent."}
+	}
 	files, err := decodeFiles(args.Files)
 	if err != nil {
 		return nil, err
 	}
+	if args.Status != "" {
+		// A reply sent without the status asked for is half the call, so the permission is checked first.
+		me, err := c.me()
+		if err != nil {
+			return nil, err
+		}
+		if !slices.Contains(me.Permissions, auth.PermConversationsUpdate) {
+			return nil, &toolError{"Setting status needs conversations:update, which this token does not have. Nothing was sent. " +
+				"Send the reply without status, or ask the person you work for to give the token conversations:update (Settings → External AI agents)."}
+		}
+	}
 	c.notFound = notFoundConversation(args.ConversationID)
+	if args.Status == "resolved" {
+		// As Send and resolve: nothing is sent when the resolve after it would be refused.
+		values, err := c.fieldValues(args.ConversationID)
+		if err != nil {
+			return nil, err
+		}
+		if len(values.MissingToClose) > 0 {
+			return nil, &toolError{"Nothing was sent. Resolving needs these fields filled in first: " + describeFields(values.MissingToClose, c.optionsByField()) +
+				". Set them with colliedesk_conversation_update (fields), then send again, or send without status."}
+		}
+	}
 	path := "/api/v1/conversations/" + url.PathEscape(args.ConversationID) + "/messages"
 	var created restMessage
 	if len(files) > 0 {
@@ -55,6 +92,15 @@ func replySend(c *call, arguments map[string]any) (any, error) {
 		}
 		if args.AIDraftID != "" {
 			fields = append(fields, [2]string{"ai_draft_id", args.AIDraftID})
+		}
+		if args.AIDraftFileIDs != nil {
+			// One field per file kept; one empty field keeps none.
+			if len(*args.AIDraftFileIDs) == 0 {
+				fields = append(fields, [2]string{"ai_draft_file_ids", ""})
+			}
+			for _, id := range *args.AIDraftFileIDs {
+				fields = append(fields, [2]string{"ai_draft_file_ids", id})
+			}
 		}
 		contentType, form := messageForm(fields, files)
 		err = c.rest.sendBytes(c.ctx, c.token, http.MethodPost, path, contentType, nil, form, &created)
@@ -66,14 +112,13 @@ func replySend(c *call, arguments map[string]any) (any, error) {
 		if args.AIDraftID != "" {
 			request["ai_draft_id"] = args.AIDraftID
 		}
+		if args.AIDraftFileIDs != nil {
+			request["ai_draft_file_ids"] = *args.AIDraftFileIDs
+		}
 		err = c.rest.do(c.ctx, c.token, http.MethodPost, path, nil, request, &created)
 	}
 	if failure, ok := err.(*restError); ok && failure.Status == http.StatusConflict && failure.Code == "reply_conflict" {
 		return nil, c.replyConflict(args.ConversationID, *args.SeenReplyNumber)
-	}
-	if failure, ok := err.(*restError); ok && failure.Status == http.StatusBadRequest && args.AIDraftID != "" && strings.Contains(failure.Message, "ai_draft_id") {
-		return nil, &toolError{"ai_draft_id goes only with a reply this token sends itself, and a token below send files the reply for a person instead. Nothing was sent or filed. " +
-			"Call again without ai_draft_id: the reply is filed as a draft for a person to send."}
 	}
 	if err == nil {
 		c.wrote = true
@@ -82,11 +127,15 @@ func replySend(c *call, arguments map[string]any) (any, error) {
 		return nil, err
 	}
 	out := replyOut{ConversationID: args.ConversationID}
+	if args.Status != "" {
+		out.Status, out.StatusNotSet = c.statusAfterReply(args.ConversationID, args.Status)
+	}
 	out.Message.ID, out.Message.Kind, out.Message.CreatedAt, out.Message.CC = created.ID, created.Kind, utc(created.CreatedAt), created.CC
 	out.Message.WrittenByAgentToken = tokenOf(created)
 	out.Message.Attachments = attachmentRows(created)
 	if created.Delivery != nil {
-		out.Message.Delivery = created.Delivery.Status
+		out.Message.Delivery, out.Message.Simulated = created.Delivery.Status, created.Delivery.Simulated
+		out.Message.DeliveryVia, out.Message.DeliveryViaReason = created.Delivery.Via, created.Delivery.ViaReason
 	}
 	// The reply is saved already, so a failed team lookup only leaves the author's name out.
 	if agents, err := c.agentsByID(); err == nil && created.AuthorAgentID != nil {
@@ -102,6 +151,23 @@ func replySend(c *call, arguments map[string]any) (any, error) {
 		}
 	}
 	return out, nil
+}
+
+// statusAfterReply sets the status asked for once the reply is saved, as Send and resolve does in the web
+// app. A failure here is not the call's failure: the reply went, and a model that retries a failed call
+// would send it twice. It comes back as text that says what to do instead.
+func (c *call) statusAfterReply(conversationID, status string) (string, string) {
+	var latest restConversation
+	err := c.rest.do(c.ctx, c.token, http.MethodPatch, "/api/v1/conversations/"+url.PathEscape(conversationID), nil, map[string]any{"status": status}, &latest)
+	if err == nil {
+		return latest.Status, ""
+	}
+	why := "Colliedesk hit an internal problem."
+	if failure, ok := err.(*restError); ok && failure.Message != "" {
+		why = "Colliedesk refused it: " + failure.Message
+	}
+	return "", "The reply was sent, but the status was not set to " + status + ". " + why +
+		" Set it with colliedesk_conversation_update (status " + status + "); do not send the reply again."
 }
 
 // writingWarning names the people who had a reply to this customer open and not sent when the agent's went.

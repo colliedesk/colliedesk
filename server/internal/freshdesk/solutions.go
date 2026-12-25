@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -74,20 +75,31 @@ const (
 	entityKBFolder      = "kb_folder"
 	entityKBArticle     = "kb_article"
 	entityKBTranslation = "kb_translation"
+	// entityKBCollectionName is a category's or folder's name in one language, source id "c<id>:<language>" or "f<id>:<language>".
+	entityKBCollectionName = "kb_collection_name"
+	// entityKBLanguage is a help center language the import added, source id the language.
+	entityKBLanguage = "kb_language"
+	// entityKBPrimaryLanguage is the primary language the import gave the help center, source id that
+	// language, meta.previous the one it replaced.
+	entityKBPrimaryLanguage = "kb_primary_language"
 	// entityKBImage is an image of an article's HTML that Freshdesk hosts, stored as a kb_media row;
 	// its source id is <article id>:<image key> (or <article id>:<language>:<image key>).
 	entityKBImage = "kb_image"
 )
 
 // Why an article published in Freshdesk is imported as a draft. The strictest reading wins: an
-// internal article made public is a leak, a public one kept as a draft costs one click.
+// internal article made public is a leak, a public one kept as a draft costs one click. A folder's
+// visibility does not make a draft: its collection gets that visibility (collectionVisibility).
 const (
-	draftInFreshdesk     = "draft_in_freshdesk"
-	draftFolderVisible   = "folder_not_visible_to_all_users"
-	draftNotInPortal     = "category_not_in_any_portal"
-	draftPortalUnknown   = "category_portal_unknown"
-	draftSeveralPortals  = "category_in_another_portal"
-	visibilityAllUsers   = 1
+	draftInFreshdesk   = "draft_in_freshdesk"
+	draftNotInPortal   = "category_not_in_any_portal"
+	draftPortalUnknown = "category_portal_unknown"
+	// draftSeveralPortals: earlier imports, which published one portal's articles, drafted the others'
+	// with it. No run sets it now; keptForAnotherPortal republishes those drafts.
+	draftSeveralPortals = "category_in_another_portal"
+	// kbCollectionLevelMax is how deep the import nests: category, folder, subfolder. Collections go
+	// deeper (domain.MaxKBDepth), but the import keeps the depth it always had so a re-run places each
+	// folder where the first run did.
 	kbCollectionLevelMax = 3
 )
 
@@ -111,6 +123,13 @@ type kbTranslation struct {
 	language string
 }
 
+// kbCollectionName is a category's or folder's name and description in one language.
+type kbCollectionName struct {
+	Name        string    `json:"name"`
+	Description *string   `json:"description"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
 // knowledgeBase is what the listing found. The listing writes nothing and runs before any write, so
 // the limits and the storage cap can be checked for the whole import first.
 type knowledgeBase struct {
@@ -123,10 +142,16 @@ type knowledgeBase struct {
 	order        []int64
 	articles     []kbArticle
 	translations []kbTranslation
+	// names holds the categories' ("c<id>") and folders' ("f<id>") names by language.
+	names        map[string]map[string]kbCollectionName
 	settings     *fdHelpdeskSettings
 	languages    []string
 	products     *int
 	productsNote string
+	// portalNames are the portals' names by id, from the ticket forms; portalNamesNote says why
+	// they could not be read.
+	portalNames     map[int64]string
+	portalNamesNote string
 	// failures are lists that could not be read (entity, Freshdesk id, error).
 	failures []Failure
 	// unverified explains why the counts could not all be compared.
@@ -291,6 +316,9 @@ func (r *run) listTranslations(ctx context.Context, kb *knowledgeBase) error {
 		}
 	}
 	for _, language := range kb.languages {
+		if err := r.listCollectionNames(ctx, kb, language); err != nil {
+			return err
+		}
 		for _, folderID := range kb.order {
 			id := strconv.FormatInt(folderID, 10)
 			err := listAll(ctx, r.client, r.solutionsPath("folders", id, "articles", language), func(article fdSolutionArticle) error {
@@ -306,7 +334,46 @@ func (r *run) listTranslations(ctx context.Context, kb *knowledgeBase) error {
 			}
 		}
 	}
+	if err := r.readPortalNames(ctx, kb); err != nil {
+		return err
+	}
 	return r.countProducts(ctx, kb)
+}
+
+// listCollectionNames reads the name of every category and folder in language: one call each, as
+// Freshdesk has no list of them. A 404 means it is not translated.
+func (r *run) listCollectionNames(ctx context.Context, kb *knowledgeBase, language string) error {
+	if kb.names == nil {
+		kb.names = map[string]map[string]kbCollectionName{}
+	}
+	read := func(key, kind string, id int64) error {
+		var name kbCollectionName
+		_, err := r.client.getJSON(ctx, r.endpoint("/api/v2/solutions/"+kind+"/"+strconv.FormatInt(id, 10)+"/"+url.PathEscape(language), nil), &name)
+		switch {
+		case ctx.Err() != nil:
+			return ctx.Err()
+		case errors.Is(err, errNotFound):
+		case err != nil:
+			kb.unverified = append(kb.unverified, fmt.Sprintf("The %s name of %s %d could not be read: %s", language, strings.TrimSuffix(kind, "s"), id, err.Error()))
+		case strings.TrimSpace(name.Name) != "":
+			if kb.names[key] == nil {
+				kb.names[key] = map[string]kbCollectionName{}
+			}
+			kb.names[key][language] = name
+		}
+		return nil
+	}
+	for _, category := range kb.categories {
+		if err := read("c"+strconv.FormatInt(category.ID, 10), "categories", category.ID); err != nil {
+			return err
+		}
+	}
+	for _, folderID := range kb.order {
+		if err := read("f"+strconv.FormatInt(folderID, 10), "folders", folderID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // countProducts reads the products, which is where Freshdesk gives a product its own portal. It only
@@ -366,51 +433,25 @@ func (kb *knowledgeBase) category(id int64) *fdSolutionCategory {
 	return nil
 }
 
-// checkPortal refuses a --help-center-portal the account does not have.
-func (kb *knowledgeBase) checkPortal(chosen int64) error {
-	if chosen == 0 || len(kb.categories) == 0 {
-		return nil
-	}
-	portals := kb.portals()
-	if !slices.Contains(portals, chosen) {
-		names := make([]string, len(portals))
-		for index, id := range portals {
-			names[index] = strconv.FormatInt(id, 10)
-		}
-		return fmt.Errorf("--help-center-portal %d is not a portal of this Freshdesk account; the categories name the portals: %s", chosen, strings.Join(names, ", "))
-	}
-	return nil
-}
-
 // draftReason returns why an article is imported as a draft, or "" when it is published: published in
-// Freshdesk, in folders all visible to all users, in a category shown in the help center's portal.
-func (kb *knowledgeBase) draftReason(article kbArticle, chosenPortal int64) string {
+// Freshdesk, in a category shown on at least one portal. Each portal is a help center of its own.
+func (kb *knowledgeBase) draftReason(article kbArticle) string {
 	if article.Status != 2 {
 		return draftInFreshdesk
 	}
-	for _, folder := range kb.path(article.folder) {
-		if folder.Visibility != visibilityAllUsers {
-			return draftFolderVisible
-		}
-	}
-	portals := kb.portals()
 	category := kb.category(article.folder.categoryID)
 	switch {
 	case category == nil:
 		return draftPortalUnknown
-	case portals == nil:
+	case kb.portals() == nil:
 		// No category names a portal: the account has one portal and every category is in it.
 		return ""
 	case category.VisibleInPortals == nil:
 		return draftPortalUnknown
 	case len(*category.VisibleInPortals) == 0:
 		return draftNotInPortal
-	case len(portals) == 1:
-		return ""
-	case chosenPortal != 0 && slices.Contains(*category.VisibleInPortals, chosenPortal):
-		return ""
 	}
-	return draftSeveralPortals
+	return ""
 }
 
 // collectionPlacement says where a folder's collection goes: under its category (parent nil) for a

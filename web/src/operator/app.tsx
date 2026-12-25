@@ -4,13 +4,14 @@ import { api, cloudPublishableKey, onSessionEnded } from './api';
 import type { Config, Me, Status } from './api';
 import { CommandLine } from './copy';
 import { groupOrder } from './fields';
-import { HistoryIcon, HomeIcon, ListIcon, UsersIcon } from './icons';
+import { GaugeIcon, HistoryIcon, HomeIcon, ListIcon, UsersIcon } from './icons';
 import { ConsoleLogo } from './logo';
 import { RequestsIcon, SettingsIcon } from '../ui/icons';
 import { m } from './messages';
 import { href, navigate, usePath } from './router';
 import { SignIn } from './sign-in';
 import { setTheme, storedTheme } from './theme';
+import { switchLang } from './lang';
 import { Overview } from './overview';
 import { ConfigPage } from './config-page';
 import type { Draft } from './guards';
@@ -20,6 +21,7 @@ const Requests = lazy(() => import('./requests').then((module) => ({ default: mo
 const History = lazy(() => import('./history').then((module) => ({ default: module.History })));
 const Audit = lazy(() => import('./audit').then((module) => ({ default: module.Audit })));
 const Operators = lazy(() => import('./operators').then((module) => ({ default: module.Operators })));
+const Trials = lazy(() => import('./trials').then((module) => ({ default: module.Trials })));
 // Loaded only while a trial change runs (D12).
 const TrialStrip = lazy(() => import('./trial'));
 
@@ -77,6 +79,7 @@ export function App() {
   else if (path === '/history') page = <History data={shared} />;
   else if (path === '/audit') page = <Audit />;
   else if (path === '/operators') page = <Operators data={shared} />;
+  else if (path === '/trials') page = <Trials data={shared} />;
   else page = <Overview data={shared} />;
   return <Shell data={data} ended={false} path={path} reload={load}><Suspense fallback={<div className="ops-page-inner" aria-busy="true"><div className="skeleton" /></div>}>{page}</Suspense></Shell>;
 }
@@ -152,13 +155,14 @@ function Shell({ data, ended, path, reload, children }: { data: { me: Me; status
           {menu && <div id="ops-account-menu" className="ops-account-menu" onKeyDown={(event) => { if (event.key === 'Escape') { setMenu(false); menuButton.current?.focus(); } }}>
             <p>{m.account}<span>{data.me.operator.email}</span></p>
             <button type="button" onClick={() => { const next = theme === 'dark' ? 'light' : 'dark'; setTheme(next); setThemeState(next); }}>{theme === 'dark' ? m.lightTheme : m.darkTheme}</button>
+            <button type="button" onClick={switchLang}>{m.otherLanguage}</button>
             <button type="button" onClick={signOut}>{m.signOut}</button>
           </div>}
         </div>}
       </header>
       {/* The shell's second row: the strips every screen shares (empty most of the time). */}
       <div className="ops-strips">{data?.status.trial && !ended && <Suspense fallback={null}>
-        <TrialStrip trial={data.status.trial} totp={data.me.operator.totp_enabled} onDecided={() => reload?.()} /></Suspense>}</div>
+        <TrialStrip trial={data.status.trial} totp={data.me.operator.totp_enabled} onDecided={() => reload?.()} onTimeUp={reload} /></Suspense>}</div>
       <div className="ops-body">
         <nav className="ops-nav" aria-label={m.consoleName}>
           <div><p className="settings-group-label">{m.navServer}</p><ul><NavLink to="/" path={path} icon={<HomeIcon />}>{m.overview}</NavLink></ul></div>
@@ -167,6 +171,7 @@ function Shell({ data, ended, path, reload, children }: { data: { me: Me; status
           </ul></div>
           <div><p className="settings-group-label">{m.navControl}</p><ul>
             <NavLink to="/requests" path={path} icon={<RequestsIcon />} count={waiting}>{m.requests}</NavLink>
+            <NavLink to="/trials" path={path} icon={<GaugeIcon />}>{m.trials}</NavLink>
             <NavLink to="/history" path={path} icon={<HistoryIcon />}>{m.history}</NavLink>
             <NavLink to="/audit" path={path} icon={<ListIcon />}>{m.audit}</NavLink>
             <NavLink to="/operators" path={path} icon={<UsersIcon />}>{m.operators}</NavLink>

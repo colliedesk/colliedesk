@@ -30,6 +30,21 @@
   --footer-ring: var(--accent);
   --font-body: var(--sans);
   --font-head: var(--serif);
+  /* Callouts and highlighted code: each readable (4.5:1) on --surface and --paper. */
+  --callout-note: #0969da;
+  --callout-tip: #1a7f37;
+  --callout-important: #8250df;
+  --callout-warning: #9a6700;
+  --callout-caution: #cf222e;
+  /* An article's coloured text (kb-color-*): each readable (4.5:1) on --paper and on its kb-bg-*. */
+  --kb-success: #1a7f37;
+  --kb-warning: #9a6700;
+  --kb-danger: #cf222e;
+  --code-keyword: #cf222e;
+  --code-string: #0a3069;
+  --code-comment: #59636e;
+  --code-name: #6639ba;
+  --code-number: #0550ae;
   color-scheme: light dark;
 }
 
@@ -47,6 +62,19 @@
     --tab: #1c1c1c;
     --thumb: rgba(250, 250, 250, 0.2);
     --thumb-hover: rgba(250, 250, 250, 0.4);
+    --callout-note: #4493f8;
+    --callout-tip: #3fb950;
+    --callout-important: #ab7df8;
+    --callout-warning: #d29922;
+    --callout-caution: #f85149;
+    --kb-success: #3fb950;
+    --kb-warning: #d29922;
+    --kb-danger: #f85149;
+    --code-keyword: #ff7b72;
+    --code-string: #a5d6ff;
+    --code-comment: #9198a1;
+    --code-name: #d2a8ff;
+    --code-number: #79c0ff;
   }
 }
 
@@ -115,11 +143,35 @@ a:hover { text-decoration-thickness: 2px; }
 }
 .site-link:hover { color: var(--header-hover); text-decoration: underline; }
 .site-link + .search-compact { margin-left: 0; }
+/* Home and Solutions, as a Freshdesk portal's tabs; they stay in the header row on a phone. */
+.site-nav { flex: none; }
+.site-nav ul { display: flex; gap: 0.25rem; margin: 0; padding: 0; list-style: none; }
+.site-nav a { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 0.625rem; border-radius: 999px; color: var(--header-ink); text-decoration: none; font-weight: 600; white-space: nowrap; }
+.site-nav a:hover { color: var(--header-hover); text-decoration: underline; }
+.site-nav a[aria-current="page"] { border: 1px solid color-mix(in srgb, var(--header-ink) 35%, transparent); }
+.site-nav a:focus-visible { outline: 3px solid var(--header-ring); outline-offset: 2px; }
+.site-nav + .search-compact { margin-left: auto; }
+/* A tab label the admin wrote may be long, so with one the tabs take a row of their own under the first,
+   and a tab breaks inside its pill rather than widening the page. */
+.site-nav ul { flex-wrap: wrap; }
+.site-nav a { white-space: normal; overflow-wrap: anywhere; max-width: 100%; border-radius: 1.375rem; padding-block: 0.375rem; }
+.masthead-tabs { padding-bottom: 0.5rem; }
+/* A full row wraps rather than squeezing the logo or the title (before this, at 768 px a title could be cut to a few letters). */
+.masthead-row { flex-wrap: wrap; column-gap: 1rem; row-gap: 0.25rem; }
+.brand { flex-shrink: 0; max-width: 100%; }
+.brand + .site-link, .brand + .ask-link, .brand + .search-compact { margin-left: auto; }
 /* Ask AI: the help center's AI chat, when a workspace turned it on. */
 .ask-link { display: inline-flex; align-items: center; gap: 0.375rem; min-height: 2.75rem; padding: 0 1rem; border-radius: 999px; flex: none; border: 1px solid color-mix(in srgb, var(--header-ink) 35%, transparent); color: var(--header-ink); font-weight: 600; text-decoration: none; }
 .ask-link:hover { border-color: var(--header-ink); color: var(--header-hover); }
 .ask-link:focus-visible { outline: 3px solid var(--header-ring); outline-offset: 2px; }
 .ask-link + .search-compact { margin-left: 0.75rem; }
+/* The language menu: the page in each language it is published in. */
+.languages { flex: none; }
+.languages ul { display: flex; flex-wrap: wrap; gap: 0.25rem; margin: 0; padding: 0; list-style: none; }
+.languages a { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 0.625rem; border-radius: 999px; color: var(--header-ink); text-decoration: none; font-size: 0.875rem; }
+.languages a:hover { color: var(--header-hover); text-decoration: underline; }
+.languages a[aria-current="page"] { font-weight: 600; border: 1px solid color-mix(in srgb, var(--header-ink) 35%, transparent); }
+.languages a:focus-visible { outline: 3px solid var(--header-ring); outline-offset: 2px; }
 .hero-ask { margin: 1rem 0 0; color: var(--muted); }
 .hero-ask a { font-weight: 600; }
 @media (max-width: 40rem) {
@@ -170,12 +222,34 @@ a:hover { text-decoration-thickness: 2px; }
 .crumbs li + li::before { content: "/"; margin: 0 0.5rem; color: var(--rule); }
 .crumbs a { color: var(--muted); text-decoration: none; display: inline-flex; align-items: center; min-height: 2.75rem; }
 .crumbs a:hover { color: var(--link); text-decoration: underline; }
+/* A deep trail stays on one line: the levels between the first and the last two fold into "…",
+   which opens the full path below it (a details element, since the help center runs no script). */
+.crumbs-folded { flex-wrap: nowrap; }
+.crumbs-folded > li { min-width: 0; }
+.crumbs-folded > li > a { display: block; line-height: 2.75rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crumbs-fold { position: relative; flex: none; }
+.crumbs-fold summary { list-style: none; cursor: pointer; color: var(--muted); display: inline-flex; align-items: center; min-height: 2.75rem; min-width: 2.75rem; justify-content: center; }
+.crumbs-fold summary::-webkit-details-marker { display: none; }
+.crumbs-fold summary:hover { color: var(--link); }
+.crumbs-fold details > ol {
+  position: absolute; z-index: 10; top: 100%; left: 0; display: block; min-width: 14rem; max-width: calc(100vw - 2rem);
+  padding: 0.5rem 1rem; background: var(--surface); border: 1px solid var(--rule); border-radius: var(--radius); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+}
+.crumbs-fold details > ol li + li::before { content: none; }
+.crumbs-fold details > ol li { display: block; }
 
 .section-label {
   font: 600 0.8125rem/1.4 var(--font-body); text-transform: uppercase; letter-spacing: 0.08em;
   color: var(--muted); margin: 2.5rem 0 1rem;
 }
 .quiet { text-transform: none; letter-spacing: 0; font-weight: 400; }
+
+/* Solutions: every collection with its articles, the ones inside another set in. */
+.solutions { list-style: none; margin: 0; padding: 0; }
+.solutions-item { margin: 0 0 2rem; }
+.solutions-sub { margin-left: 1.25rem; padding-left: 1rem; border-left: 1px solid var(--rule); }
+.solutions-name { font: 600 1.125rem/1.3 var(--font-head); margin: 0 0 0.5rem; }
+.solutions-sub .solutions-name { font-size: 1rem; }
 
 /* Topic cards: each sits under a divider tab, like the sections of a binder. */
 .cards {
@@ -217,6 +291,41 @@ a:hover { text-decoration-thickness: 2px; }
 .card-more:hover { text-decoration: underline; }
 .cards-compact { grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); }
 
+/* A topic's or section's number of published articles: a small badge. Its digits are aria-hidden and its
+   .visually-hidden text says "7 articles" in the page's language. Colors: --muted on --surface, the one pair the
+   brand palette guarantees at 4.5:1 (domain/theme-palette.go); --tab and --accent-soft guarantee only --ink. */
+.topic-count {
+  position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center;
+  min-width: 1.75rem; height: 1.5rem; padding: 0 0.5rem; border: 1px solid var(--rule); border-radius: 999px;
+  background: var(--surface); color: var(--muted); vertical-align: middle; white-space: nowrap;
+  font: 600 0.8125rem/1 var(--font-body); font-variant-numeric: tabular-nums; letter-spacing: 0; text-transform: none;
+}
+/* The hidden words sit at the badge's corner, so they never widen a row (lesson #269). */
+.topic-count .visually-hidden { left: 0; top: 0; }
+
+/* Home card tab: the name keeps its one line and ellipsis, the badge never shrinks. A block link, because
+   text-overflow does not cut inside a flex container. */
+.card-tab.has-count { display: flex; align-items: center; padding-right: 0.625rem; }
+.card-tab.has-count > a { display: block; min-width: 0; line-height: 2.25rem; padding-right: 0.5rem; }
+
+/* Home card section chips: the pill holds the name and the badge; the link covers the whole pill. */
+.chips .has-count {
+  position: relative; display: inline-flex; align-items: center; gap: 0.375rem; max-width: 100%;
+  padding-right: 0.5rem; border-radius: 1.375rem; background: var(--accent-soft);
+}
+/* 1.375rem = half the 44 px pill: a full pill on one line, a rounded block when a long name wraps. */
+.chips .has-count > a { min-width: 0; padding-right: 0; background: none; overflow-wrap: anywhere; }
+.chips .has-count > a::after { content: ""; position: absolute; inset: 0; border-radius: 1.375rem; }
+.chips .has-count > a:focus-visible { outline: none; }
+.chips .has-count > a:focus-visible::after { outline: 3px solid var(--ring); outline-offset: 2px; }
+.chips .has-count:hover > a { color: var(--link); }
+/* The badge comes after the link, so it would paint over the link's ::after: a press on the number goes through to the link. */
+.chips .has-count > .topic-count { pointer-events: none; }
+
+/* Solutions page: a long name wraps; the badge stays beside its first line, never alone on a line. */
+.solutions-name.has-count { display: flex; align-items: baseline; gap: 0.5rem; }
+.solutions-name.has-count > a { min-width: 0; overflow-wrap: anywhere; }
+
 /* Page heads */
 .page-head { margin: 1rem 0 0; max-width: 46rem; }
 .page-head h1 {
@@ -226,6 +335,9 @@ a:hover { text-decoration-thickness: 2px; }
 .lede { font-size: 1.125rem; color: var(--muted); margin: 0; }
 .meta { color: var(--muted); margin: 0; font-size: 0.9375rem; line-height: 1.8; }
 .meta a { display: inline-flex; align-items: center; min-height: 2.75rem; vertical-align: middle; }
+/* The article's author, a line of its own under "Updated … in …" (article.html, print.html): a name of
+   80 characters with no space still breaks inside the column. */
+.meta-author { overflow-wrap: anywhere; }
 
 /* Article lists */
 .index { list-style: none; margin: 0; padding: 0; max-width: 46rem; border-top: 1px solid var(--rule); }
@@ -268,29 +380,186 @@ a:hover { text-decoration-thickness: 2px; }
 .prose video { display: block; max-width: 100%; max-height: 60vh; width: auto; height: auto; margin: 0 auto 1.25rem; border-radius: 8px; background: var(--surface); }
 .prose blockquote { margin-left: 0; padding: 0.75rem 1.125rem; border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 8px 8px 0; }
 .prose blockquote > :last-child { margin-bottom: 0; }
+/* Callouts: the type's color on its border, label and icon. The icon is drawn here (no image: the page
+   loads images from its own site only) and hidden from screen readers, which read the label. */
+.prose .callout { margin: 0 0 1.25rem; padding: 0.75rem 1.125rem; border: 1px solid var(--rule); border-left: 4px solid var(--callout); border-radius: 0 8px 8px 0; background: var(--surface); }
+.prose .callout > :last-child { margin-bottom: 0; }
+.prose .callout-label { display: flex; align-items: center; gap: 0.5rem; margin: 0 0 0.375rem; font-weight: 600; color: var(--callout); }
+.prose .callout-label::before {
+  content: "i" / ""; flex: none; display: inline-flex; align-items: center; justify-content: center; width: 1.25rem; height: 1.25rem;
+  border-radius: 50%; background: var(--callout); color: var(--surface); font: 700 0.8125rem/1 var(--sans);
+}
+.prose .callout-note { --callout: var(--callout-note); }
+.prose .callout-tip { --callout: var(--callout-tip); }
+.prose .callout-tip .callout-label::before { content: "\2713" / ""; }
+.prose .callout-important { --callout: var(--callout-important); }
+.prose .callout-important .callout-label::before { content: "!" / ""; border-radius: 4px; }
+.prose .callout-warning { --callout: var(--callout-warning); }
+.prose .callout-warning .callout-label::before { content: "!" / ""; border-radius: 0; padding-top: 0.25rem; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.prose .callout-caution { --callout: var(--callout-caution); }
+.prose .callout-caution .callout-label::before { content: "!" / ""; border-radius: 0; clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%); }
 .prose hr { border: 0; border-top: 1px solid var(--rule); margin: 2.25rem 0; }
 .prose code { font: 0.9em/1.5 var(--mono); background: var(--accent-soft); padding: 0.1em 0.35em; border-radius: 5px; }
 .prose pre {
   background: var(--surface); border: 1px solid var(--rule); border-radius: 8px;
   padding: 1rem 1.125rem; overflow-x: auto; line-height: 1.55;
 }
-.prose pre code { background: none; padding: 0; font-size: 0.875rem; }
+.prose pre code { background: none; padding: 0; font-size: 0.875rem; user-select: all; -webkit-user-select: all; }
+/* Highlighted code (chroma's classes): keywords, strings, comments, names, numbers. */
+.prose pre .k, .prose pre .kc, .prose pre .kd, .prose pre .kn, .prose pre .kp, .prose pre .kr, .prose pre .kt, .prose pre .nt, .prose pre .ow { color: var(--code-keyword); }
+.prose pre .s, .prose pre .s1, .prose pre .s2, .prose pre .sa, .prose pre .sb, .prose pre .sc, .prose pre .sd, .prose pre .se, .prose pre .sh, .prose pre .si, .prose pre .sr, .prose pre .ss, .prose pre .sx, .prose pre .dl { color: var(--code-string); }
+.prose pre .c, .prose pre .c1, .prose pre .ch, .prose pre .cm, .prose pre .cp, .prose pre .cpf, .prose pre .cs { color: var(--code-comment); font-style: italic; }
+.prose pre .nf, .prose pre .fm, .prose pre .nc, .prose pre .nb, .prose pre .bp, .prose pre .nd, .prose pre .na, .prose pre .ne, .prose pre .nn { color: var(--code-name); }
+.prose pre .m, .prose pre .mb, .prose pre .mf, .prose pre .mh, .prose pre .mi, .prose pre .il, .prose pre .mo { color: var(--code-number); }
+.prose pre .gd { color: var(--callout-caution); }
+.prose pre .gi { color: var(--callout-tip); }
+.prose pre .err { color: inherit; }
 .prose table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; font-size: 0.9375rem; }
 .prose th, .prose td { border: 1px solid var(--rule); padding: 0.5rem 0.75rem; text-align: left; vertical-align: top; }
 .prose th { background: var(--tab); font-weight: 600; }
 .prose th[align="center"], .prose td[align="center"] { text-align: center; }
 .prose th[align="right"], .prose td[align="right"] { text-align: right; }
+/* An article's formatting (docs/internals/knowledge-base.md): classes only, the page allows no style
+   attribute. Accent follows the help center's theme. */
+.prose .kb-align-center { text-align: center; }
+.prose .kb-align-right { text-align: right; }
+.prose .kb-indent-1 { margin-left: 2rem; }
+.prose .kb-indent-2 { margin-left: 4rem; }
+.prose .kb-indent-3 { margin-left: 6rem; }
+.prose .kb-indent-4 { margin-left: 8rem; }
+.prose .kb-color-accent { color: var(--accent); }
+.prose .kb-color-success { color: var(--kb-success); }
+.prose .kb-color-warning { color: var(--kb-warning); }
+.prose .kb-color-danger { color: var(--kb-danger); }
+.prose .kb-color-muted { color: var(--muted); }
+.prose .kb-bg-accent { background: var(--accent-soft); }
+.prose .kb-bg-success { background: color-mix(in srgb, var(--kb-success) 14%, transparent); }
+.prose .kb-bg-warning { background: color-mix(in srgb, var(--kb-warning) 14%, transparent); }
+.prose .kb-bg-danger { background: color-mix(in srgb, var(--kb-danger) 14%, transparent); }
+.prose .kb-bg-muted { background: var(--tab); }
+.prose mark { background: color-mix(in srgb, var(--kb-warning) 28%, transparent); color: inherit; padding: 0 0.1em; border-radius: 3px; }
+.prose th > p, .prose td > p { margin: 0 0 0.5rem; }
+.prose th > :last-child, .prose td > :last-child { margin-bottom: 0; }
 .prose .footnotes { font-size: 0.9375rem; color: var(--muted); }
+/* An image's figure: a named width is a share of the column, a width in pixels is the image's own
+   width attribute; left and right let the text wrap, except on a narrow screen. */
+.prose .kb-figure { display: table; max-width: 100%; margin: 0 0 1.25rem; }
+.prose .kb-figure img { display: block; }
+.prose .kb-figure figcaption { display: table-caption; caption-side: bottom; margin-top: 0.5rem; color: var(--muted); font-size: 0.9375rem; }
+.prose .kb-figure-small { width: 33%; }
+.prose .kb-figure-medium { width: 60%; }
+.prose .kb-figure-full { width: 100%; }
+.prose .kb-figure-small img, .prose .kb-figure-medium img, .prose .kb-figure-full img { width: 100%; }
+.prose .kb-figure-center { margin-left: auto; margin-right: auto; }
+.prose .kb-figure-left { float: left; margin: 0.25rem 1.5rem 1rem 0; }
+.prose .kb-figure-right { float: right; margin: 0.25rem 0 1rem 1.5rem; }
+.prose .kb-figure-inline { display: inline-table; vertical-align: middle; margin: 0 0.5rem 0.5rem 0; }
+.prose .kb-figure-border { padding: 0.5rem; border: 1px solid var(--muted); border-radius: 12px; background: var(--surface); }
+.prose .kb-figure-border img { border-color: transparent; }
+@media (max-width: 40rem) {
+  .prose .kb-figure-left, .prose .kb-figure-right { float: none; margin: 0 0 1.25rem; }
+  .prose .kb-figure-small, .prose .kb-figure-medium { width: 100%; }
+}
+
+/* Files the article lists for download */
+.tags { max-width: 42rem; margin-top: 2rem; }
+.tags .section-label { margin: 0 0 0.5rem; }
+.tags-list { display: flex; flex-wrap: wrap; gap: 0.5rem; list-style: none; margin: 0; padding: 0; }
+.tags-list li { padding: 0.25rem 0.75rem; border: 1px solid var(--rule); border-radius: 999px; color: var(--ink); font-size: 0.875rem; overflow-wrap: anywhere; }
+.downloads { max-width: 42rem; margin-top: 2.5rem; }
+.downloads .section-label { margin: 0 0 0.5rem; }
+.downloads-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--rule); }
+.downloads-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; padding: 0.75rem 0; border-bottom: 1px solid var(--rule); }
+.downloads-list a { display: inline-flex; align-items: center; gap: 0.75rem; min-height: 2.75rem; min-width: 0; color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+.downloads-list a:focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
+.file-type {
+  flex: none; display: inline-grid; place-items: center; min-width: 2.75rem; height: 2.75rem; padding: 0 0.25rem;
+  font: 700 0.6875rem/1 var(--font-body); letter-spacing: 0.04em; color: var(--muted); border: 1px solid var(--rule); border-radius: 0.375rem;
+}
+.file-size { margin-left: auto; color: var(--muted); font-size: 0.9375rem; }
+
+/* Related articles, below the text */
+.related { max-width: 42rem; margin-top: 2.5rem; }
+.related .section-label { margin: 0 0 0.5rem; }
+.related-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--rule); }
+.related-list li { border-bottom: 1px solid var(--rule); }
+.related-list a { display: flex; align-items: center; min-height: 2.75rem; padding: 0.5rem 0; color: var(--link); overflow-wrap: anywhere; }
+.related-list a:hover { text-decoration: underline; }
+.related-list a:focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
+
+/* "Was this article helpful?" */
+.helpful { max-width: 42rem; margin-top: 3rem; padding-top: 1.5rem; border-top: 1px solid var(--rule); }
+.helpful-title { font: 600 1.125rem/1.35 var(--font-head); margin: 0 0 0.75rem; }
+.helpful-form { display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 0; }
+.helpful-form button {
+  font: 600 1rem/1 var(--font-body); cursor: pointer; min-height: 2.75rem; min-width: 5.5rem; padding: 0 1.25rem;
+  color: var(--ink); background: var(--surface); border: 1px solid var(--rule); border-radius: 999px;
+}
+.helpful-form button:hover { border-color: var(--ink); }
+.helpful-form button:focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
+.helpful-count { margin: 0.75rem 0 0; color: var(--muted); font-size: 0.9375rem; }
+
+/* "Still need help?": the ways to reach the team */
+.still-help, .search-contact { max-width: 42rem; margin-top: 2rem; padding-top: 1.5rem; border-top: 1px solid var(--rule); }
+.still-help-title, .search-contact-title { font: 600 1.125rem/1.35 var(--font-head); margin: 0 0 0.75rem; }
+.still-help-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.75rem; }
+.still-help-list a, .search-contact-link {
+  display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 1.25rem; font-weight: 600;
+  color: var(--ink); background: var(--surface); border: 1px solid var(--rule); border-radius: 999px; text-decoration: none;
+}
+.still-help-list a:hover, .search-contact-link:hover { border-color: var(--ink); }
+.still-help-list a:focus-visible, .search-contact-link:focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
+
+/* Print: the article's link to its print page, and that page's way back */
+.article-tools { margin: 0; font-size: 0.9375rem; }
+.article-tools a, .print-back { display: inline-flex; align-items: center; min-height: 2.75rem; }
+.print-tools { margin: 1rem 0 0; color: var(--muted); font-size: 0.9375rem; display: flex; flex-wrap: wrap; gap: 0 1rem; align-items: center; }
+.helpful-thanks { margin: 0; }
+.helpful-missing { display: grid; gap: 0.5rem; margin: 1rem 0 0; }
+.helpful-missing label { font-weight: 600; }
+.helpful-missing textarea, .helpful-missing input {
+  font: 1rem/1.5 var(--font-body); color: var(--ink); background: var(--surface); padding: 0.625rem 0.75rem;
+  border: 1px solid var(--rule); border-radius: 0.5rem; resize: vertical; min-height: 5rem;
+}
+.helpful-missing input { min-height: 2.75rem; }
+.helpful-missing textarea:focus-visible, .helpful-missing input:focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
+.helpful-hint { margin: 0; color: var(--muted); font-size: 0.875rem; }
+.helpful-missing button {
+  justify-self: start; font: 600 1rem/1 var(--font-body); cursor: pointer; min-height: 2.75rem; padding: 0 1.25rem;
+  color: var(--ink); background: var(--surface); border: 1px solid var(--rule); border-radius: 999px;
+}
+.helpful-missing button:hover { border-color: var(--ink); }
+.helpful-missing button:focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
 
 .rail .section-label { margin-top: 0; }
 .index-rail { border-top: 0; border-left: 1px solid var(--rule); }
 .index-rail li { border-bottom: 0; }
 .index-rail a { display: flex; align-items: center; min-height: 2.75rem; padding: 0.25rem 0 0.25rem 1rem; font-size: 0.9375rem; color: var(--muted); border-left: 3px solid transparent; margin-left: -2px; }
 .index-rail a[aria-current="page"] { color: var(--ink); font-weight: 600; border-left-color: var(--accent); text-decoration: none; }
+/* On this page: the article's headings, above the text on a narrow screen and in the rail on a wide one. */
+.contents-top { max-width: 42rem; margin-top: 1.5rem; padding: 0 1.125rem; border: 1px solid var(--rule); border-radius: 8px; background: var(--surface); }
+/* Closed on a phone, so the text comes first; the native summary is a button with its state, no script. */
+.contents-summary {
+  display: list-item; min-height: 2.75rem; padding: 0.625rem 0; cursor: pointer;
+  font: 600 0.8125rem/1.4 var(--font-body); text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted);
+}
+.contents-summary:hover { color: var(--ink); }
+.contents-top[open] { padding-bottom: 0.5rem; }
+.contents-list { list-style: none; margin: 0; padding: 0; }
+.contents-list a { display: flex; align-items: center; min-height: 2.75rem; padding: 0.25rem 0; font-size: 0.9375rem; color: var(--muted); }
+.contents-list a:hover { color: var(--ink); }
+.contents-list .contents-sub a { padding-left: 1rem; }
+.contents-rail { margin-bottom: 2rem; }
+.contents-rail .contents-list { border-left: 1px solid var(--rule); }
+.contents-rail .contents-list a { padding-left: 1rem; }
+.contents-rail .contents-list .contents-sub a { padding-left: 2rem; }
+.contents-rail, .rail-contents-only { display: none; }
 
 @media (min-width: 60rem) {
   .article-layout { grid-template-columns: minmax(0, 1fr) 17rem; gap: 4rem; }
   .rail { position: sticky; top: 1.5rem; align-self: start; max-height: calc(100vh - 3rem); overflow-y: auto; padding-top: 2rem; }
+  .contents-top { display: none; }
+  .contents-rail, .rail-contents-only { display: block; }
 }
 
 /* Search results */
@@ -310,18 +579,108 @@ a:hover { text-decoration-thickness: 2px; }
 .notice p { color: var(--muted); }
 .notice .search-hero { margin-top: 2rem; }
 
+/* proposed.css [#733]: additions to server/internal/helpcenter/static/site.css, appended after the "Search results"
+   block (before @media (max-width: 40rem)). Nothing here matches a page without the script: the list element
+   (.suggest) and the ARIA attributes are created by suggest.js; the templates change only by one script tag and,
+   on the results page, the mark segments. Every rule uses tokens that site.css and the brand sheet already
+   define (--surface, --ink, --muted, --rule, --accent-soft, --tab, --ring, --kb-warning): a brand theme, light or
+   dark, needs nothing more. No rule needs a style attribute: the script only sets the hidden attribute, aria-*
+   and the text of nodes (CSP style-src 'self'). */
+
+/* The list: one ul.suggest listbox, appended inside .search-field (hero) or .search-compact
+   (header). Both are position: relative already, so the list hangs from the field's bottom edge. */
+.suggest {
+  position: absolute; z-index: 20; top: calc(100% + 0.375rem); inset-inline: 0;
+  margin: 0; padding: 0; list-style: none; text-align: start;
+  max-height: min(30rem, max(55dvh, 14rem)); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
+  background: var(--surface); color: var(--ink);
+  border: 1px solid var(--rule); border-radius: 1rem;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14), 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+.suggest[hidden] { display: none; }
+/* In the header the list is as wide as the field (20 rem, 100% on a phone), never wider: the field's place in the row
+   changes with the logo, the tabs and the width, and a wider list could leave the screen on either side. */
+
+/* A row: title (two lines at most), collection, first line of the excerpt (one line each, ellipsis).
+   The whole row is the link, so a thumb or a mouse hits it anywhere; 44 px even when only the title shows. */
+.suggest li { margin: 0; padding: 0; }
+.suggest li + li { border-top: 1px solid var(--rule); }
+.suggest-link {
+  display: block; min-height: 2.75rem; padding: 0.625rem 1rem;
+  border-inline-start: 3px solid transparent; color: var(--ink); text-decoration: none;
+}
+.suggest-link:hover { text-decoration: none; }
+.suggest-title {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
+  overflow: hidden; overflow-wrap: anywhere; font: 600 1rem/1.4 var(--font-body);
+}
+.suggest-where, .suggest-excerpt {
+  display: block; margin-top: 0.125rem; color: var(--muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.suggest-where { font-size: 0.8125rem; line-height: 1.4; }
+.suggest-excerpt { font-size: 0.875rem; line-height: 1.45; }
+
+/* Hover is a quiet tint (--tab; its muted lines turn --ink too, since the palette guarantees --muted only on --surface). The chosen row (Down/Up, or the pointer after it moved) is --accent-soft, a bar
+   at its start in --ring, and its muted lines turn --ink: the palette guarantees --ink on --accent-soft, not --muted. */
+.suggest [role="option"]:hover { background: var(--tab); }
+.suggest [role="option"]:hover .suggest-where,
+.suggest [role="option"]:hover .suggest-excerpt { color: var(--ink); }
+.suggest [role="option"][aria-selected="true"] { background: var(--accent-soft); }
+.suggest [role="option"][aria-selected="true"] .suggest-link { border-inline-start-color: var(--ring); }
+.suggest [role="option"][aria-selected="true"] .suggest-where,
+.suggest [role="option"][aria-selected="true"] .suggest-excerpt { color: var(--ink); }
+/* Focus stays in the input (aria-activedescendant); a link that gets focus anyway (a click on its padding in a
+   browser that ignores mousedown's preventDefault) shows the same ring as everywhere. */
+.suggest-link:focus-visible { outline: 3px solid var(--ring); outline-offset: -3px; border-radius: 0; }
+
+/* The matched words, in the list and on the results page: a warm tint behind --ink text. --ink on the tint is
+   at least 4.5:1 in every theme tested (spec §6); the weight is the cue that does not depend on colour. */
+.suggest mark, .results mark {
+  background: color-mix(in srgb, var(--kb-warning) 30%, transparent); color: var(--ink);
+  padding: 0 0.1em; margin: 0 -0.1em; border-radius: 3px;
+}
+.suggest-excerpt mark, .results p mark { font-weight: 600; }
+
+/* A phone: the input keeps its 16 px (no zoom); a row is a little tighter at the sides, and the field leaves
+   room above the keyboard (the script scrolls it to the top of the screen once, on touch). */
+@media (max-width: 40rem) {
+  .suggest-link { padding-inline: 0.875rem; }
+  .search input[role="combobox"] { scroll-margin-top: 0.75rem; }
+}
+
+@media (forced-colors: active) {
+  .suggest { border-color: CanvasText; }
+  .suggest [role="option"][aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .suggest mark, .results mark { background: Mark; color: MarkText; }
+}
+
+@media print { .suggest { display: none; } }
+
 .foot { margin-top: 4rem; border-top: 1px solid var(--rule); background: var(--footer); --ring: var(--footer-ring); }
 .foot .wrap { padding-top: 1rem; padding-bottom: 1.5rem; }
 .foot-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1.5rem; }
 .foot a { color: var(--footer-ink); text-decoration: none; font-family: var(--font-head); display: inline-flex; align-items: center; min-height: 2.75rem; }
 .foot a:hover { color: var(--footer-hover); text-decoration: underline; }
+/* The admin's footer links under the first row, and the social accounts at its end: icons named by
+   their network (aria-label), each a 44 px target, in the footer's own colors. */
+.foot-social { display: flex; flex-wrap: wrap; margin: 0 -0.75rem 0 auto; padding: 0; list-style: none; }
+.foot-social a { width: 2.75rem; height: 2.75rem; justify-content: center; border-radius: 999px; }
+.foot-social a:focus-visible, .foot-links a:focus-visible { outline: 3px solid var(--footer-ring); outline-offset: 2px; }
+.foot-links { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin: 0; padding: 0; list-style: none; }
+.foot-links a { font-family: var(--font-body); font-size: 0.9375rem; overflow-wrap: anywhere; }
+.foot .wrap + .wrap { padding-top: 0; }
+.foot .wrap:not(:last-child) { padding-bottom: 0; }
 
 @media (max-width: 40rem) {
   .masthead-row { flex-wrap: wrap; padding-top: 0.75rem; padding-bottom: 0.75rem; gap: 0.75rem; }
   .search-compact { flex: 1 1 100%; }
+  .foot-social { flex-basis: 100%; margin: 0 0 0 -0.75rem; }
   .hero { padding: 2.25rem 0 1.75rem; }
-  .search-field input { padding-right: 1rem; height: 3.25rem; }
-  .search-field button { position: static; margin-left: 0.5rem; height: 3.25rem; }
+  /* 16 px keeps phones from zooming in; a longer word for Search (Rechercher, Suchen…) leaves the
+     question its room, and what still does not fit ends in an ellipsis. */
+  .search-field input { padding-right: 0.75rem; height: 3.25rem; font-size: 1rem; text-overflow: ellipsis; }
+  .search-field button { position: static; margin-left: 0.5rem; height: 3.25rem; padding: 0 0.875rem; flex: none; }
   .search-field svg { display: none; }
   .search-field input { padding-left: 1.125rem; }
   .prose { font-size: 1rem; }
@@ -332,6 +691,214 @@ a:hover { text-decoration-thickness: 2px; }
 }
 
 @media print {
-  .masthead, .rail, .foot, .skip, .search { display: none; }
+  .masthead, .rail, .contents, .foot, .skip, .search, .helpful-form, .helpful-missing, .article-tools, .print-tools, .still-help, .search-contact { display: none; }
   body { background: #fff; color: #000; }
 }
+
+/* ======================================================================================================
+   Request pages /requests/* (#290): no script, no style attribute; site tokens only, so a brand sheet (light or dark)
+   needs nothing more. Every target ≥ 44 px. Fonts: --font-body / --font-head as the rest of the site.
+   ====================================================================================================== */
+/* The title block of a request page sits lower than an article's, under the header's row of tabs. */
+.page-head.request-head { margin-top: 2rem; }
+.request-form.request-form-narrow { max-width: 30rem; }
+
+/* Page with a form: one column of 40 rem; from 60 rem an aside (18 rem) sits beside it, as the article rail. */
+.request-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2rem 4rem; padding-bottom: 1rem; }
+@media (min-width: 60rem) { .request-layout { grid-template-columns: minmax(0, 40rem) 18rem; } }
+.request-aside { padding-top: 0.5rem; }
+@media (min-width: 60rem) { .request-aside { padding-top: 2.75rem; } }
+.request-aside .section-label { margin: 0 0 0.5rem; }
+.request-aside p { margin: 0 0 0.75rem; color: var(--muted); }
+.request-aside ul { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--rule); }
+.request-aside li { border-bottom: 1px solid var(--rule); }
+.request-aside li a { display: flex; align-items: center; min-height: 2.75rem; padding: 0.375rem 0; overflow-wrap: anywhere; }
+
+/* The form. Labels above fields; a field's note and its error under it; the error also tied by aria-describedby. */
+.request-form { display: grid; gap: 1.5rem; margin: 2rem 0 0; }
+.request-field { display: grid; gap: 0.375rem; min-width: 0; }
+.request-field > label, .request-field > .request-label { font-weight: 600; overflow-wrap: anywhere; }
+.request-optional { font-weight: 400; color: var(--muted); }
+.request-field input[type="email"], .request-field input[type="text"], .request-field textarea {
+  width: 100%; min-width: 0; font: 1rem/1.5 var(--font-body); color: var(--ink); background: var(--surface);
+  border: 1px solid var(--muted); border-radius: 0.5rem; padding: 0.625rem 0.75rem; }
+/* A field's edge is --muted, not --rule: --rule is ~1.4:1 on --surface, a field needs 3:1 (WCAG 1.4.11). --rule stays for dividers. */
+.request-field input[type="email"], .request-field input[type="text"] { min-height: 3rem; }
+.request-field textarea { min-height: 12rem; resize: vertical; }
+.request-field :is(input, textarea):focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
+/* An invalid field: a thicker ink edge and the words under it; the ring colour is the brand's, so the cue is the
+   2 px edge, the "!" mark and the text, never colour alone. */
+.request-field :is(input, textarea)[aria-invalid="true"] { border-width: 2px; border-color: var(--ink); }
+.request-hint { margin: 0; color: var(--muted); font-size: 0.9375rem; overflow-wrap: anywhere; }
+.request-error { display: flex; gap: 0.5rem; margin: 0; font-weight: 600; font-size: 0.9375rem; overflow-wrap: anywhere; }
+.request-error::before { content: "!" / ""; flex: none; display: inline-grid; place-items: center; width: 1.25rem; height: 1.25rem; margin-top: 0.125rem;
+  border-radius: 50%; background: var(--ink); color: var(--surface); font: 700 0.8125rem/1 var(--sans); }
+/* The native file input, made to fit: the button part is a site button; the file names stay the browser's. */
+.request-field input[type="file"] { width: 100%; min-width: 0; min-height: 3rem; padding: 0.375rem; font: 0.9375rem/1.4 var(--font-body); color: var(--muted);
+  background: var(--surface); border: 1px dashed var(--muted); border-radius: 0.5rem; }
+.request-field input[type="file"]::file-selector-button { min-height: 2.75rem; margin-right: 0.75rem; padding: 0 1rem; font: 600 1rem/1 var(--font-body); cursor: pointer;
+  color: var(--ink); background: var(--surface); border: 1px solid var(--muted); border-radius: 999px; }
+.request-field input[type="file"]::file-selector-button:hover { border-color: var(--ink); }
+.request-field input[type="file"]:focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
+.request-field input[type="file"][aria-invalid="true"] { border: 2px solid var(--ink); }
+/* The trap for robots: out of sight and out of the tab order (the input also has tabindex=-1 and autocomplete=off). */
+.request-trap { position: absolute; left: -100vw; width: 1px; height: 1px; overflow: hidden; }
+
+/* Buttons of these pages: the site's primary (ink pill, as Search) and secondary (outlined pill, as Still need help). */
+.request-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1rem; margin: 0; }
+.request-primary, .request-secondary {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 3rem; padding: 0 1.5rem; max-width: 100%;
+  font: 600 1rem/1.25 var(--font-body); text-align: center; text-decoration: none; cursor: pointer; border-radius: 999px; overflow-wrap: anywhere; }
+.request-primary { border: 0; background: var(--accent); color: var(--accent-ink); }
+.request-primary:hover { background: var(--accent-hover); text-decoration: none; }
+.request-secondary { border: 1px solid var(--muted); background: var(--surface); color: var(--ink); }
+.request-secondary:hover { border-color: var(--ink); text-decoration: none; }
+.request-primary:focus-visible, .request-secondary:focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
+/* Sign out is a form with one button that looks like a link (POST, no script). */
+.request-linkish { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0; border: 0; background: none; color: var(--link);
+  font: inherit; text-decoration: underline; text-underline-offset: 0.18em; text-decoration-thickness: 1px; cursor: pointer; }
+.request-linkish:hover { text-decoration-thickness: 2px; }
+.request-linkish:focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
+.request-inline-form { display: inline; margin: 0; }
+/* A button that posts (Confirm request) sits in its form; the form gives its place in the row to the button. */
+.request-actions > .request-inline-form { display: contents; }
+
+/* The error summary at the top of a refused form: a box the page focuses (tabindex=-1), each line a link to its field. */
+.request-summary { margin: 1.5rem 0 0; padding: 1rem 1.25rem; border: 2px solid var(--ink); border-radius: var(--radius); background: var(--surface); }
+.request-summary h2 { margin: 0 0 0.5rem; font: 600 1.125rem/1.35 var(--font-head); }
+.request-summary ul { margin: 0; padding-left: 1.25rem; }
+.request-summary li { margin: 0.125rem 0; }
+.request-summary li a { display: inline-flex; align-items: center; min-height: 2.75rem; overflow-wrap: anywhere; }
+.request-summary p { margin: 0.5rem 0 0; color: var(--muted); }
+.request-summary:focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
+
+/* A status line on top of a page (confirmed, signed out): ink on --accent-soft (the palette guarantees --ink there). */
+.request-banner { display: flex; gap: 0.625rem; align-items: flex-start; margin: 1.5rem 0 0; padding: 0.875rem 1.125rem; border-radius: var(--radius); background: var(--accent-soft); color: var(--ink); overflow-wrap: anywhere; }
+.request-banner::before { content: "\2713" / ""; flex: none; display: inline-grid; place-items: center; width: 1.375rem; height: 1.375rem; border-radius: 50%; background: var(--ink); color: var(--accent-soft); font: 700 0.8125rem/1 var(--sans); margin-top: 0.0625rem; }
+.request-banner p { margin: 0; }
+
+/* Notice pages (Check your inbox, Confirm, link expired): the .notice of the 404 page, with an icon over the title. */
+.notice-icon { display: inline-grid; place-items: center; width: 3rem; height: 3rem; margin: 0 0 1rem; border-radius: 50%; background: var(--accent-soft); color: var(--ink); }
+.notice-icon svg { width: 1.5rem; height: 1.5rem; }
+.notice .request-actions { margin-top: 1.5rem; }
+.notice .request-quote { margin: 1.25rem 0 0; padding: 0.75rem 1rem; border-left: 3px solid var(--rule); background: var(--surface); border-radius: 0 0.5rem 0.5rem 0; color: var(--ink); }
+.notice .request-quote strong { display: block; overflow-wrap: anywhere; }
+.notice .request-quote span { color: var(--muted); font-size: 0.9375rem; }
+.notice .request-fine { margin-top: 1.5rem; font-size: 0.9375rem; }
+
+/* My requests: the signed-in line, then the list. */
+.requests-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 1rem 2rem; max-width: 46rem; }
+.requests-head .page-head { margin-bottom: 0; }
+.requests-who { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.75rem; margin: 0.5rem 0 0; color: var(--muted); font-size: 0.9375rem; overflow-wrap: anywhere; }
+.requests-who strong { color: var(--ink); font-weight: 600; }
+.request-list { list-style: none; margin: 1.5rem 0 0; padding: 0; max-width: 46rem; border-top: 1px solid var(--rule); }
+.request-list li { border-bottom: 1px solid var(--rule); }
+.request-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.25rem 1rem; align-items: start; padding: 1rem 0.25rem; color: var(--ink); text-decoration: none; }
+.request-row:hover .request-subject { text-decoration: underline; text-decoration-thickness: 1px; }
+.request-row:focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
+.request-subject { font: 600 1.125rem/1.35 var(--font-head); overflow-wrap: anywhere; color: var(--link); }
+.request-meta { grid-column: 1; color: var(--muted); font-size: 0.9375rem; }
+.request-row > .request-status { grid-column: 2; grid-row: 1; }
+/* The status a customer reads: words in a pill. "Awaiting your reply" asks something of them, so it is the one
+   filled pill (ink on --accent-soft); the others are outlined. Words carry it, never colour alone. */
+.request-status { display: inline-flex; align-items: center; gap: 0.375rem; min-height: 1.75rem; padding: 0 0.75rem; border: 1px solid var(--rule); border-radius: 999px;
+  background: var(--surface); color: var(--ink); font-size: 0.875rem; font-weight: 600; white-space: nowrap; }
+.request-status::before { content: "" / ""; width: 0.5rem; height: 0.5rem; border-radius: 50%; border: 1.5px solid currentColor; }
+.request-status[data-status="awaiting"] { border-color: transparent; background: var(--accent-soft); }
+.request-status[data-status="awaiting"]::before { background: currentColor; }
+.request-status[data-status="resolved"]::before, .request-status[data-status="closed"]::before { content: "\2713" / ""; width: auto; height: auto; border: 0; font-size: 0.75rem; line-height: 1; }
+.request-status[data-status="resolved"], .request-status[data-status="closed"] { color: var(--muted); font-weight: 500; }
+
+/* One request: its messages oldest first. The team's replies are cards; the customer's own sit on the paper with a rule. */
+.request-thread { list-style: none; margin: 2rem 0 0; padding: 0; max-width: 46rem; display: grid; gap: 1rem; }
+.request-message { min-width: 0; padding: 1rem 1.25rem; border-radius: var(--radius); }
+.request-message[data-from="team"] { background: var(--surface); border: 1px solid var(--rule); }
+.request-message[data-from="you"] { border-left: 3px solid var(--rule); border-radius: 0; padding-block: 0.5rem; }
+.request-message h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.75rem; margin: 0 0 0.5rem; font: 600 1rem/1.4 var(--font-body); overflow-wrap: anywhere; }
+.request-message h3 time { color: var(--muted); font-weight: 400; font-size: 0.875rem; }
+.request-body { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.65; }
+.request-files { display: flex; flex-wrap: wrap; gap: 0.5rem; list-style: none; margin: 0.75rem 0 0; padding: 0; }
+.request-files li { display: inline-flex; align-items: center; gap: 0.375rem; max-width: 100%; padding: 0.25rem 0.75rem; border: 1px solid var(--rule); border-radius: 999px; font-size: 0.875rem; color: var(--ink); overflow-wrap: anywhere; }
+.request-files-note { margin: 0.375rem 0 0; color: var(--muted); font-size: 0.875rem; }
+/* The way to answer: there is no reply box (no script, no portal replies); the next step is said, not hidden. */
+.request-next { max-width: 46rem; margin: 2rem 0 0; padding: 1rem 1.25rem; border: 1px dashed var(--rule); border-radius: var(--radius); color: var(--ink); }
+.request-next p { margin: 0; }
+.request-next p + p { margin-top: 0.25rem; color: var(--muted); }
+
+/* A narrow screen: buttons take the whole line, the status pill goes under the subject. */
+@media (max-width: 40rem) {
+  .request-actions > :is(.request-primary, .request-secondary), .request-actions > .request-inline-form > :is(.request-primary, .request-secondary) { flex: 1 1 100%; }
+  .request-row { grid-template-columns: minmax(0, 1fr); }
+  .request-row > .request-status { grid-column: 1; grid-row: auto; justify-self: start; }
+  .request-message { padding: 0.875rem 1rem; }
+  .request-message[data-from="you"] { padding: 0.5rem 0 0.5rem 0.875rem; }
+}
+@media (forced-colors: active) {
+  .request-status[data-status="awaiting"] { border-color: CanvasText; }
+  .request-banner, .request-summary, .notice-icon { border: 1px solid CanvasText; }
+}
+@media print { .request-form, .request-actions, .request-next, .request-inline-form { display: none; } }
+
+/* #343 · The sign-in block under a 404 page. Drawn on EVERY 404 of an article, a collection or an old Freshdesk
+   address while the help center takes Customer requests and the visitor is not signed in, so it never tells
+   whether a page exists. Sits under the 404 text and search, split by a rule, as Still need help sits under an
+   article. Its form is the My requests sign-in form (.request-form, .request-field, .request-primary). */
+.notice-signin { max-width: 30rem; margin: 2.5rem 0 0; padding-top: 1.5rem; border-top: 1px solid var(--rule); }
+.notice-signin > h2 { margin: 0 0 0.375rem; font: 600 1.25rem/1.3 var(--font-head); overflow-wrap: anywhere; }
+.notice-signin > p { margin: 0; color: var(--muted); }
+.notice-signin .request-form { margin-top: 1.25rem; gap: 1rem; }
+/* The refused state of that form (bad address, limit) reuses .request-error under the label and
+   .request-summary above the form; nothing new. */
+
+/* #343 · Check your inbox: "Wrong address? Enter it again" in .request-fine; the link gets a 44 px target. */
+.notice .request-fine a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+
+/* #343 · "Signed-in customers": the mark of a page only signed-in customers can open, shown only to them
+   (an anonymous visitor never gets such a page). Words in an outlined pill with a person mark, the look of
+   .request-status, never a fill: on a white-label site the words carry it. */
+.audience-tag {
+  display: inline-flex; align-items: center; gap: 0.375rem; min-height: 1.75rem; max-width: 100%; padding: 0 0.75rem 0 0.5rem;
+  border: 1px solid var(--rule); border-radius: 999px; background: var(--surface); color: var(--ink);
+  font: 600 0.875rem/1.2 var(--font-body); white-space: nowrap; vertical-align: middle;
+}
+.audience-tag svg { width: 1rem; height: 1rem; flex: none; }
+/* On an article: the pill and one line that says why the address does not work for others, under the meta. */
+.article-audience { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem 0.75rem; margin: 0.25rem 0 0.75rem; color: var(--muted); font-size: 0.9375rem; overflow-wrap: anywhere; }
+/* In a list (collection, search results, related, the rail, a home card): the pill follows the link, outside it,
+   so the link's name stays the title and the pill is never underlined; it drops under a long title. */
+:is(.index, .related-list, .card-list, .results) li:has(> .audience-tag) { display: flex; flex-wrap: wrap; align-items: center; column-gap: 0.75rem; }
+:is(.index, .related-list, .card-list) li:has(> .audience-tag) > a { flex: 0 1 auto; min-width: 0; }
+.results li:has(> .audience-tag) > :is(.result-where, p) { flex-basis: 100%; }
+li > .audience-tag { min-height: 1.375rem; padding: 0 0.5rem 0 0.375rem; font-size: 0.8125rem; }
+li > .audience-tag svg { width: 0.875rem; height: 0.875rem; }
+.index li:has(> .audience-tag) { align-items: baseline; }
+.index li > .audience-tag { margin: 0 0 0.75rem 0.25rem; }
+@media (forced-colors: active) { .audience-tag { border-color: CanvasText; } }
+@media print { .audience-tag { border-color: #000; } }
+
+/* #344 · Before you send (step 2 of Submit a request, a POST answer, no script). The articles reuse the search
+   results list (.results, .result-title, .result-where, p), each with one button; the request waits under them. */
+.request-suggestions { margin-top: 1.5rem; max-width: 40rem; border-top: 1px solid var(--rule); }
+.request-suggestions li, .request-suggestions li:first-child { padding: 1.125rem 0 1.25rem; }
+.request-suggestions p { color: var(--ink); overflow-wrap: anywhere; }
+.result-title .new-tab { width: 0.875rem; height: 0.875rem; margin-left: 0.375rem; flex: none; color: var(--muted); }
+.result-title { overflow-wrap: anywhere; }
+.request-suggestions .request-actions { margin-top: 0.875rem; }
+/* The "answered" button is the site's secondary pill one step smaller: three of them must not shout over Send. */
+.request-suggestions .request-secondary { min-height: 2.75rem; padding: 0 1.25rem; font-size: 0.9375rem; }
+.request-skip { display: inline-flex; align-items: center; min-height: 2.75rem; }
+.request-ask { max-width: 40rem; margin: 1.25rem 0 0; color: var(--muted); }
+.request-ask a { display: inline-flex; align-items: center; min-height: 2.75rem; font-weight: 600; }
+/* The request itself: a quote of what was typed, then Send my request (the one ink button) and Edit request. */
+.request-send { max-width: 40rem; margin: 2.5rem 0 0; padding-top: 1.5rem; border-top: 1px solid var(--rule); scroll-margin-top: 1rem; }
+.request-send h2 { margin: 0 0 0.25rem; font: 600 1.25rem/1.3 var(--font-head); }
+.request-send > p { margin: 0; color: var(--muted); }
+.request-send .request-actions { margin-top: 1.25rem; }
+.request-send .request-hint { margin-top: 0.75rem; }
+/* The quote of the request: .notice .request-quote's look, under .request-send, plus up to 3 lines of the text. */
+.request-quote p { margin: 0.25rem 0 0; color: var(--muted); font-size: 0.9375rem; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+.request-send .request-quote { margin: 1rem 0 0; padding: 0.75rem 1rem; border-left: 3px solid var(--rule); background: var(--surface); border-radius: 0 0.5rem 0.5rem 0; color: var(--ink); }
+.request-send .request-quote strong { display: block; overflow-wrap: anywhere; }
+.request-send .request-quote span { color: var(--muted); font-size: 0.9375rem; overflow-wrap: anywhere; }
+@media print { .request-suggestions .request-actions, .request-ask { display: none; } }

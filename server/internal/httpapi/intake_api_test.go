@@ -117,30 +117,23 @@ func TestAPersonDecidesAnIntakeCard(t *testing.T) {
 
 // A token below the tier of a decision files it for a person, with what the customer said; opening a
 // conversation needs the send tier, setting a card aside the draft tier.
-func TestATokenBelowTheTierFilesAnIntakeDecision(t *testing.T) {
+func TestATokenWithoutThePermissionCannotDecideAnIntakeCard(t *testing.T) {
 	d := newLevelDesk(t)
 	card := d.heldCard(t, d.workspaceA, d.chatA, "u1", "the stock export fails")
 	draft := issueToken(t, d.api, d.adminA, "intake draft", "draft").Token
 	read := issueToken(t, d.api, d.adminA, "intake read", "read").Token
-	if response := request(t, d.api, http.MethodPost, "/api/v1/intake/gatherings/"+card+"/decide", map[string]any{"action": "ignore"}, read, nil); response.Code != http.StatusAccepted {
-		t.Fatalf("read token ignores: %d %s", response.Code, response.Body.String())
-	}
-	filed := request(t, d.api, http.MethodPost, "/api/v1/intake/gatherings/"+card+"/decide", map[string]any{"action": "create"}, draft, nil)
-	var request202 struct {
-		RequestID string `json:"request_id"`
-		Summary   string `json:"summary"`
-	}
-	if filed.Code != http.StatusAccepted || json.Unmarshal(filed.Body.Bytes(), &request202) != nil || !strings.Contains(request202.Summary, card) || strings.Contains(request202.Summary, "stock") {
-		t.Fatalf("draft token creates: %d %s", filed.Code, filed.Body.String())
-	}
+	send := issueToken(t, d.api, d.adminA, "intake send", "send").Token
+	refused(t, d.api, http.MethodPost, "/api/v1/intake/gatherings/"+card+"/decide", map[string]any{"action": "ignore"}, read, "conversations:update")
+	// Opening a conversation may tell the customer: it needs messages:send.
+	refused(t, d.api, http.MethodPost, "/api/v1/intake/gatherings/"+card+"/decide", map[string]any{"action": "create"}, draft, "messages:send")
 	if got := queryString(t, d.pool, `SELECT state FROM intake_gatherings WHERE id=$1`, card); got != "review" {
-		t.Fatalf("a filed decision changed the card: %s", got)
+		t.Fatalf("a refused decision changed the card: %s", got)
 	}
-	if approved := approve(t, d.api, d.adminA, request202.RequestID, nil); approved.Code != http.StatusOK {
-		t.Fatalf("approve: %d %s", approved.Code, approved.Body.String())
+	if response := request(t, d.api, http.MethodPost, "/api/v1/intake/gatherings/"+card+"/decide", map[string]any{"action": "create"}, send, nil); response.Code != http.StatusOK {
+		t.Fatalf("send token creates: %d %s", response.Code, response.Body.String())
 	}
 	if got := queryString(t, d.pool, `SELECT state||'/'||decided_by FROM intake_gatherings WHERE id=$1`, card); got != "created/agent" {
-		t.Fatalf("after approval: %s", got)
+		t.Fatalf("after the token's decision: %s", got)
 	}
 	second := d.heldCard(t, d.workspaceA, d.chatA, "u2", "meeting tomorrow")
 	if response := request(t, d.api, http.MethodPost, "/api/v1/intake/gatherings/"+second+"/decide", map[string]any{"action": "ignore"}, draft, nil); response.Code != http.StatusOK {
@@ -409,5 +402,28 @@ func TestRemovingAChannelSaysWhichHeldMessagesAreCardsOfTheQueue(t *testing.T) {
 	if response.Code != http.StatusConflict || json.Unmarshal(response.Body.Bytes(), &refused) != nil || refused.Error.Code != "channel_has_held" ||
 		refused.Error.HeldCount != 1 || refused.Error.QueuedCount != 1 || !strings.Contains(refused.Error.Message, "queue") {
 		t.Fatalf("remove: %d %s", response.Code, response.Body.String())
+	}
+}
+
+// A person who decides a card with fewer messages than it holds now (the customer wrote again and it joined
+// the card) is refused with gathering_changed and how the card stands; with the card's count it decides.
+func TestADecisionOfACardTheCustomerAddedToIsRefused(t *testing.T) {
+	d := newLevelDesk(t)
+	card := d.heldCard(t, d.workspaceA, d.chatA, "u1", "the stock export fails")
+	path := "/api/v1/intake/gatherings/" + card + "/decide"
+	if response := request(t, d.api, http.MethodPost, path, map[string]any{"action": "ignore", "item_count": 0}, d.adminA, nil); response.Code != http.StatusBadRequest ||
+		!strings.Contains(response.Body.String(), "item_count") {
+		t.Fatalf("item_count 0: %d %s", response.Code, response.Body.String())
+	}
+	response := request(t, d.api, http.MethodPost, path, map[string]any{"action": "ignore", "item_count": 2}, d.adminA, nil)
+	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), `"code":"gathering_changed"`) ||
+		!strings.Contains(response.Body.String(), `"state":"review"`) || !strings.Contains(response.Body.String(), "Read the card again") {
+		t.Fatalf("a count the card does not hold: %d %s", response.Code, response.Body.String())
+	}
+	if got := queryString(t, d.pool, `SELECT state FROM intake_gatherings WHERE id=$1`, card); got != "review" {
+		t.Fatalf("card after the refusal = %s", got)
+	}
+	if response := request(t, d.api, http.MethodPost, path, map[string]any{"action": "ignore", "item_count": 1}, d.adminA, nil); response.Code != http.StatusOK {
+		t.Fatalf("the card's count: %d %s", response.Code, response.Body.String())
 	}
 }

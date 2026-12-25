@@ -13,6 +13,7 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/database"
 	"github.com/colliedesk/colliedesk/server/internal/domain"
 	"github.com/colliedesk/colliedesk/server/internal/email"
+	"github.com/colliedesk/colliedesk/server/internal/mailgate"
 	"github.com/colliedesk/colliedesk/server/internal/store"
 	"github.com/colliedesk/colliedesk/server/internal/workspacehost"
 	"github.com/jackc/pgx/v5"
@@ -28,10 +29,8 @@ const (
 // ErrNoMailer means a pass was asked for on a server that cannot send mail.
 var ErrNoMailer = errors.New("trial reminders need outbound email (set SMTP_HOST and MAIL_FROM_DOMAIN)")
 
-// Mailer hands one composed message to the mail relay (the shape of email.SMTPSender).
-type Mailer interface {
-	Send(ctx context.Context, from string, to []string, message []byte) error
-}
+// Mailer hands one composed message of a workspace to the mail relay; a sandbox sends none.
+type Mailer = mailgate.Mailer
 
 // Config wires a Service.
 type Config struct {
@@ -43,6 +42,11 @@ type Config struct {
 	// Origin is the web address of the app; each email links to the workspace's own host (HelpCenterDomain).
 	Origin           string
 	HelpCenterDomain string
+	// SkipCloudSignups leaves out the cloud sign-ups in the trial email sequence (lifecycle), which tells them
+	// instead: those created at or after Since (lifecycle.since), else after lifecycle_start. An older trial
+	// keeps its reminders.
+	SkipCloudSignups bool
+	Since            *time.Time
 	// Now overrides the clock (tests).
 	Now    func() time.Time
 	Logger *slog.Logger
@@ -107,7 +111,10 @@ func (s *Service) RunOnce(ctx context.Context) (int, error) {
 func (s *Service) candidates(ctx context.Context, now time.Time) ([]string, error) {
 	var ids []string
 	err := s.config.DB.Privileged(ctx, database.PrivilegeTrialReminder, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id::text FROM workspaces WHERE trial_ends_at > $1 AND trial_ends_at <= $2 ORDER BY trial_ends_at`, now, now.Add(lead))
+		rows, err := tx.Query(ctx, `SELECT id::text FROM workspaces w WHERE trial_ends_at > $1 AND trial_ends_at <= $2
+			AND NOT ($3 AND EXISTS (SELECT 1 FROM workspace_onboarding o WHERE o.workspace_id=w.id AND o.cloud_signup)
+				AND w.created_at >= COALESCE($4::timestamptz, (SELECT since FROM lifecycle_start)))
+			ORDER BY trial_ends_at`, now, now.Add(lead), s.config.SkipCloudSignups, s.config.Since)
 		if err != nil {
 			return err
 		}
@@ -145,7 +152,8 @@ func (s *Service) remind(ctx context.Context, workspaceID string, now time.Time)
 		if found.kind = dueKind(found.trialEnd, found.timezone, now); found.kind == "" {
 			return nil
 		}
-		rows, err := tx.Query(ctx, `SELECT id::text, lower(email) FROM agents WHERE workspace_id=$1 AND role='admin' AND deactivated_at IS NULL ORDER BY 2`, workspaceID)
+		// Those who can choose a plan (billing:manage) are reminded.
+		rows, err := tx.Query(ctx, `SELECT a.id::text, lower(a.email) FROM agents a WHERE a.workspace_id=$1 AND `+store.HoldsPermission("$2")+` AND a.deactivated_at IS NULL ORDER BY 2`, workspaceID, "billing:manage")
 		if err != nil {
 			return err
 		}
@@ -192,7 +200,7 @@ func (s *Service) send(ctx context.Context, due reminder, to admin, now time.Tim
 		s.config.Logger.Error("trial reminder cannot be composed", "workspace_id", due.id, "error", err)
 		status = "rejected"
 	default:
-		switch err := s.config.Mailer.Send(ctx, s.config.From, []string{to.email}, message); {
+		switch err := s.config.Mailer.Send(ctx, due.id, s.config.From, []string{to.email}, message); {
 		case err == nil:
 		case email.IsPermanent(err):
 			s.config.Logger.Warn("trial reminder rejected for good", "workspace_id", due.id, "slug", due.slug)

@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/colliedesk/colliedesk/server/internal/auth"
 	"github.com/colliedesk/colliedesk/server/internal/domain"
 	"github.com/colliedesk/colliedesk/server/internal/helpcenter"
 )
@@ -93,10 +92,11 @@ func checkClaim(evidence helpcenter.DomainEvidence, workspaceID string, claim do
 	return failure
 }
 
-// writeHelpCenterDomain answers with the requesting workspace's custom domain as it is now.
-func (a *API) writeHelpCenterDomain(response http.ResponseWriter, request *http.Request) {
+// writeHelpCenterDomain answers with the custom domain of help center helpCenterID ("" the primary
+// one) as it is now.
+func (a *API) writeHelpCenterDomain(response http.ResponseWriter, request *http.Request, helpCenterID string) {
 	who := principal(request)
-	current, found, err := a.store.GetHelpCenterDomain(request.Context(), who.Workspace.ID)
+	current, found, err := a.store.GetHelpCenterDomainIn(request.Context(), who.Workspace.ID, helpCenterID)
 	if err != nil {
 		writeStoreError(response, err)
 		return
@@ -112,12 +112,23 @@ func writeDomainTaken(response http.ResponseWriter) {
 	writeError(response, http.StatusConflict, "domain_taken", "Another workspace's help center already serves on this host name.")
 }
 
+func writeDomainInUse(response http.ResponseWriter) {
+	writeError(response, http.StatusConflict, "domain_taken", "Another help center of this workspace uses this host name; remove it there first.")
+}
+
 func (a *API) getHelpCenterDomain(response http.ResponseWriter, request *http.Request) {
-	a.writeHelpCenterDomain(response, request)
+	helpCenterID, ok := helpCenterIDOf(response, request)
+	if !ok {
+		return
+	}
+	a.writeHelpCenterDomain(response, request, helpCenterID)
 }
 
 func (a *API) putHelpCenterDomain(response http.ResponseWriter, request *http.Request) {
-	raw := keepBody(request)
+	helpCenterID, ok := helpCenterIDOf(response, request)
+	if !ok {
+		return
+	}
 	var input struct {
 		Hostname *string `json:"hostname"`
 	}
@@ -132,18 +143,19 @@ func (a *API) putHelpCenterDomain(response http.ResponseWriter, request *http.Re
 			"code": "validation_failed", "message": reason + " Nothing was saved.", "fields": map[string]string{"hostname": reason}})})
 		return
 	}
-	if a.askUnlessHeld(response, request, Route{http.MethodPut, "/api/v1/help-center/domain", auth.PermissionAccessWrite}, principal(request), auth.PermKBArticlesPublish, raw, nil) {
-		return
-	}
 	// Another workspace active on host does not refuse the claim: it waits, pending, and takes the host
 	// over once DNS proves it while the holder's records no longer do (ActivateHelpCenterDomain).
 	ctx, workspaceID := request.Context(), principal(request).Workspace.ID
-	previous, _, err := a.store.GetHelpCenterDomain(ctx, workspaceID)
+	previous, _, err := a.store.GetHelpCenterDomainIn(ctx, workspaceID, helpCenterID)
 	if err != nil {
 		writeStoreError(response, err)
 		return
 	}
-	set, err := a.store.SetHelpCenterDomain(ctx, workspaceID, host, a.now())
+	set, err := a.store.SetHelpCenterDomainIn(ctx, workspaceID, helpCenterID, host, a.now())
+	if errors.Is(err, domain.ErrHelpCenterDomainInUse) {
+		writeDomainInUse(response)
+		return
+	}
 	if err != nil {
 		writeStoreError(response, err)
 		return
@@ -152,15 +164,16 @@ func (a *API) putHelpCenterDomain(response http.ResponseWriter, request *http.Re
 		a.helpCenter.ForgetDomain(workspaceID, previous.Hostname, previous.Claim)
 		a.helpCenter.ForgetDomain(workspaceID, set.Hostname, set.Claim)
 	}
-	a.writeHelpCenterDomain(response, request)
+	a.writeHelpCenterDomain(response, request, helpCenterID)
 }
 
 func (a *API) deleteHelpCenterDomain(response http.ResponseWriter, request *http.Request) {
-	if a.askUnlessHeld(response, request, Route{http.MethodDelete, "/api/v1/help-center/domain", auth.PermissionAccessWrite}, principal(request), auth.PermKBArticlesPublish, nil, nil) {
+	helpCenterID, ok := helpCenterIDOf(response, request)
+	if !ok {
 		return
 	}
 	workspaceID := principal(request).Workspace.ID
-	removed, found, err := a.store.DeleteHelpCenterDomain(request.Context(), workspaceID)
+	removed, found, err := a.store.DeleteHelpCenterDomainIn(request.Context(), workspaceID, helpCenterID)
 	if err != nil {
 		writeStoreError(response, err)
 		return
@@ -175,7 +188,8 @@ func (a *API) deleteHelpCenterDomain(response http.ResponseWriter, request *http
 // (checkAddress) and records the results. Every check makes the server ask DNS, so one workspace's
 // checks share the hourly bound of the email domain check, whether a person or an agent token asks.
 func (a *API) checkHelpCenterDomain(response http.ResponseWriter, request *http.Request) {
-	if a.askUnlessHeld(response, request, Route{http.MethodPost, "/api/v1/help-center/domain/check", auth.PermissionAccessWrite}, principal(request), auth.PermKBArticlesPublish, nil, nil) {
+	helpCenterID, ok := helpCenterIDOf(response, request)
+	if !ok {
 		return
 	}
 	who := principal(request)
@@ -185,7 +199,7 @@ func (a *API) checkHelpCenterDomain(response http.ResponseWriter, request *http.
 		return
 	}
 	ctx := request.Context()
-	current, found, err := a.store.GetHelpCenterDomain(ctx, who.Workspace.ID)
+	current, found, err := a.store.GetHelpCenterDomainIn(ctx, who.Workspace.ID, helpCenterID)
 	if err != nil {
 		writeStoreError(response, err)
 		return
@@ -196,11 +210,14 @@ func (a *API) checkHelpCenterDomain(response http.ResponseWriter, request *http.
 	}
 	after, err := a.recordCheck(ctx, who.Workspace.ID, current, a.lookUpDomain(ctx, current.Hostname, helpCenterDomainCheckTimeout), false)
 	if err == nil {
-		err = a.checkAddress(ctx, who.Workspace.ID, after)
+		err = a.checkAddress(ctx, who.Workspace.ID, helpCenterID, after)
 	}
 	switch {
 	case errors.Is(err, domain.ErrHelpCenterDomainTaken):
 		writeDomainTaken(response)
+		return
+	case errors.Is(err, domain.ErrHelpCenterDomainInUse):
+		writeDomainInUse(response)
 		return
 	case errors.Is(err, domain.ErrHelpCenterDomainMissing):
 		writeError(response, http.StatusConflict, "domain_changed", "The custom domain changed during the check; check it again.")
@@ -209,7 +226,7 @@ func (a *API) checkHelpCenterDomain(response http.ResponseWriter, request *http.
 		writeStoreError(response, err)
 		return
 	}
-	a.writeHelpCenterDomain(response, request)
+	a.writeHelpCenterDomain(response, request, helpCenterID)
 }
 
 // recordCheck records what a DNS check of the workspace's claim current showed: active when the
@@ -234,17 +251,17 @@ func (a *API) recordCheck(ctx context.Context, workspaceID string, current domai
 	return after, err
 }
 
-// checkAddress opens the help center's address on the workspace's custom domain d, as a visitor would,
+// checkAddress opens the address of help center helpCenterID ("" the primary) on its custom domain d, as a visitor would,
 // and records what it showed. It runs only after a check whose DNS proved the claim (so the name points
 // at this service, never at a name the workspace does not control) and while the help center serves
 // there (open and paid); otherwise it clears an earlier result. Like the DNS check, only a check a person
 // or an agent asks for (rate limited) and the daily re-check get here. What the network answered stays
 // in the server's log.
-func (a *API) checkAddress(ctx context.Context, workspaceID string, d domain.HelpCenterDomain) error {
+func (a *API) checkAddress(ctx context.Context, workspaceID, helpCenterID string, d domain.HelpCenterDomain) error {
 	var at *time.Time
 	var failure *string
 	if d.Status == domain.HelpCenterDomainActive && d.CheckError == nil {
-		site, open, err := a.store.OpenHelpCenterWorkspace(ctx, workspaceID)
+		site, open, err := a.store.OpenHelpCenterAt(ctx, workspaceID, helpCenterID)
 		if err != nil {
 			return err
 		}
@@ -272,26 +289,26 @@ func (a *API) checkAddress(ctx context.Context, workspaceID string, d domain.Hel
 // (a claim exists and its workspace's help center is open, so the target's redirect keeps working) and
 // whether the claim exists.
 func (a *API) certifyClaimHost(ctx context.Context, claim string) (open, claimed bool, err error) {
-	workspaceID, found, err := a.store.HelpCenterClaim(ctx, claim)
+	workspaceID, helpCenterID, found, err := a.store.HelpCenterClaim(ctx, claim)
 	if err != nil || !found {
 		return false, false, err
 	}
-	_, open, err = a.store.OpenHelpCenterWorkspace(ctx, workspaceID)
+	_, open, err = a.store.OpenHelpCenterAt(ctx, workspaceID, helpCenterID)
 	return open, true, err
 }
 
 // certifyCustomHost reports whether the reverse proxy may get a certificate for host (it is an
-// active custom domain whose help center is open and serves there, or the pending domain of a workspace
-// whose DNS proves it within helpCenterLiveCheckTimeout, which then becomes active; a workspace on its
+// active custom domain whose help center is open and serves there, or the pending domain of any help
+// center, the primary or not, whose DNS proves it within helpCenterLiveCheckTimeout, which then becomes active; a workspace on its
 // trial verifies its domain but gets no certificate until it is paid) and whether any workspace
 // claims host, active or pending. Live checks are bounded by liveChecks, so a stream of questions
 // cannot make the server flood DNS.
 func (a *API) certifyCustomHost(ctx context.Context, host string) (open, claimed bool, err error) {
-	if workspaceID, found, err := a.store.HelpCenterHost(ctx, host); err != nil || found {
+	if workspaceID, helpCenterID, found, err := a.store.HelpCenterHost(ctx, host); err != nil || found {
 		if err != nil {
 			return false, false, err
 		}
-		site, open, err := a.store.OpenHelpCenterWorkspace(ctx, workspaceID)
+		site, open, err := a.store.OpenHelpCenterAt(ctx, workspaceID, helpCenterID)
 		if err != nil || !open || site.CustomHost != host {
 			return false, true, err
 		}
@@ -317,21 +334,26 @@ func (a *API) certifyCustomHost(ctx context.Context, host string) (open, claimed
 	if err != nil {
 		return false, true, err
 	}
-	for _, workspaceID := range claims {
-		claim, found, err := a.store.GetHelpCenterDomain(ctx, workspaceID)
+	for _, proven := range claims {
+		workspaceID := proven.WorkspaceID
+		// The check is read and recorded on the help center that holds the claim, the primary or not.
+		claim, found, err := a.store.GetHelpCenterDomainIn(ctx, workspaceID, proven.HelpCenterID)
+		if errors.Is(err, domain.ErrHelpCenterNotFound) {
+			continue // deleted since the claims were read
+		}
 		if err != nil {
 			return false, true, err
 		}
 		if !found || claim.Hostname != host || claim.Status != domain.HelpCenterDomainPending {
 			continue
 		}
-		site, open, err := a.store.OpenHelpCenterWorkspace(ctx, workspaceID)
+		site, open, err := a.store.OpenHelpCenterAt(ctx, workspaceID, proven.HelpCenterID)
 		if err != nil {
 			return false, true, err
 		}
 		serves := open && !site.Trial
 		after, err := a.recordCheck(ctx, workspaceID, claim, evidence, serves)
-		if errors.Is(err, domain.ErrHelpCenterDomainTaken) || errors.Is(err, domain.ErrHelpCenterDomainMissing) {
+		if errors.Is(err, domain.ErrHelpCenterDomainTaken) || errors.Is(err, domain.ErrHelpCenterDomainInUse) || errors.Is(err, domain.ErrHelpCenterDomainMissing) {
 			continue
 		}
 		if err != nil {
@@ -350,13 +372,14 @@ func (a *API) certifyCustomHost(ctx context.Context, host string) (open, claimed
 // back to pending (released). It reports how many were checked, failed and were released.
 func (s *Server) RecheckHelpCenterDomains(ctx context.Context) (checked, failed, released int, err error) {
 	a := s.api
-	workspaces, err := a.store.ActiveHelpCenterDomainWorkspaces(ctx)
+	active, err := a.store.ActiveHelpCenterDomains(ctx)
 	if err != nil {
 		return 0, 0, 0, err
 	}
 	var problems []error
-	for _, workspaceID := range workspaces {
-		current, found, err := a.store.GetHelpCenterDomain(ctx, workspaceID)
+	for _, at := range active {
+		workspaceID := at.WorkspaceID
+		current, found, err := a.store.GetHelpCenterDomainIn(ctx, workspaceID, at.HelpCenterID)
 		if err != nil {
 			problems = append(problems, err)
 			continue
@@ -366,7 +389,7 @@ func (s *Server) RecheckHelpCenterDomains(ctx context.Context) (checked, failed,
 		}
 		after, err := a.recordCheck(ctx, workspaceID, current, a.lookUpDomain(ctx, current.Hostname, helpCenterRecheckTimeout), false)
 		if err == nil {
-			err = a.checkAddress(ctx, workspaceID, after)
+			err = a.checkAddress(ctx, workspaceID, at.HelpCenterID, after)
 		}
 		if errors.Is(err, domain.ErrHelpCenterDomainMissing) {
 			continue

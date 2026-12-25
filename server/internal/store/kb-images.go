@@ -208,8 +208,12 @@ func (s *Store) GetHelpCenter(ctx context.Context, workspaceID string) (domain.H
 
 func readHelpCenter(ctx context.Context, tx pgx.Tx, workspaceID string) (domain.HelpCenter, error) {
 	center := domain.HelpCenter{Locale: "en"}
-	err := tx.QueryRow(ctx, `SELECT enabled,title,locale,content_version,updated_at FROM help_centers WHERE workspace_id=$1`, workspaceID).
-		Scan(&center.Enabled, &center.Title, &center.Locale, &center.ContentVersion, &center.UpdatedAt)
+	err := tx.QueryRow(ctx, `SELECT h.enabled,h.title,h.locale,h.require_approval,h.show_tags,h.feedback_conversations,h.content_version,h.updated_at,COALESCE(h.show_author,false),h.request_suggestions,
+			EXISTS (SELECT 1 FROM channels r WHERE r.workspace_id=h.workspace_id AND r.type='help_center_request' AND r.help_center_id=h.id
+				AND r.deleted_at IS NULL AND r.enabled)
+		FROM help_centers h WHERE h.workspace_id=$1 AND h.primary_help_center`, workspaceID).
+		Scan(&center.Enabled, &center.Title, &center.Locale, &center.RequireApproval, &center.ShowTags, &center.FeedbackConversations, &center.ContentVersion, &center.UpdatedAt, &center.ShowAuthor,
+			&center.RequestSuggestions, &center.RequestForm)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return center, nil
 	}
@@ -217,9 +221,27 @@ func readHelpCenter(ctx context.Context, tx pgx.Tx, workspaceID string) (domain.
 	return center, err
 }
 
-// PutHelpCenter turns the help center on or off and sets its title and language; it bumps the
-// content version, since every page shows them.
-func (s *Store) PutHelpCenter(ctx context.Context, workspaceID string, enabled bool, title, locale string) (domain.HelpCenter, error) {
+// HelpCenterChange is a save of the help center settings. RequireApproval, ShowTags,
+// FeedbackConversations and ShowAuthor nil keep the stored value; ShowAuthor is written only when it
+// differs from what the help center shows (showAuthorWrite).
+type HelpCenterChange struct {
+	Enabled                                          bool
+	Title, Locale                                    string
+	RequireApproval, ShowTags, FeedbackConversations *bool
+	ShowAuthor                                       *bool
+	// RequestForm turns the primary's request form on or off (SetHelpCenterRequestForm); MailReady says
+	// the server sends email. Actor is who, for the channel's history.
+	RequestForm *bool
+	MailReady   bool
+	Actor       ChannelActor
+	// RequestSuggestions turns the articles shown before a request is sent on or off; nil keeps it.
+	RequestSuggestions *bool
+}
+
+// PutHelpCenter turns the help center on or off and sets its title, language and whether articles need
+// an approved version to be published; it bumps the content version, since every page shows them.
+func (s *Store) PutHelpCenter(ctx context.Context, workspaceID string, change HelpCenterChange) (domain.HelpCenter, error) {
+	enabled, title, locale := change.Enabled, change.Title, change.Locale
 	if err := domain.CheckLocale(locale); err != nil {
 		return domain.HelpCenter{}, err
 	}
@@ -231,9 +253,28 @@ func (s *Store) PutHelpCenter(ctx context.Context, workspaceID string, enabled b
 		title = cleaned
 	}
 	center, err := scoped(ctx, s, workspaceID, func(tx pgx.Tx) (domain.HelpCenter, error) {
-		if _, err := tx.Exec(ctx, `INSERT INTO help_centers(workspace_id,enabled,title,locale,content_version,updated_at) VALUES($1,$2,$3,$4,1,clock_timestamp())
-			ON CONFLICT (workspace_id) DO UPDATE SET enabled=$2, title=$3, locale=$4, content_version=help_centers.content_version+1, updated_at=clock_timestamp()`,
-			workspaceID, enabled, title, locale); err != nil {
+		if change.RequestForm != nil {
+			if _, err := s.SetHelpCenterRequestFormTx(ctx, tx, workspaceID, "", *change.RequestForm, change.MailReady, change.Actor); err != nil {
+				return domain.HelpCenter{}, err
+			}
+		}
+		// The primary language is the articles' own: it cannot also be one of the other languages.
+		var listed bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM help_center_languages WHERE workspace_id=$1 AND help_center_id=primary_help_center_id($1) AND lower(locale)=lower($2))`, workspaceID, locale).Scan(&listed); err != nil {
+			return domain.HelpCenter{}, err
+		}
+		if listed {
+			return domain.HelpCenter{}, &domain.InvalidKBError{Message: locale + " is one of the help center's other languages. Remove it there first (Knowledge base, Languages), then make it the primary language."}
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO help_centers(workspace_id,enabled,title,locale,require_approval,show_tags,feedback_conversations,content_version,updated_at,show_author)
+			VALUES($1,$2,$3,$4,COALESCE($5,false),COALESCE($6,false),COALESCE($7,false),1,clock_timestamp(),NULLIF($8::boolean,false))
+			ON CONFLICT (workspace_id) WHERE primary_help_center DO UPDATE SET enabled=$2, title=$3, locale=$4, require_approval=COALESCE($5,help_centers.require_approval),
+				show_tags=COALESCE($6,help_centers.show_tags), feedback_conversations=COALESCE($7,help_centers.feedback_conversations),
+				content_version=help_centers.content_version+1, updated_at=clock_timestamp(),
+				show_author=`+showAuthorWrite("help_centers.show_author", "$8")+`,
+				request_suggestions=COALESCE($9,help_centers.request_suggestions)`,
+			workspaceID, enabled, title, locale, change.RequireApproval, change.ShowTags, change.FeedbackConversations, change.ShowAuthor,
+			change.RequestSuggestions); err != nil {
 			return domain.HelpCenter{}, err
 		}
 		return readHelpCenter(ctx, tx, workspaceID)
@@ -247,18 +288,24 @@ func (s *Store) PutHelpCenter(ctx context.Context, workspaceID string, enabled b
 // KBPurge counts what PurgeKBTrash deleted.
 type KBPurge struct {
 	Articles, Collections, Images int64
+	// Translations are those deleted on their own (an article's go with it).
+	Translations int64
+	// Templates are article templates, with their history.
+	Templates int64
 }
 
 // kbMediaPurgeable is the purge rule for library items, on rows aliased m: in the trash for longer than
 // domain.KBTrashRetention, or never kept, linked by no article (no version either) and last uploaded
-// before that. Either way no live article's current text may name it, and the help center may not
-// show it as its logo or favicon.
+// before that. Either way no live article's current text may name it, the help center may not show it
+// as its logo or favicon, and no replacement not undone may keep it as its earlier version.
 const kbMediaPurgeable = `((m.deleted_at IS NOT NULL AND m.deleted_at<$1)
 		OR (m.deleted_at IS NULL AND NOT m.kept AND m.last_uploaded_at<$1
-			AND NOT EXISTS(SELECT 1 FROM kb_article_media l WHERE l.workspace_id=m.workspace_id AND l.media_id=m.id)))
-	AND NOT EXISTS(SELECT 1 FROM kb_article_media l JOIN kb_articles a ON a.workspace_id=l.workspace_id AND a.id=l.article_id
+			AND NOT EXISTS(SELECT 1 FROM ` + kbMediaUses + ` l WHERE l.workspace_id=m.workspace_id AND l.media_id=m.id)))
+	AND NOT EXISTS(SELECT 1 FROM ` + kbMediaUses + ` l JOIN kb_articles a ON a.workspace_id=l.workspace_id AND a.id=l.article_id
 		WHERE l.workspace_id=m.workspace_id AND l.media_id=m.id AND l.current AND a.deleted_at IS NULL)
-	AND NOT ` + kbMediaNamedByHelpCenter
+	AND NOT ` + kbMediaNamedByHelpCenter + `
+	AND NOT ` + kbMediaNamedByTemplate + `
+	AND NOT ` + kbMediaKeptByReplacement
 
 // PurgeKBTrash deletes for good, in every workspace, the articles and collections that have been in
 // the trash longer than domain.KBTrashRetention (with the articles' history, translations and media
@@ -287,6 +334,11 @@ func (s *Store) PurgeKBTrash(ctx context.Context) (KBPurge, error) {
 			return fmt.Errorf("purge knowledge base articles: %w", err)
 		}
 		purged.Articles = tag.RowsAffected()
+		tag, err = tx.Exec(ctx, `DELETE FROM kb_article_translations WHERE deleted_at IS NOT NULL AND deleted_at<$1`, cutoff)
+		if err != nil {
+			return fmt.Errorf("purge knowledge base translations: %w", err)
+		}
+		purged.Translations = tag.RowsAffected()
 		// A trashed parent goes once its trashed children went, so repeat once per level.
 		for range domain.MaxKBDepth {
 			tag, err := tx.Exec(ctx, `DELETE FROM kb_collections c WHERE c.deleted_at IS NOT NULL AND c.deleted_at<$1
@@ -297,6 +349,11 @@ func (s *Store) PurgeKBTrash(ctx context.Context) (KBPurge, error) {
 			}
 			purged.Collections += tag.RowsAffected()
 		}
+		tag, err = tx.Exec(ctx, `DELETE FROM kb_templates WHERE deleted_at IS NOT NULL AND deleted_at<$1`, cutoff)
+		if err != nil {
+			return fmt.Errorf("purge knowledge base templates: %w", err)
+		}
+		purged.Templates = tag.RowsAffected()
 		if err := purgeKBMediaBatches(ctx, tx, cutoff); err != nil {
 			return fmt.Errorf("purge knowledge base media batches: %w", err)
 		}

@@ -15,6 +15,7 @@ import (
 
 	"github.com/colliedesk/colliedesk/server/internal/aiprovider"
 	"github.com/colliedesk/colliedesk/server/internal/database"
+	"github.com/colliedesk/colliedesk/server/internal/lookup"
 	"github.com/colliedesk/colliedesk/server/internal/netguard"
 	"github.com/colliedesk/colliedesk/server/internal/tokenseal"
 	"github.com/jackc/pgx/v5"
@@ -48,11 +49,21 @@ type Spec struct {
 
 // Config configures the service.
 type Config struct {
+	// ChecksSenders says the server trusts a receiving server's Authentication-Results
+	// (email.trusted_authserv_id), so it can prove who sent an email; without it only a connected Gmail
+	// inbox can. Drafts reach auto only where one of them holds: AI answers only mail that passed an
+	// aligned check (#281 Q3).
+	ChecksSenders bool
+	// FeedbackLinks says the server has a public address for the links under a reply AI sent (/f/<token>):
+	// without one the customer cannot say "It didn't", so drafts never reach auto (owner decision 29/11/2026).
+	FeedbackLinks bool
 	// Server is the operator's provider, nil when the server has none.
 	Server *ServerProvider
 	// ServerOff is true when the operator switched the server's provider off (features.ai_server): Server
 	// is nil, and the features set to it say so until it is on again.
 	ServerOff bool
+	// ServerOffLabel is the name workspaces knew the server's provider by while it is off.
+	ServerOffLabel string
 	// Keys seal workspace keys (MAILBOX_TOKEN_KEYS); without one no key can be stored.
 	Keys tokenseal.Keys
 	// AllowPrivateBaseURLs lets a workspace provider use a private or loopback address and plain
@@ -70,6 +81,8 @@ type Config struct {
 	// ChatGate counts the chat answers streaming in this process; the services built for each new
 	// configuration share it (NewChatGate). Nil makes one for this service alone.
 	ChatGate *ChatGate
+	// BacktestMail emails the person who started a backtest when it ends; nil sends nothing.
+	BacktestMail *BacktestMail
 }
 
 // Service reads and changes a workspace's AI settings. Every call names the workspace; a provider of
@@ -81,8 +94,18 @@ type Service struct {
 	checks checkLimiter
 	// wakeup tells the worker a task was queued, so it does not wait for its next tick.
 	wakeup chan struct{}
+	// lookups reaches the workspaces' lookup servers (lookup_servers.go).
+	lookups *lookup.Client
+	// What lookups.go bounds a draft's lookups with, and the tool sets providers refused (key to the
+	// time they are offered again).
+	lookupTurns, lookupEach, lookupTotal time.Duration
+	// pickTimeout bounds the call that chooses a draft's procedure.
+	pickTimeout  time.Duration
+	refusedTools sync.Map
 	// chats bounds the chat answers streaming at once (chat.go).
 	chats *ChatGate
+	// draftWaitRecheck is how often a wait that is woken by notifications also reads the draft again.
+	draftWaitRecheck time.Duration
 }
 
 // NewService uses db (request pool).
@@ -94,14 +117,22 @@ func NewService(db *database.DB, config Config) *Service {
 	if chats == nil {
 		chats = NewChatGate()
 	}
-	return &Service{db: db, config: config, now: time.Now, checks: checkLimiter{seen: map[string][]time.Time{}}, wakeup: make(chan struct{}, 1), chats: chats}
+	lookups := lookup.NewClient(lookup.Options{Guarded: !config.AllowPrivateBaseURLs})
+	return &Service{db: db, config: config, lookups: lookups, lookupTurns: lookupTurnsTimeout, lookupEach: lookup.CallTimeout, lookupTotal: lookupTotalTimeout, pickTimeout: procedurePickTimeout, now: time.Now, checks: checkLimiter{seen: map[string][]time.Time{}}, wakeup: make(chan struct{}, 1), chats: chats, draftWaitRecheck: defaultDraftWaitRecheck}
 }
 
 // SetClock replaces the clock; tests use it.
 func (s *Service) SetClock(now func() time.Time) { s.now = now }
 
+// SetDraftWaitRecheck replaces how often a woken draft wait reads again; tests set it far out so only
+// a notification can answer.
+func (s *Service) SetDraftWaitRecheck(every time.Duration) { s.draftWaitRecheck = every }
+
 // ServerConfigured reports whether the server has a provider.
 func (s *Service) ServerConfigured() bool { return s.config.Server != nil }
+
+// ServerOffers says whether the server's provider runs this feature (its operator offers a model for it).
+func (s *Service) ServerOffers(slot string) bool { return len(s.config.Server.ModelsFor(slot)) > 0 }
 
 func (s *Service) build(spec Spec) (aiprovider.Provider, error) {
 	if s.config.Build != nil {
@@ -308,6 +339,8 @@ type SlotInput struct {
 	// is unless MonthlyCapSet; nil with MonthlyCapSet removes it.
 	MonthlyCap    *int64
 	MonthlyCapSet bool
+	// ConfirmAutoSend is the admin's yes to raising drafts to auto: AI then emails customers by itself.
+	ConfirmAutoSend bool
 }
 
 func newID() string {
@@ -367,18 +400,26 @@ func (s *Service) cleanBaseURL(value string) (string, error) {
 	if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" || len(value) > 500 {
 		return "", invalid("The base URL is the provider's API address with its version path, for example https://openrouter.ai/api/v1.")
 	}
-	if s.config.AllowPrivateBaseURLs {
-		return value, nil
-	}
-	host := parsed.Hostname()
-	ip := net.ParseIP(host)
-	if (ip != nil && netguard.Blocked(ip)) || strings.EqualFold(host, "localhost") || strings.HasSuffix(strings.ToLower(host), ".localhost") {
+	blocked, insecure := s.publicAddress(parsed)
+	if blocked {
 		return "", &CheckError{Code: aiprovider.ErrorBlockedAddress}
 	}
-	if parsed.Scheme != "https" {
+	if insecure {
 		return "", invalid("Use an https address: a key must not cross the network in clear.")
 	}
 	return value, nil
+}
+
+// publicAddress says why an address a workspace typed may not be dialled: it names a private or
+// loopback address, or is not https. The operator's switch allows both.
+func (s *Service) publicAddress(parsed *url.URL) (blocked, insecure bool) {
+	if s.config.AllowPrivateBaseURLs {
+		return false, false
+	}
+	host := parsed.Hostname()
+	ip := net.ParseIP(host)
+	blocked = (ip != nil && netguard.Blocked(ip)) || strings.EqualFold(host, "localhost") || strings.HasSuffix(strings.ToLower(host), ".localhost")
+	return blocked, parsed.Scheme != "https"
 }
 
 func lockProviders(ctx context.Context, tx pgx.Tx, workspaceID string) error {
@@ -874,6 +915,45 @@ func (s *Service) RemoveProvider(ctx context.Context, workspaceID string, actor 
 		turnedOff = []string{}
 	}
 	return turnedOff, err
+}
+
+// ListServerModels asks a server provider not saved yet which models its key may use, so the operator picks
+// the models of each feature instead of typing their ids, with what each costs when the server lists it
+// (OpenRouter), so their prices are filled in. Nothing is stored and nothing is metered.
+func (s *Service) ListServerModels(ctx context.Context, kind aiprovider.Kind, baseURL, apiKey string) ([]string, map[string]aiprovider.ListedPrice, error) {
+	provider, err := s.build(Spec{Kind: kind, BaseURL: baseURL, APIKey: apiKey, Server: true})
+	if err != nil {
+		return nil, nil, err
+	}
+	lister, ok := provider.(aiprovider.ModelLister)
+	if !ok {
+		return nil, nil, &CheckError{Code: aiprovider.ErrorBadRequest}
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.config.CheckTimeout)
+	defer cancel()
+	models, err := lister.Models(ctx)
+	var providerErr *aiprovider.Error
+	if errors.As(err, &providerErr) {
+		return nil, nil, &CheckError{Code: providerErr.Code}
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	if models == nil {
+		models = []string{}
+	}
+	// Prices are a help: a server that lists none, or fails to, still lists its models.
+	prices := map[string]aiprovider.ListedPrice{}
+	if pricer, ok := provider.(aiprovider.ModelPricer); ok {
+		if listed, err := pricer.ModelPrices(ctx); err == nil {
+			for _, model := range models {
+				if price, ok := listed[model]; ok {
+					prices[model] = price
+				}
+			}
+		}
+	}
+	return models, prices, nil
 }
 
 // PingServer sends one provider check to a server provider (the operator console's check before a change is

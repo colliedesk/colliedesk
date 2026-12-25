@@ -6,7 +6,118 @@ Decisions and traps only. Code: `server/internal/helpcenter` (routing, pages, Ma
 
 ## Decisions
 
-- **Rendered on the server, no script.** A single-page app would load the web app's bundle (about
+- **Signed-in customers (#343).** A visitor signed in to My requests on the help center reads the
+  articles kept for signed-in customers (`internal/helpcenter/signed-in.go`). On every page a person reads
+  (`signedInPage`: not `robots.txt`, `sitemap.xml`, `llms.txt`, `.md` copies or the request pages) a
+  request that carries this help center's session cookie is checked once by `HelpCenterSignedInVisitor`
+  (app role: a live session of this help center, Customer requests on, the address still a contact not
+  merged); then the request's context carries `database.WithSignedInVisitor`, so the reader's
+  transaction sets `app.help_center_signed_in` and `kb_help_center_shown_articles` adds those articles.
+  Every answer then goes through `privateResponse` (`private, no-store`, no ETag, `noindex`) with the
+  conditional headers dropped, and the page leaves out structured data and Open Graph. A visitor without
+  that cookie takes no query more. While requests are on and the visitor did not sign in, every 404 of an
+  article, a collection or a page below them carries the sign-in box (`writeMissingPage`), whether
+  something is kept there or not. Its `return_path` (checked by `returnPath`: a path below the help
+  center, no other site, no request page, no file for bots, at most 500 characters, kept on the sign-in
+  link's row) is where the link leads once used, and Check your inbox links back to the box. A legacy
+  address leads a signed-in visitor with 302, never 301. For a visitor who did not sign in, an old address
+  whose item a signed-in customer would read (`keptForSignedIn`: the lookup again as a signed-in visitor,
+  only while requests are on) is the missing page with the sign-in box, `return_path` the old address,
+  the migration case of a Freshdesk folder for logged-in users; any other address goes to the search as
+  before. Submit a request is a request page, so it is not in `signedInPage`: a request page that lists
+  articles uses `signedInContext` for its store reads.
+- **Requests: Submit a request and My requests (#290).** Pages below every help center's root at
+  `/requests` (in any language customers see, `/<locale>/requests`; the handle `requests` is reserved
+  with them): `/requests/new` (form), `/requests/sent`, `/requests/confirm/<token>`, `/requests`
+  (sign-in form or the list, `?page=`), `/requests/check`, `/requests/sign-in/<token>`,
+  `/requests/<number>`, `POST /requests/sign-out` (`internal/helpcenter/requests.go`). They are not under
+  `/api/v1` and not in the contract, like a vote. The switch is the help center's request channel
+  (`channels.type = help_center_request`, one live per help center, `help_center_id` always set):
+  `HelpCenterSite.RequestForm` is its being live and on, read with the site; a change bumps
+  `content_version` (every page links the two tabs, and the ETag holds it), and turns `TabsRow` on, since
+  two more tabs do not fit beside the search on a phone. No script, like every page: each state is
+  rendered by the server, each action a form that posts and answers 303. Every request page sends
+  `Cache-Control: no-store`, `Referrer-Policy: same-origin` (a token in the address never leaves in a
+  Referer to another site; `no-referrer` would make a browser send `Origin: null` with the pages' own posts,
+  which the Origin check refuses) and `X-Robots-Tag: noindex`, has no search box script (`script-src 'none'` stays), emits no
+  page view and is in no sitemap or `llms.txt`.
+  - **Proof before a conversation.** A post (Origin checked and the client address charged, 5 a minute,
+    before the body is read) is read as a stream: each file goes to storage as it arrives, bounded
+    (10 MB each, 25 MB together, 5 files, 20 parts); a refused post discards what it stored
+    (`DiscardObject`: unless another row uses the bytes). It writes `help_center_requests` as the reader,
+    with `mail_status = queued` and no token. The email sender (`internal/requestmail`, every 5 seconds on
+    a server that sends email) claims the row, makes the token, keeps its SHA-256 and sends the link: a
+    token never waits in the database, and a retry sends a new one. The email names the help center's
+    host and never repeats what was typed. Opening the link (GET) shows the request and confirms nothing;
+    the button (POST) runs it through the channel's pipeline (`hcrequest.Confirmed`, the message's
+    external id `request:<id>`, so a second confirmation finds the same conversation), marked
+    `via = help_center`, `authentication = pass`, `submitted_at`. Only that path writes the mark: the
+    trial's `customerWroteFirst` counts it, and a feedback line (`via = help_center`, `none`) never.
+    The request then keeps no text (it is in the conversation); its row names the conversation. No
+    transaction is held while the pipeline writes (it takes a connection of its own).
+  - **Caps.** One address gets 3 emails an hour and 10 a day from every workspace (a privileged count of
+    `help_center_requests` and the sign-in links, `PrivilegeHelpCenterRequestEmails`); a workspace sends 50
+    a day on its trial, 500 otherwise; its waiting files take at most 200 MB (not counted as storage until
+    confirmed); one address has at most 5 requests waiting; the same address, subject and description
+    within 10 minutes is the request already waiting. A refused cap keeps nothing.
+  - **My requests.** The session cookie `cd_requests_<8 hex of the help center id>` (`__Host-` on a host of
+    its own, `__Secure-` below a path, `HttpOnly`, `SameSite=Lax`, never `Domain`) carries a token whose
+    hash is a `help_center_request_sessions` row of that help center, read as the reader on every request:
+    two help centers on one origin never read each other's. A sign-in link works once for 30 minutes; a
+    session 7 days; a confirmation signs in once (posting its link again shows "already confirmed" and
+    opens no session, or an old email would be a key for good). Asking for a link answers the same 303 for
+    every address: only an address with something to see is queued a link, and a cap reached holds it back
+    silently (an answer of its own would tell which addresses have requests). What shows is `myRequestConversation` and
+    `myRequestMessage` (`store/help-center-my-requests.go`): what went through the address, never a note,
+    a draft, a failed reply, a message moved in (`message_moves`, `other_contact_id`), what was written
+    before a contact merge brought the conversation to the address's contact (`contact_merges`), or an
+    address typed into a form or a chat. Bodies are
+    text in `<pre>`, escaped by the template; times print in UTC (the page has no script to know the
+    visitor's timezone).
+  - **Expiry.** The daily sweep deletes requests 7 days old and not confirmed, with their files, ended
+    sessions, and sign-in links a day old (the caps count them a day). A confirmation checks `expires_at`
+    itself, so a request past it is gone to the visitor before the sweep runs.
+  - **Before you send and requests avoided (#344).** A post that passes every check, carries no file and
+    no `suggested` token, on a help center with `request_suggestions` on, is first answered with up to 3
+    articles (`HelpCenterRequestSuggestions`: `wordMatchSQL`, the related articles' ranking with the
+    subject as the title and the description as the body, only articles that share a counted word, no fill
+    from a collection; the typed words lose English's and the help center language's Postgres stop words (short words stay: a Korean noun is often two syllables), since the rarity filter keeps "and" on a knowledge base of a few articles; read through `visibleKBArticle` in `signedInContext`, so a visitor signed in to My requests also gets the articles kept for signed-in customers, and a request avoided with one counts only with that session) as a page of its own (`request-before.html`, a POST answer, `no-store`); nothing is
+    stored. The list carries a token (`request-suggest.go`): a random 16-byte nonce, the article numbers and
+    an expiry 2 hours on, HMAC-signed with the search key over `rs`, the kind (`hc` + help center, `wf` +
+    web form channel) and the workspace, so it opens nothing on another help center, form or workspace.
+    "This answered my question" (`POST /requests/avoided`, Origin checked; past 10 an hour per client address it still shows Glad it helped and counts nothing)
+    inserts one `kb_requests_avoided` row keyed by the nonce's SHA-256 (`ON CONFLICT DO NOTHING`: one list
+    counts once) as the help center's reader, only for an article the list held and a reader there may
+    open, never for a bot, a prefetch or the team (`countsAvoided`); a bad token still shows Glad it helped
+    and counts nothing. The request sent afterwards with the token deletes that row (the take-back). The
+    form's text travels in hidden fields of the pages, never in the database or a log. The web form's
+    `/suggestions` (a read, `routeEffects`) and `/avoided` run the same code through
+    `Site.WebFormSuggestions` and `WebFormAvoided`, on the primary help center, as anyone (no visitor
+    session crosses to a web form). The words a visitor types are never logged as a search.
+- **Search in the help chat (#344).** `/chat/search?q=` (`httpapi/help-chat-handlers.go`) is the help
+  center search's first 3 (`Site.SearchForChat`: `SearchHelpCenterIn` as the help center's reader, never
+  the chat's reader, so an article kept for help chat is never listed); `/chat/articles/<n>?embed=1` the
+  article for the frame (`Site.ArticleForChat`, `HelpCenterArticleIn`, rendered as its page renders it;
+  no script, `frame-ancestors` the channel's widget origins). Typing keeps nothing; `log=1` (Enter) keeps
+  the search as the results page does and the links carry `s=`; otherwise they carry the signed `sq=` of
+  search-as-you-type, so opening an article keeps that search once. Both are charged to the client address
+  with the help center's suggestions (120 a minute). `ai/chat_reader_guard_test.go` lists both calls.
+
+- **One script, on the pages with a search box (#733).** `static/suggest.js` is served at
+  `<help center>/_/suggest.<hash>.js` (hash of its bytes in the name, `immutable`, `nosniff`). A page
+  whose markup names it (home, search, solutions, collection, article; not print, 404, busy, preview)
+  gets `helpcenter.SearchPolicy`: the page policy with `script-src <that file's full address>` (plus the
+  chat's on an article that has its box), `connect-src 'self'` and `require-trusted-types-for 'script'`;
+  never `'self'` (the help center shares the app's origin at `/help/<slug>`, and any other file there
+  would run). `writePage` decides from the body: a page that names a script has exactly that script in
+  its policy (`TestOnlyPagesWithASearchBoxAllowTheSearchScript`). The script builds the DOM with
+  `createElement` and `textContent` only, sets no `style` (style-src has no `unsafe-inline`), and the
+  server sends segments (`{t, m}`), never HTML. Without it the forms work as before. It writes
+  nothing: see knowledge-base.md › Searches. Its limiter (`helpCenterSuggestionsPerAddress`, 120 a
+  minute, besides the pages') exists because the searches' 30 a minute ends after three typed
+  questions; it is about four times the database work of 30 searches.
+
+- **Rendered on the server; the one script is the search box's.** A single-page app would load the web app's bundle (about
   204 KB) before the first request, which misses the 200 ms budget and indexes poorly. On a
   self-hosted server the help center shares the app's origin, and the session cookie has `Path=/`
   and no `Domain`, so a script running there could act as a signed-in agent. Pages are Go
@@ -125,6 +236,16 @@ Decisions and traps only. Code: `server/internal/helpcenter` (routing, pages, Ma
 - **Search** reuses the knowledge base search (`kbQuery` and the title `ILIKE`), published only,
   best 25, and reads the first 600 characters of only those 25 for the excerpt; no `ts_headline`.
   The query is cut at 200 characters.
+- **Related articles** (`store.HelpCenterRelatedArticles`, one query) rank the shown articles by
+  the source's title words and its 24 longest body words without digits, each weighted by rarity
+  (`ln((N+1)/(df+0.5))`, doubled in the title); a word more than half of the candidates hold is not
+  counted. The rest of the home collection fills up to five, in its order. Ranking reads every shown
+  article's vector (no index under row-level security), 25–37 ms on 1,000 articles of 9,000
+  characters, so the page keeps the list in memory per workspace, `content_version`, language and
+  article (`helpcenter/related-lists.go`, 8,192 lists, least recently used out). The version in the
+  key is the guard: every knowledge base write grows it, so a trashed or hidden article never stays
+  listed (`TestAnArticleListsRelatedArticlesBelowItsText` trashes one and reads the page again). The
+  admin preview shows no list. The public JSON and Markdown have no `related`.
 - **Limits per client address** (the web form's limiter and `TRUSTED_PROXIES` handling): 600 pages
   and 30 searches a minute across all workspaces. A search reads every article vector of the
   workspace (no index under row-level security).
@@ -155,9 +276,58 @@ Decisions and traps only. Code: `server/internal/helpcenter` (routing, pages, Ma
   `page` past 1; an article and its Markdown have no query and the current slug. Search pages keep
   their query and carry `noindex`. Freshdesk keeps answering 200 on its old host behind a canonical
   tag, which is what this rule avoids.
-- **hreflang names only the page's own language and `x-default`.** Imported translations are kept
-  and exported but not rendered, so there is no other language's page to point at; when they are
-  served, each gets its address and the links grow.
+- **Languages below `/<locale>`** (`languages.go`; owner decision 2026-11-05). The primary language
+  keeps every address it had. A first path segment counts as a language only when it names one of
+  `HelpCenterSite.Languages` (shown languages, read with `OpenHelpCenterWorkspace`), in any case (301 to
+  its case), and only for a page path (`languagePage`: home, search, `/c/`, `/a/`, an old Freshdesk
+  path); everything else keeps its meaning, so `/fr/images/…`, `/fr/sitemap.xml` and a hidden language
+  are the help center's 404 (`TestHelpCenterLanguagesLeaveEveryExistingPathAsItWas`).
+  `/<primary>/...` moves to the path without it. A view carries `lang`: `base`/`address` stay the help
+  center's own (style sheets, images, videos, brand, chat), `root`/`rootAddress` are where its pages
+  are. The store reads a language with the `…In` queries (`HelpCenterCollectionsIn` names collections
+  and counts per language in one query, `HelpCenterArticlesIn`, `HelpCenterArticleIn` with the
+  article's `Alternates`, `SearchHelpCenterIn` on the translation's own `search` column); every one
+  joins only a published translation, of a published live article, in a visible language.
+- **An article not published in a language is a 302 to the primary page**, not a 404: a link a reader
+  shares from the language menu keeps working, and the translation may come later. One step, to the
+  primary article's own address (its slug read first), never through `/a/<n>-`.
+- **Browser language only on the primary home** (`homeLanguage`, `x/text/language` matcher, High
+  confidence or better): 302 `no-store`, `Vary: Accept-Language` on the home. Crawlers send no header;
+  the menu's link back is `?lang=<primary>`, which keeps the primary home (any other query still moves).
+- **One rule for the language menu and hreflang, on every page** (`view.languages`,
+  `TestTheLanguageMenuIsTheSameOnEveryPage`). The menu lists every language customers see, primary
+  first, in the admin's order: each links this page in that language where it exists, that language's
+  home otherwise (the primary home as `?lang=<primary>`). hreflang lists only the versions that exist:
+  the article's published translations in shown languages, a collection's languages with something
+  published below it (`shownIn`), the homes of languages with content; `x-default` is the primary page.
+  A shown language with nothing published yet has its home, which says so and links the primary
+  language (`ReadIn`); it is in the menu but not in hreflang or the sitemap, and is `noindex`. A help center with one
+  language has no menu and sends what it sent before (own language and `x-default`), and so does its
+  sitemap (no `xhtml` namespace). Structured data names the page's language (`inLanguage`).
+- **The help center's own words** (`ui-text.go`) follow the page's language: built-in sets for 15
+  languages, a language's base set for a regional tag (`fr-CA` → `fr`), English otherwise, never
+  Simplified Chinese for `zh-TW`/`zh-Hant`. The help chat's link and button on the page ("Ask AI") use
+  the set's `AskAI`. The chat's own words (`chat-text.go`, `ChatText`) have a set for each of those
+  languages, found by the same `textKey`: an article's box reads its page's set (`data-text`, so the
+  box config stays one per help center), the chat page and the site's frame get theirs in
+  `data-config` (`?lang` when shown, else the primary language), and `widget-config` returns the
+  button's labels and `lang` for the widget's optional `data-lang`. chat.js fills `{name}`-style
+  placeholders; `TestTheChatHasEveryWordInEveryLanguageTheHelpCenterHas` keeps every set complete
+  with the English placeholders, and the sets' hash is in the page ETag. The redaction marker
+  (`[contact details hidden — not in the articles]`) is part of the answer, not a word of the chat,
+  and stays English. Primary-language pages use the primary language's set, so a
+  help center whose primary language is not English changed words on upgrade. Labels an admin edits
+  are a later change. Formats with `%[n]` keep the order a language needs.
+- **ETag** adds the shown languages and the page's language, so a language shown or hidden (a content
+  version bump too) invalidates every page.
+- **Media of translations.** An image or video is public when a published article's current text, or
+  one of its published translations in a shown language, names it (`shownTextNames`).
+- **Help chat in a language.** The chat sends `?lang` (the chat page's own, or the `lang` of the help
+  center page holding the box); the server keeps it only when it is a shown language. Prompts read
+  `ChatKBArticlesIn`: an article published in that language is given in it, the others in their own;
+  the knowledge base fingerprint adds the language and translation only for a translated article, so
+  the primary language's cache key is what it was. Sources link `/<lang>/a/<number>`, which moves to
+  the primary page while no translation is published.
 - **The brand is a second style sheet, not inline style** (`theme.go`). `style-src 'self'` refuses
   inline style, and the CSP stays byte for byte as it is, so `brandCSS` writes the theme as custom
   properties of `site.css` into `<base>/_/brand-<sha256[:16]>.css`, served after `OpenHelpCenter`,
@@ -201,9 +371,50 @@ Decisions and traps only. Code: `server/internal/helpcenter` (routing, pages, Ma
   (a JSON schema counts characters) and the settings field counts bytes.
 - **A save must name `custom_css`** (`HelpCenterThemeSave`, `customCSSRequired`). The save replaces the
   whole theme, so a body without the field, from a web bundle loaded before it existed or an agent
-  request filed before it, would clear the CSS silently. It is 422 `validation_failed` instead, an
-  agent request without it is not filed, and one stored earlier fails on approval with the same 422;
+  that does not know the field, would clear the CSS silently. It is 422 `validation_failed` instead;
   null or `""` clears it. The check and the preview save nothing and keep it optional.
+- **Fields added after `custom_css` keep what is saved when left out** (`domain.ThemeKept`,
+  `sent[T]` in the handler). A newer field that a whole-replace save reset when left out would let a
+  page loaded before it, or an agent's saved request, wipe what an admin or the Freshdesk import set,
+  and making it required like `custom_css` would break those clients. So `home_label` and
+  `solutions_label` (and later fields) are: left out, kept; null or `""`, removed. The save writes
+  `CASE WHEN keep THEN column ELSE value END` in the row it locked; the preview reads the saved value in
+  its one transaction (`store.HelpCenterPreview`); the check only validates. The older fields keep the
+  whole-replace rule, so an agent still reads the theme before an update.
+- **Tab labels are one string, shown on the primary language's pages.** `view.in("")` puts
+  `home_label` and `solutions_label` in place of the translated Home and Solutions, so the header, the
+  breadcrumb, the Solutions page's heading and title and the structured data all follow; a page in
+  another language keeps its translation (an admin writes in one language, and the import reads one
+  label). With a label shown, the tabs take a row of their own after the header's first
+  (`page.TabsRow`, template `siteNav`, `.masthead-tabs`): a 40-character label would otherwise squeeze
+  the title. The labels are part of `brand.key`, so the ETag changes with them. The API answers
+  `tab_defaults`, the words a null label shows.
+- **The contact link defaults to the support address and has an off switch (#804).** `contactOf`
+  (`theme.go`) decides it once per view: `contact_off` hides it on every page (footer, "Still need
+  help?", the empty search; the phone number stays); else `contact_url`; else mailto: the
+  `support_address` of the workspace's default email channel, on and not removed
+  (`helpCenterContactDefault`, read in `OpenHelpCenterAt`'s own query, so no extra transaction), and
+  only when it is one plain address (`domain.ContactDefaultLink`). Email channels belong to no help
+  center, so every help center of a workspace has the same default. The resolved link is part of
+  `brand.key`: a changed default address changes the ETag, never a stale 304. The theme API answers it
+  as `contact_default`. `contact_off` is a field added after `custom_css`, so a save or preview that
+  leaves it out keeps what is saved (`domain.ThemeKept`).
+- **Article counts are `data-count`, shown (#821).** `show_article_counts` adds a badge beside each home
+  card's name and section chip and each Solutions name, and ends every home card with `ViewAllN`. The
+  number is the `Count` the element already carries in `data-count` (home: `node.total`, topic and
+  sections; chip: the section's `total`; Solutions: `Published`, its own), so no query is added and a
+  team's old `attr(data-count)` CSS still matches. A Solutions topic with no article of its own shows no
+  0. The digits are `aria-hidden` and a `.visually-hidden` `ArticlesN` follows the link, so the link's
+  name stays the topic's. Every new class (`has-count`, `topic-count`) is printed only while it is on,
+  so a help center that never turned it on renders byte for byte as before, and its ETag is unchanged:
+  `brand.key` gains `counts` only while on. The column is nullable: NULL (nobody set it) reads false,
+  and the theme save writes a value only when it differs from the one in effect (`keptOrChanged`), so a
+  form or an agent sending `false` back for a box it did not touch keeps NULL for an import to turn on
+  (`store.CarryOverHelpCenterArticleCounts` writes only a NULL one).
+- **A click on the empty search's contact link is counted at `/search/contact`.** It lies below
+  `/search`, a reserved handle, so no other help center can shadow it (`/contact` could, since
+  `contact` is a valid handle). The route is a 303 with no body, so the CSP is unchanged, and its
+  target is built from the settings only (see `knowledge-base.md`, "Contact clicks").
 - **Search Console tokens are their own resource** (`/api/v1/help-center/search-console`), not theme
   fields. A field left out stays, because two optional tokens in a whole-replace body would let a
   client that knows only one erase the other, and losing a token breaks a verified property. The
@@ -212,6 +423,26 @@ Decisions and traps only. Code: `server/internal/helpcenter` (routing, pages, Ma
   to `[A-Za-z0-9_-]{16,100}` in the domain, the SQL check and the template's attribute escaping;
   any one of the three keeps a quote or angle bracket out of the head. A save bumps
   `content_version`, which is in every page's ETag.
+- **Header, footer and social links are theme fields, rendered by the server** (`domain/theme-links.go`,
+  `helpcenter/theme-links.go`, columns `header_links`, `footer_links`, `social_links`). Up to 5 header
+  links join Home and Solutions in the tab row (`page.TabsRow`, so a 40-character label never squeezes
+  the title), up to 10 footer links take a row under the footer's first, and the social accounts are
+  icons at the end of that first row, in the fixed order of `domain.SocialNetworks`. Every address is
+  an absolute `https` one with a host and no user name (`checkThemeURL`), and a social address must be
+  on its network's host or a subdomain of it, so the footer never shows an "X" icon that opens
+  somewhere else; `html/template` escapes them again. The icons are inline SVG paths, constants of
+  `socialIcons` (Simple Icons, CC0; LinkedIn is not in Simple Icons and is drawn here), named by
+  `aria-label` on the link: no sr-only span, which overflowed a wrapping flex row by 1 px (#269).
+  Nothing loads from another origin and the CSP is unchanged. Labels are one string shown as written
+  in every language: no translation exists for them. Like the tab labels, the three fields keep what
+  is saved when a save leaves them out (`ThemeKept`), and an error names the item, 0-based:
+  `header_links.2.url`, `footer_links` (too many), `social_links.x`. The JSON body decoder's
+  `DisallowUnknownFields` does not reach into a custom `UnmarshalJSON`, so `sent[T]` decodes its value
+  with its own strict decoder: an unknown key inside a link or `social_links` is a 400, not dropped.
+  The body decoder does not say which field a custom unmarshaler refused, so the two lists are types
+  of their own (`headerLinkList`, `footerLinkList`) and `themeShapes` maps the refused type to a line
+  that names the field and its shape.
+  The links are in `brand.key` and every save bumps `content_version`, so the ETag follows them.
 - **The Freshdesk head snippet is built from `SiteURL` and the ledger** (`FreshdeskHeadSnippet`,
   `Site.LegacyRedirects`, `GET /api/v1/help-center/freshdesk-redirect`). The script's target is a JSON
   string of the help center address plus either a path from the map (collection and article paths the
@@ -267,7 +498,7 @@ Decisions and traps only. Code: `server/internal/helpcenter` (routing, pages, Ma
   to reload, with `no-store` and no ETag. A render that had started finishes in the background and
   its page serves the next visit; one still waiting for a slot does not start, and the next visit
   tries again (no queue of renders builds up). Left over: many
-  workspaces with slow texts can hold every slot for as long as one render takes (about 0.7 s now),
+  workspaces with slow texts can hold every slot for as long as one render takes (under 50 ms for every known text, see Traps),
   delaying others' first visits to the 1 s fallback. Chosen over rendering on write, which still
   needs the same guard for older articles and would add a migration and a render to every write path.
 
@@ -341,7 +572,7 @@ Decisions and traps only. Code: `server/internal/helpcenter` (routing, pages, Ma
   port, so a server without TLS uses http) and records `address_checked_at` / `address_error`. It
   never follows a redirect, sends no credentials, reads only headers (16 KiB cap) and is bounded by
   8 s, long enough for on-demand issuance: on Cloud this first request is what makes Caddy ask
-  `tls-ask` and issue the certificate. The pages on a custom domain carry `Colliedesk-Help-Center:
+  `tls-ask` and issue the certificate. The pages on a custom domain carry `Help-Center-Check:
   helpcenter.Marker(workspace id, host)`; the workspace id is not public, so another server answering on
   the name cannot send it, and a missing or other value is "answers, but not with this help center".
   The admin typed the name, so the request is an SSRF risk: it runs only after DNS proved the claim,
@@ -399,8 +630,8 @@ Decisions and traps only. Code: `server/internal/helpcenter` (routing, pages, Ma
   counter per cache keeps a lookup that started before a forget from storing its answer. The cache
   only names a candidate: the page's own query (`OpenHelpCenterWorkspace`) reads the active domain, and
   a host that no longer matches gets the 404, so a removal is served nowhere from the next request on.
-- **The TXT token is readable by every tier.** `GET /help-center/domain` and its MCP tool are
-  read-tier and show the token. It is public in DNS once the record exists and proves only its own
+- **The TXT token is readable with `help_center:read`.** `GET /help-center/domain` and its MCP tool
+  show the token. It is public in DNS once the record exists and proves only its own
   claim, so hiding it below admin would protect nothing; it still never leaves in an export or a log.
 - **Old addresses move with a 301 built from the stored name.** The slug host and `/help/<slug>`
   redirect (no-store) to the custom domain with the escaped path and query, while the help center is
@@ -433,9 +664,73 @@ Decisions and traps only. Code: `server/internal/helpcenter` (routing, pages, Ma
   ids repeat across accounts (`TestOldFreshdeskAddressesStayInTheirWorkspace`). Two accounts imported
   into one workspace with the same id: a row whose target is public now (or a collection outside the
   trash) wins, then the newest row, so a newer account's draft never hides the older one's page.
+- **Callouts are GitHub's alert syntax, decided on the AST.** A quote at the top level whose first
+  line is only `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]` becomes an `<aside
+  class="callout callout-…" role="note">` whose first child is the type's label in the page's language,
+  so a screen reader reads the type first. The marker is taken out of the tree, so excerpts and the
+  description read only the words. The preview (`web/src/features/kb/callouts.ts`) applies the same rule. The
+  colours are a fixed palette per type, not the brand colour: one brand colour cannot tell five types
+  apart. The Freshdesk import turns `<pre class="fd-callout fd-callout--TYPE">` into the same syntax
+  (note and info → NOTE, tip and idea → TIP, warning → WARNING, any other type a plain quote); left to
+  the converter, the `<pre>` would be a code block.
+- **Code is coloured with classes, never inline styles.** chroma splits a fenced block whose language
+  it knows into spans with its short token classes, and `site.css` colours them for light and dark.
+  Its HTML formatter's inline styles would be refused by `style-src 'self'`, so the CSP did not change.
+  The language is looked up by exact name, alias or plain file extension in `codeLanguages`, a short
+  list of common languages (Traps). An article colours its blocks in order while their code totals at
+  most `highlightLimit` (10,000 characters) and their lexing at most `highlightTime` (30 ms); the block
+  that passes either, and every block after the time runs out, stays plain. Lexing costs up to about
+  3 ms per KB and colouring multiplies a block's HTML by up to 18, so the limit bounds the page too
+  (about 180 KB more). The editor preview does not colour code; it would add a highlighter to the
+  editor's chunk.
+- **On this page is built from the rendered headings.** `contentsOf` lists the H2 and H3 headings at
+  the top level of the text with the ids `headingIDs` gave them, so every item links to a heading
+  that exists. `headingIDs` starts with the ids the page templates and the chat use (`reservedIDs`:
+  `main`, `q`, `chat-title`, …), so "## Main" gets `main-1` and the skip link still reaches `<main>`;
+  `TestEveryIDOfThePageTemplatesIsReserved` fails when a template adds an id the list lacks. An item's
+  words are `plainText` of the heading, with entities and backslash escapes resolved once ("Tom &amp;
+  Jerry" shows "Tom & Jerry"), the same words the FAQ data, the description and excerpts read. Fewer
+  than 3 give no list, and it stops at 50 because it shows twice on the page. `show_contents` is a column of the article, not of a
+  translation, so one switch covers every language. It is kept in each version and exported, but a
+  version restore leaves it as it is: a restore brings back words, not page settings. A rendering
+  change raises `renderVersion`, so no cached page is served in the old shape.
+- **Several help centers, one knowledge base (#680).** A workspace has one primary help center
+  (`help_centers.primary_help_center`) and may have more, each with a `handle`. Collections and
+  articles stay one set: a help center shows the top-level collections linked to it in
+  `kb_collection_help_centers` (with its own home order) and everything inside them; an article is
+  on it when its home collection or one of its extra collections is. Visibility applies first, so an
+  `agents`-only collection is public nowhere. Every public read binds `$H` (`onHelpCenter` in
+  `store/help-center-placement.go`), where `""` is the primary, so an article only on B is the 404
+  of A, in search, `sitemap.xml`, `llms.txt`, votes, files, images and old Freshdesk addresses too.
+  Domains, languages and analytics are keyed by help center; `content_version` and
+  `last_article_number` are read from the primary row only, because they count the whole
+  knowledge base. The custom host cache holds `<workspace id> <help center id>`.
+- **Another help center lives at `/<handle>` until it has a domain.** On every address of the
+  primary (`/help/<slug>`, `<slug>.<domain>/help`, the primary's custom domain) `/<handle>/…` is
+  that help center, with its own name, collections and canonical links. The handle shares the
+  first path segment with the site's own routes, so `domain.CheckHelpCenterHandle` and the
+  `help_centers_handle_not_a_route` CHECK refuse every route name (`a`, `b`, `c`, `search`,
+  `images`, `media`, `files`, `_`, `robots.txt`, `sitemap.xml`, `llms.txt`, `support`, `chat`) and
+  every language-tag shape (`vi`, `pt-br`, also `api` or `eu-store`: 2 or 3 letters, then
+  `-` parts). A new route adds its first segment to both, or
+  `TestEveryFirstPathSegmentTheSiteRoutesIsRefusedAsAHandle` (site routes) and
+  `TestEveryChannelRouteBelowTheHelpCenterIsRefusedAsAHandle` (channel routes) fail. A first
+  segment that names no open help center stays the primary's path, so it gets the primary's 404.
+  `/b/<handle>` is gone (404). Once its own custom domain is active, the `/<handle>` address moves
+  there with a 301. Help chat and the other channel pages answer on the primary only; the help
+  center API and the help chat's article set still act on the primary.
 
 ## Traps
 
+- **Nothing a customer receives names the product** (#125). `TestCustomerFacingSourcesNeverNameTheProduct`
+  reads the served files and Go strings, `TestEveryPublicPageIsFreeOfTheProductName` every public
+  route's answer, `TestEveryEmailToACustomerIsFreeOfTheProductName` the sent mail; a new public route
+  says who reads it in that test's table. Every help center and chat page names a tab icon
+  (`/_/blank-icon.png` without a favicon): a browser named none takes `/favicon.ico`, the product's
+  logo on the app's address, and `img-src 'self'` refuses a `data:` icon. `/r/` and `/f/` name no tab
+  icon: their `default-src 'none'` already stops the browser from fetching one. Every customer page,
+  those two included, names an `apple-touch-icon`: iOS takes `/apple-touch-icon.png` of the address for
+  a page that names none, and that path stays as it is (`server.json` names it).
 - **goldmark has quadratic paths, and every visit renders.** Measured on 100,000 characters: one line
   of `>` (or `1. `, `+ `) markers 2.7 s; one line of `[a](` or `![](` (links that never close) 3.6 s;
   25,000 headings of one name 24 s (goldmark looks for a free id suffix from 1 each time); `*a`, `_a`,
@@ -444,11 +739,28 @@ Decisions and traps only. Code: `server/internal/helpcenter` (routing, pages, Ma
   link start past 16 whose `(` does not close before the next one; `headingIDs` gives goldmark's ids
   (`a`, `a-1`, …) remembering the next free suffix; `linkify` asks goldmark's Linkify only where a
   URL prefix or an `@` within 65 characters follows, with a local part of at most 64. Every known
-  text now renders cold in under 30 ms locally; the render guard above bounds what is not known. `TestHelpCenterHostileArticlesLatencyBudget` holds them.
+  text now renders cold in under 50 ms locally (8,000 newlines in 12 C or Java blocks the slowest, about
+  45 ms); the render guard above bounds what is not known. `TestHelpCenterHostileArticlesLatencyBudget` holds them.
+- **chroma can cost seconds per article.** `lexers.Get` with a name it does not know matches it as a
+  file name and then against every lexer (3 to 15 ms a block, so 11,000 blocks of an unknown language
+  took over 1 s); the lexers that pick another one from the code (Markdown, Svelte, Org, SQL dialects
+  with an embedded language) reach that fallback from inside a block; and some lexers are quadratic
+  on crafted code (8,000 newlines in C or Java, colons in YAML). So the language is a map lookup in
+  `codeLanguages`, never `lexers.Get`, and `highlightTime` counts only the token reads: the first use
+  of a lexer compiles its rules, which is not the article's cost.
 
+- **The author line never reads an email (#822).** An article page with `show_author` names its author
+  by `public_name`, else `display_name` when it holds no `@`, else nothing (`helpCenterAuthorName`,
+  `shownKBAuthor`); the reader has column `SELECT` on `agents` without `email`, so a query that falls back
+  to the email fails with permission denied instead of publishing it. The name is its own `p.meta.meta-author`
+  line (a " · " separator would clash with the `In` word of Korean and Chinese), and JSON-LD `author` appears
+  only with that line. A rename or a new public name of an agent who wrote an article, a changed author and
+  the setting itself bump `content_version`, and `show_author` is in the ETag.
 - **A build without a version still changes its ETag.** Development builds have an empty version;
   the template hash in the ETag keeps an edited page from being revalidated as the old one.
-- **The labels are English.** `locale` sets `<html lang>`; translating the page chrome is not done.
+- **The labels follow the page's language.** `locale` (or the language of a `/<locale>/` page) sets
+  `<html lang>` and picks the help center's words (`ui-text.go`) and the chat's (`chat-text.go`); a
+  language without a built-in set shows English. Labels an admin edits are not done.
 - **The limiter is per process**, like the web form's. It counts per client address, so a scraper
   slows only itself; behind a proxy that address comes from `TRUSTED_PROXIES`, without it every
   visitor shares the proxy's address and one budget.

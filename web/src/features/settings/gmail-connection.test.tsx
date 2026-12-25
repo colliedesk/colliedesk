@@ -9,6 +9,7 @@ import { gmailReturn } from './gmail-return';
 
 const available: GmailSettings = {
   available: true, missing_settings: [], off_reason: null, redirect_uri: 'https://desk.example.com/api/v1/channels/email/gmail/callback', connection: null,
+  reads_inbox: false, inbox: null,
 };
 const connected: GmailSettings = {
   ...available,
@@ -30,7 +31,7 @@ const selfHosted: PublicConfig = {
   ai: { server_provider: false },
   autofix: { available: false, missing_settings: [], off_reason: null },
   features: { gmail: { enabled: true }, microsoft: { enabled: true }, autofix: { enabled: false }, ai_server: { enabled: false }, hosted_mail: { enabled: false },
-    cloud_sign_in: { enabled: false }, billing: { enabled: false }, signup: { enabled: false } },
+    cloud_sign_in: { enabled: false }, billing: { enabled: false }, signup: { enabled: false }, trial_emails: { enabled: false } },
 };
 const cloud: PublicConfig = {
   ...selfHosted, cloud_sign_in: { enabled: true, publishable_key: 'pk_test' }, billing: { enabled: true, switched_off: false }, signup: { enabled: true },
@@ -47,7 +48,7 @@ afterEach(() => window.history.replaceState(null, '', '/'));
 
 test('on Colliedesk Cloud the Connect button comes with the Limited Use statement and a link to how Google data is handled', () => {
   render(<GmailConnection gmail={available} supportAddress="support@example.com" timezone="UTC" canManage />, cloud);
-  expect(screen.getByText(/adheres to the Google API Services User Data Policy, including the Limited Use requirements/)).toBeInTheDocument();
+  expect(screen.getByText(/adheres to the Google API Services User Data Policy, including the Limited Use requirements/)).toBeVisible();
   expect(screen.getByRole('link', { name: 'Privacy policy' })).toHaveAttribute('href', 'https://colliedesk.com/privacy#google-user-data');
 });
 
@@ -99,7 +100,8 @@ test('a connected account shows the address and disconnects only after confirmin
 test('a Gmail address other than the support address says where answers go', () => {
   const other = { ...connected, connection: { ...connected.connection!, address: 'acme.help@gmail.com' } };
   render(<GmailConnection gmail={other} supportAddress="support@example.com" timezone="UTC" canManage />);
-  expect(screen.getByText('Customers see acme.help@gmail.com as the sender. Their answers still go to support@example.com, so keep forwarding it here.')).toBeInTheDocument();
+  expect(screen.getByText('Customers see acme.help@gmail.com as the sender; answers go to support@example.com.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'About Sender address' })).toHaveAccessibleDescription('Keep forwarding support@example.com here, so their answers reach Colliedesk.');
 });
 
 test('a failed connection is an alert with the reason and a reconnect, never silent', () => {
@@ -116,7 +118,8 @@ test('a failed connection is an alert with the reason and a reconnect, never sil
 test('agents see the state but no buttons', () => {
   render(<GmailConnection gmail={failed} supportAddress="support@example.com" timezone="UTC" canManage={false} />);
   expect(screen.getByRole('alert')).toHaveTextContent('Gmail stopped sending');
-  expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  // The only button is the help tip of the heading: nothing here changes anything.
+  expect(screen.getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['About Send from your mailbox']);
 });
 
 test('a server without Google settings says whom to ask, not the variable names, and the redirect URI to register', () => {
@@ -202,4 +205,33 @@ test('the channel a refused account belongs to is read from the address and clea
 test('Google signing in another account says which account to choose', () => {
   render(<GmailConnection gmail={available} supportAddress="support@example.com" timezone="UTC" canManage returned={{ kind: 'error', reason: 'address_mismatch' }} />);
   expect(screen.getByRole('alert')).toHaveTextContent('Google signed in another account. A channel sends as its own support address. Select Connect Gmail and choose support@example.com at Google.');
+});
+
+test('every help tip of the mailbox block is named after the label it explains, and no two share a name', () => {
+  const other = { ...connected, connection: { ...connected.connection!, address: 'acme.help@gmail.com' } };
+  render(<GmailConnection gmail={other} supportAddress="support@example.com" timezone="UTC" canManage />, cloud);
+  const names = screen.getAllByRole('button').map((button) => button.getAttribute('aria-label')).filter((name) => name?.startsWith('About '));
+  expect(names).toEqual(['About Send from your mailbox', 'About Sender address']);
+});
+
+test('on a server that reads inboxes, a connected Gmail says new mail comes in, and a send-only one offers to allow reading', () => {
+  const reading: GmailSettings = { ...connected, reads_inbox: true,
+    inbox: { state: 'reading', read_at: '2026-10-19T08:05:00Z', message: 'New mail in this inbox comes in by itself, within about a minute, also without forwarding.' } };
+  const view = render(<GmailConnection gmail={reading} supportAddress="support@example.com" timezone="UTC" canManage />);
+  expect(screen.getByText(/brings new mail in/)).toBeInTheDocument();
+  expect(screen.queryByText(/cannot read the mailbox/)).not.toBeInTheDocument();
+  expect(screen.getByTestId('gmail-inbox')).toHaveTextContent(/comes in by itself.*Last read/);
+  view.unmount();
+  const onConnect = vi.fn();
+  const sendOnly: GmailSettings = { ...reading, inbox: { state: 'not_granted', read_at: null, message: 'This connection only sends.' } };
+  render(<GmailConnection gmail={sendOnly} supportAddress="support@example.com" timezone="UTC" canManage onConnect={onConnect} />);
+  expect(screen.getByRole('note')).toHaveTextContent('This connection only sends.');
+  fireEvent.click(screen.getByRole('button', { name: 'Connect Gmail again' }));
+  expect(onConnect).toHaveBeenCalledWith('google');
+});
+
+test('a server that does not read inboxes says nothing about reading', () => {
+  render(<GmailConnection gmail={{ ...connected, inbox: { state: 'off', read_at: null, message: 'off' } }} supportAddress="support@example.com" timezone="UTC" canManage />);
+  expect(screen.queryByTestId('gmail-inbox')).not.toBeInTheDocument();
+  expect(screen.getByText(/cannot read the mailbox/)).toBeInTheDocument();
 });

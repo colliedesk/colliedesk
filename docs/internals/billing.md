@@ -106,6 +106,18 @@ the API.
   derived with `Subscription.Entitled(now)`. A canceled subscription with a future period end is
   still paid, so no timer has to flip the plan when the period ends.
 
+## Telling the operator of a new subscription
+
+A subscription that becomes `active` is told to `billing.alert_email` once: the webhook claims
+`workspace_billing.operator_told_at` and sends; a send that fails gives the claim back. The history mail
+worker (`historymail`, every 5 minutes) sweeps active rows with no claim, that started to pay
+(`first_active_at`) within 7 days and not written for 5 minutes (`store.PendingOperatorNotices`): it
+has no price from the event, so the amount is "-". Rows the migration found (other than `trialing` and
+`incomplete`, which have not paid yet) were marked told. The table has one row per subscription, so a
+team that cancels and buys again is told again. Only a subscription that started to pay within 7 days
+is ever told, so an address set up later never tells an old one as new at its next renewal. A row the previous image wrote
+while both ran has no `first_active_at`: its last write stands in.
+
 ## Status mapping
 
 | Polar status | Plan in effect |
@@ -176,8 +188,11 @@ trial set` / `plan grant` (see the end of this page). Code: `store/plan-limits.g
   `/auth/cloud/signup` with a token fetched at that moment (Clerk tokens live about a minute).
 - Plan picker (`plan-options.ts`, `plan-picker.tsx`): while `checkout_plans` holds `founding` the cards are Founding
   (greyed with the server's reason when the workspace does not fit) and Team 25 (only when the server sells it);
-  Solo, Small and Team wait, as on colliedesk.com. The Monthly or Yearly choice above them is Team 25's. If the
-  workspace can buy neither card (Founding refused, no Team 25 products) the whole ladder is shown, so the buyer
+  Small and Team wait, as on colliedesk.com. Solo waits too, except for a workspace of one seat (agents plus pending
+  invites, the count the server refuses Solo on): Founding is for 3 to 10 agents, so one person gets Solo
+  (owner, 26/11/2026). A larger Freshdesk account does not hide or grey Solo, since only the person who moves
+  needs a seat; it still decides which card leads. The Monthly or Yearly choice above them is Team 25's, and Solo's when Solo
+  is shown. If the workspace can buy none of the cards (Founding refused, no Team 25 or Solo products) the whole ladder is shown, so the buyer
   is never left with nothing. Once Founding closes the ladder is back on its own.
 - Plan intent: the website's Team 25 link is `/sign-in?intent=trial&plan=team25`. `plan` is not `buy`: it starts no
   checkout. The sign-in route remembers it in `sessionStorage` (`plan-intent.ts`, one day), `RedeemRoute` sends
@@ -481,6 +496,15 @@ never deletes.
 
 Run on the server shell (`docker compose exec server /app/collie ...`).
 
+- `collie trial offer` / `trial offers` / `trial offer revoke` (operator guide: docs/self-host/trial-offers.md)
+  make a one-time link an admin accepts. Table `trial_offers` stores only the token's SHA-256; state is
+  derived (accepted, revoked, expired by `expires_at`, else open). Accepting goes through the same
+  `setTrialEndTx` as `trial set`, so `workspace_trial_changes.changed_by` reads `trial offer <id> accepted
+  by <admin>`. The end becomes `max(trial_ends_at, now + 14 days)`: never shortened; the offer is spent
+  either way. `GET /api/v1/trial-offer` and `POST /api/v1/trial-offer/accept` are on `lockedAllowed`.
+  The token is looked up in the session's workspace first; only when absent, `PrivilegeTrialOffer`
+  tells "another workspace" from "unknown" without returning anything else. The funnel event
+  `trial_offer_accepted` carries only the workspace id and `extended`.
 - `collie trial set --workspace <slug> --ends <RFC3339>` sets `trial_ends_at`, prints the old
   and new value and records who changed it, when, and from what to what in `workspace_trial_changes`
   (`--by`, default the OS user). It never touches `trial_extended_at`. Undo a mistake by running it again.
@@ -499,6 +523,10 @@ Run on the server shell (`docker compose exec server /app/collie ...`).
 - `GET /api/v1/billing` returns `complimentary` and `complimentary_until` for such a workspace. The web
   billing page shows "Complimentary Team plan (until ...)" and hides Manage billing; checkout answers
   409 `already_subscribed` without a portal hint.
+- A sandbox (docs/user/sandbox.md) holds a complimentary `team25` plan with `granted_by='sandbox'` so
+  that no trial clock or seat cap runs on it; its storage cap stays a trial's (`Subscription.Sandbox`,
+  2 GiB on Cloud), since it is free. It is no customer: it records no sign-up, trial, milestone
+  or funnel event, and every count of workspaces leaves it out (`sandbox_of IS NULL`).
 
 ## Founding slot cap
 

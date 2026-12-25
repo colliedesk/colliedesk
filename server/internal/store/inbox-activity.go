@@ -19,6 +19,10 @@ const inboxActivityLookback = "2 minutes"
 // was away longer reloads the inbox.
 const inboxActivityMaxAge = "10 minutes"
 
+// liveChatNowSQL is the cursor with whether a help chat channel that is on answers live (one EXISTS).
+const liveChatNowSQL = `SELECT now(),EXISTS (SELECT 1 FROM help_chat_channels h JOIN channels c ON c.workspace_id=h.workspace_id AND c.id=h.channel_id
+	WHERE h.workspace_id=$1 AND h.live AND c.enabled AND c.deleted_at IS NULL)`
+
 // InboxActivityLimit caps each activity list; an agent who was away longer reloads the inbox.
 const InboxActivityLimit = 50
 
@@ -58,6 +62,8 @@ type InboxActivity struct {
 	Updated          []UpdatedConversationActivity  `json:"updated"`
 	// Viewing is who else has a conversation open right now, on every call, the first included.
 	Viewing []ConversationViewing `json:"viewing"`
+	// LiveChat: a help chat channel that is on answers live; the inbox then waits on GET /api/v1/live-chats.
+	LiveChat bool `json:"live_chat"`
 }
 
 // InboxActivity lists conversations created after since, conversations somebody else assigned to
@@ -72,11 +78,11 @@ func (s *Store) InboxActivity(ctx context.Context, workspaceID string, caller Pr
 		// cursor agree: a row created after it is returned by the next call, never lost between two.
 		if since == nil {
 			batch := &pgx.Batch{}
-			batch.Queue(`SELECT now()`)
+			batch.Queue(liveChatNowSQL, workspaceID)
 			queueInboxViewing(batch, workspaceID, caller, presenceNow)
 			results := tx.SendBatch(ctx, batch)
 			defer results.Close()
-			if err := results.QueryRow().Scan(&activity.Now); err != nil {
+			if err := results.QueryRow().Scan(&activity.Now, &activity.LiveChat); err != nil {
 				return InboxActivity{}, fmt.Errorf("read inbox activity cursor: %w", err)
 			}
 			activity.Now = domain.UTC(activity.Now)
@@ -84,17 +90,17 @@ func (s *Store) InboxActivity(ctx context.Context, workspaceID string, caller Pr
 		}
 		// One round trip: this endpoint is polled by every open tab.
 		batch := &pgx.Batch{}
-		batch.Queue(`SELECT now()`)
+		batch.Queue(liveChatNowSQL, workspaceID)
 		batch.Queue(`SELECT c.id::text,c.subject,ct.name,c.created_at
 			FROM conversations c JOIN contacts ct ON ct.workspace_id=c.workspace_id AND ct.id=c.contact_id
-			WHERE c.workspace_id=$1 AND c.created_at>GREATEST($2::timestamptz,now()-$5::interval)-$4::interval AND c.created_at<=now()
+			WHERE c.workspace_id=$1 AND c.created_at>GREATEST($2::timestamptz,now()-$5::interval)-$4::interval AND c.created_at<=now() AND c.status<>'spam'
 			ORDER BY c.created_at DESC LIMIT $3`, workspaceID, *since, InboxActivityLimit, inboxActivityLookback, inboxActivityMaxAge)
 		batch.Queue(`SELECT c.id::text,c.subject,ct.name,c.assigned_at,
 				EXISTS (SELECT 1 FROM ai_triage_suggestions s WHERE s.workspace_id=c.workspace_id AND s.conversation_id=c.id
 					AND s.auto_applied_at IS NOT NULL AND s.auto_applied->>'assignee_agent_id'=c.assignee_id::text) AND c.assigned_by_agent_id IS NULL
 			FROM conversations c JOIN contacts ct ON ct.workspace_id=c.workspace_id AND ct.id=c.contact_id
 			WHERE c.workspace_id=$1 AND c.assignee_id=$5 AND c.assigned_at>GREATEST($2::timestamptz,now()-$6::interval)-$4::interval AND c.assigned_at<=now()
-			AND c.assigned_by_agent_id IS DISTINCT FROM $5::uuid
+			AND c.assigned_by_agent_id IS DISTINCT FROM $5::uuid AND c.status<>'spam'
 			ORDER BY c.assigned_at DESC LIMIT $3`, workspaceID, *since, InboxActivityLimit, inboxActivityLookback, agentID, inboxActivityMaxAge)
 		// Conversations with a customer message come from their own bounded list and rank first, so a
 		// bulk change of many other conversations can never push a customer reply out of the capped list.
@@ -106,7 +112,7 @@ func (s *Store) InboxActivity(ctx context.Context, workspaceID string, caller Pr
 				SELECT c.id FROM conversations c
 				WHERE c.workspace_id=$1 AND c.updated_at>GREATEST($2::timestamptz,now()-$5::interval)-$4::interval AND c.updated_at<=now()
 				ORDER BY c.updated_at DESC LIMIT $3)
-			SELECT c.id::text,c.subject,ct.name,c.assignee_id::text,c.updated_at,i.incoming_at
+			SELECT c.id::text,c.subject,ct.name,c.assignee_id::text,c.updated_at,CASE WHEN c.status<>'spam' THEN i.incoming_at END
 			FROM conversations c JOIN contacts ct ON ct.workspace_id=c.workspace_id AND ct.id=c.contact_id
 			LEFT JOIN incoming i ON i.conversation_id=c.id
 			WHERE c.workspace_id=$1 AND c.id IN (SELECT conversation_id FROM incoming UNION SELECT id FROM changed)
@@ -114,7 +120,7 @@ func (s *Store) InboxActivity(ctx context.Context, workspaceID string, caller Pr
 		queueInboxViewing(batch, workspaceID, caller, presenceNow)
 		results := tx.SendBatch(ctx, batch)
 		defer results.Close()
-		if err := results.QueryRow().Scan(&activity.Now); err != nil {
+		if err := results.QueryRow().Scan(&activity.Now, &activity.LiveChat); err != nil {
 			return InboxActivity{}, fmt.Errorf("read inbox activity cursor: %w", err)
 		}
 		activity.Now = domain.UTC(activity.Now)

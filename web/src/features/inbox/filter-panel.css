@@ -1,0 +1,3 @@
+/* The Filter menu (filter-panel.tsx, a lazy part). Its check rows are 44 px on a touch tablet too: the first CSS grows
+   them only under 44 rem. */
+@media (pointer: coarse) { .filter-popover .check-row { min-height: var(--touch); } }

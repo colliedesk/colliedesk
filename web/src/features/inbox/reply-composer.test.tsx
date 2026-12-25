@@ -2,12 +2,14 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeAll, expect, test, vi } from 'vitest';
+import { noActions } from '../../lib/on-send';
 import { AttachmentsTooLargeError, AttachmentStorageError } from '../../api/attachments-error';
 import { OutboundRefusedError } from '../../api/outbound-error';
 import { json, serve, summary } from '../kb/kb.test.fixture';
 import { ReplyConflictError } from '../../api/client';
 import { presenceViewPart } from './presence-part';
 import { ReplyComposer, replyPickersPart } from './reply-composer';
+import { PermissionsContext } from '../../lib/permissions-context';
 
 // The lists under the box come from their own chunk, which the composer loads when it mounts. These tests
 // start with it there, as a person finds it a moment after opening a conversation; the moment before is in
@@ -239,13 +241,13 @@ test('a storage refusal shows the server reason and keeps the text and files', a
 });
 
 const savedReply = (id: string, title: string, body: string) => ({
-  id, title, body, created_by_agent_id: null, created_at: '2026-10-15T00:00:00Z', updated_at: '2026-10-15T00:00:00Z', last_change: null,
+  id, title, body, actions: noActions, created_by_agent_id: null, created_at: '2026-10-15T00:00:00Z', updated_at: '2026-10-15T00:00:00Z', last_change: null,
 });
 const greeting = savedReply('11111111-1111-4111-8111-111111111111', 'Greeting', 'Hi {{customer.name}}, I am {{agent.name}}.');
 const refund = savedReply('22222222-2222-4222-8222-222222222222', 'Refund steps', 'We refunded you.');
 
 function pickFromButton(title: string) {
-  fireEvent.click(screen.getByRole('button', { name: 'Insert saved reply' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Saved replies' }));
   fireEvent.click(screen.getByRole('option', { name: title }));
 }
 
@@ -324,7 +326,7 @@ test('Escape closes the list, leaves the draft alone and returns to the box', ()
   render(<ReplyComposer savedReplies={[refund]} />);
   const body = screen.getByLabelText('Message body') as HTMLTextAreaElement;
   fireEvent.change(body, { target: { value: 'My draft' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Insert saved reply' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Saved replies' }));
   fireEvent.keyDown(screen.getByRole('combobox', { name: 'Search saved replies' }), { key: 'Escape' });
   expect(screen.queryByRole('dialog', { name: 'Saved replies' })).not.toBeInTheDocument();
   expect(body.value).toBe('My draft');
@@ -333,7 +335,7 @@ test('Escape closes the list, leaves the draft alone and returns to the box', ()
 
 test('without a conversation the button is off and / does nothing', () => {
   render(<ReplyComposer disabled savedReplies={[refund]} />);
-  expect(screen.getByRole('button', { name: 'Insert saved reply' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Saved replies' })).toBeDisabled();
   fireEvent.keyDown(document.body, { key: '/' });
   expect(screen.queryByRole('dialog', { name: 'Saved replies' })).not.toBeInTheDocument();
 });
@@ -341,7 +343,7 @@ test('without a conversation the button is off and / does nothing', () => {
 test('the empty list leads to Manage saved replies', () => {
   const onManage = vi.fn();
   render(<ReplyComposer savedReplies={[]} onManageSavedReplies={onManage} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Insert saved reply' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Saved replies' }));
   fireEvent.click(screen.getByRole('button', { name: 'Manage saved replies' }));
   expect(onManage).toHaveBeenCalledOnce();
 });
@@ -415,14 +417,14 @@ test('a reply without {{…}} is sent without a question', () => {
 
 test('while the list is loading the picker says so and does not claim there are none', () => {
   render(<ReplyComposer savedReplies={[]} savedRepliesState="loading" />);
-  fireEvent.click(screen.getByRole('button', { name: 'Insert saved reply' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Saved replies' }));
   expect(screen.getByText('Loading saved replies…')).toBeInTheDocument();
   expect(screen.queryByText('No saved replies yet.')).not.toBeInTheDocument();
 });
 
 test('a list that could not be loaded says so', () => {
   render(<ReplyComposer savedReplies={[]} savedRepliesState="failed" />);
-  fireEvent.click(screen.getByRole('button', { name: 'Insert saved reply' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Saved replies' }));
   expect(screen.getByText('Saved replies could not be loaded. Close this and try again.')).toBeInTheDocument();
   expect(screen.queryByText('No saved replies yet.')).not.toBeInTheDocument();
 });
@@ -547,7 +549,7 @@ function withQueries(node: ReactNode) {
 
 test('Articles links a published article at the cursor as its title and address on two lines, plain text for the mail', async () => {
   serve({
-    'GET /api/v1/help-center': () => json(200, { enabled: true, title: '', locale: 'en', content_version: 1, updated_at: null, url: 'https://desk.example.com/help/acme' }),
+    'GET /api/v1/help-center': () => json(200, { enabled: true, title: '', locale: 'en', require_approval: false, content_version: 1, updated_at: null, show_tags: false, show_author: false, request_form: false, request_suggestions: true, feedback_conversations: false, url: 'https://desk.example.com/help/acme' }),
     'GET /api/v1/kb/articles': () => json(200, { items: [summary(7, 'Reset your password', 'published')], next_cursor: null }),
   });
   const onSubmit = vi.fn();
@@ -568,7 +570,7 @@ test('Articles links a published article at the cursor as its title and address 
 });
 
 test('Escape closes the articles, leaves the draft alone and returns to the box; the saved replies take their place', async () => {
-  serve({ 'GET /api/v1/help-center': () => json(200, { enabled: false, title: '', locale: 'en', content_version: 1, updated_at: null, url: 'https://desk.example.com/help/acme' }) });
+  serve({ 'GET /api/v1/help-center': () => json(200, { enabled: false, title: '', locale: 'en', require_approval: false, content_version: 1, updated_at: null, show_tags: false, show_author: false, request_form: false, request_suggestions: true, feedback_conversations: false, url: 'https://desk.example.com/help/acme' }) });
   render(withQueries(<ReplyComposer savedReplies={[refund]} />));
   const body = screen.getByLabelText('Message body') as HTMLTextAreaElement;
   fireEvent.change(body, { target: { value: 'My draft' } });
@@ -579,14 +581,14 @@ test('Escape closes the articles, leaves the draft alone and returns to the box;
   expect(body).toHaveFocus();
   fireEvent.click(screen.getByRole('button', { name: 'Articles' }));
   await screen.findByRole('dialog', { name: 'Articles' });
-  fireEvent.click(screen.getByRole('button', { name: 'Insert saved reply' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Saved replies' }));
   expect(screen.getByRole('dialog', { name: 'Saved replies' })).toBeInTheDocument();
   expect(screen.queryByRole('dialog', { name: 'Articles' })).not.toBeInTheDocument();
 });
 
 test('in the middle of a line the article gets lines of its own, so no word sticks to its address', async () => {
   serve({
-    'GET /api/v1/help-center': () => json(200, { enabled: true, title: '', locale: 'en', content_version: 1, updated_at: null, url: 'https://desk.example.com/help/acme' }),
+    'GET /api/v1/help-center': () => json(200, { enabled: true, title: '', locale: 'en', require_approval: false, content_version: 1, updated_at: null, show_tags: false, show_author: false, request_form: false, request_suggestions: true, feedback_conversations: false, url: 'https://desk.example.com/help/acme' }),
     'GET /api/v1/kb/articles': () => json(200, { items: [summary(7, 'Reset your password', 'published')], next_cursor: null }),
   });
   render(withQueries(<ReplyComposer />));
@@ -627,7 +629,7 @@ test('the composer says when its reply box holds a reply not sent yet, and when 
 
 const lanReply = {
   id: '99999999-9999-4999-8999-999999999999', conversation_id: '11111111-1111-4111-8111-111111111111', author_agent_id: '44444444-4444-4444-8444-444444444444',
-  author_name: 'Lan', agent_token: null, ai_draft_id: null, ai_draft_outcome: null, agent_request_id: null, kind: 'outgoing' as const, body: 'Your refund left today.', body_html: null, origin: null,
+  author_name: 'Lan', agent_token: null, ai_draft_id: null, ai_draft_outcome: null, ai_draft_source: null, drafted_by: null, agent_request_id: null, kind: 'outgoing' as const, body: 'Your refund left today.', body_html: null, origin: null,
   attachments: [], cc: [], created_at: '2026-10-22T09:00:00Z', delivery: null, email: null, reply_number: 3,
 };
 
@@ -696,11 +698,11 @@ const deferred = () => {
 };
 
 test('Send and resolve on a chat that tells says so in its tooltip', () => {
-  const { unmount } = render(<ReplyComposer onSubmit={vi.fn()} onResolve={vi.fn()} resolveTells="Hảo Đạt OA" />);
-  expect(screen.getByRole('button', { name: 'Send and resolve' })).toHaveAttribute('title', 'Send and resolve (Ctrl+Shift+Enter) · Hảo Đạt OA also tells the customer');
+  const { unmount } = render(<ReplyComposer onSubmit={vi.fn()} onResolve={vi.fn()} resolveTells="Bếp Mây OA" />);
+  expect(screen.getByRole('button', { name: 'Send and resolve' })).toHaveAttribute('data-tip', expect.stringMatching(/^Send and resolve · (⌘⇧↵|Ctrl Shift ↵) · Bếp Mây OA also tells the customer$/));
   unmount();
   render(<ReplyComposer onSubmit={vi.fn()} onResolve={vi.fn()} />);
-  expect(screen.getByRole('button', { name: 'Send and resolve' })).toHaveAttribute('title', 'Send and resolve (Ctrl+Shift+Enter)');
+  expect(screen.getByRole('button', { name: 'Send and resolve' })).toHaveAttribute('data-tip', expect.stringMatching(/^Send and resolve · (⌘⇧↵|Ctrl Shift ↵)$/));
 });
 
 test('Send and resolve sends the reply, then resolves only after the send succeeded', async () => {
@@ -856,6 +858,52 @@ test('an unsent reply survives the composer going away (a reload, Back) and come
   expect(screen.getByLabelText('Message body')).toHaveValue('');
 });
 
+// A colleague of the customer removed from Cc must not come back after a reload or a trip to another conversation:
+// Send would copy them after all.
+test('a Cc the agent removed stays removed when the unsent reply comes back', () => {
+  window.localStorage.clear();
+  const suggested = ['anna@acme.example', 'ben@acme.example'];
+  const first = render(<ReplyComposer draftKey="ws-1:agent-1:conv-cc" suggestedCc={suggested} onSubmit={vi.fn()} />);
+  fireEvent.change(screen.getByLabelText('Message body'), { target: { value: 'About your refund' } });
+  fireEvent.click(screen.getByRole('button', { name: /ben@acme\.example/ }));
+  expect(within(screen.getByRole('list', { name: 'Cc' })).queryByText('ben@acme.example')).toBeNull();
+  first.unmount();
+  const onSubmit = vi.fn();
+  render(<ReplyComposer draftKey="ws-1:agent-1:conv-cc" suggestedCc={suggested} onSubmit={onSubmit} />);
+  expect(screen.getByLabelText('Message body')).toHaveValue('About your refund');
+  const chips = screen.getByRole('list', { name: 'Cc' });
+  expect(within(chips).getByText('anna@acme.example')).toBeInTheDocument();
+  expect(within(chips).queryByText('ben@acme.example')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Send reply' }));
+  expect(onSubmit.mock.lastCall?.[3]).toEqual(['anna@acme.example']);
+});
+
+// Two tabs share one unsent reply, Cc included: a Cc removed in one tab must not come back through the other.
+test('a Cc removed in another tab is removed here too, and stays removed in the shared draft', () => {
+  window.localStorage.clear();
+  const key = 'colliedesk.reply-draft:ws-1:agent-1:conv-cc-tabs';
+  const suggested = ['anna@acme.example', 'ben@acme.example'];
+  const other = (cc: string[]) => {
+    const value = JSON.stringify({ kind: 'outgoing', body: 'About your refund', cc, saved_at: Date.now() });
+    window.localStorage.setItem(key, value);
+    act(() => { window.dispatchEvent(new StorageEvent('storage', { key, newValue: value, storageArea: window.localStorage })); });
+  };
+  const onSubmit = vi.fn();
+  render(<ReplyComposer draftKey="ws-1:agent-1:conv-cc-tabs" suggestedCc={suggested} onSubmit={onSubmit} />);
+  other(['anna@acme.example']);
+  expect(screen.getByLabelText('Message body')).toHaveValue('About your refund');
+  const chips = () => within(screen.getByRole('list', { name: 'Cc' }));
+  expect(chips().getByText('anna@acme.example')).toBeInTheDocument();
+  expect(chips().queryByText('ben@acme.example')).toBeNull();
+  expect(JSON.parse(window.localStorage.getItem(key) as string)).toMatchObject({ cc: ['anna@acme.example'] });
+  // Only the Cc changes there: it changes here too.
+  other(['ben@acme.example']);
+  expect(chips().getByText('ben@acme.example')).toBeInTheDocument();
+  expect(chips().queryByText('anna@acme.example')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Send reply' }));
+  expect(onSubmit.mock.lastCall?.[3]).toEqual(['ben@acme.example']);
+});
+
 test('a draft is cleared once its reply is sent, and kept when the send is refused', async () => {
   window.localStorage.clear();
   const refused = vi.fn().mockRejectedValue(new Error('network'));
@@ -871,7 +919,8 @@ test('a draft is cleared once its reply is sent, and kept when the send is refus
   expect(restored).toHaveValue('Keep me');
   fireEvent.keyDown(restored, { key: 'Enter', ctrlKey: true });
   await waitFor(() => expect(restored).toHaveValue(''));
-  expect(Object.keys(window.localStorage).filter((key) => key.includes('conv-3'))).toEqual([]);
+  // The empty box is written (the draft removed) by an effect after the render that empties it.
+  await waitFor(() => expect(Object.keys(window.localStorage).filter((key) => key.includes('conv-3'))).toEqual([]));
 });
 
 test('a draft older than seven days is dropped when it is read, and a younger one comes back', () => {
@@ -1114,4 +1163,37 @@ test('taking over another tab\'s draft keeps the key of the send it has in fligh
   act(() => { window.dispatchEvent(new StorageEvent('storage', { key, newValue: sending, storageArea: window.localStorage })); });
   expect(screen.getByLabelText('Message body')).toHaveValue('From tab A');
   expect(keptDraft('ws-1:agent-1:conv-22')).toMatchObject({ body: 'From tab A', sendKey: 'tab-a-key' });
+});
+
+// A role that may write notes but not to customers, and reads no saved replies or articles, is offered a
+// note and nothing it could not use.
+test('the box offers only what the role holds: a note without Reply, no saved replies, no articles', () => {
+  render(<PermissionsContext.Provider value={['conversations:read', 'messages:read', 'messages:note']}><ReplyComposer /></PermissionsContext.Provider>);
+  expect(screen.queryByRole('button', { name: /^Reply/ })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /Private note/, pressed: true })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Saved replies|Insert saved reply/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Articles/ })).not.toBeInTheDocument();
+  fireEvent.keyDown(document.body, { key: 'r' });
+  expect(screen.getByRole('button', { name: /Private note/, pressed: true })).toBeInTheDocument();
+  fireEvent.keyDown(document.body, { key: '/' });
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+test('the send button leads the row with its shortcut, Send and resolve follows, and the tools sit after them', () => {
+  render(<ReplyComposer onSubmit={vi.fn()} onResolve={vi.fn()} savedReplies={[]} />);
+  const row = document.querySelector('.composer-actions') as HTMLElement;
+  const buttons = within(row).getAllByRole('button');
+  expect(buttons[0]).toHaveAccessibleName('Send reply');
+  expect(buttons[0]).toHaveTextContent(/↵/);
+  expect(buttons[1]).toHaveAccessibleName('Send and resolve');
+  expect(buttons.findIndex((button) => /^(Attach|Saved replies)$/.test(button.textContent ?? ''))).toBeGreaterThan(1);
+  expect(document.querySelector('.composer-keys')).toBeNull();
+});
+
+test('a private note leads with Add private note and offers no Send and resolve', () => {
+  render(<ReplyComposer onSubmit={vi.fn()} onResolve={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: /Private note/ }));
+  const buttons = within(document.querySelector('.composer-actions') as HTMLElement).getAllByRole('button');
+  expect(buttons[0]).toHaveAccessibleName('Add private note');
+  expect(screen.queryByRole('button', { name: 'Send and resolve' })).toBeNull();
 });

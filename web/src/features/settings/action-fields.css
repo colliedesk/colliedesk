@@ -1,0 +1,31 @@
+/* The action rows of a form that changes a conversation: a label and its control on one row, and the tag picker (Add tag
+   opening a list to find and tick tags). Arrival rules (rules/rule-sheet.tsx) and the actions of a saved reply
+   (saved-replies-section.tsx) share them; both load with their Settings page, never with the first screen. */
+.rule-actions { display: grid; gap: var(--space-3); }
+/* An action is a label and its control on one row in the sheet, like Properties: 84 px label, value after it. */
+.rule-action { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); align-items: start; column-gap: var(--space-3); row-gap: var(--space-1); }
+.rule-action > label, .rule-action > .field-label { padding-top: 4px; color: var(--text-2); font-size: var(--fs-small); font-weight: 500; line-height: 20px; }
+.rule-action > :nth-child(n + 3) { grid-column: 2 / -1; }
+.rule-action select { width: 100%; }
+.rule-tags { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); min-height: var(--control); }
+.rule-tag { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; border-radius: var(--radius-full); box-shadow: inset 0 0 0 1px var(--line); padding: 0 2px 0 var(--space-2);
+  color: var(--text-1); font-size: var(--fs-small); line-height: 22px; }
+.rule-tag > span { min-width: 0; overflow-wrap: anywhere; }
+.rule-tag .icon-button { --control: 22px; width: 22px; min-height: 22px; height: 22px; border-radius: var(--radius-full); }
+.rule-tag .icon-button svg { width: 12px; height: 12px; }
+@media (pointer: coarse) { .rule-tag .icon-button { --control: var(--touch); width: var(--touch); min-height: var(--touch); margin-block: -11px; } }
+/* The tag picker under Add tag: the menu recipe (radius 10, 4 px inside, 30 px rows, trailing check). */
+.rule-tag-menu { display: grid; gap: 2px; max-height: 15rem; overflow-y: auto; border-radius: var(--radius-lg); background: var(--surface-1); box-shadow: var(--shadow-2); padding: var(--space-1); }
+.rule-tag-menu input[type="search"] { margin-bottom: var(--space-1); }
+.rule-tag-menu label { display: flex; align-items: center; gap: var(--space-2); min-height: 30px; border-radius: var(--radius); padding: 0 var(--space-2); font-size: var(--fs-ui); cursor: pointer; }
+.rule-tag-menu label:hover { background: var(--surface-2); }
+@media (pointer: coarse) { .rule-tag-menu label { min-height: var(--touch); } }
+/* The notes of a saved reply's actions read as the rule sheet's do (rules.css, .rule-form). */
+.on-send-fields .field-note { font-size: var(--fs-label); line-height: 16px; }
+.on-send-fields .field-note.error-copy { color: var(--danger); }
+.on-send-fields .field-note.warn-copy { display: flex; gap: var(--space-1); color: var(--text-1); }
+.on-send-fields .field-note.warn-copy svg { flex: none; width: 13px; height: 13px; margin-top: 1px; }
+@media (max-width: 40rem) {
+  .rule-action { grid-template-columns: minmax(0, 1fr); }
+  .rule-action > :nth-child(n + 2) { grid-column: 1 / -1; }
+}

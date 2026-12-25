@@ -48,7 +48,7 @@ test('Add to a conversation sends the picked conversation; the rules target is p
 test('with no conversation to join, Add explains and cannot be sent', () => {
   render(<IntakeCard {...props({ open: true, detail: detail({ candidates: [] }) })} />);
   fireEvent.click(screen.getByRole('radio', { name: 'Add to a conversation' }));
-  expect(screen.getByText(/no open conversation here/)).toBeInTheDocument();
+  expect(screen.getByText('No open conversation for this customer. Create one.')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Add to conversation' })).toBeDisabled();
 });
 
@@ -82,7 +82,8 @@ test('a card holding a password says so, and one behind another of its lane says
   expect(screen.queryByText(/Ask the customer to change it/)).not.toBeInTheDocument();
   rerender(<IntakeCard {...props({ item: gathering({ review_reason: 'lane_blocked' }) })} />);
   expect(screen.getByText('Waiting for the card above')).toBeInTheDocument();
-  expect(screen.getByText(/Deciding that one first keeps their messages in order/)).toBeInTheDocument();
+  expect(screen.getByText('An earlier card of this customer waits above.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'About Lan Nguyen’s earlier card' })).toHaveAccessibleDescription('Deciding that one first keeps their messages in order.');
 });
 
 test('a card of messages taken back from a conversation says so, and by whom when the server knows', () => {
@@ -110,11 +111,12 @@ test('a card AI set aside can be put back', async () => {
 });
 
 test('a decided card says what happened, who decided and links its conversation', () => {
-  const { rerender } = render(<IntakeCard {...props({ item: gathering({ state: 'attached', review_reason: null, decided_by: 'rules', conversation_id: CONVERSATION,
+  const { rerender } = render(<IntakeCard {...props({ item: gathering({ state: 'attached', review_reason: null, decided_by: 'rules', conversation_id: CONVERSATION, conversation_ref: 'CHD-2026-0004',
     rules: { action: 'attach', rule: 'quote', basis: 'match', target_conversation_id: CONVERSATION }, decided_at: '2026-10-26T02:03:00Z' }) })} />);
   expect(screen.getByText('Added to a conversation')).toBeInTheDocument();
   expect(screen.getByText('Rules · match')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Open the conversation' })).toHaveAttribute('href', `/conversations/${CONVERSATION}`);
+  expect(screen.getByText('CHD-2026-0004')).toBeInTheDocument();
   rerender(<IntakeCard {...props({ item: gathering({ state: 'created', review_reason: null, decided_by: 'rules', fallback: true, conversation_id: CONVERSATION, decided_at: '2026-10-26T02:03:00Z' }) })} />);
   expect(screen.getByText('Rules · default')).toBeInTheDocument();
   expect(screen.getByText('Fallback: AI did not decide in time')).toBeInTheDocument();
@@ -122,6 +124,17 @@ test('a decided card says what happened, who decided and links its conversation'
   expect(screen.getByText('Ann Agent')).toBeInTheDocument();
   expect(screen.getByText('Set aside: Already reported')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Put back in queue' })).toBeInTheDocument();
+});
+
+test('a card AI decided by itself says how sure it was, why, which model answered and when', () => {
+  render(<IntakeCard {...props({ item: gathering({ state: 'created', review_reason: null, decided_by: 'ai', conversation_id: CONVERSATION, decided_at: '2026-10-26T02:03:00Z',
+    ai_decision: { decision_id: DECISION, action: 'create', target_conversation_id: null, confidence: 0.85, runner_up_confidence: null,
+      reason: 'A new printing problem, not the open scale one', model: 'z-ai/glm-5.3-flash', fallback_model: null, created_at: '2026-10-26T02:02:58Z' } }) })} />);
+  expect(screen.getByText('AI')).toBeInTheDocument();
+  const why = screen.getByRole('note', { name: 'Why AI decided it' });
+  expect(why).toHaveTextContent('85% sure · z-ai/glm-5.3-flash');
+  expect(why).not.toHaveTextContent('fallback');
+  expect(why).toHaveTextContent('A new printing problem, not the open scale one');
 });
 
 test('messages that could not be loaded say so and can be asked again', () => {
@@ -194,4 +207,30 @@ test('a decided card whose messages were all moved out says so instead of an emp
     sender: { kind: null, value: null, name: null }, decided_at: '2026-10-26T02:03:00Z' }) })} />);
   expect(screen.getByText('Its messages were moved out of this card.')).toBeInTheDocument();
   expect(screen.queryByText('0 messages')).not.toBeInTheDocument();
+});
+
+const ITEM = '88888888-8888-4888-8888-888888888888';
+
+test('a card shows the picture and video a customer sent, and says why a file did not arrive', () => {
+  render(<IntakeCard {...props({ item: gathering({ preview: '[picture]', files: [
+    { item_id: ITEM, index: 0, name: 'image-1', content_type: 'image/jpeg', status: 'stored', size: 55499, error: null },
+    { item_id: ITEM, index: 1, name: 'video-1', content_type: 'video/mp4', status: 'stored', size: 65093, error: null },
+    { item_id: ITEM, index: 2, name: 'video-2', content_type: 'video/mp4', status: 'failed', size: null, error: 'the file is larger than this channel accepts (27020613 bytes)' },
+  ] }) })} />);
+  const card = screen.getByRole('article', { name: 'Lan Nguyen' });
+  const files = within(card).getByRole('list', { name: 'Files the customer sent' });
+  const picture = within(files).getByRole('button', { name: /image-1/ }).querySelector('img');
+  expect(picture).toHaveAttribute('src', `/api/v1/intake/gatherings/${gathering().id}/items/${ITEM}/files/0`);
+  expect(within(files).getByRole('link', { name: /video-1/ })).toHaveAttribute('href', `/api/v1/intake/gatherings/${gathering().id}/items/${ITEM}/files/1`);
+  expect(within(card).getByText('video-2 was not received: the file is larger than this channel accepts (27020613 bytes)')).toBeInTheDocument();
+  // "[picture]" says nothing the picture does not.
+  expect(within(card).queryByText('[picture]')).not.toBeInTheDocument();
+});
+
+test('an opened card shows each message\'s files where they were sent', () => {
+  const entry = { ...detail().items[0], body: '[picture]', files: [{ name: 'image-1', content_type: 'image/png', status: 'stored', size: 10, error: null }] };
+  render(<IntakeCard {...props({ open: true, detail: detail({ items: [entry] }) })} />);
+  const picture = screen.getByRole('button', { name: /image-1/ }).querySelector('img');
+  expect(picture).toHaveAttribute('src', `/api/v1/intake/gatherings/${gathering().id}/items/${entry.id}/files/0`);
+  expect(screen.queryByText('[picture]', { selector: '.intake-item *' })).not.toBeInTheDocument();
 });

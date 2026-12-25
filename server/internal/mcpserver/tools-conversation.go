@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"encoding/json"
 	"net/url"
 	"strings"
 )
@@ -19,9 +20,10 @@ type untrustedMessage struct {
 }
 
 // tokenOut names the agent token that wrote a message. The label is what an admin typed when creating it.
+// tokenOut is the agent token that wrote a message, and the team member it acts as.
 type tokenOut struct {
-	Label string `json:"label"`
-	Scope string `json:"scope"`
+	Label  string `json:"label"`
+	ActsAs string `json:"acts_as"`
 }
 
 type messageOut struct {
@@ -33,6 +35,7 @@ type messageOut struct {
 	Author              string    `json:"author,omitempty"`
 	WrittenByAgentToken *tokenOut `json:"written_by_agent_token,omitempty"`
 	Delivery            string    `json:"delivery,omitempty"`
+	Simulated           bool      `json:"simulated,omitempty"`
 	// NoticeKind names a message the channel sent by itself, not a reply of the team.
 	NoticeKind string `json:"notice_kind,omitempty"`
 	// Body is text the team wrote in Colliedesk. Any other text is in UntrustedCustomerContent.
@@ -56,12 +59,21 @@ type conversationGetOut struct {
 	MessagesShown        int             `json:"messages_shown"`
 	OlderMessagesOmitted int             `json:"older_messages_omitted"`
 	// Viewers are the people and other agents who have the conversation open now.
-	Viewers  []viewerOut `json:"viewers"`
-	Hint     string      `json:"hint,omitempty"`
-	Timezone string      `json:"timezone"`
+	Viewers []viewerOut `json:"viewers"`
+	Hint    string      `json:"hint,omitempty"`
+	// SyncedFrom is "freshdesk" while the team still answers this conversation in Freshdesk.
+	SyncedFrom *string `json:"synced_from,omitempty"`
+	Timezone   string  `json:"timezone"`
 	// LatestReplyNumber is what colliedesk_reply_send takes as seen_reply_number.
 	LatestReplyNumber int    `json:"latest_reply_number"`
 	Detail            string `json:"detail"`
+	// ArrivalRules name the arrival rules that ran as it opened, as the API shows them; left out when none ran.
+	ArrivalRules json.RawMessage `json:"arrival_rules,omitempty"`
+	// TimeRules name the rules after a wait that ran on it, with their wait; left out when none ran.
+	TimeRules json.RawMessage `json:"time_rules,omitempty"`
+	// Fields are the conversation fields that apply, and MissingToClose the required ones still empty.
+	Fields         []conversationFieldOut `json:"fields,omitempty"`
+	MissingToClose []string               `json:"missing_to_close,omitempty"`
 }
 
 func conversationGet(c *call, arguments map[string]any) (any, error) {
@@ -122,10 +134,40 @@ func conversationGet(c *call, arguments map[string]any) (any, error) {
 		anyCut = anyCut || wasCut
 		out.Messages = append(out.Messages, view)
 	}
+	values, err := c.fieldValues(args.ConversationID)
+	if err != nil {
+		return nil, err
+	}
+	for _, item := range values.Items {
+		out.Fields = append(out.Fields, conversationFieldOut{Name: item.Field.Name, Type: item.Field.Type, RequiredOnClose: item.Field.RequiredOnClose, Archived: item.Field.Archived})
+		if item.Value != nil {
+			value, wasCut := fieldValueShown(*item.Value, full)
+			anyCut = anyCut || wasCut
+			out.Conversation.UntrustedCustomerContent.Fields = append(out.Conversation.UntrustedCustomerContent.Fields, fieldValueOut{Name: item.Field.Name, Value: value})
+		}
+	}
+	if conversation.Origin != nil {
+		for _, item := range conversation.Origin.CustomFields {
+			var text string
+			if json.Unmarshal(item.Value, &text) != nil {
+				text = string(item.Value)
+			}
+			value, wasCut := fieldValueShown(text, full)
+			anyCut = anyCut || wasCut
+			out.Conversation.UntrustedCustomerContent.ImportedFields = append(out.Conversation.UntrustedCustomerContent.ImportedFields, fieldValueOut{Name: item.Label, Value: value})
+		}
+	}
+	out.MissingToClose = values.missing()
 	out.Viewers = viewers
+	out.ArrivalRules = conversation.ArrivalRules
+	out.TimeRules = conversation.TimeRules
+	out.SyncedFrom = conversation.SyncedFrom
 	var hints []string
+	if out.SyncedFrom != nil {
+		hints = append(hints, `This conversation is kept in sync with Freshdesk: the team still answers it there, so colliedesk_reply_send is refused until an admin switches (colliedesk_import_switch). Write a note with colliedesk_note_add instead.`)
+	}
 	if anyCut || out.OlderMessagesOmitted > 0 {
-		hints = append(hints, `Part of this conversation was left out or cut short. Call colliedesk_conversation_get again with detail=full to read every message in full.`)
+		hints = append(hints, `Part of this conversation was left out or cut short. Call colliedesk_conversation_get again with detail=full to read every message and field value in full.`)
 	}
 	if writing := writingHint(viewers); writing != "" {
 		hints = append(hints, writing)
@@ -162,7 +204,15 @@ func tokenOf(message restMessage) *tokenOut {
 	if message.AgentToken == nil {
 		return nil
 	}
-	return &tokenOut{Label: message.AgentToken.Label, Scope: message.AgentToken.Scope}
+	return &tokenOut{Label: message.AgentToken.Label, ActsAs: message.AgentToken.AgentName}
+}
+
+// fieldValueShown is a field's value as an answer carries it: cut like a message body unless asked in full.
+func fieldValueShown(value string, full bool) (string, bool) {
+	if full {
+		return value, false
+	}
+	return cut(value, conciseBodyRunes, `Ask colliedesk_conversation_get for detail=full to read all of it`)
 }
 
 // messageView renders one message; text from outside the team goes under untrusted_customer_content only.
@@ -176,7 +226,7 @@ func messageView(message restMessage, agents map[string]restAgent, full bool) (m
 		view.NoticeKind = *message.NoticeKind
 	}
 	if message.Delivery != nil {
-		view.Delivery = message.Delivery.Status
+		view.Delivery, view.Simulated = message.Delivery.Status, message.Delivery.Simulated
 	}
 	for _, file := range message.Attachments {
 		view.Attachments = append(view.Attachments, attachmentRef{ID: file.ID, Size: file.Size})

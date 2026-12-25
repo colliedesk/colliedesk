@@ -17,21 +17,16 @@ test('submits the trimmed name and the three answers', async () => {
   await waitFor(() => expect(onCreate).toHaveBeenCalledWith('Acme Support', { goal: 'leave_helpdesk', role: 'founder', source: 'x' }));
 });
 
-test('the form is not sent until each of the three questions has an answer', async () => {
+// Every question can be skipped (#242): the workspace name is the one answer asked for, and what was answered goes along.
+test('the form is sent with only the name, or with the answers given, never asking for the rest', async () => {
   const onCreate = vi.fn().mockResolvedValue(undefined);
   render(<CloudSignup onCreate={onCreate} onSignIn={vi.fn()} onUseAnotherAccount={vi.fn()} />);
   fireEvent.change(screen.getByLabelText(/workspace name/i), { target: { value: 'Acme Support' } });
-  const submit = screen.getByRole('button', { name: 'Start free trial' });
-  fireEvent.click(submit);
-  expect(screen.getByRole('alert')).toHaveTextContent('Answer each question to continue.');
-  fireEvent.click(within(screen.getByRole('group', { name: 'What do you want Colliedesk to do for you first?' })).getByRole('radio', { name: 'Let AI agents draft or send replies' }));
   chooseSignupAnswer('What is your role?', 'Developer or IT');
-  fireEvent.click(submit);
-  expect(screen.getByRole('alert')).toHaveTextContent('Answer each question to continue.');
-  expect(onCreate).not.toHaveBeenCalled();
-  chooseSignupAnswer('Where did you hear about Colliedesk?', 'A friend or colleague');
-  fireEvent.click(submit);
-  await waitFor(() => expect(onCreate).toHaveBeenCalledWith('Acme Support', { goal: 'ai_agents', role: 'developer', source: 'referral' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Start free trial' }));
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  await waitFor(() => expect(onCreate).toHaveBeenCalledWith('Acme Support', { role: 'developer' }));
+  expect(screen.getByRole('combobox', { name: 'Where did you hear about Colliedesk?' })).not.toBeRequired();
 });
 
 test('each question offers exactly its listed answers', () => {
@@ -140,8 +135,53 @@ test('a visitor who came for a plan keeps the trial wording and gets the same op
   await waitFor(() => expect(onCreate).toHaveBeenCalledWith('Acme Support', {}));
 });
 
-test('a trial sign-up without an intent keeps the questions required and outside any optional section', () => {
+test('a trial sign-up without an intent keeps the questions on the page, outside any optional section', () => {
   render(<CloudSignup onCreate={vi.fn()} onSignIn={vi.fn()} onUseAnotherAccount={vi.fn()} />);
   expect(screen.queryByText(/\(optional\)/i)).not.toBeInTheDocument();
   expect(screen.getByRole('group', { name: 'What do you want Colliedesk to do for you first?' }).closest('details')).toBeNull();
+});
+
+test('the sign-up page explains itself in one short line, trial or payment', () => {
+  const { unmount } = render(<CloudSignup onCreate={vi.fn()} onSignIn={vi.fn()} onUseAnotherAccount={vi.fn()} />);
+  expect(screen.getByText('No workspace uses this email. 14-day free trial, no card.')).toBeInTheDocument();
+  unmount();
+  render(<CloudSignup onCreate={vi.fn()} onSignIn={vi.fn()} onUseAnotherAccount={vi.fn()} buying />);
+  expect(screen.getByText('No workspace uses this email. Name the workspace, then pay.')).toBeInTheDocument();
+});
+
+test('after a used trial the form keeps only the refusal, a main Sign in, and another account', async () => {
+  const onSignIn = vi.fn();
+  render(<CloudSignup onCreate={vi.fn().mockRejectedValue(new SignupError('trial_already_used'))} onSignIn={onSignIn} onUseAnotherAccount={vi.fn()} />);
+  fill('Acme');
+  const alert = await screen.findByRole('alert');
+  await waitFor(() => expect(alert).toHaveFocus());
+  expect(screen.queryByLabelText(/workspace name/i)).not.toBeInTheDocument();
+  expect(screen.queryByRole('group')).not.toBeInTheDocument();
+  expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+  expect(screen.queryByText(/no workspace uses this email/i)).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Start free trial' })).not.toBeInTheDocument();
+  const signIn = screen.getByRole('button', { name: 'Sign in to your workspace' });
+  expect(signIn).toHaveClass('primary-action');
+  expect(screen.getByRole('button', { name: 'Use another account' })).toBeInTheDocument();
+  fireEvent.click(signIn);
+  expect(onSignIn).toHaveBeenCalled();
+});
+
+test('a refusal from the server takes the focus, and the same refusal twice takes it twice', async () => {
+  const onCreate = vi.fn().mockRejectedValue(new SignupError('unavailable'));
+  render(<CloudSignup onCreate={onCreate} onSignIn={vi.fn()} onUseAnotherAccount={vi.fn()} />);
+  fill('Acme');
+  const alert = await screen.findByRole('alert');
+  await waitFor(() => expect(alert).toHaveFocus());
+  const name = screen.getByLabelText(/workspace name/i);
+  expect(name).toHaveValue('Acme');
+  name.focus();
+  fireEvent.click(screen.getByRole('button', { name: 'Start free trial' }));
+  await waitFor(() => expect(onCreate).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus());
+});
+
+test('the form has no title of its own: the page around it carries it', () => {
+  render(<CloudSignup onCreate={vi.fn()} onSignIn={vi.fn()} onUseAnotherAccount={vi.fn()} />);
+  expect(screen.queryByRole('heading')).not.toBeInTheDocument();
 });

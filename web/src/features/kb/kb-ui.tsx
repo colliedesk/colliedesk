@@ -1,25 +1,25 @@
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { dialogKeys, keepDialogFocus, useReturnFocus } from '../../ui/dialog-keys';
 import { Icon } from './editor/icons';
 import type { IconName } from './editor/icons';
 import { kbMessages } from './kb-messages';
 import { mediaMessages } from './media-messages';
+import { ReviewsTab, useReviewsTab } from './reviews-tab';
+import { useScrollEdges } from '../../ui/use-scroll-edges';
+import { gapsMessages } from './gaps-messages';
+import { searchesMessages } from './searches-messages';
+import { templateMessages } from './template-messages';
+import { translationMessages } from './translation-messages';
+import { useHolds } from '../../lib/permissions-context';
 
 // The pieces the knowledge base pages share: dialogs that are bottom sheets on a phone, menus, toasts.
 // Rule of these pages: no action sits outside the window or inside an area that has to be scrolled to
 // reach it; only content (rows, cards, the text) scrolls. A phone gets its page actions in a bar at the
 // bottom, its menus and settings as sheets.
 
-// The width under which the pages take their phone layout (layout.css changes the shell there too).
-const phoneQuery = '(max-width: 44rem)';
-const subscribePhone = (change: () => void) => {
-  const query = window.matchMedia?.(phoneQuery);
-  query?.addEventListener('change', change);
-  return () => query?.removeEventListener('change', change);
-};
-const isPhone = () => window.matchMedia?.(phoneQuery).matches ?? false;
-export const usePhone = () => useSyncExternalStore(subscribePhone, isPhone);
+// The pages take their phone layout under the app's phone width.
+export { usePhone } from '../../lib/use-phone';
 
 interface DialogProps {
   title: ReactNode;
@@ -77,6 +77,8 @@ export interface MenuItem {
   // hint is a second line (a menu that explains its choices) or a note at the end.
   hint?: string;
   icon?: IconName;
+  // swatch is a colour (a CSS value from the app's tokens) shown in place of an icon.
+  swatch?: string;
   danger?: boolean;
   disabled?: boolean;
   separated?: boolean;
@@ -143,6 +145,7 @@ export function KBMenu({ label, trigger, title, items, className, buttonClassNam
               <button type="button" role="menuitem" className={item.danger ? 'danger-action' : undefined} disabled={item.disabled}
                 onClick={() => { close(!describe); item.onSelect(); }}>
                 {item.icon && <Icon name={item.icon} />}
+                {item.swatch && <span className="kb-menu-swatch" style={{ background: item.swatch }} aria-hidden="true" />}
                 <span className="kb-menu-text"><span>{item.label}</span>{item.hint && <small>{item.hint}</small>}</span>
               </button>
             </div>
@@ -164,8 +167,8 @@ export function KBToast({ text, undo, onUndo, onDismiss }: { text: string; undo?
   );
 }
 
-interface HeadProps {
-  current: 'articles' | 'media';
+export interface HeadProps {
+  current: 'articles' | 'media' | 'languages' | 'templates' | 'reviews' | 'searches' | 'gaps' | 'settings';
   heading: string;
   // articles counts the live articles, from the collections; the Media tab has no count the API gives.
   articles?: number;
@@ -174,13 +177,50 @@ interface HeadProps {
 
 // KBHead is the one row at the top of the knowledge base pages: the page title, Articles | Media, and the page's actions.
 export function KBHead({ current, heading, articles, actions }: HeadProps) {
+  // A tab opens only for a role that may read what it lists.
+  const holds = useHolds();
+  // The Reviews tab shows or not once it is decided; until then it and the tabs after it keep their place unseen,
+  // so no tab moves when it is (a page opened from inside the app finds it decided by its route loader).
+  const reviews = useReviewsTab(current === 'reviews', holds);
+  const pending = reviews.state === 'pending';
+  const later = pending ? { 'data-pending': true, inert: true } : {};
+  // The tabs are one row that scrolls sideways when it is wider than its place (kb.css): the edge that hides tabs
+  // fades, and the current page's tab is brought into it, once the row is decided.
+  const nav = useRef<HTMLElement>(null);
+  const { edges, measure } = useScrollEdges(nav, `${reviews.state}:${reviews.count}:${articles ?? ''}`);
+  // A tab is brought into the row sideways only: scrollIntoView would also scroll the page, which the person may have
+  // scrolled while the row waited. The row's scroll-padding-inline keeps the tab clear of the fade; the browser does
+  // not scroll a tab that Tab or Shift+Tab reaches while part of it shows, so that tab is brought in the same way, on the
+  // key's keyup (fired on the tab it reached). Never on focus: a pointer focuses a tab between its down and its up, and a
+  // row that moves then loses the click.
+  const bringIn = useCallback((tab: Element | null) => {
+    const strip = nav.current;
+    if (!strip || !tab || strip.scrollWidth <= strip.clientWidth) return;
+    const style = getComputedStyle(strip);
+    const [start, end] = [parseFloat(style.scrollPaddingInlineStart) || 0, parseFloat(style.scrollPaddingInlineEnd) || 0];
+    const at = tab.getBoundingClientRect();
+    const left = at.left - strip.getBoundingClientRect().left;
+    if (left < start) strip.scrollLeft += left - start;
+    else if (left + at.width > strip.clientWidth - end) strip.scrollLeft += left + at.width - (strip.clientWidth - end);
+    measure();
+  }, [measure]);
+  useEffect(() => {
+    if (!pending) bringIn(nav.current?.querySelector('[aria-current="page"]') ?? null);
+  }, [current, pending, bringIn]);
   return (
     <header className="kb-head">
       <h1 id="kb-heading" className="kb-page-title">{heading}</h1>
-      <nav className="kb-sections" aria-label={mediaMessages.sections}>
-        <a href="/knowledge" aria-current={current === 'articles' ? 'page' : undefined}>
-          {mediaMessages.articlesTab}{articles !== undefined && <span className="kb-count-tag">{articles.toLocaleString('en')}</span>}</a>
-        <a href="/knowledge/media" aria-current={current === 'media' ? 'page' : undefined}>{mediaMessages.mediaTab}</a>
+      <nav className="kb-sections" aria-label={mediaMessages.sections} ref={nav} onScroll={measure} onKeyUp={(event) => { if (event.key === 'Tab') bringIn(event.target as Element); }} data-pending={pending || undefined}
+        data-more-start={(!pending && edges.start) || undefined} data-more-end={(!pending && edges.end) || undefined}>
+        {holds('kb_articles:read') && <a href="/knowledge" aria-current={current === 'articles' ? 'page' : undefined}>
+          {mediaMessages.articlesTab}{articles !== undefined && <span className="kb-count-tag">{articles.toLocaleString('en')}</span>}</a>}
+        {holds('kb_media:read') && <a href="/knowledge/media" aria-current={current === 'media' ? 'page' : undefined}>{mediaMessages.mediaTab}</a>}
+        {holds('kb_articles:read') && holds('help_center:read') && <a href="/knowledge/languages" aria-current={current === 'languages' ? 'page' : undefined}>{translationMessages.languagesTab}</a>}
+        {holds('kb_articles:read') && <a href="/knowledge/templates" aria-current={current === 'templates' ? 'page' : undefined}>{templateMessages.templatesTab}</a>}
+        {reviews.state !== 'hidden' && <ReviewsTab current={current === 'reviews'} count={reviews.count} pending={pending} />}
+        {holds('kb_articles:read') && <a href="/knowledge/searches" aria-current={current === 'searches' ? 'page' : undefined} {...later}>{searchesMessages.searchesTab}</a>}
+        {holds('kb_articles:read') && <a href="/knowledge/gaps" aria-current={current === 'gaps' ? 'page' : undefined} {...later}>{gapsMessages.gapsTab}</a>}
+        {holds('help_center:read') && <a href="/knowledge/settings" aria-current={current === 'settings' ? 'page' : undefined} {...later}>{kbMessages.settingsTab}</a>}
       </nav>
       {actions && <div className="kb-head-actions">{actions}</div>}
     </header>

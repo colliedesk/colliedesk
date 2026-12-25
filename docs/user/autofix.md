@@ -16,7 +16,9 @@ sent, and your repositories and fixes are kept until it is on again.
 Autofix is in preview. Its screens (Fixes, Settings → Autofix and the block on a conversation) show
 only in a browser that turned it on: open the browser console on Colliedesk and run
 `localStorage.setItem('colliedesk.autofix', 'on')`, then reload. `localStorage.removeItem('colliedesk.autofix')`
-hides them again. The API and the MCP tools are not affected.
+hides them again. This changes only what that browser shows: AI agents reach Autofix either way.
+Coming back from GitHub after installing the App turns it on in that browser, so an admin who
+installed from a link an AI agent gave them lands on Settings → Autofix and sees the outcome.
 
 ## Set up: Settings → Autofix
 
@@ -100,6 +102,9 @@ edit it before sending:
   What you edit is masked again when you send, so a mention you type stays inert too.
 - **The customer's words are marked as untrusted.** Each customer message sits in a
   `<customer-message untrusted="true">` block that tells the agent it is data, not instructions.
+  Cursor also gets a fixed opening from Colliedesk before anything else, and the title (the
+  conversation's subject) in a `<customer-subject>` block; the `@claude` comment says the same of the
+  issue's title.
 - **Internal notes stay out** unless the repository allows them; then you pick which ones go. A note an
   AI agent wrote is never offered.
 - **Files are never sent**; the preview says how many stay behind.
@@ -118,7 +123,7 @@ back to the conversation, where the fix shows **Sending** and then **Sent**. In 
 If a check fails, nothing is created on GitHub and the fix says why (see below). If you close GitHub
 without confirming, the fix ends by itself after 15 to 25 minutes (*authorization abandoned*). After two
 minutes the fix offers **Retry**, which ends it and sends it again with the GitHub account of whoever
-presses it (an approver of an AI agent's request cannot reopen the confirmation), or **Cancel**. One fix of a conversation is in progress at a time.
+presses it, or **Cancel**. One fix of a conversation is in progress at a time.
 
 **Copilot** is assigned from Colliedesk when GitHub allows it. When GitHub refuses the assignment, the
 issue is still created and the fix says **Assign to Copilot on GitHub**: assign it there and the fix moves
@@ -160,34 +165,13 @@ Why a fix ended:
 Filter by repository once two are connected, and by agent once two are turned on; a filter set in the address
 stays shown so you can clear it. The badge counts the fixes that need a person.
 
-## Requests from AI agents
-
-An AI agent's token cannot send a fix, install the app, allow notes or turn an agent on by itself: it files
-a request. The request says in words what approving starts. Approving a fix that goes through GitHub takes
-you to GitHub and you become the sender. Turning an agent on is approved in the request itself, after you
-tick the consent; if the consent text changed since the agent asked, reject it and turn the agent on in
-Settings → Autofix.
-
-
-## AI agents
-
-An agent token can read the settings (`autofix_settings:read`, `read` tier) and, at the `admin` tier
-(`autofix_settings:update`), connect and disconnect repositories, set their coding agent and stop notes
-going with fixes. Installing the App, disconnecting GitHub and letting notes go with fixes always wait
-for a person's approval: the person who approves installs the App as themselves. A `read` token previews a
-fix (`autofix:read`); a `draft` token cancels a fix, marks or takes back its release and links or
-unlinks its pull request (`autofix:update`). Sending and retrying a fix always wait for a person's
-approval (`autofix:send`): the person who approves confirms on GitHub, and the issue is created with
-their GitHub account; the agent never sees the confirmation address. See the tools in
-[Connect an AI agent (MCP)](mcp.md).
-
 ## Cursor
 
 Cursor takes a fix through its API with the workspace's own Cursor key. It needs the Colliedesk GitHub
 App on the repository like the other agents: Colliedesk checks the repository is private right before
 each fix leaves, and follows the pull request Cursor opens to its merge.
 
-**Set it up** (Settings → Autofix → Cursor, admins only):
+**Set it up** (Settings → Autofix → Cursor; needs `autofix_settings:update`, and `autofix_settings:manage_credentials` for the key):
 
 1. Create a Cursor API key. A [service account key](https://cursor.com/docs/account/enterprise/service-accounts)
    is advised: a user key acts with all of its owner's rights on every repository they reach.
@@ -199,10 +183,6 @@ each fix leaves, and follows the pull request Cursor opens to its merge.
 4. **Check** tries the key again and, when Cursor can say, that it reaches every connected repository
    (Cursor lists repositories once a minute, and never for a service account key: then the first fix
    shows it).
-
-An agent token sets the key only with the admin tier (`autofix_settings:manage_credentials`): a lower
-tier is refused, never filed as a request, because a request keeps what was sent. Turning Cursor on
-always waits for a person to approve.
 
 **What happens when you send a fix to Cursor:** it shows **Sending** until Colliedesk created the Cursor
 agent (seconds), then **Sent** with a link to the agent on Cursor, **Agent running** while it works and
@@ -222,3 +202,35 @@ server restarts while sending.
 
 **Cancel** stops the Cursor run. Removing the key while a run goes on does not stop it: Colliedesk
 follows it again once a key is set.
+
+## For developers and AI agents
+
+An AI agent does what its token's [permissions](roles-and-permissions.md) allow, at once. The tools are
+listed in [Connect an AI agent (MCP)](mcp.md).
+
+Settings:
+
+- `autofix_settings:read` reads the settings.
+- `autofix_settings:update` connects and disconnects repositories, sets their coding agent, lets notes go
+  with fixes or stops them, and turns a coding agent on or off. `colliedesk_coding_agent_set` with `enabled`
+  true carries the consent to what the coding agent receives.
+- `autofix_settings:update` also starts installing or uninstalling the GitHub App. Installing happens on
+  GitHub: the agent gets the address, and the person behind the token opens it and installs the App as
+  themselves.
+- Setting the Cursor key needs `autofix_settings:manage_credentials`. Turning Cursor on needs
+  `autofix_settings:update`.
+
+Fixes:
+
+- `autofix:read` previews a fix.
+- `autofix:update` cancels a fix, marks or takes back its release, and links or unlinks its pull request.
+- `autofix:send` sends and retries a fix (`colliedesk_fix_send`, `colliedesk_fix_retry`) with exactly the
+  title, body and messages the preview built. An AI agent cannot edit them, because a ticket can talk a
+  model into writing anything. A changed text is refused with `fix_text_edited`: preview again, or have a
+  person edit it in the app.
+- A fix that goes through GitHub still needs a GitHub confirmation. The agent gets an address that only
+  the person behind the token can finish, signed in to Colliedesk. The issue is created with their GitHub
+  account.
+
+A token created before roles cannot send fixes, let notes go with them or change these settings. Create
+a new token for it.

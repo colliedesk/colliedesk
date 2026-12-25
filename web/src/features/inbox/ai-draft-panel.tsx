@@ -6,7 +6,11 @@ import type { AIDraft } from './ai-draft-api';
 import { aiDraftMessages as text } from './ai-draft-messages';
 import { SparklesIcon, XIcon } from '../../ui/icons';
 import { AISources } from './ai-sources';
+import { AILookups, otherWarnings, warningTexts, WriterWarning } from './ai-draft-lookups';
 import { refusalCode, SettingsWay } from './ai-failure';
+import { choiceOf, createDraft, HandOff, ProcedureLine, ProcedureSelect, useLiveProcedures, useProcedureWish } from './ai-draft-procedure';
+import type { ProcedureChoice } from './ai-draft-procedure';
+import { useWaitedDraft } from './use-waited-draft';
 import './ai-draft.css';
 
 export type DraftUse = 'replace' | 'below';
@@ -25,11 +29,10 @@ interface AIDraftPanelProps {
   onClose: () => void;
 }
 
-const longPoll = 20;
-
 // The newest draft of this person that is still being written or waits for a decision.
 function openDraft(drafts: AIDraft[] | undefined, agentId?: string) {
-  return drafts?.find((draft) => draft.requested_by_agent_id === agentId && (writing(draft) || (draft.status === 'ready' && draft.outcome === null)));
+  // A written draft (left by an agent token) has its own card above the reply box.
+  return drafts?.find((draft) => draft.source === 'ai' && draft.requested_by_agent_id === agentId && (writing(draft) || (draft.status === 'ready' && draft.outcome === null)));
 }
 
 // DraftStatus says on the closed panel's button that the person's draft is being written or is ready,
@@ -53,26 +56,27 @@ export function AIDraftPanel({ conversationId, agentId, hasText, canManage = fal
   const found = openDraft(list.data?.items, agentId);
   const id = asking ? undefined : activeId ?? found?.id;
   const initial = list.data?.items.find((draft) => draft.id === id);
-  // While a draft is written, one request waits for it (up to 20 s) and the next starts when it returns.
-  const current = useQuery({
-    queryKey: ['ai-draft', conversationId, id], enabled: Boolean(id),
-    queryFn: () => aiDraftApi.get(conversationId, id!, writing(client.getQueryData<AIDraft>(['ai-draft', conversationId, id]) ?? initial) ? longPoll : 0),
-    initialData: initial, // A failed read stops the loop: Retry is the query's own, and a refused read must not repeat at once.
-    refetchInterval: (query) => (query.state.status === 'error' ? false : writing(query.state.data) ? 1 : false), refetchOnWindowFocus: false,
-  });
+  const current = useWaitedDraft(conversationId, id, initial);
   const draft = id ? current.data : undefined;
-  // The list (which the button's badge reads) follows the draft as it changes.
-  useEffect(() => {
-    if (!current.data) return;
-    const changed = current.data;
-    client.setQueryData<{ items: AIDraft[] }>(['ai-drafts', conversationId], (list) =>
-      list && { items: list.items.map((item) => (item.id === changed.id ? changed : item)) });
-  }, [client, conversationId, current.data]);
   const busyWriting = writing(draft);
   useEffect(() => { onWriting?.(busyWriting); }, [busyWriting, onWriting]);
   useEffect(() => () => onWriting?.(false), [onWriting]);
+  // The procedure the next draft follows; the field shows once a procedure is live.
+  const [choice, setChoice] = useState<ProcedureChoice>('');
+  const wantProcedure = useRef(false);
+  const [focusTick, setFocusTick] = useState(0);
+  const showForm = !id && !list.isPending;
+  const procedures = useLiveProcedures(showForm);
   const ask = useMutation({
-    mutationFn: (request: string) => aiDraftApi.create(conversationId, request.trim()),
+    mutationFn: ({ request, procedure }: { request: string; procedure: ProcedureChoice }) => createDraft(conversationId, request.trim(), procedure),
+    onError: (error) => {
+      if (refusalCode(error) !== 'procedure_not_live') return;
+      setChoice('');
+      // From "Try again" there is no field to pick another in: the form opens with what the refusal says.
+      setActiveId(undefined);
+      setAsking(true);
+      void procedures.refetch();
+    },
     onSuccess: (created) => {
       client.setQueryData(['ai-draft', conversationId, created.id], created);
       setActiveId(created.id);
@@ -91,22 +95,40 @@ export function AIDraftPanel({ conversationId, agentId, hasText, canManage = fal
   });
   const root = useRef<HTMLElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
-  const showForm = !id && !list.isPending;
-  useEffect(() => { if (showForm) field.current?.focus(); }, [showForm]);
+  // "Choose one": the form, with the Procedure field focused instead of the request.
+  const toProcedure = () => {
+    wantProcedure.current = true;
+    again();
+    setFocusTick((tick) => tick + 1);
+  };
+  useProcedureWish(conversationId, () => toProcedure());
+  // "Choose one" with nothing left to choose from: the request field takes the focus.
+  const nothingToChoose = showForm && procedures.settled && procedures.live.length === 0;
+  useEffect(() => {
+    if (!nothingToChoose || !wantProcedure.current) return;
+    wantProcedure.current = false;
+    field.current?.focus();
+  }, [nothingToChoose, focusTick]);
+  // With the live procedures already read, the Procedure field is there with the form and has the focus by now.
+  useEffect(() => { if (showForm && !wantProcedure.current && !(document.activeElement instanceof HTMLSelectElement)) field.current?.focus(); }, [showForm]);
+  const write = (request: string, procedure: ProcedureChoice = procedures.live.length > 0 ? choice : '') => ask.mutate({ request, procedure });
   const onKey = (event: ReactKeyboardEvent) => {
     if (event.key === 'Escape') { event.preventDefault(); onClose(); }
   };
   const onPromptKey = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); if (!ask.isPending) ask.mutate(prompt); }
+    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); if (!ask.isPending) write(prompt); }
   };
   const again = () => {
     setPrompt(draft?.prompt ?? prompt);
+    if (draft) setChoice(choiceOf(draft));
     setActiveId(undefined);
     setAsking(true);
   };
   const use = (how: DraftUse) => {
-    if (draft?.text) onUse(draft.text, how, draft.id, draft.warnings.map((warning) => warning.value));
+    if (draft?.text) onUse(draft.text, how, draft.id, warningTexts(draft));
   };
+  const refused = ask.isError && <p role="alert" className="ai-draft-problem">{refusalCode(ask.error) === 'procedure_not_live' ? text.procedureGone : ask.error instanceof Error && ask.error.message ? ask.error.message : text.failed(null)}
+    {' '}<SettingsWay code={refusalCode(ask.error)} canManage={canManage} /></p>;
   return (
     <section className="ai-draft" aria-label={text.heading} ref={root} onKeyDown={onKey}>
       <header className="ai-draft-head">
@@ -116,16 +138,16 @@ export function AIDraftPanel({ conversationId, agentId, hasText, canManage = fal
       {list.isError && !id && <p role="alert" className="ai-draft-problem">{text.loadFailed}</p>}
       {current.isError && id && <p role="alert" className="ai-draft-problem">{text.loadFailed}</p>}
       {showForm && (
-        <form className="ai-draft-form" onSubmit={(event) => { event.preventDefault(); ask.mutate(prompt); }}>
+        <form className="ai-draft-form" onSubmit={(event) => { event.preventDefault(); write(prompt); }}>
           <label htmlFor={`ai-draft-prompt-${conversationId}`}>{text.promptLabel}</label>
           <textarea id={`ai-draft-prompt-${conversationId}`} ref={field} rows={2} maxLength={2000} value={prompt} placeholder={text.promptPlaceholder}
             onChange={(event) => setPrompt(event.target.value)} onKeyDown={onPromptKey} />
+          <ProcedureSelect id={`ai-draft-procedure-${conversationId}`} value={choice} onChange={setChoice} live={procedures.live} focusWanted={wantProcedure} focusTick={focusTick + procedures.live.length} />
           <div className="ai-draft-row">
             <span className="ai-draft-count" aria-hidden="true">{text.promptCount(prompt.length)}</span>
             <button type="submit" className="primary-action" disabled={ask.isPending}>{text.write}</button>
           </div>
-          {ask.isError && <p role="alert" className="ai-draft-problem">{ask.error instanceof Error && ask.error.message ? ask.error.message : text.failed(null)}
-            {' '}<SettingsWay code={refusalCode(ask.error)} canManage={canManage} /></p>}
+          {refused}
         </form>
       )}
       {draft && writing(draft) && (
@@ -139,28 +161,35 @@ export function AIDraftPanel({ conversationId, agentId, hasText, canManage = fal
           <p role="alert" className="ai-draft-problem">{text.failed(draft.status === 'cancelled' ? draft.error_code ?? 'cancelled' : draft.error_code)}
             {' '}<SettingsWay code={draft.error_code} canManage={canManage} /></p>
           {/* Try again asks at once with the same prompt; New draft lets the person change it first. */}
-          <button type="button" disabled={ask.isPending} onClick={() => { setPrompt(draft.prompt); ask.mutate(draft.prompt); }}>{text.tryAgain}</button>
+          <button type="button" disabled={ask.isPending} onClick={() => { setPrompt(draft.prompt); write(draft.prompt, choiceOf(draft)); }}>{text.tryAgain}</button>
           <button type="button" onClick={again}>{text.again}</button>
+          {refused}
         </div>
       )}
-      {draft?.status === 'ready' && draft.outcome === null && draft.text && <ReadyDraft draft={draft} hasText={hasText} onUse={use} onDiscard={() => discard.mutate(draft)} onAgain={again} busy={discard.isPending} />}
+      {draft?.status === 'ready' && draft.outcome === null && draft.text && <ReadyDraft draft={draft} hasText={hasText} onUse={use} onDiscard={() => discard.mutate(draft)} onAgain={again} busy={discard.isPending} canManage={canManage} agentId={agentId} onChoose={toProcedure} />}
     </section>
   );
 }
 
-function ReadyDraft({ draft, hasText, onUse, onDiscard, onAgain, busy }: { draft: AIDraft; hasText: boolean; onUse: (how: DraftUse) => void; onDiscard: () => void; onAgain: () => void; busy: boolean }) {
+function ReadyDraft({ draft, hasText, onUse, onDiscard, onAgain, busy, canManage, agentId, onChoose }: { draft: AIDraft; hasText: boolean; onUse: (how: DraftUse) => void; onDiscard: () => void; onAgain: () => void;
+  busy: boolean; canManage: boolean; agentId?: string; onChoose: () => void }) {
+  const warnings = otherWarnings(draft);
   return (
     <div className="ai-draft-ready">
-      {draft.warnings.length > 0 && (
+      {warnings.length > 0 && (
         <div className="ai-draft-check" role="alert">
           <strong>{text.checkHeading}</strong>
           <span>{text.checkBody}</span>
-          <ul>{draft.warnings.map((warning) => <li key={warning.kind + warning.value}><code>{warning.value}</code> <span>({text.warningKind[warning.kind] ?? warning.kind})</span></li>)}</ul>
+          <ul>{warnings.map((warning) => <li key={warning.kind + warning.value}><code>{warning.value}</code> <span>({text.warningKind[warning.kind] ?? warning.kind})</span></li>)}</ul>
         </div>
       )}
+      <WriterWarning draft={draft} />
+      <HandOff draft={draft} />
+      <ProcedureLine draft={draft} agentId={agentId} onChoose={onChoose} />
       <p className="ai-draft-text" tabIndex={0}>{draft.text}</p>
       {draft.missing_info && <p className="ai-draft-missing"><strong>{text.missingInfo}:</strong> {draft.missing_info}</p>}
       <AISources sources={draft.sources} empty={text.noSources} />
+      <AILookups draft={draft} canManage={canManage} />
       <p className="ai-draft-quiet">{text.editable}</p>
       <div className="ai-draft-actions">
         <button type="button" className="primary-action" title={hasText ? text.replaceTitle : undefined} onClick={() => onUse('replace')}>{hasText ? text.replace : text.useDraft}</button>

@@ -7,7 +7,7 @@ import type { EditorHandle, UploadHooks } from './codemirror-editor';
 // jsdom lays nothing out; CodeMirror measures text ranges, so they answer with empty boxes.
 if (!('getClientRects' in Range.prototype)) Object.assign(Range.prototype, { getClientRects: () => [], getBoundingClientRect: () => new DOMRect() });
 
-const never: UploadHooks = { accept: (files) => files, upload: () => new Promise(() => {}), onStart: () => {}, onDone: () => {}, onError: () => {} };
+const never: UploadHooks = { accept: (files) => files, upload: () => new Promise(() => {}), store: () => new Promise(() => {}), onStart: () => {}, onDone: () => {}, onError: () => {} };
 
 async function make(initial: string, uploads: UploadHooks = never) {
   let handle: EditorHandle | undefined;
@@ -115,25 +115,21 @@ test('a list, checklist or heading put on the line of the cursor leaves the curs
   expect(handle.markdown()).toBe('- [ ] Open Settings\n## Steps');
 });
 
-test('the block select offers Text, Heading 2 and Heading 3; a stored Heading 1 line still shows as one while the cursor is on it', async () => {
+test('the block select offers Text and Heading 1 to Heading 4, and shows the heading of the line the cursor is on', async () => {
   const { text } = await make('Intro\n\n# Old title');
   const block = within(screen.getByRole('toolbar', { name: 'Formatting' })).getByRole('combobox', { name: 'Block type' });
   const options = () => within(block).getAllByRole('option').map((option) => option.textContent);
-  // The article page shows the title as the page's h1; a Heading 1 in the text would be a second one.
-  expect(options()).toEqual(['Text', 'Heading 2', 'Heading 3']);
+  expect(options()).toEqual(['Text', 'Heading 1', 'Heading 2', 'Heading 3', 'Heading 4']);
   expect(block).toHaveValue('paragraph');
   const view = EditorView.findFromDOM(text)!;
   act(() => { view.dispatch({ selection: { anchor: view.state.doc.length } }); });
   await waitFor(() => expect(block).toHaveValue('h1'));
-  expect(options()).toEqual(['Text', 'Heading 1', 'Heading 2', 'Heading 3']);
-  act(() => { view.dispatch({ selection: { anchor: 0 } }); });
-  await waitFor(() => expect(options()).toEqual(['Text', 'Heading 2', 'Heading 3']));
 });
 
 test('Insert video takes a YouTube or Vimeo link and puts its player in a block of its own; a link it cannot use says why', async () => {
   const { handle, text } = await make('Intro');
   // One Insert menu: the library, an upload, or a video site link, each said what it does.
-  const open = () => { fireEvent.click(screen.getByRole('button', { name: 'Insert image or video' })); fireEvent.click(screen.getByRole('menuitem', { name: /^YouTube or Vimeo link/ })); };
+  const open = () => { fireEvent.click(screen.getByRole('button', { name: 'Insert image, video or callout' })); fireEvent.click(screen.getByRole('menuitem', { name: /^YouTube or Vimeo link/ })); };
   open();
   expect(screen.getByRole('dialog', { name: 'YouTube or Vimeo link' })).toBeInTheDocument();
   const link = screen.getByRole('textbox', { name: 'YouTube or Vimeo link' });
@@ -171,7 +167,7 @@ test('the library picker takes several items in the order they are picked, with 
   render(<QueryClientProvider client={new QueryClient()}><CodeMirrorEditor initial="Intro" uploads={never} label="Text" describedBy="help" invalid={false} mode="edit"
     onChange={() => undefined} onReady={(ready) => { handle = ready; }} /></QueryClientProvider>);
   await waitFor(() => expect(handle).toBeDefined());
-  fireEvent.click(screen.getByRole('button', { name: 'Insert image or video' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Insert image, video or callout' }));
   fireEvent.click(screen.getByRole('menuitem', { name: /^From the media library/ }));
   const picker = screen.getByRole('dialog', { name: 'Insert from the media library' });
   // The grid is one Tab stop: arrows move, Space picks.
@@ -215,7 +211,7 @@ test('an image without alt text waits in the picker until it gets one, which is 
   render(<QueryClientProvider client={new QueryClient()}><CodeMirrorEditor initial="Intro" uploads={never} label="Text" describedBy="help" invalid={false} mode="edit"
     onChange={() => undefined} onReady={(ready) => { handle = ready; }} /></QueryClientProvider>);
   await waitFor(() => expect(handle).toBeDefined());
-  fireEvent.click(screen.getByRole('button', { name: 'Insert image or video' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Insert image, video or callout' }));
   fireEvent.click(screen.getByRole('menuitem', { name: /^From the media library/ }));
   const picker = screen.getByRole('dialog', { name: 'Insert from the media library' });
   fireEvent.click(await within(picker).findByRole('option', { name: /^Invoices, image/ }));
@@ -241,7 +237,7 @@ test('alt text from the picker still goes in when the item was saved since witho
         ? new Response(JSON.stringify({ error: { code: 'changed_elsewhere', message: 'Changed.' } }), { status: 409 })
         : new Response(JSON.stringify({ ...bare, alt: 'Plans', updated_at: '2026-10-05T00:00:00Z' }), { status: 200 });
     }
-    if (url.endsWith('/details')) return new Response(JSON.stringify({ ...bare, updated_at: '2026-10-04T00:00:00Z', articles: [] }), { status: 200 });
+    if (url.endsWith('/details')) return new Response(JSON.stringify({ ...bare, updated_at: '2026-10-04T00:00:00Z', articles: [], earlier_versions: [] }), { status: 200 });
     return new Response(JSON.stringify({ items: [bare], next_cursor: null }), { status: 200 });
   }));
   const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
@@ -249,7 +245,7 @@ test('alt text from the picker still goes in when the item was saved since witho
   render(<QueryClientProvider client={new QueryClient()}><CodeMirrorEditor initial="Intro" uploads={never} label="Text" describedBy="help" invalid={false} mode="edit"
     onChange={() => undefined} onReady={(ready) => { handle = ready; }} /></QueryClientProvider>);
   await waitFor(() => expect(handle).toBeDefined());
-  fireEvent.click(screen.getByRole('button', { name: 'Insert image or video' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Insert image, video or callout' }));
   fireEvent.click(screen.getByRole('menuitem', { name: /^From the media library/ }));
   const picker = screen.getByRole('dialog', { name: 'Insert from the media library' });
   fireEvent.click(await within(picker).findByRole('option', { name: /^Plans, image/ }));
@@ -355,10 +351,72 @@ test('in a column too narrow for every tool (a tablet held upright), the toolbar
   act(() => report(500));
   expect(within(toolbar).queryByRole('button', { name: /^Find and replace/ })).not.toBeInTheDocument();
   expect(within(toolbar).getAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent)).toEqual(
-    ['Insert image or video', expect.stringMatching(/^Bold/), expect.stringMatching(/^Italic/), expect.stringMatching(/^Link/), 'More formatting']);
+    ['Insert image, video or callout', expect.stringMatching(/^Bold/), expect.stringMatching(/^Italic/), expect.stringMatching(/^Link/), 'More formatting']);
   fireEvent.click(within(toolbar).getByRole('button', { name: 'More formatting' }));
   expect(screen.getByRole('menuitem', { name: 'Find and replace' })).toBeInTheDocument();
-  // The same blocks as the select of a wide toolbar: the title is the page's only Heading 1.
-  expect(screen.getAllByRole('menuitem').map((item) => item.textContent).filter((label) => /^(Text|Heading)/.test(label ?? ''))).toEqual(['Text', 'Heading 2', 'Heading 3']);
+  // The same blocks as the select of a wide toolbar, and the formatting a wide toolbar shows as its own buttons.
+  const items = screen.getAllByRole('menuitem').map((item) => item.textContent);
+  expect(items.filter((label) => /^(Text|Heading)/.test(label ?? ''))).toEqual(['Text', 'Heading 1', 'Heading 2', 'Heading 3', 'Heading 4']);
+  expect(items).toEqual(expect.arrayContaining(['Underline', 'Highlight', 'Default colour', 'Red', 'Align centre', 'Indent', 'Outdent']));
   vi.unstubAllGlobals();
+});
+
+test('the video link dialog says which links work in one line, and where YouTube videos play from in a tip', async () => {
+  await make('Steps');
+  fireEvent.click(screen.getByRole('button', { name: 'Insert image, video or callout' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: /^YouTube or Vimeo link/ }));
+  const dialog = screen.getByRole('dialog', { name: 'YouTube or Vimeo link' });
+  expect(dialog).toHaveTextContent('A watch page, a short link or a Share link.');
+  expect(within(dialog).getByRole('button', { name: 'About YouTube or Vimeo link' })).toHaveAccessibleDescription('YouTube videos play from youtube-nocookie.com.');
+});
+
+test('the picker says what Insert waits for in one line, and why alt text matters in a tip that also describes the button', async () => {
+  const id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000009';
+  const bare = { id, kind: 'image', content_type: 'image/png', size: 10, sha256: 'a'.repeat(64), url: `/api/v1/kb/images/${id}`, name: 'Invoices', alt: '', width: 10, height: 10,
+    duration_ms: null, codecs: [], thumbnail_url: null, poster_url: null, kept: false, deleted_at: null, created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z' };
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ items: [bare], next_cursor: null }), { status: 200 })));
+  const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
+  let handle: EditorHandle | undefined;
+  render(<QueryClientProvider client={new QueryClient()}><CodeMirrorEditor initial="Intro" uploads={never} label="Text" describedBy="help" invalid={false} mode="edit"
+    onChange={() => undefined} onReady={(ready) => { handle = ready; }} /></QueryClientProvider>);
+  await waitFor(() => expect(handle).toBeDefined());
+  fireEvent.click(screen.getByRole('button', { name: 'Insert image, video or callout' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: /^From the media library/ }));
+  const picker = screen.getByRole('dialog', { name: 'Insert from the media library' });
+  fireEvent.click(await within(picker).findByRole('option', { name: /^Invoices, image/ }));
+  expect(picker).toHaveTextContent('Insert waits for the alt text of one image.');
+  expect(within(picker).getByRole('button', { name: 'About Alt text' })).toHaveAccessibleDescription('Screen readers say nothing for an image without it.');
+  expect(within(picker).getByRole('button', { name: 'Insert 1' })).toHaveAccessibleDescription(/Screen readers say nothing for an image without it/);
+});
+
+test('Full screen fills the window with the text and its toolbar; Escape leaves it, unless a dialog takes the Escape first', async () => {
+  const { text } = await make('Text');
+  const shell = text.closest('.md-shell')!;
+  const full = screen.getByRole('button', { name: 'Full screen (Esc to leave)' });
+  expect(full).toHaveAttribute('aria-pressed', 'false');
+  fireEvent.click(full);
+  expect(shell).toHaveAttribute('data-fullscreen', 'true');
+  expect(full).toHaveAttribute('aria-pressed', 'true');
+  expect(within(shell as HTMLElement).getByRole('toolbar', { name: 'Formatting' })).toBeInTheDocument();
+  // A dialog opened from the toolbar closes on its own Escape; the text stays full screen.
+  fireEvent.click(screen.getByRole('button', { name: 'Insert image, video or callout' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: /^YouTube or Vimeo link/ }));
+  fireEvent.keyDown(screen.getByRole('textbox', { name: 'YouTube or Vimeo link' }), { key: 'Escape' });
+  expect(screen.queryByRole('dialog', { name: 'YouTube or Vimeo link' })).not.toBeInTheDocument();
+  expect(shell).toHaveAttribute('data-fullscreen', 'true');
+  fireEvent.keyDown(text, { key: 'Escape' });
+  expect(shell).not.toHaveAttribute('data-fullscreen');
+  expect(full).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('the video link field, while a refusal shows in place of the help, describes itself only with ids that are on the page', async () => {
+  await make('Intro');
+  fireEvent.click(screen.getByRole('button', { name: 'Insert image, video or callout' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: /^YouTube or Vimeo link/ }));
+  const link = screen.getByRole('textbox', { name: 'YouTube or Vimeo link' });
+  fireEvent.change(link, { target: { value: 'https://evil.example/watch' } });
+  fireEvent.keyDown(link, { key: 'Enter' });
+  expect(await screen.findByRole('alert')).toBeInTheDocument();
+  const missing = (link.getAttribute('aria-describedby') ?? '').split(/\s+/).filter((part) => part && !document.getElementById(part));
+  expect(missing).toEqual([]);
 });

@@ -25,7 +25,7 @@ test('the welcome of a Founding buyer shows the receipt and exactly one job: sen
   expect(within(dialog).getByLabelText('Times that suit you (optional)')).toBeInTheDocument();
   expect(within(dialog).getByRole('button', { name: 'Send to Colliedesk' })).toHaveClass('primary-action');
   expect(dialog.querySelectorAll('.primary-action')).toHaveLength(1);
-  expect(within(dialog).getByRole('link', { name: 'Import it myself' })).toHaveAttribute('href', '/settings/import-freshdesk');
+  expect(within(dialog).getByRole('link', { name: 'Import it myself' })).toHaveAttribute('href', '/settings/data');
   expect(within(dialog).getByRole('button', { name: 'Later' })).toBeInTheDocument();
   expect(within(dialog).queryByText(/receipt sent to/i)).not.toBeInTheDocument();
 });
@@ -129,4 +129,21 @@ test('once the request is sent, focus moves to Done, so the keyboard stays in th
   await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Send to Colliedesk' })); });
   const done = await within(dialog).findByRole('button', { name: 'Done' });
   expect(done).toHaveFocus();
+});
+
+// Opened from the import page or the inbox's start pane (#267): the address starts with the latest import's
+// Freshdesk account, and "Import it myself" is left out, since the person is on the import already.
+test('opened beside the import, the form starts with the imported account and offers no way back to the import', async () => {
+  const { onSend, dialog } = open({ welcome: undefined, plan: 'founding', defaultAddress: 'anhduong-support-quoc-te.freshdesk.com', selfServe: false });
+  expect(within(dialog).getByLabelText('Freshdesk address')).toHaveValue('anhduong-support-quoc-te.freshdesk.com');
+  expect(within(dialog).queryByRole('link', { name: 'Import it myself' })).not.toBeInTheDocument();
+  expect(within(dialog).getByRole('button', { name: 'Later' })).toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Send to Colliedesk' }));
+  await waitFor(() => expect(onSend).toHaveBeenCalledWith({ freshdesk_address: 'anhduong-support-quoc-te.freshdesk.com', times: '' }));
+});
+
+test('without an earlier import the address starts empty', () => {
+  const { dialog } = open({ welcome: undefined, plan: 'team25' });
+  expect(within(dialog).getByLabelText('Freshdesk address')).toHaveValue('');
+  expect(within(dialog).getByRole('link', { name: 'Import it myself' })).toBeInTheDocument();
 });

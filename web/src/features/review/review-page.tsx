@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { IntakeGathering, IntakeStats } from '../../api/intake';
 import type { IntakeSummary } from '../../api/intake-summary';
 import { Choice } from '../../ui/choice';
+import { HelpTip } from '../../ui/help-tip';
 import { panelID, tabID, Tabs } from '../../ui/tabs';
 import { scopeName } from '../settings/ai-levels';
 import { reviewMessages as m } from './review-messages';
@@ -19,7 +20,7 @@ interface ReviewPageProps {
   onFilter: (filter: string) => void;
   scopes: IntakeSummary['scopes'];
   waitingCount?: number;
-  // decidingCount is how many cards wait for AI (intake on Auto) before the rules decide them.
+  // decidingCount is how many cards wait for AI (intake on) before they are applied or wait for a person.
   decidingCount?: number;
   stats?: IntakeStats;
   items?: IntakeGathering[];
@@ -55,7 +56,7 @@ function StatsLine({ stats }: { stats: IntakeStats }) {
   if (stats.gatherings === 0) return <p className="review-stats muted-copy">{m.statsNone}</p>;
   const opened = (stats.by_state.created ?? 0) + (stats.by_state.attached ?? 0);
   return <p className="review-stats muted-copy"><span>{m.stats(stats.gatherings, opened)}</span>
-    {stats.ai_decisions > 0 && <span>{m.statsCorrected(stats.ai_corrected, stats.ai_decisions)}</span>}</p>;
+    {stats.ai_decisions > 0 && <span>{m.statsCorrected(stats.ai_corrected, stats.ai_decisions)}<HelpTip label={m.statsCorrectedLabel} text={m.statsCorrectedWhy} /></span>}</p>;
 }
 
 // ReviewPage is the intake queue of chat channels (docs/user/review.md): Waiting, what AI set aside, and
@@ -72,7 +73,7 @@ export function ReviewPage({ available, tab, onTab, filter, onFilter, scopes, wa
       {!available ? <p className="empty-copy">{m.noChatChannels}</p> : <>
         {stats && <StatsLine stats={stats} />}
         <div className="review-bar">
-          <Tabs prefix="review" label={m.tabs} value={tab} onChange={onTab}
+          <Tabs prefix="review" variant="underline" label={m.tabs} value={tab} onChange={onTab}
             tabs={[{ id: 'waiting', label: m.waiting, count: waitingCount }, { id: 'dismissed', label: m.aiDismissed }, { id: 'decided', label: m.decided }]} />
           {filters.length > 2 && (filters.length <= maxChoices
             ? <Choice legend={m.filter} hideLegend value={filter} onChange={onFilter} items={filters} />
@@ -83,7 +84,7 @@ export function ReviewPage({ available, tab, onTab, filter, onFilter, scopes, wa
         </div>
         <p role="status" className="review-notice">{notice}</p>
         <section role="tabpanel" id={panelID('review', tab)} aria-labelledby={tabID('review', tab)} className="intake-list">
-          {tab === 'waiting' && decidingCount !== undefined && decidingCount > 0 && <p className="muted-copy">{m.deciding(decidingCount)}</p>}
+          {tab === 'waiting' && decidingCount !== undefined && decidingCount > 0 && <p className="muted-copy">{m.deciding(decidingCount)}<HelpTip label={m.decidingLabel} text={m.decidingWhy} /></p>}
           {loading && !items && <p role="status" className="empty-copy">{m.loading}</p>}
           {failed && <div className="empty-copy"><p role="alert" className="error-copy">{m.failed}</p>
             <button type="button" onClick={onRetry}>{m.tryAgain}</button></div>}

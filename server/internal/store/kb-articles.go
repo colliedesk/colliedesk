@@ -21,18 +21,49 @@ const kbArticleChangeColumns = `v.version,v.kind,v.restored_from_version,v.chang
 
 // kbArticleSelect reads articles a with their newest version; extra columns follow the change columns.
 func kbArticleSelect(extra, join string) string {
-	return `SELECT a.id::text,a.number,a.collection_id::text,a.position,a.title,a.slug,a.status,a.published_at,a.author_agent_id::text,a.created_at,a.updated_at,` +
-		kbArticleChangeColumns + extra + `
+	return `SELECT a.id::text,a.number,a.collection_id::text,a.position,a.title,a.slug,a.status,a.published_at,a.author_agent_id::text,a.created_at,` + kbArticleToken + `,` + kbHasDraft + `,` +
+		kbArticleVisibilityColumns + `,` + kbArticleChangeColumns + extra + `
 	FROM kb_articles a
 	LEFT JOIN LATERAL (SELECT * FROM kb_article_versions x WHERE x.workspace_id=a.workspace_id AND x.article_id=a.id ORDER BY x.version DESC LIMIT 1) v ON true
 	LEFT JOIN agents p ON p.workspace_id=v.workspace_id AND p.id=v.changed_by_agent_id` + join
+}
+
+// fillKBCollectionIDs sets the CollectionIDs of articles read by scanKBSummary: the home first, then the
+// other collections outside the trash each is listed in, by name. One query for the whole page.
+func fillKBCollectionIDs(ctx context.Context, tx pgx.Tx, workspaceID string, items ...*domain.KBArticleSummary) error {
+	ids := make([]string, 0, len(items))
+	byID := make(map[string]*domain.KBArticleSummary, len(items))
+	for _, item := range items {
+		item.CollectionIDs = []string{item.CollectionID}
+		ids = append(ids, item.ID)
+		byID[item.ID] = item
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `SELECT x.article_id::text, x.collection_id::text FROM kb_article_collections x
+		JOIN kb_collections c ON c.workspace_id=x.workspace_id AND c.id=x.collection_id AND c.deleted_at IS NULL
+		WHERE x.workspace_id=$1 AND x.article_id=ANY($2::uuid[]) ORDER BY lower(c.name), c.id`, workspaceID, ids)
+	if err != nil {
+		return fmt.Errorf("read knowledge base article collections: %w", err)
+	}
+	var articleID, collectionID string
+	if _, err := pgx.ForEachRow(rows, []any{&articleID, &collectionID}, func() error {
+		if item := byID[articleID]; item != nil && collectionID != item.CollectionID {
+			item.CollectionIDs = append(item.CollectionIDs, collectionID)
+		}
+		return nil
+	}); err != nil {
+		return fmt.Errorf("read knowledge base article collections: %w", err)
+	}
+	return nil
 }
 
 func scanKBSummary(row pgx.Row, extra ...any) (domain.KBArticleSummary, error) {
 	var item domain.KBArticleSummary
 	var change changeRow
 	targets := append([]any{&item.ID, &item.Number, &item.CollectionID, &item.Position, &item.Title, &item.Slug, &item.Status, &item.PublishedAt, &item.AuthorAgentID,
-		&item.CreatedAt, &item.UpdatedAt}, change.targets()...)
+		&item.CreatedAt, &item.UpdatedAt, &item.HasDraft, &item.Visibility, &item.EffectiveVisibility}, change.targets()...)
 	if err := row.Scan(append(targets, extra...)...); err != nil {
 		return item, err
 	}
@@ -46,9 +77,10 @@ func readKBArticle(ctx context.Context, tx pgx.Tx, workspaceID, id string) (doma
 	var article domain.KBArticle
 	var excludedAt *time.Time
 	var excludedBy, excludedByName *string
-	summary, err := scanKBSummary(tx.QueryRow(ctx, kbArticleSelect(`,a.body_md,a.seo_title,a.seo_description,a.source_html IS NOT NULL,a.deleted_at,a.ai_excluded_at,a.ai_excluded_by_agent_id::text,COALESCE(NULLIF(x.display_name,''),x.email)`,
+	var gap, reply, mail []byte
+	summary, err := scanKBSummary(tx.QueryRow(ctx, kbArticleSelect(`,a.body_md,a.seo_title,a.seo_description,a.show_contents,a.source_html IS NOT NULL,a.deleted_at,a.ai_excluded_at,a.ai_excluded_by_agent_id::text,COALESCE(NULLIF(x.display_name,''),x.email),a.source_meta->'gap',a.source_meta->'reply',a.source_meta->'email'`,
 		` LEFT JOIN agents x ON x.workspace_id=a.workspace_id AND x.id=a.ai_excluded_by_agent_id`)+` WHERE a.workspace_id=$1 AND a.id=$2`, workspaceID, id),
-		&article.BodyMD, &article.SEOTitle, &article.SEODescription, &article.HasSourceHTML, &article.DeletedAt, &excludedAt, &excludedBy, &excludedByName)
+		&article.BodyMD, &article.SEOTitle, &article.SEODescription, &article.ShowContents, &article.HasSourceHTML, &article.DeletedAt, &excludedAt, &excludedBy, &excludedByName, &gap, &reply, &mail)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return article, domain.ErrKBArticleNotFound
 	}
@@ -62,19 +94,30 @@ func readKBArticle(ctx context.Context, tx pgx.Tx, workspaceID, id string) (doma
 			article.AIExclusion.By = &domain.SavedReplyPerson{AgentID: excludedBy, Name: *excludedByName}
 		}
 	}
-	rows, err := tx.Query(ctx, `SELECT locale,title,body_md,updated_at FROM kb_article_translations WHERE workspace_id=$1 AND article_id=$2 ORDER BY locale`, workspaceID, id)
-	if err != nil {
+	if err := fillKBSummaries(ctx, tx, workspaceID, &article.KBArticleSummary); err != nil {
 		return article, err
 	}
-	article.Translations, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.KBArticleTranslation, error) {
-		var translation domain.KBArticleTranslation
-		err := row.Scan(&translation.Locale, &translation.Title, &translation.BodyMD, &translation.UpdatedAt)
-		translation.UpdatedAt = domain.UTC(translation.UpdatedAt)
-		return translation, err
-	})
-	if article.Translations == nil {
-		article.Translations = []domain.KBArticleTranslation{}
+	article.VisibilityWarningHelpCenterID = article.WarningHelpCenterID
+	if article.GapSource, err = readKBArticleGapSource(ctx, tx, workspaceID, gap); err != nil {
+		return article, err
 	}
+	if article.ReplySource, err = readKBArticleReplySource(ctx, tx, workspaceID, reply); err != nil {
+		return article, err
+	}
+	article.EmailSource = readKBArticleEmailSource(mail)
+	if err := readKBVisibilityFrom(ctx, tx, workspaceID, &article); err != nil {
+		return article, err
+	}
+	if article.Draft, err = readKBArticleDraft(ctx, tx, workspaceID, article); err != nil {
+		return article, err
+	}
+	if err := fillKBArticleAttachments(ctx, tx, workspaceID, &article); err != nil {
+		return article, err
+	}
+	if err := fillKBDraftTags(ctx, tx, workspaceID, &article); err != nil {
+		return article, err
+	}
+	article.Translations, err = listKBArticleTranslations(ctx, tx, workspaceID, id)
 	return article, err
 }
 
@@ -93,14 +136,11 @@ const (
 	KBSortManual = "manual"
 )
 
-// KBArticleFilter selects articles outside the trash. Query matches every word of Query as a word or
-// the start of one, or Query inside the title; a search orders by relevance. Without one, Sort orders
-// the list; empty is KBSortManual inside a collection and KBSortRecent otherwise.
-type KBArticleFilter struct {
-	Query, Status, CollectionID, Sort string
-	Limit                             int
-	Cursor                            string
-}
+// The review states of an article's unpublished text an article list narrows to.
+const (
+	KBInReview = "in_review"
+	KBApproved = "approved"
+)
 
 // likePattern escapes the wildcards of ILIKE so the text matches as typed.
 var likePattern = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
@@ -127,31 +167,30 @@ func (s *Store) ListKBArticles(ctx context.Context, workspaceID string, filter K
 	}
 	query := strings.TrimSpace(filter.Query)
 	args := []any{workspaceID, query, filter.Limit + 1, offset}
-	where := ` WHERE a.workspace_id=$1 AND a.deleted_at IS NULL`
-	if filter.Status != "" {
-		args = append(args, filter.Status)
-		where += fmt.Sprintf(` AND a.status=$%d`, len(args))
-	}
-	if filter.CollectionID != "" {
-		if !savedReplyID.MatchString(filter.CollectionID) {
-			return []domain.KBArticleSummary{}, "", nil
-		}
-		args = append(args, filter.CollectionID)
-		where += fmt.Sprintf(` AND a.collection_id=$%d`, len(args))
+	where, args, ok := filter.where(args)
+	if !ok {
+		return []domain.KBArticleSummary{}, "", nil
 	}
 	sort := filter.Sort
-	if sort == "" && filter.CollectionID != "" {
+	if sort == "" && filter.CollectionID != "" && !filter.IncludeSubcollections {
 		sort = KBSortManual
 	}
 	order := ` ORDER BY a.updated_at DESC, a.id DESC`
 	join, with := ``, ``
 	switch {
-	case query == "" && sort == KBSortManual && filter.CollectionID != "":
-		order = ` ORDER BY a.position, lower(a.title), a.number`
+	case query == "" && sort == KBSortManual && filter.CollectionID != "" && !filter.IncludeSubcollections:
+		join = kbArticleCollection
+		order = ` ORDER BY ` + kbArticlesBy(kbArticleMode, `a.position`, `a.title`)
 	case query == "" && sort == KBSortManual:
-		// Across collections, as the help center lists them: a collection's articles, then its collections'.
-		with, join = kbTreeOrder, ` LEFT JOIN tree k ON k.id=a.collection_id`
-		order = ` ORDER BY k.path NULLS LAST, a.position, lower(a.title), a.number`
+		// Across collections, as the help center lists them: a collection's articles, then those listed in
+		// it from another home, then its collections'. An article listed twice shows once, at its first place.
+		inside := `true`
+		if filter.CollectionID != "" {
+			args = append(args, filter.CollectionID)
+			inside = `l.id = ANY(` + fmt.Sprintf(kbLiveSubtreeSQL, len(args)) + `)`
+		}
+		with, join = kbTreeOrder, kbFirstListing(inside)
+		order = ` ORDER BY fl.path NULLS LAST, fl.extra, ` + kbArticlesBy(kbArticleMode, `CASE WHEN fl.extra THEN 0 ELSE a.position END`, `a.title`)
 	}
 	if query != "" {
 		args = append(args, "%"+likePattern.Replace(query)+"%")
@@ -162,11 +201,22 @@ func (s *Store) ListKBArticles(ctx context.Context, workspaceID string, filter K
 		where += ` AND $2::text = ''`
 	}
 	items, err := scoped(ctx, s, workspaceID, func(tx pgx.Tx) ([]domain.KBArticleSummary, error) {
+		if err := checkKBFilterLocale(ctx, tx, workspaceID, filter.Locale); err != nil {
+			return nil, err
+		}
 		rows, err := tx.Query(ctx, with+kbArticleSelect(``, join)+where+order+` LIMIT $3 OFFSET $4`, args...)
 		if err != nil {
 			return nil, err
 		}
-		return pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.KBArticleSummary, error) { return scanKBSummary(row) })
+		items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.KBArticleSummary, error) { return scanKBSummary(row) })
+		if err != nil {
+			return nil, err
+		}
+		pointers := make([]*domain.KBArticleSummary, len(items))
+		for index := range items {
+			pointers[index] = &items[index]
+		}
+		return items, fillKBSummaries(ctx, tx, workspaceID, pointers...)
 	})
 	if err != nil {
 		return nil, "", fmt.Errorf("list knowledge base articles: %w", err)
@@ -197,7 +247,7 @@ func (s *Store) ListTrashedKBArticles(ctx context.Context, workspaceID string, l
 		if err != nil {
 			return nil, err
 		}
-		return pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.TrashedKBArticle, error) {
+		items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.TrashedKBArticle, error) {
 			var item domain.TrashedKBArticle
 			var deleterID, deleterName *string
 			summary, err := scanKBSummary(row, &item.DeletedAt, &deleterID, &deleterName)
@@ -209,6 +259,14 @@ func (s *Store) ListTrashedKBArticles(ctx context.Context, workspaceID string, l
 			item.PurgesAt = item.DeletedAt.Add(domain.KBTrashRetention)
 			return item, nil
 		})
+		if err != nil {
+			return nil, err
+		}
+		pointers := make([]*domain.KBArticleSummary, len(items))
+		for index := range items {
+			pointers[index] = &items[index].KBArticleSummary
+		}
+		return items, fillKBSummaries(ctx, tx, workspaceID, pointers...)
 	})
 	if err != nil {
 		return nil, "", fmt.Errorf("list knowledge base article trash: %w", err)
@@ -226,14 +284,24 @@ func (s *Store) ListTrashedKBArticles(ctx context.Context, workspaceID string, l
 // text points at, and bumps the knowledge base version. The caller changed the row in tx first, so
 // the row lock orders concurrent versions of one article.
 func addKBArticleVersion(ctx context.Context, tx pgx.Tx, workspaceID, articleID string, actor Actor, kind string, restoredFrom *int) error {
-	if _, err := tx.Exec(ctx, `INSERT INTO kb_article_versions(workspace_id,article_id,version,kind,restored_from_version,title,slug,body_md,seo_title,seo_description,status,collection_id,
-			changed_by_agent_id,token_id,token_label,agent_request_id,created_at)
+	return addKBArticleVersionNaming(ctx, tx, workspaceID, articleID, actor, kind, restoredFrom, nil, nil)
+}
+
+// addKBArticleVersionNaming is addKBArticleVersion for a version that also names the author before
+// and after (kind author_change): versions are never updated once written.
+func addKBArticleVersionNaming(ctx context.Context, tx pgx.Tx, workspaceID, articleID string, actor Actor, kind string, restoredFrom *int, authorFrom, authorTo *string) error {
+	var status string
+	if err := tx.QueryRow(ctx, `INSERT INTO kb_article_versions(workspace_id,article_id,version,kind,restored_from_version,title,slug,body_md,seo_title,seo_description,show_contents,status,collection_id,
+			changed_by_agent_id,token_id,token_label,agent_request_id,created_at,author_from_agent_id,author_to_agent_id)
 		SELECT a.workspace_id,a.id,COALESCE((SELECT max(version) FROM kb_article_versions WHERE workspace_id=$1 AND article_id=$2),0)+1,
-			$3,$4,a.title,a.slug,a.body_md,a.seo_title,a.seo_description,a.status,a.collection_id,$5,t.id,t.label,$7,clock_timestamp()
+			$3,$4,a.title,a.slug,a.body_md,a.seo_title,a.seo_description,a.show_contents,a.status,a.collection_id,$5,t.id,t.label,$7,clock_timestamp(),$8,$9
 		FROM kb_articles a LEFT JOIN sessions t ON t.workspace_id=a.workspace_id AND t.id=$6
-		WHERE a.workspace_id=$1 AND a.id=$2`,
-		workspaceID, articleID, kind, restoredFrom, optionalID(actor.AgentID), optionalID(actor.TokenID), optionalID(actor.RequestID)); err != nil {
+		WHERE a.workspace_id=$1 AND a.id=$2 RETURNING status`,
+		workspaceID, articleID, kind, restoredFrom, optionalID(actor.AgentID), optionalID(actor.TokenID), optionalID(actor.RequestID), authorFrom, authorTo).Scan(&status); err != nil {
 		return fmt.Errorf("record knowledge base article version: %w", err)
+	}
+	if err := noteKBTextWriter(ctx, tx, workspaceID, articleID, nil, actor, kind, status); err != nil {
+		return err
 	}
 	if _, err := linkKBMedia(ctx, tx, workspaceID, articleID); err != nil {
 		return err
@@ -251,6 +319,7 @@ func linkKBMedia(ctx context.Context, tx pgx.Tx, workspaceID, articleID string) 
 	var text string
 	if err := tx.QueryRow(ctx, `SELECT a.body_md || ' ' || COALESCE((SELECT string_agg(t.body_md, ' ') FROM kb_article_translations t
 			WHERE t.workspace_id=a.workspace_id AND t.article_id=a.id), '')
+			|| ' ' || COALESCE((SELECT string_agg(d.body_md, ' ') FROM kb_article_drafts d WHERE d.workspace_id=a.workspace_id AND d.article_id=a.id), '')
 		FROM kb_articles a WHERE a.workspace_id=$1 AND a.id=$2`, workspaceID, articleID).Scan(&text); err != nil {
 		return nil, fmt.Errorf("read knowledge base article texts: %w", err)
 	}
@@ -334,7 +403,7 @@ func admitKBArticle(ctx context.Context, tx pgx.Tx, workspaceID string) (int64, 
 	}
 	var number int64
 	if err := tx.QueryRow(ctx, `INSERT INTO help_centers(workspace_id,last_article_number) VALUES($1,1)
-		ON CONFLICT (workspace_id) DO UPDATE SET last_article_number=help_centers.last_article_number+1 RETURNING last_article_number`, workspaceID).Scan(&number); err != nil {
+		ON CONFLICT (workspace_id) WHERE primary_help_center DO UPDATE SET last_article_number=help_centers.last_article_number+1 RETURNING last_article_number`, workspaceID).Scan(&number); err != nil {
 		return 0, fmt.Errorf("number the article: %w", err)
 	}
 	return number, nil
@@ -355,65 +424,224 @@ func checkKBCollection(ctx context.Context, tx pgx.Tx, workspaceID, id string) e
 	return err
 }
 
+// checkKBExtraCollections refuses extra collections of an article with home collection home that are
+// not ids, are named twice (or are the home), or are missing or in the trash in this workspace; it takes
+// the same share lock as checkKBCollection, in id order.
+func checkKBExtraCollections(ctx context.Context, tx pgx.Tx, workspaceID, home string, extras []string) ([]string, error) {
+	if len(extras) >= domain.MaxKBCollections {
+		return nil, &domain.InvalidKBError{Message: fmt.Sprintf("An article is listed in at most %d collections.", domain.MaxKBCollections)}
+	}
+	seen := map[string]bool{strings.ToLower(home): true}
+	cleaned := make([]string, 0, len(extras))
+	for _, id := range extras {
+		if !savedReplyID.MatchString(id) {
+			return nil, &domain.InvalidKBError{Message: fmt.Sprintf("%q in collection_ids is not a collection id; list them with GET /api/v1/kb/collections.", id)}
+		}
+		id = strings.ToLower(id)
+		if seen[id] {
+			return nil, &domain.InvalidKBError{Message: fmt.Sprintf("Collection %s is in collection_ids twice; name each collection once, the home first.", id)}
+		}
+		seen[id] = true
+		cleaned = append(cleaned, id)
+	}
+	rows, err := tx.Query(ctx, `SELECT id::text FROM kb_collections WHERE workspace_id=$1 AND id=ANY($2::uuid[]) AND deleted_at IS NULL ORDER BY id FOR SHARE`, workspaceID, cleaned)
+	if err != nil {
+		return nil, err
+	}
+	live, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range cleaned {
+		if !slices.Contains(live, id) {
+			return nil, &domain.InvalidKBError{Message: fmt.Sprintf("Collection %s was not found in this workspace, or it is in the trash; list them with GET /api/v1/kb/collections.", id)}
+		}
+	}
+	return cleaned, nil
+}
+
+// setKBArticleCollections lists the article in extras besides its home and nowhere else outside the
+// trash: a link to a collection in the trash stays, so restoring that collection lists the article again.
+func setKBArticleCollections(ctx context.Context, tx pgx.Tx, workspaceID, articleID string, extras []string) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM kb_article_collections x USING kb_collections c
+		WHERE x.workspace_id=$1 AND x.article_id=$2 AND c.workspace_id=x.workspace_id AND c.id=x.collection_id
+			AND (c.deleted_at IS NULL OR c.id=(SELECT collection_id FROM kb_articles WHERE workspace_id=$1 AND id=$2)) AND x.collection_id <> ALL($3::uuid[])`,
+		workspaceID, articleID, extras); err != nil {
+		return fmt.Errorf("unlist knowledge base article: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO kb_article_collections(workspace_id,article_id,collection_id)
+		SELECT $1,$2,id FROM unnest($3::uuid[]) id ON CONFLICT DO NOTHING`, workspaceID, articleID, extras); err != nil {
+		return fmt.Errorf("list knowledge base article: %w", err)
+	}
+	return nil
+}
+
 // KBArticleInput is a new article; an empty Slug is made from the title, an empty Status is a draft.
+// ExtraCollectionIDs list it in more collections besides its home, CollectionID.
 type KBArticleInput struct {
 	CollectionID, Title, Slug, BodyMD, Status string
+	ExtraCollectionIDs                        []string
+	// Visibility is who may see the article (domain.KBVisibilities); empty is everyone.
+	Visibility string
 	// SEOTitle and SEODescription are the search fields; empty uses the defaults.
 	SEOTitle, SEODescription string
+	// ShowContents turns the article's list of headings on its page on or off; nil leaves it on.
+	ShowContents *bool
+	// TemplateID copies that template's body as BodyMD, which is then empty. The article keeps the
+	// copy: editing the template later never changes it.
+	TemplateID string
+	// BodyFromCollection starts the article from its home collection's default template, if it has
+	// one; BodyMD is then empty.
+	BodyFromCollection bool
+	// Tags are the article's tags; domain.CleanKBTags cleans them.
+	Tags []string
+	// GapID and GapConversationIDs record, in source_meta, the knowledge gap a draft was written
+	// for and the conversations it was written from; GapRequested that a person started it from the
+	// conversations that asked for it.
+	GapID              string
+	GapConversationIDs []string
+	GapRequested       bool
+	// Reply records, in source_meta, the sent reply the article was made from, already masked.
+	Reply *domain.KBArticleReplySource
+	// Email records, in source_meta, the sender and date of the mail a forward to the knowledge base
+	// address carried.
+	Email *domain.KBArticleEmailSource
 }
 
 // CreateKBArticle adds an article with the next number of the workspace and its first version.
 func (s *Store) CreateKBArticle(ctx context.Context, workspaceID string, actor Actor, input KBArticleInput) (domain.KBArticle, error) {
-	title, err := domain.CleanKBText("title", input.Title, domain.MaxKBArticleTitle)
+	title, err := prepareKBArticle(&input)
 	if err != nil {
 		return domain.KBArticle{}, err
+	}
+	article, err := scoped(ctx, s, workspaceID, func(tx pgx.Tx) (domain.KBArticle, error) {
+		return insertKBArticle(ctx, tx, workspaceID, actor, title, input)
+	})
+	return article, kbError("create knowledge base article", err)
+}
+
+// InsertKBArticle is CreateKBArticle in the caller's transaction of the workspace: the AI queue writes
+// an article and what it was written for together.
+func InsertKBArticle(ctx context.Context, tx pgx.Tx, workspaceID string, actor Actor, input KBArticleInput) (domain.KBArticle, error) {
+	title, err := prepareKBArticle(&input)
+	if err != nil {
+		return domain.KBArticle{}, err
+	}
+	return insertKBArticle(ctx, tx, workspaceID, actor, title, input)
+}
+
+// prepareKBArticle checks and cleans a new article before anything is written, filling in the slug,
+// status and visibility it defaults to, and returns its clean title.
+func prepareKBArticle(input *KBArticleInput) (string, error) {
+	title, err := domain.CleanKBText("title", input.Title, domain.MaxKBArticleTitle)
+	if err != nil {
+		return "", err
 	}
 	if input.Slug == "" {
 		input.Slug = domain.Slugify(title, "article")
 	} else if err := domain.CheckKBSlug(input.Slug); err != nil {
-		return domain.KBArticle{}, err
+		return "", err
 	}
-	if err := domain.CheckKBBody(input.BodyMD); err != nil {
-		return domain.KBArticle{}, err
+	if err := cleanKBBody(&input.BodyMD); err != nil {
+		return "", err
 	}
 	if input.SEOTitle, err = domain.CleanKBSEO("search title", input.SEOTitle, domain.MaxKBSEOTitle); err != nil {
-		return domain.KBArticle{}, err
+		return "", err
 	}
 	if input.SEODescription, err = domain.CleanKBSEO("meta description", input.SEODescription, domain.MaxKBSEODescription); err != nil {
-		return domain.KBArticle{}, err
+		return "", err
 	}
 	if input.Status == "" {
 		input.Status = domain.KBDraft
 	}
 	if err := domain.CheckKBStatus(input.Status); err != nil {
-		return domain.KBArticle{}, err
+		return "", err
 	}
-	article, err := scoped(ctx, s, workspaceID, func(tx pgx.Tx) (domain.KBArticle, error) {
-		number, err := admitKBArticle(ctx, tx, workspaceID)
-		if err != nil {
-			return domain.KBArticle{}, err
-		}
-		if err := checkKBCollection(ctx, tx, workspaceID, input.CollectionID); err != nil {
-			return domain.KBArticle{}, err
-		}
-		var id string
-		if err := tx.QueryRow(ctx, `INSERT INTO kb_articles(workspace_id,collection_id,number,title,slug,body_md,status,published_at,author_agent_id,position,seo_title,seo_description)
-			VALUES($1,$2,$3,$4,$5,$6,$7,CASE WHEN $7='published' THEN clock_timestamp() END,$8,`+kbArticleEnd(`$2::uuid`)+`,$9,$10) RETURNING id::text`,
-			workspaceID, input.CollectionID, number, title, input.Slug, input.BodyMD, input.Status, optionalID(actor.AgentID), input.SEOTitle, input.SEODescription).Scan(&id); err != nil {
-			return domain.KBArticle{}, err
-		}
-		if err := addKBArticleVersion(ctx, tx, workspaceID, id, actor, domain.KBArticleCreated, nil); err != nil {
-			return domain.KBArticle{}, err
-		}
-		return readKBArticle(ctx, tx, workspaceID, id)
-	})
-	return article, kbError("create knowledge base article", err)
+	if input.Visibility == "" {
+		input.Visibility = domain.KBVisibleEveryone
+	}
+	if err := domain.CheckKBVisibility(input.Visibility); err != nil {
+		return "", err
+	}
+	if input.Tags, err = domain.CleanKBTags(input.Tags); err != nil {
+		return "", err
+	}
+	return title, nil
 }
 
-// KBArticleChange is a partial update of an article; a nil field stays as it is.
+// insertKBArticle writes an article prepareKBArticle checked, with its collections, tags and first
+// version, inside tx.
+func insertKBArticle(ctx context.Context, tx pgx.Tx, workspaceID string, actor Actor, title string, input KBArticleInput) (domain.KBArticle, error) {
+	number, err := admitKBArticle(ctx, tx, workspaceID)
+	if err != nil {
+		return domain.KBArticle{}, err
+	}
+	if err := checkKBCollection(ctx, tx, workspaceID, input.CollectionID); err != nil {
+		return domain.KBArticle{}, err
+	}
+	extras, err := checkKBExtraCollections(ctx, tx, workspaceID, input.CollectionID, input.ExtraCollectionIDs)
+	if err != nil {
+		return domain.KBArticle{}, err
+	}
+	if input.BodyMD, err = kbArticleStartingBody(ctx, tx, workspaceID, input); err != nil {
+		return domain.KBArticle{}, err
+	}
+	var id string
+	if err := tx.QueryRow(ctx, `INSERT INTO kb_articles(workspace_id,collection_id,number,title,slug,body_md,status,published_at,author_agent_id,position,seo_title,seo_description,show_contents,visibility)
+		VALUES($1,$2,$3,$4,$5,$6,$7,CASE WHEN $7='published' THEN clock_timestamp() END,$8,`+kbArticleEnd(`$2::uuid`)+`,$9,$10,COALESCE($11,true),$12) RETURNING id::text`,
+		workspaceID, input.CollectionID, number, title, input.Slug, input.BodyMD, input.Status, optionalID(actor.AgentID), input.SEOTitle, input.SEODescription, input.ShowContents,
+		input.Visibility).Scan(&id); err != nil {
+		return domain.KBArticle{}, err
+	}
+	if err := setKBArticleCollections(ctx, tx, workspaceID, id, extras); err != nil {
+		return domain.KBArticle{}, err
+	}
+	if err := replaceKBArticleTags(ctx, tx, workspaceID, id, input.Tags); err != nil {
+		return domain.KBArticle{}, err
+	}
+	if err := writeKBArticleSource(ctx, tx, workspaceID, id, input); err != nil {
+		return domain.KBArticle{}, err
+	}
+	if err := addKBArticleVersion(ctx, tx, workspaceID, id, actor, domain.KBArticleCreated, nil); err != nil {
+		return domain.KBArticle{}, err
+	}
+	article, err := readKBArticle(ctx, tx, workspaceID, id)
+	if err != nil {
+		return domain.KBArticle{}, err
+	}
+	return article, guardKBPublish(ctx, tx, workspaceID, id, nil, kbPublishState{}, articlePublishState(article))
+}
+
+// KBArticleChange is a partial update of an article; a nil field stays as it is. ExtraCollectionIDs
+// replaces the collections it is listed in besides its home; without it, a new home leaves the others
+// as they are, except the new home itself.
 type KBArticleChange struct {
 	Title, Slug, BodyMD, CollectionID, Status *string
 	SEOTitle, SEODescription                  *string
+	ShowContents                              *bool
+	ExtraCollectionIDs                        *[]string
+	// Autosave records no version: an editor saving while the person types changes only the title
+	// and the text, and the next save records them.
+	Autosave bool
+	// Visibility applies at once, also to a published article, and is not a version of its text.
+	Visibility *string
+	// Tags replaces the article's tags; a published article's go to its draft, as its text does.
+	Tags *[]string
+	// AuthorAgentID credits the article to another active team member at once, also on a published
+	// article, as a version of kind author_change.
+	AuthorAgentID *string
+	// Position puts the article back at this place in its collection, as undo of a bulk move does;
+	// without it a move goes to the end of the new collection.
+	Position *int
+}
+
+// immediate tells whether the change sets something that applies at once, and whether that is all
+// it sets.
+func (change KBArticleChange) immediate() (some, only bool) {
+	rest := change
+	rest.Visibility, rest.AuthorAgentID = nil, nil
+	some = change.Visibility != nil || change.AuthorAgentID != nil
+	return some, some && rest == (KBArticleChange{})
 }
 
 // UpdateKBArticle changes a live article and records the version. seen is the updated_at the client read.
@@ -434,7 +662,7 @@ func (s *Store) UpdateKBArticle(ctx context.Context, workspaceID string, actor A
 		}
 	}
 	if change.BodyMD != nil {
-		if err := domain.CheckKBBody(*change.BodyMD); err != nil {
+		if err := cleanKBBody(change.BodyMD); err != nil {
 			return domain.KBArticle{}, err
 		}
 	}
@@ -442,6 +670,18 @@ func (s *Store) UpdateKBArticle(ctx context.Context, workspaceID string, actor A
 		if err := domain.CheckKBStatus(*change.Status); err != nil {
 			return domain.KBArticle{}, err
 		}
+	}
+	if change.Visibility != nil {
+		if err := domain.CheckKBVisibility(*change.Visibility); err != nil {
+			return domain.KBArticle{}, err
+		}
+	}
+	if change.Tags != nil {
+		tags, err := domain.CleanKBTags(*change.Tags)
+		if err != nil {
+			return domain.KBArticle{}, err
+		}
+		change.Tags = &tags
 	}
 	for _, field := range []struct {
 		value **string
@@ -457,36 +697,121 @@ func (s *Store) UpdateKBArticle(ctx context.Context, workspaceID string, actor A
 		}
 		*field.value = &cleaned
 	}
-	return s.changeKBArticle(ctx, workspaceID, actor, id, seen, domain.KBArticleEdited, nil, change.CollectionID != nil, func(tx pgx.Tx) error {
-		if change.CollectionID != nil {
-			if err := checkKBCollection(ctx, tx, workspaceID, *change.CollectionID); err != nil {
-				return err
+	// Unpublishing folds the draft into the article, which may move it.
+	places := change.CollectionID != nil || change.Visibility != nil || (change.Status != nil && *change.Status == domain.KBDraft)
+	article, err := scoped(ctx, s, workspaceID, func(tx pgx.Tx) (domain.KBArticle, error) {
+		if places {
+			if err := lockKB(ctx, tx, workspaceID); err != nil {
+				return domain.KBArticle{}, err
 			}
 		}
-		_, err := tx.Exec(ctx, `UPDATE kb_articles SET title=COALESCE($3,title), slug=COALESCE($4,slug), body_md=COALESCE($5,body_md),
-			position=CASE WHEN $6::uuid IS DISTINCT FROM collection_id AND $6::uuid IS NOT NULL THEN `+kbArticleEnd(`$6::uuid`)+` ELSE position END,
-			collection_id=COALESCE($6::uuid,collection_id), status=COALESCE($7,status),
-			published_at=CASE WHEN COALESCE($7,status)='published' THEN COALESCE(published_at, clock_timestamp()) END,
-			seo_title=COALESCE($8,seo_title), seo_description=COALESCE($9,seo_description), updated_at=clock_timestamp()
-			WHERE workspace_id=$1 AND id=$2`, workspaceID, id, change.Title, change.Slug, change.BodyMD, change.CollectionID, change.Status, change.SEOTitle, change.SEODescription)
-		return err
+		status, _, err := lockKBArticle(ctx, tx, workspaceID, id, seen)
+		if err != nil {
+			return domain.KBArticle{}, err
+		}
+		if some, only := change.immediate(); some {
+			if change.Visibility != nil {
+				if err := setKBArticleVisibility(ctx, tx, workspaceID, id, *change.Visibility); err != nil {
+					return domain.KBArticle{}, err
+				}
+			}
+			if change.AuthorAgentID != nil {
+				if err := setKBArticleAuthor(ctx, tx, workspaceID, actor, id, *change.AuthorAgentID); err != nil {
+					return domain.KBArticle{}, err
+				}
+			}
+			if only {
+				return readKBArticle(ctx, tx, workspaceID, id)
+			}
+			change.Visibility, change.AuthorAgentID = nil, nil
+		}
+		// A published article keeps its live text until someone publishes the change.
+		if status == domain.KBPublished && (change.Status == nil || *change.Status == domain.KBPublished) {
+			return saveKBArticleDraft(ctx, tx, workspaceID, actor, id, change)
+		}
+		kind := domain.KBArticleEdited
+		if change.Autosave {
+			kind = ""
+		}
+		return changeKBArticleLocked(ctx, tx, workspaceID, actor, id, kind, nil, func(tx pgx.Tx) error {
+			return publishKBArticleChange(ctx, tx, workspaceID, id, change)
+		})
 	})
+	return article, kbError("change knowledge base article", err)
+}
+
+// writeKBArticleChange writes change to the article's row and the collections it is listed in.
+func writeKBArticleChange(ctx context.Context, tx pgx.Tx, workspaceID, id string, change KBArticleChange) error {
+	if change.CollectionID != nil {
+		if err := checkKBCollection(ctx, tx, workspaceID, *change.CollectionID); err != nil {
+			return err
+		}
+	}
+	var extras []string
+	if change.ExtraCollectionIDs != nil {
+		home := ""
+		if change.CollectionID != nil {
+			home = *change.CollectionID
+		} else if err := tx.QueryRow(ctx, `SELECT collection_id::text FROM kb_articles WHERE workspace_id=$1 AND id=$2`, workspaceID, id).Scan(&home); err != nil {
+			return err
+		}
+		var err error
+		if extras, err = checkKBExtraCollections(ctx, tx, workspaceID, home, *change.ExtraCollectionIDs); err != nil {
+			return err
+		}
+	}
+	if err := updateKBArticleRow(ctx, tx, workspaceID, id, change); err != nil {
+		return err
+	}
+	if change.Tags != nil {
+		if err := replaceKBArticleTags(ctx, tx, workspaceID, id, *change.Tags); err != nil {
+			return err
+		}
+	}
+	if change.ExtraCollectionIDs != nil {
+		return setKBArticleCollections(ctx, tx, workspaceID, id, extras)
+	}
+	// A new home is no longer one of the other collections.
+	_, err := tx.Exec(ctx, `DELETE FROM kb_article_collections x USING kb_articles a WHERE x.workspace_id=$1 AND x.article_id=$2
+		AND a.workspace_id=x.workspace_id AND a.id=x.article_id AND x.collection_id=a.collection_id`, workspaceID, id)
+	return err
+}
+
+// updateKBArticleRow writes the fields of change that are set to the article's row.
+func updateKBArticleRow(ctx context.Context, tx pgx.Tx, workspaceID, id string, change KBArticleChange) error {
+	_, err := tx.Exec(ctx, `UPDATE kb_articles SET title=COALESCE($3,title), slug=COALESCE($4,slug), body_md=COALESCE($5,body_md),
+		position=COALESCE($11::int, CASE WHEN $6::uuid IS DISTINCT FROM collection_id AND $6::uuid IS NOT NULL THEN `+kbArticleEnd(`$6::uuid`)+` ELSE position END),
+		collection_id=COALESCE($6::uuid,collection_id), status=COALESCE($7,status),
+		published_at=CASE WHEN COALESCE($7,status)='published' THEN COALESCE(published_at, clock_timestamp()) END,
+		seo_title=COALESCE($8,seo_title), seo_description=COALESCE($9,seo_description), show_contents=COALESCE($10,show_contents), updated_at=clock_timestamp()
+		WHERE workspace_id=$1 AND id=$2`, workspaceID, id, change.Title, change.Slug, change.BodyMD, change.CollectionID, change.Status, change.SEOTitle, change.SEODescription, change.ShowContents, change.Position)
+	return err
 }
 
 // RestoreKBArticleVersion makes the title, slug, text and search fields of version current as a new version; the
-// status and collection stay.
+// status, collection and contents switch stay. On a published article it makes them the draft instead.
 func (s *Store) RestoreKBArticleVersion(ctx context.Context, workspaceID string, actor Actor, id string, version int, seen time.Time) (domain.KBArticle, error) {
 	if !savedReplyID.MatchString(id) {
 		return domain.KBArticle{}, domain.ErrKBArticleNotFound
 	}
-	return s.changeKBArticle(ctx, workspaceID, actor, id, seen, domain.KBArticleRestored, &version, false, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE kb_articles a SET title=v.title, slug=v.slug, body_md=v.body_md, seo_title=v.seo_title, seo_description=v.seo_description, updated_at=clock_timestamp() FROM kb_article_versions v
-			WHERE a.workspace_id=$1 AND a.id=$2 AND v.workspace_id=a.workspace_id AND v.article_id=a.id AND v.version=$3`, workspaceID, id, version)
-		if err == nil && tag.RowsAffected() == 0 {
-			return domain.ErrKBArticleVersionNotFound
+	article, err := scoped(ctx, s, workspaceID, func(tx pgx.Tx) (domain.KBArticle, error) {
+		status, _, err := lockKBArticle(ctx, tx, workspaceID, id, seen)
+		if err != nil {
+			return domain.KBArticle{}, err
 		}
-		return err
+		if status == domain.KBPublished {
+			return restoreKBArticleDraft(ctx, tx, workspaceID, actor, id, version)
+		}
+		return changeKBArticleLocked(ctx, tx, workspaceID, actor, id, domain.KBArticleRestored, &version, func(tx pgx.Tx) error {
+			tag, err := tx.Exec(ctx, `UPDATE kb_articles a SET title=v.title, slug=v.slug, body_md=v.body_md, seo_title=v.seo_title, seo_description=v.seo_description, updated_at=clock_timestamp() FROM kb_article_versions v
+				WHERE a.workspace_id=$1 AND a.id=$2 AND v.workspace_id=a.workspace_id AND v.article_id=a.id AND v.version=$3`, workspaceID, id, version)
+			if err == nil && tag.RowsAffected() == 0 {
+				return domain.ErrKBArticleVersionNotFound
+			}
+			return err
+		})
 	})
+	return article, kbError("change knowledge base article", err)
 }
 
 // changeKBArticle locks a live, unchanged article, runs write and records the version of kind. A write
@@ -500,18 +825,48 @@ func (s *Store) changeKBArticle(ctx context.Context, workspaceID string, actor A
 				return domain.KBArticle{}, err
 			}
 		}
-		if err := kbLiveAndCurrent(ctx, tx, `kb_articles`, workspaceID, id, seen, domain.ErrKBArticleNotFound); err != nil {
+		if _, _, err := lockKBArticle(ctx, tx, workspaceID, id, seen); err != nil {
 			return domain.KBArticle{}, err
 		}
-		if err := write(tx); err != nil {
-			return domain.KBArticle{}, err
-		}
-		if err := addKBArticleVersion(ctx, tx, workspaceID, id, actor, kind, restoredFrom); err != nil {
-			return domain.KBArticle{}, err
-		}
-		return readKBArticle(ctx, tx, workspaceID, id)
+		return changeKBArticleLocked(ctx, tx, workspaceID, actor, id, kind, restoredFrom, write)
 	})
 	return article, kbError("change knowledge base article", err)
+}
+
+// changeKBArticleLocked runs write on an article locked by lockKBArticle and records the version of
+// kind. An autosave (kind "") of an article not on the help center records no version and leaves the
+// help center version as it is; it still links the media the text names.
+func changeKBArticleLocked(ctx context.Context, tx pgx.Tx, workspaceID string, actor Actor, id, kind string, restoredFrom *int, write func(pgx.Tx) error) (domain.KBArticle, error) {
+	was, err := readKBArticle(ctx, tx, workspaceID, id)
+	if err != nil {
+		return domain.KBArticle{}, err
+	}
+	if err := write(tx); err != nil {
+		return domain.KBArticle{}, err
+	}
+	// An edit or a restore of the article's own words leaves its translations behind.
+	if err := markKBTranslationsOutdated(ctx, tx, workspaceID, id, was.Title, was.BodyMD); err != nil {
+		return domain.KBArticle{}, err
+	}
+	if kind == "" {
+		// An autosave records no version, so it puts nothing on the help center.
+		if err := noteKBTextWriter(ctx, tx, workspaceID, id, nil, actor, domain.KBArticleEdited, ""); err != nil {
+			return domain.KBArticle{}, err
+		}
+		if _, err := linkKBMedia(ctx, tx, workspaceID, id); err != nil {
+			return domain.KBArticle{}, err
+		}
+	} else if err := addKBArticleVersion(ctx, tx, workspaceID, id, actor, kind, restoredFrom); err != nil {
+		return domain.KBArticle{}, err
+	}
+	if err := settleKBReviewAfterEdit(ctx, tx, workspaceID, actor, id, nil); err != nil {
+		return domain.KBArticle{}, err
+	}
+	article, err := readKBArticle(ctx, tx, workspaceID, id)
+	if err != nil {
+		return domain.KBArticle{}, err
+	}
+	return article, guardKBPublish(ctx, tx, workspaceID, id, nil, articlePublishState(was), articlePublishState(article))
 }
 
 // DeleteKBArticle moves an article to the trash and records the version.
@@ -539,8 +894,16 @@ func (s *Store) UndeleteKBArticle(ctx context.Context, workspaceID string, actor
 		if err := lockKB(ctx, tx, workspaceID); err != nil {
 			return domain.KBArticle{}, err
 		}
-		if err := kbTrashedAndCurrent(ctx, tx, `kb_articles`, workspaceID, id, seen, domain.ErrKBArticleNotFound); err != nil {
+		var token time.Time
+		err := tx.QueryRow(ctx, `SELECT `+kbArticleToken+` FROM kb_articles a WHERE a.workspace_id=$1 AND a.id=$2 AND a.deleted_at IS NOT NULL FOR UPDATE OF a`, workspaceID, id).Scan(&token)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.KBArticle{}, domain.ErrKBArticleNotFound
+		}
+		if err != nil {
 			return domain.KBArticle{}, err
+		}
+		if !token.Equal(seen) {
+			return domain.KBArticle{}, domain.ErrKBChanged
 		}
 		var collectionLive bool
 		// Share lock as in checkKBCollection.
@@ -616,21 +979,25 @@ func (s *Store) KBArticleVersions(ctx context.Context, workspaceID, id string, l
 		if !exists {
 			return nil, domain.ErrKBArticleNotFound
 		}
-		rows, err := tx.Query(ctx, `SELECT `+kbArticleChangeColumns+`,v.title,v.slug,v.body_md,v.seo_title,v.seo_description,v.status,v.collection_id::text FROM kb_article_versions v
+		rows, err := tx.Query(ctx, `SELECT `+kbArticleChangeColumns+`,v.title,v.slug,v.body_md,v.seo_title,v.seo_description,v.show_contents,v.status,v.collection_id::text FROM kb_article_versions v
 			LEFT JOIN agents p ON p.workspace_id=v.workspace_id AND p.id=v.changed_by_agent_id
 			WHERE v.workspace_id=$1 AND v.article_id=$2 AND v.version<$3 ORDER BY v.version DESC LIMIT $4`, workspaceID, id, before, limit+1)
 		if err != nil {
 			return nil, err
 		}
-		return pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.KBArticleVersion, error) {
+		versions, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.KBArticleVersion, error) {
 			var change changeRow
 			var version domain.KBArticleVersion
-			if err := row.Scan(append(change.targets(), &version.Title, &version.Slug, &version.BodyMD, &version.SEOTitle, &version.SEODescription, &version.Status, &version.CollectionID)...); err != nil {
+			if err := row.Scan(append(change.targets(), &version.Title, &version.Slug, &version.BodyMD, &version.SEOTitle, &version.SEODescription, &version.ShowContents, &version.Status, &version.CollectionID)...); err != nil {
 				return version, err
 			}
 			version.KBArticleChange = *change.change()
 			return version, nil
 		})
+		if err != nil {
+			return nil, err
+		}
+		return versions, fillKBAuthorChanges(ctx, tx, workspaceID, id, versions)
 	})
 	if err != nil {
 		return nil, 0, kbError("list knowledge base article versions", err)

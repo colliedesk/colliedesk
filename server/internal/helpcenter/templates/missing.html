@@ -1,10 +1,26 @@
 {{define "content"}}
 <section class="notice">
 <p class="notice-code">404</p>
-<h1>This page does not exist</h1>
+<h1>{{.T.NotFound}}</h1>
 {{- if .Home}}
-<p>The article may have moved or been unpublished. Search for it, or <a href="{{.Home}}">go to the start page</a>.</p>
+<p>{{.T.NotFoundMoved}} <a href="{{.Home}}">{{.T.GoToStart}}</a>.</p>
 {{template "heroSearch" .}}
+{{- with .SignIn}}
+<section class="notice-signin" aria-labelledby="signin-title">
+<h2 id="signin-title">{{.Title}}</h2>
+<p>{{.Text}}</p>
+{{- if .Error}}
+<div class="request-summary" role="alert" tabindex="-1" autofocus aria-labelledby="request-summary-title"><h2 id="request-summary-title">{{$.R.CheckField}}</h2><ul><li><a href="#s-email">{{.Error}}</a></li></ul></div>
+{{- end}}
+<form class="request-form request-form-narrow" method="post" action="{{.Action}}" novalidate>
+<input type="hidden" name="return_path" value="{{.ReturnPath}}">
+<div class="request-field"><label for="s-email">{{$.R.Email}}</label>
+{{- with .Error}}<p class="request-error" id="s-email-error">{{.}}</p>{{end}}
+<input type="email" id="s-email" name="email" autocomplete="email" maxlength="254" required value="{{.Value}}"{{if .Error}} aria-describedby="s-email-error" aria-invalid="true"{{end}}></div>
+<div class="request-actions"><button type="submit" class="request-primary">{{$.R.EmailLink}}</button></div>
+</form>
+</section>
+{{- end}}
 {{- else}}
 <p>Check the address for typing mistakes, or ask whoever sent you the link for a new one.</p>
 {{- end}}

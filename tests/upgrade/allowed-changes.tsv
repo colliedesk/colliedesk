@@ -21,3 +21,21 @@ messages	email_message_id	20261025090000-channels.up.sql	Moved to messages.exter
 conversations	email_reply_token	20261025090000-channels.up.sql	Moved to conversation_thread_keys as reply-token:<token> (channel_type email), values kept
 web_form_channels	enabled	20261025090000-channels.up.sql	Moved to channels.enabled and channels.disabled_at of the form's channel, values kept
 ai_slots	automatic	20261029120000-ai-channel-levels.up.sql	Moved to ai_slots.default_level: triage on and automatic is auto, triage on is suggest, drafts automatic is suggest, drafts on is off (a draft only when asked); the same customer message queues the same automatic work, and the API still reads automatic from default_level
+agent_requests	status	20261102120000-roles.up.sql	Agent requests were removed: pending ones close as expired, nothing ran; the rows stay
+agent_requests	decided_at	20261102120000-roles.up.sql	Agent requests were removed: pending ones close as expired at the upgrade
+agent_requests	reason	20261102120000-roles.up.sql	Agent requests were removed: pending ones say why they closed
+ai_drafts	*	20261102120000-roles.up.sql	Pending reply drafts of agent requests are copied in as written drafts so they stay on their conversation; the requests stay
+ai_retrieval_pending	*	20261114120000-ai-retrieval-indent.up.sql	Queues every resolved or closed conversation once more so retrieval rebuilds its past-conversation text with indented later lines (a customer can no longer write a Reply: line); rows are only added, the worker drains them and nothing is lost
+channel_types	*	20261122221011-article-feedback-conversations.up.sql	Adds the article_feedback channel type for conversations opened from a "No" vote on a help center article; one row is only added, no existing row changes
+workspace_events	*	20261130100500-activated-milestone.up.sql	Backfills the new activated milestone (#242) for workspaces whose team already answered a customer who wrote in; existing rows are not touched
+
+# Migrations with no fixture file of their own, and why (no data line: none changes a row on purpose).
+#   20261122031331-kb-collection-visibility-every-level: views and a function only. It runs on the
+#     team-only collection chain of 20261121015817-kb-visibility.sql, whose article must stay off the
+#     help center after it (tests/upgrade-test.sh, check_help_center).
+#   20261122081247-help-center-row-security: fills the new kb_collections.top_collection_id from the
+#     parent tree, which the snapshot does not compare (a new column). It runs on acme's nested
+#     collections and beta's four-level chain; check.sql's help center check finds each collection's
+#     top again through parent_id and reads each tree through its help center's reader, so a wrong
+#     top fails there.
+#   20261122220740-help-center-table-release: a function for down migrations only.

@@ -211,7 +211,8 @@ func TestACursorFixIsSentFollowedToItsPullRequestAndThenLeftToGitHub(t *testing.
 	repo, _ := repos[0].(map[string]any)
 	prompt, _ := body["prompt"].(map[string]any)
 	if body["agentId"] != "bc-"+fix.ID || body["autoCreatePR"] != true || repo["url"] != "https://github.com/acme/shop-web" || repo["startingRef"] != "main" ||
-		!strings.Contains(prompt["text"].(string), "The checkout button does nothing.") {
+		!strings.Contains(prompt["text"].(string), "The checkout button does nothing.") ||
+		!strings.HasPrefix(prompt["text"].(string), "Colliedesk, a helpdesk, sends you a problem") || !strings.Contains(prompt["text"].(string), "<customer-subject untrusted=\"true\">") {
 		t.Fatalf("create body: %+v", body)
 	}
 	if _, withEnv := body["envVars"]; withEnv {
@@ -245,6 +246,31 @@ func TestACursorFixIsSentFollowedToItsPullRequestAndThenLeftToGitHub(t *testing.
 	}
 	if strings.Join(kinds, ",") != "created:person,dispatched:cursor,state_changed:cursor,state_changed:cursor" {
 		t.Fatalf("timeline: %v", kinds)
+	}
+}
+
+func TestFirstReadsShortensHowSoonASentRunIsReadAgain(t *testing.T) {
+	e := newEnv(t)
+	e.worker.Cursor.FirstReads = 2 * time.Second
+	e.cursor.Script(cursortest.Step{Status: "RUNNING"},
+		cursortest.Step{Status: "FINISHED", Result: "Fixed the checkout button.", Branch: "cursor/fix-checkout", PRURL: "https://github.com/acme/shop-web/pull/42"})
+	fix := e.send(t, e.a)
+	if e.tick(t) != 1 {
+		t.Fatal("the due fix was not leased")
+	}
+	e.clock.Add(time.Second)
+	if e.tick(t) != 0 {
+		t.Fatal("the run was read again before FirstReads passed")
+	}
+	e.clock.Add(2 * time.Second)
+	e.tick(t)
+	if work := e.work(t, e.a, fix.ID); work.State != autofix.Working {
+		t.Fatalf("three seconds after the create: %s", work.State)
+	}
+	e.clock.Add(3 * time.Second)
+	e.tick(t)
+	if work := e.work(t, e.a, fix.ID); work.State != autofix.PROpen {
+		t.Fatalf("three seconds after the first read: %s", work.State)
 	}
 }
 

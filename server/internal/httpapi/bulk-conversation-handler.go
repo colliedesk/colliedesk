@@ -16,9 +16,10 @@ func (a *API) bulkUpdateConversations(response http.ResponseWriter, request *htt
 			AddTagIDs    []string        `json:"add_tag_ids"`
 			RemoveTagIDs []string        `json:"remove_tag_ids"`
 			Notify       *bool           `json:"notify"`
+			GroupID      json.RawMessage `json:"group_id"`
 		} `json:"changes"`
 	}
-	raw, err := readBody(request)
+	_, err := readBody(request)
 	if err != nil || decodeJSON(request, &input) != nil || input.Changes == nil {
 		writeError(response, http.StatusBadRequest, "invalid_request", "Conversation changes are invalid.")
 		return
@@ -36,7 +37,7 @@ func (a *API) bulkUpdateConversations(response http.ResponseWriter, request *htt
 		writeError(response, http.StatusBadRequest, "invalid_request", "Choose between 1 and 50 conversations.")
 		return
 	}
-	if changes.Status == nil && len(changes.AssigneeID) == 0 && len(changes.AddTagIDs) == 0 && len(changes.RemoveTagIDs) == 0 {
+	if changes.Status == nil && len(changes.AssigneeID) == 0 && len(changes.AddTagIDs) == 0 && len(changes.RemoveTagIDs) == 0 && len(changes.GroupID) == 0 {
 		writeError(response, http.StatusBadRequest, "invalid_request", "Name at least one change.")
 		return
 	}
@@ -51,7 +52,7 @@ func (a *API) bulkUpdateConversations(response http.ResponseWriter, request *htt
 		}
 	}
 	quiet := changes.Notify != nil && !*changes.Notify
-	if a.statusNeedsApproval(response, request, Route{Method: http.MethodPatch, Pattern: "/api/v1/conversations"}, principal(request), raw, input.IDs, changes.Status, quiet) {
+	if invalidStatusChange(response, changes.Status) || a.refuseStatusThatTells(response, request, principal(request), input.IDs, changes.Status, quiet) {
 		return
 	}
 	update := store.BulkConversationUpdate{Status: changes.Status, AddTagIDs: changes.AddTagIDs, RemoveTagIDs: changes.RemoveTagIDs, ActorID: principal(request).Agent.ID, TokenID: tokenOf(request), Quiet: quiet}
@@ -63,10 +64,15 @@ func (a *API) bulkUpdateConversations(response http.ResponseWriter, request *htt
 		}
 		update.AssigneeID = &value
 	}
+	group, ok := groupChangeOf(response, changes.GroupID)
+	if !ok {
+		return
+	}
+	update.GroupID = group
 	result, err := a.store.BulkUpdateConversationsTelling(request.Context(), principal(request).Workspace.ID, input.IDs, update)
 	if err != nil {
 		writeStoreError(response, err)
 		return
 	}
-	writeJSON(response, http.StatusOK, map[string]int{"updated": result.Updated, "told": result.Told})
+	writeJSON(response, http.StatusOK, map[string]int{"updated": result.Updated, "told": result.Told, "unassigned": result.Unassigned})
 }

@@ -58,18 +58,15 @@ func importPreview(c *call, arguments map[string]any) (any, error) {
 		APIKey                         string `json:"api_key"`
 		RecentDays                     *int   `json:"recent_days"`
 		IncludePersonalCannedResponses bool   `json:"include_personal_canned_responses"`
-		HelpCenterPortal               int64  `json:"help_center_portal"`
 		OldHelpCenterDomain            string `json:"old_help_center_domain"`
+		KeepInSync                     bool   `json:"keep_in_sync"`
 	}](arguments)
 	if err != nil {
 		return nil, err
 	}
-	options := map[string]any{"include_personal_canned_responses": args.IncludePersonalCannedResponses}
+	options := map[string]any{"include_personal_canned_responses": args.IncludePersonalCannedResponses, "keep_in_sync": args.KeepInSync}
 	if args.RecentDays != nil {
 		options["recent_days"] = *args.RecentDays
-	}
-	if args.HelpCenterPortal > 0 {
-		options["help_center_portal"] = args.HelpCenterPortal
 	}
 	if args.OldHelpCenterDomain != "" {
 		options["old_help_center_domain"] = args.OldHelpCenterDomain
@@ -91,6 +88,51 @@ func importCancel(c *call, arguments map[string]any) (any, error) {
 		return nil, err
 	}
 	return importAnswer(c, http.MethodPost, importPath(args.ID, "/cancel"), nil)
+}
+
+func importSyncPause(c *call, arguments map[string]any) (any, error) {
+	return importSyncPaused(c, arguments, true)
+}
+
+func importSyncResume(c *call, arguments map[string]any) (any, error) {
+	return importSyncPaused(c, arguments, false)
+}
+
+func importSyncPaused(c *call, arguments map[string]any, paused bool) (any, error) {
+	args, err := decodeArguments[struct {
+		ID     string `json:"import_id"`
+		Action string `json:"action"`
+	}](arguments)
+	if err != nil {
+		return nil, err
+	}
+	return importAnswer(c, http.MethodPut, importPath(args.ID, "/sync"), map[string]any{"paused": paused})
+}
+
+func importSyncNow(c *call, arguments map[string]any) (any, error) {
+	args, err := decodeArguments[struct {
+		ID     string `json:"import_id"`
+		Action string `json:"action"`
+	}](arguments)
+	if err != nil {
+		return nil, err
+	}
+	return importAnswer(c, http.MethodPost, importPath(args.ID, "/sync"), nil)
+}
+
+func importSwitch(c *call, arguments map[string]any) (any, error) {
+	args, err := decodeArguments[struct {
+		ID               string `json:"import_id"`
+		AcceptIncomplete bool   `json:"accept_incomplete"`
+	}](arguments)
+	if err != nil {
+		return nil, err
+	}
+	var body any
+	if args.AcceptIncomplete {
+		body = map[string]any{"accept_incomplete": true}
+	}
+	return importAnswer(c, http.MethodPost, importPath(args.ID, "/switch"), body)
 }
 
 func importKeySet(c *call, arguments map[string]any) (any, error) {
@@ -127,13 +169,12 @@ func importReport(c *call, arguments map[string]any) (any, error) {
 	return map[string]any{"report": report}, nil
 }
 
-func importUndoRequest(c *call, arguments map[string]any) (any, error) {
+func importUndo(c *call, arguments map[string]any) (any, error) {
 	args, err := decodeArguments[importIDArgument](arguments)
 	if err != nil {
 		return nil, err
 	}
-	c.notFound = importNotFound
-	return ask(c, http.MethodPost, importPath(args.ID, "/undo"), nil)
+	return importAnswer(c, http.MethodPost, importPath(args.ID, "/undo"), nil)
 }
 
 func importPeopleList(c *call, arguments map[string]any) (any, error) {
@@ -178,9 +219,15 @@ func importPersonChange(c *call, arguments map[string]any, method string, link b
 }
 
 func importPersonLink(c *call, arguments map[string]any) (any, error) {
+	if id, _ := arguments["agent_id"].(string); id == "" {
+		return nil, &toolError{"link needs agent_id: the Colliedesk agent (colliedesk_agents_list) who becomes the author."}
+	}
 	return importPersonChange(c, arguments, http.MethodPut, true)
 }
 
 func importPersonUnlink(c *call, arguments map[string]any) (any, error) {
+	if _, given := arguments["agent_id"]; given {
+		return nil, &toolError{"agent_id goes with action link; unlink takes only the import and the Freshdesk agent."}
+	}
 	return importPersonChange(c, arguments, http.MethodDelete, false)
 }

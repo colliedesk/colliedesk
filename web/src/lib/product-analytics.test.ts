@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { permissionsOf, rolesOf } from '../test-roles';
 import { resetProductAnalytics, resetProductAnalyticsForTest, scrubEvent, startProductAnalytics, track } from './product-analytics';
 
 // The loader stands in for posthog-js, the external analytics service.
@@ -7,7 +8,7 @@ function fakePostHog() {
 }
 
 const me = {
-  agent: { id: '0b8f7a52-1d2c-4a8e-9b1a-5f2c1e7d9a10', email: 'ada@acme.example.com', display_name: 'Ada', role: 'admin' as const, timezone_override: null },
+  agent: { id: '0b8f7a52-1d2c-4a8e-9b1a-5f2c1e7d9a10', email: 'ada@acme.example.com', display_name: 'Ada', roles: rolesOf('admin'), timezone_override: null, public_name: null },
   workspace: { id: '5c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f', slug: 'acme', name: 'Acme Support' },
   plan: { plan: 'trial' as const },
 };
@@ -68,6 +69,31 @@ describe('startProductAnalytics', () => {
 });
 
 const cloud = { enabled: true, key: 'phc_cloudkey', host: 'https://us.i.posthog.com', realm: 'cloud' };
+const sandboxMe = { ...me, agent: { ...me.agent, id: '6d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a' }, workspace: { ...me.workspace, slug: 'acme-sandbox', sandbox: true } };
+
+describe('in a sandbox', () => {
+  it('neither loads the analytics library nor names anyone', async () => {
+    const loader = vi.fn();
+    expect(await startProductAnalytics(cloud, sandboxMe, loader)).toBeNull();
+    expect(loader).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing from a library already running, and sends again back in the workspace', async () => {
+    const posthog = fakePostHog();
+    await startProductAnalytics(cloud, me, async () => posthog);
+    const [, options] = posthog.init.mock.calls[0];
+    const pageview = () => ({ uuid: '01a1524f-3bd0-7b2b-b2fd-edb4cf9852df', event: '$pageview', properties: {} });
+    await startProductAnalytics(cloud, sandboxMe, async () => posthog);
+    // PostHog's own events (pageviews, autocapture) are dropped on their way out, and so are the app's.
+    expect(options.before_send(pageview())).toBeNull();
+    expect(track('saved_reply_inserted')).toBe(false);
+    expect(posthog.capture).not.toHaveBeenCalled();
+    expect(posthog.identify).toHaveBeenCalledTimes(1);
+    await startProductAnalytics(cloud, me, async () => posthog);
+    expect(options.before_send(pageview())).not.toBeNull();
+    expect(track('saved_reply_inserted')).toBe(true);
+  });
+});
 
 describe('realm', () => {
   it('is registered at start, before anyone signs in, so signed-out pageviews carry it', async () => {

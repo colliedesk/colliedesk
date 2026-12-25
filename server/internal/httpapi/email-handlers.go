@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"net/mail"
 	"strconv"
 	"strings"
 	"time"
@@ -36,6 +35,11 @@ type emailChannelSettings struct {
 	SendingFrom *string              `json:"sending_from"`
 	// HostedAddress is where to forward mail on the hosted cloud; nil when that feature is off.
 	HostedAddress *string `json:"hosted_address"`
+	// KBAddress is the workspace's knowledge base address, where a member forwards mail to make a draft
+	// article; nil when the server offers none or a mailbox already forwards to kb@.
+	KBAddress *string `json:"kb_address"`
+	// KBAddressDrops is the mail to KBAddress dropped over an hourly cap lately; nil when KBAddress is.
+	KBAddressDrops []domain.KBEmailDrop `json:"kb_address_drops"`
 	// SendingPause is set while the workspace's email sending is paused after spam complaints.
 	SendingPause *domain.EmailPause `json:"sending_pause"`
 	// DomainVerification is "provider" when the email provider lists the DNS records to publish, else "txt".
@@ -44,6 +48,42 @@ type emailChannelSettings struct {
 	// mailbox connection, shown under its provider.
 	Gmail     gmailSettings     `json:"gmail"`
 	Microsoft microsoftSettings `json:"microsoft"`
+	// MailThroughMailbox is set once customer mail arrived through the support mailbox (store.Delivery.Forwarded's
+	// rule); until then new mail may still reach the old help desk.
+	MailThroughMailbox bool `json:"mail_through_mailbox"`
+	// AnswersBeforeForwarding is where the customer's answer to a reply goes until then: "colliedesk" when this
+	// server receives its platform reply addresses, else "support_mailbox".
+	AnswersBeforeForwarding string `json:"answers_before_forwarding"`
+	// MailSwitch is the workspace's mailboxes whose customer mail does not arrive here yet, the same on
+	// every email channel's settings.
+	MailSwitch mailSwitch `json:"mail_switch"`
+}
+
+type mailSwitch struct {
+	// Imported: the workspace finished an import, so that mail still arrives in the old help desk.
+	Imported  bool            `json:"imported"`
+	Mailboxes []mailboxToMove `json:"mailboxes"`
+}
+
+type mailboxToMove struct {
+	ChannelID      string `json:"channel_id"`
+	Name           string `json:"name"`
+	SupportAddress string `json:"support_address"`
+	OldHelpDesk    bool   `json:"old_help_desk"`
+}
+
+// mailSwitchOf lists the switched-on channels with a support address of the team's own that no customer
+// mail has come through yet. A hosted forwarding address, of the current workspace address name or an
+// earlier one, has no mailbox to move.
+func mailSwitchOf(state store.EmailSettingsState, hostedDomain string) mailSwitch {
+	result := mailSwitch{Imported: state.Imported, Mailboxes: []mailboxToMove{}}
+	for _, channel := range state.Channels {
+		if channel.Enabled && !channel.Forwarded && email.HostedSlug(channel.SupportAddress, hostedDomain) == "" {
+			result.Mailboxes = append(result.Mailboxes, mailboxToMove{ChannelID: channel.ChannelID, Name: channel.Name, SupportAddress: channel.SupportAddress,
+				OldHelpDesk: channel.OldHelpDesk})
+		}
+	}
+	return result
 }
 
 // emailSettings describes the channel's sending. serverRefused is whether a reply of it waits because
@@ -67,6 +107,11 @@ func (a *API) emailSettings(workspaceSlug string, channel *domain.EmailChannel, 
 	settings := emailChannelSettings{Channel: channel, InboundURL: a.config.Origin + inboundEmailPath, FromPolicy: config.FromPolicy, DomainVerification: "txt", SendingPause: pause,
 		SMTP:  smtpStatus{Configured: smtp.Configured(), Host: smtp.Host, Port: smtp.Port, StartTLS: smtp.StartTLS, Authenticated: smtp.Username != ""},
 		Gmail: a.gmailSettings(gmail), Microsoft: a.microsoftSettings(channelID, microsoftConnection)}
+	// The worker's condition for the platform Reply-To before forwarding (emailoutbox.Options.ReceivesPlatformReplies).
+	settings.AnswersBeforeForwarding = "support_mailbox"
+	if config.ReceivesPlatformReplies() {
+		settings.AnswersBeforeForwarding = "colliedesk"
+	}
 	// Only while the server has its Microsoft settings: without them a waiting reply fails as not configured.
 	settings.Microsoft.ServerCredentials = serverRefused && microsoftConnection != nil && settings.Microsoft.Available
 	if a.resend != nil {
@@ -121,7 +166,8 @@ func (a *API) emailSettings(workspaceSlug string, channel *domain.EmailChannel, 
 // workspace's sending is paused.
 func (a *API) writeEmailSettings(response http.ResponseWriter, request *http.Request, channel *domain.EmailChannel) {
 	workspace := principal(request).Workspace
-	pause, err := a.store.GetEmailPause(request.Context(), workspace.ID)
+	// The pause, the import and every channel's forwarding come in one query.
+	state, err := a.store.EmailSettingsState(request.Context(), workspace.ID)
 	if err != nil {
 		writeInternalError(response, err)
 		return
@@ -140,7 +186,20 @@ func (a *API) writeEmailSettings(response http.ResponseWriter, request *http.Req
 			}
 		}
 	}
-	writeJSON(response, http.StatusOK, a.emailSettings(workspace.Slug, channel, pause, mailbox, serverRefused))
+	settings := a.emailSettings(workspace.Slug, channel, state.Pause, mailbox, serverRefused)
+	settings.MailSwitch = mailSwitchOf(state, a.config.Email.HostedMailDomain)
+	kbTaken := false
+	for _, item := range state.Channels {
+		if channel != nil && item.ChannelID == channel.ChannelID {
+			settings.MailThroughMailbox = item.Forwarded
+		}
+		kbTaken = kbTaken || item.HostedLocal == email.KBLocal
+	}
+	// A mailbox made before the knowledge base address that forwards to kb@ keeps it.
+	if address := email.HostedLocalAddress(email.KBLocal, workspace.Slug, a.config.Email.HostedMailDomain); address != "" && !kbTaken && a.offersKBAddress() {
+		settings.KBAddress, settings.KBAddressDrops = &address, state.KBDrops
+	}
+	writeJSON(response, http.StatusOK, settings)
 }
 
 // requestedEmailChannel reads the email channel a route acts on: the one its id names, or the default
@@ -314,10 +373,7 @@ func (a *API) foreignHostedAddress(workspaceSlug, address string) bool {
 }
 
 // plainAddress accepts a bare addr-spec only: no display name, no comments, no line breaks.
-func plainAddress(value string) bool {
-	parsed, err := mail.ParseAddress(value)
-	return err == nil && parsed.Name == "" && parsed.Address == value && len(value) <= 254 && !strings.ContainsAny(value, "\r\n<>")
-}
+func plainAddress(value string) bool { return email.PlainAddress(value) }
 
 func (a *API) deleteEmailChannel(response http.ResponseWriter, request *http.Request) {
 	workspaceID := principal(request).Workspace.ID

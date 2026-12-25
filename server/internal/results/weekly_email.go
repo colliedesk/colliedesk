@@ -9,14 +9,13 @@ import (
 
 	"github.com/colliedesk/colliedesk/server/internal/database"
 	"github.com/colliedesk/colliedesk/server/internal/email"
+	"github.com/colliedesk/colliedesk/server/internal/mailgate"
 	"github.com/colliedesk/colliedesk/server/internal/workspacehost"
 	"github.com/jackc/pgx/v5"
 )
 
-// Mailer hands one composed message to the mail relay (the shape of email.SMTPSender).
-type Mailer interface {
-	Send(ctx context.Context, from string, to []string, message []byte) error
-}
+// Mailer hands one composed message of a workspace to the mail relay; a sandbox sends none.
+type Mailer = mailgate.Mailer
 
 // Mail is how the worker sends the weekly email: from the platform address, linking to origin. Locked
 // says whether a workspace's plan ended (hosted cloud only); a locked workspace gets no email.
@@ -136,7 +135,11 @@ func (w *Worker) sendWorkspaceWeekly(ctx context.Context, candidate weeklyCandid
 		if err := tx.QueryRow(ctx, `SELECT name, slug FROM workspaces WHERE id=$1`, candidate.workspaceID).Scan(&content.workspace, &content.slug); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT lower(email) FROM agents WHERE workspace_id=$1 AND role='admin' AND deactivated_at IS NULL AND results_email ORDER BY 1`, candidate.workspaceID)
+		// The email goes to those who see every number (results:share) and asked for it.
+		rows, err := tx.Query(ctx, `SELECT lower(a.email) FROM agents a WHERE a.workspace_id=$1 AND a.deactivated_at IS NULL AND a.results_email
+			AND EXISTS (SELECT 1 FROM agent_roles hr JOIN roles hp ON hp.workspace_id=hr.workspace_id AND hp.id=hr.role_id
+				WHERE hr.workspace_id=a.workspace_id AND hr.agent_id=a.id AND hp.deleted_at IS NULL AND (hp.system='admin' OR 'results:share'=ANY(hp.permissions)))
+			ORDER BY 1`, candidate.workspaceID)
 		if err != nil {
 			return err
 		}
@@ -149,7 +152,7 @@ func (w *Worker) sendWorkspaceWeekly(ctx context.Context, candidate weeklyCandid
 	for _, address := range content.to {
 		message, err := w.composeWeekly(content, candidate.timezone, address, now)
 		if err == nil {
-			err = w.mail.Mailer.Send(ctx, w.mail.From, []string{address}, message)
+			err = w.mail.Mailer.Send(ctx, candidate.workspaceID, w.mail.From, []string{address}, message)
 		}
 		if err != nil {
 			slog.Error("weekly results email", "workspace_id", candidate.workspaceID, "error", err)
@@ -173,7 +176,7 @@ func (w *Worker) composeWeekly(content *weeklyContent, timezone, to string, now 
 // WeeklyText is the weekly email: the last 30 days next to the baseline's, last week's volume and the AI
 // drafts. Totals only: no customer names, subjects or message text.
 func WeeklyText(workspace string, page Page, timezone, origin string, now time.Time) (string, string) {
-	loc := location(timezone)
+	loc := Location(timezone)
 	day := func(at time.Time) string { return at.In(loc).Format("Jan 2") }
 	span := func(r Range) string { return day(r.From) + " – " + day(r.To) }
 	current := page.Current.Windows["30d"]

@@ -14,6 +14,7 @@ import (
 	"net/mail"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/colliedesk/colliedesk/server/internal/channels"
 	"github.com/colliedesk/colliedesk/server/internal/domain"
@@ -189,11 +190,14 @@ const (
 	ReasonMicrosoftBroken  = "microsoft_broken"
 	ReasonDomainUnverified = "domain_unverified"
 	ReasonNoInboundSecret  = "no_inbound_secret"
+	// ReasonNoRecentMail: an address that gets mail every day has had none for a day (store.QuietCandidates).
+	ReasonNoRecentMail = "no_recent_mail"
 )
 
 func (c config) Status(ctx context.Context, tx pgx.Tx, channel channels.Channel) (channels.Status, error) {
-	var paused, verified, secret bool
+	var paused, verified, secret, sandbox bool
 	var mailboxStatus, mailboxProvider *string
+	var slug, timezone string
 	settings, err := store.EmailChannelTx(ctx, tx, channel.WorkspaceID, channel.ID)
 	if err != nil {
 		return channels.Status{}, err
@@ -202,15 +206,19 @@ func (c config) Status(ctx context.Context, tx pgx.Tx, channel channels.Channel)
 		return channels.Status{State: channels.StateNotConnected}, nil
 	}
 	verified, secret = settings.DomainVerifiedAt != nil, settings.SecretSet
-	err = tx.QueryRow(ctx, `SELECT w.email_paused_at IS NOT NULL,m.status,m.provider FROM workspaces w
+	err = tx.QueryRow(ctx, `SELECT w.email_paused_at IS NOT NULL,w.sandbox_of IS NOT NULL,m.status,m.provider,w.slug,w.timezone FROM workspaces w
 		LEFT JOIN mailbox_connections m ON m.workspace_id=w.id AND m.channel_id=$2::uuid WHERE w.id=$1`, channel.WorkspaceID, channel.ID).
-		Scan(&paused, &mailboxStatus, &mailboxProvider)
+		Scan(&paused, &sandbox, &mailboxStatus, &mailboxProvider, &slug, &timezone)
 	if err != nil {
 		return channels.Status{}, fmt.Errorf("read email channel state: %w", err)
 	}
 	policy := c.a.config.Outbound
 	attention := func(code string) (channels.Status, error) {
 		return channels.Status{State: channels.StateNeedsAttention, ReasonCode: code}, nil
+	}
+	// A sandbox's sample channel needs no server setting: nothing leaves it.
+	if sandbox {
+		return channels.Status{State: channels.StateWorking}, nil
 	}
 	switch {
 	case paused:
@@ -226,7 +234,33 @@ func (c config) Status(ctx context.Context, tx pgx.Tx, channel channels.Channel)
 	case !secret && !c.a.config.PlatformForwarding:
 		return attention(ReasonNoInboundSecret)
 	}
+	// A busy address that went quiet; the next email ends it, so nothing needs to clear it.
+	since, err := store.QuietSinceTx(ctx, tx, channel.WorkspaceID, channel.ID)
+	if err != nil {
+		return channels.Status{}, err
+	}
+	if since != nil {
+		forwarding := mailpkg.HostedLocalAddress(settings.HostedLocal, slug, c.a.config.HostedMailDomain)
+		return channels.Status{State: channels.StateNeedsAttention, ReasonCode: ReasonNoRecentMail,
+			Message: QuietMessage(settings.SupportAddress, forwarding, *since, timezone)}, nil
+	}
 	return channels.Status{State: channels.StateWorking}, nil
+}
+
+// QuietMessage says which address has had no email since when (in the workspace's timezone) and what to
+// check: the forwarding to the hosted address, or on a server without one the forwarding to Colliedesk.
+// The channel's status and the admins' email say the same.
+func QuietMessage(address, forwarding string, since time.Time, timezone string) string {
+	location, err := time.LoadLocation(timezone)
+	if err != nil {
+		location = time.UTC
+	}
+	check := "Check that its mail is still forwarded to Colliedesk."
+	if forwarding != "" {
+		check = "Check that forwarding to " + forwarding + " is still on."
+	}
+	return "No email has arrived at " + address + " since " + since.In(location).Format("Mon 2 Jan 15:04 MST") + ". " + check +
+		" This clears by itself when the next email arrives."
 }
 
 // BeforeRemove reads the mailbox grant the channel holds, which goes with it, so it is revoked at its
@@ -286,6 +320,15 @@ type Envelope struct {
 	From      string   `json:"from"`
 	Platform  bool     `json:"platform"`
 	Cc        []string `json:"cc,omitempty"`
+	// Direct marks mail that did not pass the support mailbox (email.Inbound.Direct): it does not show
+	// that the mailbox forwards here.
+	Direct bool `json:"direct,omitempty"`
+	// SupportAddress is the channel's support address when the message arrived: mail under an earlier
+	// address does not show that the current one forwards here.
+	SupportAddress string `json:"support_address,omitempty"`
+	// Gmail marks mail read from the connected Gmail inbox (email.Inbound.Gmail): parsed again, it
+	// believes Gmail's Authentication-Results.
+	Gmail bool `json:"gmail,omitempty"`
 }
 
 type inbound struct{ a *Adapter }
@@ -313,10 +356,14 @@ func (i inbound) Parse(_ context.Context, _ channels.Channel, snapshotOf any, ra
 		if body, err = io.ReadAll(reader); err != nil {
 			return nil, fmt.Errorf("read held email: %w", err)
 		}
-		if parsed, err = mailpkg.Parse(body, i.a.config.TrustedAuthServID); err != nil {
+		trusted := i.a.config.TrustedAuthServID
+		if envelope.Gmail {
+			trusted = mailpkg.GmailAuthServID
+		}
+		if parsed, err = mailpkg.Parse(body, trusted); err != nil {
 			return nil, err
 		}
-		parsed.Platform, parsed.Cc = envelope.Platform, envelope.Cc
+		parsed.Platform, parsed.Direct, parsed.Cc, parsed.Gmail = envelope.Platform, envelope.Direct, envelope.Cc, envelope.Gmail
 	}
 	var compressed bytes.Buffer
 	writer := gzip.NewWriter(&compressed)
@@ -348,12 +395,21 @@ func (i inbound) Parse(_ context.Context, _ channels.Channel, snapshotOf any, ra
 		in.Files = append(in.Files, channels.InboundFile{Name: file.Filename, ContentType: file.ContentType, Data: file.Data, Inline: file.Embedded})
 	}
 	via := domain.ViaWorkspace
-	if parsed.Platform {
+	switch {
+	case parsed.Gmail:
+		via = domain.ViaGmail
+	case parsed.Platform:
 		via = domain.ViaPlatform
 	}
-	in.EmailMeta = &domain.IncomingEmail{From: parsed.FromAddress, Authentication: parsed.Authentication, Via: via, Attachments: parsed.Attachments,
+	in.EmailMeta = &domain.IncomingEmail{From: parsed.FromAddress, Authentication: parsed.Authentication, SenderAligned: parsed.SenderAligned, Via: via, Attachments: parsed.Attachments,
 		CC: copiedAddresses(parsed, supportAddress)}
-	in.Summary, _ = json.Marshal(Envelope{MessageID: parsed.MessageID, From: parsed.FromAddress, Platform: parsed.Platform, Cc: parsed.Cc})
+	in.Recipients = mailRecipients(supportAddress, parsed.Recipients)
+	// Gmail sends its confirmation to the new forwarding address itself, before anything is forwarded.
+	if _, ok := ParseForwardingConfirmation(parsed.FromAddress, parsed.Subject, parsed.Body, parsed.Authentication); ok {
+		parsed.Direct = true
+	}
+	in.Summary, _ = json.Marshal(Envelope{MessageID: parsed.MessageID, From: parsed.FromAddress, Platform: parsed.Platform, Direct: parsed.Direct, Cc: parsed.Cc,
+		SupportAddress: supportAddress, Gmail: parsed.Gmail})
 	switch {
 	case own.ownAddress(parsed.FromAddress):
 		in.DropReason = mailpkg.DropOwnAddress
@@ -375,6 +431,21 @@ func storageBound(in mailpkg.Inbound) int64 {
 		total += int64(len(file.Data))
 	}
 	return total
+}
+
+// mailRecipients are the addresses the mail was sent to, the support address first, lowercased and
+// without duplicates: what an arrival rule's "to" condition matches.
+func mailRecipients(supportAddress string, recipients []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, address := range append([]string{supportAddress}, recipients...) {
+		address = strings.ToLower(strings.TrimSpace(address))
+		if address != "" && !seen[address] {
+			seen[address] = true
+			out = append(out, address)
+		}
+	}
+	return out
 }
 
 // copiedAddresses are the other people on the customer's Cc line: not the sender, not the support

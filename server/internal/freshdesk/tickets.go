@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 func (r *run) importTickets(ctx context.Context) error {
@@ -15,6 +16,12 @@ func (r *run) importTickets(ctx context.Context) error {
 			return err
 		}
 		r.progress.tick("importing tickets", index+1, len(r.refs))
+	}
+	if err := r.flushGroups(ctx); err != nil {
+		return err
+	}
+	if err := r.flushFields(ctx); err != nil {
+		return err
 	}
 	return r.flushStats(ctx)
 }
@@ -30,10 +37,16 @@ func (r *run) importTicket(ctx context.Context, ref ticketRef) error {
 	}
 	if found && entry.Status == ledgerDone && entry.SourceUpdatedAt != nil && !ref.updatedAt.After(*entry.SourceUpdatedAt) {
 		if ref.stats != nil && entry.TargetID != nil {
-			return r.fillStats(ctx, *entry.TargetID, ref.stats, ref.status)
+			if err := r.fillStats(ctx, *entry.TargetID, ref.stats, ref.status); err != nil {
+				return err
+			}
+		}
+		if entry.TargetID != nil {
+			return r.fillSkipped(ctx, ref, *entry.TargetID, entry.Meta)
 		}
 		return nil
 	}
+	r.changed++
 	ticket, err := r.fetchTicket(ctx, ref)
 	if errors.Is(err, errNotFound) {
 		r.deleted = append(r.deleted, key)
@@ -61,12 +74,16 @@ func (r *run) importTicket(ctx context.Context, ref ticketRef) error {
 		existing = entry.TargetID
 	}
 	ticket.Stats = ref.stats
-	conversationID, err := r.writeConversation(ctx, ticket, r.ticketMailboxes(ctx, ticket, conversations), contactID, existing, ref.archived)
+	conversationID, fields, err := r.writeConversation(ctx, ticket, r.ticketMailboxes(ctx, ticket, conversations), contactID, existing, ref.archived)
 	if err != nil {
 		return r.ticketFailed(ctx, key, err)
 	}
+	if ticket.CustomFields == nil {
+		// A read without custom fields says nothing about them.
+		fields = entry.Meta.Fields
+	}
 
-	meta := ticketMeta{Archived: ref.archived, Messages: 1 + len(conversations), TimeEntries: len(entries)}
+	meta := ticketMeta{Archived: ref.archived, Messages: 1 + len(conversations), TimeEntries: len(entries), Fields: fields, Group: groupKey(ticket.GroupID)}
 	refresh := r.refresher(ref)
 	failed := r.importMessage(ctx, key, conversationID, entityDescription, key, r.descriptionMessage(ticket), ticket.Attachments, refresh)
 	countFiles(&meta, ticket.Attachments)
@@ -93,6 +110,41 @@ func (r *run) importTicket(ctx context.Context, ref ticketRef) error {
 	updated := ticket.UpdatedAt.UTC()
 	return r.ledger.mark(ctx, nil, ledgerMark{entity: entityTicket, sourceID: key, targetID: &conversationID,
 		status: status, errText: errText, sourceUpdatedAt: &updated, meta: &meta})
+}
+
+// fillSkipped brings what a ticket the run skips is missing because it was imported before custom
+// fields or groups were: both share one read of a ticket the list did not give.
+func (r *run) fillSkipped(ctx context.Context, ref ticketRef, conversationID string, meta ticketMeta) error {
+	read := sync.OnceValues(func() (fdTicket, error) { return r.fetchTicket(ctx, ref) })
+	if r.hasTicketFields() {
+		switch {
+		case meta.Fields == nil:
+			if err := r.fillTicketFields(ctx, ref, conversationID, read); err != nil {
+				return err
+			}
+		// Not on a sync pass: a name still without a field would list the fields on every idle one.
+		case r.opts.Mode != ModeSync:
+			if err := r.placeKeptFields(ctx, ref.id, conversationID); err != nil {
+				return err
+			}
+		}
+	}
+	switch {
+	case !r.hasGroups():
+	case meta.Group == nil:
+		return r.fillTicketGroup(ctx, ref, conversationID, read)
+	case *meta.Group != "" && r.opts.Mode != ModeSync:
+		return r.placeKnownGroup(ctx, ref.id, conversationID, *meta.Group)
+	}
+	return nil
+}
+
+func groupKey(sourceID *int64) *string {
+	key := ""
+	if sourceID != nil {
+		key = strconv.FormatInt(*sourceID, 10)
+	}
+	return &key
 }
 
 func (r *run) ticketFailed(ctx context.Context, key string, cause error) error {

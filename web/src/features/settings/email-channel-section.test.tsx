@@ -4,6 +4,7 @@ import type { ReactElement, ReactNode } from 'react';
 import { expect, test, vi } from 'vitest';
 import type { EmailChannelSettings } from '../../api/schemas';
 import { EmailChannelSection } from './email-channel-section';
+import { SettingsEditsProvider } from './settings-edits';
 
 const disconnected: EmailChannelSettings = {
   channel: null,
@@ -12,15 +13,20 @@ const disconnected: EmailChannelSettings = {
   from_policy: 'verified',
   sending_from: null,
   hosted_address: null,
+  kb_address: null,
+  kb_address_drops: null,
   domain_verification: 'txt',
   sending_pause: null,
-  gmail: { available: true, missing_settings: [], off_reason: null, redirect_uri: 'https://desk.example.com/api/v1/channels/email/gmail/callback', connection: null },
+  gmail: { available: true, missing_settings: [], off_reason: null, redirect_uri: 'https://desk.example.com/api/v1/channels/email/gmail/callback', connection: null, reads_inbox: false, inbox: null },
   microsoft: {
     available: false, missing_settings: [], off_reason: 'not_set_up',
     redirect_uri: 'https://desk.example.com/api/v1/channels/email/microsoft/callback',
     admin_consent_redirect_uri: 'https://desk.example.com/api/v1/channels/email/microsoft/admin-consent',
     admin_consent_url: null, large_attachment_bytes: 3145728, server_credentials_refused: false, connection: null,
   },
+  mail_through_mailbox: false,
+  answers_before_forwarding: 'colliedesk',
+  mail_switch: { imported: false, mailboxes: [] },
 };
 const connected: EmailChannelSettings = {
   ...disconnected,
@@ -37,7 +43,7 @@ const connected: EmailChannelSettings = {
 function render(ui: ReactElement) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   client.setQueryData(['public-config'], { cloud_sign_in: { enabled: false, publishable_key: null }, billing: { enabled: false }, product_analytics: { enabled: false, key: null, host: null, realm: null } });
-  return renderInPage(ui, { wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+  return renderInPage(ui, { wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}><SettingsEditsProvider>{children}</SettingsEditsProvider></QueryClientProvider> });
 }
 
 test('connects a support address and shows the inbound URL', () => {
@@ -56,9 +62,9 @@ test('shows the sender name customers see and saves a new one', () => {
   render(<EmailChannelSection settings={connected} timezone="UTC" canManage onSaveSenderName={onSaveSenderName} />);
   const field = screen.getByRole('textbox', { name: 'Sender name' });
   expect(field).toHaveValue('Acme Support');
-  expect(field).toHaveAccessibleDescription(/customers see this name in the from line/i);
+  expect(field).toHaveAccessibleDescription(/customers see it in the from line/i);
   fireEvent.change(field, { target: { value: '  Colliedesk Support ' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Save sender name' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   expect(onSaveSenderName).toHaveBeenCalledWith('Colliedesk Support');
 });
 
@@ -144,10 +150,88 @@ test('shows the hosted forwarding address with a copy button and the Gmail and O
   fireEvent.click(screen.getByRole('button', { name: /copy forwarding address/i }));
   expect(writeText).toHaveBeenCalledWith('support@acme.colliedesk.com');
   expect(await screen.findByText(/copied/i)).toBeInTheDocument();
-  expect(screen.getByText(/forwarding and pop\/imap/i)).toBeInTheDocument();
-  expect(screen.getByText(/outlook: settings → mail → forwarding/i)).toBeInTheDocument();
+  // The Gmail and Outlook steps are one line and a link; the email channel guide holds every step.
+  expect(screen.getByText('Set up forwarding in Gmail or Outlook.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'About Forwarding steps' })).toHaveAccessibleDescription('Step-by-step for Gmail, Google Workspace and Microsoft 365.');
   expect(screen.queryByRole('textbox', { name: /inbound url/i })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /rotate inbound secret/i })).not.toBeInTheDocument();
+});
+
+test('names the knowledge base address in a quiet line below the forwarding address', () => {
+  render(<EmailChannelSection settings={{ ...hosted, kb_address: 'kb@acme.colliedesk.com' }} timezone="UTC" canManage workspaceSlug="acme" />);
+  expect(screen.getByText('Forward or BCC a mail to kb@acme.colliedesk.com to save it as a draft article.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'About Knowledge base address' }))
+    .toHaveAccessibleDescription('Only mail from a teammate who can write articles, sent from an address their mail provider signs, becomes a draft. Other mail is dropped.');
+});
+
+// A row of mail to the knowledge base address dropped over an hourly cap (kb_address_drops), at 14:58 UTC on Dec 10.
+const drop = (over: Partial<NonNullable<EmailChannelSettings['kb_address_drops']>[number]> = {}) => ({
+  reason: 'sender_hourly_cap' as const, sender: { id: '11111111-1111-4111-8111-111111111111', name: 'Linh Trần' }, limit: 20, count: 3,
+  first_at: '2026-12-10T14:05:00Z', last_at: '2026-12-10T14:58:00Z', ...over,
+});
+const withKB = (drops: EmailChannelSettings['kb_address_drops']): EmailChannelSettings => ({ ...hosted, kb_address: 'kb@acme.colliedesk.com', kb_address_drops: drops });
+const dropsHeading = 'Mail to this address that was not kept';
+
+test('nothing dropped from the knowledge base address shows no block at all', () => {
+  render(<EmailChannelSection settings={withKB([])} timezone="UTC" canManage workspaceSlug="acme" />);
+  expect(screen.getByText(/to save it as a draft article/)).toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: dropsHeading })).not.toBeInTheDocument();
+  cleanup();
+  render(<EmailChannelSection settings={withKB(null)} timezone="UTC" canManage workspaceSlug="acme" />);
+  expect(screen.queryByRole('region', { name: dropsHeading })).not.toBeInTheDocument();
+});
+
+test('mail dropped over an hourly cap lists who, how many, which limit and when, with the next step', () => {
+  render(<EmailChannelSection settings={withKB([drop(), drop({ reason: 'workspace_hourly_cap', sender: { id: '22222222-2222-4222-8222-222222222222', name: 'Marco Rossi' }, limit: 100, count: 1, last_at: '2026-12-10T13:12:00Z' })])}
+    timezone="Asia/Ho_Chi_Minh" canManage={false} workspaceSlug="acme" />);
+  const block = screen.getByRole('region', { name: dropsHeading });
+  const rows = within(within(block).getByRole('list')).getAllByRole('listitem');
+  expect(rows.map((row) => row.textContent)).toEqual([
+    'Dec 10, 9:58 PMLinh Trần: 3 messages, over 20 an hour from one sender',
+    'Dec 10, 8:12 PMMarco Rossi: 1 message, the workspace was over 100 an hour',
+  ]);
+  // The time is the agent's own; its title has the full stamp with the zone.
+  const time = within(rows[0]).getByText('Dec 10, 9:58 PM');
+  expect(time).toHaveAttribute('datetime', '2026-12-10T14:58:00Z');
+  expect(time.getAttribute('title')).toMatch(/Dec 10, 2026.*9:58/);
+  expect(within(block).getByText('The server’s operator can raise these limits.')).toBeInTheDocument();
+  const tip = within(block).getByRole('button', { name: `About ${dropsHeading}` });
+  fireEvent.click(tip);
+  expect(within(block).getByRole('link', { name: 'Learn more' })).toHaveAttribute('href', 'https://colliedesk.com/docs/knowledge-base#save-a-mail-as-a-draft-article');
+  expect(within(block).queryByRole('button', { name: /show all/i })).not.toBeInTheDocument();
+});
+
+test('a member whose account is gone reads as Former teammate, and big numbers and long names keep their commas and wrap', () => {
+  const long = 'Bartholomew_Featherstonehaughwellingtonsmythe-Chomondeley';
+  render(<EmailChannelSection settings={withKB([drop({ sender: null, count: 2048 }), drop({ reason: 'workspace_hourly_cap', sender: { id: '33333333-3333-4333-8333-333333333333', name: long }, limit: 10000, count: 20 })])}
+    timezone="UTC" canManage workspaceSlug="acme" />);
+  const rows = within(screen.getByRole('region', { name: dropsHeading })).getAllByRole('listitem');
+  expect(within(rows[0]).getByText('Former teammate')).toHaveClass('kb-drops-former');
+  expect(rows[0]).toHaveTextContent('Former teammate: 2,048 messages, over 20 an hour from one sender');
+  expect(rows[1]).toHaveTextContent(`${long}: 20 messages, the workspace was over 10,000 an hour`);
+});
+
+test('more than five rows show the five newest, then Show all and Show fewer', () => {
+  const twenty = Array.from({ length: 20 }, (_, index) => drop({ count: index + 1, last_at: new Date(Date.UTC(2026, 11, 10, 20 - index)).toISOString() }));
+  render(<EmailChannelSection settings={withKB(twenty)} timezone="UTC" canManage workspaceSlug="acme" />);
+  const block = screen.getByRole('region', { name: dropsHeading });
+  const list = within(block).getByRole('list');
+  expect(within(list).getAllByRole('listitem')).toHaveLength(5);
+  expect(within(list).getAllByRole('listitem')[0]).toHaveTextContent('1 message,');
+  const more = within(block).getByRole('button', { name: 'Show all 20' });
+  expect(more).toHaveAttribute('aria-expanded', 'false');
+  expect(more).toHaveAttribute('aria-controls', list.id);
+  fireEvent.click(more);
+  expect(within(list).getAllByRole('listitem')).toHaveLength(20);
+  const fewer = within(block).getByRole('button', { name: 'Show fewer' });
+  expect(fewer).toHaveAttribute('aria-expanded', 'true');
+  fireEvent.click(fewer);
+  expect(within(list).getAllByRole('listitem')).toHaveLength(5);
+});
+
+test('shows no knowledge base address when the server offers none', () => {
+  render(<EmailChannelSection settings={{ ...hosted, kb_address: null }} timezone="UTC" canManage workspaceSlug="acme" />);
+  expect(screen.queryByText(/draft article/i)).not.toBeInTheDocument();
 });
 
 test('offers no forwarding address when the server does not host mail', () => {
@@ -345,8 +429,11 @@ test('a verified domain says every mailbox on it shares the verification', () =>
 
 test('on a server without hosted mail, the inbound URL says what it is for, links the guide and gives a test request with the new secret', () => {
   render(<EmailChannelSection settings={connected} timezone="UTC" canManage createdSecret="s3cret-value" part="connection" />);
-  expect(screen.getByText(/Your mailbox cannot send to the inbound URL by itself/i)).toBeInTheDocument();
-  expect(screen.getByText(/not your email password/i)).toBeInTheDocument();
+  expect(screen.getByText('Have a forwarder send your mail to the inbound URL.')).toBeInTheDocument();
+  const why = screen.getByRole('button', { name: 'About Inbound URL' });
+  expect(why).toHaveAccessibleDescription(/Your mailbox cannot send to the inbound URL by itself/i);
+  expect(why).toHaveAccessibleDescription(/not your email password/i);
+  fireEvent.click(why);
   expect(screen.getByRole('link', { name: /how mail reaches the inbound url/i }))
     .toHaveAttribute('href', 'https://colliedesk.com/docs/self-host/email#3-forward-mail-to-colliedesk');
   const example = (screen.getByRole('textbox', { name: /test request/i }) as HTMLTextAreaElement).value;

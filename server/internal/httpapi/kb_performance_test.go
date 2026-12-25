@@ -93,10 +93,29 @@ func sharedKBBudget(t *testing.T) (http.Handler, *pgxpool.Pool, string, string) 
 		seedKBBudget(t, ctx, exec, "KB Budget A", domain.MaxKBArticles)
 		seedKBBudget(t, ctx, exec, "KB Budget B", domain.MaxKBArticles)
 		if err := exec(`INSERT INTO help_centers(workspace_id,enabled,title,content_version,last_article_number,updated_at)
-			SELECT id, true, name, 1, $1, now() FROM workspaces WHERE name LIKE 'KB Budget %'`, domain.MaxKBArticles); err != nil {
+			SELECT id, true, name, 1, $1, now() FROM workspaces WHERE name LIKE 'KB Budget %'
+			ON CONFLICT (workspace_id) WHERE primary_help_center DO UPDATE SET enabled=true, title=EXCLUDED.title,
+			content_version=1, last_article_number=EXCLUDED.last_article_number`, domain.MaxKBArticles); err != nil {
 			t.Fatal(err)
 		}
-		if err := exec(`ANALYZE kb_articles; ANALYZE kb_article_versions; ANALYZE kb_collections; ANALYZE help_centers`); err != nil {
+		// Workspace A's help center also shows French: every article translated (the published ones
+		// published), its collections named, German listed and hidden. Its pages then pay for languages
+		// at the cap: the hreflang of every page, the multilingual sitemap and the French pages.
+		if err := exec(`WITH w AS (SELECT id FROM workspaces WHERE name='KB Budget A')
+			INSERT INTO help_center_languages(workspace_id,locale,visible,position) SELECT id,v.l,v.shown,v.p FROM w, (VALUES ('fr',true,1),('de',false,2)) v(l,shown,p)`); err != nil {
+			t.Fatal(err)
+		}
+		if err := exec(`INSERT INTO kb_article_translations(workspace_id,article_id,locale,title,slug,body_md,status,published_at)
+			SELECT a.workspace_id,a.id,'fr','Article fr '||a.number,'article-fr-'||a.number,left('fr '||a.body_md,100000),a.status,a.published_at
+			FROM kb_articles a JOIN workspaces w ON w.id=a.workspace_id WHERE w.name='KB Budget A'`); err != nil {
+			t.Fatal(err)
+		}
+		if err := exec(`INSERT INTO kb_collection_translations(workspace_id,collection_id,locale,name)
+			SELECT c.workspace_id,c.id,'fr',c.name||' fr' FROM kb_collections c JOIN workspaces w ON w.id=c.workspace_id WHERE w.name='KB Budget A'`); err != nil {
+			t.Fatal(err)
+		}
+		if err := exec(`ANALYZE kb_articles; ANALYZE kb_article_versions; ANALYZE kb_collections; ANALYZE help_centers; ANALYZE kb_article_translations;
+			ANALYZE kb_collection_translations; ANALYZE help_center_languages`); err != nil {
 			t.Fatal(err)
 		}
 		seedKBMediaBudget(t, exec)
@@ -122,7 +141,8 @@ func TestMain(m *testing.M) {
 
 // TestKnowledgeBaseSearchLatencyBudget holds the article list and search to the inbox budget at the
 // article cap: two workspaces of domain.MaxKBArticles articles each, a search with two words, a
-// short prefix, a search that matches nothing, a title search, the published articles, and the
+// short prefix, a search that matches nothing, a title search, the published articles, the list
+// filters (tags, author, dates, missing translations, a collection with its sub-collections), and the
 // articles of the collection and the published ones in the help center's order, each at the largest page.
 func TestKnowledgeBaseSearchLatencyBudget(t *testing.T) {
 	api, pool, token, _ := sharedKBBudget(t)
@@ -136,6 +156,11 @@ func TestKnowledgeBaseSearchLatencyBudget(t *testing.T) {
 		"title":      "/api/v1/kb/articles?limit=200&q=Article+1999",
 		"published":  "/api/v1/kb/articles?limit=200&status=published",
 		"collection": "/api/v1/kb/collections",
+		"tags":       "/api/v1/kb/articles?limit=200&tag=billing&tag=refund&tag_match=all",
+		"author":     "/api/v1/kb/articles?limit=200&author=00000000-0000-4000-8000-000000000000",
+		"updated":    "/api/v1/kb/articles?limit=200&updated_after=2000-01-01&created_before=2100-01-01",
+		"missing":    "/api/v1/kb/articles?limit=200&translation=missing",
+		"subtree":    "/api/v1/kb/articles?limit=200&include_subcollections=true&collection_id=" + collection,
 	}
 	// The orders set by hand are called 20 times, not 50, to spare the shared latency runner.
 	ordered := map[string]string{

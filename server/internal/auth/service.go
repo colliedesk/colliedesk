@@ -12,12 +12,16 @@ import (
 
 	"github.com/colliedesk/colliedesk/server/internal/database"
 	"github.com/colliedesk/colliedesk/server/internal/domain"
+	"github.com/colliedesk/colliedesk/server/internal/milestones"
 	"github.com/colliedesk/colliedesk/server/internal/workspacehost"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// linkLifetime bounds a pairing link, a sandbox link, and an invite that signs in an account that already
+// exists. inviteLifetime bounds an invite of someone with no account: the email is often read later.
 const linkLifetime = 15 * time.Minute
+const inviteLifetime = 7 * 24 * time.Hour
 
 // handoffLifetime bounds a hand-off from APP_ORIGIN to a workspace's host: the browser follows it at once.
 const handoffLifetime = time.Minute
@@ -36,22 +40,6 @@ type Service struct {
 	random io.Reader
 	// signupKey keys the hashes of the cloud sign-up records (SIGNUP_HASH_KEY).
 	signupKey []byte
-}
-
-type Principal struct {
-	Workspace domain.Workspace
-	Agent     domain.Agent
-	SessionID string
-	ViaCookie bool
-	// Scope is the tier of an agent token (read, draft, send or admin), custom for a token that holds
-	// its own list of Permissions; empty for a full session. Ask Allows, not Scope, what a token may do.
-	Scope string
-	// Permissions is a custom token's list; nil for a preset token and a full session.
-	Permissions []string
-	// Access is the workspace's plan at the time of the request, derived inside the transaction that
-	// authenticated the session so the lock check costs no transaction of its own. The zero value
-	// (self-hosted, no plan limits) is never locked.
-	Access domain.Access
 }
 
 func New(pool *pgxpool.Pool, origin string) *Service {
@@ -74,7 +62,7 @@ func (s *Service) CreateWorkspace(ctx context.Context, name, email string) (doma
 		var agentID string
 		var created bool
 		var err error
-		workspace, agentID, created, err = s.insertWorkspaceTx(ctx, tx, slug, name, email)
+		workspace, agentID, created, err = s.insertWorkspaceTx(ctx, tx, slug, name, email, nil)
 		if err != nil {
 			return err
 		}
@@ -91,11 +79,13 @@ func (s *Service) CreateWorkspace(ctx context.Context, name, email string) (doma
 }
 
 // insertWorkspaceTx creates a workspace on a fresh trial and its first admin inside tx. created is
-// false, and nothing is written, when the slug is already used by another workspace.
-func (s *Service) insertWorkspaceTx(ctx context.Context, tx pgx.Tx, slug, name, email string) (workspace domain.Workspace, agentID string, created bool, err error) {
+// false, and nothing is written, when the slug is already used by another workspace. signedUp is the
+// detail of the signed_up milestone (the cloud sign-up says whether it is the team's own).
+func (s *Service) insertWorkspaceTx(ctx context.Context, tx pgx.Tx, slug, name, email string, signedUp map[string]any) (workspace domain.Workspace, agentID string, created bool, err error) {
+	var createdAt time.Time
 	err = tx.QueryRow(ctx, `INSERT INTO workspaces(slug,name,trial_ends_at) VALUES($1,$2,$3) ON CONFLICT (slug) DO NOTHING
-		RETURNING id::text,slug,name,timezone`, slug, name, s.now().Add(domain.TrialLength)).
-		Scan(&workspace.ID, &workspace.Slug, &workspace.Name, &workspace.Timezone)
+		RETURNING id::text,slug,name,timezone,sandbox_of IS NOT NULL,created_at`, slug, name, s.now().Add(domain.TrialLength)).
+		Scan(&workspace.ID, &workspace.Slug, &workspace.Name, &workspace.Timezone, &workspace.Sandbox, &createdAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Workspace{}, "", false, nil
 	}
@@ -104,6 +94,12 @@ func (s *Service) insertWorkspaceTx(ctx context.Context, tx pgx.Tx, slug, name, 
 	}
 	if err := tx.QueryRow(ctx, `INSERT INTO agents(workspace_id,email,role) VALUES($1,lower($2),'admin') RETURNING id::text`, workspace.ID, email).Scan(&agentID); err != nil {
 		return domain.Workspace{}, "", false, fmt.Errorf("create admin agent: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `SELECT kb_seed_starter_templates($1)`, workspace.ID); err != nil {
+		return domain.Workspace{}, "", false, fmt.Errorf("add starter article templates: %w", err)
+	}
+	if err := milestones.Record(ctx, tx, workspace.ID, milestones.SignedUp, createdAt, signedUp); err != nil {
+		return domain.Workspace{}, "", false, err
 	}
 	return workspace, agentID, true, nil
 }
@@ -115,13 +111,14 @@ func (s *Service) Pair(ctx context.Context, workspaceSlug, email string) (string
 	}
 	var link createdLink
 	err = s.db.InWorkspace(ctx, workspaceID, func(tx pgx.Tx) error {
-		var agentID, role string
-		if err := tx.QueryRow(ctx, `SELECT id::text,role FROM agents WHERE workspace_id=$1 AND email=lower($2) AND deactivated_at IS NULL`, workspaceID, email).
-			Scan(&agentID, &role); err != nil {
+		var agentID string
+		if err := tx.QueryRow(ctx, `SELECT id::text FROM agents WHERE workspace_id=$1 AND email=lower($2) AND deactivated_at IS NULL`, workspaceID, email).
+			Scan(&agentID); err != nil {
 			return fmt.Errorf("find agent: %w", err)
 		}
+		// The link signs the person in with all their roles (ceiling admin means no limit).
 		var err error
-		link, err = s.createLinkTx(ctx, tx, workspaceID, agentID, strings.ToLower(email), "pairing", role, nil)
+		link, err = s.createLinkTx(ctx, tx, workspaceID, agentID, strings.ToLower(email), "pairing", "admin", nil)
 		return err
 	})
 	if err != nil {

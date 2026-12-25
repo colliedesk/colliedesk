@@ -200,7 +200,7 @@ func TestFailuresAnswerTheWaitingIDAndTheBridgeGoesOn(t *testing.T) {
 		want   string
 	}{
 		{"revoked token", func(w http.ResponseWriter, _ []byte) { http.Error(w, "unauthorized", http.StatusUnauthorized) },
-			"Create a new agent token in Settings → Sessions"},
+			"Create a new agent token in Settings → AI & agents"},
 		{"wrong URL", func(w http.ResponseWriter, _ []byte) {
 			w.Header().Set("Content-Type", "text/html")
 			_, _ = io.WriteString(w, "<html>a web page</html>")
@@ -278,6 +278,9 @@ func TestEndpointNormalisesAndRefusesPlainHTTP(t *testing.T) {
 		"http://127.0.0.1:8080/mcp":         "http://127.0.0.1:8080/mcp",
 		"http://[::1]:8080":                 "http://[::1]:8080/mcp",
 		" https://desk.example.com:8443/  ": "https://desk.example.com:8443/mcp",
+		// The toolsets a host lists (docs/user/mcp.md, "Toolsets") pass through to /mcp.
+		"https://desk.example.com/mcp?toolsets=kb,help_center": "https://desk.example.com/mcp?toolsets=kb%2Chelp_center",
+		"https://desk.example.com?toolsets=all":                "https://desk.example.com/mcp?toolsets=all",
 	}
 	for raw, want := range good {
 		if got, err := mcpbridge.Endpoint(raw); err != nil || got != want {
@@ -292,6 +295,7 @@ func TestEndpointNormalisesAndRefusesPlainHTTP(t *testing.T) {
 		"ftp://desk.example.com":            "not a web address",
 		"https://user:pw@desk.example.com":  "without a user name",
 		"https://desk.example.com/?token=x": "without a user name",
+		"https://desk.example.com/mcp?toolsets=kb&token=x": "without a user name",
 	}
 	for raw, want := range bad {
 		if _, err := mcpbridge.Endpoint(raw); err == nil || !strings.Contains(err.Error(), want) {
@@ -310,10 +314,10 @@ func TestTheTokenNeverComesFromTheCommandLine(t *testing.T) {
 	if _, err := mcpbridge.Parse([]string{"--token", token}, env(withURL)); err == nil || strings.Contains(err.Error(), token) {
 		t.Errorf("--token must not exist, and the error must not repeat the token: %v", err)
 	}
-	if _, err := mcpbridge.Parse(nil, env(withURL)); err == nil || !strings.Contains(err.Error(), "COLLIEDESK_TOKEN") {
+	if _, err := mcpbridge.Parse(nil, env(withURL)); err == nil || !strings.Contains(err.Error(), "COLLIEDESK_TOKEN") || !strings.Contains(err.Error(), "Settings → AI & agents") {
 		t.Errorf("no token: %v", err)
 	}
-	if _, err := mcpbridge.Parse(nil, env(map[string]string{"COLLIEDESK_URL": "https://desk.example.com", "COLLIEDESK_TOKEN": "cdk_session_x"})); err == nil || !strings.Contains(err.Error(), "not an agent token") {
+	if _, err := mcpbridge.Parse(nil, env(map[string]string{"COLLIEDESK_URL": "https://desk.example.com", "COLLIEDESK_TOKEN": "cdk_session_x"})); err == nil || !strings.Contains(err.Error(), "not an agent token") || !strings.Contains(err.Error(), "Settings → AI & agents") {
 		t.Errorf("a session token: %v", err)
 	}
 	cfg, err := mcpbridge.Parse([]string{"--timeout", "5s"}, env(map[string]string{"COLLIEDESK_URL": "https://desk.example.com/", "COLLIEDESK_TOKEN": " " + token + "\n"}))

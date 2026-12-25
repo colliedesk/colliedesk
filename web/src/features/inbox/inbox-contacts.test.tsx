@@ -1,9 +1,9 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
-import { beforeAll, expect, test, vi } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import { beforeAll, expect, test } from 'vitest';
 import { InboxPage } from './inbox-page';
 import { presenceViewPart } from './presence-part';
 
-const conversation = { latest_reply_number: 0,
+const conversation = { latest_reply_number: 0, help_center: null,
   id: '11111111-1111-4111-8111-111111111111', contact_id: '22222222-2222-4222-8222-222222222222', contact_name: 'Mai Linh',
   subject: 'Example request', status: 'open' as const, priority: 'normal' as const, assignee_id: null, tags: [], channel: 'email' as const, origin: null,
   created_at: '2026-10-14T00:00:00Z', updated_at: '2026-10-14T00:00:00Z',
@@ -34,9 +34,3 @@ test('the customers a search finds go under the filters, above the conversations
   expect(within(list).getByRole('navigation', { name: 'Customers' })).toBeInTheDocument();
 });
 
-test('the inbox offers to start a new conversation', () => {
-  const onNewConversation = vi.fn();
-  render(<InboxPage onNewConversation={onNewConversation} />);
-  fireEvent.click(screen.getByRole('button', { name: 'New conversation' }));
-  expect(onNewConversation).toHaveBeenCalled();
-});

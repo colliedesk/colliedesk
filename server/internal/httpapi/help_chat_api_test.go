@@ -15,6 +15,7 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/ai"
 	"github.com/colliedesk/colliedesk/server/internal/aiprovider"
 	"github.com/colliedesk/colliedesk/server/internal/auth"
+	"github.com/colliedesk/colliedesk/server/internal/channels/helpchat"
 	"github.com/colliedesk/colliedesk/server/internal/httpapi"
 	"github.com/colliedesk/colliedesk/server/internal/store"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -447,19 +448,19 @@ func TestTheChatPageAndTheArticleBoxRunOnlyWhileTheChatIsOn(t *testing.T) {
 	articlePath := d.base + "/a/" + num(d.article.Number) + "-" + d.article.Slug
 	on := helpCenterCall(d.site, http.MethodGet, testOriginHost, articlePath)
 	if on.Code != http.StatusOK || !strings.Contains(on.Body.String(), `<script src="`+d.base+`/chat/chat.js?v=`) || !strings.Contains(on.Body.String(), `class="chatbox"`) ||
-		!strings.Contains(on.Header().Get("Content-Security-Policy"), "script-src "+script+";") {
+		!strings.Contains(on.Header().Get("Content-Security-Policy"), "script-src "+script+" "+searchScriptAddress(on)+";") {
 		t.Fatalf("article with the chat on: status=%d csp=%q", on.Code, on.Header().Get("Content-Security-Policy"))
 	}
 	home := helpCenterCall(d.site, http.MethodGet, testOriginHost, d.base)
-	if !strings.Contains(home.Body.String(), `class="ask-link" href="`+d.base+`/chat"`) || strings.Contains(home.Body.String(), "<script src") ||
-		!strings.Contains(home.Header().Get("Content-Security-Policy"), "script-src 'none'") {
+	if !strings.Contains(home.Body.String(), `class="ask-link" href="`+d.base+`/chat"`) || strings.Contains(withoutSearchScript(home.Body.String()), "<script src") ||
+		home.Header().Get("Content-Security-Policy") != helpCenterPolicy(home) || strings.Contains(home.Header().Get("Content-Security-Policy"), "chat.js") {
 		t.Fatalf("home with the chat on: %.400s", home.Body.String())
 	}
 
 	kbCall(t, d.api, http.MethodPut, "/api/v1/ai/slots/chat", map[string]any{"source": "server", "enabled": false}, d.admin, http.StatusOK, nil)
 	off := helpCenterCall(d.site, http.MethodGet, testOriginHost, articlePath)
-	if off.Code != http.StatusOK || strings.Contains(off.Body.String(), "<script src") || strings.Contains(off.Body.String(), "ask-link") ||
-		!strings.Contains(off.Header().Get("Content-Security-Policy"), "script-src 'none'") || off.Header().Get("ETag") == on.Header().Get("ETag") {
+	if off.Code != http.StatusOK || strings.Contains(withoutSearchScript(off.Body.String()), "<script src") || strings.Contains(off.Body.String(), "ask-link") ||
+		off.Header().Get("Content-Security-Policy") != helpCenterPolicy(off) || off.Header().Get("ETag") == on.Header().Get("ETag") {
 		t.Fatalf("article with the chat off: csp=%q etag on=%s off=%s", off.Header().Get("Content-Security-Policy"), on.Header().Get("ETag"), off.Header().Get("ETag"))
 	}
 }
@@ -593,9 +594,10 @@ type handoffSent struct {
 	Trial     bool   `json:"trial"`
 }
 
-// Talk to a person opens a conversation on the help chat channel from the typed address, with the note
-// and the whole chat as text (questions, answers, the cited articles' links); a second hand-off of the
-// same chat joins it. The chat's transcript links the conversation, and the conversation finds its chat.
+// Talk to a person opens a conversation on the help chat channel from the typed address. Its message is
+// the customer's own words (the note); the whole chat (questions, answers as plain text, the cited
+// articles' links) goes with it in channel_meta.handoff, never as the customer's message (design spec,
+// #124). A second hand-off of the same chat joins it. The chat's transcript links the conversation, and the conversation finds its chat.
 func TestTalkToAPersonOpensOneConversationPerChat(t *testing.T) {
 	d := newChatDesk(t, "Chat Oscar", nil)
 	d.fake.Script(chatReply("Orders ship in 2 days [#" + num(d.article.Number) + "]."))
@@ -624,16 +626,22 @@ func TestTalkToAPersonOpensOneConversationPerChat(t *testing.T) {
 	conversation := conversations.Items[0].ID
 	var timeline struct {
 		Items []struct {
-			Kind string `json:"kind"`
-			Body string `json:"body"`
+			Kind        string          `json:"kind"`
+			Body        string          `json:"body"`
+			ChannelMeta json.RawMessage `json:"channel_meta"`
 		} `json:"items"`
 	}
 	kbCall(t, d.api, http.MethodGet, "/api/v1/conversations/"+conversation+"/messages", nil, d.admin, http.StatusOK, &timeline)
-	body := timeline.Items[0].Body
-	for _, want := range []string{"Order 1182 please.", "Customer: When does my order ship?", "AI: Orders ship in 2 days", "Source: Shipping times " + testOrigin + d.base + "/a/"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("message body lacks %q:\n%s", want, body)
-		}
+	if body := timeline.Items[0].Body; body != "Order 1182 please." {
+		t.Errorf("message body = %q, want the customer's note alone", body)
+	}
+	chat := handoffMetaOf(t, timeline.Items[0].ChannelMeta)
+	if chat.Question == nil || *chat.Question != "When does my order ship?" || len(chat.Turns) != 2 ||
+		chat.Turns[0] != (helpchat.HandoffTurn{From: "customer", Text: "When does my order ship?"}) ||
+		chat.Turns[1] != (helpchat.HandoffTurn{From: "ai", Text: "Orders ship in 2 days."}) ||
+		len(chat.Sources) != 1 || chat.Sources[0].Title != "Shipping times" || chat.Sources[0].URL == nil ||
+		!strings.HasPrefix(*chat.Sources[0].URL, testOrigin+d.base+"/a/") {
+		t.Errorf("handoff meta = %s", timeline.Items[0].ChannelMeta)
 	}
 
 	d.fake.Script(chatReply("Orders ship in 2 days [#" + num(d.article.Number) + "]."))
@@ -648,8 +656,9 @@ func TestTalkToAPersonOpensOneConversationPerChat(t *testing.T) {
 		t.Fatalf("second hand-off: %d conversations, %d messages; want it joined", len(conversations.Items), len(timeline.Items))
 	}
 	// The second message holds only what was asked since the first: the conversation has the rest.
-	if second := timeline.Items[1].Body; !strings.Contains(second, "Customer: Can I pick it up?") || strings.Contains(second, "When does my order ship?") {
-		t.Fatalf("second hand-off message:\n%s", second)
+	if second := handoffMetaOf(t, timeline.Items[1].ChannelMeta); !second.SinceLast || len(second.Turns) != 2 ||
+		second.Turns[0] != (helpchat.HandoffTurn{From: "customer", Text: "Can I pick it up?"}) {
+		t.Fatalf("second hand-off meta:\n%s", timeline.Items[1].ChannelMeta)
 	}
 	var chats struct {
 		Items []struct {
@@ -898,7 +907,7 @@ func TestTheHelpCenterRunsWithoutTheChatWhenTheServerOffersNoModel(t *testing.T)
 	home := helpCenterCall(d.site, http.MethodGet, testOriginHost, d.base)
 	article := helpCenterCall(d.site, http.MethodGet, testOriginHost, d.base+"/a/"+num(d.article.Number)+"-"+d.article.Slug)
 	for name, page := range map[string]*httptest.ResponseRecorder{"home": home, "article": article} {
-		if page.Code != http.StatusOK || strings.Contains(page.Body.String(), "ask-link") || strings.Contains(page.Body.String(), "chatbox") || strings.Contains(page.Body.String(), "<script src") {
+		if page.Code != http.StatusOK || strings.Contains(page.Body.String(), "ask-link") || strings.Contains(page.Body.String(), "chatbox") || strings.Contains(withoutSearchScript(page.Body.String()), "<script src") {
 			t.Errorf("%s: status=%d, want the page without the chat: %.300s", name, page.Code, page.Body.String())
 		}
 	}
@@ -956,4 +965,136 @@ func TestTheChatBoundOnAnswersAtOnceHoldsAcrossConfigurations(t *testing.T) {
 		<-done
 	}
 	wantResponse(t, busy, http.StatusTooManyRequests, "rate_limited")
+}
+
+// A reader of the French pages asks in French: the chat answers from the published French translation
+// and links its French page; a language the help center hides is the primary one.
+func TestAChatOnAFrenchPageAnswersFromTheFrenchTranslation(t *testing.T) {
+	d := newChatDesk(t, "Chat Français", nil)
+	number := d.article.Number
+	kbCall(t, d.api, http.MethodPut, "/api/v1/help-center/languages", map[string]any{"languages": []map[string]any{{"locale": "fr", "visible": true}, {"locale": "de", "visible": false}}},
+		d.admin, http.StatusOK, nil)
+	kbCall(t, d.api, http.MethodPost, "/api/v1/kb/articles/"+d.article.ID+"/translations", map[string]any{"locale": "fr", "title": "Délais de livraison", "status": "published",
+		"body_md": "Les commandes partent en 2 jours."}, d.admin, http.StatusCreated, nil)
+	// The French pages name the chat in French; the primary pages keep the channel's own words.
+	wantPage(t, visit(d.site, "/help/"+d.slug+"/fr", "198.51.100.96"), http.StatusOK, []string{"Demander à l’IA"}, []string{"Ask AI"})
+	wantPage(t, visit(d.site, "/help/"+d.slug, "198.51.100.96"), http.StatusOK, []string{"Ask AI"}, []string{"Demander"})
+	d.fake.Script(chatReply("Elles partent en 2 jours [#"+num(number)+"]."), chatReply("Sie gehen in 2 Tagen [#"+num(number)+"]."))
+	events := chatEvents(t, d.call(t, http.MethodPost, "/chat/turns?lang=fr", map[string]any{"question": "Quand ma commande part-elle ?"}))
+	var source string
+	for _, event := range events {
+		if event.Type == "sources" && len(event.Sources) == 1 {
+			source = event.Sources[0].URL
+		}
+	}
+	if source != testOrigin+"/help/"+d.slug+"/fr/a/"+num(number) {
+		t.Fatalf("source = %q, events = %+v", source, events)
+	}
+	requests := d.fake.Requests()
+	if system := requestSystem(requests[len(requests)-1]); !strings.Contains(system, "Les commandes partent en 2 jours.") || strings.Contains(system, "Orders ship in 2 days") {
+		t.Fatalf("French prompt = %.500q", system)
+	}
+	events = chatEvents(t, d.call(t, http.MethodPost, "/chat/turns?lang=de", map[string]any{"question": "Wann?"}))
+	for _, event := range events {
+		if event.Type == "sources" && len(event.Sources) == 1 && event.Sources[0].URL != testOrigin+"/help/"+d.slug+"/a/"+num(number) {
+			t.Fatalf("hidden language source = %q", event.Sources[0].URL)
+		}
+	}
+	requests = d.fake.Requests()
+	if system := requestSystem(requests[len(requests)-1]); strings.Contains(system, "Les commandes") || !strings.Contains(system, "Orders ship in 2 days") {
+		t.Fatalf("hidden language prompt = %.500q", system)
+	}
+}
+
+func requestSystem(request aiprovider.Request) string {
+	var b strings.Builder
+	for _, part := range request.SystemParts {
+		b.WriteString(part.Text)
+	}
+	return b.String()
+}
+
+// The chat speaks the language of the page around it: the chat page (?lang), the article box on a
+// language's pages and the widget on a company's site (data-lang) use a language the help center shows,
+// and the primary one otherwise, whatever it is.
+func TestTheChatSpeaksTheLanguageOfThePage(t *testing.T) {
+	d := newChatDesk(t, "Chat Lingo", nil)
+	kbCall(t, d.api, http.MethodPut, "/api/v1/help-center/languages", map[string]any{"languages": []map[string]any{{"locale": "fr", "visible": true}, {"locale": "de", "visible": false}}},
+		d.admin, http.StatusOK, nil)
+	kbCall(t, d.api, http.MethodPost, "/api/v1/kb/articles/"+d.article.ID+"/translations", map[string]any{"locale": "fr", "title": "Délais de livraison", "status": "published",
+		"body_md": "Les commandes partent en 2 jours."}, d.admin, http.StatusCreated, nil)
+	kbCall(t, d.api, http.MethodPatch, "/api/v1/channels/"+d.channel, map[string]any{"config": map[string]any{"widget_origins": []string{"https://shop.lingo.example"}}}, d.admin, http.StatusOK, nil)
+
+	wantPage(t, d.call(t, http.MethodGet, "/chat?lang=fr", nil), http.StatusOK, []string{`<html lang="fr">`, "Aller à la conversation", "Nouvelle conversation", "Demander à Chat Lingo"},
+		[]string{"Skip to the chat", "New chat"})
+	for _, path := range []string{"/chat", "/chat?lang=de", "/chat?lang=xx"} {
+		wantPage(t, d.call(t, http.MethodGet, path, nil), http.StatusOK, []string{`<html lang="en">`, "Skip to the chat", "New chat"}, []string{"Nouvelle conversation"})
+	}
+
+	article := func(path string) *httptest.ResponseRecorder {
+		response := visit(d.site, path, "198.51.100.97")
+		for hops := 0; hops < 3 && response.Code/100 == 3; hops++ {
+			response = visit(d.site, response.Header().Get("Location"), "198.51.100.97")
+		}
+		return response
+	}
+	wantPage(t, article(d.base+"/fr/a/"+num(d.article.Number)), http.StatusOK, []string{`id="chatbox"`, "data-text=", "Nouvelle conversation"}, []string{"New chat"})
+	wantPage(t, article(d.base+"/a/"+num(d.article.Number)), http.StatusOK, []string{`id="chatbox"`, "data-text=", "New chat"}, []string{"Nouvelle conversation"})
+
+	var widget struct {
+		Lang       string `json:"lang"`
+		Label      string `json:"label"`
+		CloseLabel string `json:"close_label"`
+	}
+	ask := func(lang string) {
+		req := httptest.NewRequest(http.MethodGet, d.base+"/chat/widget-config?lang="+lang, nil)
+		req.Host = testOriginHost
+		req.Header.Set("Origin", "https://shop.lingo.example")
+		widget.Lang, widget.Label, widget.CloseLabel = "", "", ""
+		decode(t, serve(d.site, req), &widget)
+	}
+	ask("FR")
+	if widget.Lang != "fr" || widget.Label != "Chat IA : demander à Chat Lingo" || widget.CloseLabel != "Fermer la conversation" {
+		t.Fatalf("data-lang fr: %+v", widget)
+	}
+	for _, lang := range []string{"", "de", "xx"} {
+		ask(lang)
+		if widget.Lang != "en" || widget.Label != "AI chat: ask Chat Lingo" || widget.CloseLabel != "Close chat" {
+			t.Fatalf("data-lang %q: %+v", lang, widget)
+		}
+	}
+
+	// Open full chat from a French widget opens the French chat page, through the one-time code too.
+	var moved struct {
+		URL string `json:"url"`
+	}
+	decode(t, d.call(t, http.MethodPost, "/chat/transfer?lang=fr&surface=widget", map[string]any{}), &moved)
+	if !strings.Contains(moved.URL, "lang=fr") {
+		t.Fatalf("transfer url = %q", moved.URL)
+	}
+	redirect := d.call(t, http.MethodGet, "/chat?channel="+d.channel+"&t=bogus&lang=fr", nil)
+	if redirect.Code != http.StatusSeeOther || !strings.Contains(redirect.Header().Get("Location"), "lang=fr") {
+		t.Fatalf("redeem: %d %q", redirect.Code, redirect.Header().Get("Location"))
+	}
+	wantPage(t, d.call(t, http.MethodGet, "/chat?embed=1&lang=fr", nil), http.StatusOK, []string{"lang=fr&#34;"}, nil)
+
+	// A help center whose primary language is Spanish speaks Spanish without ?lang.
+	kbCall(t, d.api, http.MethodPut, "/api/v1/help-center", map[string]any{"enabled": true, "title": "Chat Lingo help", "locale": "es"}, d.admin, http.StatusOK, nil)
+	wantPage(t, d.call(t, http.MethodGet, "/chat", nil), http.StatusOK, []string{`<html lang="es">`, "Nueva conversación"}, []string{"New chat"})
+	ask("")
+	if widget.Lang != "es" || widget.Label != "Chat con IA: pregunta a Chat Lingo" {
+		t.Fatalf("primary es: %+v", widget)
+	}
+}
+
+// handoffMetaOf reads the AI chat a hand-off's message carries (channel_meta.handoff).
+func handoffMetaOf(t *testing.T, meta json.RawMessage) helpchat.HandoffChat {
+	t.Helper()
+	var holder struct {
+		Handoff *helpchat.HandoffChat `json:"handoff"`
+	}
+	if err := json.Unmarshal(meta, &holder); err != nil || holder.Handoff == nil {
+		t.Fatalf("no handoff meta in %s (%v)", meta, err)
+	}
+	return *holder.Handoff
 }

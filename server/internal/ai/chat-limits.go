@@ -19,11 +19,16 @@ func (s *Service) chatRoom(ctx context.Context, tx pgx.Tx, call Call, model stri
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, "ai-chat:"+call.WorkspaceID); err != nil {
 		return nil, err
 	}
-	slots, err := readSlots(ctx, tx, call.WorkspaceID, false)
+	slots, err := s.readSlots(ctx, tx, call.WorkspaceID, false)
 	if err != nil {
 		return nil, err
 	}
 	row, found := slots[SlotChat]
+	// The test chat answers on the server's AI while AI chat is off (or on another provider): the
+	// limits follow who pays for the call, never only the feature's row.
+	if found || call.BilledTo == BilledToServer {
+		row.slot, row.usesServer, found = SlotChat, call.BilledTo == BilledToServer, true
+	}
 	limits, err := s.chatLimits(ctx, tx, call.WorkspaceID, row, found)
 	if err != nil {
 		return nil, err

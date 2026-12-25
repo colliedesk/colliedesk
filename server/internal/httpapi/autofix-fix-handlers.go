@@ -245,7 +245,8 @@ func (a *API) sendFixOf(response http.ResponseWriter, request *http.Request, con
 		writeError(response, http.StatusConflict, "notes_not_allowed", "This repository does not let internal notes go with a fix. An admin allows it in Settings → Autofix.")
 		return
 	}
-	if _, ok := sources.pickNotes(input.NoteIDs); !ok {
+	picked, ok := sources.pickNotes(input.NoteIDs)
+	if !ok {
 		writeError(response, http.StatusBadRequest, "invalid_request", "note_ids names a message that is not an internal note of this conversation a person wrote.")
 		return
 	}
@@ -255,16 +256,22 @@ func (a *API) sendFixOf(response http.ResponseWriter, request *http.Request, con
 			return
 		}
 	}
+	// An agent token sends only the text the preview built: a model can be talked into writing anything
+	// by the very ticket it reads, and the coding agent acts on what it is sent. A person may edit it.
+	if who.IsToken() {
+		built := autofix.BuildFixOf(autofix.FixSource{Subject: sources.conversation.Subject, Customer: sources.customer, Notes: noteSources(picked)}, input.MessageIDs)
+		if !autofix.SameAsBuilt(built, title, body) {
+			writeError(response, http.StatusConflict, "fix_text_edited", "An agent token sends the title and body colliedesk_fix_preview built, unchanged, "+
+				"with its message_ids and the same note_ids. Preview again (the conversation may have changed), or ask a person to edit the text in the app.")
+			return
+		}
+	}
 	actor := actorOf(who)
 	created := store.NewFix{ConversationID: conversationID, RepoID: repo.ID, Connector: input.Connector, SentTitle: title, SentBody: body,
 		SentMessageIDs: input.MessageIDs, SentNotes: len(input.NoteIDs) > 0, ClientKey: input.ClientKey, PreviousAttemptID: previousID,
 		CreatedByAgentID: actor.ID, CreatedByName: actor.Name}
 	if who.IsToken() {
 		created.TokenID = who.SessionID
-	}
-	if replay, ok := approvalOf(ctx); ok {
-		// The person who approved sends it as themselves; the fix names the request and its token.
-		created.RequestID, created.TokenID = replay.requestID, replay.tokenID
 	}
 	fix, made, err := a.store.CreateFix(ctx, who.Workspace.ID, created)
 	if err != nil {
@@ -324,7 +331,7 @@ func (a *API) finishFixAuthorization(request *http.Request, who auth.Principal, 
 	if started.AgentID != who.Agent.ID {
 		return failed("wrong_person")
 	}
-	if !auth.HasPermission(who.Agent.Role, auth.PermissionConversationsWrite) || (a.limits && who.Access.Locked) {
+	if !who.Can(auth.PermAutofixSend) || (a.limits && who.Access.Locked) {
 		return failed("forbidden")
 	}
 	query := request.URL.Query()

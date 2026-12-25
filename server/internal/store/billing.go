@@ -23,7 +23,7 @@ const subscriptionColumns = `plan,polar_subscription_id,polar_customer_id,status
 
 func scanSubscription(row pgx.Row) (domain.Subscription, error) {
 	var s domain.Subscription
-	err := row.Scan(&s.Plan, &s.SubscriptionID, &s.CustomerID, &s.Status, &s.CurrentPeriodEnd, &s.CancelAtPeriodEnd, &s.EndedAt, &s.ModifiedAt, &s.ProductID)
+	err := row.Scan(&s.Plan, &s.SubscriptionID, &s.CustomerID, &s.Status, &s.CurrentPeriodEnd, &s.CancelAtPeriodEnd, &s.EndedAt, &s.ModifiedAt, &s.ProductID, &s.Sandbox)
 	return s, err
 }
 
@@ -50,11 +50,19 @@ func (s *Store) ApplySubscription(ctx context.Context, workspaceID, webhookID, e
 		if recorded.RowsAffected() == 0 {
 			return SubscriptionDuplicate, nil
 		}
-		written, err := tx.Exec(ctx, `INSERT INTO workspace_billing(workspace_id,`+subscriptionColumns+`) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+		before, err := subscriptionStateTx(ctx, tx, workspaceID, incoming.SubscriptionID)
+		if err != nil {
+			return "", err
+		}
+		written, err := tx.Exec(ctx, `INSERT INTO workspace_billing(workspace_id,`+subscriptionColumns+`,first_active_at)
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,CASE WHEN $5::text='active' THEN now() END)
 			ON CONFLICT(workspace_id,polar_subscription_id) DO UPDATE SET plan=EXCLUDED.plan,
 				polar_customer_id=EXCLUDED.polar_customer_id,status=EXCLUDED.status,current_period_end=EXCLUDED.current_period_end,
 				cancel_at_period_end=EXCLUDED.cancel_at_period_end,ended_at=EXCLUDED.ended_at,
-				source_modified_at=EXCLUDED.source_modified_at,polar_product_id=EXCLUDED.polar_product_id,updated_at=now()
+				source_modified_at=EXCLUDED.source_modified_at,polar_product_id=EXCLUDED.polar_product_id,updated_at=now(),
+				-- An active row with none was written by the image before this one: it paid at its last write.
+				first_active_at=COALESCE(workspace_billing.first_active_at,
+					CASE WHEN workspace_billing.status='active' THEN workspace_billing.updated_at END,EXCLUDED.first_active_at)
 			WHERE workspace_billing.source_modified_at <= EXCLUDED.source_modified_at`,
 			workspaceID, incoming.Plan, incoming.SubscriptionID, incoming.CustomerID, incoming.Status, incoming.CurrentPeriodEnd,
 			incoming.CancelAtPeriodEnd, incoming.EndedAt, incoming.ModifiedAt, incoming.ProductID)
@@ -63,6 +71,9 @@ func (s *Store) ApplySubscription(ctx context.Context, workspaceID, webhookID, e
 		}
 		if written.RowsAffected() == 0 {
 			return SubscriptionStale, nil
+		}
+		if err := recordBillingMilestones(ctx, tx, workspaceID, before, incoming); err != nil {
+			return "", err
 		}
 		return SubscriptionApplied, nil
 	})
@@ -90,7 +101,7 @@ func (s *Store) HasBeenActivated(ctx context.Context, workspaceID string) (bool,
 // rows, plus the complimentary plan in force, which counts as a paid subscription that no payment
 // backs (see compSubscriptionColumns).
 func LoadSubscriptions(ctx context.Context, tx pgx.Tx, workspaceID string) ([]domain.Subscription, error) {
-	rows, err := tx.Query(ctx, `SELECT `+subscriptionColumns+` FROM workspace_billing WHERE workspace_id=$1
+	rows, err := tx.Query(ctx, `SELECT `+subscriptionColumns+`,false FROM workspace_billing WHERE workspace_id=$1
 		UNION ALL SELECT `+compSubscriptionColumns+` FROM workspace_comp_plans WHERE workspace_id=$1 AND revoked_at IS NULL`, workspaceID)
 	if err != nil {
 		return nil, err
@@ -101,7 +112,7 @@ func LoadSubscriptions(ctx context.Context, tx pgx.Tx, workspaceID string) ([]do
 // LoadAllSubscriptions reads the subscriptions of every workspace inside tx, in the shape of
 // LoadSubscriptions, keyed by workspace id. It needs a privileged transaction: it crosses workspaces.
 func LoadAllSubscriptions(ctx context.Context, tx pgx.Tx) (map[string][]domain.Subscription, error) {
-	rows, err := tx.Query(ctx, `SELECT workspace_id::text,`+subscriptionColumns+` FROM workspace_billing
+	rows, err := tx.Query(ctx, `SELECT workspace_id::text,`+subscriptionColumns+`,false FROM workspace_billing
 		UNION ALL SELECT workspace_id::text,`+compSubscriptionColumns+` FROM workspace_comp_plans WHERE revoked_at IS NULL`)
 	if err != nil {
 		return nil, err
@@ -111,7 +122,7 @@ func LoadAllSubscriptions(ctx context.Context, tx pgx.Tx) (map[string][]domain.S
 	for rows.Next() {
 		var workspaceID string
 		var s domain.Subscription
-		if err := rows.Scan(&workspaceID, &s.Plan, &s.SubscriptionID, &s.CustomerID, &s.Status, &s.CurrentPeriodEnd, &s.CancelAtPeriodEnd, &s.EndedAt, &s.ModifiedAt, &s.ProductID); err != nil {
+		if err := rows.Scan(&workspaceID, &s.Plan, &s.SubscriptionID, &s.CustomerID, &s.Status, &s.CurrentPeriodEnd, &s.CancelAtPeriodEnd, &s.EndedAt, &s.ModifiedAt, &s.ProductID, &s.Sandbox); err != nil {
 			return nil, err
 		}
 		all[workspaceID] = append(all[workspaceID], s)

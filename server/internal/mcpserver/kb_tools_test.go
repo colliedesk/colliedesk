@@ -80,18 +80,24 @@ func TestSendTokenWritesTheKnowledgeBaseWithHistoryTrashAndImages(t *testing.T) 
 	if !strings.HasPrefix(at(t, restored, "article", "team_text", "body").(string), "Open **Settings**.\n\n![Screen]") {
 		t.Fatalf("restore = %v", restored)
 	}
-	deleted := e.ok(session, "colliedesk_kb_article_delete", map[string]any{"article_id": articleID, "updated_at": at(t, restored, "article", "updated_at")})
-	if !strings.Contains(deleted["next"].(string), "colliedesk_kb_article_undelete") {
+	deleted := e.ok(session, "colliedesk_kb_article_trash", map[string]any{"action": "delete", "article_id": articleID, "updated_at": at(t, restored, "article", "updated_at")})
+	if !strings.Contains(deleted["next"].(string), "colliedesk_kb_article_trash") {
 		t.Fatalf("delete = %v", deleted)
 	}
-	trash := e.ok(session, "colliedesk_kb_articles_trash", nil)["articles"].([]any)
+	trash := e.ok(session, "colliedesk_kb_articles_search", map[string]any{"trash": true})["articles"].([]any)
 	if len(trash) != 1 || at(t, trash[0], "purges_at") == nil {
 		t.Fatalf("trash = %v", trash)
 	}
 	if got := e.ok(session, "colliedesk_kb_article_get", map[string]any{"article_id": articleID}); at(t, got, "article", "in_trash") != true || at(t, got, "article", "url") != address {
 		t.Fatalf("get of a trashed article = %v", got)
 	}
-	e.ok(session, "colliedesk_kb_article_undelete", map[string]any{"article_id": articleID, "updated_at": at(t, trash[0], "updated_at")})
+	if message := e.fails(session, "colliedesk_kb_articles_search", map[string]any{"trash": true, "query": "password"}); !strings.Contains(message, "trash true") {
+		t.Errorf("trash with a search filter: %q", message)
+	}
+	back := e.ok(session, "colliedesk_kb_article_trash", map[string]any{"action": "restore", "article_id": articleID, "updated_at": at(t, trash[0], "updated_at")})
+	if at(t, back, "in_trash") != false || at(t, back, "article_id") != articleID || at(t, back, "article", "in_trash") != false {
+		t.Fatalf("restore = %v", back)
+	}
 	history := e.ok(session, "colliedesk_kb_article_history", map[string]any{"article_id": articleID})["versions"].([]any)
 	var kinds []string
 	for _, version := range history {
@@ -106,7 +112,7 @@ func TestSendTokenWritesTheKnowledgeBaseWithHistoryTrashAndImages(t *testing.T) 
 	}
 
 	e.ok(session, "colliedesk_kb_collection_delete", map[string]any{"collection_id": childID, "updated_at": at(t, moved, "collection", "updated_at")})
-	collections := e.ok(session, "colliedesk_kb_collections_trash", nil)["collections"].([]any)
+	collections := e.ok(session, "colliedesk_kb_collections_list", map[string]any{"trash": true})["collections"].([]any)
 	if len(collections) != 1 || at(t, collections[0], "id") != childID {
 		t.Fatalf("collection trash = %v", collections)
 	}
@@ -119,27 +125,19 @@ func TestSendTokenWritesTheKnowledgeBaseWithHistoryTrashAndImages(t *testing.T) 
 	}
 }
 
-func TestLowerTiersProposeKnowledgeBaseChangesAndNeverUploadImages(t *testing.T) {
+func TestTokensWithoutKnowledgeBasePermissionsAreRefused(t *testing.T) {
 	e := newEnv(t)
 	w := e.newWorkspace("KB Proposal Desk", "admin@kb-proposal.example.com")
 	collectionID := e.created("/api/v1/kb/collections", map[string]any{"name": "Docs"}, w.admin)
 	read := e.connect(w.read, "")
 
-	proposed := e.ok(read, "colliedesk_kb_article_create", map[string]any{"collection_id": collectionID, "title": "Proposed", "body": "Text"})
-	if proposed["agent_request"] == nil {
-		t.Fatalf("read token create = %v, want an agent request", proposed)
-	}
+	e.refused(read, "colliedesk_kb_article_create", map[string]any{"collection_id": collectionID, "title": "Proposed", "body": "Text"})
 	if found := e.ok(read, "colliedesk_kb_articles_search", nil)["articles"].([]any); len(found) != 0 {
-		t.Fatalf("a proposal wrote %v", found)
+		t.Fatalf("a refused call wrote %v", found)
 	}
-	if message := e.fails(read, "colliedesk_kb_image_upload", map[string]any{"data_base64": base64.StdEncoding.EncodeToString(kbPNG)}); !strings.Contains(strings.ToLower(message), "file") {
-		t.Errorf("read token upload: %q", message)
-	}
+	e.refused(read, "colliedesk_kb_image_upload", map[string]any{"data_base64": base64.StdEncoding.EncodeToString(kbPNG)})
 	send := e.connect(w.send, "")
-	turnedOn := e.ok(send, "colliedesk_help_center_update", map[string]any{"enabled": true, "title": "Help", "locale": "en"})
-	if turnedOn["agent_request"] == nil {
-		t.Fatalf("send token help center = %v, want an agent request", turnedOn)
-	}
+	e.refused(send, "colliedesk_help_center_update", map[string]any{"enabled": true, "title": "Help", "locale": "en"})
 	admin := e.connect(w.adminTier, "")
 	if center := e.ok(admin, "colliedesk_help_center_update", map[string]any{"enabled": true, "title": "Help", "locale": "en"}); at(t, center, "help_center", "enabled") != true {
 		t.Fatalf("admin token help center = %v", center)

@@ -38,6 +38,18 @@ type Delivery struct {
 	// Opening is the first email of a conversation the team started: nothing came before it, so it is a
 	// new thread and not a reply.
 	Opening bool
+	// AutoReplied marks a reply AI sent by itself (#281): it carries Auto-Submitted: auto-replied.
+	AutoReplied bool
+	// AutoDraftID is the draft AI sent it from, whose feedback link the email carries; AutoAnswerLocale is the
+	// primary help center's language its lines are in, and WorkspaceName the team they name.
+	AutoDraftID      string
+	AutoAnswerLocale string
+	WorkspaceName    string
+	// FeedbackURL is the page the email's two feedback links open (set by the outbox, never stored).
+	FeedbackURL string
+	// SurveyID is the rating request the message is (#120), whose two links the email carries; SurveyURL
+	// is the page they open (set by the outbox, never stored).
+	SurveyID, SurveyURL string
 	// CC is the list stored with the reply; a retry sends to the same addresses.
 	CC    []string
 	Files []DeliveryFile
@@ -46,7 +58,30 @@ type Delivery struct {
 	Transport string
 	// Mailbox is the mailbox connected to the channel now; nil when none is connected.
 	Mailbox *DeliveryMailbox
+	// Forwarded is set once mail that passed the current support address's mailbox became a message on
+	// the channel. A test message, Gmail's forwarding confirmation, an answer to a platform reply address,
+	// dropped mail and mail under an earlier support address do not count: none shows that this mailbox
+	// forwards here.
+	Forwarded bool
 }
+
+// forwardedRule is true for the email channel whose id is the SQL expression channel, of workspace $1, with
+// a journal entry that became a message, is not marked direct and arrived while the channel had its
+// current support address (entries from before the envelope named the address count); or, for a channel
+// without a journal, one that received a customer message before the journal existed. "Without a journal"
+// is a scalar subquery reading one entry in the order of channel_inbound_events_channel_idx: PostgreSQL drops
+// ORDER BY and LIMIT inside EXISTS, and NOT EXISTS then scans the whole table, every workspace's entries, for
+// a channel that has none.
+func forwardedRule(channel string) string {
+	return `(EXISTS(SELECT 1 FROM channel_inbound_events e JOIN email_channels s ON s.workspace_id=e.workspace_id AND s.channel_id=e.channel_id
+		WHERE e.workspace_id=$1 AND e.channel_id=` + channel + ` AND e.message_id IS NOT NULL AND NOT COALESCE((e.raw->>'direct')::boolean,false)
+			AND COALESCE(e.raw->>'support_address',s.support_address)=s.support_address)
+	OR ((SELECT 1 FROM channel_inbound_events WHERE workspace_id=$1 AND channel_id=` + channel + ` ORDER BY received_at DESC LIMIT 1) IS NULL
+		AND ` + receivedRule(channel) + `))`
+}
+
+// channelForwardedBefore is forwardedRule for the channel $2.
+var channelForwardedBefore = `SELECT ` + forwardedRule("$2")
 
 // DeliveryMailbox is the connected mailbox a reply leaves through, with its sealed grant. Its provider is
 // Grant.Provider.
@@ -64,7 +99,10 @@ func loadDelivery(ctx context.Context, tx pgx.Tx, item *Delivery) error {
 	var conversationID string
 	var createdAt time.Time
 	err := tx.QueryRow(ctx, `SELECT COALESCE(ch.sender_name,''),COALESCE(ch.support_address,''),COALESCE(ch.verified,false),w.email_paused_at IS NOT NULL,
-			ct.name,ct.email,c.subject,m.body,COALESCE(CASE WHEN starts_with(m.external_id,'email:') THEN substr(m.external_id,7) END,''),COALESCE(`+replyTokenOf+`,''),c.id::text,m.created_at,m.cc
+			ct.name,ct.email,c.subject,m.body,COALESCE(CASE WHEN starts_with(m.external_id,'email:') THEN substr(m.external_id,7) END,''),COALESCE(`+replyTokenOf+`,''),c.id::text,m.created_at,m.cc,
+			EXISTS(SELECT 1 FROM ai_drafts ad WHERE ad.workspace_id=m.workspace_id AND ad.id=m.ai_draft_id AND ad.outcome='auto_sent'),COALESCE(m.ai_draft_id::text,''),
+			COALESCE((SELECT h.locale FROM help_centers h WHERE h.workspace_id=m.workspace_id AND h.primary_help_center),'en'),w.name,
+			COALESCE((SELECT v.id::text FROM satisfaction_surveys v WHERE v.workspace_id=m.workspace_id AND v.message_id=m.id),'')
 		FROM messages m JOIN conversations c ON c.workspace_id=m.workspace_id AND c.id=m.conversation_id
 		JOIN contacts ct ON ct.workspace_id=c.workspace_id AND ct.id=c.contact_id
 		JOIN workspaces w ON w.id=m.workspace_id
@@ -72,7 +110,7 @@ func loadDelivery(ctx context.Context, tx pgx.Tx, item *Delivery) error {
 			FROM email_channels e`+emailDomainJoin+`) ch ON ch.workspace_id=m.workspace_id AND ch.channel_id::text=$3
 		WHERE m.workspace_id=$1 AND m.id=$2`, item.WorkspaceID, item.MessageID, item.ChannelID).
 		Scan(&item.SenderName, &item.SupportAddress, &item.DomainVerified, &item.EmailPaused, &item.ContactName, &item.ContactEmail, &item.Subject, &item.Body,
-			&item.EmailMessageID, &item.ReplyToken, &conversationID, &createdAt, &item.CC)
+			&item.EmailMessageID, &item.ReplyToken, &conversationID, &createdAt, &item.CC, &item.AutoReplied, &item.AutoDraftID, &item.AutoAnswerLocale, &item.WorkspaceName, &item.SurveyID)
 	if err != nil {
 		return fmt.Errorf("load delivery %s: %w", item.OutboxID, err)
 	}
@@ -113,6 +151,11 @@ func loadDelivery(ctx context.Context, tx pgx.Tx, item *Delivery) error {
 		item.Mailbox = &mailbox
 	case !errors.Is(err, pgx.ErrNoRows):
 		return fmt.Errorf("load mailbox connection: %w", err)
+	}
+	if item.ChannelID != "" {
+		if err := tx.QueryRow(ctx, channelForwardedBefore, item.WorkspaceID, item.ChannelID).Scan(&item.Forwarded); err != nil {
+			return fmt.Errorf("check forwarded mail: %w", err)
+		}
 	}
 	// Reply to the customer's latest message; without one, continue our own thread.
 	item.InReplyTo = lastIncoming

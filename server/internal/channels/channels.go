@@ -42,6 +42,9 @@ type Channel struct {
 	// ProcessingPausedAt is set while the channel's processing is paused: what arrives waits in its
 	// journal, nothing is decided or sent.
 	ProcessingPausedAt *time.Time
+	// HelpCenterID is the help center a help chat or web form serves; empty serves the primary (and
+	// is always empty for another type).
+	HelpCenterID string
 }
 
 // Live is whether the channel was not removed.
@@ -56,7 +59,14 @@ const (
 	JoinWithinDays = "within_days"
 	// JoinNever opens a new conversation for every message.
 	JoinNever = "never"
+	// JoinOpenOnly joins only an open or pending conversation: a resolved or closed one is never added to,
+	// whatever matched it (a reply, the place's thread, AI intake); a new conversation starts instead. Only a
+	// reopen command naming the conversation reopens it.
+	JoinOpenOnly = "open_only"
 )
+
+// JoinsOnlyOpen says the policy never adds a message to a resolved or closed conversation.
+func (p JoinPolicy) JoinsOnlyOpen() bool { return p.Kind == JoinOpenOnly }
 
 // JoinPolicy says when a message joins the conversation its thread matches.
 type JoinPolicy struct {
@@ -290,6 +300,16 @@ type Scope struct {
 	// nothing being collected: empty joins the open conversation its thread finds, else keeps it;
 	// UnmatchedJoinOpen joins the sender's only open conversation on the channel.
 	Unmatched string `json:"unmatched,omitempty"`
+	// RateLimits, when set, replaces the channel's per-sender limit and window for the scope's messages
+	// (a live chat counts its lines per session, apart from the hand-offs); the ceiling of new
+	// conversations stays the channel's. Nil keeps the channel's limits.
+	RateLimits *ScopeRateLimits `json:"rate_limits,omitempty"`
+}
+
+// ScopeRateLimits are a scope's own per-sender limit: at most PerSender messages in WindowSeconds.
+type ScopeRateLimits struct {
+	WindowSeconds int `json:"window_seconds"`
+	PerSender     int `json:"per_sender"`
 }
 
 // Cuts says a command starts a batch of its own in this scope.
@@ -371,7 +391,11 @@ type Definition struct {
 	// SharedScopes are the scopes where several customers write in one place (a chat's groups): there,
 	// a reply to another customer's message is no evidence of which request it belongs to.
 	SharedScopes []string
-	// RepliesVia names the type that carries this type's replies when it sends none itself.
+	// RepliesVia names the type that carries this type's replies when it sends none itself. A type that
+	// sends and names one too is a fallback type: its own sender delivers while it can reach the
+	// customer now (its channel live and on, an address of its ReplyTo kind, Prepare not answering
+	// DeliveryFallback), and the carrier delivers otherwise, with the carrier's rules. Its replies are
+	// shown as leaving through the carrier (ChannelRef.RepliesVia).
 	RepliesVia Type
 	// CarriesOtherReplies makes the type carry the replies of conversations that came through no
 	// channel that sends (one a team member started, an import, a problem report).
@@ -394,6 +418,9 @@ type Definition struct {
 	HelpCenterAdditions func(kit HelpCenterKit) func(ctx context.Context, at HelpCenter) (HelpCenterAdditions, error)
 	// Tools are the MCP tools of the type's own admin actions.
 	Tools []ToolSpec
+	// Files are the public files the type serves below a directory of its own under /api/v1 (a
+	// provider's site verification file), by names a mux pattern cannot hold.
+	Files []File
 }
 
 // Route is one HTTP route of a type, mounted under /api/v1 with its token tier.
@@ -406,6 +433,25 @@ type Route struct {
 	// AlwaysAsk makes an agent token's call a request a person approves.
 	AlwaysAsk bool
 	Handler   func(kit RouteKit) http.HandlerFunc
+}
+
+// File is a public file of a type: GET and HEAD of /api/v1 + Dir + "/" + a name Name matches, answered
+// before the mux, because a Go mux wildcard is a whole segment ("zalo_verifier{code}.html" is not a
+// pattern) and a wildcard segment below /channels/<type>/ would collide with /channels/{id}/<literal>.
+// Like a type's Routes it is outside Routes() and the token tiers: no session and no token reaches it.
+// A name Serve does not find, another method and every other path go on to the mux, so they answer
+// exactly as a path the server does not have.
+type File struct {
+	Dir   string
+	Name  *regexp.Regexp
+	Serve func(kit RouteKit) func(ctx context.Context, name string) (PublicFile, bool, error)
+}
+
+// PublicFile is the body of a File and how long a cache may keep it.
+type PublicFile struct {
+	ContentType string
+	Body        []byte
+	MaxAge      time.Duration
 }
 
 // RouteKit is what the API gives a type's route.
@@ -422,6 +468,9 @@ type RouteKit interface {
 	// InWorkspace runs fn in a transaction of a channel's workspace (the type records what it saw of a
 	// delivery in its own table).
 	InWorkspace(ctx context.Context, channel Channel, fn func(pgx.Tx) error) error
+	// SiteVerificationHeld says whether a live channel of the route's type, in any workspace, holds a
+	// provider's site verification code (public by nature); only the yes or no leaves the lookup.
+	SiteVerificationHeld(ctx context.Context, code string) (bool, error)
 }
 
 // HelpCenterRoute is one route of a type on the help center: Path is below the help center's root
@@ -439,7 +488,11 @@ type HelpCenterHandler func(response http.ResponseWriter, request *http.Request,
 // HelpCenter is the open help center a request reached: on, and its workspace not locked.
 type HelpCenter struct {
 	WorkspaceID, Slug, Name string
-	Trial                   bool
+	// HelpCenterID is the help center of the workspace the request reached; Primary says it is the
+	// primary one, which a channel with no help center serves.
+	HelpCenterID string
+	Primary      bool
+	Trial        bool
 	// Address is the help center's public address, without a trailing slash; Base is the path its own
 	// links start with: "" on a host name of its own, /help/<slug> on the app's origin.
 	Address, Base string
@@ -448,6 +501,9 @@ type HelpCenter struct {
 	NotFound func(response http.ResponseWriter)
 	// Look is how the help center's own pages look, for a page of the type to look the same.
 	Look HelpCenterLook
+	// Languages are the languages besides the primary one that customers see; their pages are below
+	// <Base>/<locale>.
+	Languages []string
 }
 
 // HelpCenterLook is a help center's frame as its pages show it: language, title, address of its home
@@ -478,9 +534,10 @@ type HelpCenterAdditions struct {
 // HelpCenterKit is what the API gives a type's help center route.
 type HelpCenterKit interface {
 	RouteKit
-	// Channel finds a live channel of the route's type in the workspace: the one with id, or the
-	// type's default when id is empty. A channel of another workspace or type is not found.
-	Channel(ctx context.Context, workspaceID, id string) (Channel, bool, error)
+	// Channel finds a live channel of the route's type that serves the help center at: the one with
+	// id, or when id is empty the type's default if it serves at, else its oldest channel that does. A
+	// channel of another workspace, type or help center is not found.
+	Channel(ctx context.Context, at HelpCenter, id string) (Channel, bool, error)
 }
 
 // ToolSpec is an MCP tool of a type's own action, in neutral terms the MCP server translates.
@@ -539,6 +596,8 @@ type ConfigChange struct {
 	ExternalAccount *string
 	// Detail is recorded in the channel's history; never a secret.
 	Detail map[string]any
+	// ActorAgentID and ActorTokenID are who saves the change, for what Save changes beyond the channel.
+	ActorAgentID, ActorTokenID string
 }
 
 // Event is what a saved change adds to the channel's history.

@@ -1,57 +1,79 @@
-import { useState } from 'react';
+import { useId } from 'react';
 import type { Invite } from '../../api/schemas';
-import { formatDate } from '../../lib/format-date';
 import { messages } from '../../messages';
-import { settingsMessages } from './settings-messages';
+import { HelpTip } from '../../ui/help-tip';
+import { InviteForm, inviteBatchSize } from './invite-form';
+import { InviteList } from './invite-list';
+import { InviteResult } from './invite-result';
+import { invitesMessages as m } from './invites-messages';
+import type { TypedAddress } from './parse-emails';
+import { useInviteDraft } from './use-invite-draft';
+import type { InviteDraft } from './use-invite-draft';
+import { inviteRefusal, mayGive } from './use-invites';
+import type { InvitesSectionData } from './use-invites';
+import type { InviteDelivery } from '../../api/invites';
+import './role-pickers.css';
+import './invites.css';
 
-// inviteState makes every way an invite can end visible: used, revoked or expired.
-function inviteState(invite: Invite): keyof typeof settingsMessages.inviteStates {
-  if (invite.used_at) return 'accepted';
-  if (invite.revoked_at) return 'revoked';
-  return Date.parse(invite.expires_at) <= Date.now() ? 'expired' : 'pending';
-}
-
-interface InvitesSectionProps {
-  invites: Invite[];
+interface InvitesSectionProps extends InvitesSectionData {
   timezone: string;
   canCreateInvites: boolean;
-  createdInvite?: { url?: string };
-  // creatingInvite disables Create invite while one is in flight.
-  creatingInvite?: boolean;
-  // inviteError explains a refused invite, for example a full agent cap.
-  inviteError?: string;
-  onCreateInvite?: (email: string, role: 'admin' | 'agent') => void;
-  onRevokeInvite?: (id: string) => void;
+  // canRevokeInvites: Revoke on a pending invite needs team:revoke.
+  canRevokeInvites?: boolean;
+  // canManageRoles: a sign-in link for a member needs team:manage_roles.
+  canManageRoles?: boolean;
+  // billingLink: the person reads billing on a server that sells plans, so "change the plan" may link there.
+  billingLink?: boolean;
+  // myPermissions is what the person holds: an invite whose roles hold more is refused by the server, so no new link is offered for it.
+  myPermissions?: readonly string[];
+  // draft keeps the typed addresses where the page can hold them; without one the form keeps its own.
+  draft?: InviteDraft;
+  // onPeople opens the People tab, where this page has one.
+  onPeople?: () => void;
 }
 
-export function InvitesSection({ invites, timezone, canCreateInvites, createdInvite, creatingInvite = false, inviteError, onCreateInvite, onRevokeInvite }: InvitesSectionProps) {
-  const createdInviteUrl = createdInvite?.url;
-  const [email, setEmail] = useState('');
-  const [role, setRole] = useState<'admin' | 'agent'>('agent');
+export function InvitesSection({ timezone, canCreateInvites, canRevokeInvites = false, canManageRoles = false, billingLink = false, myPermissions, draft, onPeople, ...data }: InvitesSectionProps) {
+  const own = useInviteDraft();
+  const { text, setText, picked, setPicked } = draft ?? own;
+  const { invites, roles = [], canEmail, seatsLeft, loaded, loadFailed, onReload, actions, last, setLast } = data;
+  const id = useId();
+  // An invite gives the Agent role unless the person picks others.
+  const agent = roles.find((role) => role.system === 'agent');
+  const chosen = picked ?? (agent ? [agent.id] : []);
+  const give = (invite: Invite) => mayGive(invite, roles, myPermissions);
+  const noSeats = seatsLeft === 0 ? `${id}-no-seats` : undefined;
+
+  const send = (delivery: InviteDelivery, entries: TypedAddress[]) => {
+    const roleIds = chosen;
+    const atPress = picked;
+    const batch = entries.slice(0, inviteBatchSize);
+    const overflow = entries.slice(inviteBatchSize);
+    void actions.bulk.mutateAsync({ emails: batch.map((entry) => entry.input), role_ids: roleIds, delivery }).then((made) => {
+      const again = new Set(['invalid_email', 'no_seat', 'email_limit']);
+      const rest = [...made.items.filter((item) => again.has(item.outcome)).map((item) => item.input), ...overflow.map((entry) => entry.input)];
+      setText(rest.join('\n'));
+      // Roles picked while this press was out are for the next one.
+      if (rest.length === 0) setPicked((now) => (now === atPress ? null : now));
+      const unsaid = made.items.some((item) => item.outcome !== 'invited' || (made.delivery === 'link' && !item.url));
+      setLast({ delivery: made.delivery, roleIds, items: made.items, rows: {}, focus: made.delivery === 'link' && made.items.some((item) => item.url) ? 'links' : unsaid ? 'head' : undefined });
+    }, () => undefined);
+  };
+  const failure = actions.bulk.error ? inviteRefusal(actions.bulk.error, actions.bulk.variables?.delivery === 'link' ? m.unknownLinks : m.unknownSend) : undefined;
+
   return (
-    <section className="settings-card" aria-labelledby="invites-heading"><div className="section-heading"><h2 id="invites-heading">{messages.invites}</h2><p>{settingsMessages.invitesDescription}</p></div>
-      <div className="settings-body">
-        {canCreateInvites && <form className="invite-form" onSubmit={(event) => { event.preventDefault(); onCreateInvite?.(email, role); }}>
-          <label className="field"><span>{settingsMessages.inviteEmail}</span><input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
-          <label className="field"><span>{settingsMessages.inviteRole}</span><select value={role} onChange={(event) => setRole(event.target.value as 'admin' | 'agent')}>
-            <option value="agent">{messages.roles.agent}</option><option value="admin">{messages.roles.admin}</option>
-          </select></label>
-          <button className="primary-action" type="submit" disabled={creatingInvite}>{settingsMessages.createInvite}</button>
-        </form>}
-        {canCreateInvites && inviteError && <p role="alert" className="error-copy">{inviteError}</p>}
-        {canCreateInvites && createdInvite && !createdInviteUrl && <p role="status">{settingsMessages.inviteLinkShownOnce}</p>}
-        {canCreateInvites && createdInviteUrl && <label className="invite-link"><span className="field-label">{settingsMessages.inviteLink}</span>
-          <input aria-label={settingsMessages.inviteLink} readOnly value={createdInviteUrl} />
-          <small>{settingsMessages.inviteLinkNotice}</small>
-        </label>}
-        {invites.length > 0 && <div className="data-list">{invites.map((invite) => {
-          const state = inviteState(invite);
-          return <article key={invite.id}>
-            <div><strong>{invite.email}</strong><span>{messages.roles[invite.role_ceiling]}</span>
-              <span>{settingsMessages.inviteStates[state]}</span><time>{formatDate(invite.expires_at, timezone)}</time></div>
-            {canCreateInvites && state === 'pending' && <button type="button" className="danger-action" onClick={() => onRevokeInvite?.(invite.id)}>{settingsMessages.revoke}</button>}
-          </article>;
-        })}</div>}
+    <section className="settings-card" aria-labelledby="invites-heading"><div className="section-heading"><div className="heading-with-tip"><h2 id="invites-heading">{messages.invites}</h2><HelpTip label={messages.invites} text={m.why} /></div><p>{m.description}</p></div>
+      <div className="settings-body settings-rows">
+        {canCreateInvites
+          ? <InviteForm text={text} onText={setText} roles={roles} chosen={chosen} onRoles={setPicked} canEmail={canEmail} seatsLeft={seatsLeft} noSeatsId={noSeats}
+            canRevoke={canRevokeInvites} billingLink={billingLink} sending={actions.bulk.isPending ? actions.bulk.variables?.delivery : undefined} failure={failure} onSend={send} />
+          : <p className="muted-copy" data-quiet="state">{m.cannotInvite}</p>}
+        {canCreateInvites && <InviteResult data={data} timezone={timezone} canManageRoles={canManageRoles} mayGive={give} noSeats={noSeats} onPeople={onPeople}
+          onInvited={(input) => setText((now) => now.split('\n').filter((line) => line.trim() !== input).join('\n'))} />}
+        {loadFailed && <p role="alert" className="error-copy">{m.loadFailed}{' '}<button type="button" className="link-action" onClick={onReload}>{m.tryAgain}</button></p>}
+        {/* A reread that fails keeps what was read: a link that shows only once lives in the list. */}
+        {loaded && invites.length === 0
+          ? <p className="empty-copy">{m.empty}</p>
+          : (loaded || !loadFailed) && <InviteList data={data} timezone={timezone} canCreate={canCreateInvites} canRevoke={canRevokeInvites} mayGive={give} />}
       </div>
     </section>
   );

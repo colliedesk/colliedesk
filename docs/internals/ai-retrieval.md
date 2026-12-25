@@ -11,8 +11,24 @@ database.
 `ai_retrieval_docs` holds one row per source, derived and rebuilt at will:
 
 1. A published knowledge base article, once in its own language (`kb_locale` NULL) and once per
-   translation, unless an admin excluded it from AI (`kb_articles.ai_excluded`). Drafts and the trash
-   are never in it.
+   published translation outside the trash, unless an admin excluded it from AI
+   (`kb_articles.ai_excluded`). Drafts and the trash, of articles and of translations, are never in
+   it: a translation follows its article's rule (owner decision 2026-11-05). The translations
+   migration leaves the index as it was (an upgrade never removes rows): a row an older build made
+   for a draft translation is skipped before scoring (`aiPublishedTranslationOf`) and dropped at the
+   next build of its article. The trigger on a translation's status or `deleted_at` removes its row
+   in the same transaction, and a search checks it again (`aiReadableTranslation`). Help chat on the help center searches for its reader
+   (`AIRetrievalQuery.KBReader`): each article once, its row in the reader's language where it has
+   one, else its own, so a workspace with many languages costs a chat search no more than one
+   (`TestAIChatTurnSetupLatencyBudget` measures a French reader on 2,000 translations). The text sent
+   is read again through `store.ChatKBArticlesByIDIn` (one query, ai-chat.md, "The prompt"), which
+   also requires the language to be shown. Drafts and triage leave `KBReader` nil and search every
+   language. Retrieval itself does not check that a language is shown: its callers are reply drafts (a
+   draft is never sent by AI, `levelAllowed`) and triage (labels, never text to a customer), both read
+   by a person first, and the upgrade adds every imported language hidden, so a visibility check here
+   would take every imported translation away from drafts until an admin shows its language. A new
+   caller that answers a customer without a person must add it (owner rule 2026-11-05: what reaches a
+   customer is published, in a shown language).
 2. A resolved or closed conversation: its subject, its first customer message (1,800 characters at
    most) and its last public reply, 4,000 characters in all. Private notes are never read. The names and companies
    of that conversation's contact and of the contacts merged into it become `[customer]` and
@@ -82,8 +98,9 @@ by default, never the one being answered.
    materialized CTE (it spills past `work_mem`), took most of a second at 20,000 rows.
 2. The budget is `TestAIRetrievalLatencyBudget` (`docs/internals/performance.md`). If it fails, cut
    `aiRetrievalWindow`, never the budget.
-3. Known gaps, by design until backtesting (#99) measures them: no stemming (`emails` does not find
-   `email`; the prefix match saves some), scripts written without spaces barely match, and an article
+3. Known gaps, by design; the AI backtest (#99, `docs/internals/ai.md` "Backtests") measures them,
+   its report per tag and its `missing_knowledge` cause showing where retrieval misses: no stemming
+   (`emails` does not find `email`; the prefix match saves some), scripts written without spaces barely match, and an article
    in another language than the customer's is not found unless it has a translation in theirs.
    Embeddings (pgvector) would close the last one; the official Postgres image has no pgvector, and
    Anthropic has no embeddings model.
@@ -97,3 +114,12 @@ by default, never the one being answered.
    `FOR KEY SHARE SKIP LOCKED`, builds only what it locked, and leaves the rest queued for a later
    batch (`TestAIRetrievalBuildsBesideALargeDeleteWithoutDeadlock`). Never add a step that waits on
    a parent row after a source row is touched.
+6. **A cutoff (`AIRetrievalQuery.Before`, backtests).** Past conversations are kept by
+   `ai_retrieval_docs.source_last_at`, the newest public message of the conversation (written by the
+   build, backfilled by migration `20261129100000-ai-backtests` in one UPDATE), and the filter runs
+   inside the window of newest rows, never after it: filtered after the window, an old replay would find
+   no source and be scored off for nothing. `conversations.updated_at` is not a cutoff (a tag change
+   moves it). With `KBAsOf`, an article (and a translation) counts when its `updated_at` is at or before
+   the cutoff: every edit in the app moves it, and an import keeps the source's
+   (`TestImportedArticlesKeepTheirFreshdeskEditTimeForBacktests`). The rule is conservative (a move or a
+   publish leaves an article out too), never leaky.

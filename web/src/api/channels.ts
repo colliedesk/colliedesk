@@ -16,7 +16,10 @@ const channelStateSchema = z.object({
 export const channelSchema = z.object({
   id: z.string().uuid(), type: channelTypeSchema, name: z.string(), enabled: z.boolean(), status: channelStateSchema, summary: z.string(),
   capabilities: z.array(z.string()), held_count: z.number().int().nonnegative(), unsent_count: z.number().int().nonnegative(),
-  last_inbound_at: nullableDate, is_default: z.boolean().optional(), processing_paused_at: nullableDate.optional(), paused_count: z.number().int().nonnegative().optional(), created_at: z.string().datetime(), updated_at: z.string().datetime(),
+  last_inbound_at: nullableDate, is_default: z.boolean().optional(), processing_paused_at: nullableDate.optional(), paused_count: z.number().int().nonnegative().optional(),
+  // The help center a help chat or web form serves (null: the primary); help_center_name is null for a type that serves none.
+  help_center_id: z.string().uuid().nullable().optional(), help_center_name: z.string().nullable().optional(),
+  created_at: z.string().datetime(), updated_at: z.string().datetime(),
   deleted_at: z.string().datetime().optional(),
 }) satisfies z.ZodType<Generated<'Channel'>>;
 // The configuration is the type's own schema; the type's panels read it, the shared pages never do. A type
@@ -24,10 +27,16 @@ export const channelSchema = z.object({
 export const helpChatConfigSchema = z.object({
   channel_id: z.string().uuid(), enabled: z.boolean(), greeting: z.string(), suggestions: z.array(z.string()), instructions: z.string(),
   widget_origins: z.array(z.string()),
+  // Answer live: a person replies in the chat while the visitor is on the page (an older server sends none).
+  live: z.boolean().catch(false),
 }) satisfies z.ZodType<Generated<'HelpChatChannelConfig'>>;
 export type HelpChatConfig = z.infer<typeof helpChatConfigSchema>;
 export const zaloConfigSchema = z.object({
   oa_id: z.string(), app_id: z.string(), staff_user_ids: z.array(z.string()), groups: z.record(z.string(), z.string()), webhook_path: z.string(),
+  // Zalo's code for the HTML file method, and the URL prefix it verifies (it covers the webhook).
+  site_verification: z.string().nullable(), verification_prefix_path: z.string(),
+  // The same two on the workspace's public address, for an agent to hand a person; the page uses its own origin.
+  verification_prefix_url: z.string().nullable(), webhook_url: z.string().nullable(),
   // The four secrets, in order: whether each is set, its last four characters, when it was last written.
   credentials: z.array(z.object({ name: z.enum(['app_secret', 'oa_secret_key', 'access_token', 'refresh_token']), hint: z.string().nullable(), set_at: nullableDate })),
 }) satisfies z.ZodType<Generated<'ZaloChannelConfig'>>;

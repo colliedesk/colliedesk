@@ -3,9 +3,10 @@
 Billing exists only on the hosted Colliedesk Cloud. A self-hosted instance has no billing page, no
 trial, no plan and no limits; nothing here applies to it.
 
-Only workspace admins see **Settings → Plan and billing**. Agents see the day the trial ends in the banner at
-the top and nothing else about billing. If an agent on the trial opens the page, it names the admins who can
-choose a plan.
+Only people with `billing:read` see **Settings → Plan and billing**, and choosing or changing a plan
+needs `billing:manage`; the Admin role holds both. Everyone else sees the day the trial ends in the
+banner at the top and nothing else about billing. If they open the page on the trial, it names the
+admins who can choose a plan.
 
 If the server's operator turns billing off, nothing is charged or locked meanwhile and nothing can be bought.
 A workspace with a subscription still sees **Plan and billing** with a note saying so, and can change or
@@ -16,8 +17,10 @@ cancel the subscription in the billing portal (**Open billing portal**).
 Every new cloud workspace starts a 14-day free trial with every feature, for up to 25 agents. No card is needed.
 
 - A banner under the workspace name shows "Trial: N days left". Admins get a **Choose a plan**
-  button in it. In a new workspace the [setup guide](setup-guide.md)'s next step stays the main button; Choose a plan is
-  a plain one.
+  button in it, a plain one: [Quick start](setup-guide.md) keeps the next setup step.
+- Anyone can close the banner with its **×** button. This browser remembers it for that workspace.
+  The banner comes back once when three days are left, because the workspace then locks. A storage
+  warning stays until you free space or choose a plan.
 - A workspace that imports its history from Freshdesk gets a longer trial: 30 days in total, once.
   The banner then says the trial was extended.
 - One trial per email address. Writing the address with capitals, a `+tag` or (for Gmail) dots does
@@ -36,11 +39,29 @@ Every new cloud workspace starts a 14-day free trial with every feature, for up 
   that tab), so **Buy Team 25** in the banner, **Plan and billing** and the locked page show the Team 25
   card first, marked **Your pick**. Any other `plan` value is ignored. The sign-up form asks for the
   workspace name only here too.
-- Admins get an email three days before the trial ends and another on the day it ends, in the workspace's
+- Everyone with `billing:manage` (the admins) gets an email three days before the trial ends and another on the day it ends, in the workspace's
   timezone (the day starts at its midnight). It gives the end date and time, says that the workspace locks,
-  that nothing is deleted and that export stays available, and links to **Plan and billing**. Each admin
+  that nothing is deleted and that export stays available, and links to **Plan and billing**. Each of them
   gets each email once. A workspace that has a plan, or whose trial is over, gets none. If the trial end
   moves (for example after a Freshdesk import extends it), the new end gets its own two emails.
+
+### A trial offer from Colliedesk
+
+If your trial ran out while you were still trying Colliedesk, Colliedesk may email you a one-time
+link to continue it.
+
+1. Open the link. Opening it changes nothing yet.
+2. If you are not signed in, sign in as an admin of the workspace; you come back to the same page.
+3. The page names your workspace and says "Continue your trial: 14 days, starting when you press
+   Continue." Select **Continue trial**.
+4. Your trial now ends 14 days from that moment, and a locked workspace opens at once. If your trial
+   already ended later than that, it stays as it was.
+
+- Only an admin (`billing:manage`) of that workspace can accept. An agent who opens it sees which
+  admins can.
+- The link works once, for at most 30 days. An expired, withdrawn or already used link says so, with
+  your trial's end and support@colliedesk.com. A workspace that already has a plan needs no trial:
+  the page says so and nothing changes.
 
 ### Limits during the trial
 
@@ -57,11 +78,9 @@ Every new cloud workspace starts a 14-day free trial with every feature, for up 
   verify your sending domain in **Settings**, or choose a plan. When the customer did write but their
   mail does not count, the refusal says why:
   - The mail was posted to your **inbound URL** (on your own forwarder) instead of arriving at your
-    Colliedesk **forwarding address**, so nothing proves who sent it (API reason
-    `mail_not_via_hosted_address`). Forward your mailbox to the forwarding address shown in
-    **Settings → Email**; mail that arrives there counts.
-  - The mail failed sender verification (SPF, DKIM or DMARC), so it may not come from that address
-    (API reason `sender_authentication_failed`).
+    Colliedesk **forwarding address**, so nothing proves who sent it. Forward your mailbox to the forwarding address shown in
+    **Settings → Channels → Email**; mail that arrives there counts.
+  - The mail failed sender verification (SPF, DKIM or DMARC), so it may not come from that address.
 
   In both cases verifying your sending domain or choosing a plan lets you reply.
 
@@ -107,7 +126,7 @@ If you move to a smaller plan in the billing portal while you have more agents t
 nobody is removed. Agents are paused before admins, the most recently added first: they can only
 sign out and see why. The first admin of the workspace is never paused, and a paused admin can still
 open the billing portal. An agent you reactivate keeps the place of when they were first added. Admins see a notice on every page. Deactivate agents
-in **Settings → Team**, or upgrade again, and the paused agents can work again at once.
+in **Settings → Members → People**, or upgrade again, and the paused agents can work again at once.
 
 The plan belongs to the workspace, not to a person. Paid plans have no reply cap and no recipient rule. Every paid plan has an attachment storage cap
 (see "Attachment storage" below). Prices are in US dollars.
@@ -145,7 +164,8 @@ The workspace is **locked**. Nothing is deleted. Everyone who signs in sees a pa
 trial (or the subscription) has ended, instead of the inbox.
 
 - **Admins** can choose a plan (or open **Manage billing** when a subscription ended or failed), select **Export all data**,
-  or write to support@colliedesk.com if they need more time. The page says nothing is deleted. Choosing a plan and
+  or write to support@colliedesk.com if they need more time; support may answer with a
+  [trial offer](#a-trial-offer-from-colliedesk). The page says nothing is deleted. Choosing a plan and
   paying opens the workspace again within a few moments of the provider confirming the payment.
 - **Agents** are told to ask an admin to choose a plan, with the admins' names when the workspace is on its trial, and can sign out.
 - Customers who write to a locked workspace get a bounce. Nothing is stored, so nothing is lost
@@ -160,7 +180,8 @@ trial (or the subscription) has ended, instead of the inbox.
 2. Under **Choose a plan**, pick **Monthly** or **Yearly, 2 months free**. Each plan is a card with the team it is
    for, its price (a yearly plan also shows what is billed once a year; Founding shows its price every 3 months),
    its agents and attachment storage. While Founding is open the cards are Founding and Team 25, and
-   the Monthly or Yearly choice above them is for Team 25. Select **Choose Solo**, **Choose Small**, **Choose Team**, **Choose Team 25** or **Choose Founding**.
+   the Monthly or Yearly choice above them is for Team 25. A workspace with one seat (one agent, no pending
+   invite) also sees Solo, and the Monthly or Yearly choice is then for Solo and Team 25. Select **Choose Solo**, **Choose Small**, **Choose Team**, **Choose Team 25** or **Choose Founding**.
    The button reads **Opening checkout…** until the payment window is ready. If it does not open, the page says
    so, that nothing was charged, and offers **Try again**.
 3. Pay in the window that opens on top of Colliedesk. It is run by our payment provider, Polar;
@@ -171,6 +192,18 @@ trial (or the subscription) has ended, instead of the inbox.
    again, so a second click cannot start a second payment. The page never says the payment arrived before the
    provider confirms it. If it takes longer than a minute, the page says it is still waiting, gives
    support@colliedesk.com and offers **Check again**. When the plan changes, the page updates by itself.
+   In this browser, **Reports → In your history** and the page of an ended trial wait in the same way, also
+   after a reload or in another tab, and an ended trial opens by itself when the payment is confirmed. After an
+   hour without a confirmation, reload the page to see the plans again; write to support first if you were
+   charged.
+
+**Keep this workspace** on [Reports → In your history](results.md#in-your-history) does the same from
+there: it names the plan that fits your agents and files, **Continue to payment** opens the same payment
+window, and you come back to the same view.
+
+Three days before a paid plan renews, the people who manage billing get one email with what Colliedesk
+did in the last 30 days (drafts sent nearly unchanged, replies AI sent, requests customers did not have
+to send). No email goes when there is nothing to show or the plan is cancelled.
 
 ## After you pay for Founding or Team 25
 
@@ -212,8 +245,20 @@ that suit you for a call, with a time zone.
   reply by email within one working day.
 - **Plan and billing** shows when the request was sent in the **Freshdesk migration** row. You can send it again, for example to correct the
   address; a workspace can send 5 requests an hour.
-- Only an admin can ask. An AI agent can prepare the request, and an admin approves it.
+- Asking needs `billing:manage` (the Admin role has it).
 - If this server cannot send email, nothing is sent and Colliedesk says so.
+
+### From the setup plan: Help Scout, Zendesk or another help desk
+
+During the trial, **Move my data for me** on [your setup plan](setup-guide.md) sends the same request for any
+help desk: Freshdesk (with its address), Help Scout, Zendesk, or another one you name (up to 60 characters).
+The help desk is filled in from what you answered on **About your team**.
+
+- The email to support also carries your About your team answers (how many agents, the help desk you use,
+  tickets a month, when your plan renews and what hurts most) and your current plan, so we can answer in
+  one reply. Whether the move is done for you depends on your plan; we tell you in that reply.
+- Until an import finishes, the plan's import step shows **Requested on** the date and runs; it is done once
+  an import finished.
 
 ## What the page shows once you pay
 
@@ -251,7 +296,7 @@ opens the same portal and says until when you keep access. The button stays avai
 
 1. The workspace stays locked, with all its data, for at least 12 months while you decide. You can
    choose a plan at any time, and everything is there again.
-2. Before a locked workspace is deleted, every admin gets an email with the exact deletion date, at
+2. Before a locked workspace is deleted, everyone who can export it (`workspace:export`, the admins) gets an email with the exact deletion date, at
    least 30 days ahead. It is sent from Colliedesk, not from your workspace's address.
 3. When the workspace is deleted, it is deleted for good: conversations, contacts and attachments.
    Choosing a plan before that date cancels the deletion, and a later lock starts a new period.
@@ -271,3 +316,17 @@ pages carries the trial's end date; **Plan and billing** does not repeat it.
 
 - Billing is per workspace. Moving a subscription to another workspace is not supported yet.
 - Prices are in US dollars.
+
+## For developers and AI agents
+
+- An AI agent whose token holds `billing:manage` can accept a trial offer link for you with the MCP
+  tool `colliedesk_trial_offer_accept`.
+- With `billing:manage`, an agent can also ask Colliedesk to move your data (`colliedesk_billing_action`,
+  `action` `migration_request`, `tool` `freshdesk`, `helpscout`, `zendesk` or `other` with `tool_name`);
+  `migration_request` of `colliedesk_setup_progress_get` then shows it. The API is
+  `POST /api/v1/billing/migration-request` with `tool` and `tool_name` (Freshdesk stays the default).
+- `POST /api/v1/billing/checkout` takes `return_to` (`billing`, the default, or `results`): the page the
+  person comes back to after paying.
+- A trial reply refused because the customer's mail does not count carries an API reason:
+  `mail_not_via_hosted_address` when the mail was posted to the inbound URL instead of the
+  forwarding address, and `sender_authentication_failed` when it failed SPF, DKIM or DMARC.

@@ -105,9 +105,13 @@ func TestKnowledgeBaseArticlesHaveStableNumbersVersionsAndATrash(t *testing.T) {
 	}
 	middle := kbCollection(t, api, agent, map[string]any{"name": "Accounts", "parent_id": top.ID})
 	bottom := kbCollection(t, api, agent, map[string]any{"name": "Passwords", "parent_id": middle.ID})
-	tooDeep := request(t, api, http.MethodPost, "/api/v1/kb/collections", map[string]any{"name": "Fourth", "parent_id": bottom.ID}, agent, nil)
+	deepest := kbCollection(t, api, agent, map[string]any{"name": "First"})
+	for _, name := range []string{"Second", "Third", "Fourth", "Fifth", "Sixth"} {
+		deepest = kbCollection(t, api, agent, map[string]any{"name": name, "parent_id": deepest.ID})
+	}
+	tooDeep := request(t, api, http.MethodPost, "/api/v1/kb/collections", map[string]any{"name": "Seventh", "parent_id": deepest.ID}, agent, nil)
 	if tooDeep.Code != http.StatusBadRequest {
-		t.Fatalf("fourth level status=%d body=%s, want 400", tooDeep.Code, tooDeep.Body.String())
+		t.Fatalf("seventh level status=%d body=%s, want 400", tooDeep.Code, tooDeep.Body.String())
 	}
 	clash := request(t, api, http.MethodPost, "/api/v1/kb/collections", map[string]any{"name": "Accounts!", "parent_id": top.ID}, agent, nil)
 	if clash.Code != http.StatusConflict || errorCode(t, clash) != "duplicate_slug" {
@@ -141,10 +145,16 @@ func TestKnowledgeBaseArticlesHaveStableNumbersVersionsAndATrash(t *testing.T) {
 	if stale.Code != http.StatusConflict || errorCode(t, stale) != "changed_elsewhere" {
 		t.Fatalf("stale edit status=%d body=%s", stale.Code, stale.Body.String())
 	}
-	var restored kbArticleView
+	// Restoring a version of a published article puts it in the draft; publishing the draft makes it live.
+	var restored kbDraftedArticle
 	kbCall(t, api, http.MethodPost, "/api/v1/kb/articles/"+first.ID+"/versions/1/restore", map[string]any{"updated_at": edited.UpdatedAt}, admin, http.StatusOK, &restored)
-	if restored.BodyMD != "Open **Settings**." || restored.Status != "published" || restored.LastChange.Kind != "restore" || *restored.LastChange.RestoredFromVersion != 1 {
-		t.Fatalf("restored version = %+v", restored)
+	if restored.BodyMD != "Open **Settings**, then *Password*." || restored.Draft == nil || restored.Draft.BodyMD != "Open **Settings**." {
+		t.Fatalf("restored version = %+v draft=%+v", restored.kbArticleView, restored.Draft)
+	}
+	var republished kbArticleView
+	kbPublishDraft(t, api, admin, first.ID, restored.Draft.UpdatedAt, &republished)
+	if republished.BodyMD != "Open **Settings**." || republished.Status != "published" || republished.LastChange.Kind != "edit" {
+		t.Fatalf("published restore = %+v", republished)
 	}
 	var versions struct {
 		Items []struct {
@@ -155,7 +165,7 @@ func TestKnowledgeBaseArticlesHaveStableNumbersVersionsAndATrash(t *testing.T) {
 		NextBeforeVersion *int `json:"next_before_version"`
 	}
 	kbCall(t, api, http.MethodGet, "/api/v1/kb/articles/"+first.ID+"/versions?limit=2", nil, agent, http.StatusOK, &versions)
-	if len(versions.Items) != 2 || versions.Items[0].Kind != "restore" || versions.Items[1].Status != "published" || versions.NextBeforeVersion == nil || *versions.NextBeforeVersion != 2 {
+	if len(versions.Items) != 2 || versions.Items[0].Kind != "edit" || versions.Items[1].Kind != "draft" || versions.NextBeforeVersion == nil || *versions.NextBeforeVersion != 3 {
 		t.Fatalf("versions = %+v", versions)
 	}
 
@@ -164,7 +174,7 @@ func TestKnowledgeBaseArticlesHaveStableNumbersVersionsAndATrash(t *testing.T) {
 	if full.Code != http.StatusConflict || errorCode(t, full) != "collection_not_empty" {
 		t.Fatalf("delete full collection status=%d body=%s", full.Code, full.Body.String())
 	}
-	for _, article := range []kbArticleView{restored, second} {
+	for _, article := range []kbArticleView{republished, second} {
 		kbCall(t, api, http.MethodDelete, "/api/v1/kb/articles/"+article.ID+"?updated_at="+url.QueryEscape(article.UpdatedAt), nil, agent, http.StatusNoContent, nil)
 	}
 	kbCall(t, api, http.MethodDelete, "/api/v1/kb/collections/"+bottom.ID+"?updated_at="+url.QueryEscape(bottom.UpdatedAt), nil, agent, http.StatusNoContent, nil)
@@ -401,12 +411,9 @@ func TestKnowledgeBaseTokenTiers(t *testing.T) {
 	send := issueToken(t, api, admin, "Writer", "send").Token
 	collection := kbCollection(t, api, send, map[string]any{"name": "Agent docs"})
 
-	proposal := request(t, api, http.MethodPost, "/api/v1/kb/articles", map[string]any{"collection_id": collection.ID, "title": "Proposed", "body_md": "x"}, read, nil)
-	if proposal.Code != http.StatusAccepted {
-		t.Fatalf("read token create status=%d body=%s, want 202", proposal.Code, proposal.Body.String())
-	}
+	refused(t, api, http.MethodPost, "/api/v1/kb/articles", map[string]any{"collection_id": collection.ID, "title": "Proposed", "body_md": "x"}, read, "kb_articles:create")
 	if got := kbSearch(t, api, read, ""); len(got) != 0 {
-		t.Fatalf("a proposal wrote %v before approval", got)
+		t.Fatalf("a refused call wrote %v", got)
 	}
 	article := kbArticle(t, api, send, map[string]any{"collection_id": collection.ID, "title": "Written by an agent", "body_md": "x"})
 	if article.LastChange == nil || article.LastChange.Token == nil || article.LastChange.Token.Label != "Writer" {
@@ -416,15 +423,12 @@ func TestKnowledgeBaseTokenTiers(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/kb/images", bytes.NewReader(kbPNG))
 	req.Header.Set("Content-Type", "image/png")
 	req.Header.Set("Authorization", "Bearer "+read)
-	if response := serve(api, req); response.Code != http.StatusForbidden || errorCode(t, response) != "files_need_approval" {
+	if response := serve(api, req); response.Code != http.StatusForbidden || errorCode(t, response) != "permission_missing" {
 		t.Fatalf("read token image status=%d body=%s", response.Code, response.Body.String())
 	}
 	uploadKBImage(t, api, send, kbPNG, http.StatusCreated)
-	// Turning the help center on is an admin's: a send token files a request.
-	put := map[string]any{"enabled": true, "title": "Help", "locale": "en"}
-	if response := request(t, api, http.MethodPut, "/api/v1/help-center", put, send, nil); response.Code != http.StatusAccepted {
-		t.Fatalf("send token help center status=%d body=%s, want 202", response.Code, response.Body.String())
-	}
+	// Turning the help center on takes help_center:update, which a send token was not given.
+	refused(t, api, http.MethodPut, "/api/v1/help-center", map[string]any{"enabled": true, "title": "Help", "locale": "en"}, send, "help_center:update")
 }
 
 func TestHelpCenterSettingsAndContentVersion(t *testing.T) {
@@ -517,7 +521,7 @@ func TestExportCarriesTheWholeKnowledgeBaseAndNoOtherWorkspace(t *testing.T) {
 	if _, err := pool.Exec(ctx, `UPDATE kb_articles SET source_html='<p>original</p>', source_meta='{"freshdesk_id": 7}' WHERE id=$1`, article.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `INSERT INTO kb_article_translations(workspace_id,article_id,locale,title,body_md) SELECT workspace_id,id,'de','Exportierte Anleitung','Text' FROM kb_articles WHERE id=$1`, article.ID); err != nil {
+	if _, err := pool.Exec(ctx, `INSERT INTO kb_article_translations(workspace_id,article_id,locale,title,body_md,slug) SELECT workspace_id,id,'de','Exportierte Anleitung','Text','e' FROM kb_articles WHERE id=$1`, article.ID); err != nil {
 		t.Fatal(err)
 	}
 	rivalCollection := kbCollection(t, api, rival, map[string]any{"name": "Rival guides"})
@@ -613,43 +617,30 @@ func TestKnowledgeBaseArticleNeverLandsInACollectionBeingDeleted(t *testing.T) {
 	}
 }
 
-// A lower tier's knowledge base write waits for a person; once approved it runs as that person, and
-// the version names the token that asked and the request.
-func TestApprovedKnowledgeBaseRequestsRunAndNameTheirToken(t *testing.T) {
+// A token without the permission a knowledge base write needs is refused; one with it writes at once,
+// and the version names the token.
+func TestKnowledgeBaseWritesNeedTheirPermissionAndNameTheirToken(t *testing.T) {
 	api, service, _, _ := testAPIWithStorage(t)
 	admin := createSession(t, api, service, "KB Approvals", "admin@kb-approvals.example.com")
 	read := issueToken(t, api, admin, "Proposer", "read").Token
 	send := issueToken(t, api, admin, "Writer", "send").Token
 	collection := kbCollection(t, api, admin, map[string]any{"name": "Docs"})
 
-	filed := accepted(t, api, http.MethodPost, "/api/v1/kb/articles", map[string]any{"collection_id": collection.ID, "title": "Proposed guide", "body_md": "Steps."}, read)
-	if response := approve(t, api, admin, filed.RequestID, nil); response.Code != http.StatusOK {
-		t.Fatalf("approve article status=%d body=%s", response.Code, response.Body.String())
-	}
+	body := map[string]any{"collection_id": collection.ID, "title": "Proposed guide", "body_md": "Steps."}
+	refused(t, api, http.MethodPost, "/api/v1/kb/articles", body, read, "kb_articles:create")
+	kbCall(t, api, http.MethodPost, "/api/v1/kb/articles", body, send, http.StatusCreated, nil)
 	var page struct {
 		Items []kbArticleView `json:"items"`
 	}
 	kbCall(t, api, http.MethodGet, "/api/v1/kb/articles", nil, admin, http.StatusOK, &page)
 	if len(page.Items) != 1 || page.Items[0].Title != "Proposed guide" {
-		t.Fatalf("articles after approval = %+v", page.Items)
+		t.Fatalf("articles = %+v", page.Items)
 	}
 	change := page.Items[0].LastChange
-	if change == nil || change.AgentRequestID == nil || *change.AgentRequestID != filed.RequestID || change.Token == nil || change.Token.Label != "Proposer" || change.ChangedBy == nil {
-		t.Fatalf("approved version = %+v", change)
+	if change == nil || change.AgentRequestID != nil || change.Token == nil || change.Token.Label != "Writer" || change.ChangedBy == nil {
+		t.Fatalf("the token's version = %+v", change)
 	}
-
-	asked := accepted(t, api, http.MethodPut, "/api/v1/help-center", map[string]any{"enabled": true, "title": "Help", "locale": "de"}, send)
-	if response := approve(t, api, admin, asked.RequestID, nil); response.Code != http.StatusOK {
-		t.Fatalf("approve help center status=%d body=%s", response.Code, response.Body.String())
-	}
-	var center struct {
-		Enabled bool   `json:"enabled"`
-		Locale  string `json:"locale"`
-	}
-	kbCall(t, api, http.MethodGet, "/api/v1/help-center", nil, admin, http.StatusOK, &center)
-	if !center.Enabled || center.Locale != "de" {
-		t.Fatalf("help center after approval = %+v", center)
-	}
+	refused(t, api, http.MethodPut, "/api/v1/help-center", map[string]any{"enabled": true, "title": "Help", "locale": "de"}, send, "help_center:update")
 }
 
 // Uploading bytes the workspace already holds gives the same image, needs no storage room, and starts

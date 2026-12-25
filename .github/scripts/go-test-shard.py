@@ -40,8 +40,18 @@ if args.timings:
             isinstance(seconds, (int, float)) and not isinstance(seconds, bool) and seconds >= 0
             for seconds in timings.values()):
         parser.error('timings must map test names to non-negative seconds')
-names = sorted({line.strip() for line in sys.stdin
-                if re.fullmatch(r'(Test|Example|Fuzz)\w*', line.strip())})
+# go test -list prints a package's names, then 'ok <package> <time>': remember each name's packages.
+names, packages, pending = set(), {}, []
+for line in sys.stdin:
+    line = line.strip()
+    if re.fullmatch(r'(Test|Example|Fuzz)\w*', line):
+        names.add(line)
+        pending.append(line)
+    elif line.startswith('ok '):
+        for name in pending:
+            packages.setdefault(name, set()).add(line.split()[1])
+        pending = []
+names = sorted(names)
 if not names:
     parser.error('no tests discovered; refusing an empty suite')
 # A test added since the timings were measured weighs a typical test, not nothing.
@@ -55,7 +65,9 @@ longest_first = lambda chosen: sorted(chosen, key=lambda name: (-weight[name], n
 # They are named ...LatencyBudget, ...StaysInBudget, ...StayInBudget, ...StaysFast... or ...CostsLinearTime;
 # beside other packages' tests one measured 389 ms against 200 ms, another a 266 ms p95 against 100 ms,
 # and TestKnowledgeBaseSearchVectorCostsLinearTime 203 ms against 200 ms (run 40098866967).
-TIMED = ('LatencyBudget', 'StaysInBudget', 'StayInBudget', 'StaysFast', 'CostsLinearTime')
+# The ...NeverWaitsOn... page tests time 20 visits against 100 ms each; beside other packages the first
+# page measured 366 ms and 344 ms (run 45129421310, attempts 1 and 2).
+TIMED = ('LatencyBudget', 'StaysInBudget', 'StayInBudget', 'StaysFast', 'CostsLinearTime', 'NeverWaitsOn')
 latency = [name for name in names if any(marker in name for marker in TIMED)]
 regular = [name for name in names if name not in latency]
 regular_total = args.total - args.latency_shards
@@ -92,10 +104,17 @@ mine = [sorted(chosen) for chosen in parts[args.shard - 1]]
 # A regular shard's tests mostly wait on PostgreSQL, one test at a time in each package binary, and
 # httpapi takes most of the shard: the job runs one go test per part at once. A latency shard runs
 # its gates as one process with no other test binary of the shard beside them; only after they
-# finished ('--' tells the job to wait) does its share of regular tests run in parts.
+# finished ('--' tells the job to wait) does its share of regular tests run in parts. The gates sit in
+# several packages, and go test runs package binaries at once: their line, 'gates <pattern> <package>...',
+# tells the job to run them with go test -p 1, so no gate measures beside another package's gates. It
+# names only the packages with gates, since with -p 1 every package named starts its binary in turn
+# (about 0.3 s each for some 40 packages without gates); ./... when the listing names no package.
 lines = []
 if mine_gates:
-    lines.append('^(' + '|'.join(mine_gates) + ')$')
+    gate_packages = sorted(set().union(*(packages.get(name, set()) for name in mine_gates)))
+    if not all(name in packages for name in mine_gates):
+        gate_packages = ['./...']
+    lines.append(' '.join(['gates', '^(' + '|'.join(mine_gates) + ')$', *gate_packages]))
 if any(mine) or not mine_gates:
     if mine_gates:
         lines.append('--')

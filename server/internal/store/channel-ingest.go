@@ -10,10 +10,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/colliedesk/colliedesk/server/internal/arrivalrules"
 	"github.com/colliedesk/colliedesk/server/internal/attachments"
 	"github.com/colliedesk/colliedesk/server/internal/channels"
 	"github.com/colliedesk/colliedesk/server/internal/domain"
 	"github.com/colliedesk/colliedesk/server/internal/intake/rules"
+	"github.com/colliedesk/colliedesk/server/internal/milestones"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -134,7 +136,7 @@ func (s *Store) ingestInbound(ctx context.Context, request IngestRequest) (chann
 	// A decision of a gathering applies only while it is undecided and holds exactly these events.
 	var pending pendingGathering
 	if request.Intake != nil {
-		if pending, err = lockGathering(ctx, tx, request.WorkspaceID, request.Intake.GatheringID, request.EventIDs); err != nil {
+		if pending, err = lockGathering(ctx, tx, request.WorkspaceID, request.Intake.GatheringID, request.EventIDs, request.Intake); err != nil {
 			return result, err
 		}
 	}
@@ -420,14 +422,19 @@ func (s *Store) ingestInbound(ctx context.Context, request IngestRequest) (chann
 		result.Status, result.Reason = channels.ResultDropped, &reason
 		return finish(result)
 	}
-	if limits.PerSender > 0 {
+	// A scope with limits of its own counts its senders by them; the ceiling of new conversations stays the channel's.
+	perSender := limits
+	if scope.RateLimits != nil {
+		perSender.PerSender, perSender.WindowSeconds = scope.RateLimits.PerSender, scope.RateLimits.WindowSeconds
+	}
+	if perSender.PerSender > 0 {
 		var recent int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM channel_inbound_events WHERE workspace_id=$1 AND channel_id=$2 AND sender_key=$3
 			AND received_at>$4 AND (state='held' OR (state='processed' AND message_id IS NOT NULL)) AND NOT (id::text=ANY(COALESCE($5::text[],'{}')))`,
-			workspaceID, channel.ID, senderKey, now.Add(-limits.Window()), request.EventIDs).Scan(&recent); err != nil {
+			workspaceID, channel.ID, senderKey, now.Add(-perSender.Window()), request.EventIDs).Scan(&recent); err != nil {
 			return result, fmt.Errorf("check inbound rate: %w", err)
 		}
-		if recent >= limits.PerSender {
+		if recent >= perSender.PerSender {
 			return result, ErrRateLimited
 		}
 	}
@@ -543,7 +550,8 @@ func (s *Store) ingestInbound(ctx context.Context, request IngestRequest) (chann
 	facts := rules.Facts{Commanded: commanded, CommandAction: command.Action, IntoConversation: request.IntoConversation, Replay: request.Replay,
 		CommandsOnly: scope.Mode == channels.ModeCommands, Flushing: request.Flushing, Review: channel.Settings.Review,
 		JoinOpen: scope.Unmatched == channels.UnmatchedJoinOpen, Notice: scope.Unmatched == channels.UnmatchedNotice}
-	// A batch of a chat's intake scope: AI may decide where the rules only have a default (auto).
+	// A batch of a chat's intake scope with intake on (suggest or auto): AI decides what a customer wrote,
+	// the rules only a command and a person's choice (rules.AIDecides).
 	level, err := intakeLevel(ctx, tx, channel, definition, in, request)
 	if err != nil {
 		return result, err
@@ -561,8 +569,8 @@ func (s *Store) ingestInbound(ctx context.Context, request IngestRequest) (chann
 	// What the rules decide before the thread is read: only keeping it or holding it for a person.
 	switch decision := rules.Decide(facts); decision.Action {
 	case rules.Archive:
-		if level == intakeAuto {
-			return s.holdForIntake(ctx, tx, &journal, in, decision, finish)
+		if aiOn(level) && rules.AIDecides(facts, decision) {
+			return s.holdForIntake(ctx, tx, &journal, in, level, decision, finish)
 		}
 		// Chatter of a scope that opens conversations only on a command is kept, not opened. A message a
 		// join-open scope could join nowhere stays unresolved in its chat, where it is seen and counted.
@@ -589,16 +597,11 @@ func (s *Store) ingestInbound(ctx context.Context, request IngestRequest) (chann
 				return result, err
 			}
 		}
-		if level == intakeSuggest {
-			if _, err := recordGathering(ctx, tx, &journal, in, gathering{state: GatheringApplied, decision: decision, decidedByRules: true}); err != nil {
-				return result, err
-			}
-		}
 		result.Status = channels.ResultArchived
 		return finish(result)
 	case rules.Review:
-		if level == intakeAuto {
-			return s.holdForIntake(ctx, tx, &journal, in, decision, finish)
+		if aiOn(level) && rules.AIDecides(facts, decision) {
+			return s.holdForIntake(ctx, tx, &journal, in, level, decision, finish)
 		}
 		// Collected messages that named no command wait for a person to decide what they are.
 		if level == "" {
@@ -611,24 +614,17 @@ func (s *Store) ingestInbound(ctx context.Context, request IngestRequest) (chann
 		}); err != nil {
 			return held, err
 		}
-		id, err := recordGathering(ctx, tx, &journal, in, gathering{state: GatheringReview, reviewReason: ReviewNoCommand, decision: decision})
-		if err != nil {
+		if _, err := recordGathering(ctx, tx, &journal, in, gathering{state: GatheringReview, reviewReason: ReviewNoCommand, decision: decision}); err != nil {
 			return held, err
-		}
-		// A person decides; at suggest AI says what it would.
-		if level == intakeSuggest {
-			if err := enqueueIntake(ctx, tx, workspaceID, id, now); err != nil {
-				return held, err
-			}
 		}
 		return finish(held)
 	}
-	// At auto, what the rules decide only by default waits for intake, and nothing is created for it
-	// yet: the contact is found once the message is stored. A reopen command names the sender's own
+	// With intake on, what AI decides waits for it, and nothing is created for it yet: the contact is
+	// found once the message is stored. A reopen command names the sender's own
 	// conversation, which needs the contact first; it is a match, never held.
 	reopening := request.IntoConversation == "" && commanded && command.Action == channels.ActionReopen && in.Intent.Ref != ""
 	var contactID, legacyRef, priorStatus string
-	if level != intakeAuto || reopening {
+	if !aiOn(level) || reopening {
 		if contactID, err = s.contactForIdentity(ctx, tx, channel, in.Sender); err != nil {
 			return result, err
 		}
@@ -707,7 +703,7 @@ func (s *Store) ingestInbound(ctx context.Context, request IngestRequest) (chann
 		}
 		// A gathering decided to be a new request opens one, whatever conversation its thread found since.
 		if facts.RefConversation == "" && (request.Intake == nil || !request.Intake.ForceNew) {
-			if facts.Thread, err = findChannelThread(ctx, tx, channel, in.Thread, shared, senderKey, now); err != nil {
+			if facts.Thread, err = findChannelThread(ctx, tx, channel, in.Thread, shared, in.Scope != "", senderKey, in.SentAt, now); err != nil {
 				return result, err
 			}
 		}
@@ -720,15 +716,33 @@ func (s *Store) ingestInbound(ctx context.Context, request IngestRequest) (chann
 	if request.Intake != nil {
 		decision = request.Intake.basisOf(decision, pending)
 	}
-	if level == intakeAuto && decision.Basis == rules.Default {
-		return s.holdForIntake(ctx, tx, &journal, in, decision, finish)
+	if aiOn(level) && rules.AIDecides(facts, decision) {
+		return s.holdForIntake(ctx, tx, &journal, in, level, decision, finish)
 	}
 	if contactID == "" {
 		if contactID, err = s.contactForIdentity(ctx, tx, channel, in.Sender); err != nil {
 			return result, err
 		}
 	}
+	// A sender marked as spam is filed in Spam (MarkSpam): its conversation opens there, or the one it joins
+	// moves there, so it tells nobody and runs no clock.
+	var spamSender bool
+	if err := tx.QueryRow(ctx, `SELECT spam_since IS NOT NULL FROM contacts WHERE workspace_id=$1 AND id=$2`, workspaceID, contactID).Scan(&spamSender); err != nil {
+		return result, fmt.Errorf("read the sender's spam rule: %w", err)
+	}
 	conversationID := decision.ConversationID
+	// A channel that joins only open conversations never adds to a resolved or closed one, whoever decided
+	// (the rules, AI intake, a person accepting a suggestion made before it was resolved): a new conversation
+	// starts. A reopen command naming it is the one way back.
+	if conversationID != "" && channel.Settings.JoinPolicy.JoinsOnlyOpen() && decision.Rule != rules.CommandReopen {
+		var open bool
+		if err := tx.QueryRow(ctx, `SELECT status IN ('open','pending') FROM conversations WHERE workspace_id=$1 AND id=$2`, workspaceID, conversationID).Scan(&open); err != nil {
+			return result, fmt.Errorf("read the joined conversation's status: %w", err)
+		}
+		if !open {
+			conversationID = ""
+		}
+	}
 	// What intake said the batch adds to a conversation it joins; the rules never say.
 	replyKind := ""
 	if request.Intake != nil && conversationID != "" {
@@ -758,7 +772,11 @@ func (s *Store) ingestInbound(ctx context.Context, request IngestRequest) (chann
 			}
 		}
 		result.Status = channels.ResultCreated
-		if conversationID, err = s.createChannelConversation(ctx, tx, channel, contactID, in, now); err != nil {
+		status := "open"
+		if spamSender {
+			status = "spam"
+		}
+		if conversationID, err = s.createChannelConversation(ctx, tx, channel, contactID, in, now, status); err != nil {
 			return result, err
 		}
 	} else {
@@ -780,13 +798,22 @@ func (s *Store) ingestInbound(ctx context.Context, request IngestRequest) (chann
 		if replyKind == ReplyAcknowledgement && status != "resolved" {
 			replyKind = ReplySubstantive
 		}
-		if _, err := tx.Exec(ctx, `UPDATE conversations SET status=CASE WHEN status IN ('resolved','closed') AND NOT $3 THEN 'open' ELSE status END,
-			updated_at=now() WHERE workspace_id=$1 AND id=$2`, workspaceID, conversationID, replyKind == ReplyAcknowledgement); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE conversations SET status=CASE WHEN $4 THEN 'spam' WHEN status IN ('resolved','closed') AND NOT $3 THEN 'open' ELSE status END,
+			updated_at=now() WHERE workspace_id=$1 AND id=$2`, workspaceID, conversationID, replyKind == ReplyAcknowledgement, spamSender); err != nil {
 			return result, fmt.Errorf("reopen conversation: %w", err)
 		}
 	}
 	messageID, err := insertChannelMessage(ctx, tx, channel, conversationID, externalID, replyKind, in)
 	if err != nil {
+		return result, err
+	}
+	// The first email of a new conversation may say which help center article it was written from.
+	if result.Status == channels.ResultCreated && channel.Type == channels.Type(domain.ChannelEmail) {
+		if err := s.recordEmailArticleRequest(ctx, tx, workspaceID, conversationID, in.Text); err != nil {
+			return result, err
+		}
+	}
+	if err := milestones.RecordCustomerMessage(ctx, tx, workspaceID, messageID); err != nil {
 		return result, err
 	}
 	// A key names the message that recorded it, so moving the message moves the key.
@@ -833,28 +860,36 @@ func (s *Store) ingestInbound(ctx context.Context, request IngestRequest) (chann
 		}
 	}
 	if level != "" {
+		// What the rules decided: intake off, or a command or a person's choice.
 		decided := gathering{state: GatheringAttached, decision: decision, conversationID: conversationID, contactID: contactID, decidedByRules: true}
-		switch {
-		case level == intakeSuggest && decision.Basis == rules.Default:
-			// The rules applied; AI only suggests what it would have done.
-			decided.state = GatheringApplied
-		case result.Status == channels.ResultCreated:
+		if result.Status == channels.ResultCreated {
 			decided.state = GatheringCreated
 		}
-		id, err := recordGathering(ctx, tx, &journal, in, decided)
-		if err != nil {
+		if _, err := recordGathering(ctx, tx, &journal, in, decided); err != nil {
 			return result, err
-		}
-		if decided.state == GatheringApplied {
-			if err := enqueueIntake(ctx, tx, workspaceID, id, now); err != nil {
-				return result, err
-			}
 		}
 	}
 	if result.Status == channels.ResultCreated && legacyRef != "" {
 		if err := tagConversation(ctx, tx, workspaceID, conversationID, []string{LegacyRefTag}); err != nil {
 			return result, err
 		}
+	}
+	// The workspace's arrival rules run on a conversation the customer's message opened, after the
+	// channel's defaults, its command and a person's choice at intake, so what a rule sets wins. One in
+	// Spam (a sender marked as spam) runs none.
+	silenced := false
+	if result.Status == channels.ResultCreated && !spamSender {
+		from := in.Sender.Email
+		if from == "" && in.EmailMeta != nil {
+			from = in.EmailMeta.From
+		}
+		status, err := s.applyArrivalRules(ctx, tx, workspaceID, conversationID, "open",
+			arrivalrules.Message{From: from, Recipients: in.Recipients, Subject: in.Subject, Body: in.Text})
+		if err != nil {
+			return result, err
+		}
+		// A rule that files it away tells the customer nothing.
+		silenced = status == "spam" || status == "resolved" || status == "closed"
 	}
 	notice, kind := channel.Settings.Notices.Received, channels.NoticeReceived
 	if legacyRef != "" && channel.Settings.Notices.ReopenLegacy != "" {
@@ -869,14 +904,16 @@ func (s *Store) ingestInbound(ctx context.Context, request IngestRequest) (chann
 			notice, kind = channel.Settings.Notices.Reopened, channels.NoticeReopened
 		}
 	}
-	if (result.Status == channels.ResultCreated || reopened) && notice != "" {
+	if (result.Status == channels.ResultCreated || reopened) && notice != "" && !spamSender && !silenced {
 		// {ref} is the code of the conversation, which the customer types back.
 		var ref string
 		if err := tx.QueryRow(ctx, `SELECT display_ref FROM conversations WHERE workspace_id=$1 AND id=$2`, workspaceID, conversationID).Scan(&ref); err != nil {
 			return result, fmt.Errorf("read the conversation's code: %w", err)
 		}
 		text := channels.RenderNotice(notice, map[string]string{"ref": ref, "old_ref": legacyRef})
-		if _, err := s.createMessage(ctx, tx, workspaceID, conversationID, Actor{NoticeKind: kind}, "outgoing", text, nil, nil); err != nil {
+		// A conversation kept in sync with Freshdesk sends nothing until the team switches; the message is kept.
+		if _, err := s.createMessage(ctx, tx, workspaceID, conversationID, Actor{NoticeKind: kind}, "outgoing", text, nil, nil); err != nil &&
+			!errors.Is(err, domain.ErrSyncedFromFreshdesk) {
 			return result, fmt.Errorf("send received notice: %w", err)
 		}
 	}
@@ -1064,17 +1101,21 @@ func (s *Store) contactForIdentity(ctx context.Context, tx pgx.Tx, channel chann
 	return contactID, nil
 }
 
-// findChannelThread finds the conversation a message continues: an earlier message it references,
-// then a thread key, as the channel's join policy allows. In a scope several customers share (shared),
-// a reference to another sender's message (senderKey of its journal row) is no evidence of which
+// findChannelThread finds the conversation a message sent at sent continues: an earlier message it
+// references, then a thread key, as the channel's join policy allows; in a chat's place (a message with
+// a scope: a one-to-one chat, a group) a key no longer continues a conversation idle for rules.IdleGap.
+// In a scope several customers share (shared), a reference to another sender's message (senderKey of its journal row) is no evidence of which
 // request the message belongs to, and says so instead of matching.
-func findChannelThread(ctx context.Context, tx pgx.Tx, channel channels.Channel, thread channels.Thread, shared bool, senderKey string, now time.Time) (rules.Thread, error) {
+func findChannelThread(ctx context.Context, tx pgx.Tx, channel channels.Channel, thread channels.Thread, shared, chat bool, senderKey string, sent, now time.Time) (rules.Thread, error) {
 	var found rules.Thread
 	policy := channel.Settings.JoinPolicy
 	if policy.Kind == channels.JoinNever {
 		return found, nil
 	}
 	joins := func(status string, updatedAt time.Time) bool {
+		if policy.JoinsOnlyOpen() {
+			return status == "open" || status == "pending"
+		}
 		if policy.Kind != channels.JoinWithinDays || (status != "resolved" && status != "closed") {
 			return true
 		}
@@ -1126,25 +1167,34 @@ func findChannelThread(ctx context.Context, tx pgx.Tx, channel channels.Channel,
 			}
 		}
 	}
+	// The idle gap is counted from when the message was sent (a batch's first), not when it was decided:
+	// a collected batch is decided minutes later.
+	sentAt := now
+	if !sent.IsZero() && sent.Before(now) {
+		sentAt = sent
+	}
 	for _, key := range thread.Keys {
 		var conversationID, status string
-		var updatedAt time.Time
+		var updatedAt, lastMessageAt time.Time
 		// Where several customers write, the place's key is everyone's: it continues only a
-		// conversation this sender wrote in.
-		err := tx.QueryRow(ctx, `SELECT c.id::text,c.status,c.updated_at FROM conversation_thread_keys k
+		// conversation this sender wrote in. Its last message is a customer's or a reply, never a note.
+		err := tx.QueryRow(ctx, `SELECT c.id::text,c.status,c.updated_at,COALESCE((SELECT max(m.created_at) FROM messages m
+				WHERE m.workspace_id=c.workspace_id AND m.conversation_id=c.id AND m.kind IN ('incoming','outgoing') AND m.detached_at IS NULL),c.created_at)
+			FROM conversation_thread_keys k
 			JOIN conversations c ON c.workspace_id=k.workspace_id AND c.id=k.conversation_id
 			WHERE k.workspace_id=$1 AND k.channel_type=$2 AND k.key=$3 AND (NOT $4 OR EXISTS(SELECT 1 FROM messages m
 				JOIN channel_inbound_events e ON e.workspace_id=m.workspace_id AND e.message_id=m.id
 				WHERE m.workspace_id=c.workspace_id AND m.conversation_id=c.id AND m.kind='incoming' AND m.detached_at IS NULL AND e.sender_key=$5))
 			ORDER BY k.created_at DESC LIMIT 1`,
-			channel.WorkspaceID, string(channel.Type), key, shared, senderKey).Scan(&conversationID, &status, &updatedAt)
+			channel.WorkspaceID, string(channel.Type), key, shared, senderKey).Scan(&conversationID, &status, &updatedAt, &lastMessageAt)
 		if errors.Is(err, pgx.ErrNoRows) {
 			continue
 		}
 		if err != nil {
 			return found, fmt.Errorf("match thread key: %w", err)
 		}
-		if joins(status, updatedAt) {
+		idle := chat && !lastMessageAt.After(sentAt.Add(-rules.IdleGap))
+		if joins(status, updatedAt) && !idle {
 			return rules.Thread{ConversationID: conversationID}, nil
 		}
 		return rules.Thread{Refused: true}, nil
@@ -1154,7 +1204,7 @@ func findChannelThread(ctx context.Context, tx pgx.Tx, channel channels.Channel,
 
 // createChannelConversation opens a conversation from the channel's first message, with the
 // channel's default tags, priority and assignee and those of the command it named.
-func (s *Store) createChannelConversation(ctx context.Context, tx pgx.Tx, channel channels.Channel, contactID string, in channels.Inbound, now time.Time) (string, error) {
+func (s *Store) createChannelConversation(ctx context.Context, tx pgx.Tx, channel channels.Channel, contactID string, in channels.Inbound, now time.Time, status string) (string, error) {
 	settings := channel.Settings
 	tags := append([]string{}, settings.DefaultTags...)
 	priority := settings.DefaultPriority
@@ -1189,9 +1239,14 @@ func (s *Store) createChannelConversation(ctx context.Context, tx pgx.Tx, channe
 	if series == "" {
 		series = DefaultNumberSeries
 	}
-	if err := tx.QueryRow(ctx, `INSERT INTO conversations(workspace_id,contact_id,subject,created_at,updated_at,channel,channel_id,channel_scope,priority,assignee_id,number_series)
-		VALUES($1,$2,$3,$4,$4,$5,$6,NULLIF($7,''),$8,(SELECT id FROM agents WHERE workspace_id=$1 AND id=NULLIF($9,'')::uuid),$10) RETURNING id::text`,
-		channel.WorkspaceID, contactID, in.Subject, now, string(channel.Type), channel.ID, scope, priority, settings.DefaultAssigneeID, series).Scan(&conversationID); err != nil {
+	// A web form or help chat opens it on the help center it serves now (none named: the primary), which
+	// it keeps when the channel later serves another one; the other types serve none.
+	if err := tx.QueryRow(ctx, `INSERT INTO conversations(workspace_id,contact_id,subject,created_at,updated_at,channel,channel_id,channel_scope,priority,assignee_id,number_series,status,help_center_id)
+		VALUES($1,$2,$3,$4,$4,$5,$6,NULLIF($7,''),$8,(SELECT id FROM agents WHERE workspace_id=$1 AND id=NULLIF($9,'')::uuid),$10,$11,
+			(SELECT COALESCE(ch.help_center_id,primary_help_center_id(ch.workspace_id)) FROM channels ch
+				WHERE ch.workspace_id=$1 AND ch.id=$6 AND $12)) RETURNING id::text`,
+		channel.WorkspaceID, contactID, in.Subject, now, string(channel.Type), channel.ID, scope, priority, settings.DefaultAssigneeID, series, status,
+		servesHelpCenter(channel.Type)).Scan(&conversationID); err != nil {
 		return "", fmt.Errorf("create conversation: %w", err)
 	}
 	if err := tagConversation(ctx, tx, channel.WorkspaceID, conversationID, tags); err != nil {
@@ -1360,7 +1415,7 @@ func (s *Store) joinsWithoutCommand(ctx context.Context, tx pgx.Tx, channel chan
 	if joinOpen {
 		return false, nil
 	}
-	found, err := findChannelThread(ctx, tx, channel, in.Thread, shared, senderKey, now)
+	found, err := findChannelThread(ctx, tx, channel, in.Thread, shared, in.Scope != "", senderKey, in.SentAt, now)
 	if err != nil || found.ConversationID == "" {
 		return false, err
 	}

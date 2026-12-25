@@ -11,13 +11,17 @@ import { Icon } from './editor/icons';
 import { kbApi } from './kb-api';
 import { reason } from './kb-tree';
 import { KBDialog, KBHead, KBToast, usePhone } from './kb-ui';
+import { HelpTip } from '../../ui/help-tip';
 import { mediaApi } from './media-api';
 import type { KBMedia, KBMediaUpload, MediaKind, MediaSort, MediaUsage } from './media-api';
 import { MediaDetail } from './media-detail';
 import { MediaCard, SelectCard, mediaName, usageLabel } from './media-grid';
 import { mediaMessages } from './media-messages';
 import { baseName, useUploadQueue } from './media-uploads';
+import { can } from '../../lib/can';
 import type { UploadQueue, UploadRow } from './media-uploads';
+import { useHolds } from '../../lib/permissions-context';
+import { fileAccept } from './kb-file-types';
 
 export interface MediaSearch {
   q?: string;
@@ -29,7 +33,7 @@ export interface MediaSearch {
 export type MediaView = 'library' | 'unused' | 'trash';
 
 const viewPath = { library: '/knowledge/media', unused: '/knowledge/media/unused', trash: '/knowledge/media/trash' } as const;
-const accept = 'image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm,video/quicktime,.mov';
+const accept = `image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm,video/quicktime,.mov,${fileAccept}`;
 
 // Every change to the library can move items between the pages, so all of them are read again.
 function useRefreshMedia() {
@@ -60,14 +64,16 @@ export function MediaRoute({ view, search }: { view: MediaView; search: MediaSea
   };
   const file = useRef<HTMLInputElement>(null);
   const choose = () => file.current?.click();
-  const collections = useQuery({ queryKey: ['kb-collections'], queryFn: kbApi.collections });
+  // The Articles tab's count needs the collections, which only a role that reads articles may ask for.
+  const holds = useHolds();
+  const collections = useQuery({ queryKey: ['kb-collections'], queryFn: kbApi.collections, enabled: holds('kb_articles:read') });
   const articles = collections.data?.items.reduce((sum, item) => sum + item.article_count, 0);
   const heading = view === 'unused' ? mediaMessages.unusedHeading : view === 'trash' ? mediaMessages.trashHeading : mediaMessages.heading;
   return (
     <main className="kb-frame media-page" aria-labelledby="kb-heading" {...drop} data-dragging={dragging ? 'true' : undefined} data-view={view}>
       <KBHead current="media" heading={heading} articles={articles} actions={<>
         {view !== 'trash' && <a className="button-link" href={viewPath.trash} aria-label={mediaMessages.trash}><Icon name="trash" /><span className="kb-label">{mediaMessages.trash}</span></a>}
-        {view === 'library' && <button type="button" className="primary-action" title={mediaMessages.uploadHint} aria-describedby="media-upload-hint" onClick={choose}><Icon name="upload" />{mediaMessages.upload}</button>}
+        {view === 'library' && holds('kb_media:create') && <button type="button" className="primary-action" title={mediaMessages.uploadHint} aria-describedby="media-upload-hint" onClick={choose}><Icon name="upload" />{mediaMessages.upload}</button>}
         <span id="media-upload-hint" className="sr-only">{mediaMessages.uploadHint}</span>
         <input ref={file} type="file" hidden multiple accept={accept} onChange={(event) => { add(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
       </>} />
@@ -174,7 +180,7 @@ function InProgress({ queue, items, onChanged }: { queue: UploadQueue; items: KB
   const file = useRef<HTMLInputElement>(null);
   const resuming = useRef<KBMediaUpload | undefined>(undefined);
   const timezone = me.data?.timezone ?? 'UTC';
-  const admin = me.data?.agent.role === 'admin';
+  const admin = can(me.data, 'kb_media:purge');
   const cancel = async (upload: KBMediaUpload) => {
     setProblem(undefined);
     try {
@@ -187,7 +193,7 @@ function InProgress({ queue, items, onChanged }: { queue: UploadQueue; items: KB
   return (
     <section className="media-in-progress" aria-labelledby="media-in-progress-heading">
       <h3 id="media-in-progress-heading">{mediaMessages.inProgress}</h3>
-      <p className="kb-hint">{mediaMessages.inProgressHelp}</p>
+      <p className="kb-hint">{mediaMessages.inProgressHelp} <HelpTip label={mediaMessages.inProgress} text={mediaMessages.inProgressTip} /></p>
       {problem && <p role="alert" className="error-copy">{problem}</p>}
       <ul>
         {items.map((upload) => (
@@ -300,7 +306,7 @@ function Library({ search, go, onChanged, onUpload, tray }: { search: MediaSearc
           <span id="media-search-hint" className="sr-only">{mediaMessages.searchHint}</span>
           <fieldset className="segmented">
             <legend className="sr-only">{mediaMessages.kind}</legend>
-            {([[undefined, mediaMessages.anyKind], ['image', mediaMessages.images], ['video', mediaMessages.videos]] as const).map(([value, label]) => (
+            {([[undefined, mediaMessages.anyKind], ['image', mediaMessages.images], ['video', mediaMessages.videos], ['file', mediaMessages.files]] as const).map(([value, label]) => (
               <label key={label}><input type="radio" name="media-kind" checked={search.kind === value} onChange={() => go('library', { kind: value })} />{label}</label>
             ))}
           </fieldset>
@@ -588,7 +594,7 @@ function Trash({ onChanged }: { onChanged: () => void }) {
   const items = list.data?.pages.flatMap((page) => page.items) ?? [];
   const selection = useSelection(items);
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
-  const admin = me.data?.agent.role === 'admin';
+  const admin = can(me.data, 'kb_media:purge');
   const timezone = me.data?.timezone ?? 'UTC';
   const [now] = useState(() => new Date());
   const [deleting, setDeleting] = useState(false);
@@ -624,7 +630,7 @@ function Trash({ onChanged }: { onChanged: () => void }) {
         <a href={viewPath.library}>{mediaMessages.heading}</a><span aria-hidden="true">/</span>
         <span aria-current="page" className="media-crumb-title">{mediaMessages.trashHeading}</span>
       </nav>
-      <p className="muted-copy media-trash-help">{mediaMessages.trashDescription}</p>
+      <p className="muted-copy media-trash-help">{mediaMessages.trashDescription} <HelpTip label={mediaMessages.trashHeading} text={mediaMessages.trashTip} /></p>
       {problem && <p role="alert" className="error-copy">{problem}</p>}
       {items.length > 0 && <div className="media-unused-tools">
         <SelectBar chosen={selection.chosen} total={items.length} onAll={selection.all} onClear={selection.clear}>

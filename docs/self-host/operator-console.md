@@ -78,17 +78,36 @@ A dark band on top is always there: the console's host and the version every pro
 (**Running v12 · 2 of 2 processes**, **Applying v13…** while a save reaches them, **v13 refused** when a
 process could not use it). On a phone it keeps the host and the version.
 
+The console speaks English or Vietnamese. It follows the browser's language until an operator picks one in
+the account menu (**Tiếng Việt** / **English**); that choice is kept in this browser. The server's messages
+(why a setting is refused, what a test answered, what a change does) show in that language too; setting keys,
+commands and what a provider or relay itself answered stay as they are.
+
 - **Overview**: the release and database, the version to run and how many processes run it, what needs
   attention (a variable that still differs from the database, a secret sealed with an old key, a request
   waiting), each process, and the server environment (read at start; change it in `.env` and restart).
 - **Features**: a switch for each feature workspaces see (see [Features](#features) below).
 - **Configuration pages** (AI and pricing, Email, Mailboxes and GitHub, Billing and retention, Sign-ups,
   Security and network, Limits and telemetry): each setting with its key, where its value comes from, and
-  when a save applies. Changes stay in the tab until **Review and save**; the review lists every change
-  and asks for what it needs (your code, a secret entered again, a typed confirmation). **Escape** or
-  **Cancel** applies nothing. Email has **Send a test email**, which tries the settings on the page
+  when a save applies. Lists (team addresses, networks, proxies) take one value per box, and sizes are
+  in MB or GB. Changes stay in the tab until **Save**, each page's apart: a page counts, saves and discards only its own,
+  and another page's wait there untouched. **Save** checks them first: a change that cannot be
+  saved says why beside its setting, and one that asks for nothing more is saved at once. One that does
+  opens a review that lists every change and asks for what it needs (your code, a secret entered again, a
+  typed confirmation); **Escape** or **Cancel** applies nothing. Email has **Send a test email**, which tries the settings on the page
   before anything is saved. If someone saved another version meanwhile, nothing is saved and your
   changes are kept to apply on the newest one. A session that ends keeps them in the tab too.
+- **AI and pricing** sets the server's provider the way a workspace adds one: a switch to turn it on or
+  off (off keeps its key, address and models for when it is on again), the service (Anthropic, OpenAI,
+  OpenRouter, or another OpenAI-compatible server, whose address you type), the name workspaces see and
+  the key. The models the key may use are listed by themselves (nothing is saved): type in a model box to
+  search them, or type a name the list does not have; pick one model for every feature, or one per
+  feature with a second for chat intake. Every workspace on the server's provider runs these models.
+  **Pricing and allowance** shows a price for each model in use, filled in with the price the provider
+  lists (OpenRouter) when you pick it, and the monthly allowance: no limit, the same for every
+  workspace, or per active agent, with its own amount for a workspace on its trial. When the provider's
+  account refuses calls for want of credit, the page and the overview warn (how many calls, since when)
+  until a call answers again; features on it fail and say why, and settings still save.
 - **Requests**: changes an operator token asked for; approve (with your code and any secret it needs)
   or reject.
 - **History**: every version, who saved it and which keys changed (secret values never show). Restoring
@@ -96,10 +115,19 @@ process could not use it). On a phone it keeps the host and the version.
 - **Audit log**: who changed the server and its operators, filtered by setting, person or date, and
   exported as CSV.
 - **Operators and sessions**: invite and revoke operators, see and end sessions, create tokens (shown once).
+- **Trials** (hosted cloud): activation of cloud sign-ups by the week they signed up (sign-ups, activated
+  within 7 days, that share, median hours to activation; internal sign-ups left out), each trial in the
+  [trial emails](#trial-emails) with the emails it got, its pause, and the E3 drafts to read, edit, **Send** or
+  **Discard**.
 
 The billing page also lists the **Polar products** the server sells. A product is added and put on or
 taken off sale (one per plan and period is on sale), never removed or changed, so an old subscription
 always maps to its plan.
+
+`billing.alert_email` (Billing and retention) is where the server tells its operator about billing: a
+payment it cannot match to a workspace, a workspace paused after spam complaints, and every new
+subscription, once, with the workspace, plan, amount, buyer, agents and Freshdesk renewal date. It needs
+`smtp.host` and `mail_from.domain`; without it the server only logs a warning.
 
 ## What a dangerous change asks
 
@@ -114,7 +142,7 @@ is saved:
 | `retention.delete` on, with billing on | how many workspaces locked for 12 months are due now, and the daily cap (at most 20) | that number |
 | `email.from_policy` = any | any workspace may send as any address through your relay | `any` |
 | A mail domain already in use changed | replies to mail sent before stop threading | the new domain |
-| `ai.allow_private_base_urls` on | workspace admins can point the AI provider inside your network | `allow private addresses` |
+| `ai.allow_private_base_urls` on | workspace admins can point the AI provider and lookup servers inside your network | `allow private addresses` |
 | `problem_report.workspace` | reports of every workspace become conversations there (a slug nobody has is refused) | — |
 | Gmail or Microsoft 365 switched off | how many email channels in how many workspaces send through it; their replies wait | `gmail off`, `microsoft off` (only when a channel uses it) |
 | The server's AI provider switched off | how many workspaces run an AI feature on it | — |
@@ -164,6 +192,8 @@ versioned and restored like any other.
     a trial change. The operator console still opens with a one-time link (`collie operator pair`) and with
     its own cloud sign-in, so switching it off never locks you out.
   - Cloud sign-up: nobody can start a trial; it is also off while cloud sign-in or billing is.
+  - Trial emails: the sequence below sends nothing more; drafts wait in **Trials**, and the trial-ending
+    reminders from the platform address go to cloud sign-ups again.
 - A switch applies in seconds, like the settings it rides with; while an import runs in the app it waits for
   the import to end.
 
@@ -172,6 +202,40 @@ versioned and restored like any other.
 The help center's own address (`help_center.domain`), outgoing mail (SMTP and the reply domain) and Resend
 have no switch: switching them off would break public links or every email reply at once. Their settings
 are the switch.
+
+## Trial emails
+
+On the hosted cloud, a cloud sign-up gets a short sequence of plain-text emails from a person over its
+trial and a week after it (the decisions: [lifecycle emails](../internals/lifecycle-emails.md)). It runs
+when billing, outgoing mail and these settings are set, and the **Trial emails** switch is on:
+
+| Setting | What it is |
+|---|---|
+| `lifecycle.from` | The sender, a person's address with a name: `Chinh <chinh@colliedesk.com>` |
+| `lifecycle.reply_to` | Where answers go; empty is the sender |
+| `lifecycle.reply_workspace` | The slug of the Colliedesk workspace whose inbox receives the answers. An email there from a trial's recipient pauses that trial's emails for 48 hours |
+| `lifecycle.since` | The first sign-up time (RFC3339, for example `2026-12-01T00:00:00Z`) that gets the emails and the setup step funnel events. Unset, it is the moment the upgrade that added them ran, so an upgrade never writes in the middle of an older trial. Set it earlier to take older trials in |
+
+- Each email goes at most once per workspace and at most one a day, to the person who signed up, only while
+  its condition holds and within three days of when it is due (never late). A paid workspace gets none,
+  except one email two weeks after its first payment. A person who turns them off (**Settings → Account →
+  Preferences**, or the unsubscribe link) gets only the notice two days before the trial ends.
+- E3 (findings from a check of the imported help center) is only ever drafted: an operator sends or
+  discards it in **Trials** (`POST /api/v1/operator/lifecycle-emails/{workspace}/E3/send` or `/discard`).
+  A workspace that paid or whose recipient turned the emails off gets no draft, and a draft made before
+  cannot be sent then (`409 not_sendable`): discard it.
+- Dates in the emails are in the workspace's timezone; the days themselves count 24 hours from sign-up.
+- **Pause** stops one workspace's emails (48 hours by default), **Resume** ends it.
+- A self-hosted server sets none of this and sends no trial email.
+
+To check the sequence on a test server, run one pass as if it were another time:
+
+```sh
+docker compose exec server /app/collie lifecycle run --now 2026-12-05T09:00:00Z
+```
+
+It sends what is due then, as the server's own pass would (the Founding count is not known to the
+command, so E6 waits for the server and E7 names no number of places).
 
 ## Trial changes
 
@@ -229,7 +293,8 @@ applies it within a few seconds (it checks every 5 seconds and is woken at once 
 closing its port:
 
 1. Settings read at each use apply at once: internal sign-up addresses and networks, the billing alert
-   address, the problem report workspace, the video and email image limits.
+   address, the problem report workspace, the video and email image limits, the hourly caps of the
+   knowledge base address.
 2. The others restart the server's workers inside the process (re-serve): requests in progress finish,
    new ones use the new settings, and email, AI and sync pause for a moment (their queues are in the
    database). A long MCP connection keeps the old settings until its client connects again.

@@ -25,7 +25,7 @@ func (s *Store) GetWebForm(ctx context.Context, workspaceID string) (domain.WebF
 	form, err := scoped(ctx, s, workspaceID, func(tx pgx.Tx) (domain.WebForm, error) {
 		live, found, err := s.defaultChannelOfType(ctx, tx, workspaceID, domain.ChannelWebForm)
 		if err != nil || !found {
-			return domain.WebForm{AllowedOrigins: []string{}}, err
+			return domain.WebForm{AllowedOrigins: []string{}, RequestSuggestions: true}, err
 		}
 		return readWebForm(ctx, tx, workspaceID, live.ID)
 	})
@@ -36,10 +36,10 @@ func (s *Store) GetWebForm(ctx context.Context, workspaceID string) (domain.WebF
 }
 
 func readWebForm(ctx context.Context, tx pgx.Tx, workspaceID, channelID string) (domain.WebForm, error) {
-	form := domain.WebForm{AllowedOrigins: []string{}}
-	err := tx.QueryRow(ctx, `SELECT f.channel_id::text,c.enabled,f.allowed_origins,f.legacy_slug FROM web_form_channels f
+	form := domain.WebForm{AllowedOrigins: []string{}, RequestSuggestions: true}
+	err := tx.QueryRow(ctx, `SELECT f.channel_id::text,c.enabled,f.allowed_origins,f.legacy_slug,f.request_suggestions FROM web_form_channels f
 		JOIN channels c ON c.workspace_id=f.workspace_id AND c.id=f.channel_id AND c.deleted_at IS NULL WHERE f.workspace_id=$1 AND f.channel_id::text=$2`, workspaceID, channelID).
-		Scan(&form.ChannelID, &form.Enabled, &form.AllowedOrigins, &form.LegacySlug)
+		Scan(&form.ChannelID, &form.Enabled, &form.AllowedOrigins, &form.LegacySlug, &form.RequestSuggestions)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return domain.WebForm{}, err
 	}
@@ -49,15 +49,19 @@ func readWebForm(ctx context.Context, tx pgx.Tx, workspaceID, channelID string) 
 // SetWebForm turns the default form on or off and replaces its allowed origins, through the channel
 // frame: the first save adds a web form channel. Turning it off keeps the origins.
 func (s *Store) SetWebForm(ctx context.Context, workspaceID string, enabled bool, origins []string) (domain.WebForm, error) {
-	return s.SetWebFormAs(ctx, workspaceID, enabled, origins, ChannelActor{})
+	return s.SetWebFormAs(ctx, workspaceID, enabled, origins, nil, ChannelActor{})
 }
 
 // SetWebFormAs is SetWebForm recording who made the change.
-func (s *Store) SetWebFormAs(ctx context.Context, workspaceID string, enabled bool, origins []string, actor ChannelActor) (domain.WebForm, error) {
+func (s *Store) SetWebFormAs(ctx context.Context, workspaceID string, enabled bool, origins []string, suggestions *bool, actor ChannelActor) (domain.WebForm, error) {
 	if origins == nil {
 		origins = []string{}
 	}
-	patch, err := json.Marshal(map[string][]string{"allowed_origins": origins})
+	config := map[string]any{"allowed_origins": origins}
+	if suggestions != nil {
+		config["request_suggestions"] = *suggestions
+	}
+	patch, err := json.Marshal(config)
 	if err != nil {
 		return domain.WebForm{}, err
 	}
@@ -88,6 +92,8 @@ func (s *Store) SetWebFormAs(ctx context.Context, workspaceID string, enabled bo
 type OpenForm struct {
 	WorkspaceID, ChannelID string
 	Origins                []string
+	// Suggestions: the form's page may ask for articles while a visitor writes.
+	Suggestions bool
 }
 
 // OpenWebForm resolves the form the older address of the workspace with this slug posts to (the form
@@ -140,5 +146,5 @@ func (s *Store) openWebForm(ctx context.Context, workspaceID, channelID string) 
 	if !got.form.Enabled || got.locked {
 		return OpenForm{}, false, nil
 	}
-	return OpenForm{WorkspaceID: workspaceID, ChannelID: got.form.ChannelID, Origins: got.form.AllowedOrigins}, true, nil
+	return OpenForm{WorkspaceID: workspaceID, ChannelID: got.form.ChannelID, Origins: got.form.AllowedOrigins, Suggestions: got.form.RequestSuggestions}, true, nil
 }

@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
@@ -18,7 +17,7 @@ const kbMediaTrashRoute = "/api/v1/kb/media/trash"
 // warnMissingKBMedia sets the media ids the saved article's text names that the library does not
 // have; a failure to look only costs the warning.
 func (a *API) warnMissingKBMedia(ctx context.Context, workspaceID string, article *domain.KBArticle) {
-	missing, err := a.store.MissingKBMedia(ctx, workspaceID, domain.KBMediaIDs(article.BodyMD))
+	missing, err := a.store.MissingKBMedia(ctx, workspaceID, domain.KBMediaIDs(article.AsDrafted().BodyMD))
 	if err != nil {
 		log.Printf("knowledge base article %s: check its media: %v", article.ID, err)
 		return
@@ -116,35 +115,12 @@ func (a *API) trashUnusedKBMedia(response http.ResponseWriter, request *http.Req
 		return
 	}
 	who := principal(request)
-	if !who.Allows(auth.PermKBMediaDelete) {
-		a.proposeTrashOfUnusedKBMedia(response, request, who, *input.Before, input.IncludeKept)
-		return
-	}
 	moved, more, batch, err := a.store.TrashUnusedKBMedia(request.Context(), who.Workspace.ID, savedReplyActor(request.Context(), who), input.IncludeKept, *input.Before, input.BatchID)
 	if err != nil {
 		writeKBMediaTrashError(response, err)
 		return
 	}
 	writeJSON(response, http.StatusOK, map[string]any{"trashed": moved, "more": more, "batch_id": optionalString(batch)})
-}
-
-// proposeTrashOfUnusedKBMedia answers a token below send: a request a person approves always names
-// the items it moves, so it files the trash of up to 100 unused items by id, never "all unused".
-func (a *API) proposeTrashOfUnusedKBMedia(response http.ResponseWriter, request *http.Request, who auth.Principal, before time.Time, includeKept bool) {
-	ids, err := a.store.UnusedKBMediaIDs(request.Context(), who.Workspace.ID, includeKept, before, domain.MaxKBMediaBatch)
-	if err != nil {
-		writeStoreError(response, err)
-		return
-	}
-	if len(ids) == 0 {
-		writeJSON(response, http.StatusOK, map[string]any{"trashed": 0, "more": false, "batch_id": nil})
-		return
-	}
-	body, _ := json.Marshal(map[string]any{"ids": ids})
-	route := Route{Method: http.MethodPost, Pattern: kbMediaTrashRoute}
-	proposal := request.Clone(request.Context())
-	proposal.Method, proposal.URL.Path, proposal.URL.RawPath, proposal.URL.RawQuery = http.MethodPost, kbMediaTrashRoute, "", ""
-	a.fileAgentRequest(response, proposal, route, who, domain.AgentRequestAction, body, "")
 }
 
 func (a *API) restoreKBMedia(response http.ResponseWriter, request *http.Request) {
@@ -192,6 +168,11 @@ func (a *API) purgeKBMedia(response http.ResponseWriter, request *http.Request) 
 		return
 	}
 	results, err := a.store.PurgeKBMediaNow(request.Context(), principal(request).Workspace.ID, input.IDs)
+	if kept := (*domain.KBMediaKeptError)(nil); errors.As(err, &kept) {
+		writeJSON(response, http.StatusConflict, map[string]any{"error": errorBody(response, map[string]any{"code": "media_kept",
+			"message": kept.Error(), "kept_by": kept.Kept})})
+		return
+	}
 	if err != nil {
 		writeKBMediaTrashError(response, err)
 		return
@@ -207,27 +188,36 @@ func writeKBMediaReplaceError(response http.ResponseWriter, err error) {
 		writeError(response, http.StatusBadRequest, "invalid_request", sentence(err)+".")
 	case errors.Is(err, domain.ErrKBMediaGone):
 		writeError(response, http.StatusConflict, "media_gone", sentence(err)+".")
+	case errors.Is(err, domain.ErrKBMediaNotInArticle):
+		writeError(response, http.StatusConflict, "media_not_in_article", sentence(err)+".")
 	default:
 		writeKBMediaError(response, err)
 	}
 }
 
 func (a *API) replaceKBMedia(response http.ResponseWriter, request *http.Request) {
-	// A replacement writes a new version of every live article that shows the item.
+	// A replacement writes a new version of every live article that shows the item, so changing a
+	// published one needs publish. With article_id it changes that one article only, and a published
+	// one only in its unpublished changes, so editing articles is enough.
 	who := principal(request)
-	if a.askUnlessHeld(response, request, kbMediaReplaceRoute, who, auth.PermKBArticlesPublish, nil, func() (bool, error) {
-		return a.store.KBMediaShownPublished(request.Context(), who.Workspace.ID, request.PathValue("id"))
-	}) {
-		return
-	}
 	var input struct {
-		With string `json:"with_media_id"`
+		With    string `json:"with_media_id"`
+		Article string `json:"article_id"`
 	}
 	if err := decodeJSON(request, &input); err != nil || input.With == "" {
 		writeError(response, http.StatusBadRequest, "invalid_request", "Send with_media_id, the item to put in its place.")
 		return
 	}
-	replacement, err := a.store.ReplaceKBMedia(request.Context(), who.Workspace.ID, savedReplyActor(request.Context(), who), request.PathValue("id"), input.With)
+	if input.Article != "" {
+		if a.refuseUnlessHeld(response, request, who, auth.PermKBArticlesUpdate, nil) {
+			return
+		}
+	} else if a.refuseUnlessHeld(response, request, who, auth.PermKBArticlesPublish, func() (bool, error) {
+		return a.store.KBMediaShownPublished(request.Context(), who.Workspace.ID, request.PathValue("id"))
+	}) {
+		return
+	}
+	replacement, err := a.store.ReplaceKBMedia(request.Context(), who.Workspace.ID, savedReplyActor(request.Context(), who), request.PathValue("id"), input.With, input.Article)
 	if err != nil {
 		writeKBMediaReplaceError(response, err)
 		return
@@ -237,7 +227,7 @@ func (a *API) replaceKBMedia(response http.ResponseWriter, request *http.Request
 
 func (a *API) undoKBMediaReplacement(response http.ResponseWriter, request *http.Request) {
 	who := principal(request)
-	if a.askUnlessHeld(response, request, kbMediaReplacementUndoRoute, who, auth.PermKBArticlesPublish, nil, func() (bool, error) {
+	if a.refuseUnlessHeld(response, request, who, auth.PermKBArticlesPublish, func() (bool, error) {
 		return a.store.KBReplacementTouchesPublished(request.Context(), who.Workspace.ID, request.PathValue("id"))
 	}) {
 		return

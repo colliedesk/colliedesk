@@ -3,11 +3,11 @@ import { conversationSortSchema, knownChannels, prioritySchema, statusSchema } f
 // The inbox filters live in the address, so a link opens the same list. They use the names and the
 // comma-separated lists of GET /api/v1/conversations, with one difference: no status is the Open
 // view (what still needs an answer), and status=all is every status. `result` (the conversations a
-// number of the results page counts) is never saved in a view: its snapshot is replaced.
+// number of the results page counts) is never saved in a view: its snapshot is replaced; nor is `report` (a team report count).
 
-export const listKeys = ['status', 'priority', 'assignee', 'tag', 'channel', 'channel_id', 'sla'] as const;
-export const textKeys = ['tag_match', 'contact', 'organization', 'ref', 'awaiting', 'source', 'created_after', 'created_before', 'updated_after', 'updated_before', 'sort', 'search', 'result'] as const;
-export const flagKeys = ['has_pending_draft', 'delivery_failed'] as const;
+export const listKeys = ['status', 'priority', 'assignee', 'tag', 'channel', 'channel_id', 'sla', 'satisfaction', 'field', 'group'] as const;
+export const textKeys = ['tag_match', 'contact', 'organization', 'ref', 'awaiting', 'source', 'created_after', 'created_before', 'updated_after', 'updated_before', 'rated_after', 'rated_before', 'sort', 'search', 'result', 'report'] as const;
+export const flagKeys = ['has_pending_draft', 'delivery_failed', 'ai_to_check'] as const;
 
 type ListKey = (typeof listKeys)[number];
 type TextKey = (typeof textKeys)[number];
@@ -29,17 +29,24 @@ const isFlag = (key: string): key is FlagKey => (flagKeys as readonly string[]).
 // list with a 400. The server still checks everything.
 const words: Partial<Record<InboxQueryKey, readonly string[]>> = {
   status: statusSchema.options, priority: prioritySchema.options, channel: knownChannels, sort: conversationSortSchema.options,
-  awaiting: ['team', 'customer'], sla: ['overdue', 'due_soon'], source: ['imported', 'native'], tag_match: ['any', 'all'],
+  awaiting: ['team', 'customer'], sla: ['overdue', 'due_soon'], satisfaction: ['good', 'bad', 'unrated', 'asked', 'none'], source: ['imported', 'native'], tag_match: ['any', 'all'],
 };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const resultPattern = /^[0-9a-f-]{36}:(30d|7d)\.[a-z_]+$/;
+// A number of one team member ends with their id, or unassigned.
+const resultPattern = /^[0-9a-f-]{36}:(30d|7d|history)\.[a-z_]+(\.([0-9a-f-]{36}|unassigned))?$/;
+// A count of the team report: `<metric>:<from>:<to>` and maybe one row.
+const reportPattern = /^(created|answered|waiting|resolved)(:\d{4}-\d\d-\d\d){2}(:(agent|tag):[0-9a-f-]{36}|:unassigned|:untagged)?$/;
 const instant = /^\d{4}-\d\d-\d\dT[\d:.]+(Z|[+-]\d\d:\d\d)$/;
 
 function known(key: InboxQueryKey, item: string): boolean {
+  // A condition on a team's own field, after its field id (the server checks the rest).
+  if (key === 'field') return item[36] === '.';
   if (key === 'tag' || key === 'contact' || key === 'channel_id') return uuid.test(item);
+  if (key === 'group') return uuid.test(item) || item === 'mine' || item === 'none';
   if (key === 'assignee') return uuid.test(item) || ['me', 'unassigned', 'anyone'].includes(item);
   if (/_(after|before)$/.test(key)) return instant.test(item) && !Number.isNaN(Date.parse(item));
   if (key === 'result') return resultPattern.test(item);
+  if (key === 'report') return reportPattern.test(item);
   // A conversation's code, as a person types it; the server reads it.
   if (key === 'ref') return item.length > 0 && item.length <= 60;
   const allowed = words[key];
@@ -66,11 +73,22 @@ export function inboxQueryFromSearch(search: Record<string, unknown>): InboxQuer
   return query;
 }
 
+// defaultSort is the list's order when the person picked none; the address leaves it out.
+export const defaultSort = 'due';
+
+// shownSort is the order the list is in: the one asked for, where Due first stands for the order the server gives it
+// (dueSort, waiting_longest while reply targets are off).
+export function shownSort(query: InboxQuery, dueSort?: string): string {
+  const asked = query.sort ?? defaultSort;
+  return asked === defaultSort ? dueSort ?? defaultSort : asked;
+}
+
 // apiQuery is the query string of GET /api/v1/conversations for a page of the list.
 export function apiQuery(query: InboxQuery, page: number, pageSize = 50): string {
   const values = new URLSearchParams();
   for (const key of apiOrder) {
-    const value = query[key];
+    // The list starts on Due first (the earliest reply target; who waited longest when targets are off).
+    const value = key === 'sort' ? query.sort || defaultSort : query[key];
     if (value !== undefined && value !== '') values.set(key, String(value));
   }
   const status = query.status ?? defaultStatus;
@@ -86,5 +104,5 @@ export function sameQuery(left: InboxQuery, right: InboxQuery): boolean {
 }
 
 export function isDefaultQuery(query: InboxQuery): boolean {
-  return sameQuery(query, {}) || sameQuery(query, { sort: 'updated_desc' });
+  return sameQuery(query, {});
 }

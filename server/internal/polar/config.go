@@ -1,15 +1,20 @@
 package polar
 
 import (
-	"fmt"
 	"net/url"
 	"strings"
 
+	"github.com/colliedesk/colliedesk/server/internal/configerr"
 	"github.com/colliedesk/colliedesk/server/internal/domain"
 )
 
 // DefaultAPIURL is Polar production. Sandbox is https://sandbox-api.polar.sh.
 const DefaultAPIURL = "https://api.polar.sh"
+
+// APIVersion is the Polar API contract this package is written against, sent as Polar-Version on every
+// request. Without it Polar applies its Current version, which changes at each quarterly release.
+// 2026-10 is removed in April 2027: move to 2027-01 before then (https://polar.sh/docs/api-reference/versioning).
+const APIVersion = "2026-10"
 
 // Products holds the Polar product id sold for each paid plan.
 type Products struct {
@@ -94,12 +99,12 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		return Config{}, nil
 	}
 	if len(missing) > 0 {
-		return Config{}, fmt.Errorf("billing is partly configured; also set %s (or unset every POLAR_* variable to turn billing off)", strings.Join(missing, ", "))
+		return Config{}, configerr.Say("polar_partly_configured", configerr.Params{"missing": strings.Join(missing, ", ")})
 	}
 	if apiURL != "" {
 		parsed, err := url.Parse(apiURL)
 		if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" {
-			return Config{}, fmt.Errorf("POLAR_API_URL must be an http(s) URL such as %s", DefaultAPIURL)
+			return Config{}, configerr.Say("polar_api_url_invalid", configerr.Params{"example": DefaultAPIURL})
 		}
 		config.APIURL = strings.TrimRight(apiURL, "/")
 	}

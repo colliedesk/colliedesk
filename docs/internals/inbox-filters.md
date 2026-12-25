@@ -14,7 +14,25 @@ skip a row while nothing changes. A value the server does not know is a 400, nev
 typo must not look like "no conversations". Budget: `TestInboxListLatencyBudget` runs the new filters
 and sorts on 5,000 conversations at 100 ms p95 (measured 2 to 16 ms locally).
 
+`field` filters by [conversation fields](conversation-fields.md#lists): `<field id>.<option id>`, `.none`,
+`.any`, `.is.<text>`, `.min.<value>`, `.max.<value>`, comma-separated, at most 20. A comma or dot inside a
+text is percent-encoded before the list is split.
+
+`group` filters by [groups](groups.md): group ids, `mine` (groups the caller is in) and `none`,
+comma-separated, at most 50. An id the workspace does not have is a 400; an archived group's id still
+filters, so an old view opens.
+
 ## Who replies next
+
+The filter and the sort read the same columns but answer different questions. `awaiting=team` is who
+wrote last, whatever the status: it is combined with the status filter (a view "Pending, our turn" is
+`status=pending&awaiting=team`), and the inbox starts on Open. `sort=waiting_longest` has no status of its
+own to lean on, so only an `open` conversation counts as waiting there. A team that resolves a chat
+without answering in it (common on Zalo) leaves the customer's message last; ranked as waiting, those
+resolved conversations came above the open ones. Pending waits on the customer and is not waiting either.
+`sort=due` falls back to `waiting_longest` while the workspace's reply targets are off, and the page says
+so in `sort`; the web app keeps the last answer for `due`, so the Sort menu names Waiting longest without
+flipping back while the next page loads.
 
 `awaiting=team` means the newest message that is not a note is `incoming`. It is kept in two columns,
 `conversations.last_public_kind` and `last_public_at`, by statement-level triggers on `messages`
@@ -57,8 +75,9 @@ answers the same view. A change (rename, filters, scope) must send the `updated_
 since answers 409 `changed_elsewhere`, as saved replies do. There is no version history: a view is a few
 filters, and a delete waits in the trash. The down migration refuses while any view exists, as for saved reply history.
 
-Token tier: every write is `draft`. A view changes no conversation and nothing reaches a customer;
-renaming or deleting a tag is `send` because it rewrites every conversation that carries the tag.
+Permissions: a view's writes need `saved_views:create`, `:update` or `:delete`. A view changes no
+conversation and nothing reaches a customer; renaming or deleting a tag needs `tags:update` or
+`tags:delete` because it rewrites every conversation that carries the tag.
 
 ## Web app
 
@@ -70,7 +89,7 @@ cancels the request of the one it replaced.
 
 The Filter menu offers fewer controls than the address takes. An agent narrows the inbox many times a day,
 so the menu keeps the choices that triage needs and the rest stay link-only: `awaiting=customer`,
-`has_pending_draft` (the Requests page owns drafts waiting for approval), `assignee=anyone`, `source`,
+`has_pending_draft` (a reply draft an AI agent wrote waits on the conversation's draft card), `assignee=anyone`, `source`,
 `organization`, `channel=problem_report` (it reaches only the operator's workspace) and the date ranges
 (reporting, which Results and Export cover). A link that sets one still filters, counts on the Filter
 button and shows a chip that removes it; a channel value or a sort the menu does not offer stays listed
@@ -80,8 +99,37 @@ signed-in agent is the `me` value, labelled Me, and is not listed again under th
 included, since their conversations remain. A date chip shows the days of a `*_after` / `*_before` pair in
 the agent's timezone; the end day is the day before the exclusive `*_before`.
 
-Bundle: the first bundle carries only the search box, the status tabs, reading the address and building
-the API query. The Filter and Sort menus and the chips (`filter-panel.tsx`) and the Views menu with its
-data (`saved-views-menu.tsx`) load as their own chunks through `ui/lazy-part.tsx`, which shows inert
-controls of the same size meanwhile and a reload link if a chunk fails; views are fetched only when the
-menu opens and the trash when its section opens.
+Bundle: the first bundle carries only the list's title, the search field, the status picker with its menu
+(`status-picker.tsx`), reading the address and building the API query, and the names of the orders, so the
+inert Sort control already says the order in use, and the inert Filter control its count. The Filter and Sort menus and the chips (`filter-panel.tsx`)
+and the Views menu with its data (`saved-views-menu.tsx`) load as their own chunks through `ui/lazy-part.tsx`,
+which shows inert controls of the same size meanwhile and a reload link if a chunk fails; views are fetched only
+when the menu opens and the trash when its section opens. The title asks for nothing of its own: a channel's
+name comes from the channel list the inbox already reads (`['channels', 'counts']`), a saved view's from the
+list the sidebar reads (`['saved-views']`), which the inbox only watches. The title is blank only while the
+channel list loads; a list that failed or does not hold the channel titles it "A channel".
+
+Where the list is (`lib/inbox-scope.ts`): one channel when `channel_id` holds one id, a saved view when the
+filters on screen are its filters. Status, sort and search are changed inside that place, so they never take
+the list out of it; a status or a search the view saved still counts, and a search typed in a view keeps the status
+it saved. A channel also stays the place while Filter menu picks narrow it: they show as chips, and the list's
+Clear filters returns to the channel. A view that saved only a status, an order or a search matches exactly, and
+never the default list, or it would take over the plain inbox (Inbox owns `/`). Two views can match one list; the
+title names the first in the sidebar's order. The sidebar marks the same place
+(`sidebar-items.ts`), and marks Inbox only while no channel or view is marked.
+
+## Spam is a status, not a flag
+
+A conversation marked as spam takes the status `spam` (`PUT /api/v1/conversations/spam`). Every view,
+clock and count that reads a status already leaves it out: the status picker filters by status,
+`conversations_sla_change` and `domain.SLAPolicy` stop every clock for a status other than open and
+pending, auto-close and the open counts read open or pending, and a customer reply reopens only
+resolved or closed. Only the readers of every status name it: the list without a status filter (`All`,
+search, a customer's conversations) adds `status<>'spam'`, the results page leaves it and its spam
+stretches out, inbox activity notifies nothing for it, and an automatic AI draft is not written for it.
+A flag beside the status would have needed that condition in every one of those readers instead.
+Not spam puts back the `from_status` of its last change into spam (the status history), or open for a
+conversation that arrived in Spam. A status change of a spam conversation is refused
+(`conversation_spam`), so the history always leaves Spam through Not spam. The sender rule is
+`contacts.spam_since`, read by `ingestInbound` with the contact it found, so it follows merges and
+never crosses a workspace.

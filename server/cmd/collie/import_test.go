@@ -76,6 +76,10 @@ func TestImportFreshdeskWritesReportsAndExitsNonZeroUnlessOK(t *testing.T) {
 		if !strings.Contains(output.String(), "Status: "+status) || strings.Contains(output.String(), cliTestKey) {
 			t.Fatalf("output:\n%s", output.String())
 		}
+		// A run that did not fail says where the drafts for its most frequent questions are offered (#349).
+		if strings.Contains(output.String(), "Next: Knowledge → Gaps") != (status != freshdesk.StatusFailed) {
+			t.Fatalf("%s output, next step:\n%s", status, output.String())
+		}
 		files, _ := filepath.Glob(filepath.Join(reports, "freshdesk-import-import-desk-*"))
 		if len(files) != 2 {
 			t.Fatalf("report files = %v", files)
@@ -116,5 +120,35 @@ func TestImportUndoReportsWhenThereIsNothingToUndo(t *testing.T) {
 	}
 	if err := run(context.Background(), []string{"import", "undo"}, &output, databaseURL, "https://desk.example.com"); err == nil {
 		t.Fatal("undo without --workspace was accepted")
+	}
+}
+
+// The undo names the groups it leaves, as docs/user/import-freshdesk.md says it does.
+func TestImportUndoNamesTheGroupsItKeeps(t *testing.T) {
+	databaseURL := cliDatabase(t)
+	t.Setenv("ATTACHMENTS_DIR", t.TempDir())
+	ctx := context.Background()
+	var created bytes.Buffer
+	if err := run(ctx, []string{"create-workspace", "--name", "Kept Desk", "--admin-email", "admin@kept.example.com"}, &created, databaseURL, "https://desk.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := pgxpool.New(ctx, databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	// A group an import made and the team renamed since.
+	if _, err := pool.Exec(ctx, `WITH g AS (INSERT INTO agent_groups(workspace_id,name,created_at,updated_at)
+			SELECT id,'Returns desk',now()-interval '1 hour',now() FROM workspaces WHERE slug='kept-desk' RETURNING workspace_id,id)
+		INSERT INTO import_items(workspace_id,source,entity,source_id,target_id,status,meta)
+			SELECT workspace_id,'freshdesk:account:1','ticket_group','7001',id,'done','{"created":true}' FROM g`); err != nil {
+		t.Fatal(err)
+	}
+	var output bytes.Buffer
+	if err := run(ctx, []string{"import", "undo", "--workspace", "kept-desk", "--dry-run"}, &output, databaseURL, "https://desk.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(output.String(), "Groups kept") || !strings.Contains(output.String(), "Returns desk") {
+		t.Fatalf("output:\n%s", output.String())
 	}
 }

@@ -11,8 +11,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/colliedesk/colliedesk/server/internal/attachments"
 	"github.com/colliedesk/colliedesk/server/internal/channels"
 	"github.com/colliedesk/colliedesk/server/internal/domain"
+	"github.com/colliedesk/colliedesk/server/internal/results"
+	"github.com/colliedesk/colliedesk/server/internal/store"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -36,7 +39,16 @@ func writeError(response http.ResponseWriter, status int, code, message string) 
 	writeJSON(response, status, map[string]any{"error": errorBody(response, map[string]any{"code": code, "message": message})})
 }
 
-// errorBody adds the request id (the X-Request-Id header withRequestID set) to an error object, so a person
+// writeErrorWith is writeError with more top-level fields of the error object.
+func writeErrorWith(response http.ResponseWriter, status int, code, message string, fields map[string]any) {
+	body := map[string]any{"code": code, "message": message}
+	for key, value := range fields {
+		body[key] = value
+	}
+	writeJSON(response, status, map[string]any{"error": errorBody(response, body)})
+}
+
+// errorBody adds the request id (the X-Request-Id header WithRequestID set) to an error object, so a person
 // reporting a failure can quote the id that finds it in the server log.
 func errorBody(response http.ResponseWriter, body map[string]any) map[string]any {
 	if id := response.Header().Get(requestIDHeader); id != "" {
@@ -49,22 +61,62 @@ func writeStoreError(response http.ResponseWriter, err error) {
 	if writePlanLimit(response, err) {
 		return
 	}
+	if writeFieldError(response, err) || writeGroupError(response, err) {
+		return
+	}
 	var database *pgconn.PgError
 	switch {
 	case errors.As(err, &database) && (database.Code == "40P01" || database.Code == "40001"):
 		writeError(response, http.StatusConflict, "conflict", "Another change was in progress at the same time. Nothing was changed; try again.")
 		return
+	case errors.Is(err, results.ErrReportNotReady):
+		writeError(response, http.StatusConflict, "report_not_ready", "The team report is still counting your history; it takes a few minutes after an upgrade. Try again shortly.")
+		return
+	case isReportPeriodError(err):
+		message, _ := results.IsPeriodError(err)
+		writeError(response, http.StatusBadRequest, "invalid_request", message)
+		return
 	case errors.Is(err, domain.ErrResultsRefreshed):
 		writeError(response, http.StatusGone, "results_refreshed", "These numbers were refreshed. Open Results again.")
+		return
+	case errors.Is(err, domain.ErrSyncedFromFreshdesk):
+		var synced *domain.SyncedFromFreshdeskError
+		if errors.As(err, &synced) {
+			writeErrorWith(response, http.StatusConflict, "synced_from_freshdesk", domain.SyncedFromFreshdeskMessage(synced.ImportID),
+				map[string]any{"import_id": synced.ImportID})
+			return
+		}
+		writeError(response, http.StatusConflict, "synced_from_freshdesk", domain.SyncedFromFreshdeskMessage("{id}"))
 		return
 	case errors.Is(err, domain.ErrAIDraftNotReady):
 		writeError(response, http.StatusConflict, "ai_draft_not_ready", "That AI draft is not ready to send from this conversation: it is still being written, or it was already sent, discarded or replaced. Send the reply without ai_draft_id, or ask for a new draft.")
 		return
+	case errors.Is(err, store.ErrDraftFileUnknown):
+		writeError(response, http.StatusBadRequest, "invalid_request", "ai_draft_file_ids names a file that is not one of this draft's files. "+
+			"Read the draft's files (GET /api/v1/conversations/{id}/ai-drafts/{draftId}) and send only their ids, or leave ai_draft_file_ids out to send them all.")
+		return
+	case errors.Is(err, store.ErrReplyTooManyFiles):
+		writeError(response, http.StatusRequestEntityTooLarge, "attachments_too_many", "The draft's files and the files sent with the reply are more than "+
+			strconv.Itoa(attachments.MaxOutgoingFiles)+" files. Nothing was sent: keep fewer of the draft's files (ai_draft_file_ids).")
+		return
+	case errors.Is(err, store.ErrReplyFilesTooLarge):
+		writeError(response, http.StatusRequestEntityTooLarge, "attachments_too_large", tooLargeMessage+" The draft's files count too: keep fewer of them (ai_draft_file_ids).")
+		return
+	case errors.Is(err, store.ErrConversationSpam):
+		writeError(response, http.StatusConflict, "conversation_spam", "A conversation in Spam keeps its status: mark it Not spam first "+
+			"(PUT /api/v1/conversations/spam with spam: false), which puts it back where it was. Nothing was changed.")
+		return
 	case errors.Is(err, domain.ErrLastAdmin):
-		writeError(response, http.StatusConflict, "last_admin", domain.ErrLastAdmin.Error()+". Make another agent an admin first.")
+		writeError(response, http.StatusConflict, "last_admin", domain.ErrLastAdmin.Error()+". Give the Admin role to another active member first.")
+		return
+	case writeRoleError(response, err), writeHelpCenterError(response, err):
 		return
 	case errors.Is(err, domain.ErrAgentDeactivated):
 		writeError(response, http.StatusConflict, "agent_deactivated", domain.ErrAgentDeactivated.Error()+".")
+		return
+	case errors.Is(err, domain.ErrAlreadyMember):
+		writeError(response, http.StatusConflict, "already_a_member", domain.ErrAlreadyMember.Error()+
+			". An agent token cannot invite them; change their roles with PUT /api/v1/agents/{id}/roles.")
 		return
 	case errors.As(err, new(*domain.ContactExistsError)):
 		var exists *domain.ContactExistsError
@@ -161,4 +213,10 @@ func readJSONBody(request *http.Request, target any) ([]byte, error) {
 		return nil, fmt.Errorf("decode JSON: %w", err)
 	}
 	return body, nil
+}
+
+// isReportPeriodError is a team report period the store refused (the report, its CSV, the report filter).
+func isReportPeriodError(err error) bool {
+	_, ok := results.IsPeriodError(err)
+	return ok
 }

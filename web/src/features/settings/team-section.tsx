@@ -1,84 +1,121 @@
 import { useEffect, useRef, useState } from 'react';
-import type { TeamMember } from '../../api/schemas';
+import type { KeyboardEvent } from 'react';
+import { InvalidRequestError, PlanLimitError } from '../../api/client';
+import type { Role, TeamMember } from '../../api/schemas';
+import { RoleCheckboxes } from './role-checkboxes';
+import { RowMenu } from './row-menu';
+import { roleMessages } from './roles-messages';
 import { formatDate } from '../../lib/format-date';
 import { messages } from '../../messages';
+import { HelpTip } from '../../ui/help-tip';
+import { useConfirmDrop, useDraftIds, useDropDrafts, useSaveChanges, useSettingsDraft } from './settings-edits';
 import { settingsMessages } from './settings-messages';
 import { displayNameMaxLength } from './display-name-field';
+import { publicNameLine, publicNameShown } from './public-name-field';
+import './role-pickers.css';
 
 interface TeamSectionProps {
   members: TeamMember[];
   currentAgentId?: string;
+  // canManage: the session holds team:manage_roles; each member says whether it may change them (manageable).
   canManage: boolean;
+  // The workspace's roles, to give; myPermissions is what the session may do, for the warnings.
+  roles?: Role[];
+  myPermissions?: readonly string[];
   timezone: string;
   error?: string;
-  onChangeRole?: (id: string, role: 'admin' | 'agent') => void;
-  // name is trimmed; an empty name clears it and the email is shown again.
-  onRename?: (id: string, name: string) => void;
+  // The whole list of a member's roles.
+  onSetRoles?: (id: string, roleIds: string[]) => Promise<unknown>;
+  // Both names are trimmed. An empty display name clears it and the email is shown again; a null public name clears it
+  // and the display name shows on the member's help center articles.
+  // onRename resolves once the server took the names and rejects with its reason; the form stays open until then.
+  onRename?: (id: string, names: RenameNames) => Promise<unknown> | void;
   // reassignTo is the agent that takes the open and pending conversations, or null for Unassigned.
   onDeactivate?: (id: string, reassignTo: string | null) => void;
   onReactivate?: (id: string) => void;
 }
 
+export interface RenameNames { display_name: string; public_name: string | null }
+
 const nameOf = (member: TeamMember) => member.display_name || member.email;
 
-export function TeamSection({ members, currentAgentId, canManage, timezone, error, onChangeRole, onRename, onDeactivate, onReactivate }: TeamSectionProps) {
+export function TeamSection({ members, currentAgentId, canManage, roles = [], myPermissions = [], timezone, error, onSetRoles, onRename, onDeactivate, onReactivate }: TeamSectionProps) {
   const [confirming, setConfirming] = useState<string | null>(null);
-  const [renaming, setRenaming] = useState<string | null>(null);
-  // roleDraft holds a chosen but not yet applied role; nothing changes until Apply is pressed.
-  const [roleDraft, setRoleDraft] = useState<Record<string, 'admin' | 'agent'>>({});
-  // After a question or the rename form closes, focus goes to the row (done) or the button that opened it (cancelled).
-  const [refocus, setRefocus] = useState<{ id: string; target: 'row' | 'button' | 'rename' } | null>(null);
+  const [renamingNow, setRenaming] = useState<string | null>(null);
+  // A name typed on a tab that was left is still the page's: the form opens again on that row.
+  const draftRows = useDraftIds('rename:');
+  const renameable = (id: string) => canManage && members.some((member) => member.id === id && member.manageable);
+  const draftRow = draftRows.map((id) => id.slice('rename:'.length)).find(renameable);
+  const renaming = (renamingNow && renameable(renamingNow) ? renamingNow : null) ?? draftRow ?? null;
+  const confirmDrop = useConfirmDrop();
+  const dropDrafts = useDropDrafts();
+  // A draft for someone the person can no longer rename (their role changed, they left) is not kept.
+  const stale = draftRows.filter((id) => !renameable(id.slice('rename:'.length))).join();
+  useEffect(() => { for (const id of stale ? stale.split(',') : []) dropDrafts(id); }, [stale]);
+  // Opening another row's editor, or a question, closes the rename form: its typed name is not dropped without asking.
+  const leaveRename = () => { if (renaming && !confirmDrop(`rename:${renaming}`)) return false; dropDrafts('rename:'); return true; };
+  const [changing, setChanging] = useState<string | null>(null);
+  const [status, setStatus] = useState<string>();
+  // After a question or the rename form closes, focus goes to the row (done) or the menu that opened it (cancelled).
+  const [refocus, setRefocus] = useState<{ id: string; target: 'row' | 'menu' } | null>(null);
   const rows = useRef(new Map<string, HTMLElement>());
-  const buttons = useRef(new Map<string, HTMLElement>());
-  const renameButtons = useRef(new Map<string, HTMLElement>());
+  // Every action of a row is in its "⋯" menu: when one closes or is cancelled, focus goes back to that button.
+  const menuButtons = useRef(new Map<string, HTMLElement>());
   useEffect(() => {
     if (!refocus) return;
-    ({ row: rows, button: buttons, rename: renameButtons })[refocus.target].current.get(refocus.id)?.focus();
+    (refocus.target === 'row' ? rows : menuButtons).current.get(refocus.id)?.focus();
     setRefocus(null);
   }, [refocus]);
-  // The server refuses to leave a workspace without an active admin; the button is not offered either.
-  const activeAdmins = members.filter((member) => member.role === 'admin' && member.deactivated_at === null).length;
+  // The server refuses to leave a workspace without an active member holding Admin; the button is not offered either.
+  const isAdmin = (member: TeamMember) => member.roles.some((role) => role.system === 'admin');
+  const activeAdmins = members.filter((member) => isAdmin(member) && member.deactivated_at === null).length;
   return (
     <section className="settings-card" aria-labelledby="team-heading">
-      <div className="section-heading"><h2 id="team-heading">{messages.team}</h2><p>{settingsMessages.teamDescription}</p></div>
-      <div className="settings-body">
+      <div className="section-heading"><div className="heading-with-tip"><h2 id="team-heading">{messages.team}</h2><HelpTip label={messages.team} text={settingsMessages.teamWhy} /></div><p>{settingsMessages.teamDescription}</p></div>
+      <div className="settings-body settings-rows">
         {error && <p role="alert" className="error-copy">{error}</p>}
+        <p role="status" className="sr-only">{status}</p>
         <div className="data-list team-list">{members.map((member) => {
           const name = nameOf(member);
           const deactivated = member.deactivated_at !== null;
-          const draft = roleDraft[member.id] ?? member.role;
-          const lastAdmin = member.role === 'admin' && !deactivated && activeAdmins === 1;
+          const lastAdmin = isAdmin(member) && !deactivated && activeAdmins === 1;
+          const manage = canManage && member.manageable;
           return <article key={member.id} tabIndex={-1} ref={(node) => { if (node) rows.current.set(member.id, node); else rows.current.delete(member.id); }}>
             <div className="team-cells">
               <span className="team-person"><strong title={member.email}>{name}{member.id === currentAgentId && <small> ({settingsMessages.teamYou})</small>}</strong>
                 {member.display_name && <small>{member.email}</small>}</span>
-              {canManage && !deactivated
-                ? <span className="team-role">
-                    <select aria-label={settingsMessages.teamRoleOf(name)} value={draft} disabled={lastAdmin} title={lastAdmin ? settingsMessages.teamLastAdmin : undefined} onChange={(event) => setRoleDraft({ ...roleDraft, [member.id]: event.target.value as 'admin' | 'agent' })}>
-                      <option value="agent">{messages.roles.agent}</option><option value="admin">{messages.roles.admin}</option>
-                    </select>
-                    {draft !== member.role && <button type="button" aria-label={settingsMessages.teamApplyRoleFor(name)}
-                      onClick={() => { onChangeRole?.(member.id, draft); setRoleDraft(({ [member.id]: _applied, ...rest }) => rest); }}>{settingsMessages.teamApplyRole}</button>}
-                  </span>
-                : <span>{messages.roles[member.role]}</span>}
+              <span className="team-role role-chips" aria-label={settingsMessages.teamRoleOf(name)}>
+                {member.roles.map((role) => <span key={role.id} className="role-chip" title={role.name}>{role.name}</span>)}
+              </span>
               <span>{deactivated ? settingsMessages.teamDeactivated : settingsMessages.teamActive}</span>
               <time>{member.last_active_at ? settingsMessages.teamLastActive(formatDate(member.last_active_at, timezone)) : settingsMessages.teamNeverSignedIn}</time>
             </div>
-            {canManage && <span className="team-actions">
-              {renaming !== member.id &&
-                <button type="button" aria-label={settingsMessages.teamRenameName(name)} ref={(node) => { if (node) renameButtons.current.set(member.id, node); else renameButtons.current.delete(member.id); }}
-                  onClick={() => { setConfirming(null); setRenaming(member.id); }}>{settingsMessages.teamRename}</button>}
-              {!deactivated && !lastAdmin && confirming !== member.id &&
-                <button type="button" className="danger-action" aria-label={settingsMessages.teamDeactivateName(name)} ref={(node) => { if (node) buttons.current.set(member.id, node); else buttons.current.delete(member.id); }} onClick={() => { setRenaming(null); setConfirming(member.id); }}>{settingsMessages.teamDeactivate}</button>}
-              {deactivated &&
-                <button type="button" aria-label={settingsMessages.teamReactivateName(name)} title={settingsMessages.teamReactivateHelp} onClick={() => onReactivate?.(member.id)}>{settingsMessages.teamReactivate}</button>}
-            </span>}
+            {canManage && !manage && <span className="team-actions" aria-label={roleMessages.outranks} />}
+            {manage && <span className="team-actions"><RowMenu label={name} buttonRef={(node) => { if (node) menuButtons.current.set(member.id, node); else menuButtons.current.delete(member.id); }}
+              items={[
+                ...(!deactivated && changing !== member.id ? [{ key: 'roles', label: roleMessages.changeRoles, name: `${roleMessages.changeRoles}: ${name}`,
+                  onSelect: () => { setStatus(undefined); setChanging(member.id); } }] : []),
+                ...(renaming !== member.id ? [{ key: 'rename', label: settingsMessages.teamRename, name: settingsMessages.teamRenameName(name),
+                  onSelect: () => { if (!leaveRename()) return; setConfirming(null); setRenaming(member.id); } }] : []),
+                ...(!deactivated && !lastAdmin && confirming !== member.id ? [{ key: 'deactivate', label: settingsMessages.teamDeactivate, name: settingsMessages.teamDeactivateName(name), danger: true,
+                  onSelect: () => { if (!leaveRename()) return; setRenaming(null); setConfirming(member.id); } }] : []),
+                ...(deactivated ? [{ key: 'reactivate', label: settingsMessages.teamReactivate, name: settingsMessages.teamReactivateName(name), onSelect: () => { onReactivate?.(member.id); setStatus(settingsMessages.teamReactivated(name)); } }] : []),
+              ]} /></span>}
+            {changing === member.id && <ChangeRoles member={member} roles={roles} myPermissions={myPermissions} lastAdmin={lastAdmin}
+              isSelf={member.id === currentAgentId}
+              onCancel={() => { setChanging(null); setRefocus({ id: member.id, target: 'menu' }); }}
+              onApply={async (roleIds) => {
+                await onSetRoles?.(member.id, roleIds);
+                setChanging(null);
+                setStatus(roleMessages.nowHas(name, roles.filter((role) => roleIds.includes(role.id)).map((role) => role.name)));
+                setRefocus({ id: member.id, target: 'menu' });
+              }} />}
             {renaming === member.id && <RenameForm member={member}
-              onCancel={() => { setRenaming(null); setRefocus({ id: member.id, target: 'rename' }); }}
-              onSave={(next) => { setRenaming(null); setRefocus({ id: member.id, target: 'row' }); onRename?.(member.id, next); }} />}
+              onCancel={() => { setRenaming(null); setRefocus({ id: member.id, target: 'menu' }); }}
+              onSave={async (next) => { await onRename?.(member.id, next); setRenaming(null); setRefocus({ id: member.id, target: 'row' }); }} />}
             {confirming === member.id && <DeactivateConfirm member={member} others={members.filter((other) => other.id !== member.id && other.deactivated_at === null)}
               isSelf={member.id === currentAgentId}
-              onCancel={() => { setConfirming(null); setRefocus({ id: member.id, target: 'button' }); }}
+              onCancel={() => { setConfirming(null); setRefocus({ id: member.id, target: 'menu' }); }}
               onConfirm={(reassignTo) => { setConfirming(null); setRefocus({ id: member.id, target: 'row' }); onDeactivate?.(member.id, reassignTo); }} />}
           </article>;
         })}</div>
@@ -106,7 +143,7 @@ function DeactivateConfirm({ member, others, isSelf, onCancel, onConfirm }: Deac
   return (
     <div role="group" aria-labelledby={headingId} className="team-confirm" tabIndex={-1} ref={group}>
       <strong id={headingId}>{settingsMessages.teamDeactivateQuestion(name)}</strong>
-      <p>{settingsMessages.teamOpenWork(member.open_conversations)} {settingsMessages.teamKeepsHistory}{isSelf && ` ${settingsMessages.teamSignedOut}`}</p>
+      <p>{settingsMessages.teamOpenWork(member.open_conversations)} {settingsMessages.teamKeepsHistory} {settingsMessages.teamInvitesStop}{isSelf && ` ${settingsMessages.teamSignedOut}`}</p>
       {hasWork && <>
         <label><input type="radio" name={`reassign-${member.id}`} checked={!assign} onChange={() => setAssign(false)} /> {settingsMessages.teamMoveToUnassigned}</label>
         <label><input type="radio" name={`reassign-${member.id}`} checked={assign} disabled={others.length === 0} onChange={() => setAssign(true)} /> {settingsMessages.teamAssignToAnother}</label>
@@ -122,17 +159,109 @@ function DeactivateConfirm({ member, others, isSelf, onCancel, onConfirm }: Deac
   );
 }
 
-function RenameForm({ member, onCancel, onSave }: { member: TeamMember; onCancel: () => void; onSave: (name: string) => void }) {
-  const [draft, setDraft] = useState(member.display_name);
+interface ChangeRolesProps {
+  member: TeamMember;
+  roles: Role[];
+  myPermissions: readonly string[];
+  lastAdmin: boolean;
+  isSelf: boolean;
+  onCancel: () => void;
+  onApply: (roleIds: string[]) => Promise<unknown>;
+}
+
+// ChangeRoles is the list of roles under a member's row: tick the roles they should hold, then Apply.
+// Roles that leave a token of theirs without every permission of the role it follows stop that token
+// (said before, with its name), and taking
+// Change roles from yourself is said too.
+function ChangeRoles({ member, roles, myPermissions, lastAdmin, isSelf, onCancel, onApply }: ChangeRolesProps) {
+  const name = nameOf(member);
+  const [chosen, setChosen] = useState(member.roles.map((role) => role.id));
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string>();
+  const group = useRef<HTMLDivElement>(null);
+  useEffect(() => { group.current?.querySelector<HTMLInputElement>('input')?.focus(); }, []);
+  const admin = roles.find((role) => role.system === 'admin');
+  const locked = new Map<string, string>();
+  if (lastAdmin && admin) locked.set(admin.id, settingsMessages.teamLastAdmin);
+  // A token follows a role while its person holds every permission of it (a role they hold, or one their
+  // roles cover, such as an admin's token following Agent): it stops when the new roles no longer cover it.
+  const holdsAfter = new Set(roles.filter((role) => chosen.includes(role.id)).flatMap((role) => role.permissions));
+  const holdsBefore = new Set(roles.filter((role) => member.roles.some((held) => held.id === role.id)).flatMap((role) => role.permissions));
+  const stops = (role: Role) => role.permissions.every((name) => holdsBefore.has(name)) && !role.permissions.every((name) => holdsAfter.has(name));
+  const tokensOf = (role: Role) => role.tokens.filter((token) => token.owner_id === member.id).map((token) => token.label);
+  const stopping = roles.filter(stops).flatMap(tokensOf);
+  const keepsManage = chosen.some((id) => { const role = roles.find((item) => item.id === id); return role?.system === 'admin' || role?.permissions.includes('team:manage_roles'); });
+  const losesManage = isSelf && myPermissions.includes('team:manage_roles') && !keepsManage;
+  const apply = async () => {
+    setBusy(true);
+    setFailed(undefined);
+    try {
+      await onApply(chosen);
+    } catch (error) {
+      setFailed(error instanceof Error && error.message ? error.message : roleMessages.saveFailed);
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
-    <form className="form-row team-rename" onSubmit={(event) => { event.preventDefault(); onSave(draft.trim()); }}>
-      {/* The field opens because the person asked for it, so it takes focus at once. */}
-      <input aria-label={settingsMessages.teamDisplayNameOf(nameOf(member))} value={draft} maxLength={displayNameMaxLength} placeholder={member.email} autoFocus
-        onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') onCancel(); }} />
+    <div id={`roles-of-${member.id}`} role="group" aria-label={roleMessages.rolesOf(name)} className="team-roles" ref={group}
+      onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); onCancel(); } }}>
+      <RoleCheckboxes idPrefix={`member-${member.id}`} roles={roles} chosen={chosen} onChange={setChosen} locked={locked}
+        note={(role) => {
+          const tokens = tokensOf(role);
+          return stops(role) && tokens.length > 0 ? <p className="warning-note">{roleMessages.tokensStop(name, tokens)}</p> : null;
+        }} />
+      {losesManage && <p className="warning-note">{roleMessages.loseManageTeam}</p>}
+      {chosen.length === 0 && <p className="error-copy">{roleMessages.atLeastOne}</p>}
+      {failed && <p role="alert" className="error-copy">{failed}</p>}
       <span className="button-row">
-        <button type="submit">{settingsMessages.teamSaveName}</button>
+        <button type="button" className="primary-action" disabled={busy || chosen.length === 0} onClick={() => void apply()}>
+          {stopping.length > 0 ? roleMessages.removeAndStop(stopping.length) : roleMessages.apply}</button>
         <button type="button" onClick={onCancel}>{settingsMessages.teamCancel}</button>
       </span>
+    </div>
+  );
+}
+
+function RenameForm({ member, onCancel, onSave }: { member: TeamMember; onCancel: () => void; onSave: (names: RenameNames) => Promise<unknown> | void }) {
+  const [failed, setFailed] = useState<string>();
+  const saved = { display_name: member.display_name, public_name: member.public_name ?? '' };
+  // The typed names are one unsaved change of the page: the bar names it, it survives a tab switch, and leaving the page
+  // asks first. One draft holds both (draft ids after "rename:" are member ids). The form stays open with the names and
+  // the server's words until the server took them.
+  const [draft, setDraft] = useSettingsDraft(`rename:${member.id}`, saved, { label: settingsMessages.teamRenameName(nameOf(member)), save: async (typed) => {
+    setFailed(undefined);
+    try { await onSave({ display_name: typed.display_name.trim(), public_name: typed.public_name.trim() || null }); } catch (error) {
+      setFailed(error instanceof InvalidRequestError || error instanceof PlanLimitError ? error.message : messages.settingsActionFailed);
+      throw error;
+    }
+  } });
+  const saveChanges = useSaveChanges();
+  const change = (next: Partial<typeof saved>) => { setFailed(undefined); setDraft({ ...draft, ...next }); };
+  const cancel = () => { setDraft(saved); onCancel(); };
+  const escape = (event: KeyboardEvent<HTMLInputElement>) => { if (event.key === 'Escape') cancel(); };
+  const name = nameOf(member);
+  const fallback = publicNameShown(draft.display_name);
+  const line = publicNameLine({ draft: draft.public_name, fallback, hint: settingsMessages.teamPublicNameHint, none: settingsMessages.teamPublicNameNone });
+  const displayId = `team-display-name-${member.id}`;
+  const publicId = `team-public-name-${member.id}`;
+  return (
+    <form className="team-rename team-rename-names" role="group" aria-label={settingsMessages.teamRenameName(name)} onSubmit={(event) => { event.preventDefault(); void saveChanges(); }}>
+      <div className="field"><label htmlFor={displayId}>{settingsMessages.displayName}</label>
+        {/* The field opens because the person asked for it, so it takes focus at once. */}
+        <input id={displayId} aria-label={settingsMessages.teamDisplayNameOf(name)} value={draft.display_name} maxLength={displayNameMaxLength} placeholder={member.email} autoFocus
+          onChange={(event) => change({ display_name: event.target.value })} onKeyDown={escape} /></div>
+      <div className="field"><label htmlFor={publicId}>{settingsMessages.publicName}</label>
+        <input id={publicId} aria-label={settingsMessages.teamPublicNameOf(name)} value={draft.public_name} maxLength={displayNameMaxLength} placeholder={fallback} autoComplete="off"
+          aria-describedby={`${publicId}-hint`} aria-invalid={line.kind === 'email' ? true : undefined}
+          onChange={(event) => change({ public_name: event.target.value })} onKeyDown={escape} />
+        {line.kind === 'email'
+          ? <p id={`${publicId}-hint`} className="error-copy">{line.text}</p>
+          : <small id={`${publicId}-hint`} data-quiet={line.kind === 'none' ? 'state' : undefined}>{line.text}</small>}</div>
+      <span className="button-row">
+        <button type="button" onClick={cancel}>{settingsMessages.teamCancel}</button>
+      </span>
+      {failed && <p role="alert" className="error-copy">{failed}</p>}
     </form>
   );
 }

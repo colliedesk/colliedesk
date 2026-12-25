@@ -33,10 +33,9 @@ func helpCenterDomainGetSpec() Spec {
 			`An active domain whose checks fail shows failing_since; after 7 days without proof it goes back to pending with pending_reason proof_lost, ` +
 			`or taken_over when another workspace proved the host name while this domain's records did not. ` +
 			`awaiting_payment is true while the workspace is on its trial (or locked after it): the domain can be set and verified, ` +
-			`but the help center serves on it only once the workspace is paid. ` + helpCenterAddressRule + "\n\nTier: read.",
-		Tier: "read", ReadOnly: true,
+			`but the help center serves on it only once the workspace is paid. ` + helpCenterAddressRule,
 		REST:   []string{"GET " + helpCenterDomainPath},
-		Input:  noArguments,
+		Input:  helpCenterOnlyInput,
 		Output: helpCenterDomainOutput,
 		run:    helpCenterDomainGet,
 	}
@@ -46,15 +45,16 @@ func helpCenterDomainSetSpec() Spec {
 	return Spec{
 		Name:  "colliedesk_help_center_domain_set",
 		Title: "Set the help center's custom domain",
-		Description: `Set or replace the custom domain the public help center serves on. A new host name is pending with a new token and CNAME target; sending the current one again changes nothing. ` +
-			helpCenterDomainRule + `Then set the records it returns and call colliedesk_help_center_domain_check. ` +
+		Description: `Set or replace the custom domain the public help center serves on, or remove it with hostname null: the help center stops serving on it at once and its slug address serves again ` +
+			`(setting it again then needs a new check; removing when there is none changes nothing). A new host name is pending with a new token and CNAME target; sending the current one again changes nothing. ` +
+			helpCenterDomainRule + `Then set the records it returns: the domain goes live on its first visit once DNS proves them; colliedesk_help_center_domain_check checks at once. ` +
 			`Refused: an IP address, a single label, the app's own host and names below the server's help center domain (validation_failed), ` +
-			`A host name another workspace's help center serves on can be claimed: it waits, pending, until DNS proves this claim and no longer proves the other one. ` + `A custom token needs help_center:update and kb_articles:publish; without either it files a request for a person to approve. ` + belowAdmin + "\n\nTier: admin.",
-		Tier: "admin", Idempotent: true,
-		REST:   []string{"PUT " + helpCenterDomainPath},
-		Input:  `{"type":"object","additionalProperties":false,"required":["hostname"],"properties":{"hostname":{"type":"string","minLength":1,"maxLength":253,"description":"A host name such as help.example.com; Unicode names are stored in punycode."}}}`,
-		Output: helpCenterDomainOutput,
-		run:    helpCenterDomainSet,
+			`A host name another workspace's help center serves on can be claimed: it waits, pending, until DNS proves this claim and no longer proves the other one. `,
+		Idempotent: true,
+		REST:       []string{"PUT " + helpCenterDomainPath, "DELETE " + helpCenterDomainPath},
+		Input:      `{"type":"object","additionalProperties":false,"required":["hostname"],"properties":{"hostname":{"type":["string","null"],"minLength":1,"maxLength":253,"description":"A host name such as help.example.com; Unicode names are stored in punycode. null removes the custom domain."},` + helpCenterIDProperty + `}}`,
+		Output:     helpCenterDomainOutput,
+		run:        helpCenterDomainSet,
 	}
 }
 
@@ -65,52 +65,50 @@ func helpCenterDomainCheckSpec() Spec {
 		Description: `Look up the custom domain's DNS now and record the result. ` + helpCenterDomainRule +
 			`A pending domain that passes becomes active; a failed check says which record to set in check_error. An active domain keeps serving while checks fail, ` +
 			`and goes back to pending after 7 days without proof. When another workspace serves on the host name, a passing check takes it over if DNS no longer proves ` +
-			`that workspace's claim, else domain_taken. ` + helpCenterAddressRule + `One workspace may check 10 times an hour, people and agents together. ` + `A custom token needs help_center:update and kb_articles:publish; without either it files a request for a person to approve. ` + belowAdmin + "\n\nTier: admin.",
-		Tier: "admin", Idempotent: true,
-		REST:   []string{"POST " + helpCenterDomainPath + "/check"},
-		Input:  noArguments,
-		Output: helpCenterDomainOutput,
-		run:    helpCenterDomainCheck,
+			`that workspace's claim, else domain_taken. ` + helpCenterAddressRule + `One workspace may check 10 times an hour, people and agents together. `,
+		Idempotent: true,
+		REST:       []string{"POST " + helpCenterDomainPath + "/check"},
+		Input:      helpCenterOnlyInput,
+		Output:     helpCenterDomainOutput,
+		run:        helpCenterDomainCheck,
 	}
 }
 
-func helpCenterDomainRemoveSpec() Spec {
-	return Spec{
-		Name:  "colliedesk_help_center_domain_remove",
-		Title: "Remove the help center's custom domain",
-		Description: `Remove the custom domain: the help center stops serving on it at once and its slug address serves again. ` +
-			`Setting it again needs a new check with a new CNAME target and TXT token. Removing when there is none changes nothing. ` + `A custom token needs help_center:update and kb_articles:publish; without either it files a request for a person to approve. ` + belowAdmin + "\n\nTier: admin.",
-		Tier: "admin", Idempotent: true,
-		REST:   []string{"DELETE " + helpCenterDomainPath},
-		Input:  noArguments,
-		Output: helpCenterDomainOutput,
-		run:    helpCenterDomainRemove,
-	}
-}
-
-func helpCenterDomainGet(c *call, _ map[string]any) (any, error) {
+func helpCenterDomainGet(c *call, arguments map[string]any) (any, error) {
+	path, _ := c.atHelpCenter(helpCenterDomainPath, arguments)
 	var current map[string]any
-	if err := c.get(helpCenterDomainPath, nil, &current); err != nil {
+	if err := c.get(path, nil, &current); err != nil {
 		return nil, err
 	}
 	return map[string]any{"domain": current}, nil
 }
 
 func helpCenterDomainSet(c *call, arguments map[string]any) (any, error) {
+	if arguments["hostname"] == nil {
+		return helpCenterDomainRemove(c, arguments)
+	}
 	return helpCenterDomainSend(c, http.MethodPut, helpCenterDomainPath, arguments)
 }
 
-func helpCenterDomainCheck(c *call, _ map[string]any) (any, error) {
-	return helpCenterDomainSend(c, http.MethodPost, helpCenterDomainPath+"/check", nil)
+func helpCenterDomainCheck(c *call, arguments map[string]any) (any, error) {
+	path, _ := c.atHelpCenter(helpCenterDomainPath+"/check", arguments)
+	return helpCenterDomainSend(c, http.MethodPost, path, nil)
 }
 
-func helpCenterDomainRemove(c *call, _ map[string]any) (any, error) {
-	return helpCenterDomainSend(c, http.MethodDelete, helpCenterDomainPath, nil)
+func helpCenterDomainRemove(c *call, arguments map[string]any) (any, error) {
+	path, _ := c.atHelpCenter(helpCenterDomainPath, arguments)
+	return helpCenterDomainSend(c, http.MethodDelete, path, nil)
 }
 
-func helpCenterDomainSend(c *call, method, path string, body any) (any, error) {
+// helpCenterDomainSend sends body, help_center_id taken out of it, to path of that help center.
+func helpCenterDomainSend(c *call, method, path string, body map[string]any) (any, error) {
+	path, body = c.atHelpCenter(path, body)
 	var current map[string]any
-	if err := c.send(method, path, body, &current); err != nil {
+	var payload any
+	if body != nil {
+		payload = body
+	}
+	if err := c.send(method, path, payload, &current); err != nil {
 		return nil, err
 	}
 	return map[string]any{"domain": current}, nil

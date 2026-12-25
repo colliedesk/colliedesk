@@ -35,9 +35,7 @@ func TestHelpCenterThemeToolsCheckSaveAndPropose(t *testing.T) {
 	}
 
 	send := e.connect(w.send, "")
-	if proposed := e.ok(send, "colliedesk_help_center_theme_update", map[string]any{"colors": map[string]any{"primary": "#0b5cad"}, "custom_css": nil}); proposed["agent_request"] == nil {
-		t.Fatalf("send token update = %v, want an agent request", proposed)
-	}
+	e.refused(send, "colliedesk_help_center_theme_update", map[string]any{"colors": map[string]any{"primary": "#0b5cad"}, "custom_css": nil})
 
 	admin := e.connect(w.adminTier, "")
 	if message := e.fails(admin, "colliedesk_help_center_theme_update", low); !strings.Contains(message, "colors.text") || !strings.Contains(message, "4.5:1") {
@@ -64,7 +62,7 @@ func TestHelpCenterThemeUpdateKeepsATrashedLogoItAlreadyHas(t *testing.T) {
 	if at(t, listed, "media", 0, "id") != logo || at(t, listed, "media", 0, "usage", "help_center", 0) != "logo" {
 		t.Fatalf("in use = %v, want the logo with usage.help_center [logo]", listed)
 	}
-	if trashed := e.ok(admin, "colliedesk_kb_media_trash", map[string]any{"media_ids": []string{logo}}); at(t, trashed, "results", 0, "status") != "trashed" {
+	if trashed := e.ok(admin, "colliedesk_kb_media_trash", map[string]any{"action": "delete", "media_ids": []string{logo}}); at(t, trashed, "results", 0, "status") != "trashed" {
 		t.Fatalf("trash = %v", trashed)
 	}
 
@@ -140,5 +138,80 @@ func TestHelpCenterThemeUpdateToolRequiresCustomCSS(t *testing.T) {
 	}
 	if seen != 2 {
 		t.Fatalf("found %d of the two theme tools", seen)
+	}
+}
+
+// An agent names the header's tabs in one update; get reads them back with the words they replace, an
+// update that leaves them out keeps them, and a label too long fails on its field.
+func TestHelpCenterThemeToolsSetTheTabLabels(t *testing.T) {
+	e := newEnv(t)
+	w := e.newWorkspace("Theme Tab Tools", "admin@theme-tab-tools.example.com")
+	admin := e.connect(w.adminTier, "")
+	saved := e.ok(admin, "colliedesk_help_center_theme_update", map[string]any{"home_label": "Start", "solutions_label": "Knowledge base", "custom_css": ""})
+	if at(t, saved, "theme", "home_label") != "Start" || at(t, saved, "theme", "solutions_label") != "Knowledge base" {
+		t.Fatalf("saved = %v", saved)
+	}
+	e.ok(admin, "colliedesk_help_center_theme_update", map[string]any{"colors": map[string]any{"primary": "#0b5cad"}, "custom_css": ""})
+	theme := e.ok(admin, "colliedesk_help_center_theme_get", nil)
+	if at(t, theme, "theme", "home_label") != "Start" || at(t, theme, "theme", "tab_defaults", "home") != "Home" || at(t, theme, "theme", "tab_defaults", "solutions") != "Solutions" {
+		t.Fatalf("theme = %v", theme)
+	}
+	if message := e.fails(admin, "colliedesk_help_center_theme_update", map[string]any{"home_label": "Start\u0007", "custom_css": ""}); !strings.Contains(message, "home_label") {
+		t.Fatalf("control character: %q", message)
+	}
+}
+
+// An agent turns the help center's contact link off and on again in two calls, and reads the support
+// address the pages link while no contact link is set.
+func TestHelpCenterThemeToolsTurnTheContactLinkOff(t *testing.T) {
+	e := newEnv(t)
+	w := e.newWorkspace("Theme Contact Tools", "admin@theme-contact-tools.example.com")
+	admin := e.connect(w.adminTier, "")
+	if status, body := e.rest("POST", "/api/v1/channels", map[string]any{"type": "email", "config": map[string]any{"support_address": "help@theme-contact-tools.example.com"}}, w.admin); status != 201 {
+		t.Fatalf("create email channel: %d %v", status, body)
+	}
+	theme := e.ok(admin, "colliedesk_help_center_theme_get", nil)
+	e.requireMatchesOutputSchema(admin, "colliedesk_help_center_theme_get", theme)
+	if at(t, theme, "theme", "contact_default") != "mailto:help@theme-contact-tools.example.com" || at(t, theme, "theme", "contact_off") != false {
+		t.Fatalf("theme = %v", theme)
+	}
+	saved := e.ok(admin, "colliedesk_help_center_theme_update", map[string]any{"contact_off": true, "custom_css": nil})
+	if at(t, saved, "theme", "contact_off") != true {
+		t.Fatalf("saved = %v", saved)
+	}
+	// Left out, the switch stays as saved.
+	if kept := e.ok(admin, "colliedesk_help_center_theme_update", map[string]any{"custom_css": nil}); at(t, kept, "theme", "contact_off") != true {
+		t.Fatalf("kept = %v", kept)
+	}
+	if on := e.ok(admin, "colliedesk_help_center_theme_update", map[string]any{"contact_off": false, "custom_css": nil}); at(t, on, "theme", "contact_off") != false {
+		t.Fatalf("on = %v", on)
+	}
+}
+
+// An agent turns each topic's article counts on in one update and off again; left out, they stay as
+// saved. A token that may not publish is refused.
+func TestHelpCenterThemeToolsTurnTheArticleCountsOn(t *testing.T) {
+	e := newEnv(t)
+	w := e.newWorkspace("Theme Counts Tools", "admin@theme-counts-tools.example.com")
+	admin := e.connect(w.adminTier, "")
+	theme := e.ok(admin, "colliedesk_help_center_theme_get", nil)
+	e.requireMatchesOutputSchema(admin, "colliedesk_help_center_theme_get", theme)
+	if at(t, theme, "theme", "show_article_counts") != false {
+		t.Fatalf("theme = %v", theme)
+	}
+	e.refused(e.connect(w.send, ""), "colliedesk_help_center_theme_update", map[string]any{"show_article_counts": true, "custom_css": nil})
+	saved := e.ok(admin, "colliedesk_help_center_theme_update", map[string]any{"show_article_counts": true, "custom_css": nil})
+	e.requireMatchesOutputSchema(admin, "colliedesk_help_center_theme_update", saved)
+	if at(t, saved, "theme", "show_article_counts") != true {
+		t.Fatalf("saved = %v", saved)
+	}
+	if kept := e.ok(admin, "colliedesk_help_center_theme_update", map[string]any{"custom_css": nil}); at(t, kept, "theme", "show_article_counts") != true {
+		t.Fatalf("kept = %v", kept)
+	}
+	if checked := e.ok(admin, "colliedesk_help_center_theme_check", map[string]any{"show_article_counts": false}); at(t, checked, "ok") != true {
+		t.Fatalf("check = %v", checked)
+	}
+	if off := e.ok(admin, "colliedesk_help_center_theme_update", map[string]any{"show_article_counts": false, "custom_css": nil}); at(t, off, "theme", "show_article_counts") != false {
+		t.Fatalf("off = %v", off)
 	}
 }

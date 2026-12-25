@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import type { CaptureResult, PostHog, PostHogConfig } from 'posthog-js';
 import { recordProductEvent } from './diagnostics';
+import type { SetupStepKey } from '../api/schemas';
 
 // Product analytics. The server's public config says whether to report (DISABLE_TELEMETRY or
 // DO_NOT_TRACK turn it off, on the cloud and self-hosted alike), and only then is posthog-js
@@ -12,8 +13,8 @@ import { recordProductEvent } from './diagnostics';
 
 export type ProductAnalyticsSettings = { enabled: boolean; key: string | null; host: string | null; realm: string | null };
 type Identity = {
-  agent: { id: string; role: string; email: string; display_name: string };
-  workspace: { id: string; name: string; slug: string };
+  agent: { id: string; roles: { system: 'admin' | 'agent' | null }[]; email: string; display_name: string };
+  workspace: { id: string; name: string; slug: string; sandbox?: boolean };
   plan: { plan: string } | null;
 };
 type Client = Pick<PostHog, 'init' | 'identify' | 'register' | 'capture' | 'reset'>;
@@ -84,7 +85,7 @@ function options(host: string): Partial<PostHogConfig> {
     capture_dead_clicks: false,
     capture_performance: false,
     disable_external_dependency_loading: true,
-    before_send: scrubEvent,
+    before_send: (event) => (muted ? null : scrubEvent(event)),
   };
 }
 
@@ -92,8 +93,8 @@ function options(host: string): Partial<PostHogConfig> {
 // never a contact, a message, an id or anything a person typed. The one exception is the answer to
 // the trial survey, which the admin sends by pressing Send.
 export type ConversationStatus = 'open' | 'pending' | 'resolved' | 'closed';
-export type SettingsSection = 'profile' | 'preferences' | 'general' | 'team' | 'invites' | 'agents' | 'sessions' | 'channels' | 'email_channel'
-  | 'web_form' | 'saved_replies' | 'help_center' | 'export' | 'billing' | 'ai';
+// The settings page opened from its menu (docs/user/telemetry.md lists the values it had while Settings was one page).
+export type SettingsSection = 'account' | 'general' | 'members' | 'channels' | 'help_chat' | 'targets' | 'ai' | 'saved_replies' | 'rules' | 'data' | 'billing';
 export type SurveyId = 'switch_blocker_v1';
 export type InboxFilterKind = 'status' | 'priority' | 'assignee' | 'tag' | 'contact' | 'organization' | 'awaiting' | 'draft' | 'delivery'
   | 'source' | 'channel' | 'created' | 'updated' | 'sort';
@@ -107,13 +108,14 @@ export interface EventProperties {
   conversation_status_changed: { to: ConversationStatus };
   conversation_assigned: { to_self: boolean };
   bulk_action_applied: { action: 'status' | 'assign' | 'add_tag' | 'remove_tag'; count: number };
-  agent_request_decided: { decision: 'approved' | 'rejected' };
+  reply_draft_decided: { decision: 'sent' | 'discarded' };
   settings_section_opened: { section: SettingsSection };
   workspace_export_requested: undefined;
   problem_reported: undefined;
-  // step is the setup guide row only: email, import, invite or first_reply.
-  onboarding_step_started: { step: 'email' | 'import' | 'invite' | 'first_reply' };
-  onboarding_step_completed: { step: 'email' | 'import' | 'invite' | 'first_reply' };
+  // step is the setup guide row only: email, import, ai_drafts, reply_targets, agent, invite, saved_replies, tags or first_reply.
+  onboarding_step_started: { step: SetupStepKey };
+  onboarding_step_completed: { step: SetupStepKey };
+  survey_opened: { survey: SurveyId };
   survey_answered: { survey: SurveyId; answer: string };
   survey_dismissed: { survey: SurveyId };
 }
@@ -124,6 +126,8 @@ let client: Promise<Client> | null = null;
 // started is set once PostHog is initialised; until then track() drops events instead of queueing them.
 let started: Client | null = null;
 let realm: string | null = null;
+// A sandbox is nobody's use of the product: nothing is sent while one is on screen.
+let muted = false;
 
 // track reports a named event. It does nothing until PostHog started (analytics off, still loading,
 // or blocked), and a failure of the library never reaches the app. It answers whether the event was
@@ -131,7 +135,7 @@ let realm: string | null = null;
 export function track<E extends EventName>(event: E, ...[properties]: PropertiesArg<E>): boolean {
   // The name alone is kept for a problem report, whether or not analytics runs.
   recordProductEvent(event);
-  if (!started) return false;
+  if (!started || muted) return false;
   try {
     started.capture(event, properties);
     return true;
@@ -156,7 +160,8 @@ export function resetProductAnalytics(): void {
 // library is not even downloaded before it settles (the sign-in form, on a slow connection).
 export async function startProductAnalytics(settings: ProductAnalyticsSettings | undefined, me: Identity | undefined,
   loader: PostHogLoader = loadPostHog, after?: Promise<unknown>): Promise<Client | null> {
-  if (!settings?.enabled || !settings.key || !settings.host) return null;
+  if (me) muted = me.workspace?.sandbox === true;
+  if (muted || !settings?.enabled || !settings.key || !settings.host) return null;
   const { key, host } = settings;
   client ??= (after ?? Promise.resolve()).then(loader).then((posthog) => {
     posthog.init(key, options(host));
@@ -169,18 +174,24 @@ export async function startProductAnalytics(settings: ProductAnalyticsSettings |
   const posthog = await client;
   if (me && settings.realm === 'cloud') {
     // Our own customers: who they are is what the team needs to help them.
-    posthog.identify(me.agent.id, { role: me.agent.role, email: me.agent.email, name: me.agent.display_name || undefined });
+    posthog.identify(me.agent.id, { role: mainRole(me), email: me.agent.email, name: me.agent.display_name || undefined });
     posthog.register({ realm: settings.realm, workspace_id: me.workspace.id, workspace_name: me.workspace.name,
       workspace_slug: me.workspace.slug, plan: me.plan?.plan ?? null });
   } else if (me) {
     // A self-hosted install's agents are someone else's staff: only random ids leave it.
-    posthog.identify(me.agent.id, { role: me.agent.role });
+    posthog.identify(me.agent.id, { role: mainRole(me) });
     posthog.register({ realm: settings.realm, workspace_id: me.workspace.id, plan: me.plan?.plan ?? null });
   }
   return posthog;
 }
 
 // after, when set, holds the download of the library until it settles (see startProductAnalytics).
+// mainRole names a person for the numbers by their built-in role (custom roles are the workspace's own words).
+function mainRole(me: Identity): 'admin' | 'agent' | 'other' {
+  const systems = me.agent.roles.map((role) => role.system);
+  return systems.includes('admin') ? 'admin' : systems.includes('agent') ? 'agent' : 'other';
+}
+
 export function useProductAnalytics(settings: ProductAnalyticsSettings | undefined, me: Identity | undefined, after?: () => Promise<unknown>) {
   const enabled = settings?.enabled === true;
   const agentId = me?.agent.id;
@@ -198,4 +209,5 @@ export function resetProductAnalyticsForTest() {
   client = null;
   started = null;
   realm = null;
+  muted = false;
 }

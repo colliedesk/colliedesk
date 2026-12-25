@@ -5,15 +5,18 @@ import { formatBytes } from '../../lib/format-bytes';
 import { Icon } from './editor/icons';
 import { dialogKeys } from '../../ui/dialog-keys';
 import { KBDialog, usePhone } from './kb-ui';
+import { HelpTip } from '../../ui/help-tip';
 import { mediaApi, updateFields } from './media-api';
 import type { KBMedia, KBMediaDetails } from './media-api';
-import { embedFor, mediaName } from './media-grid';
+import { FileGlyph, embedFor, mediaName } from './media-grid';
+import { FileReplace } from './media-file-replace';
+import { EarlierVersions } from './media-earlier-versions';
 import { mediaMessages } from './media-messages';
 import { reason } from './kb-tree';
 import { posterFrom } from './video-poster';
 
 // MediaDetail is the panel of one library item: its preview, what can be done to it, then three tabs
-// (Details: name, alt text or a video's title, kept; Used in: the articles; File: the facts and a video's
+// (Details: name, alt text or a video's title (a file has neither), kept; Used in: the articles; File: the facts and a video's
 // poster) and Save at its foot. Each tab fits the panel, so nothing in it is reached by scrolling. Without
 // an item it says what it is for: the column stays, and opening an item never moves the grid. On a phone
 // it is a sheet over the grid, which keeps its place.
@@ -66,6 +69,7 @@ type Tab = 'details' | 'used' | 'file';
 function DetailBody({ item, onChanged, onNotice, onTrashed }: { item: KBMediaDetails; onChanged: () => void; onNotice: Notify; onTrashed: () => void }) {
   const id = useId();
   const video = item.kind === 'video';
+  const file = item.kind === 'file';
   const player = useRef<HTMLVideoElement>(null);
   const [tab, setTab] = useState<Tab>('details');
   const [name, setName] = useState(item.name);
@@ -111,11 +115,12 @@ function DetailBody({ item, onChanged, onNotice, onTrashed }: { item: KBMediaDet
     <form className="media-detail-body" onSubmit={(event) => void save(event)}>
       <div className="media-detail-main">
         <div className="media-detail-preview">
-          {video
+          {file ? <FileGlyph name={item.name} /> : video
             ? <video ref={player} controls preload="metadata" src={item.url} poster={item.poster_url ?? undefined} />
             : <img src={item.url} alt={item.alt} />}
         </div>
         <Actions item={item} onChanged={onChanged} onNotice={onNotice} onTrashed={onTrashed} />
+        <EarlierVersions item={item} onChanged={onChanged} onNotice={onNotice} />
         <div className="media-tabs" role="tablist" aria-label={mediaMessages.itemTabs}>
           {tabs.map(([name_, label], at) => (
             <button key={name_} type="button" role="tab" id={`${id}-${name_}-tab`} aria-selected={tab === name_} aria-controls={`${id}-${name_}`} tabIndex={tab === name_ ? 0 : -1}
@@ -126,14 +131,16 @@ function DetailBody({ item, onChanged, onNotice, onTrashed }: { item: KBMediaDet
           <label className="field">{mediaMessages.nameLabel}
             <input value={name} maxLength={200} onChange={(event) => { setName(event.target.value); setState({}); }} />
           </label>
-          <label className="field">{video ? mediaMessages.titleLabel : mediaMessages.altLabel}
-            <textarea value={alt} maxLength={500} rows={2} aria-describedby={`${id}-alt-help`} onChange={(event) => { setAlt(event.target.value); setState({}); }} />
+          {!file && <><label className="field">{video ? mediaMessages.titleLabel : mediaMessages.altLabel}
+            <textarea value={alt} maxLength={500} rows={2} aria-describedby={video ? `${id}-alt-help` : `${id}-alt-help ${id}-alt-tip`} onChange={(event) => { setAlt(event.target.value); setState({}); }} />
           </label>
-          <p id={`${id}-alt-help`} className="kb-hint">{video ? mediaMessages.titleHelp : mediaMessages.altHelp}</p>
+          <p className="kb-hint"><span id={`${id}-alt-help`}>{video ? mediaMessages.titleHelp : mediaMessages.altHelp}</span>
+            {!video && <>{' '}<HelpTip label={mediaMessages.altLabel} text={mediaMessages.altTip} id={`${id}-alt-tip`} /></>}</p></>}
           <label className="media-keep">
-            <input type="checkbox" checked={kept} aria-describedby={`${id}-keep-help`} onChange={(event) => { setKept(event.target.checked); setState({}); }} />
+            <input type="checkbox" checked={kept} aria-describedby={live === 0 ? `${id}-keep-help ${id}-keep-tip` : `${id}-keep-help`} onChange={(event) => { setKept(event.target.checked); setState({}); }} />
             <span>{mediaMessages.keep}</span>
-            <span id={`${id}-keep-help`} className="kb-hint">{live > 0 ? mediaMessages.keepHelpInUse : mediaMessages.keepHelp}</span>
+            <span className="kb-hint"><span id={`${id}-keep-help`}>{live > 0 ? mediaMessages.keepHelpInUse : mediaMessages.keepHelp}</span>
+              {live === 0 && <>{' '}<HelpTip label={mediaMessages.keep} text={mediaMessages.keepTip} id={`${id}-keep-tip`} /></>}</span>
           </label>
         </div>
         <div className="media-tabpanel" role="tabpanel" id={`${id}-used`} aria-labelledby={`${id}-used-tab`} hidden={tab !== 'used'}>
@@ -182,7 +189,7 @@ function Poster({ item, player, onSaved }: { item: KBMediaDetails; player: RefOb
   return (
     <section className="media-poster" aria-labelledby="media-poster">
       <h3 id="media-poster">{mediaMessages.poster}</h3>
-      <p className="kb-hint">{item.poster_url ? mediaMessages.posterHelp : mediaMessages.noPoster} {mediaMessages.chooseFrameHelp}</p>
+      <p className="kb-hint">{item.poster_url ? mediaMessages.posterHelp : mediaMessages.noPoster} <HelpTip label={mediaMessages.poster} text={mediaMessages.chooseFrameHelp} /></p>
       <div className="button-row">
         <button type="button" disabled={state.busy} onClick={useFrame}>{mediaMessages.useThisFrame}</button>
         <button type="button" disabled={state.busy} onClick={() => file.current?.click()}>{mediaMessages.uploadPoster}</button>
@@ -248,9 +255,14 @@ function Actions({ item, onChanged, onNotice, onTrashed }: { item: KBMediaDetail
   return (
     <div className="media-actions">
       <div className="media-action-row">
-        <button type="button" aria-label={mediaMessages.copyEmbed} title={mediaMessages.copyEmbed} onClick={() => void navigator.clipboard.writeText(embedFor(item)).then(() => onNotice({ text: mediaMessages.copied }))}><Icon name="copy" />{mediaMessages.embed}</button>
+        {item.kind !== 'file' && <button type="button" aria-label={mediaMessages.copyEmbed} title={mediaMessages.copyEmbed} onClick={() => void navigator.clipboard.writeText(embedFor(item)).then(() => onNotice({ text: mediaMessages.copied }))}><Icon name="copy" />{mediaMessages.embed}</button>}
         <a className="button-link" href={`/api/v1/kb/media/${item.id}?download=1`} download><Icon name="download" />{mediaMessages.download}</a>
-        <button type="button" aria-haspopup="dialog" onClick={() => setReplacing(true)}><Icon name="replace" />{mediaMessages.replace}</button>
+        {item.kind === 'file'
+          ? <FileReplace item={item} onProblem={setProblem} onReplaced={(done) => {
+            onNotice({ text: mediaMessages.replacedFile, undo: () => void undoReplace(done.id) });
+            onChanged();
+          }} />
+          : <button type="button" aria-haspopup="dialog" onClick={() => setReplacing(true)}><Icon name="replace" />{mediaMessages.replace}</button>}
         <button type="button" className="danger-action media-trash-button" aria-label={mediaMessages.moveToTrash} data-tip={mediaMessages.moveToTrash} onClick={() => void trash()}><Icon name="trash" /></button>
       </div>
       {problem && <div role="alert" className="error-copy media-problem">
@@ -273,7 +285,7 @@ function ReplacePicker({ item, onPick, onClose }: { item: KBMedia; onPick: (othe
   const items = (others.data?.items ?? []).filter((other) => other.id !== item.id);
   return (
     <KBDialog title={mediaMessages.replaceHeading(item.kind)} phone="full" closeLabel={mediaMessages.close} className="media-replace" onClose={onClose}>
-      <p className="kb-hint">{mediaMessages.replaceHelp}</p>
+      <p className="kb-hint">{mediaMessages.replaceHelp} <HelpTip label={mediaMessages.replaceLabel} text={mediaMessages.replaceTip} /></p>
       <input type="search" value={text} placeholder={mediaMessages.search} aria-label={mediaMessages.search} onChange={(event) => setText(event.target.value)} />
       {others.isSuccess && items.length === 0 && <p className="muted-copy">{mediaMessages.noMatches}</p>}
       <ul className="media-replace-list">
